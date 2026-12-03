@@ -7,6 +7,18 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.55 — 2026-12-03
+
+### Changed
+
+- **Connections:** An OAuth sign-in sends one redirect URI per instance, `<publicUrl>/api/v1/connections/oauth/callback` (`connections.oauth_complete`). An OAuth app is registered with it once and serves every Connection that uses the app, so a second Connection on the same app no longer fails at the provider with an invalid redirect URI. The callback finds the Connection by the state's setup session, never by the address. The install form and the Connection's page show this address. A client the instance registers by Dynamic Client Registration keeps its Connection's own address, `/api/v1/connections/:name/oauth/callback` (`connections.oauth_complete_connection`), so a code of its server cannot complete another Connection's sign-in. That address also completes sign-ins started before the upgrade. The admin-consent link sends the administrator back to the instance's address too.
+- **Deployment:** Add `<publicUrl>/api/v1/connections/oauth/callback` to the redirect URIs of each OAuth app the instance uses, managed clients included, before people sign in again. The addresses registered per Connection can stay until every Connection has signed in again.
+
+### Fixed
+
+- **Security:** Sign-in moves to better-auth 1.7.27, which closes the OAuth state, OAuth Proxy, device approval and rate-limit advisories. Validation moves to Zod 4.6.7, which closes the memory exhaustion on oversized collections. The remaining advisories in the parser, HTTP and docs dependencies are closed by patched releases.
+- **API:** A timestamp without seconds, such as `2026-09-30T12:00Z`, is now refused where the API asks for a date-time. Date-time parameters of app actions keep taking it. String length limits now count Unicode code points.
+
 ## 0.8.0-rc.54 — 2026-11-27
 
 ### Added
