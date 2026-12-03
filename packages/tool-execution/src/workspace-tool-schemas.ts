@@ -93,12 +93,9 @@ export const expectedOutputInputSchema = z
 
 export const workspaceExecInputSchema = z
   .object({
-    // Optional so that a call without it still runs; the chat then shows a generic label.
-    summary: z
-      .string()
-      .max(WORKSPACE_EXEC_SUMMARY_MAX_LENGTH)
-      .describe(workspaceExecSummaryDescription)
-      .optional(),
+    // Optional so that a call without it still runs; the chat then shows a generic label. No
+    // hard maximum: a long summary is only display, and the chat cuts it short.
+    summary: z.string().describe(workspaceExecSummaryDescription).optional(),
     command: z
       .string()
       .min(1)
