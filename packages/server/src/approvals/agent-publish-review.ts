@@ -183,6 +183,7 @@ const REVIEWED_FIELDS = [
   "maxSteps",
   "toolNames",
   "ownServers",
+  "personalConnections",
   "skillNames",
   "knowledgeBases",
   "subagentNames",

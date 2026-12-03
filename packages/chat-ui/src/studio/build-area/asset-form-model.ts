@@ -44,6 +44,11 @@ export interface AgentFormState {
   toolNames: string[];
   /** Off only where the agent keeps its people's own MCP servers out (PMCP-4); unset is on. */
   ownServers: boolean;
+  /**
+   * Which of its people's own connected Connections it is offered beside its tools
+   * (PCONN-FOLLOW): `all` (unset), `none`, or the Connections named.
+   */
+  personalConnections: "all" | "none" | string[];
   skillNames: string[];
   /** The Knowledge Bases the agent answers from, by id. */
   knowledgeBases: string[];
@@ -177,6 +182,12 @@ export function agentConfigToForm(config: Record<string, unknown>): AgentFormSta
     maxSteps: typeof config.maxSteps === "number" ? String(config.maxSteps) : "",
     toolNames: stringArray(config.toolNames),
     ownServers: config.ownServers !== false,
+    personalConnections:
+      config.personalConnections === "none"
+        ? "none"
+        : Array.isArray(config.personalConnections)
+          ? stringArray(config.personalConnections)
+          : "all",
     skillNames: stringArray(config.skillNames),
     knowledgeBases: stringArray(config.knowledgeBases),
     initialPrompts: initialPrompts.map((prompt) => {
@@ -268,6 +279,9 @@ export function agentFormToConfig(
     // The tools the agent holds because of something else are saved with it.
     toolNames: withImpliedTools(form.toolNames, form.skillNames, offeredToolNames),
     ...(form.ownServers ? {} : { ownServers: false }),
+    ...(form.personalConnections === "all"
+      ? {}
+      : { personalConnections: form.personalConnections }),
     skillNames: form.skillNames,
     ...(form.knowledgeBases.length ? { knowledgeBases: form.knowledgeBases } : {}),
     initialPrompts: form.initialPrompts
@@ -409,6 +423,7 @@ export function emptyAgentForm(): AgentFormState {
     maxSteps: "",
     toolNames: [],
     ownServers: true,
+    personalConnections: "all",
     skillNames: [],
     knowledgeBases: [],
     initialPrompts: [],

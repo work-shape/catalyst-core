@@ -11,14 +11,19 @@ import {
   editedAgentConfig,
   emptyAgentForm,
   localizedToPair,
+  offeredPersonalConnections,
   pairToLocalized,
+  personalConnectionChoices,
+  personalConnectionsMode,
   selectAgentModelBinding,
   setAgentModelReasoningEffort,
   setAgentModelUserSelectable,
   skillConfigToForm,
   skillFormToConfig,
   startedAgentForm,
-  startedSkillForm
+  startedSkillForm,
+  togglePersonalConnection,
+  withPersonalConnectionsMode
 } from "@work-shape/catalyst-chat-ui/build-area";
 import {
   assetPreviewSurfaceAfterRunCalls,
@@ -90,6 +95,61 @@ describe("asset form model", () => {
     expect(
       editedAgentConfig({ ...off, ownServers: true }, { ...stored, ownServers: false }, [])
     ).not.toHaveProperty("ownServers");
+  });
+
+  it("maps the setting Personal connections to the agent field: all left out, none, or the names", () => {
+    const stored = {
+      name: "a",
+      displayName: "Agent",
+      instructions: "x",
+      toolNames: [],
+      skillNames: [],
+      initialPrompts: []
+    };
+    const offered = offeredPersonalConnections(
+      {
+        status: "ready",
+        connections: [
+          { name: "files", title: "Files", personal: true, tools: [] },
+          { name: "crm", title: "CRM", tools: [] },
+          { name: "mail", title: " ", personal: true, tools: [] },
+          { name: "own-a1", title: "Own", personal: true, tools: [] }
+        ]
+      },
+      new Set(["own-a1"])
+    );
+    // Shared Connections and the reader's own servers are not on offer.
+    expect(offered).toEqual([
+      { name: "files", title: "Files" },
+      { name: "mail", title: "mail" }
+    ]);
+
+    const all = agentConfigToForm(stored);
+    expect(personalConnectionsMode(all.personalConnections)).toBe("all");
+    expect(agentFormToConfig(all)).not.toHaveProperty("personalConnections");
+
+    const none = withPersonalConnectionsMode(all.personalConnections, "none", offered);
+    expect(agentFormToConfig({ ...all, personalConnections: none }).personalConnections).toBe(
+      "none"
+    );
+    // Ausgewählte starts from what was let in before, and saves the names that stay ticked.
+    expect(withPersonalConnectionsMode(none, "selected", offered)).toEqual([]);
+    const selected = withPersonalConnectionsMode("all", "selected", offered);
+    expect(selected).toEqual(["files", "mail"]);
+    const one = togglePersonalConnection(selected, "mail", false);
+    expect(agentFormToConfig({ ...all, personalConnections: one }).personalConnections).toEqual([
+      "files"
+    ]);
+
+    // A stored list reads back as Ausgewählte; a name no longer on offer stays until removed.
+    const read = agentConfigToForm({ ...stored, personalConnections: ["files", "gone"] });
+    expect(personalConnectionsMode(read.personalConnections)).toBe("selected");
+    expect(personalConnectionChoices(read.personalConnections, offered)).toEqual([
+      { name: "files", title: "Files", checked: true, missing: false },
+      { name: "mail", title: "mail", checked: false, missing: false },
+      { name: "gone", title: "gone", checked: true, missing: true }
+    ]);
+    expect(withPersonalConnectionsMode(read.personalConnections, "all", offered)).toBe("all");
   });
 
   it("maps a model binding selection to modelBindingId only", () => {

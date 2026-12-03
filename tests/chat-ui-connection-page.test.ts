@@ -42,6 +42,7 @@ import {
   RAW_MAX_CHARS,
   resolveBuildRights,
   hiddenFromConnectionList,
+  inMyChatsSwitch,
   myConnectionCards,
   serviceCards,
   serviceFaceOf,
@@ -1225,9 +1226,29 @@ describe("The Connections page (CONN-IA)", () => {
     title: "Notes",
     service: "notes",
     state: "not_connected" as const,
+    inMyChats: true,
     ownServer: { host: "notes.example.com", enabled: true, tools: 0 }
   };
-  const mailbox = { name: "mail", title: "My mailbox", state: "connected" as const };
+  const mailbox = {
+    name: "mail",
+    title: "My mailbox",
+    state: "connected" as const,
+    inMyChats: true
+  };
+
+  it("shows the switch Use in my chats on a connected card, on unless the person turned it off", () => {
+    expect(inMyChatsSwitch(mailbox)).toEqual({ checked: true });
+    expect(inMyChatsSwitch({ ...mailbox, inMyChats: false })).toEqual({ checked: false });
+    expect(inMyChatsSwitch({ ...mailbox, state: "needs_reconnect" })).toEqual({ checked: true });
+    // Nothing connected, or an own server that is switched off: nothing could reach a chat.
+    expect(inMyChatsSwitch({ ...mailbox, state: "not_connected" })).toBeUndefined();
+    expect(inMyChatsSwitch(ownNotes)).toBeUndefined();
+    const connectedOwn = { ...ownNotes, state: "connected" as const };
+    expect(inMyChatsSwitch(connectedOwn)).toEqual({ checked: true });
+    expect(
+      inMyChatsSwitch({ ...connectedOwn, ownServer: { ...ownNotes.ownServer, enabled: false } })
+    ).toBeUndefined();
+  });
 
   it("lists a person's accounts, then their own servers, then the services still to connect", () => {
     const shown = (cards: readonly MyConnectionCard[]) =>

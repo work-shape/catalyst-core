@@ -50,6 +50,7 @@ const AGENT_FIELD: Record<string, TranslationKey> = {
   maxSteps: "operations.agentField.maxSteps",
   toolNames: "operations.agentField.toolNames",
   ownServers: "operations.agentField.ownServers",
+  personalConnections: "operations.agentField.personalConnections",
   skillNames: "operations.agentField.skillNames",
   knowledgeBases: "operations.agentField.knowledgeBases",
   subagentNames: "operations.agentField.subagentNames",

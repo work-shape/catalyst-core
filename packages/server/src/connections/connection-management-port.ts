@@ -102,6 +102,15 @@ export interface ConnectionManagementPort {
     mayAddOwn?: boolean,
     agents?: readonly { title: string; toolNames: readonly string[] }[]
   ): Promise<PersonalConnections>;
+  /**
+   * The person's own switch "Use in my chats" on a personal Connection (PCONN-FOLLOW). The
+   * route has checked that the person switches it themself and may use the Connection.
+   */
+  setInMyChats(
+    name: string,
+    userId: string,
+    inMyChats: boolean
+  ): Promise<{ name: string; inMyChats: boolean }>;
   connectionPeople(name: string): Promise<ConnectionPeople>;
   revokePerson(
     name: string,

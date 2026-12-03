@@ -536,6 +536,9 @@ const connectionOwnSecretSetSchema = z.object({
   version: z.number().int().positive()
 });
 
+const connectionInMyChatsWriteSchema = z.object({ inMyChats: z.boolean() });
+const connectionInMyChatsSchema = z.object({ name: z.string(), inMyChats: z.boolean() });
+
 const connectionTestCredentialSetSchema = z.object({
   state: z.literal("set"),
   version: z.number().int().positive()
@@ -644,6 +647,12 @@ export const personalConnectionsSchema = z.object({
        * that allows own servers is offered.
        */
       usedBy: z.array(z.string()).optional(),
+      /**
+       * The caller's own switch "Use in my chats" (PCONN-FOLLOW), on unless they turned it off.
+       * Off, the Connection's tools are withheld from every run of the caller's chats, also
+       * where an agent lists them; the sign-in stays. Kept across a disconnect and a reconnect.
+       */
+      inMyChats: z.boolean(),
       /**
        * Only on an MCP server the caller added for themselves (PMCP), which is listed to its
        * owner alone, also while it is switched off: its host, whether it is on, and how many
@@ -936,6 +945,23 @@ export const connectionOperations = {
     body: connectionOwnSecretWriteSchema,
     response: json(connectionOwnSecretSetSchema),
     errors: ["NOT_FOUND", "CONFLICT", "VALIDATION_FAILED"],
+    rateClass: "write"
+  }),
+  "connections.set_in_my_chats": defineRegisteredOperation({
+    id: "connections.set_in_my_chats",
+    method: "PUT",
+    path: "/api/v1/me/connections/:name/in-my-chats",
+    summary:
+      "Switch one of the caller's personal Connections, or own MCP servers, on or off for every agent in their own chats",
+    tag: "Connections",
+    // A person in their first-party session alone (refused in the route for anything else).
+    auth: "user",
+    scope: "me:write",
+    requires: [],
+    effect: "changing",
+    body: connectionInMyChatsWriteSchema,
+    response: json(connectionInMyChatsSchema),
+    errors: ["NOT_FOUND", "FORBIDDEN", "CONFLICT"],
     rateClass: "write"
   }),
   "connections.remove_test_credential": defineRegisteredOperation({

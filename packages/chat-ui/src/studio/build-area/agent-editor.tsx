@@ -49,6 +49,11 @@ import { heldToolCount, toolPackages } from "./instance-tools";
 import { AgentUnavailableNotices, savedAgentUnavailable } from "./agent-unavailable";
 import { ToolPackagesSection } from "./tool-packages-section";
 import { OwnServersRow } from "./own-servers-row";
+import { PersonalConnectionsRow } from "./personal-connections-row";
+import {
+  offeredPersonalConnections,
+  type PersonalConnectionOffer
+} from "./personal-connections-setting";
 import {
   AvailabilityFields,
   useAvailabilityEdit,
@@ -97,6 +102,7 @@ export function AgentEditor({
   knowledgeChoice,
   dataStoreChoice,
   connectionTools = NO_CONNECTION_TOOLS,
+  personalConnections = offeredPersonalConnections(connectionTools.read),
   appTools = NO_APP_TOOLS,
   onMakeDefault,
   availability,
@@ -131,6 +137,11 @@ export function AgentEditor({
   dataStoreChoice?: DataStoreChoice;
   /** The tools of Connections on offer. Left out, the page shows only those the agent holds. */
   connectionTools?: ConnectionToolChoice;
+  /**
+   * The instance's personal Connections the setting "Persönliche Verbindungen" offers. Left
+   * out, they are read from the Connections' tools.
+   */
+  personalConnections?: readonly PersonalConnectionOffer[] | undefined;
   /** The actions of Apps on offer. Left out, the page shows only those the agent holds. */
   appTools?: AppToolsRead;
   /** Makes the agent the instance's default. Answers with what went wrong, if anything did. */
@@ -851,6 +862,12 @@ export function AgentEditor({
             selected={form.toolNames}
             disabled={!canEdit("toolNames")}
             onChange={(toolNames) => update({ toolNames })}
+          />
+          <PersonalConnectionsRow
+            value={form.personalConnections}
+            offered={personalConnections}
+            disabled={!canEdit("toolNames")}
+            onChange={(next) => update({ personalConnections: next })}
           />
           <OwnServersRow
             checked={form.ownServers}

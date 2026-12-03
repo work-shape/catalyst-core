@@ -637,7 +637,7 @@ describe("the Connection routes", () => {
     });
     const mine = await management.myConnections(t.kai.id, () => true, false, [
       { title: "Inbox helper", toolNames: ["connection.mailbox.echo", "connection.shared.echo"] },
-      { title: "Other", toolNames: ["connection.shared.echo"] }
+      { title: "Other", toolNames: ["connection.shared.echo"], personalConnections: "none" }
     ]);
     // Only what each person connects themselves is listed, never a shared Connection.
     expect(mine.connections).toEqual([
@@ -648,6 +648,7 @@ describe("the Connection routes", () => {
         serviceTitle: { en: "Mail", de: "Post" },
         mark: { color: "#2f6f4f" },
         usedBy: ["Inbox helper"],
+        inMyChats: true,
         state: "not_connected"
       }
     ]);

@@ -23,7 +23,12 @@ import type {
   ConnectionTestCredentialRecord
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
-import { connectionBindings, connectionSetupSessions, productUsers } from "./schema";
+import {
+  connectionBindings,
+  connectionChatOptOuts,
+  connectionSetupSessions,
+  productUsers
+} from "./schema";
 
 // The rows of sign-in bindings and setup sessions. Every decision about time is the database
 // clock's at the statement (`clock_timestamp()`), so a lease or an expiry reads the same in
@@ -153,7 +158,10 @@ const bindingOf = (key: ConnectionBindingKey) =>
     eq(connectionBindings.subject, key.subject)
   );
 
-/** The only code that reads or writes `connection_bindings` and `connection_setup_sessions`. */
+/**
+ * The only code that reads or writes `connection_bindings`, `connection_setup_sessions` and
+ * `connection_chat_opt_outs`.
+ */
 export function createPostgresConnectionBindingOperations(
   db: PostgresConnection
 ): ConnectionBindingsStore {
@@ -673,6 +681,36 @@ export function createPostgresConnectionBindingOperations(
           )
         );
       return row;
+    },
+    async listConnectionChatOptOuts({ clientInstanceId, userId }) {
+      const rows = await db
+        .select({ connectionAssetId: connectionChatOptOuts.connectionAssetId })
+        .from(connectionChatOptOuts)
+        .where(
+          and(
+            eq(connectionChatOptOuts.clientInstanceId, clientInstanceId),
+            eq(connectionChatOptOuts.userId, userId)
+          )
+        );
+      return rows.map((row) => row.connectionAssetId);
+    },
+    async setConnectionInChats({ clientInstanceId, connectionAssetId, userId, inMyChats }) {
+      if (inMyChats) {
+        await db
+          .delete(connectionChatOptOuts)
+          .where(
+            and(
+              eq(connectionChatOptOuts.clientInstanceId, clientInstanceId),
+              eq(connectionChatOptOuts.connectionAssetId, connectionAssetId),
+              eq(connectionChatOptOuts.userId, userId)
+            )
+          );
+        return;
+      }
+      await db
+        .insert(connectionChatOptOuts)
+        .values({ clientInstanceId, connectionAssetId, userId, updatedAt: statementTime })
+        .onConflictDoNothing();
     },
     async sweepExpiredConnectionSetupSessions({ clientInstanceId }) {
       // Sessions are made by people who connect a Connection and live 15 minutes, so the

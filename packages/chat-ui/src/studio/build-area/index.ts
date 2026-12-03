@@ -109,6 +109,7 @@ export * from "./own-server-model";
 export { OwnServerAddDialog, type OwnServerAdded } from "./own-servers";
 export { MyConnectionsSection } from "./my-connections";
 export * from "./my-connections-model";
+export * from "./personal-connections-setting";
 export { OwnServerProposalCard } from "./own-server-proposal-card";
 export { OwnTokenDialog, ownTokenIssuesOf, saveOwnToken } from "./own-token";
 export {

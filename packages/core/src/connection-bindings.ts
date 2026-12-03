@@ -306,6 +306,24 @@ export interface ConnectionBindingsStore {
   /** Deletes a person's own token's binding. `false` where there was none. */
   deleteConnectionOwnSecret(key: ConnectionBindingKey): Promise<boolean>;
   /**
+   * The personal Connections, by asset id, the person keeps out of their own chats
+   * (PCONN-FOLLOW). Every other one is in them.
+   */
+  listConnectionChatOptOuts(input: {
+    clientInstanceId: ClientInstanceId;
+    userId: string;
+  }): Promise<string[]>;
+  /**
+   * Keeps one Connection out of the person's chats, or lets it in again. The caller has checked
+   * that the person switches their own, on a personal Connection they may use.
+   */
+  setConnectionInChats(input: {
+    clientInstanceId: ClientInstanceId;
+    connectionAssetId: string;
+    userId: string;
+    inMyChats: boolean;
+  }): Promise<void>;
+  /**
    * Writes a completed sign-in as a connected binding. `expectedRowVersion` is the version the
    * writer read: `null` creates the binding, a number replaces that version of it, as a new
    * sign-in does. Answers the stored binding, or `undefined` and writes nothing where the row

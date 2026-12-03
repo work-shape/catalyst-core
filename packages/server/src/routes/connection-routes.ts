@@ -12,6 +12,7 @@ import {
   connectionOAuthError,
   personalConnectionBrowserError,
   connectionOAuthReasonOf,
+  getSubjectUserId,
   isAppError,
   isAuthenticatedServicePrincipal,
   isFirstPartyPerson,
@@ -31,6 +32,7 @@ import { readConnectionAccess } from "../connections/connection-access";
 import { requestConnectionDiscovery } from "../connections/connection-jobs";
 import type { ConnectionManagementPort } from "../connections/connection-management-port";
 import type { Route } from "../http/route";
+import { isFirstPartyPerson as switchesOwnSetting } from "../users/operation-settings-service";
 
 type OAuthCallbackQuery = Parameters<ConnectionManagementPort["oauthComplete"]>[0]["query"];
 import type { ChatServerOptions } from "../types";
@@ -135,7 +137,10 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
         (await getWorkspaceAssetSnapshot(options, { kind: "personal" }, context.access)).agents.map(
           (agent) => ({
             title: resolveLocalizedString(agent.displayName, instanceLocale, "en"),
-            toolNames: agent.toolNames
+            toolNames: agent.toolNames,
+            ...(agent.personalConnections === undefined
+              ? {}
+              : { personalConnections: agent.personalConnections })
           })
         )
       )
@@ -365,6 +370,38 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
         { value: input.value, expectedVersion: input.expectedVersion },
         { actor: auditActorFromIdentity(context.actor), correlationId: context.correlationId }
       );
+    }
+  });
+  route.operation(apiOperations["connections.set_in_my_chats"], {
+    // The person's own switch on a Connection they may use; on an own server only its owner
+    // holds the right (PCONN-FOLLOW).
+    authorize: (input, { access }) => authorizeOn(access, CONNECTION_ACTIONS.use, input.name),
+    resource: connectionResource,
+    module: CONNECTIONS_MODULE,
+    // A switch is turned back as easily as it was turned off.
+    changeClass: "reversible",
+    execute: async (input, context) => {
+      // A person in their own signed-in browser: no key, CLI, service or embedding host.
+      // As the person's other switches for their own chats (`me.chat_skills.set`).
+      if (!switchesOwnSetting(context.actor) || context.origin.kind !== "user") {
+        throw new AppError(
+          "FORBIDDEN",
+          "user_only: a person switches their own Connections for their chats in their own signed-in session",
+          { reason: "user_only" }
+        );
+      }
+      const userId = getSubjectUserId(context.actor);
+      const switched = await required().setInMyChats(input.name, userId, input.inMyChats);
+      // Who switched which Connection on or off for their chats, nothing else.
+      await context.audit.record({
+        type: "user.connection_in_my_chats_changed",
+        status: "success",
+        actor: auditActorFromIdentity(context.actor),
+        correlationId: context.correlationId,
+        subject: userId,
+        metadata: { connectionName: switched.name, inMyChats: switched.inMyChats }
+      });
+      return switched;
     }
   });
   route.operation(apiOperations["connections.remove_test_credential"], {

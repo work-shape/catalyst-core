@@ -21,6 +21,7 @@ import type {
   SecretSource
 } from "@work-shape/catalyst-core";
 import { configAssets } from "./configAssets";
+import { productUsers } from "./users";
 
 const bytes = customType<{ data: Uint8Array; driverData: Uint8Array }>({
   dataType: () => "bytea"
@@ -184,6 +185,32 @@ export const connectionBindings = pgTable(
       "connection_bindings_lease_check",
       sql`(${table.leaseOwner} is null) = (${table.leaseExpiresAt} is null)`
     )
+  ]
+);
+
+/**
+ * The personal Connections a person keeps out of their own chats (PCONN-FOLLOW): a row is off,
+ * no row is on. It is keyed by the Connection, not by a sign-in, so it outlasts a disconnect and
+ * a reconnect, and it goes with the Connection and with the person's account.
+ */
+export const connectionChatOptOuts = pgTable(
+  "connection_chat_opt_outs",
+  {
+    connectionAssetId: text("connection_asset_id")
+      .notNull()
+      .references(() => configAssets.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => productUsers.id, { onDelete: "cascade" }),
+    clientInstanceId: text("client_instance_id").$type<ClientInstanceId>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull()
+  },
+  (table) => [
+    primaryKey({
+      name: "connection_chat_opt_outs_pk",
+      columns: [table.connectionAssetId, table.userId]
+    }),
+    index("connection_chat_opt_outs_user_idx").on(table.clientInstanceId, table.userId)
   ]
 );
 

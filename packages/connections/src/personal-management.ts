@@ -7,9 +7,11 @@ import {
   ownServersOn,
   ownerOnlyOwnerOf,
   parseConnectionOperationName,
+  personalConnectionLetIn,
   type AuditActor,
   type ConnectionBindingRecord,
-  type OperationResource
+  type OperationResource,
+  type PersonalConnectionsSetting
 } from "@work-shape/catalyst-core";
 import {
   connectionResourceOf,
@@ -25,6 +27,8 @@ import type { CatalogueEntryView, OwnServerEntryView } from "./catalogue/catalog
 interface ListedAgent {
   title: string;
   toolNames: readonly string[];
+  /** Which of the person's own Connections it lets in beside those it lists; unset is all. */
+  personalConnections?: PersonalConnectionsSetting;
 }
 
 /** A sign-in's binding, or a person's own token's (PMCP-6), as the lists below show it. */
@@ -42,7 +46,8 @@ function displayBinding(binding: ShownBinding | undefined) {
   };
 }
 
-function atCurrentOrigin<Binding extends ShownBinding>(
+/** The binding, where it was made for the origin the Connection reaches now; nothing otherwise. */
+export function atCurrentOrigin<Binding extends Pick<ConnectionBindingRecord, "origin">>(
   connection: StoredConnection,
   binding: Binding | undefined
 ): Binding | undefined {
@@ -102,7 +107,8 @@ export function createPersonalConnectionManagement(
      * MCP servers they added for themselves, which nobody else is listed, also while switched
      * off. `mayAddOwn` is whether they hold the right to add one in a first-party session; the
      * operator's switch is read here. `agents` are the agents the caller may read: each
-     * Connection names those that carry one of its tools.
+     * Connection names those that carry one of its tools or let it in. `inMyChats` on each is
+     * the person's own switch "Use in my chats" (PCONN-FOLLOW), on unless they turned it off.
      */
     async myConnections(
       userId: string,
@@ -110,7 +116,7 @@ export function createPersonalConnectionManagement(
       mayAddOwn = false,
       agents: readonly ListedAgent[] = []
     ) {
-      const [connections, bindings, ownSecrets] = await Promise.all([
+      const [connections, bindings, ownSecrets, optOuts] = await Promise.all([
         readConnections(deps),
         deps.stores.connections.listConnectionBindings({
           clientInstanceId: deps.clientInstanceId,
@@ -119,8 +125,13 @@ export function createPersonalConnectionManagement(
         deps.stores.connections.listConnectionOwnSecrets({
           clientInstanceId: deps.clientInstanceId,
           userId
+        }),
+        deps.stores.connections.listConnectionChatOptOuts({
+          clientInstanceId: deps.clientInstanceId,
+          userId
         })
       ]);
+      const outOfChats = new Set(optOuts);
       const byConnection = new Map(
         bindings
           .filter((binding) => binding.subject === `user:${userId}`)
@@ -147,12 +158,16 @@ export function createPersonalConnectionManagement(
             const entry = entries.find(
               (candidate) => candidate.id === connection.config.catalogue?.entry
             );
+            // The agents that get it in the person's private chats: those that list one of its
+            // tools, and those whose `personalConnections` lets it in (PCONN-FOLLOW).
             const usedBy = agents
-              .filter((agent) =>
-                agent.toolNames.some(
-                  (toolName) =>
-                    parseConnectionOperationName(toolName)?.connection === connection.config.name
-                )
+              .filter(
+                (agent) =>
+                  personalConnectionLetIn(agent.personalConnections, connection.config.name) ||
+                  agent.toolNames.some(
+                    (toolName) =>
+                      parseConnectionOperationName(toolName)?.connection === connection.config.name
+                  )
               )
               .map((agent) => agent.title);
             // Where each person pastes their own token, the token's binding is the state.
@@ -171,6 +186,7 @@ export function createPersonalConnectionManagement(
               ...(entry === undefined ? {} : { serviceTitle: entry.title, mark: entry.mark }),
               // A person's own server names no agent: its tools go to every agent that allows them.
               ...(ownServer === undefined ? { usedBy } : {}),
+              inMyChats: !outOfChats.has(connection.assetId),
               ...displayBinding(
                 takesOwnSecret(connection.config)
                   ? token
@@ -189,6 +205,27 @@ export function createPersonalConnectionManagement(
             ? { mayAdd: true, entries: ownServerEntries.map((entry) => structuredClone(entry)) }
             : { mayAdd: false }
       };
+    },
+    /**
+     * The person's own switch "Use in my chats" on one personal Connection, their own MCP
+     * servers included (PCONN-FOLLOW). The caller has checked that the person switches it
+     * themself and may use the Connection; another person's own server answers as missing.
+     */
+    async setInMyChats(name: string, userId: string, inMyChats: boolean) {
+      const connection = await personal(name);
+      if (
+        ownerOnlyOwnerOf(connection.config) !== undefined &&
+        !isOwnServerOwner({ id: userId }, connection.config)
+      ) {
+        throw new AppError("NOT_FOUND", `Connection '${name}' does not exist`);
+      }
+      await deps.stores.connections.setConnectionInChats({
+        clientInstanceId: deps.clientInstanceId,
+        connectionAssetId: connection.assetId,
+        userId,
+        inMyChats
+      });
+      return { name: connection.config.name, inMyChats };
     },
     async connectionPeople(name: string) {
       const connection = await personal(name);

@@ -31,6 +31,7 @@ import { useInvalidatePersonalConnections } from "../../shared/api/personal-conn
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { useSettingsPage } from "../../shared/settings-page-context";
 import { readRefusalDetails } from "./build-refusals";
+import { useInMyChatsSwitch } from "./in-my-chats-switch";
 import { markArt } from "./my-connections-model";
 import { ConnectionApprovalList, useApprovalChoice } from "./connection-approval";
 import {
@@ -184,6 +185,7 @@ export function OwnServerCard({
   // Before the person connected, the card is its name, what it is and Connect: its address and
   // its tools say something only once there is a sign-in behind them.
   const before = view !== "off" && row.state === "not_connected";
+  const inMyChats = useInMyChatsSwitch(row);
 
   /** Ends the person's sign-in, then deletes the server: one confirmation for both. */
   const remove = async () => {
@@ -215,7 +217,7 @@ export function OwnServerCard({
     <Card padding="md" className="grid min-w-0 gap-3 p-3" data-own-server-card={name}>
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <ServiceMark name={title} size="lg" showName={false} {...markArt(entry?.mark)} />
-        <div className="grid min-w-0 flex-1 basis-48 gap-1">
+        <div className="grid min-w-0 flex-1 basis-72 gap-1">
           <span className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="text-label wrap-anywhere">{title}</span>
             {view === "off" ? (
@@ -246,61 +248,69 @@ export function OwnServerCard({
           )}
           {view === "off" ? (
             <span className="text-caption text-muted-foreground">{t("ownServers.offText")}</span>
+          ) : inMyChats.off ? (
+            <span className="text-caption text-muted-foreground">
+              {t("myConnections.inMyChatsOff")}
+            </span>
           ) : tools === 0 && !before ? (
             <span className="text-caption text-muted-foreground" data-own-server-no-tools-yet="">
               {t("myConnections.noToolsYet")}
             </span>
           ) : null}
         </div>
-        <span className="flex flex-wrap items-center gap-2">
-          {signIn.state.phase === "waiting" ? (
-            <Button size="sm" variant="outline" data-sign-in-cancel="" onClick={signIn.cancel}>
-              {t("connectionSignIn.cancel")}
-            </Button>
-          ) : token && view !== "off" ? (
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
+          {inMyChats.control}
+          <span className="flex flex-wrap items-center gap-2">
+            {signIn.state.phase === "waiting" ? (
+              <Button size="sm" variant="outline" data-sign-in-cancel="" onClick={signIn.cancel}>
+                {t("connectionSignIn.cancel")}
+              </Button>
+            ) : token && view !== "off" ? (
+              <Button
+                size="sm"
+                variant={connect === undefined ? "outline" : "primary"}
+                data-own-server-replace-token={token.version === undefined ? "set" : "replace"}
+                onClick={() => setPasting(true)}
+              >
+                {t(token.version === undefined ? "ownServers.setToken" : "ownServers.replaceToken")}
+              </Button>
+            ) : connect ? (
+              <Button
+                size="sm"
+                variant={connect === "connect" ? "primary" : "outline"}
+                loading={signIn.busy}
+                data-own-server-connect={connect}
+                onClick={signIn.connect}
+              >
+                {t(
+                  connect === "connect"
+                    ? "personalConnections.connect"
+                    : "personalConnections.reconnect"
+                )}
+              </Button>
+            ) : null}
+            {view === "off" || before ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                data-own-server-change-tools=""
+                onClick={() => setChanging(true)}
+              >
+                {t("ownServers.changeTools")}
+              </Button>
+            )}
             <Button
               size="sm"
-              variant={connect === undefined ? "outline" : "primary"}
-              data-own-server-replace-token={token.version === undefined ? "set" : "replace"}
-              onClick={() => setPasting(true)}
+              variant={before ? "ghost" : "outline"}
+              data-own-server-remove=""
+              onClick={() => setAsking(true)}
             >
-              {t(token.version === undefined ? "ownServers.setToken" : "ownServers.replaceToken")}
+              {t("ownServers.remove")}
             </Button>
-          ) : connect ? (
-            <Button
-              size="sm"
-              variant={connect === "connect" ? "primary" : "outline"}
-              loading={signIn.busy}
-              data-own-server-connect={connect}
-              onClick={signIn.connect}
-            >
-              {t(
-                connect === "connect"
-                  ? "personalConnections.connect"
-                  : "personalConnections.reconnect"
-              )}
-            </Button>
-          ) : null}
-          {view === "off" || before ? null : (
-            <Button
-              size="sm"
-              variant="outline"
-              data-own-server-change-tools=""
-              onClick={() => setChanging(true)}
-            >
-              {t("ownServers.changeTools")}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant={before ? "ghost" : "outline"}
-            data-own-server-remove=""
-            onClick={() => setAsking(true)}
-          >
-            {t("ownServers.remove")}
-          </Button>
+          </span>
         </span>
       </div>
+      {inMyChats.problem}
       {signIn.state.phase === "waiting" || signIn.state.phase === "failed" ? (
         <SignInBody signIn={signIn} />
       ) : null}

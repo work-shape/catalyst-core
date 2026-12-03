@@ -175,6 +175,7 @@
 {"name":"storage.orphaned_files_deleted","legacy":true,"audited":true,"phases":["after"]}
 {"name":"transcription.completed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"user.chat_skill_changed","legacy":false,"audited":true,"phases":["after"]}
+{"name":"user.connection_in_my_chats_changed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"user.created","legacy":true,"audited":true,"phases":["after"]}
 {"name":"user.deleted","legacy":true,"audited":true,"phases":["after"]}
 {"name":"user.deletion_requested","legacy":true,"audited":true,"phases":["after"]}

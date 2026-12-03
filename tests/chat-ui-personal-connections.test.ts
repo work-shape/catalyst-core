@@ -50,8 +50,14 @@ describe("a person's own sign-in", () => {
   it("waits on the reader's own row, and on nothing where there is none", () => {
     const answer = {
       connections: [
-        { name: "gmail", title: "Gmail", state: "connected" as const, connectedAt: CONNECTED_AT },
-        { name: "outlook", title: "Outlook", state: "not_connected" as const }
+        {
+          name: "gmail",
+          title: "Gmail",
+          state: "connected" as const,
+          connectedAt: CONNECTED_AT,
+          inMyChats: true
+        },
+        { name: "outlook", title: "Outlook", state: "not_connected" as const, inMyChats: true }
       ]
     };
     const gmail = ownSignInOf(answer, "gmail");

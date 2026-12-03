@@ -2,7 +2,8 @@ import {
   CHAT_MESSAGE_ROLES,
   CONFIG_ASSET_KINDS,
   CONVERSATION_KINDS,
-  CONVERSATION_VISIBILITIES
+  CONVERSATION_VISIBILITIES,
+  type PersonalConnectionsSetting
 } from "@work-shape/catalyst-asset-schemas";
 import type { ActiveRunSummary, AgentRunProjection } from "./agent-runtime";
 import type { AssetScope } from "./asset-kinds";
@@ -148,6 +149,12 @@ export interface ConversationOfferSource {
      * offers them: a caller that does not say offers none.
      */
     agentOwnServers?: boolean;
+    /**
+     * Which of the person's own connected Connections the agent lets in (`personalConnections`,
+     * PCONN-FOLLOW), `all` where the agent leaves it unset. A caller that does not say offers
+     * none.
+     */
+    agentPersonalConnections?: PersonalConnectionsSetting;
     /** The person the run acts for; the tools they may not call are withheld. */
     user?: AuthenticatedUser;
     /**

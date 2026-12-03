@@ -1485,6 +1485,13 @@
       "when": 1795777132219,
       "tag": "0211_connection_oauth_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1796295349218,
+      "tag": "0212_connection_chat_opt_outs",
+      "breakpoints": true
     }
   ]
 }
