@@ -233,16 +233,16 @@ export function StagingBanner({ environment }: { environment: string }) {
 
 /**
  * The header of the chat: the button that opens the rail's drawer under 768 px and the agent
- * selector. From 768 px up, on a conversation with no surface beside it, the header is no band:
- * the thread scrolls to the window's top and the controls float over it on a light fade, each on
- * an opaque backdrop of its own, so scrolled text never shows through them. Everywhere else it is
- * a solid band, which ends where a surface beside it begins, so nothing that scrolls passes under
- * the controls. Outside a conversation it gives way to a pinned detail head, which is a band of
- * its own: the controls float over its start.
+ * selector. From 768 px up, on a conversation with no surface beside it, the header has no edge:
+ * it is the page's background down to the controls' lower edge and fades out below them, so a
+ * scrolled message fades away under the controls and none reads behind, beside or between them.
+ * Everywhere else it is a solid band, which ends where a surface beside it begins, so nothing
+ * that scrolls passes under the controls. Outside a conversation it gives way to a pinned detail
+ * head, which is a band of its own: the controls float over its start.
  *
- * The band's fade reaches 1rem below it. At rest nothing stands under the band, the fade or the
- * floating controls: a thread starts 5rem down, and a page starts below the band in a narrow
- * window. Only what has scrolled up passes under them.
+ * The solid band's fade reaches 1rem below it. At rest nothing stands under the band or a fade:
+ * a thread starts 5rem down, and a page starts below the band in a narrow window. Only what has
+ * scrolled up passes under them.
  */
 export function WorkspaceChrome({
   agentDisplay,
@@ -260,7 +260,7 @@ export function WorkspaceChrome({
   agents: SafeConfig["agents"];
   /**
    * True on a conversation: the band stands at phone width and beside a surface, whatever the
-   * surface shows; from 768 px up with nothing beside it the controls float over the thread.
+   * surface shows; from 768 px up with nothing beside it the band fades out below the controls.
    * Elsewhere the band gives way where the main area holds a pinned detail head.
    */
   conversation: boolean;
@@ -278,7 +278,7 @@ export function WorkspaceChrome({
 }) {
   const { t } = useTranslation();
   const besideSurface = surfaceBesideWidth > 0;
-  // A conversation alone in the main area: from 768 px up the controls float over the thread.
+  // A conversation alone in the main area: from 768 px up the band fades out below the controls.
   const floating = conversation && !besideSurface;
 
   return (
@@ -290,9 +290,8 @@ export function WorkspaceChrome({
         // from 768 px up it holds nothing and is gone: a page's title line there is 56 px down,
         // where the band and its fade would cover it.
         !conversation && "md:hidden",
-        // From 768 px up a conversation alone scrolls to the window's top: no band and no 1rem
-        // fade, only the light fade below. At phone width the band stays, as the controls take
-        // most of the line there.
+        // From 768 px up a conversation alone has no band with an edge: the fade below stands in
+        // for it. At phone width the band stays, as the controls take most of the line there.
         floating && "md:bg-transparent md:after:hidden",
         // A pinned detail head, and a sub-rail whose area name stands beside that button, are
         // bands of their own.
@@ -311,24 +310,18 @@ export function WorkspaceChrome({
       style={{ right: surfaceBesideWidth }}
       inert={covered}
     >
-      {/* Keeps the floating controls legible once messages pass underneath. */}
+      {/*
+       * The page's background down to the controls' lower edge (3rem of the 4rem), gone at the
+       * header's own: the thread fades out under the controls.
+       */}
       {floating ? (
         <div
           data-header-fade=""
-          className="pointer-events-none absolute inset-x-0 -top-px bottom-0 -z-10 bg-gradient-to-b from-background/25 via-background/3 to-transparent max-md:hidden"
+          className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-background from-75% to-transparent max-md:hidden"
           aria-hidden="true"
         />
       ) : null}
-      <div
-        data-header-controls=""
-        className={cn(
-          "pointer-events-auto flex min-w-0 items-center gap-2",
-          // Over the thread the controls keep an opaque backdrop: the band no longer gives one.
-          // Square and 0.5rem past the controls on each side, so no corner or edge of them meets
-          // the text, and the controls keep their place.
-          floating && "md:-m-2 md:bg-background md:p-2"
-        )}
-      >
+      <div data-header-controls="" className="pointer-events-auto flex min-w-0 items-center gap-2">
         <IconButton className="md:hidden" label={t("openSidebar")} onClick={onOpenSidebar}>
           <PanelLeft aria-hidden="true" />
         </IconButton>
@@ -345,10 +338,7 @@ export function WorkspaceChrome({
       {conversation && trailing ? (
         <div
           data-header-trailing=""
-          className={cn(
-            "pointer-events-auto ml-auto flex min-w-0 items-center gap-1",
-            floating && "md:-m-2 md:bg-background md:p-2"
-          )}
+          className="pointer-events-auto ml-auto flex min-w-0 items-center gap-1"
         >
           {trailing}
         </div>
