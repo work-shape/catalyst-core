@@ -17,7 +17,6 @@ import { FileTypeIcon } from "../files/file-type-icon";
 import { ContextIndicator } from "./context-indicator";
 import { useComposerFocusRequest } from "./composer-focus-request";
 import { ModelPicker } from "./model-picker";
-import { OwnConnectionsSwitch } from "./own-connections";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import { FollowUpQueue, useFollowUpQueue } from "./follow-up-queue";
 import { holdsFiles, shouldQueueSend, type SendBlock } from "./send-block";
@@ -519,7 +518,6 @@ export function AssistantComposer({
                 />
               </div>
             ) : null}
-            <OwnConnectionsSwitch />
             <ModelPicker
               models={selectableModels}
               personalData={personalData}

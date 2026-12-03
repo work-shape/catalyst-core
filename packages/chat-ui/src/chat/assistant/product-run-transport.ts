@@ -33,11 +33,6 @@ export interface ProductRunTransportOptions {
   /** Whether the person sends this text despite the warnings of the guardrails on it (GR-4). */
   acceptsGuardrailWarnings?: (text: string) => boolean;
   /**
-   * The person's own Connections switched off for the chat, where they changed the composer's
-   * switch (PCONN-FOLLOW); nothing keeps the chat's list.
-   */
-  personalConnectionsOff?: () => string[] | undefined;
-  /**
    * The send failed. True where the guardrails refused the message, which the composer then
    * shows. The send then ends without an error, which the thread would show on the last
    * answer: the caller puts the text back into the composer once it has finished.
@@ -90,8 +85,7 @@ export class ProductConversationRunTransport implements ChatTransport<UIMessage>
       idempotencyKey,
       locale: this.options.locale,
       text,
-      ...(this.options.acceptsGuardrailWarnings?.(text) ? { acceptGuardrailWarnings: true } : {}),
-      personalConnectionsOff: this.options.personalConnectionsOff?.()
+      ...(this.options.acceptsGuardrailWarnings?.(text) ? { acceptGuardrailWarnings: true } : {})
     };
     const conversationId = this.options.selectedConversationId;
     let response: StartConversationRunResponse | QueuedConversationMessage;
@@ -149,8 +143,7 @@ export async function startProductConversationRun({
   text,
   visibility,
   projectId,
-  acceptGuardrailWarnings,
-  personalConnectionsOff
+  acceptGuardrailWarnings
 }: {
   agentName?: string;
   modelBindingId?: string;
@@ -167,8 +160,6 @@ export async function startProductConversationRun({
   projectId?: string;
   /** The person sends the message despite the guardrails' warnings on it (GR-4). */
   acceptGuardrailWarnings?: boolean;
-  /** The person's own Connections switched off for the chat; left out, it keeps its list. */
-  personalConnectionsOff?: string[] | undefined;
 }): Promise<StartConversationRunResponse> {
   const request = runStartRequest({
     agentName,
@@ -177,8 +168,7 @@ export async function startProductConversationRun({
     idempotencyKey,
     locale,
     text,
-    acceptGuardrailWarnings,
-    personalConnectionsOff
+    acceptGuardrailWarnings
   });
 
   if (conversationId) {
@@ -225,7 +215,6 @@ export async function sendProductConversationMessage({
   locale: LocaleCode;
   text: string;
   acceptGuardrailWarnings?: boolean;
-  personalConnectionsOff?: string[] | undefined;
 }): Promise<StartConversationRunResponse | QueuedConversationMessage> {
   return client.conversations.runs.start({
     params: { conversationId },
@@ -240,8 +229,7 @@ function runStartRequest({
   idempotencyKey,
   locale,
   text,
-  acceptGuardrailWarnings,
-  personalConnectionsOff
+  acceptGuardrailWarnings
 }: {
   agentName?: string;
   modelBindingId?: string;
@@ -250,13 +238,10 @@ function runStartRequest({
   locale: LocaleCode;
   text: string;
   acceptGuardrailWarnings?: boolean;
-  personalConnectionsOff?: string[] | undefined;
 }) {
   return {
     idempotencyKey,
     ...(acceptGuardrailWarnings ? { acceptGuardrailWarnings: true as const } : {}),
-    // An empty list switches every one on again, so it goes too.
-    ...(personalConnectionsOff ? { personalConnectionsOff } : {}),
     ...(agentName ? { agentName } : {}),
     ...(modelBindingId ? { modelBindingId } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
