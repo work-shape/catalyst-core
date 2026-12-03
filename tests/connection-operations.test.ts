@@ -12,8 +12,13 @@ import type {
   ConnectorOperationDescriptor,
   JsonValue
 } from "@work-shape/catalyst-core";
-import { asApiCredentialId, type OperationOrigin } from "@work-shape/catalyst-core";
-import { clientInstanceId } from "./support/access-instance";
+import {
+  asApiCredentialId,
+  asUserId,
+  createPlatformId,
+  type OperationOrigin
+} from "@work-shape/catalyst-core";
+import { agent, clientInstanceId } from "./support/access-instance";
 import {
   DEFAULT_LIMITS,
   URL_OF_HOST,
@@ -475,6 +480,75 @@ describe("a call of a Connection's operation", () => {
     });
   });
 
+  it("lets a person in a run of an agent call a shared Connection's tool the agent carries, without connection.use (CONN-WHO-2)", async () => {
+    const t = await fixture();
+    await t.seed("crm");
+    const origin = await carryingAgentRun(t, ["connection.crm.echo"]);
+
+    const outcome = await t.invoke(t.kai, "connection.crm.echo", { text: "hello" }, { origin });
+
+    expect(outcome.result).toMatchObject({ status: "done", output: { text: "hello" } });
+  });
+
+  it("still asks connection.use of a deny, a key, a Workflow's agent step and a tool only the run lists (CONN-WHO-2)", async () => {
+    const t = await fixture();
+    const assetId = await t.seed("crm", {
+      operations: [operationOf("echo", { exposure: ["agent", "outside"] })]
+    });
+    const origin = await carryingAgentRun(t, ["connection.crm.echo"]);
+    const refused = { status: "denied", reason: { action: "connection.use" } };
+    const call = (actor = identityOf(t.kai)) =>
+      runOperation(
+        {
+          operation: "connection.crm.echo",
+          effect: "reading",
+          input: { text: "hello" },
+          actor,
+          origin,
+          correlationId: "corr_test"
+        },
+        t.operationCalls.deps
+      );
+
+    // A key: the agent's chat started from the API asks the key's person.
+    expect(
+      (
+        await call({
+          ...identityOf(t.kai),
+          delegatedActor: {
+            kind: "api_key",
+            id: asApiCredentialId("cred_key"),
+            displayLabel: "Laptop",
+            authSource: "personal_api_key"
+          },
+          keyScopes: ["connection.use"]
+        })
+      ).result
+    ).toMatchObject(refused);
+    // A Workflow's agent step: its tools are its Workflow's.
+    const getRun = t.stores.agentRuns.getAgentRun.bind(t.stores.agentRuns);
+    const spy = vi.spyOn(t.stores.agentRuns, "getAgentRun").mockImplementation(async (input) => {
+      const run = await getRun(input);
+      return run && { ...run, workflowStepRunId: "wfs_test" };
+    });
+    expect((await call()).result).toMatchObject(refused);
+    spy.mockRestore();
+    // A tool the run lists and the agent's definition does not, such as one bound to a subject.
+    await applyAtCurrentRevisions(t.stores.configAssets, {
+      clientInstanceId,
+      mutations: [{ type: "upsert", kind: "agent", name: "assistant", config: agent("assistant") }]
+    });
+    expect((await call()).result).toMatchObject(refused);
+    // A deny wins over the agent.
+    await carryingAgentRun(t, ["connection.crm.echo"]);
+    await t.grant(t.kai.id, "connection.use", { assetId }, "deny");
+    expect((await call()).result).toMatchObject({
+      status: "denied",
+      reason: { action: "connection.use", reason: "denied" }
+    });
+    expect(t.executed).toEqual([]);
+  });
+
   it("does not let a connection.use grant on one Connection cover another", async () => {
     const t = await fixture();
     const granted = await t.seed("crm");
@@ -873,3 +947,55 @@ describe("the names of a Connection's tools", () => {
     expect(getAsset).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * The agent `assistant` as stored, carrying `toolNames`, and a run of it for Kai in his own
+ * chat: the origin of a call the run makes of the Connection's echo.
+ */
+async function carryingAgentRun(
+  t: Awaited<ReturnType<typeof fixture>>,
+  toolNames: string[]
+): Promise<OperationOrigin> {
+  await applyAtCurrentRevisions(t.stores.configAssets, {
+    clientInstanceId,
+    mutations: [
+      {
+        type: "upsert",
+        kind: "agent",
+        name: "assistant",
+        config: agent("assistant", { toolNames })
+      }
+    ]
+  });
+  t.state.agentTools.set("assistant", toolNames);
+  const workspace = await t.stores.workspaces.ensurePersonalWorkspace({
+    clientInstanceId,
+    userId: asUserId(t.kai.id)
+  });
+  const chat = await t.stores.conversations.createConversation({
+    clientInstanceId,
+    collaborationWorkspaceId: workspace.id,
+    createdByUserId: t.kai.id,
+    createdByExternalUserId: identityOf(t.kai).externalUserId,
+    visibility: "private",
+    title: "Agent tools",
+    retainedUntil: "2099-01-01T00:00:00.000Z"
+  });
+  const message = await t.stores.conversations.appendMessage({
+    clientInstanceId,
+    conversationId: chat.id,
+    role: "user",
+    text: "hello"
+  });
+  const run = await t.stores.agentRuns.createAgentRun({
+    id: createPlatformId<"AgentRunId">("run"),
+    clientInstanceId,
+    conversationId: chat.id,
+    ownerUserId: t.kai.id,
+    inputMessageId: message.id,
+    agentName: "assistant",
+    correlationId: "corr_agent_tools",
+    startedAt: "2026-12-03T00:00:00.000Z"
+  });
+  return { ...agentOrigin("connection.crm.echo"), agentRunId: run.id, conversationId: chat.id };
+}

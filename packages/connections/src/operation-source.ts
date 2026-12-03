@@ -5,6 +5,7 @@ import {
   connectionCallsArePersonal,
   connectionOperationName,
   exposureOfOrigin,
+  getSubjectUserId,
   isAuthenticatedServicePrincipal,
   isOutsideCall,
   parseConnectionOperationName,
@@ -179,6 +180,13 @@ async function authorizeCall(
     ? context.access.authorize(CONNECTION_ACTIONS.use, resource)
     : { allowed: false as const, reason: "outside_key_scope" as const };
   if (decision.allowed) return { allowed: true };
+  // Only the lack of a grant gives way to the agent: a deny of `connection.use` still refuses.
+  if (
+    decision.reason === "no_grant" &&
+    (await agentCarriesSharedTool(deps, connection, operation, context))
+  ) {
+    return { allowed: true };
+  }
   return {
     allowed: false,
     action: CONNECTION_ACTIONS.use,
@@ -190,6 +198,57 @@ async function authorizeCall(
       context.origin.kind === "agent" ? connection.config.displayName : undefined
     )
   };
+}
+
+/** An agent's definition as this check reads it: the tools it carries. */
+const agentToolNamesSchema = z.object({ toolNames: z.array(z.string()) });
+
+/**
+ * Whether the call is an agent's call of a shared Connection's tool that the agent's own
+ * definition carries, made in a run of a person (CONN-WHO-2). Giving an agent such a tool hands
+ * the Connection to whoever may use the agent, so that person needs no `connection.use` on it.
+ * That they may use the agent was asked as the run started, and is asked again before a call
+ * that waited is executed; that the agent lists the tool is asked of every agent call before
+ * this check. A personal Connection, a person's own server, a key, a service principal, a
+ * Workflow's agent step, a draft's preview, a code tool's handler call and a tool the server
+ * binds to a conversation's subject are not such a call.
+ */
+async function agentCarriesSharedTool(
+  deps: ConnectionOperationSourceDeps,
+  connection: StoredConnection,
+  operation: ConnectionOperationConfig,
+  context: OperationAuthorizeContext
+): Promise<boolean> {
+  const { actor, origin } = context;
+  if (
+    origin.kind !== "agent" ||
+    origin.byTool !== undefined ||
+    origin.draft !== undefined ||
+    origin.boundBy !== undefined ||
+    origin.toolName !== connectionOperationName(connection.config.name, operation.name) ||
+    isAuthenticatedServicePrincipal(actor) ||
+    isOutsideCall(actor, origin) ||
+    connectionCallsArePersonal(connection.config, connection.type) ||
+    ownerOnlyOwnerOf(connection.config) !== undefined
+  ) {
+    return false;
+  }
+  const { clientInstanceId, stores } = deps;
+  const [run, agent] = await Promise.all([
+    stores.agentRuns.getAgentRun({ clientInstanceId, runId: origin.agentRunId }),
+    stores.configAssets.getConfigAsset({ clientInstanceId, kind: "agent", name: origin.agentName })
+  ]);
+  if (
+    run === undefined ||
+    run.workflowStepRunId !== undefined ||
+    run.agentName !== origin.agentName ||
+    run.ownerUserId !== getSubjectUserId(actor) ||
+    agent?.status !== "active"
+  ) {
+    return false;
+  }
+  const parsed = agentToolNamesSchema.safeParse(agent.config);
+  return parsed.success && parsed.data.toolNames.includes(origin.toolName);
 }
 
 /**
