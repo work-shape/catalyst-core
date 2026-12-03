@@ -157,6 +157,7 @@ describe("every operation of the catalog", () => {
   it("asks a scope of every operation but the reference, the context read and the sign-in callback", () => {
     expect(unscoped.map(({ name }) => name)).toEqual([
       "connections.oauth_complete",
+      "connections.oauth_complete_connection",
       "platform.context.get",
       "platform.docs.get",
       "openapi.get",

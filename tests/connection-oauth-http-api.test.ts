@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { CONNECTION_OAUTH_CALLBACK_PATH } from "@work-shape/catalyst-core";
 import { captureProcessOutput, dumpDatabaseText, findLeak } from "./support/test-connector";
 import {
+  INSTANCE_REDIRECT_URI,
   REST_CLIENT_ID,
   REST_CONNECTION,
-  callbackPathOf,
   createOAuthWorld,
   landingOf,
-  redirectUriOf,
   type OAuthWorld
 } from "./support/oauth-sign-in-world";
 import { withTestSql } from "./support/test-sql";
@@ -169,7 +169,7 @@ describe("an http_api Connection that signs in with OAuth", () => {
     );
     expect(asked.get("client_id")).toBe(REST_CLIENT_ID);
     expect(asked.get("code_challenge_method")).toBe("S256");
-    expect(asked.get("redirect_uri")).toBe(redirectUriOf(REST_CONNECTION));
+    expect(asked.get("redirect_uri")).toBe(INSTANCE_REDIRECT_URI);
     expect(asked.get("scope")).toBe("sample.read");
     expect(asked.has("resource")).toBe(false);
     expect(world.oauth.lastExtraParams()).toEqual({ access_type: "offline", prompt: "consent" });
@@ -185,7 +185,7 @@ describe("an http_api Connection that signs in with OAuth", () => {
     expect(read.binding).toMatchObject({ state: "connected", scopes: ["sample.read"] });
     expect(read.oauth).toEqual({
       registration: "preregistered",
-      redirectUri: redirectUriOf(REST_CONNECTION),
+      redirectUri: INSTANCE_REDIRECT_URI,
       providerHost: new URL(world.sample).host
     });
     // The client secret and the token set, each in the Secret Store and nowhere else.
@@ -410,7 +410,7 @@ describe("an http_api Connection with the client credentials grant", () => {
   it("keeps the client secret, the codes and every token out of logs, answers and the database", async () => {
     const logged = output?.stop() ?? "";
     output = undefined;
-    expect(logged).not.toContain(callbackPathOf(REST_CONNECTION));
+    expect(logged).not.toContain(CONNECTION_OAUTH_CALLBACK_PATH);
     const database = await dumpDatabaseText();
     const everything = [...world.secrets, world.restClientSecret];
     expect(everything.length).toBeGreaterThan(6);

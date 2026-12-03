@@ -145,12 +145,11 @@ describe("OAuth catalogue parts", () => {
     ).toThrow("default credential mode");
   });
 
-  it("names the instance's redirect URI for an OAuth part's fixed name, and none without a public address", () => {
-    const callback = (name: string) =>
-      `https://chat.example.test/api/v1/connections/${name}/oauth/callback`;
+  it("names the instance's one redirect URI on an OAuth part, and none without a public address", () => {
+    const callback = () => "https://chat.example.test/api/v1/connections/oauth/callback";
     const offered = connectorTypeOffers(registry(), catalogue(), callback);
     expect(offered.entries[0]?.parts[0]?.redirectUri).toBe(
-      "https://chat.example.test/api/v1/connections/sample-oauth/oauth/callback"
+      "https://chat.example.test/api/v1/connections/oauth/callback"
     );
     const unnamed = connectorTypeOffers(registry(), catalogue(), () => undefined);
     expect(unnamed.entries[0]?.parts[0]).not.toHaveProperty("redirectUri");
@@ -166,14 +165,13 @@ describe("OAuth catalogue parts", () => {
         }))
       }))
     };
-    const callback = (name: string) =>
-      `https://chat.example.test/api/v1/connections/${name}/oauth/callback`;
+    const callback = () => "https://chat.example.test/api/v1/connections/oauth/callback";
     expect(
       connectorTypeOffers(registry(), withLine, callback).entries[0]?.parts[0]?.prerequisites
     ).toEqual([
       {
         text: "Redirect URI",
-        value: "https://chat.example.test/api/v1/connections/sample-oauth/oauth/callback"
+        value: "https://chat.example.test/api/v1/connections/oauth/callback"
       }
     ]);
     expect(

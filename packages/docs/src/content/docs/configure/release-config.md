@@ -1054,8 +1054,8 @@ infrastructure:
   secret the provider refuses keeps the sign-ins too.
 - Removing a client, or changing its `clientId` or `tenant`, ends the sign-ins made with it at
   the next start: they need a new connect.
-- The provider app must list the redirect URI of each part's Connection,
-  `<publicUrl>/api/v1/connections/<part name>/oauth/callback`.
+- The provider app must list the instance's redirect URI,
+  `<publicUrl>/api/v1/connections/oauth/callback`, once for every part.
 
 ## Rate limits
 

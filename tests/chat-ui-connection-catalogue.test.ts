@@ -422,11 +422,8 @@ describe("the access a sign-in asks for", () => {
       resultShapers: sampleResultShapers
     });
     const offered = required(
-      connectorTypeOffers(
-        createConnectorTypeRegistry([]),
-        catalogue,
-        (name) => `${REDIRECT}#${name}`
-      ).entries[0]?.parts[0]
+      connectorTypeOffers(createConnectorTypeRegistry([]), catalogue, () => REDIRECT).entries[0]
+        ?.parts[0]
     );
     const view = required(catalogue.entries[0]?.parts[0]);
     for (const enabled of [[], ["listCustomers"]]) {

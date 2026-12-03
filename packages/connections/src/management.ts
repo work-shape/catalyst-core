@@ -75,6 +75,7 @@ import { registeredClientOf } from "./oauth/client-registration";
 import { createSignInEnding } from "./oauth/sign-in-ending";
 import {
   createConnectionSignIn,
+  registersOwnClient,
   signInLandingUrl,
   type ConnectionSignIn,
   type ConnectionSignInDeps
@@ -628,7 +629,14 @@ export function createConnectionManagement(
     const settings = type.settingsSchema.safeParse(config.settings);
     const chosen = settings.success ? type.signIn.oauthSettings(settings.data) : {};
     const registered = registeredClientOf(connection.state?.oauthClient);
-    const redirectUri = signIn.redirectUri(config.name);
+    // The instance's one redirect URI, the address an admin registers a client with; a client
+    // the instance registered by DCR keeps the Connection's own.
+    const redirectUri =
+      registered !== undefined &&
+      settings.success &&
+      registersOwnClient(type, type.signIn, settings.data)
+        ? signIn.redirectUri(config.name)
+        : signIn.redirectUri();
     // A server the settings name shows the host of its authorization address; a registration
     // made by DCR the host of the server it was made at.
     const named = settings.success ? type.oauthEndpoints?.(settings.data) : undefined;
@@ -1228,12 +1236,10 @@ export function createConnectionManagement(
     setOAuthApp: oauthApps.setOAuthApp,
 
     async connectorTypes(mayManageOAuthApps = false) {
-      return connectorTypeOffers(
-        deps.connectorTypes,
-        deps.catalogue,
-        (name) => signIn.redirectUri(name),
-        { byServer: await oauthApps.oauthApps(), mayEnter: mayManageOAuthApps }
-      );
+      return connectorTypeOffers(deps.connectorTypes, deps.catalogue, () => signIn.redirectUri(), {
+        byServer: await oauthApps.oauthApps(),
+        mayEnter: mayManageOAuthApps
+      });
     },
 
     async listTools(readable) {

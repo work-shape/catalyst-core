@@ -30,6 +30,7 @@ export const connectionsModule = defineModule({
     "connections.oauth_start",
     "connections.oauth_sign_in",
     "connections.oauth_complete",
+    "connections.oauth_complete_connection",
     "connections.disconnect",
     "connections.person_context",
     "connections.set_person_context",
