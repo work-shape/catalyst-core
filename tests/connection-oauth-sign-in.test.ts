@@ -102,9 +102,10 @@ describe("a shared OAuth sign-in", () => {
     expect(await test("dcr", alice)).toBe("ready");
     const read = await detail("dcr", alice);
     expect(read.binding).toMatchObject({ state: "connected", scopes: ["sample.read"] });
+    // The address an admin would register a client with; the DCR client keeps its own.
     expect(read.oauth).toEqual({
       registration: "dcr",
-      redirectUri: redirectUriOf("dcr"),
+      redirectUri: INSTANCE_REDIRECT_URI,
       providerHost: new URL(world.sample).host
     });
     expect(

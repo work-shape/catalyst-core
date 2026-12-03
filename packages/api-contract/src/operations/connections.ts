@@ -118,8 +118,9 @@ const connectionOAuthSchema = z.object({
   /** `preregistered` where the settings name the client id the provider issued. */
   registration: z.enum(CONNECTION_OAUTH_REGISTRATIONS),
   /**
-   * The address the provider sends the browser back to. A pre-registered client needs it
-   * entered at the provider. Missing while release config sets no `instance.publicUrl`.
+   * The instance's one redirect URI, which a pre-registered client needs entered at the
+   * provider. A client the instance registered by DCR uses its Connection's own address, which
+   * nobody enters. Missing while release config sets no `instance.publicUrl`.
    */
   redirectUri: z.string().optional(),
   /** The host of the authorization server a registration was made at. */
@@ -437,8 +438,8 @@ export const connectorTypeOffersSchema = z.object({
             ),
             hosts: z.array(z.string()),
             /**
-             * For an OAuth part: the instance's redirect URI for the part's fixed name, to
-             * register at the provider. Missing while release config sets no public address.
+             * For an OAuth part: the instance's one redirect URI, to register at the provider.
+             * Missing while release config sets no public address.
              */
             redirectUri: z.string().optional(),
             /**
