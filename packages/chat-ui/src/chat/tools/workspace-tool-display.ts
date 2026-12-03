@@ -10,13 +10,18 @@ export interface ToolDetailSection {
 }
 
 export interface WorkspaceToolDisplayProjection {
-  actionLabel: string;
+  /**
+   * The line of the call in words, in place of the tool's title: what the agent said a command
+   * does. Never the command itself, which the opened call shows.
+   */
+  title?: string;
+  actionLabel?: string;
   summary?: string;
   sections: ToolDetailSection[];
 }
 
 const MAX_LISTED_NAMES = 3;
-const MAX_COMMAND_LABEL_CHARS = 320;
+const MAX_COMMAND_TITLE_CHARS = 120;
 const MAX_COMMAND_DISPLAY_CHARS = 5000;
 const MAX_FAILURE_PREVIEW_CHARS = 1800;
 const MAX_FAILURE_STRING_CHARS = 320;
@@ -64,27 +69,18 @@ export function readWorkspaceToolErrorText(input: {
   return isFailedWorkspaceExecResult(input) ? "Workspace command failed" : undefined;
 }
 
-export function formatWorkspaceCommandActionLabel(command: string): string | undefined {
-  const commandDisplay = sanitizeWorkspaceCommandDisplay(command);
-  if (!commandDisplay) {
-    return undefined;
-  }
-  const inlineCommand = commandDisplay
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .join(" ");
-  return boundInlineText(inlineCommand, MAX_COMMAND_LABEL_CHARS);
+/** What the agent said a command does, on one line, or nothing where it said nothing. */
+export function readWorkspaceExecTitle(args: unknown): string | undefined {
+  const summary = isRecord(args) ? readString(args.summary) : undefined;
+  const line = summary?.replaceAll(/\s+/gu, " ").trim();
+  return line ? boundInlineText(line, MAX_COMMAND_TITLE_CHARS) : undefined;
 }
 
 function projectWorkspaceExec(args: unknown, result: unknown): WorkspaceToolDisplayProjection {
   const input = isRecord(args) ? args : undefined;
   const container = isRecord(result) ? result : undefined;
   const output = isRecord(container?.output) ? container.output : undefined;
-  const commandLabel =
-    typeof input?.command === "string"
-      ? formatWorkspaceCommandActionLabel(input.command)
-      : undefined;
+  const title = readWorkspaceExecTitle(args);
   const commandDisplay =
     typeof input?.command === "string" ? sanitizeWorkspaceCommandDisplay(input.command) : undefined;
   const status = readString(output?.status) ?? readString(container?.status);
@@ -134,11 +130,11 @@ function projectWorkspaceExec(args: unknown, result: unknown): WorkspaceToolDisp
     });
   }
 
-  const actionLabel = commandLabel ?? "Workspace command";
+  // The line says what the command does in words; the command itself is in the opened call.
   return {
-    actionLabel,
+    ...(title ? { title } : {}),
     summary: joinParts([
-      commandLabel ? `Ran ${commandLabel}` : "Ran a workspace command",
+      "Ran a workspace command",
       status ? `status ${status}` : undefined,
       exitCode !== undefined ? `exit ${exitCode}` : undefined,
       durationMs !== undefined ? formatDuration(durationMs) : undefined,

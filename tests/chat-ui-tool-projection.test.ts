@@ -303,7 +303,7 @@ describe("chat UI message history projection", () => {
         result: toolPart.output,
         toolName: "workspace.exec"
       })
-    ).toBe("pptx_inspect --view summary [redacted path] && cat [redacted path]");
+    ).toBeUndefined();
     const detailSections = readToolDetailSections({
       args: toolPart.input,
       labels: { input: "Input", output: "Output" },
@@ -509,7 +509,7 @@ describe("chat UI message history projection", () => {
         result: toolPart.output,
         toolName: "workspace.exec"
       })
-    ).toBe("xlsx_inspect --range Sheet1!A1:C10 [redacted path]");
+    ).toBeUndefined();
     expect(serializedDetails).toContain("reason handler_failed");
     expect(serializedDetails).toContain("Command failed while reading");
     expect(serializedDetails).not.toContain("/Users/felixpahlke");

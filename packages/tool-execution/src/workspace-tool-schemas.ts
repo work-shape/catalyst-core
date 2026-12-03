@@ -50,6 +50,9 @@ export const WORKSPACE_READ_DEFAULT_LINES = 400;
 const workspacePathSchema = z.string().min(1).max(DEFAULT_LIMITS.maxPathLength);
 // The rules for a command are in the description of workspace.exec, once.
 const workspaceCommandDescription = "Complete Bash command or multiline script.";
+const WORKSPACE_EXEC_SUMMARY_MAX_LENGTH = 200;
+const workspaceExecSummaryDescription =
+  "What the command does, for the person in the chat: at most about 8 plain words in the language of the conversation, without code, commands, paths or file names of tools, for example 'Folien für die Präsentation auswählen' or 'Create a PDF from the presentation'. The chat shows it as the step's label.";
 const workspaceReadOffsetDescription =
   "First line to return, counted from 1. Omit it to start at line 1. To continue, pass the nextOffset of the previous answer.";
 const workspaceReadLimitDescription = `Number of lines to return. Omit it for up to ${WORKSPACE_READ_DEFAULT_LINES} lines.`;
@@ -90,6 +93,12 @@ export const expectedOutputInputSchema = z
 
 export const workspaceExecInputSchema = z
   .object({
+    // Optional so that a call without it still runs; the chat then shows a generic label.
+    summary: z
+      .string()
+      .max(WORKSPACE_EXEC_SUMMARY_MAX_LENGTH)
+      .describe(workspaceExecSummaryDescription)
+      .optional(),
     command: z
       .string()
       .min(1)
@@ -343,6 +352,12 @@ export const workspaceExecInputJsonSchema: JsonObject = {
   additionalProperties: false,
   required: ["command"],
   properties: {
+    // First, so that a streamed call names what it does before its command arrives.
+    summary: {
+      type: "string",
+      maxLength: WORKSPACE_EXEC_SUMMARY_MAX_LENGTH,
+      description: workspaceExecSummaryDescription
+    },
     command: {
       type: "string",
       minLength: 1,

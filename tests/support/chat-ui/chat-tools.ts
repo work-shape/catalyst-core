@@ -15,10 +15,7 @@ export {
   dedupeToolSurfaceRefs,
   readToolSurfaceRefs
 } from "../../../packages/chat-ui/src/chat/tools/tool-surfaces";
-export {
-  formatWorkspaceCommandActionLabel,
-  projectWorkspaceToolDisplay
-} from "../../../packages/chat-ui/src/chat/tools/workspace-tool-display";
+export { projectWorkspaceToolDisplay } from "../../../packages/chat-ui/src/chat/tools/workspace-tool-display";
 export {
   GenericDataView,
   readableLabel

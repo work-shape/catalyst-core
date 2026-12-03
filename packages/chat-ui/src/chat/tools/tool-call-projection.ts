@@ -119,7 +119,10 @@ export function readToolDisplayProjection(input: {
   return {
     actionLabel: readToolActionLabel(input),
     technicalName: input.toolName,
+    // A command reads as what the agent said it does, else as a step on the files: never as
+    // the command, which the opened call shows.
     title:
+      projectWorkspaceToolDisplay(input)?.title ??
       readTranslatedToolTitle(input.toolName, input.locale) ??
       readOperationToolTitle(input.toolName, input.locale) ??
       humanizeToolName(input.toolName)
@@ -151,7 +154,7 @@ const TOOL_TITLES_BY_LOCALE: Record<LocaleCode, Record<string, string>> = {
     "structured_data.read": "Read the fact sheet",
     "structured_result.read": "Reopen an earlier result",
     "tool_result.read": "Read the rest of a result",
-    "workspace.exec": "Run command",
+    "workspace.exec": "Work on the files",
     "workspace.list_files": "List files",
     "workspace.import_files": "Import files",
     "workspace.read_file": "Read file",
@@ -185,7 +188,7 @@ const TOOL_TITLES_BY_LOCALE: Record<LocaleCode, Record<string, string>> = {
     "structured_data.read": "Faktenblatt lesen",
     "structured_result.read": "Früheres Ergebnis öffnen",
     "tool_result.read": "Rest eines Ergebnisses lesen",
-    "workspace.exec": "Befehl starten",
+    "workspace.exec": "Mit den Dateien arbeiten",
     "workspace.list_files": "Dateien auflisten",
     "workspace.import_files": "Dateien importieren",
     "workspace.read_file": "Datei lesen",
