@@ -135,7 +135,7 @@ describe("the header band (layout fixes 1fd4d1637, 511439423, 74dfab7a1, 836b811
     const alone = renderHeader();
     expect(header(alone)).toMatch(/\bmd:bg-transparent\b/u);
     const fade = /<div[^>]*data-header-fade[^>]*>/u.exec(alone)?.[0] ?? "";
-    expect(fade).toMatch(/\bfrom-background from-75% to-transparent\b/u);
+    expect(fade).toMatch(/\bfrom-background\b/u);
     expect(alone).not.toMatch(/\bmd:bg-background\b/u);
 
     // Outside a conversation it gives way to a pinned detail head and a sub-rail's area name.

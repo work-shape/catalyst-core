@@ -234,7 +234,7 @@ export function StagingBanner({ environment }: { environment: string }) {
 /**
  * The header of the chat: the button that opens the rail's drawer under 768 px and the agent
  * selector. From 768 px up, on a conversation with no surface beside it, the header has no edge:
- * it is the page's background down to the controls' lower edge and fades out below them, so a
+ * it is the page's background to below the controls and fades out under them, so a
  * scrolled message fades away under the controls and none reads behind, beside or between them.
  * Everywhere else it is a solid band, which ends where a surface beside it begins, so nothing
  * that scrolls passes under the controls. Outside a conversation it gives way to a pinned detail
@@ -311,13 +311,14 @@ export function WorkspaceChrome({
       inert={covered}
     >
       {/*
-       * The page's background down to the controls' lower edge (3rem of the 4rem), gone at the
-       * header's own: the thread fades out under the controls.
+       * The page's background to below the tallest control (the agent chip ends 3.375rem down;
+       * solid for 3.5rem), gone 1rem below the header, where the solid band's fade ends too: the
+       * thread fades out under the controls.
        */}
       {floating ? (
         <div
           data-header-fade=""
-          className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-background from-75% to-transparent max-md:hidden"
+          className="pointer-events-none absolute inset-x-0 top-0 -bottom-4 -z-10 bg-gradient-to-b from-background from-70% to-transparent max-md:hidden"
           aria-hidden="true"
         />
       ) : null}
