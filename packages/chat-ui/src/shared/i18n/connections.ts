@@ -23,6 +23,9 @@ export const connections = defineTranslations({
     "myConnections.ownServerLine": "A server you added yourself. Only you use it.",
     "myConnections.usedBy": "Used by {agents}",
     "myConnections.usedByNone": "No agent uses this connection yet",
+    "myConnections.inMyChats": "Use in my chats",
+    "myConnections.inMyChatsOff": "Switched off for your chats. No agent uses it there.",
+    "myConnections.inMyChatsFailed": "The switch could not be saved. Try again.",
     "myConnections.connectLabel": "Connect {title}",
     "myConnections.noToolsYet":
       "No tools chosen yet. Under “Change tools”, pick what your agents may use.",
@@ -380,6 +383,10 @@ export const connections = defineTranslations({
     "myConnections.ownServerLine": "Ein Server, den du selbst hinzugefügt hast. Nur du nutzt ihn.",
     "myConnections.usedBy": "Genutzt von {agents}",
     "myConnections.usedByNone": "Noch kein Agent nutzt diese Verbindung",
+    "myConnections.inMyChats": "In meinen Chats verwenden",
+    "myConnections.inMyChatsOff": "Für deine Chats ausgeschaltet. Dort nutzt sie kein Agent.",
+    "myConnections.inMyChatsFailed":
+      "Der Schalter konnte nicht gespeichert werden. Versuch es noch einmal.",
     "myConnections.connectLabel": "{title} verbinden",
     "myConnections.noToolsYet":
       "Noch keine Tools ausgewählt. Wähl unter „Tools ändern“, was deine Agenten nutzen dürfen.",

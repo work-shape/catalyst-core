@@ -19,6 +19,7 @@ import {
   usePersonalSignInFacts
 } from "./connection-people";
 import type { SignInBrowser } from "./connection-sign-in";
+import { useInMyChatsSwitch } from "./in-my-chats-switch";
 import { offerText } from "./connection-typed-model";
 import { markArt, myConnectionCards } from "./my-connections-model";
 import { ownServerAddedMessage, type OwnServerEntry } from "./own-server-model";
@@ -195,8 +196,8 @@ export function MyConnectionsSection({
 
 /**
  * An account the instance asks each person for: the service's mark, the Connection's name,
- * whether the reader's own account is connected and as whom, which agents work with it, and
- * Connect or Disconnect.
+ * whether the reader's own account is connected and as whom, which agents work with it, the
+ * switch that keeps it out of their chats, and Connect or Disconnect.
  */
 function AccountCard({
   connection,
@@ -211,6 +212,7 @@ function AccountCard({
     connection.serviceTitle === undefined ? undefined : offerText(connection.serviceTitle, locale);
   const facts = usePersonalSignInFacts()(connection);
   const controls = useOwnConnectionControls({ ...connection, title }, browser);
+  const inMyChats = useInMyChatsSwitch(connection);
   const agents = connection.usedBy ?? [];
   return (
     <Card
@@ -225,7 +227,7 @@ function AccountCard({
           showName={false}
           {...markArt(connection.mark)}
         />
-        <div className="grid min-w-0 flex-1 basis-56 gap-1">
+        <div className="grid min-w-0 flex-1 basis-72 gap-1">
           <span className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="text-label wrap-anywhere">{title}</span>
             <PersonalStateBadge signIn={connection} token={connection.token !== undefined} />
@@ -235,15 +237,21 @@ function AccountCard({
             className="text-caption text-muted-foreground wrap-anywhere"
             data-personal-connection-used-by={agents.length}
           >
-            {agents.length === 0
-              ? t("myConnections.usedByNone")
-              : t("myConnections.usedBy", {
-                  agents: new Intl.ListFormat(locale, { type: "conjunction" }).format(agents)
-                })}
+            {inMyChats.off
+              ? t("myConnections.inMyChatsOff")
+              : agents.length === 0
+                ? t("myConnections.usedByNone")
+                : t("myConnections.usedBy", {
+                    agents: new Intl.ListFormat(locale, { type: "conjunction" }).format(agents)
+                  })}
           </span>
         </div>
-        {controls.buttons}
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
+          {inMyChats.control}
+          {controls.buttons}
+        </span>
       </div>
+      {inMyChats.problem}
       {controls.below}
     </Card>
   );

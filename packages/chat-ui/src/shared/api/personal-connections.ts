@@ -1,5 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@work-shape/catalyst-api-client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  completedOutput,
+  type ApiClient,
+  type PersonalConnections
+} from "@work-shape/catalyst-api-client";
 import { retryUnlessRefused } from "./workspace-queries";
 
 // The person's own sign-ins on personal Connections (`connections.mine`), read by You >
@@ -36,4 +40,38 @@ export function useInvalidatePersonalConnections(input: PersonalConnectionsInput
     queryClient.invalidateQueries({
       queryKey: personalConnectionsKey(input.apiBaseUrl, input.authScope)
     });
+}
+
+/**
+ * Switches one of the person's own Connections on or off for their own chats (PCONN-FOLLOW).
+ * The row shows the new state at once; a refused change reads the list again.
+ */
+export function useSetConnectionInMyChatsMutation(
+  input: PersonalConnectionsInput & { heldMessage: string }
+) {
+  const queryClient = useQueryClient();
+  const queryKey = personalConnectionsKey(input.apiBaseUrl, input.authScope);
+  return useMutation({
+    mutationFn: async (change: { name: string; inMyChats: boolean }) =>
+      completedOutput(
+        await input.client.connections.set_in_my_chats({
+          params: { name: change.name },
+          body: { inMyChats: change.inMyChats }
+        }),
+        input.heldMessage
+      ),
+    onMutate: (change) => {
+      queryClient.setQueryData<PersonalConnections>(queryKey, (current) =>
+        current
+          ? {
+              ...current,
+              connections: current.connections.map((row) =>
+                row.name === change.name ? { ...row, inMyChats: change.inMyChats } : row
+              )
+            }
+          : current
+      );
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey })
+  });
 }

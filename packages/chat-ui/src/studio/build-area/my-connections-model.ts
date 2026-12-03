@@ -1,4 +1,5 @@
 import type { PersonalConnections } from "@work-shape/catalyst-api-client";
+import { personalViewOf } from "./connection-people-model";
 import {
   listedOwnServer,
   ownServerEntryOf,
@@ -51,6 +52,20 @@ export function myConnectionCards(input: {
       .filter((entry) => !added.has(entry.id))
       .map((entry) => ({ kind: "offer" as const, entry }))
   ];
+}
+
+/**
+ * The switch "Use in my chats" of a card (PCONN-FOLLOW): there once the person's own account
+ * is connected, also while it asks for a new sign-in, and on unless they turned it off. A card
+ * with nothing connected, and an own server that is switched off, has none: nothing of theirs
+ * could reach a chat.
+ */
+export function inMyChatsSwitch(
+  row: Pick<PersonalRow, "state" | "inMyChats" | "ownServer">
+): { checked: boolean } | undefined {
+  if (personalViewOf(row) === "not_connected") return undefined;
+  if (row.ownServer?.enabled === false) return undefined;
+  return { checked: row.inMyChats };
 }
 
 /** A Connection of the instance's list, as far as its place on the page reads it. */
