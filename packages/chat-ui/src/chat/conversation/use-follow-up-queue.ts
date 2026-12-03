@@ -75,11 +75,14 @@ export function useFollowUpQueueModel(input: {
   runStarted(response: StartConversationRunResponse): void;
   /** The guardrails on the message (GR-4): a refusal shows in the composer, the draft stays. */
   chatInput?: Pick<ChatInputGuard, "acceptsWarnings" | "refused" | "delivered">;
+  /** The person's own Connections switched off for the chat, where they changed the switch. */
+  personalConnectionsOff?: () => string[] | undefined;
   t: TranslationContextValue["t"];
 }): FollowUpQueueModel | undefined {
   const { source, client, conversationId, runStatus, messageSubmitted, runStarted, t } = input;
   const { runId, runOwnerUserId } = input;
   const { agentName, modelBindingId, reasoningEffort, locale, chatInput } = input;
+  const { personalConnectionsOff } = input;
   const { refreshThread } = source;
   const queryClient = useQueryClient();
   // A message the server took stands in the list at once. It stays until the thread changes,
@@ -181,7 +184,8 @@ export function useFollowUpQueueModel(input: {
           locale,
           text,
           followUp,
-          ...(chatInput?.acceptsWarnings(text) ? { acceptGuardrailWarnings: true } : {})
+          ...(chatInput?.acceptsWarnings(text) ? { acceptGuardrailWarnings: true } : {}),
+          personalConnectionsOff: personalConnectionsOff?.()
         });
         messageSubmitted(conversationId);
         if ("followUp" in response) {
@@ -208,6 +212,7 @@ export function useFollowUpQueueModel(input: {
       locale,
       messageSubmitted,
       modelBindingId,
+      personalConnectionsOff,
       reasoningEffort,
       runStarted,
       source.followUps,

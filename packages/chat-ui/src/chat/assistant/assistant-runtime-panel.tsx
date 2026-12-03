@@ -26,6 +26,7 @@ import { useConversationSubject } from "../conversation/use-conversation-subject
 import { useReportDockRun, useReportDockSubject } from "../dock/dock-subject";
 import { useFollowUpQueueModel } from "../conversation/use-follow-up-queue";
 import { FollowUpQueueProvider } from "./follow-up-queue";
+import { OwnConnectionsProvider, useOwnConnectionsModel } from "./own-connections";
 import {
   AgentOpensProvider,
   AssetOpenedChip,
@@ -151,6 +152,8 @@ function AssistantRuntimePane({
     followUpSource
   } = chat;
   const { t } = useTranslation();
+  const ownConnections = useOwnConnectionsModel(chat.ownConnections);
+  const personalConnectionsOff = ownConnections?.offToSend;
   const messageTimes = useMemo(
     () => transcriptMessageTimes(chat.messages ?? [], chat.activeRun),
     [chat.activeRun, chat.messages]
@@ -282,6 +285,7 @@ function AssistantRuntimePane({
             locale,
             text: trimmedText,
             ...(acceptsGuardrailWarnings(trimmedText) ? { acceptGuardrailWarnings: true } : {}),
+            personalConnectionsOff: personalConnectionsOff?.(),
             // A chat started in a project takes the project's audience.
             ...(startProjectId
               ? { projectId: startProjectId }
@@ -331,6 +335,7 @@ function AssistantRuntimePane({
       holdsLocalFiles,
       locale,
       onMessageSubmitted,
+      personalConnectionsOff,
       runStartedWithChatInput,
       requestedReasoningEffort,
       selectedAgentName,
@@ -383,6 +388,7 @@ function AssistantRuntimePane({
     messageSubmitted: onMessageSubmitted,
     runStarted: runStartedWithChatInput,
     chatInput: chatInputGuard,
+    personalConnectionsOff,
     t
   });
   const { refreshThread } = followUpSource;
@@ -402,6 +408,7 @@ function AssistantRuntimePane({
         onMessageSubmitted,
         onRunStarted: runStartedWithChatInput,
         acceptsGuardrailWarnings,
+        personalConnectionsOff,
         onSendRefused: (error, text) => {
           if (!chatInputRefused(error, text, selectedConversationId)) return false;
           refusedTextRef.current = text;
@@ -419,6 +426,7 @@ function AssistantRuntimePane({
       collaborationWorkspaceId,
       locale,
       onMessageSubmitted,
+      personalConnectionsOff,
       runStartedWithChatInput,
       refreshThread,
       requestedReasoningEffort,
@@ -508,110 +516,112 @@ function AssistantRuntimePane({
       <AssistantToolRegistry>
         <ChatInputGuardProvider value={chatInputGuard}>
           <FollowUpQueueProvider value={followUpQueue}>
-            <AgentOpensProvider value={agentOpens}>
-              <DraftBridge
-                draftKey={selectedConversationId ?? "new"}
-                draft={draft}
-                onDraftChange={onDraftChange}
-              />
-              <QueuedSendBridge
-                queuedSend={queuedSend}
-                sendBlock={sendBlock}
-                attachmentsKey={attachmentsKey}
-                collaborationWorkspaceId={collaborationWorkspaceId}
-                onSettled={settleQueuedSend}
-                onSubmitMessage={selectedConversationId ? undefined : submitRootDraftMessage}
-              />
-              <AssistantThread
-                config={config}
-                agents={config?.agents ?? []}
-                noAgentsMessage={noAgentsMessage}
-                selectedAgentName={selectedAgentName}
-                selectableModels={selectableModels}
-                personalData={personalData}
-                selectedModelBindingId={selectedModelBindingId}
-                selectedReasoningEffort={selectedReasoningEffort}
-                showContextIndicator={showContextIndicator}
-                contextSnapshot={contextSnapshot}
-                costConversationId={
-                  config?.usage.showConversationCost ? selectedConversationId : undefined
-                }
-                notice={visibleNotice}
-                noticeReport={visibleNotice === notice ? noticeReport : undefined}
-                noticeContinue={visibleNotice === notice ? noticeContinue : undefined}
-                usageNote={usageNote}
-                readerNote={readerNote?.text}
-                usageLimit={usageLimit}
-                onNewConversationForPersonalData={
-                  noModelForPersonalData ? chat.startNewConversation : undefined
-                }
-                newConversationPrivate={newConversationPrivate}
-                subjectLine={
-                  conversationSubject === undefined &&
-                  pendingOpen === undefined &&
-                  privateBuild === undefined ? undefined : (
-                    <>
-                      {privateBuild}
-                      {pendingOpen === undefined ? null : (
-                        <AssetOpenedChip open={pendingOpen} onGoTo={agentOpens.goTo} />
-                      )}
-                      {/* In the dock its head says what the conversation is about. */}
-                      {conversationSubject === undefined || docked ? null : (
-                        <ConversationSubjectLine
-                          subject={conversationSubject.subject}
-                          title={conversationSubject.title}
-                          workspaceId={collaborationWorkspaceId}
-                          onOpenRoute={openRoute}
-                        />
-                      )}
-                    </>
-                  )
-                }
-                start={conversationStart(
-                  conversationSubject === undefined
-                    ? undefined
-                    : {
-                        kind: conversationSubject.subject.kind,
-                        // Until its record arrives the title is the asset's id, which is not said.
-                        title:
-                          conversationSubject.title === conversationSubject.subject.name
-                            ? undefined
-                            : conversationSubject.title
-                      },
-                  dockKind,
-                  dockTarget
-                )}
-                retainedUntil={selectedConversationRetainedUntil}
-                draftAttachments={draftAttachments}
-                localUploadingAttachments={localUploadingAttachments}
-                sendBlock={sendBlock}
-                sendQueued={queuedSend !== undefined}
-                attachmentsEnabled={attachmentsEnabled}
-                attachmentAccept={attachmentAccept}
-                conversationRunning={conversationRunning}
-                activeRunId={activeRun?.run.id}
-                preparingToolName={activeRun?.projection.preparingTool?.toolName}
-                optimisticPending={optimisticPending}
-                messagesEnabled={Boolean(selectedConversationId)}
-                messagesLoaded={messagesLoaded}
-                threadLoading={snapshotStatus === "loading"}
-                loadedMessageCount={initialMessages.length}
-                messageTimes={messageTimes}
-                agentChanges={agentChanges}
-                conversationId={selectedConversationId}
-                composerFocusRequestId={composerFocusRequestId}
-                startComposerRef={startComposerRef}
-                onCancelRun={onCancelRun}
-                onSelectAgent={onSelectAgent}
-                onSelectModelBinding={selectModelBindingId}
-                onSelectReasoningEffort={selectReasoningEffort}
-                onFilesSelected={onFilesSelected}
-                onRemoveDraftAttachment={onRemoveDraftAttachment}
-                onRetryDraftAttachment={onRetryDraftAttachment}
-                onQueueSend={queueSend}
-                onSubmitMessage={selectedConversationId ? undefined : submitRootDraftMessage}
-              />
-            </AgentOpensProvider>
+            <OwnConnectionsProvider value={ownConnections}>
+              <AgentOpensProvider value={agentOpens}>
+                <DraftBridge
+                  draftKey={selectedConversationId ?? "new"}
+                  draft={draft}
+                  onDraftChange={onDraftChange}
+                />
+                <QueuedSendBridge
+                  queuedSend={queuedSend}
+                  sendBlock={sendBlock}
+                  attachmentsKey={attachmentsKey}
+                  collaborationWorkspaceId={collaborationWorkspaceId}
+                  onSettled={settleQueuedSend}
+                  onSubmitMessage={selectedConversationId ? undefined : submitRootDraftMessage}
+                />
+                <AssistantThread
+                  config={config}
+                  agents={config?.agents ?? []}
+                  noAgentsMessage={noAgentsMessage}
+                  selectedAgentName={selectedAgentName}
+                  selectableModels={selectableModels}
+                  personalData={personalData}
+                  selectedModelBindingId={selectedModelBindingId}
+                  selectedReasoningEffort={selectedReasoningEffort}
+                  showContextIndicator={showContextIndicator}
+                  contextSnapshot={contextSnapshot}
+                  costConversationId={
+                    config?.usage.showConversationCost ? selectedConversationId : undefined
+                  }
+                  notice={visibleNotice}
+                  noticeReport={visibleNotice === notice ? noticeReport : undefined}
+                  noticeContinue={visibleNotice === notice ? noticeContinue : undefined}
+                  usageNote={usageNote}
+                  readerNote={readerNote?.text}
+                  usageLimit={usageLimit}
+                  onNewConversationForPersonalData={
+                    noModelForPersonalData ? chat.startNewConversation : undefined
+                  }
+                  newConversationPrivate={newConversationPrivate}
+                  subjectLine={
+                    conversationSubject === undefined &&
+                    pendingOpen === undefined &&
+                    privateBuild === undefined ? undefined : (
+                      <>
+                        {privateBuild}
+                        {pendingOpen === undefined ? null : (
+                          <AssetOpenedChip open={pendingOpen} onGoTo={agentOpens.goTo} />
+                        )}
+                        {/* In the dock its head says what the conversation is about. */}
+                        {conversationSubject === undefined || docked ? null : (
+                          <ConversationSubjectLine
+                            subject={conversationSubject.subject}
+                            title={conversationSubject.title}
+                            workspaceId={collaborationWorkspaceId}
+                            onOpenRoute={openRoute}
+                          />
+                        )}
+                      </>
+                    )
+                  }
+                  start={conversationStart(
+                    conversationSubject === undefined
+                      ? undefined
+                      : {
+                          kind: conversationSubject.subject.kind,
+                          // Until its record arrives the title is the asset's id, which is not said.
+                          title:
+                            conversationSubject.title === conversationSubject.subject.name
+                              ? undefined
+                              : conversationSubject.title
+                        },
+                    dockKind,
+                    dockTarget
+                  )}
+                  retainedUntil={selectedConversationRetainedUntil}
+                  draftAttachments={draftAttachments}
+                  localUploadingAttachments={localUploadingAttachments}
+                  sendBlock={sendBlock}
+                  sendQueued={queuedSend !== undefined}
+                  attachmentsEnabled={attachmentsEnabled}
+                  attachmentAccept={attachmentAccept}
+                  conversationRunning={conversationRunning}
+                  activeRunId={activeRun?.run.id}
+                  preparingToolName={activeRun?.projection.preparingTool?.toolName}
+                  optimisticPending={optimisticPending}
+                  messagesEnabled={Boolean(selectedConversationId)}
+                  messagesLoaded={messagesLoaded}
+                  threadLoading={snapshotStatus === "loading"}
+                  loadedMessageCount={initialMessages.length}
+                  messageTimes={messageTimes}
+                  agentChanges={agentChanges}
+                  conversationId={selectedConversationId}
+                  composerFocusRequestId={composerFocusRequestId}
+                  startComposerRef={startComposerRef}
+                  onCancelRun={onCancelRun}
+                  onSelectAgent={onSelectAgent}
+                  onSelectModelBinding={selectModelBindingId}
+                  onSelectReasoningEffort={selectReasoningEffort}
+                  onFilesSelected={onFilesSelected}
+                  onRemoveDraftAttachment={onRemoveDraftAttachment}
+                  onRetryDraftAttachment={onRetryDraftAttachment}
+                  onQueueSend={queueSend}
+                  onSubmitMessage={selectedConversationId ? undefined : submitRootDraftMessage}
+                />
+              </AgentOpensProvider>
+            </OwnConnectionsProvider>
           </FollowUpQueueProvider>
         </ChatInputGuardProvider>
       </AssistantToolRegistry>

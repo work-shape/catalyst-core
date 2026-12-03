@@ -38,6 +38,7 @@ import type { WorkspaceView } from "./workspace-rail";
 import type { PlatformFailure } from "../platform-report/platform-report";
 import type { RunContinueOffer, TurnSender } from "./workspace-chat-state";
 import type { NewConversationPrivacy } from "./workspace-conversation-actions";
+import type { OwnConnectionsSource } from "../assistant/own-connections";
 
 export interface WorkspaceChatModelInput {
   administration: ChatShellAdministration | undefined;
@@ -342,6 +343,11 @@ export interface SelectedChatModel {
    * `personalDataBlocked` shows disabled (MODEL-REGION-3).
    */
   personalData: boolean;
+  /**
+   * Set in a chat only its person reads (PCONN-FOLLOW): what the composer's switch of the
+   * person's own Connections starts from.
+   */
+  ownConnections?: OwnConnectionsSource;
   /** No model the agent offers may be used in it; the composer points to a new conversation. */
   noModelForPersonalData: boolean;
   selectedModelBindingId: string | undefined;

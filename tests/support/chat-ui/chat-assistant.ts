@@ -82,3 +82,7 @@ export {
   RunContinueAction,
   secondsUntil
 } from "../../../packages/chat-ui/src/chat/assistant/run-continue-action";
+export {
+  ownConnectionRows,
+  withOwnConnectionSwitched
+} from "../../../packages/chat-ui/src/chat/assistant/own-connections-model";

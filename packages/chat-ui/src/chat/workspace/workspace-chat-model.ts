@@ -87,6 +87,7 @@ import { useDraftAttachmentController } from "../conversation/draft-attachment-c
 import { useAgentOpens } from "../conversation/use-agent-opens";
 import { useConversationController } from "../conversation/use-conversation-controller";
 import { useFollowUpSource } from "../conversation/use-follow-up-queue";
+import { usePersonalConnectionsQuery } from "../../shared/api/personal-connections";
 import { useChatFileDropzone } from "../files/chat-file-dropzone";
 import { inboxRailEntry } from "../inbox/inbox-model";
 import { useToolDisplayPanel } from "../tools/tool-display-panel";
@@ -928,6 +929,34 @@ export function useWorkspaceChatModel({
   });
   // MODEL-REGION-3: the conversation holds data from personal connections, as its thread says.
   const conversationPersonalData = selectedThread?.personalData === true;
+  // PCONN-FOLLOW: in a chat only its person reads, the composer lists the person's own
+  // connected Connections and switches one off for the chat. A chat that names people, one in a
+  // project and one others read offer none.
+  const personsAloneChat =
+    selectedConversationId === undefined
+      ? startProjectId === undefined &&
+        (ownChat || (startsPrivate && !docked && !embedded && meQuery.data !== undefined))
+      : ownChat && selectedThread?.conversation.people.length === 0;
+  const ownConnectionsQuery = usePersonalConnectionsQuery({
+    apiBaseUrl,
+    authScope: WORKSPACE_AUTH_SCOPE,
+    client,
+    enabled: isAuthenticated && personsAloneChat
+  });
+  const ownConnectionsList = ownConnectionsQuery.data?.connections;
+  const ownConnectionsAgent = activeAgent?.personalConnections;
+  const ownConnectionsOff = selectedThread?.personalConnectionsOff;
+  const ownConnections = useMemo(
+    () =>
+      personsAloneChat
+        ? {
+            connections: ownConnectionsList,
+            agent: ownConnectionsAgent,
+            off: ownConnectionsOff ?? NO_CONNECTIONS_OFF
+          }
+        : undefined,
+    [ownConnectionsAgent, ownConnectionsList, ownConnectionsOff, personsAloneChat]
+  );
   // T30: the agent of each run, the one underway too before the thread is read again.
   const threadRunAgents = selectedThread?.runAgents;
   const activeRunInput = controller.activeRun?.run.inputMessageId;
@@ -1370,6 +1399,7 @@ export function useWorkspaceChatModel({
       selectedAgentName: tryAgentName ?? activeAgentName,
       selectableModels,
       personalData: conversationPersonalData,
+      ...(ownConnections ? { ownConnections } : {}),
       noModelForPersonalData: noModelAllowed,
       selectedModelBindingId,
       selectedReasoningEffort: reasoningEffortSelection.reasoningEffort,
@@ -1498,6 +1528,7 @@ export function useWorkspaceChatModel({
 
 const NO_CONVERSATIONS: readonly ConversationListItem[] = [];
 const NO_RUN_PROJECTIONS: Readonly<Record<string, AgentRunProjection>> = {};
+const NO_CONNECTIONS_OFF: readonly string[] = [];
 
 const NO_CONTEXT_WORKSPACES: Pick<PlatformContext, "workspaces"> = { workspaces: [] };
 
