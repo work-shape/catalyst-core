@@ -53302,26 +53302,6 @@
                 "buildsAssets": {
                   "type": "boolean"
                 },
-                "personalConnections": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "all",
-                        "none"
-                      ]
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
-                      }
-                    }
-                  ]
-                },
                 "welcomeMessage": {
                   "type": "string"
                 },
@@ -53525,26 +53505,6 @@
                 },
                 "buildsAssets": {
                   "type": "boolean"
-                },
-                "personalConnections": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "all",
-                        "none"
-                      ]
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
-                      }
-                    }
-                  ]
                 },
                 "welcomeMessage": {
                   "type": "string"
@@ -54836,26 +54796,6 @@
                 },
                 "buildsAssets": {
                   "type": "boolean"
-                },
-                "personalConnections": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "all",
-                        "none"
-                      ]
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
-                      }
-                    }
-                  ]
                 },
                 "welcomeMessage": {
                   "type": "string"
@@ -62662,26 +62602,6 @@
                 },
                 "buildsAssets": {
                   "type": "boolean"
-                },
-                "personalConnections": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "all",
-                        "none"
-                      ]
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "maxLength": 64,
-                        "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
-                      }
-                    }
-                  ]
                 },
                 "welcomeMessage": {
                   "type": "string"

@@ -170,10 +170,6 @@ export function createSafeConfigView(
         options.mayWriteAgent?.(agent.name) ?? true
       ),
       ...(agentBuildsAssets(agent) ? { buildsAssets: true } : {}),
-      // Missing is all: the composer lists the person's own Connections the agent lets in.
-      ...(agent.personalConnections === undefined || agent.personalConnections === "all"
-        ? {}
-        : { personalConnections: agent.personalConnections }),
       welcomeMessage: resolveLocalizedString(
         agent.welcomeMessage,
         locale,

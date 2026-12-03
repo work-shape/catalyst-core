@@ -5,7 +5,6 @@ import {
   CONFIG_ASSET_KINDS,
   MODEL_USAGE_TIERS,
   OPERATION_EFFECTS,
-  agentPersonalConnectionsSchema,
   providerRegionSchema,
   REASONING_EFFORTS,
   THEME_MODE_PREFERENCES,
@@ -204,12 +203,6 @@ export const safeConfigSchema = z.object({
        * assets. The New buttons of Workflows and Studio open such a conversation in the dock.
        */
       buildsAssets: z.boolean().optional(),
-      /**
-       * Which of the person's own connected Connections a run of the agent in their private
-       * chat is offered beside the tools it lists (PCONN-FOLLOW): `none`, or the Connections
-       * named. Missing means all of them.
-       */
-      personalConnections: agentPersonalConnectionsSchema.optional(),
       welcomeMessage: z.string().optional(),
       welcomeSubtitle: z.string().optional(),
       initialPrompts: z.array(
