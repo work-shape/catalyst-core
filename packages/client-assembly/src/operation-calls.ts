@@ -122,6 +122,7 @@ export function createInstanceOperationCalls(
             conversationId,
             agentToolNames: listed,
             agentOwnServers: agent !== undefined && agent.ownServers !== false,
+            ...(agent ? { agentPersonalConnections: agent.personalConnections ?? "all" } : {}),
             ...(call ? { user: call.user, runId: call.runId } : {})
           })
         : undefined;

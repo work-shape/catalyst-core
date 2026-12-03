@@ -121,6 +121,12 @@ export interface SendConversationMessageCommand {
    * it is stored under the id it was checked as, and not checked again.
    */
   checkedChatInput?: { messageId: MessageId; view?: ChatInputCheckView };
+  /**
+   * The names of the caller's own Connections switched off for this chat (PCONN-FOLLOW),
+   * replacing those it holds. Stored only where the caller may use what is theirs alone in it
+   * (`mayUseOwnInChat`), and ignored otherwise; left out, the chat keeps its list.
+   */
+  personalConnectionsOff?: readonly string[];
 }
 
 export type ConversationMessageRunResult =
@@ -394,8 +400,9 @@ export class RunStartWorkflow {
 
     try {
       // The workspace through the chat alone: a named person outside it holds no membership.
+      const workspace = await this.conversations.workspaceOfConversation(conversation);
       const { agentName, modelBindingId, reasoningEffort } = await this.resolveRunSelection(
-        await this.conversations.workspaceOfConversation(conversation),
+        workspace,
         command.agentName,
         command.modelBindingId,
         command.reasoningEffort,
@@ -507,6 +514,19 @@ export class RunStartWorkflow {
                 return { followUpId: item.followUpId, message: item.message };
               })
             : undefined;
+        // The chat's switch of the person's own Connections applies from this message on
+        // (PCONN-FOLLOW): only its creator writes it, in a chat nobody else reads.
+        if (
+          command.personalConnectionsOff !== undefined &&
+          !command.dispatchFollowUpId &&
+          mayUseOwnInChat(user, conversation, workspace)
+        ) {
+          await stores.conversations.setPersonalConnectionsOff({
+            clientInstanceId: this.options.clientInstanceId,
+            conversationId,
+            names: command.personalConnectionsOff
+          });
+        }
         const prepared = await stores.agentRuns.prepareConversationRunStart({
           clientInstanceId: this.options.clientInstanceId,
           conversationId,

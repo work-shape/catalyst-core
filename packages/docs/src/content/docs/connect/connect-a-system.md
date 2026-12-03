@@ -131,6 +131,14 @@ Owner Disconnect deletes the token set and asks the provider to revoke its grant
 
 The personal sign-in lifecycle is separate from the conversation isolation gate and Settings interface.
 
+### Every agent in the person's private chats
+
+A person's connected personal Connections follow the person, not the agent. A run the person starts themself in a chat only they read is offered the agent-exposed, switched-on operations of every switched-on personal Connection they connected at its current address and hold `connection.use` on, whether or not the agent lists them. A person's own MCP server keeps its own agent field `ownServers`. A shared chat, another person's chat, a subagent, a Workflow step, a key and a service principal get none of them beyond the tools an agent lists, and a changing operation still asks.
+
+An agent's `personalConnections` sets what it lets in: `all` (the default when unset), `none`, or a list of Connection names. It governs only this offer: a tool the agent lists is offered as before. The person's list under Settings > You > Verbindungen names as using a Connection the agents that list it or let it in.
+
+A message may carry `personalConnectionsOff`, the names of the person's own Connections switched off for that chat. It replaces the chat's list, is stored only where the sender created the chat and nobody else reads it, and applies from that message: those Connections are withheld from the chat's runs and their subagents, also where an agent lists them. `conversations.thread.get` returns the list to the chat's creator.
+
 ## A functional mailbox over IMAP
 
 The connector type `imap` reads one shared mailbox, such as a team's service address, with its password, and can put drafts into it. It has four operations:

@@ -5,6 +5,7 @@ import {
   auditActorFromUser,
   createPersonLabelLookup,
   getSubjectUserId,
+  isAuthenticatedServicePrincipal,
   isJsonObject,
   readApprovalDecisionMetadata,
   projectAgentRun,
@@ -103,6 +104,17 @@ export class RunObservationWorkflow {
 
       return {
         personalData: await personalDataConversation(stores, clientInstanceId, conversationId),
+        // What the composer's switch shows: to the chat's creator, and to nobody else.
+        ...(conversation.kind === "chat" &&
+        conversation.createdByUserId === getSubjectUserId(user) &&
+        !isAuthenticatedServicePrincipal(user)
+          ? {
+              personalConnectionsOff: await stores.conversations.getPersonalConnectionsOff({
+                clientInstanceId,
+                conversationId
+              })
+            }
+          : {}),
         conversation,
         followUps: await stores.followUps.listPending({ clientInstanceId, conversationId }),
         messages: (await withDecidersNamedNow(stores, clientInstanceId, messages)).map(

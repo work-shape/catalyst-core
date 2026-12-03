@@ -89,7 +89,10 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
         idempotencyKey: body.idempotencyKey,
         text: body.message.text,
         followUp: body.followUp,
-        ...(body.acceptGuardrailWarnings ? { acceptGuardrailWarnings: true } : {})
+        ...(body.acceptGuardrailWarnings ? { acceptGuardrailWarnings: true } : {}),
+        ...(body.personalConnectionsOff
+          ? { personalConnectionsOff: body.personalConnectionsOff }
+          : {})
       });
       if ("followUp" in started) return queuedConversationRunResponseSchema.parse(started);
       return createStartRunResponse(
@@ -118,6 +121,9 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
           idempotencyKey: body.idempotencyKey,
           text: body.message.text,
           ...(body.acceptGuardrailWarnings ? { acceptGuardrailWarnings: true } : {}),
+          ...(body.personalConnectionsOff
+            ? { personalConnectionsOff: body.personalConnectionsOff }
+            : {}),
           title: body.conversation?.title,
           collaborationWorkspaceId: body.conversation?.collaborationWorkspaceId
             ? asCollaborationWorkspaceId(body.conversation.collaborationWorkspaceId)

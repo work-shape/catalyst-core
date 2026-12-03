@@ -3,6 +3,7 @@ import {
   CONVERSATION_TITLE_MAX_CHARS,
   FOLLOW_UP_MODES,
   FOLLOW_UP_STATUSES,
+  personalConnectionNamesSchema,
   TOOL_DECISION_MODES,
   TOOL_DECISION_OUTCOMES
 } from "@work-shape/catalyst-asset-schemas";
@@ -1105,6 +1106,11 @@ export const startConversationRunRequestSchema = z.object({
     .optional()
     .describe(
       "Send the message although a guardrail on chat input warns about it, after the person saw the warning. Without it a warning answers CONFLICT with the reason `chat_input_warning` and nothing is stored. A block is never overridden."
+    ),
+  personalConnectionsOff: personalConnectionNamesSchema
+    .optional()
+    .describe(
+      "The names of the caller's own Connections switched off for this chat, replacing the list the chat holds; `[]` switches every one on again. They are withheld from the chat's runs and their subagents from this message on, also where the agent lists them. Stored only where the caller created the chat and nobody else reads it, and ignored otherwise. Left out, the chat keeps its list."
     )
 });
 
@@ -1164,6 +1170,11 @@ export const conversationUserStateSchema = z.object({
 export const conversationThreadSnapshotSchema = z.object({
   /** Effective root mark. Missing means unknown and must disable scripted file previews. */
   personalData: z.boolean().optional(),
+  /**
+   * The names of the caller's own Connections switched off for this chat (PCONN-FOLLOW), as
+   * `personalConnectionsOff` of the last message wrote them. Only to the chat's creator.
+   */
+  personalConnectionsOff: z.array(z.string()).optional(),
   followUps: z.array(conversationFollowUpSchema).optional(),
   conversation: conversationSchema,
   messages: z.array(messageSchema),

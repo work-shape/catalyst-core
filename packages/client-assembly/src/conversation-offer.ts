@@ -11,7 +11,8 @@ import { connectionProposalCatalogue } from "./connection-proposal-catalogue";
 import {
   HTTP_API_CONNECTOR_TYPE,
   type Catalogue,
-  type OwnServerTools
+  type OwnServerTools,
+  type PersonalConnectionTools
 } from "@work-shape/catalyst-connections";
 import {
   ASK_QUESTION_TOOL_NAME,
@@ -26,7 +27,10 @@ import {
   actsAsThemselfInChat,
   chatReadOnlyBy,
   dataStoreOperationName,
+  parseConnectionOperationName,
+  personalConnectionLetIn,
   resolvePolicy,
+  rootConversationOf,
   type PolicyDefaults,
   type ObjectStorage,
   type CentralPolicySetting,
@@ -149,7 +153,12 @@ function appToolNames(hasTool: (toolName: string) => boolean): string[] {
 interface ConversationOfferInput {
   stores: {
     conversations: Pick<PlatformStores["conversations"], "getConversation"> &
-      Partial<Pick<PlatformStores["conversations"], "listConversationDataStores">>;
+      Partial<
+        Pick<
+          PlatformStores["conversations"],
+          "listConversationDataStores" | "getPersonalConnectionsOff"
+        >
+      >;
     /**
      * The run an offer is for: whether it is its person's own (SCOPE-MYCHATS). Where the run
      * records the project's instructions it took (PRJ-3).
@@ -182,6 +191,12 @@ interface ConversationOfferInput {
    * every other listing of one is withheld.
    */
   ownServerTools?: OwnServerTools;
+  /**
+   * The personal Connections each person connected, where the module `connections` is on: a run
+   * of its person's own private chat is offered theirs where its agent lets them in
+   * (PCONN-FOLLOW).
+   */
+  personalConnectionTools?: PersonalConnectionTools;
   /** The folder of the project a chat is in (PRJ-2): its manifest goes into the run's prompt. */
   projectFolder?: () => ProjectFolderPort | undefined;
   /**
@@ -341,6 +356,56 @@ async function ownServerToolNames(
   if (request.agentOwnServers !== true || !input.ownServerTools) return [];
   const person = await ownRunPerson(input, request, conversation);
   return person === undefined ? [] : input.ownServerTools.toolNamesOf(person);
+}
+
+/**
+ * The tools of the person's own connected Connections this run is offered (PCONN-FOLLOW): only
+ * where its agent's `personalConnections` lets each in, only for a run that may be offered what
+ * is the person's alone, the rules of `personalSkillNames`, and only those of a Connection the
+ * person holds `connection.use` on. A subagent, a Workflow step, a shared chat, another member's
+ * run and a run started with a key get none. Each call still passes the personal Connection's
+ * context gate, its policy and the region of its model.
+ */
+async function personalConnectionToolNames(
+  input: ConversationOfferInput,
+  request: OfferRequest,
+  conversation: OfferedConversation
+): Promise<string[]> {
+  const setting = request.agentPersonalConnections;
+  const authorizer = input.authorizer?.();
+  if (setting === undefined || setting === "none" || !input.personalConnectionTools) return [];
+  if (!request.user || !authorizer) return [];
+  const person = await ownRunPerson(input, request, conversation);
+  if (person === undefined) return [];
+  const sets = (await input.personalConnectionTools.toolsOf(person)).filter((set) =>
+    personalConnectionLetIn(setting, set.connection)
+  );
+  if (sets.length === 0) return [];
+  const access = await authorizer.forActor(request.user, {
+    workspaceId: conversation.collaborationWorkspaceId
+  });
+  return sets
+    .filter((set) => access.authorize(CONNECTION_ACTIONS.use, set.resource).allowed)
+    .flatMap((set) => set.toolNames);
+}
+
+/**
+ * The Connections the chat's creator switched off for it (PCONN-FOLLOW), as its root chat holds
+ * them, so a subagent's thread follows its chat.
+ */
+async function switchedOffConnections(
+  input: ConversationOfferInput,
+  conversation: OfferedConversation
+): Promise<ReadonlySet<string>> {
+  const read = input.stores.conversations.getPersonalConnectionsOff;
+  if (!read) return new Set();
+  const root =
+    conversation.kind === "run_thread"
+      ? await rootConversationOf(input.stores, conversation.clientInstanceId, conversation.id)
+      : conversation;
+  return root?.kind === "chat"
+    ? new Set(await read({ clientInstanceId: root.clientInstanceId, conversationId: root.id }))
+    : new Set();
 }
 
 /**
@@ -529,6 +594,7 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
       const folder = await projectFolderOf(input, request);
       const knowledgeBases = await projectKnowledgeBaseNames(input, request, conversation);
       const ownServerNames = await ownServerToolNames(input, request, conversation);
+      const personalNames = await personalConnectionToolNames(input, request, conversation);
       // An agent without the platform's tools is offered the proposal for its own-server
       // mode alone, where that is allowed; the tool refuses it every other mode.
       const proposes =
@@ -540,7 +606,7 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
       const listedOwnServerNames = (
         (await input.ownServerTools?.ownServerToolNames(agentToolNames)) ?? []
       ).filter((toolName) => !ownServerNames.includes(toolName));
-      const toolNames = [
+      const offeredToolNames = [
         ...PLATFORM_TOOL_NAMES.filter((toolName) => agentToolNames.includes(toolName)),
         ...(holds
           ? [
@@ -574,8 +640,24 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         .filter((toolName) => input.hasTool(toolName))
         .concat(offeredRowTools.map((tool) => tool.name))
         .concat(ownServerNames);
-      const withheld = [
+      // A Connection its creator switched off for the chat is withheld from every run of it,
+      // also where the agent lists it or it is the person's own server; no call may make it.
+      const off = await switchedOffConnections(input, conversation);
+      const isOff = (toolName: string) => {
+        const connection = parseConnectionOperationName(toolName)?.connection;
+        return connection !== undefined && off.has(connection);
+      };
+      const offeredNames = [...new Set([...offeredToolNames, ...personalNames])].filter(
+        (toolName) => !isOff(toolName)
+      );
+      const refused = [
         ...listedOwnServerNames,
+        ...agentToolNames.filter(
+          (toolName) => isOff(toolName) && !listedOwnServerNames.includes(toolName)
+        )
+      ];
+      const withheld = [
+        ...refused,
         ...(await withheldToolNames(
           input,
           agentToolNames,
@@ -585,15 +667,15 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         ...(await neverToolNames(
           input,
           clientInstanceId,
-          [...new Set([...agentToolNames, ...toolNames])],
+          [...new Set([...agentToolNames, ...offeredNames])],
           user
         ))
       ];
       return {
         ...(subject ? { subject } : {}),
         ...(withheld.length > 0 ? { withheldToolNames: withheld } : {}),
-        ...(listedOwnServerNames.length > 0 ? { refusedToolNames: listedOwnServerNames } : {}),
-        toolNames,
+        ...(refused.length > 0 ? { refusedToolNames: refused } : {}),
+        toolNames: offeredNames,
         skillNames,
         ...(ownSkillNames.length > 0 ? { personalSkillNames: ownSkillNames } : {}),
         ...(holds ? { orientation: PLATFORM_ORIENTATION } : {}),
@@ -803,6 +885,7 @@ export function createPlatformTools(
           connectorTypes: ConnectorTypeRegistry;
           catalogue?: Catalogue;
           ownServerTools?: OwnServerTools;
+          personalConnectionTools?: PersonalConnectionTools;
         }
       | undefined;
     /**
@@ -839,6 +922,9 @@ export function createPlatformTools(
     stores: input.stores,
     ...(input.connections?.ownServerTools
       ? { ownServerTools: input.connections.ownServerTools }
+      : {}),
+    ...(input.connections?.personalConnectionTools
+      ? { personalConnectionTools: input.connections.personalConnectionTools }
       : {}),
     modules: input.modules,
     ...(input.dataTools ? { dataTools: input.dataTools } : {}),

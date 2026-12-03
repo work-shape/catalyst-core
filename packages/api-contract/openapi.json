@@ -53148,6 +53148,26 @@
                 "buildsAssets": {
                   "type": "boolean"
                 },
+                "personalConnections": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "all",
+                        "none"
+                      ]
+                    },
+                    {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
+                      }
+                    }
+                  ]
+                },
                 "welcomeMessage": {
                   "type": "string"
                 },
@@ -53351,6 +53371,26 @@
                 },
                 "buildsAssets": {
                   "type": "boolean"
+                },
+                "personalConnections": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "all",
+                        "none"
+                      ]
+                    },
+                    {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
+                      }
+                    }
+                  ]
                 },
                 "welcomeMessage": {
                   "type": "string"
@@ -54643,6 +54683,26 @@
                 "buildsAssets": {
                   "type": "boolean"
                 },
+                "personalConnections": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "all",
+                        "none"
+                      ]
+                    },
+                    {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
+                      }
+                    }
+                  ]
+                },
                 "welcomeMessage": {
                   "type": "string"
                 },
@@ -55191,6 +55251,12 @@
           "personalData": {
             "type": "boolean"
           },
+          "personalConnectionsOff": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "followUps": {
             "type": "array",
             "items": {
@@ -55601,6 +55667,16 @@
             "description": "Send the message although a guardrail on chat input warns about it, after the person saw the warning. Without it a warning answers CONFLICT with the reason `chat_input_warning` and nothing is stored. A block is never overridden.",
             "type": "boolean",
             "const": true
+          },
+          "personalConnectionsOff": {
+            "description": "The names of the caller's own Connections switched off for this chat, replacing the list the chat holds; `[]` switches every one on again. They are withheld from the chat's runs and their subagents from this message on, also where the agent lists them. Stored only where the caller created the chat and nobody else reads it, and ignored otherwise. Left out, the chat keeps its list.",
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
+            }
           },
           "conversation": {
             "$ref": "#/components/schemas/CreateConversationRequest"
@@ -62449,6 +62525,26 @@
                 "buildsAssets": {
                   "type": "boolean"
                 },
+                "personalConnections": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "all",
+                        "none"
+                      ]
+                    },
+                    {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
+                      }
+                    }
+                  ]
+                },
                 "welcomeMessage": {
                   "type": "string"
                 },
@@ -63701,6 +63797,16 @@
             "description": "Send the message although a guardrail on chat input warns about it, after the person saw the warning. Without it a warning answers CONFLICT with the reason `chat_input_warning` and nothing is stored. A block is never overridden.",
             "type": "boolean",
             "const": true
+          },
+          "personalConnectionsOff": {
+            "description": "The names of the caller's own Connections switched off for this chat, replacing the list the chat holds; `[]` switches every one on again. They are withheld from the chat's runs and their subagents from this message on, also where the agent lists them. Stored only where the caller created the chat and nobody else reads it, and ignored otherwise. Left out, the chat keeps its list.",
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$"
+            }
           }
         },
         "required": [

@@ -250,6 +250,7 @@ export class TurnLoop {
           conversationId: input.conversationId,
           agentToolNames: listed.toolNames,
           agentOwnServers: listed.ownServers !== false,
+          agentPersonalConnections: listed.personalConnections ?? "all",
           user: context.user,
           runId
         });

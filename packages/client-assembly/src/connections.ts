@@ -11,7 +11,9 @@ import {
   createConnectionOperationSource,
   createConnectionToolSource,
   createOwnServerTools,
+  createPersonalConnectionTools,
   type OwnServerTools,
+  type PersonalConnectionTools,
   createCatalogue,
   createResultShaperRegistry,
   createEgressChecker,
@@ -99,6 +101,11 @@ export interface InstanceConnections {
   readonly toolSource: DataToolSource;
   /** The tools of people's own MCP servers, which their own chats are offered (PMCP-4). */
   readonly ownServerTools: OwnServerTools;
+  /**
+   * The personal Connections each person connected, which their own chats are offered beside
+   * the tools an agent lists (PCONN-FOLLOW).
+   */
+  readonly personalConnectionTools: PersonalConnectionTools;
   /** What the Connection routes of the API read and test through. */
   readonly management: NonNullable<ChatServerOptions["connections"]>;
   /**
@@ -375,6 +382,7 @@ async function buildInstanceConnections(
     operationSource: createConnectionOperationSource(operations, slots),
     toolSource: createConnectionToolSource(operations),
     ownServerTools: createOwnServerTools(operations),
+    personalConnectionTools: createPersonalConnectionTools(operations),
     management: {
       ...createConnectionManagement({
         ...operations,

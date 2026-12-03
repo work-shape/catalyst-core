@@ -2,7 +2,8 @@ import {
   CHAT_MESSAGE_ROLES,
   CONFIG_ASSET_KINDS,
   CONVERSATION_KINDS,
-  CONVERSATION_VISIBILITIES
+  CONVERSATION_VISIBILITIES,
+  type PersonalConnectionsSetting
 } from "@work-shape/catalyst-asset-schemas";
 import type { ActiveRunSummary, AgentRunProjection } from "./agent-runtime";
 import type { AssetScope } from "./asset-kinds";
@@ -148,6 +149,12 @@ export interface ConversationOfferSource {
      * offers them: a caller that does not say offers none.
      */
     agentOwnServers?: boolean;
+    /**
+     * Which of the person's own connected Connections the agent lets in (`personalConnections`,
+     * PCONN-FOLLOW), `all` where the agent leaves it unset. A caller that does not say offers
+     * none.
+     */
+    agentPersonalConnections?: PersonalConnectionsSetting;
     /** The person the run acts for; the tools they may not call are withheld. */
     user?: AuthenticatedUser;
     /**
@@ -330,6 +337,8 @@ export interface ConversationUserState {
 export interface ConversationThreadSnapshot {
   /** Effective root personal-data restriction; absent on older servers. */
   personalData?: boolean;
+  /** The creator's own Connections switched off for the chat (PCONN-FOLLOW). Only to them. */
+  personalConnectionsOff?: string[];
   followUps?: import("./follow-ups").ConversationFollowUp[];
   conversation: Conversation;
   messages: ChatMessage[];
@@ -501,6 +510,24 @@ export interface ConversationStore extends ConversationHistoryStore {
     clientInstanceId: ClientInstanceId;
     userId: string;
   }): Promise<Conversation[]>;
+  /**
+   * The names of its creator's own Connections switched off for a chat (PCONN-FOLLOW): withheld
+   * from its runs and their subagents, also where an agent lists them. Empty for a conversation
+   * that is gone or no chat. Read apart from the chat, so no other reader of it sees them.
+   */
+  getPersonalConnectionsOff(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+  }): Promise<string[]>;
+  /**
+   * Replaces those names. The caller has checked that the chat's creator writes them in a chat
+   * only they read.
+   */
+  setPersonalConnectionsOff(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    names: readonly string[];
+  }): Promise<void>;
   /** Locks and rechecks owner-only readership before marking. Never clears or replaces the mark. */
   markPersonalData(input: {
     clientInstanceId: ClientInstanceId;

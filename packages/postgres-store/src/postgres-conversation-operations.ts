@@ -950,6 +950,31 @@ export function createPostgresConversationsStore(
     ): Promise<Conversation[]> {
       return listPrivateConversationsCreatedByUser(db, input);
     },
+    async getPersonalConnectionsOff(input): Promise<string[]> {
+      const [row] = await db
+        .select({ names: conversations.personalConnectionsOff })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.clientInstanceId, input.clientInstanceId),
+            eq(conversations.id, input.conversationId),
+            eq(conversations.kind, "chat")
+          )
+        );
+      return row ? [...row.names] : [];
+    },
+    async setPersonalConnectionsOff(input): Promise<void> {
+      await db
+        .update(conversations)
+        .set({ personalConnectionsOff: [...input.names] })
+        .where(
+          and(
+            eq(conversations.clientInstanceId, input.clientInstanceId),
+            eq(conversations.id, input.conversationId),
+            eq(conversations.kind, "chat")
+          )
+        );
+    },
     async markPersonalData(input): Promise<void> {
       await db.transaction(async (tx) => {
         if (!(await lockActiveConversation(tx, input.clientInstanceId, input.conversationId))) {
