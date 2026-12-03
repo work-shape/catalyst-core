@@ -135,7 +135,10 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
         (await getWorkspaceAssetSnapshot(options, { kind: "personal" }, context.access)).agents.map(
           (agent) => ({
             title: resolveLocalizedString(agent.displayName, instanceLocale, "en"),
-            toolNames: agent.toolNames
+            toolNames: agent.toolNames,
+            ...(agent.personalConnections === undefined
+              ? {}
+              : { personalConnections: agent.personalConnections })
           })
         )
       )

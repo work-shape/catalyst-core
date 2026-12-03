@@ -179,6 +179,28 @@ export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9]*([_-][a-z0-9]+)*$/u;
 export const CONNECTION_NAME_MAX_LENGTH = 64;
 
 /**
+ * How many Connections an agent's `personalConnections` names, and a chat's
+ * `personalConnectionsOff`, at most (PCONN-FOLLOW).
+ */
+export const PERSONAL_CONNECTIONS_MAX = 100;
+
+/**
+ * Which of its person's own connected Connections a run of an agent in that person's private
+ * chat is offered (PCONN-FOLLOW): `all` (also unset), `none`, or those named.
+ */
+export type PersonalConnectionsSetting = "all" | "none" | readonly string[];
+
+/** Whether an agent's `personalConnections` lets the person's own Connection of this name in. */
+export function personalConnectionLetIn(
+  setting: PersonalConnectionsSetting | undefined,
+  connection: string
+): boolean {
+  if (setting === undefined || setting === "all") return true;
+  if (setting === "none") return false;
+  return setting.includes(connection);
+}
+
+/**
  * The immutable machine name of a Guardrail. An approval request keeps it as the id of the
  * check that answered, and its hits are kept under it.
  */

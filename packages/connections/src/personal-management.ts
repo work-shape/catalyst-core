@@ -7,9 +7,11 @@ import {
   ownServersOn,
   ownerOnlyOwnerOf,
   parseConnectionOperationName,
+  personalConnectionLetIn,
   type AuditActor,
   type ConnectionBindingRecord,
-  type OperationResource
+  type OperationResource,
+  type PersonalConnectionsSetting
 } from "@work-shape/catalyst-core";
 import {
   connectionResourceOf,
@@ -25,6 +27,8 @@ import type { CatalogueEntryView, OwnServerEntryView } from "./catalogue/catalog
 interface ListedAgent {
   title: string;
   toolNames: readonly string[];
+  /** Which of the person's own Connections it lets in beside those it lists; unset is all. */
+  personalConnections?: PersonalConnectionsSetting;
 }
 
 /** A sign-in's binding, or a person's own token's (PMCP-6), as the lists below show it. */
@@ -42,7 +46,8 @@ function displayBinding(binding: ShownBinding | undefined) {
   };
 }
 
-function atCurrentOrigin<Binding extends ShownBinding>(
+/** The binding, where it was made for the origin the Connection reaches now; nothing otherwise. */
+export function atCurrentOrigin<Binding extends Pick<ConnectionBindingRecord, "origin">>(
   connection: StoredConnection,
   binding: Binding | undefined
 ): Binding | undefined {
@@ -102,7 +107,7 @@ export function createPersonalConnectionManagement(
      * MCP servers they added for themselves, which nobody else is listed, also while switched
      * off. `mayAddOwn` is whether they hold the right to add one in a first-party session; the
      * operator's switch is read here. `agents` are the agents the caller may read: each
-     * Connection names those that carry one of its tools.
+     * Connection names those that carry one of its tools or let it in.
      */
     async myConnections(
       userId: string,
@@ -147,12 +152,16 @@ export function createPersonalConnectionManagement(
             const entry = entries.find(
               (candidate) => candidate.id === connection.config.catalogue?.entry
             );
+            // The agents that get it in the person's private chats: those that list one of its
+            // tools, and those whose `personalConnections` lets it in (PCONN-FOLLOW).
             const usedBy = agents
-              .filter((agent) =>
-                agent.toolNames.some(
-                  (toolName) =>
-                    parseConnectionOperationName(toolName)?.connection === connection.config.name
-                )
+              .filter(
+                (agent) =>
+                  personalConnectionLetIn(agent.personalConnections, connection.config.name) ||
+                  agent.toolNames.some(
+                    (toolName) =>
+                      parseConnectionOperationName(toolName)?.connection === connection.config.name
+                  )
               )
               .map((agent) => agent.title);
             // Where each person pastes their own token, the token's binding is the state.

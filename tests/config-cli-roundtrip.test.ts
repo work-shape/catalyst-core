@@ -68,6 +68,7 @@ const agentEdits = {
   maxSteps: 9,
   toolNames: [],
   ownServers: false,
+  personalConnections: "none",
   subagentNames: [],
   skillNames: [],
   knowledgeBases: [],
