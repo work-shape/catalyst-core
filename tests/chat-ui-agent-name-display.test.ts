@@ -125,16 +125,18 @@ describe("agent chip", () => {
 describe("the header band (layout fixes 1fd4d1637, 511439423, 74dfab7a1, 836b811e1)", () => {
   const header = (markup: string) => /<header[^>]*>/u.exec(markup)?.[0] ?? "";
 
-  it("is opaque beside a surface, floats over a conversation alone from 768 px up, and leaves other pages", () => {
+  it("is opaque beside a surface, fades out below the controls of a conversation alone from 768 px up, and leaves other pages", () => {
     const beside = header(renderHeader({ surfaceBesideWidth: 520 }));
     expect(beside).toContain("bg-background");
     expect(beside).not.toMatch(/\bmd:bg-transparent\b/u);
 
+    // Scrolled text never reads behind, beside or between the controls: the whole width is the
+    // page's background down to their lower edge, and no control carries a block of its own.
     const alone = renderHeader();
     expect(header(alone)).toMatch(/\bmd:bg-transparent\b/u);
-    // Scrolled text never shows through the controls themselves.
-    const controls = /<div[^>]*data-header-controls[^>]*>/u.exec(alone)?.[0] ?? "";
-    expect(controls).toMatch(/\bmd:bg-background\b/u);
+    const fade = /<div[^>]*data-header-fade[^>]*>/u.exec(alone)?.[0] ?? "";
+    expect(fade).toMatch(/\bfrom-background\b/u);
+    expect(alone).not.toMatch(/\bmd:bg-background\b/u);
 
     // Outside a conversation it gives way to a pinned detail head and a sub-rail's area name.
     const elsewhere = header(renderHeader({ conversation: false, showAgentSelector: false }));
