@@ -46,6 +46,8 @@ const agent = {
   modelReasoningEfforts: { z: "high", a: "low" },
   maxSteps: 8,
   toolNames: ["run_agent"],
+  // A list of personal Connections is pulled and pushed back as it is (PCONN-FOLLOW).
+  personalConnections: ["files", "mail"],
   subagentNames: ["researcher"],
   skillNames: ["guide"],
   knowledgeBases: ["documents"],

@@ -3,6 +3,7 @@ import { DATA_STORE_ASSET_KIND } from "@work-shape/catalyst-core";
 import { useMemo, useState, type ReactNode } from "react";
 import { Badge, Page, SkeletonPage } from "@work-shape/catalyst-ui";
 import { useAgentPlacementMutations } from "../../shared/api/agent-placement-mutations";
+import { usePersonalConnectionsQuery } from "../../shared/api/personal-connections";
 import { usePlatformContextQuery } from "../../shared/api/workspace-queries";
 import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { canManageAgentModels } from "../../shared/governance";
@@ -19,6 +20,8 @@ import type { BuildAssetEditorProps, BuildAssetKind } from "./build-asset-kind";
 import { AGENT_ASSET_KIND } from "../../shared/build-rights";
 import { AGENTS_BUILD_PATH } from "../../shared/build-route";
 import { useConnectionToolChoice } from "./connection-tools";
+import { splitOwnServers } from "./own-server-model";
+import { offeredPersonalConnections } from "./personal-connections-setting";
 import { useKnowledgeBaseSource } from "./knowledge-base-source";
 import { useOwnedChoices, type ListedAsset } from "./owned-choices";
 import {
@@ -111,6 +114,13 @@ function AgentAssetEditor(frame: BuildAssetEditorProps) {
     retry: false
   });
   const connectionTools = useConnectionToolChoice();
+  // The reader's own MCP servers are theirs alone and follow `ownServers`: the setting
+  // "Persönliche Verbindungen" offers the instance's personal Connections without them.
+  const mine = usePersonalConnectionsQuery(api);
+  const personalConnections = offeredPersonalConnections(
+    connectionTools.read,
+    new Set(splitOwnServers(mine.data?.connections ?? []).own.map((row) => row.name))
+  );
   const appTools = useAppToolsRead(owner);
   const [skillSearch, setSkillSearch] = useState("");
   // An agent names skills of its own owner and of the instance: a workspace's agent is offered
@@ -275,6 +285,7 @@ function AgentAssetEditor(frame: BuildAssetEditorProps) {
         }
         {...(dataStoreChoice === undefined ? {} : { dataStoreChoice })}
         connectionTools={connectionTools}
+        personalConnections={personalConnections}
         appTools={appTools}
         onMakeDefault={
           asset && !isDefault && instanceWrite && management.allowDefaultAgentChange

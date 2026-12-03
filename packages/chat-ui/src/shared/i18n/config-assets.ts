@@ -258,6 +258,14 @@ export const configAssets = defineTranslations({
     configOwnServers: "Your MCP servers",
     configOwnServersText:
       "In a private chat of their own, the person chatting can use the MCP servers they added for themselves. Each change asks them first.",
+    configPersonalConnections: "Personal connections",
+    configPersonalConnectionsText:
+      "In a private chat of their own, the agent may use the accounts the person chatting connected themselves.",
+    configPersonalConnectionsAll: "All",
+    configPersonalConnectionsNone: "None",
+    configPersonalConnectionsSelected: "Selected",
+    configPersonalConnectionsEmpty: "This instance has no personal connections yet.",
+    configPersonalConnectionsMissing: "No longer available",
     configToolGroupInstance: "For everyone",
     configWelcomeMessage: "Welcome message",
     configWelcomeSubtitle: "Welcome subtitle"
@@ -531,6 +539,14 @@ export const configAssets = defineTranslations({
     configOwnServers: "Deine MCP-Server",
     configOwnServersText:
       "In einem eigenen privaten Chat kann die Person, die chattet, die MCP-Server nutzen, die sie selbst hinzugefügt hat. Jede Änderung fragt sie vorher.",
+    configPersonalConnections: "Persönliche Verbindungen",
+    configPersonalConnectionsText:
+      "In einem eigenen privaten Chat darf der Agent die Konten nutzen, die die Person, die chattet, selbst verbunden hat.",
+    configPersonalConnectionsAll: "Alle",
+    configPersonalConnectionsNone: "Keine",
+    configPersonalConnectionsSelected: "Ausgewählte",
+    configPersonalConnectionsEmpty: "Diese Instanz hat noch keine persönlichen Verbindungen.",
+    configPersonalConnectionsMissing: "Nicht mehr verfügbar",
     configToolGroupInstance: "Für alle",
     configWelcomeMessage: "Begrüßungsnachricht",
     configWelcomeSubtitle: "Begrüßungsuntertitel"
