@@ -50,7 +50,10 @@ describe("the operation catalog", () => {
         .filter((operation) => operation.effect === "changing")
         .filter((operation) => methods.includes(operation.method))
         .map((operation) => [operation.id, operation.response.kind])
-    ).toEqual([["connections.oauth_complete", "redirect"]]);
+    ).toEqual([
+      ["connections.oauth_complete", "redirect"],
+      ["connections.oauth_complete_connection", "redirect"]
+    ]);
   });
 
   it("limits by default only what no ordinary use comes near", () => {

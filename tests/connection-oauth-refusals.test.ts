@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { CONNECTION_OAUTH_CALLBACK_PATH } from "@work-shape/catalyst-core";
 import { applyAtCurrentRevisions } from "./support/asset-revisions";
 import {
-  callbackPathOf,
   createOAuthWorld,
-  redirectUriOf,
   landingOf,
+  redirectUriOf,
   type OAuthWorld
 } from "./support/oauth-sign-in-world";
 import { withTestSql } from "./support/test-sql";
@@ -206,12 +206,12 @@ describe("a callback", () => {
     expect(await stored()).toEqual(before);
   });
 
-  it("takes a callback only at the path of the Connection that started it", async () => {
+  it("takes a DCR client's callback only at its own Connection's path, never the instance's", async () => {
     const alice = await world.signIn("alice");
     const back = await startedBy("dcr", alice);
     const before = await stored();
     const elsewhere = new URL(back);
-    elsewhere.pathname = callbackPathOf("registered");
+    elsewhere.pathname = CONNECTION_OAUTH_CALLBACK_PATH;
     expect(landingOf((await world.callback(elsewhere, { cookie: alice })).location)).toMatchObject({
       signIn: "oauth_state_invalid"
     });

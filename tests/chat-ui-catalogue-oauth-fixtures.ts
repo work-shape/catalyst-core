@@ -2,7 +2,7 @@ import type { CatalogueEntryOffer } from "@work-shape/catalyst-chat-ui/build-are
 
 // A catalogue entry with an OAuth tools part (CAT-OAUTH-UI), for the tests of its install.
 
-export const REDIRECT = "https://chat.example.test/api/v1/connections/mailbox/oauth/callback";
+export const REDIRECT = "https://chat.example.test/api/v1/connections/oauth/callback";
 
 /** A mail entry with an identity group, a recommended reading group and two further ones. */
 export const mailbox: CatalogueEntryOffer = {

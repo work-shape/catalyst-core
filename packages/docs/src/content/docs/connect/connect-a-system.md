@@ -186,6 +186,14 @@ A catalogue tools part may declare `authScheme: oauth`, the provider endpoints u
 An entry never contains that secret. A source part always uses shared credentials.
 Every OAuth endpoint and issuer must appear on the part's own `egress` list.
 
+The redirect URI is one per instance, `<publicUrl>/api/v1/connections/oauth/callback`. Register
+it once with the provider's app, and every Connection that uses the app signs in through it.
+The callback finds the Connection by the sign-in's state. The install form and the
+Connection's page show the address to copy. Only a client the instance registers by Dynamic
+Client Registration keeps an address of its own Connection,
+`<publicUrl>/api/v1/connections/<name>/oauth/callback`; nobody needs to enter it. That address
+also completes sign-ins started before the instance-wide one.
+
 ### Managed OAuth clients
 
 A part may name `managedClient`, the id of an app the operator registered once at the provider
@@ -198,7 +206,7 @@ no answer, log line or audit record carries it. The connection's detail shows th
 as `managed`.
 
 The managed client signs in only the Connection installed from that part, under the part's
-name, since that name's redirect URI is the one the operator registered. Any other Connection
+name. Any other Connection
 that names it, a second install included, is refused with `managed_client_unavailable` and
 uses its own app registration. A Connection on the managed client keeps the part's settings:
 its endpoints, base address and headers cannot be changed, since the client secret and each

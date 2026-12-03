@@ -232,8 +232,11 @@ export interface ConnectionManagementPort {
    * in `details.connection`. Only a person in a first-party session completes one.
    */
   oauthComplete(input: {
-    /** The Connection whose callback path the provider sent the browser to. */
-    connectionName: string;
+    /**
+     * The Connection whose own callback path the provider sent the browser to; unset at the
+     * instance's one callback, where the state's setup session names the Connection.
+     */
+    connectionName?: string;
     query: { state?: string; code?: string; error?: string; iss?: string };
     completer: { userId: string; firstPartySessionId: string | undefined } | undefined;
     mayWrite(resource: OperationResource): boolean;

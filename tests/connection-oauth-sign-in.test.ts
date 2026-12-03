@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { CONNECTION_OAUTH_CALLBACK_PATH } from "@work-shape/catalyst-core";
 import { captureProcessOutput, dumpDatabaseText, findLeak } from "./support/test-connector";
 import {
+  INSTANCE_REDIRECT_URI,
   REGISTERED_CLIENT_ID,
   callbackPathOf,
   countRows,
@@ -100,9 +102,10 @@ describe("a shared OAuth sign-in", () => {
     expect(await test("dcr", alice)).toBe("ready");
     const read = await detail("dcr", alice);
     expect(read.binding).toMatchObject({ state: "connected", scopes: ["sample.read"] });
+    // The address an admin would register a client with; the DCR client keeps its own.
     expect(read.oauth).toEqual({
       registration: "dcr",
-      redirectUri: redirectUriOf("dcr"),
+      redirectUri: INSTANCE_REDIRECT_URI,
       providerHost: new URL(world.sample).host
     });
     expect(
@@ -122,7 +125,7 @@ describe("a shared OAuth sign-in", () => {
     expect(await test("registered", alice)).toBe("ready");
     expect((await detail("registered", alice)).oauth).toEqual({
       registration: "preregistered",
-      redirectUri: redirectUriOf("registered")
+      redirectUri: INSTANCE_REDIRECT_URI
     });
     expect(await countRows("connection_bindings")).toBe(2);
   });
@@ -146,8 +149,10 @@ describe("a shared OAuth sign-in", () => {
         where operation like 'connections.oauth_%' order by created_at`
     );
     expect(runs.map((run) => `${run.operation} ${run.status}`)).toEqual([
+      // A client registered by DCR comes back to its Connection's own address, one the
+      // provider issued to the instance's one.
       "connections.oauth_start done",
-      "connections.oauth_complete done",
+      "connections.oauth_complete_connection done",
       "connections.oauth_start done",
       "connections.oauth_complete done"
     ]);
@@ -157,7 +162,7 @@ describe("a shared OAuth sign-in", () => {
     // Requests are logged, the callback's never: its address holds the code and the state.
     expect(logged).toContain("/oauth/start");
     expect(logged).not.toContain(callbackPathOf("dcr"));
-    expect(logged).not.toContain(callbackPathOf("registered"));
+    expect(logged).not.toContain(CONNECTION_OAUTH_CALLBACK_PATH);
     const database = await dumpDatabaseText();
     const everything = [...world.secrets, world.clientSecret];
     expect(everything.length).toBeGreaterThan(6);

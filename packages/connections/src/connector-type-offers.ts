@@ -112,13 +112,13 @@ function partOAuthServer(
  * The types of the build that declare a form, by type id, and the catalogue's entries. A type
  * without a form, such as `mcp` and `http_api` with their own dialog, is not listed. The
  * dialog shows an entry's card in place of the card of a type the entry names. An OAuth part
- * names the instance's redirect URI for its fixed name, so its checklist shows the exact value
- * the sign-in will send; nothing where the instance has no public address.
+ * names the instance's one redirect URI, so its checklist shows the exact value the sign-in
+ * will send; nothing where the instance has no public address.
  */
 export function connectorTypeOffers(
   registry: ConnectorTypeRegistry,
   catalogue?: Pick<Catalogue, "entries">,
-  redirectUri?: (connectionName: string) => string | undefined,
+  redirectUri?: () => string | undefined,
   /** The instance's OAuth apps by server (OAUTH-APP), and whether the reader may set one. */
   oauthApps: { byServer: ReadonlyMap<string, OAuthAppView>; mayEnter: boolean } = {
     byServer: new Map(),
@@ -132,7 +132,7 @@ export function connectorTypeOffers(
     entries: (catalogue?.entries ?? []).map((entry) => ({
       ...entry,
       parts: entry.parts.map((part) => {
-        const redirect = redirectUri?.(part.name);
+        const redirect = redirectUri?.();
         // A checklist line valued `{redirectUri}` shows the address the sign-in will send.
         const prerequisites = part.prerequisites.map((line) =>
           line.value !== "{redirectUri}"

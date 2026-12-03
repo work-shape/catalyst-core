@@ -145,7 +145,7 @@ describe("a catalogue part that asks for a managed client", () => {
       connectorTypeOffers(
         createConnectorTypeRegistry([createHttpApiConnectorType(sampleResultShapers, clients)]),
         catalogueWith(clients),
-        (name) => `http://localhost:5173/callback/${name}`
+        () => "http://localhost:5173/api/v1/connections/oauth/callback"
       )
     );
     expect(offers).not.toContain(SECRET);

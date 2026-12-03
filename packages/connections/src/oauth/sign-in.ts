@@ -13,6 +13,7 @@ import {
   connectionCallReasonOf,
   connectionOAuthError,
   personalConnectionBrowserError,
+  CONNECTION_OAUTH_CALLBACK_PATH,
   connectionOAuthCallbackPath,
   connectionOAuthReasonOf,
   signInSecretSubject,
@@ -143,8 +144,11 @@ export interface ConnectionSignIn {
    * with its reason and, where known, the Connection's name in `details.connection`.
    */
   complete(input: {
-    /** The Connection the callback's path names. A session of another one is refused. */
-    connectionName: string;
+    /**
+     * The Connection the callback's path names, or nothing at the instance's address. A session
+     * that sent another address than the one the browser came back to is refused.
+     */
+    connectionName?: string;
     query: OAuthCallbackQuery;
     completer: SignInCompleter | undefined;
     /** Whether the person holds `connection.write` on the Connection now. */
@@ -159,8 +163,27 @@ export interface ConnectionSignIn {
    * a sign-in of another person or another Connection.
    */
   waiting(connectionName: string, input: { signInId: string; userId: string }): Promise<boolean>;
-  /** The redirect URI of a Connection, or nothing without `instance.publicUrl`. */
-  redirectUri(connectionName: string): string | undefined;
+  /**
+   * The instance's redirect URI, or with a name the Connection's own one that a client
+   * registered by DCR keeps. Nothing without `instance.publicUrl`.
+   */
+  redirectUri(connectionName?: string): string | undefined;
+}
+
+/**
+ * Whether a Connection's sign-in uses a client the instance registers by DCR: the server is
+ * discovered and no client id is set. Such a client keeps the Connection's own redirect URI;
+ * every client an admin registers uses the instance's one.
+ */
+export function registersOwnClient(
+  type: Pick<ConnectorTypeDefinition, "oauthEndpoints">,
+  signIn: Pick<ConnectorSignIn, "oauthSettings">,
+  settings: JsonObject
+): boolean {
+  return (
+    type.oauthEndpoints?.(settings) === undefined &&
+    signIn.oauthSettings(settings).clientId === undefined
+  );
 }
 
 /** The in-app address after a callback. It holds the outcome and the name, nothing else. */
@@ -202,10 +225,15 @@ function signInOf(connection: StoredConnection): {
 export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSignIn {
   const port = deps.oauth ?? createSdkOAuthPort();
   const now = deps.now ?? (() => new Date());
-  const redirectUri = (connectionName: string) =>
+  const redirectUri = (connectionName?: string) =>
     deps.publicUrl === undefined
       ? undefined
-      : new URL(connectionOAuthCallbackPath(connectionName), deps.publicUrl).href;
+      : new URL(
+          connectionName === undefined
+            ? CONNECTION_OAUTH_CALLBACK_PATH
+            : connectionOAuthCallbackPath(connectionName),
+          deps.publicUrl
+        ).href;
 
   function registration(keyring: SecretKeyring): ClientRegistrationDeps {
     return {
@@ -218,13 +246,11 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
     };
   }
 
-  function required(connectionName: string): {
+  function required(): {
     keyring: SecretKeyring;
     publicUrl: string;
-    redirect: string;
   } {
-    const redirect = redirectUri(connectionName);
-    if (deps.publicUrl === undefined || redirect === undefined) {
+    if (deps.publicUrl === undefined) {
       throw connectionOAuthError("oauth_redirect_unconfigured");
     }
     if (!deps.keyring) {
@@ -234,7 +260,7 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
         { reason: CONNECTION_REFUSALS.secretStoreUnavailable }
       );
     }
-    return { keyring: deps.keyring, publicUrl: deps.publicUrl, redirect };
+    return { keyring: deps.keyring, publicUrl: deps.publicUrl };
   }
 
   /** The authorization server's metadata, as every step checks it. */
@@ -415,8 +441,14 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
     audit: SignInAudit,
     signal: AbortSignal
   ): Promise<OAuthStartAnswer> {
-    const { keyring, publicUrl, redirect } = required(connection.config.name);
+    const { keyring, publicUrl } = required();
     const { type, signIn, settings } = signInOf(connection);
+    const redirect = new URL(
+      registersOwnClient(type, signIn, settings)
+        ? connectionOAuthCallbackPath(connection.config.name)
+        : CONNECTION_OAUTH_CALLBACK_PATH,
+      publicUrl
+    ).href;
     // The Connection's target, its server's metadata, registration and token addresses, all
     // by the Connection's own rule: a self-added server's sign-in reaches public hosts only.
     const egress = egressOfConnection(deps.egress, connection.config);
@@ -529,7 +561,7 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
     audit: SignInAudit,
     signal: AbortSignal
   ): Promise<void> {
-    const { keyring } = required(connection.config.name);
+    const { keyring } = required();
     // The config of the session's revision: what the start discovered and signed in for.
     const { type, signIn, settings } = signInOf(connection);
     const egress = egressOfConnection(deps.egress, connection.config);
@@ -763,11 +795,11 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
           throw connectionOAuthError("oauth_state_invalid");
         }
         connection ??= await connectionOfSession(session);
-        // The browser came back to the address of the Connection whose client asked: a code
-        // of one authorization server cannot complete the sign-in of another Connection, also
-        // where the server sends no `iss`.
+        // The browser came back to the address the sign-in sent. A client registered by DCR
+        // has the Connection's own, so a code of its authorization server cannot complete the
+        // sign-in of another Connection, also where the server sends no `iss`.
         if (
-          connection.config.name !== connectionName ||
+          (connectionName !== undefined && connection.config.name !== connectionName) ||
           session.redirectUri !== redirectUri(connectionName)
         ) {
           throw connectionOAuthError("oauth_state_invalid");
@@ -793,7 +825,7 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
         requireOwnServersOn(connection.config, deps.ownServers);
         await complete(session, connection, query, audit, deadline(signal));
         const location = signInLandingUrl(
-          required(connection.config.name).publicUrl,
+          required().publicUrl,
           CONNECTION_OAUTH_CONNECTED,
           connection.config.name
         );

@@ -7,6 +7,7 @@ import {
   asToolCallId,
   asUserId,
   createUserPrincipal,
+  CONNECTION_OAUTH_CALLBACK_PATH,
   connectionOAuthCallbackPath,
   type AuthenticatedUser,
   type OperationCallRuntime
@@ -33,12 +34,14 @@ import { withTestSql } from "./test-sql";
 
 /** The browser origin of the instance, `instance.publicUrl`. Nothing listens there. */
 const PUBLIC_URL = "http://localhost:5173";
-/** The callback path of one Connection's sign-in. */
+/** The callback path of one Connection's own sign-in, which a client registered by DCR keeps. */
 export const callbackPathOf = (connectionName: string) =>
   connectionOAuthCallbackPath(connectionName);
-/** The redirect URI the instance names for one Connection. */
+/** The redirect URI a client registered by DCR names for one Connection. */
 export const redirectUriOf = (connectionName: string) =>
   `${PUBLIC_URL}${callbackPathOf(connectionName)}`;
+/** The instance's one redirect URI, which every client an admin registers names. */
+export const INSTANCE_REDIRECT_URI = `${PUBLIC_URL}${CONNECTION_OAUTH_CALLBACK_PATH}`;
 const LANDING = `${PUBLIC_URL}/build/connections`;
 /** The client the provider issued for the Connection `registered`. */
 export const REGISTERED_CLIENT_ID = "catalyst-registered";
@@ -242,12 +245,12 @@ export async function createOAuthWorld(
       registeredClient: {
         clientId: REGISTERED_CLIENT_ID,
         clientSecret,
-        redirectUri: redirectUriOf("registered")
+        redirectUri: INSTANCE_REDIRECT_URI
       },
       restClient: {
         clientId: REST_CLIENT_ID,
         clientSecret: restClientSecret,
-        redirectUri: redirectUriOf(REST_CONNECTION)
+        redirectUri: INSTANCE_REDIRECT_URI
       },
       adjustMetadata: (mode, kind, metadata) =>
         provider.adjustMetadata?.(mode, kind, metadata) ?? metadata,

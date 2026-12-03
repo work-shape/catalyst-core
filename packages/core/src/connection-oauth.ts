@@ -92,17 +92,26 @@ export function connectionOAuthReasonOf(error: unknown): ConnectionOAuthReason |
 }
 
 /**
- * Where the provider sends the browser back to for one Connection, under `instance.publicUrl`.
- * Each Connection has its own: a code one authorization server sent can only land at the
- * Connection whose client asked for it, also where the server sends no `iss` (RFC 9207).
+ * Where the provider sends the browser back to, under `instance.publicUrl`: one address for the
+ * whole instance, so an OAuth app is registered with it once and serves every Connection that
+ * uses the app. The callback finds the Connection by the state's setup session, never by the
+ * address.
+ */
+export const CONNECTION_OAUTH_CALLBACK_PATH = "/api/v1/connections/oauth/callback";
+
+/**
+ * The callback of one Connection's own address. A client the instance registered by Dynamic
+ * Client Registration keeps it, so a code its authorization server sent can only land at that
+ * Connection, also where the server sends no `iss` (RFC 9207). Sign-ins started before the
+ * instance-wide address still come back here.
  */
 export function connectionOAuthCallbackPath(connectionName: string): string {
   return `/api/v1/connections/${encodeURIComponent(connectionName)}/oauth/callback`;
 }
 
-/** Whether a path is the callback of some Connection's sign-in, which holds a code and a state. */
+/** Whether a path is a callback of a sign-in, which holds a code and a state. */
 export function isConnectionOAuthCallbackPath(path: string): boolean {
-  return /^\/api\/v1\/connections\/[^/]+\/oauth\/callback\/?$/u.test(path);
+  return /^\/api\/v1\/connections\/(?:[^/]+\/)?oauth\/callback\/?$/u.test(path);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { CONNECTION_OAUTH_CALLBACK_PATH } from "@work-shape/catalyst-core";
 import {
   adminConsentUrl,
   asksAdminConsent,
@@ -7,12 +8,11 @@ import {
   parseCatalogueEntry
 } from "@work-shape/catalyst-connections";
 import {
+  INSTANCE_REDIRECT_URI,
   REST_CLIENT_ID,
   REST_CONNECTION,
-  callbackPathOf,
   createOAuthWorld,
   landingOf,
-  redirectUriOf,
   type OAuthWorld
 } from "./support/oauth-sign-in-world";
 import { withTestSql } from "./support/test-sql";
@@ -181,7 +181,7 @@ describe("admin consent on a sign-in", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       client_id: REST_CLIENT_ID,
       scope: "sample.identity sample.read",
-      redirect_uri: redirectUriOf(REST_CONNECTION),
+      redirect_uri: INSTANCE_REDIRECT_URI,
       state: "admin_consent"
     });
     const detail = detailSchema.parse(JSON.parse(await world.detail(REST_CONNECTION, alice)));
@@ -214,12 +214,12 @@ describe("admin consent on a sign-in", () => {
     const before = await storedForConnection();
     // The administrator approves at the provider, which sends the browser back to the callback.
     const back = await world.authorize(link ?? "");
-    expect(back.pathname).toBe(callbackPathOf(REST_CONNECTION));
+    expect(back.pathname).toBe(CONNECTION_OAUTH_CALLBACK_PATH);
     expect(back.searchParams.get("state")).toBe("admin_consent");
+    // The instance's one address names no Connection, so the landing names none either.
     for (const headers of [{}, { cookie: alice }] as Record<string, string>[]) {
       expect(landingOf((await world.callback(back, headers)).location)).toEqual({
-        signIn: "admin_consented",
-        connection: REST_CONNECTION
+        signIn: "admin_consented"
       });
     }
     // An administrator who declined lands on declined.
@@ -228,8 +228,7 @@ describe("admin consent on a sign-in", () => {
     declined.searchParams.set("error", "access_denied");
     declined.searchParams.set("state", "admin_consent");
     expect(landingOf((await world.callback(declined)).location)).toEqual({
-      signIn: "oauth_denied",
-      connection: REST_CONNECTION
+      signIn: "oauth_denied"
     });
     expect(await storedForConnection()).toEqual(before);
   });

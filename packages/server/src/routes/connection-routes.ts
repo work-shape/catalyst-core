@@ -31,6 +31,8 @@ import { readConnectionAccess } from "../connections/connection-access";
 import { requestConnectionDiscovery } from "../connections/connection-jobs";
 import type { ConnectionManagementPort } from "../connections/connection-management-port";
 import type { Route } from "../http/route";
+
+type OAuthCallbackQuery = Parameters<ConnectionManagementPort["oauthComplete"]>[0]["query"];
 import type { ChatServerOptions } from "../types";
 import { getWorkspaceAssetSnapshot } from "../workspaces/agent-availability";
 
@@ -430,49 +432,60 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
     })
   });
 
-  route.operation(apiOperations["connections.oauth_complete"], {
-    // Whose sign-in it is and the right on the Connection are checked once the state is read;
-    // the state must name the Connection of the path.
-    authorize: () => ({ allowed: true }),
-    module: CONNECTIONS_MODULE,
-    execute: async (input, context) => {
-      const { actor } = context;
-      const firstParty =
-        !isAuthenticatedServicePrincipal(actor) &&
-        actor.authenticationMethod === "session-cookie" &&
-        actor.delegatedActor === undefined;
-      const { name, ...query } = input;
-      // An administrator back from the admin-consent link: nothing to complete, the landing
-      // says the app is approved. People sign in afterwards as before.
-      const returned = connectionAdminConsentReturnOf(query);
-      const approved =
-        returned === undefined ? undefined : required().oauthLandingUrl(returned, name);
-      if (approved !== undefined) return { location: approved };
-      const completed = await required().oauthComplete({
-        connectionName: name,
-        query,
-        completer: isAuthenticatedServicePrincipal(actor)
-          ? undefined
-          : {
-              userId: actor.id,
-              firstPartySessionId: firstParty ? actor.sessionId : undefined
-            },
-        mayUse: (resource) => context.access.authorize(CONNECTION_ACTIONS.use, resource).allowed,
-        mayWrite: (resource) =>
-          context.access.authorize(CONNECTION_ACTIONS.write, resource).allowed,
-        audit: signInAudit(context),
-        signal: context.runtime.signal
-      });
-      // What the outside system offers may depend on the account that signed in.
-      if ((await required().credentialMode(completed.connectionName)) === "shared")
-        await requestDiscovery(completed.connectionName);
-      return { location: completed.location };
-    },
-    // The administrator who approved has no session on the instance as a rule: the return is
-    // told by its query before the call was let in.
-    redirectOnError: (error, request) =>
-      connections?.oauthLandingUrl(...(adminConsentReturnOf(request) ?? signInOutcomeOf(error)))
-  });
+  /**
+   * A callback: at the instance's address `name` is unset and the state's setup session names
+   * the Connection; at a Connection's own address the session must name that Connection.
+   */
+  async function completeSignIn(
+    { name, ...query }: OAuthCallbackQuery & { name?: string },
+    context: OperationExecutionContext
+  ): Promise<{ location: string }> {
+    const { actor } = context;
+    const firstParty =
+      !isAuthenticatedServicePrincipal(actor) &&
+      actor.authenticationMethod === "session-cookie" &&
+      actor.delegatedActor === undefined;
+    // An administrator back from the admin-consent link: nothing to complete, the landing
+    // says the app is approved. People sign in afterwards as before.
+    const returned = connectionAdminConsentReturnOf(query);
+    const approved =
+      returned === undefined ? undefined : required().oauthLandingUrl(returned, name);
+    if (approved !== undefined) return { location: approved };
+    const completed = await required().oauthComplete({
+      ...(name === undefined ? {} : { connectionName: name }),
+      query,
+      completer: isAuthenticatedServicePrincipal(actor)
+        ? undefined
+        : {
+            userId: actor.id,
+            firstPartySessionId: firstParty ? actor.sessionId : undefined
+          },
+      mayUse: (resource) => context.access.authorize(CONNECTION_ACTIONS.use, resource).allowed,
+      mayWrite: (resource) => context.access.authorize(CONNECTION_ACTIONS.write, resource).allowed,
+      audit: signInAudit(context),
+      signal: context.runtime.signal
+    });
+    // What the outside system offers may depend on the account that signed in.
+    if ((await required().credentialMode(completed.connectionName)) === "shared")
+      await requestDiscovery(completed.connectionName);
+    return { location: completed.location };
+  }
+
+  for (const id of [
+    "connections.oauth_complete",
+    "connections.oauth_complete_connection"
+  ] as const) {
+    route.operation(apiOperations[id], {
+      // Whose sign-in it is and the right on the Connection are checked once the state is read.
+      authorize: () => ({ allowed: true }),
+      module: CONNECTIONS_MODULE,
+      execute: (input, context) => completeSignIn(input, context),
+      // The administrator who approved has no session on the instance as a rule: the return is
+      // told by its query before the call was let in.
+      redirectOnError: (error, request) =>
+        connections?.oauthLandingUrl(...(adminConsentReturnOf(request) ?? signInOutcomeOf(error)))
+    });
+  }
 
   route.operation(apiOperations["connections.disconnect"], {
     authorize: (input, { access }) => authorizeSignIn(access, input.name),
