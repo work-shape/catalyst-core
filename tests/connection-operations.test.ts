@@ -14,6 +14,7 @@ import type {
 } from "@work-shape/catalyst-core";
 import {
   asApiCredentialId,
+  asToolCallId,
   asUserId,
   createPlatformId,
   type OperationOrigin
@@ -976,7 +977,7 @@ async function carryingAgentRun(
     clientInstanceId,
     collaborationWorkspaceId: workspace.id,
     createdByUserId: t.kai.id,
-    createdByExternalUserId: identityOf(t.kai).externalUserId,
+    createdByExternalUserId: t.kai.id,
     visibility: "private",
     title: "Agent tools",
     retainedUntil: "2099-01-01T00:00:00.000Z"
@@ -997,5 +998,12 @@ async function carryingAgentRun(
     correlationId: "corr_agent_tools",
     startedAt: "2026-12-03T00:00:00.000Z"
   });
-  return { ...agentOrigin("connection.crm.echo"), agentRunId: run.id, conversationId: chat.id };
+  return {
+    kind: "agent",
+    agentRunId: run.id,
+    conversationId: chat.id,
+    agentName: "assistant",
+    toolCallId: asToolCallId("call_test"),
+    toolName: "connection.crm.echo"
+  };
 }
