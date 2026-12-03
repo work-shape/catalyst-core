@@ -320,9 +320,15 @@ function useChatShareValue({
 
   const readers = useMemo((): ChatReader[] => {
     if (!conversation) return [];
+    // The instance names the creator only in a chat that names people; elsewhere their own
+    // turns carry their name, and "Someone" stays for a creator who wrote nothing.
     const creatorLabel = isCreator
       ? viewerLabel
-      : (conversation.createdByDisplayLabel ?? t("chatShare.someone"));
+      : (conversation.createdByDisplayLabel ??
+        Array.from(runSenders?.values() ?? []).find(
+          (sender) => sender.userId === conversation.createdByUserId && sender.label
+        )?.label ??
+        t("chatShare.someone"));
     return [
       {
         userId: conversation.createdByUserId,
@@ -339,7 +345,7 @@ function useChatShareValue({
         deactivated: person.deactivated === true
       }))
     ];
-  }, [conversation, isCreator, t, viewerId, viewerLabel]);
+  }, [conversation, isCreator, runSenders, t, viewerId, viewerLabel]);
 
   const shareable = isCreator && conversation.visibility === "private";
   // The person's own skills and Connections leave the chat with its first named person.

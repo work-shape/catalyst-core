@@ -631,6 +631,21 @@ describe("who reads the chat, in its head", () => {
     expect(sendersShown()).toEqual(["-", "-", "-", "-"]);
   });
 
+  it("names the creator of a chat that names nobody from their own turns, not as Someone", () => {
+    const { client } = shareClient();
+    mount({
+      client,
+      viewer: { id: "user-ben", label: "Ben Ito" },
+      conversation: chat({ visibility: "workspace" }),
+      runSenders: new Map([
+        ["msg_1", { userId: creator.id, label: creator.label }],
+        ["msg_2", { userId: "user-ben", label: "Ben Ito" }]
+      ]),
+      children: createElement(Senders)
+    });
+    expect(sendersShown()).toEqual([creator.label, "You", "-", "-"]);
+  });
+
   it("names the workspace to a reader from outside it, and offers them no share", () => {
     const { client, calls } = shareClient();
     mount({
