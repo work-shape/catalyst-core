@@ -70,7 +70,7 @@ export function readWorkspaceToolErrorText(input: {
 }
 
 /** What the agent said a command does, on one line, or nothing where it said nothing. */
-export function readWorkspaceExecTitle(args: unknown): string | undefined {
+function readWorkspaceExecTitle(args: unknown): string | undefined {
   const summary = isRecord(args) ? readString(args.summary) : undefined;
   const line = summary?.replaceAll(/\s+/gu, " ").trim();
   return line ? boundInlineText(line, MAX_COMMAND_TITLE_CHARS) : undefined;

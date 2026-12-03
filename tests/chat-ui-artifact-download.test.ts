@@ -176,9 +176,9 @@ describe("artifacts in the conversation history", () => {
         mimeType: "application/pdf"
       }
     ]);
-    expect(readToolActionLabel({ args: input, result: output, toolName: "workspace.exec" })).toBe(
-      "cat [redacted path] && echo shell"
-    );
+    expect(
+      readToolActionLabel({ args: input, result: output, toolName: "workspace.exec" })
+    ).toBeUndefined();
     const details = JSON.stringify(
       readToolDetailSections({
         args: input,
@@ -188,6 +188,7 @@ describe("artifacts in the conversation history", () => {
       })
     );
     expect(details).toContain("final-report.pdf");
+    expect(details).toContain("cat [redacted path] && echo shell");
     for (const internal of [
       "scratch/final-report.pdf",
       "shell stdout preview",
