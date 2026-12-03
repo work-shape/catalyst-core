@@ -179,8 +179,7 @@ export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9]*([_-][a-z0-9]+)*$/u;
 export const CONNECTION_NAME_MAX_LENGTH = 64;
 
 /**
- * How many Connections an agent's `personalConnections` names, and a chat's
- * `personalConnectionsOff`, at most (PCONN-FOLLOW).
+ * How many Connections an agent's `personalConnections` names at most (PCONN-FOLLOW).
  */
 export const PERSONAL_CONNECTIONS_MAX = 100;
 

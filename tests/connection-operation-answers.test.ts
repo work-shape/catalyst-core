@@ -648,6 +648,7 @@ describe("the Connection routes", () => {
         serviceTitle: { en: "Mail", de: "Post" },
         mark: { color: "#2f6f4f" },
         usedBy: ["Inbox helper"],
+        inMyChats: true,
         state: "not_connected"
       }
     ]);

@@ -30,7 +30,6 @@ import {
   parseConnectionOperationName,
   personalConnectionLetIn,
   resolvePolicy,
-  rootConversationOf,
   type PolicyDefaults,
   type ObjectStorage,
   type CentralPolicySetting,
@@ -153,12 +152,7 @@ function appToolNames(hasTool: (toolName: string) => boolean): string[] {
 interface ConversationOfferInput {
   stores: {
     conversations: Pick<PlatformStores["conversations"], "getConversation"> &
-      Partial<
-        Pick<
-          PlatformStores["conversations"],
-          "listConversationDataStores" | "getPersonalConnectionsOff"
-        >
-      >;
+      Partial<Pick<PlatformStores["conversations"], "listConversationDataStores">>;
     /**
      * The run an offer is for: whether it is its person's own (SCOPE-MYCHATS). Where the run
      * records the project's instructions it took (PRJ-3).
@@ -390,22 +384,16 @@ async function personalConnectionToolNames(
 }
 
 /**
- * The Connections the chat's creator switched off for it (PCONN-FOLLOW), as its root chat holds
- * them, so a subagent's thread follows its chat.
+ * The personal Connections the run's person keeps out of their chats (PCONN-FOLLOW), by name:
+ * read once for the person the run acts for, whatever chat it is in. A run for nobody keeps
+ * nothing out.
  */
 async function switchedOffConnections(
   input: ConversationOfferInput,
-  conversation: OfferedConversation
+  request: OfferRequest
 ): Promise<ReadonlySet<string>> {
-  const read = input.stores.conversations.getPersonalConnectionsOff;
-  if (!read) return new Set();
-  const root =
-    conversation.kind === "run_thread"
-      ? await rootConversationOf(input.stores, conversation.clientInstanceId, conversation.id)
-      : conversation;
-  return root?.kind === "chat"
-    ? new Set(await read({ clientInstanceId: root.clientInstanceId, conversationId: root.id }))
-    : new Set();
+  if (!request.user || !input.personalConnectionTools) return new Set();
+  return input.personalConnectionTools.switchedOffOf(getSubjectUserId(request.user));
 }
 
 /**
@@ -640,9 +628,9 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         .filter((toolName) => input.hasTool(toolName))
         .concat(offeredRowTools.map((tool) => tool.name))
         .concat(ownServerNames);
-      // A Connection its creator switched off for the chat is withheld from every run of it,
-      // also where the agent lists it or it is the person's own server; no call may make it.
-      const off = await switchedOffConnections(input, conversation);
+      // A Connection the run's person keeps out of their chats is withheld from every run for
+      // them, also where the agent lists it or it is their own server; no call may make it.
+      const off = await switchedOffConnections(input, request);
       const isOff = (toolName: string) => {
         const connection = parseConnectionOperationName(toolName)?.connection;
         return connection !== undefined && off.has(connection);

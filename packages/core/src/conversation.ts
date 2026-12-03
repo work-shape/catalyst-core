@@ -337,8 +337,6 @@ export interface ConversationUserState {
 export interface ConversationThreadSnapshot {
   /** Effective root personal-data restriction; absent on older servers. */
   personalData?: boolean;
-  /** The creator's own Connections switched off for the chat (PCONN-FOLLOW). Only to them. */
-  personalConnectionsOff?: string[];
   followUps?: import("./follow-ups").ConversationFollowUp[];
   conversation: Conversation;
   messages: ChatMessage[];
@@ -510,24 +508,6 @@ export interface ConversationStore extends ConversationHistoryStore {
     clientInstanceId: ClientInstanceId;
     userId: string;
   }): Promise<Conversation[]>;
-  /**
-   * The names of its creator's own Connections switched off for a chat (PCONN-FOLLOW): withheld
-   * from its runs and their subagents, also where an agent lists them. Empty for a conversation
-   * that is gone or no chat. Read apart from the chat, so no other reader of it sees them.
-   */
-  getPersonalConnectionsOff(input: {
-    clientInstanceId: ClientInstanceId;
-    conversationId: ConversationId;
-  }): Promise<string[]>;
-  /**
-   * Replaces those names. The caller has checked that the chat's creator writes them in a chat
-   * only they read.
-   */
-  setPersonalConnectionsOff(input: {
-    clientInstanceId: ClientInstanceId;
-    conversationId: ConversationId;
-    names: readonly string[];
-  }): Promise<void>;
   /** Locks and rechecks owner-only readership before marking. Never clears or replaces the mark. */
   markPersonalData(input: {
     clientInstanceId: ClientInstanceId;

@@ -53,7 +53,7 @@ async function openPage(
       }
       if (url.pathname === apiOperations["connections.mine"].path) {
         return Response.json({
-          connections: mine.map((row) => ({ ...row, title: "Mail" })),
+          connections: mine.map((row) => ({ ...row, title: "Mail", inMyChats: true })),
           ownServers: { mayAdd: false, entries: [] }
         });
       }

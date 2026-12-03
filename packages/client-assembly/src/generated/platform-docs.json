@@ -4669,7 +4669,7 @@
         "",
         "An agent's `personalConnections` sets what it lets in: `all` (the default when unset), `none`, or a list of Connection names. It governs only this offer: a tool the agent lists is offered as before. The person's list under Settings > You > Verbindungen names as using a Connection the agents that list it or let it in.",
         "",
-        "A message may carry `personalConnectionsOff`, the names of the person's own Connections switched off for that chat. It replaces the chat's list, is stored only where the sender created the chat and nobody else reads it, and applies from that message: those Connections are withheld from the chat's runs and their subagents, also where an agent lists them. `conversations.thread.get` returns the list to the chat's creator.",
+        "Each person keeps a Connection out of their own chats with the switch \"Use in my chats\" on their own Connections list, also for their own MCP servers. It is on by default, kept per person and Connection across a disconnect and a reconnect, and set only by that person in their signed-in session (`connections.set_in_my_chats`). Switched off, the Connection's tools are withheld from every run for that person, also where an agent lists them; the sign-in and the Connection stay as they are.",
         "",
         "## A functional mailbox over IMAP",
         "",

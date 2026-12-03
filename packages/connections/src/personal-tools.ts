@@ -18,7 +18,7 @@ import { atCurrentOrigin } from "./personal-management";
 
 /** The agent tools of one personal Connection the person connected. */
 export interface PersonalConnectionToolSet {
-  /** The Connection's name, as `personalConnections` and a chat's switch name it. */
+  /** The Connection's name, as `personalConnections` names it. */
   connection: string;
   /** What `connection.use` is asked on. */
   resource: OperationResource;
@@ -33,6 +33,12 @@ export interface PersonalConnectionTools {
    * them (its own field `ownServers` governs it); a Connection they have not connected neither.
    */
   toolsOf(userId: string): Promise<PersonalConnectionToolSet[]>;
+  /**
+   * The names of the personal Connections, the person's own MCP servers included, the person
+   * keeps out of their chats ("Use in my chats" off): their tools are withheld from every run
+   * for them, also where an agent lists them.
+   */
+  switchedOffOf(userId: string): Promise<ReadonlySet<string>>;
 }
 
 export function createPersonalConnectionTools(
@@ -80,6 +86,24 @@ export function createPersonalConnectionTools(
               }
             ];
       });
+    },
+    async switchedOffOf(userId) {
+      const off = new Set(
+        await deps.stores.connections.listConnectionChatOptOuts({
+          clientInstanceId: deps.clientInstanceId,
+          userId
+        })
+      );
+      if (off.size === 0) return new Set();
+      // Only a personal Connection is switched: a row left from one made shared later is none.
+      return new Set(
+        (await readConnections(deps))
+          .filter(
+            (connection) =>
+              off.has(connection.assetId) && connection.config.credentialMode === "user"
+          )
+          .map((connection) => connection.config.name)
+      );
     }
   };
 }

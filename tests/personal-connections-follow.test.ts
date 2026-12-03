@@ -9,6 +9,7 @@ import {
 import {
   connectionOriginOf,
   createEgressChecker,
+  createConnectionManagement,
   createMcpConnectorType,
   createPersonalConnectionManagement,
   createPersonalConnectionTools,
@@ -40,8 +41,9 @@ import { connection } from "./support/connections";
 // catalogue section 14). A run its person starts in their own private chat is offered the agent
 // tools of every personal Connection they connected and may use, where the agent's
 // `personalConnections` lets it in; a tool the agent lists is offered as before. A Connection the
-// chat's creator switched off is withheld from the chat's runs and subagents, also where listed.
-// A shared chat, another person's chat and a Workflow step get none.
+// person switched off for their chats ("Use in my chats") is withheld from their runs, also where
+// listed; only they switch it, signed in themself. A shared chat, another person's chat and a
+// Workflow step get none.
 
 const MAIL = "mail";
 const READ = `connection.${MAIL}.read`;
@@ -121,15 +123,10 @@ async function setup() {
     await t.grant(t.kai.id, "connection.use", { assetId: await t.assetId("connection", name) });
   }
   const runs = new Map<string, AgentRun>();
-  // A subagent's run thread under a chat, as the store of child runs keeps it.
-  const threads = new Map<string, Conversation>();
   const platform = createPlatformTools({
     stores: {
       conversations: {
-        getConversation: async (instance, id) =>
-          threads.get(id) ?? t.stores.conversations.getConversation(instance, id),
-        getPersonalConnectionsOff: (input) =>
-          t.stores.conversations.getPersonalConnectionsOff(input),
+        getConversation: (instance, id) => t.stores.conversations.getConversation(instance, id),
         listConversationDataStores: (input) =>
           t.stores.conversations.listConversationDataStores(input)
       },
@@ -171,17 +168,7 @@ async function setup() {
       callable: connections(await conversationToolNames(agent.toolNames ?? [], answer))
     };
   };
-  const threadOf = (chat: Conversation): Conversation => {
-    const thread: Conversation = {
-      ...chat,
-      id: createPlatformId<"ConversationId">("conv"),
-      kind: "run_thread",
-      parentConversationId: chat.id
-    };
-    threads.set(thread.id, thread);
-    return thread;
-  };
-  return { t, home, record, offered, threadOf };
+  return { t, home, record, offered };
 }
 
 /** A completed sign-in of the person at the Connection's current origin. */
@@ -293,35 +280,27 @@ describe("a person's own Connections in their private chats", () => {
     ).toEqual([READ]);
   });
 
-  it("are withheld where the chat switched one off, also where the agent lists it and in a subagent", async () => {
-    const { t, home, record, offered, threadOf } = await setup();
-    const chat = await chatOf(t, t.kai, home);
-    const run = record(runOf(chat, t.kai));
+  it("are withheld where the person switched one off for their chats, also where the agent lists it", async () => {
+    const { t, home, record, offered } = await setup();
+    const run = record(runOf(await chatOf(t, t.kai, home), t.kai));
     const kai = personOf(t.kai);
-    await t.stores.conversations.setPersonalConnectionsOff({
-      clientInstanceId,
-      conversationId: chat.id,
-      names: [MAIL]
-    });
+    const mailId = await t.assetId("connection", MAIL);
+    const switchMail = (inMyChats: boolean) =>
+      t.stores.connections.setConnectionInChats({
+        clientInstanceId,
+        connectionAssetId: mailId,
+        userId: t.kai.id,
+        inMyChats
+      });
+    await switchMail(false);
     expect(await offered(run, kai)).toEqual({ offered: [], withheld: [], callable: [] });
     expect(await offered(run, kai, { toolNames: [READ, CRM] })).toEqual({
       offered: [],
       withheld: [READ],
       callable: [CRM]
     });
-    // A subagent's thread reads its chat's switch.
-    const child = record(runOf(threadOf(chat), t.kai, { parentRunId: run.id }));
-    expect(await offered(child, kai, { toolNames: [READ] })).toEqual({
-      offered: [],
-      withheld: [READ],
-      callable: []
-    });
     // Switched on again, they are offered again.
-    await t.stores.conversations.setPersonalConnectionsOff({
-      clientInstanceId,
-      conversationId: chat.id,
-      names: []
-    });
+    await switchMail(true);
     expect((await offered(run, kai)).offered).toEqual([READ, SEND]);
   });
 
@@ -358,56 +337,52 @@ describe("a person's own Connections in their private chats", () => {
   });
 });
 
-describe("the chat's switch and the person's list", () => {
-  it("is written with a message by the chat's creator, only in a chat nobody else reads", async () => {
-    const refuse = (): never => {
-      throw new Error("Not used here");
-    };
+describe("the person's switch and list", () => {
+  it("is switched by the person themself, signed in, and never with a key", async () => {
     const t = await setupAccessInstance({
       modules: { connections: { enabled: true } },
-      storedAssetSource: true,
-      server: () => ({
-        agentRuntime: {
-          async start(input) {
-            const prepared = input.preparedRun ?? refuse();
-            return { runId: prepared.id, status: "queued", startedAt: prepared.startedAt };
-          },
-          observe: () => refuse(),
-          getStatus: async () => refuse(),
-          resume: async () => refuse(),
-          cancel: async () => refuse()
-        }
+      server: (stores) => ({
+        connections: createConnectionManagement({
+          clientInstanceId,
+          stores,
+          connectorTypes: createConnectorTypeRegistry([createMcpConnectorType()]),
+          egress: createEgressChecker({ allow: [] }),
+          credentials: undefined,
+          logger: createLogger()
+        })
       })
     });
     instances.push(t);
-    const team = await t.sharedWorkspace("Team");
-    await t.stores.workspaces.addMembership({
+    await applyAtCurrentRevisions(t.stores.configAssets, {
       clientInstanceId,
-      collaborationWorkspaceId: team,
-      userId: asUserId(t.kai.id),
-      role: "member"
-    });
-    const send = async (key: string, visibility: "private" | undefined, off: string[]) => {
-      const created = await t.call(t.kai.id, "conversations.runs.create", {
-        payload: {
-          idempotencyKey: key,
-          message: { text: "Hallo" },
-          personalConnectionsOff: off,
-          conversation: { collaborationWorkspaceId: team, ...(visibility ? { visibility } : {}) }
+      mutations: [
+        {
+          type: "upsert",
+          kind: "connection",
+          name: MAIL,
+          config: personal(MAIL, ops(["read", "reading", ["agent"]]))
         }
+      ]
+    });
+    await t.grant(t.kai.id, "connection.use", { assetId: await t.assetId("connection", MAIL) });
+    const switchOff = (headers = {}) =>
+      t.call(t.kai.id, "connections.set_in_my_chats", {
+        params: { name: MAIL },
+        payload: { inMyChats: false },
+        headers
       });
-      expect(created.statusCode, created.body).toBe(200);
-      const id = z.object({ conversation: z.object({ id: z.string() }) }).parse(created.json())
-        .conversation.id;
-      const thread = await t.call(t.kai.id, "conversations.thread.get", {
-        params: { conversationId: id }
-      });
-      return z
-        .object({ personalConnectionsOff: z.array(z.string()).optional() })
-        .parse(thread.json()).personalConnectionsOff;
-    };
-    expect(await send("private", "private", [MAIL])).toEqual([MAIL]);
-    expect(await send("team", undefined, [MAIL])).toEqual([]);
+    const inMyChats = async () =>
+      z
+        .object({ connections: z.array(z.object({ name: z.string(), inMyChats: z.boolean() })) })
+        .parse((await t.call(t.kai.id, "connections.mine")).json())
+        .connections.find((row) => row.name === MAIL)?.inMyChats;
+
+    expect(await inMyChats()).toBe(true);
+    expect((await switchOff({ "x-test-key": "personal" })).statusCode).toBe(403);
+    expect(await inMyChats()).toBe(true);
+    const off = await switchOff();
+    expect(off.json()).toEqual({ name: MAIL, inMyChats: false });
+    expect(await inMyChats()).toBe(false);
   });
 
   it("names as using a Connection the agents that list it or let it in", async () => {

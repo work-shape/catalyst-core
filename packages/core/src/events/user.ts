@@ -51,6 +51,15 @@ export const userEvents = {
     audited: true,
     phases: ["after"]
   },
+  // A person switched one of their own Connections on or off for their own chats
+  // (PCONN-FOLLOW): the Connection's name and the switch, nothing of its data.
+  "user.connection_in_my_chats_changed": {
+    name: "user.connection_in_my_chats_changed",
+    subject: "user",
+    legacy: false,
+    audited: true,
+    phases: ["after"]
+  },
   // Two-factor sign-in (TWO-FACTOR-1): the event and the person, never a secret or a code.
   "user.two_factor_enabled": {
     name: "user.two_factor_enabled",

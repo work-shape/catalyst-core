@@ -91,10 +91,16 @@ describe("the cards", () => {
     name: "notes-a1b2c3",
     title: "Notes",
     state: "connected" as const,
+    inMyChats: true,
     ownServer: { host: "notes.example.com", enabled: true, tools: 2 }
   };
   it("puts the own servers apart from the personal Connections an admin set up", () => {
-    const admin = { name: "mail", title: "Mail", state: "not_connected" as const };
+    const admin = {
+      name: "mail",
+      title: "Mail",
+      state: "not_connected" as const,
+      inMyChats: true
+    };
     const split = splitOwnServers([admin, own]);
     expect(split.own.map((row) => row.name)).toEqual(["notes-a1b2c3"]);
     expect(split.personal.map((row) => row.name)).toEqual(["mail"]);

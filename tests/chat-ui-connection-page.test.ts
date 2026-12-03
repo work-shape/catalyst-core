@@ -1225,9 +1225,15 @@ describe("The Connections page (CONN-IA)", () => {
     title: "Notes",
     service: "notes",
     state: "not_connected" as const,
+    inMyChats: true,
     ownServer: { host: "notes.example.com", enabled: true, tools: 0 }
   };
-  const mailbox = { name: "mail", title: "My mailbox", state: "connected" as const };
+  const mailbox = {
+    name: "mail",
+    title: "My mailbox",
+    state: "connected" as const,
+    inMyChats: true
+  };
 
   it("lists a person's accounts, then their own servers, then the services still to connect", () => {
     const shown = (cards: readonly MyConnectionCard[]) =>

@@ -61,13 +61,7 @@ export const conversations = pgTable(
     // The project of its own workspace a chat is in (PRJ-1). Its writers keep the project in
     // the conversation's workspace under its row lock; a key cannot say that cheaply. A
     // project with conversations in it cannot be removed under them.
-    projectId: text("project_id").references(() => configAssets.id, { onDelete: "restrict" }),
-    // The names of its creator's own Connections switched off for this chat (PCONN-FOLLOW).
-    // Empty on every other conversation; a run thread reads its root chat's.
-    personalConnectionsOff: jsonb("personal_connections_off")
-      .$type<string[]>()
-      .notNull()
-      .default([])
+    projectId: text("project_id").references(() => configAssets.id, { onDelete: "restrict" })
   },
   (table) => [
     check("conversations_kind_check", sql`${table.kind} in ('chat', 'run_thread')`),

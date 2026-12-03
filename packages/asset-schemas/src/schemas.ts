@@ -295,7 +295,7 @@ const agentNameSchema = z
     message: "Agent name must not be '.' or '..'"
   });
 
-/** A list of Connection names, each once, as `personalConnections` and a chat's switch name them. */
+/** A list of Connection names, each once, as an agent's `personalConnections` names them. */
 export const personalConnectionNamesSchema = z
   .array(z.string().max(CONNECTION_NAME_MAX_LENGTH).regex(CONNECTION_NAME_PATTERN))
   .max(PERSONAL_CONNECTIONS_MAX)
