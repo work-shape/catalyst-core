@@ -9,7 +9,9 @@ import {
   createConnectCodePair,
   getSubjectUserId,
   hashConnectCode,
+  callerPresence,
   isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   isPersonalApiKeyAccountLevelAction,
   normalizeUserCode,
   requirePersonalApiKeyExpiry,
@@ -66,7 +68,7 @@ export function authorizeOwnKeyChange(
   operationId: string
 ): (input: unknown, context: { actor: AuthenticatedIdentity }) => OperationAuthorization {
   return (_input, { actor }) =>
-    isAuthenticatedServicePrincipal(actor) || actor.delegatedActor !== undefined
+    !isPersonInOwnSession(actor)
       ? {
           allowed: false,
           action: operationId,
@@ -74,6 +76,15 @@ export function authorizeOwnKeyChange(
           message: "Only a person signed in themself manages their personal API keys"
         }
       : { allowed: true };
+}
+
+/** A personal key whose scopes the call carries, so they were asked of it before. */
+function isKeyWithItsScopes(actor: AuthenticatedIdentity): boolean {
+  return (
+    callerPresence(actor) === "personal_key" &&
+    !isAuthenticatedServicePrincipal(actor) &&
+    actor.keyScopes !== undefined
+  );
 }
 
 /**
@@ -86,9 +97,7 @@ export function authorizeOwnKeyRevocation(
   operationId: string
 ): (input: unknown, context: { actor: AuthenticatedIdentity }) => OperationAuthorization {
   return (_input, { actor }) =>
-    isAuthenticatedServicePrincipal(actor) ||
-    (actor.delegatedActor !== undefined &&
-      (actor.delegatedActor.kind !== "api_key" || actor.keyScopes === undefined))
+    !isPersonInOwnSession(actor) && !isKeyWithItsScopes(actor)
       ? {
           allowed: false,
           action: operationId,

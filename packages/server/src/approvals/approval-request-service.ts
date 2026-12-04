@@ -3,7 +3,9 @@ import type { LocaleCode, StorePage } from "@work-shape/catalyst-core";
 import {
   AppError,
   GRANT_SCOPE_KINDS,
+  asPersonWithoutKey,
   auditActorFromUser,
+  callerPresence,
   confirmsAsPerson,
   createPersonLabelLookup,
   dataHandoverSubjectConfirmation,
@@ -26,7 +28,6 @@ import {
   type ApprovalRequestStore,
   type ApprovalSubjectKind,
   type AuditRecorder,
-  type AuthenticatedIdentity,
   type AuthenticatedUser,
   type Authorizer,
   type ClientInstanceId,
@@ -186,9 +187,7 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
     const { authorizer } = this.options;
     if (!authorizer || command.addresseeUserId !== undefined || handler.hiddenFromRequester)
       return false;
-    const person: AuthenticatedIdentity = { ...user };
-    Reflect.deleteProperty(person, "keyScopes");
-    const access = await authorizer.forActor(person);
+    const access = await authorizer.forActor(asPersonWithoutKey(user));
     const filed: ApprovalRequest = {
       id: "",
       clientInstanceId: this.options.clientInstanceId,
@@ -746,7 +745,7 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
         request.requestedBy.id === user.id &&
         !handler.hiddenFromRequester &&
         (hasAuthScope(user, APPROVAL_WITHDRAW_AUTH_SCOPE) ||
-          (user.keyScopes !== undefined &&
+          (callerPresence(user) === "personal_key" &&
             hasAuthScope(user, apiOperations["approval_requests.withdraw"].personalKeyScope)))
     };
   }

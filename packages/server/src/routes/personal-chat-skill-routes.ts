@@ -1,7 +1,11 @@
 import { apiOperations } from "@work-shape/catalyst-api-contract";
-import { AppError, auditActorFromIdentity, getSubjectUserId } from "@work-shape/catalyst-core";
+import {
+  AppError,
+  auditActorFromIdentity,
+  getSubjectUserId,
+  isPersonInOwnSession
+} from "@work-shape/catalyst-core";
 import type { Route } from "../http/route";
-import { isFirstPartyPerson } from "../users/operation-settings-service";
 import type { ResolvedChatServerOptions } from "../types";
 
 /**
@@ -21,7 +25,7 @@ export function registerPersonalChatSkillRoutes(
   const setOwn = apiOperations["me.chat_skills.set"];
 
   route(apiOperations["me.chat_skills.list"], async ({ user }) => {
-    if (!isFirstPartyPerson(user)) {
+    if (!isPersonInOwnSession(user)) {
       throw new AppError("FORBIDDEN", "Only you read your own skills, in the interface");
     }
     return {
@@ -36,7 +40,7 @@ export function registerPersonalChatSkillRoutes(
     // A switch is turned back as easily as it was turned on.
     changeClass: "reversible",
     authorize: (_input, { actor, origin }) =>
-      !isFirstPartyPerson(actor) || origin.kind !== "user"
+      !isPersonInOwnSession(actor) || origin.kind !== "user"
         ? {
             allowed: false,
             action: setOwn.id,
@@ -45,7 +49,7 @@ export function registerPersonalChatSkillRoutes(
           }
         : { allowed: true },
     async execute({ name, inMyChats }, context) {
-      if (!isFirstPartyPerson(context.actor)) {
+      if (!isPersonInOwnSession(context.actor)) {
         throw new AppError("FORBIDDEN", "Only you switch your own skills, in the interface");
       }
       const userId = getSubjectUserId(context.actor);

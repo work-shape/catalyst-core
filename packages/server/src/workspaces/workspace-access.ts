@@ -6,6 +6,7 @@ import {
   getSubjectUserId,
   isAppError,
   isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   isSuperadmin,
   listAccessEntries,
   WORKSPACE_BUNDLES,
@@ -135,12 +136,10 @@ async function holdsWorkspaceBundle(
  * Whether the superadmin override applies to this call: a superadmin is Owner of every Shared
  * Workspace in their own session, but their personal API key acts on their memberships alone.
  * Administering other people's workspaces through a key waits for its own level (CLI-PARITY-6b).
- * Only a personal key gives an identity `keyScopes`, so either mark is the key.
+ * Nor does an embedding host's session token for them: neither is their own session.
  */
 export function actsAsWorkspaceSuperadmin(user: AuthenticatedUser): boolean {
-  return (
-    isSuperadmin(user) && user.delegatedActor?.kind !== "api_key" && user.keyScopes === undefined
-  );
+  return isSuperadmin(user) && isPersonInOwnSession(user);
 }
 
 /** Membership decides, except that a superadmin is Owner of every Shared Workspace. */

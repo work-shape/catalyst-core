@@ -1,7 +1,7 @@
 import { ASSET_SYNC_BODY_MAX_BYTES, apiOperations } from "@work-shape/catalyst-api-contract";
 import {
   asCollaborationWorkspaceId,
-  isAuthenticatedServicePrincipal,
+  callerPresence,
   type OperationResource
 } from "@work-shape/catalyst-core";
 import { ASSET_PUT_BODY_LIMIT_BYTES } from "../assets/asset-files";
@@ -298,7 +298,8 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
   route.operation(apiOperations["assets.run_live_once"], {
     authorize: (input, { actor, access }) => {
       // Never-rule 4: a key held by a local agent cannot make a draft call live.
-      if (isAuthenticatedServicePrincipal(actor) || actor.delegatedActor?.kind === "api_key") {
+      const presence = callerPresence(actor);
+      if (presence === "service" || presence === "personal_key") {
         return {
           allowed: false,
           reason: "user_only",

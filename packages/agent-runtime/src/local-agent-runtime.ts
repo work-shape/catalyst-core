@@ -14,7 +14,8 @@ import {
   createPlatformId,
   getAuthPrincipal,
   getAuthScopes,
-  getRuntimeSubjectUserId
+  getRuntimeSubjectUserId,
+  isFirstPartyPerson
 } from "@work-shape/catalyst-core";
 import { RunState, toRunFailureError } from "./run-state";
 import { createAssistantFinalMetadata } from "./model-context-projection";
@@ -95,10 +96,7 @@ export class LocalAgentRuntime implements AgentRuntime {
         locale: context.locale,
         authorization: {
           personalConnectionsAllowed:
-            context.user.authenticationMethod === "session-cookie" &&
-            context.user.sessionId !== undefined &&
-            context.user.delegatedActor === undefined &&
-            context.user.keyScopes === undefined,
+            isFirstPartyPerson(context.user) && context.user.sessionId !== undefined,
           principal: context.principal ?? getAuthPrincipal(context.user),
           subjectUserId: context.subjectUserId ?? getRuntimeSubjectUserId(context),
           delegatedActor: context.delegatedActor ?? context.user.delegatedActor,

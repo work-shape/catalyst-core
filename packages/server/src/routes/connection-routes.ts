@@ -15,7 +15,9 @@ import {
   getSubjectUserId,
   isAppError,
   isAuthenticatedServicePrincipal,
+  callerPresence,
   isFirstPartyPerson,
+  isPersonInOwnSession,
   isOutsideCall,
   personalConnectionContextError,
   requirePersonalDiscoveryContext,
@@ -32,7 +34,6 @@ import { readConnectionAccess } from "../connections/connection-access";
 import { requestConnectionDiscovery } from "../connections/connection-jobs";
 import type { ConnectionManagementPort } from "../connections/connection-management-port";
 import type { Route } from "../http/route";
-import { isFirstPartyPerson as switchesOwnSetting } from "../users/operation-settings-service";
 
 type OAuthCallbackQuery = Parameters<ConnectionManagementPort["oauthComplete"]>[0]["query"];
 import type { ChatServerOptions } from "../types";
@@ -383,7 +384,7 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
     execute: async (input, context) => {
       // A person in their own signed-in browser: no key, CLI, service or embedding host.
       // As the person's other switches for their own chats (`me.chat_skills.set`).
-      if (!switchesOwnSetting(context.actor) || context.origin.kind !== "user") {
+      if (!isPersonInOwnSession(context.actor) || context.origin.kind !== "user") {
         throw new AppError(
           "FORBIDDEN",
           "user_only: a person switches their own Connections for their chats in their own signed-in session",
@@ -478,10 +479,7 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
     context: OperationExecutionContext
   ): Promise<{ location: string }> {
     const { actor } = context;
-    const firstParty =
-      !isAuthenticatedServicePrincipal(actor) &&
-      actor.authenticationMethod === "session-cookie" &&
-      actor.delegatedActor === undefined;
+    const firstParty = isFirstPartyPerson(actor);
     // An administrator back from the admin-consent link: nothing to complete, the landing
     // says the app is approved. People sign in afterwards as before.
     const returned = connectionAdminConsentReturnOf(query);
@@ -585,14 +583,10 @@ function connectionResource(input: { name: string }): OperationResource {
  */
 function signInStarter(actor: AuthenticatedIdentity): { userId: string; authSessionId: string } {
   if (!isAuthenticatedServicePrincipal(actor)) {
-    if (actor.delegatedActor?.kind === "api_key") {
+    if (callerPresence(actor) === "personal_key" && actor.delegatedActor?.kind === "api_key") {
       return { userId: actor.id, authSessionId: `key:${actor.delegatedActor.id}` };
     }
-    if (
-      actor.delegatedActor === undefined &&
-      actor.authenticationMethod === "session-cookie" &&
-      actor.sessionId !== undefined
-    ) {
+    if (isFirstPartyPerson(actor) && actor.sessionId !== undefined) {
       return { userId: actor.id, authSessionId: actor.sessionId };
     }
   }

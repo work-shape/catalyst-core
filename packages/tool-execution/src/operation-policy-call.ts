@@ -4,6 +4,7 @@ import {
   callConfirmedByCaller,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   mayAlwaysAllow,
   offersAlwaysAllow,
   type ActorAccess,
@@ -127,9 +128,7 @@ async function personOf(context: OperationPolicyContext): Promise<PolicyPerson |
   // A worker's actor is rebuilt from the run and no longer shows a key; the run recorded it.
   const workerCall = runtime.runFence?.runId === call.origin.agentRunId;
   const firstParty =
-    call.actor.delegatedActor === undefined &&
-    call.actor.keyScopes === undefined &&
-    (!workerCall || runtime.firstPartyRun === true);
+    isPersonInOwnSession(call.actor) && (!workerCall || runtime.firstPartyRun === true);
   if (!firstParty) {
     return { ...(setting && setting !== "always_allow" ? { setting } : {}), mayAlwaysAllow: false };
   }

@@ -6,7 +6,7 @@ import {
   auditActorFromIdentity,
   dataStoreOperationName,
   getSubjectUserId,
-  isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   ownerReachRefusal,
   type ActorAccess,
   type AuditRecorder,
@@ -56,9 +56,7 @@ export function requirePersonsTurn(context: ToolExecutionContext): void {
     context.workflowAgent !== true &&
     context.unattended !== true &&
     context.workflowDraft === undefined &&
-    !isAuthenticatedServicePrincipal(actor) &&
-    actor.keyScopes === undefined &&
-    actor.delegatedActor === undefined &&
+    isPersonInOwnSession(actor) &&
     (!workerCall || context.firstPartyRun === true);
   if (ownTurn) return;
   throw new AppError(

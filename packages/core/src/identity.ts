@@ -149,6 +149,54 @@ export function isAuthenticatedServicePrincipal(
 }
 
 /**
+ * Who stands behind a call. `person`: the person themself, with no key and nobody acting for
+ * them. `personal_key`: their personal API key, as authenticated by it or as rebuilt for it
+ * later (a worker's or a test run's actor carries the key's scopes; a call its person confirmed
+ * in their Inbox keeps the key as its delegated actor). `delegated`: an embedding host's
+ * backend acting for the person through a session token. `service`: no person at all, a service
+ * principal or a Workflow Run's principal in the shape of a run's user.
+ */
+export type CallerPresence = "person" | "personal_key" | "delegated" | "service";
+
+/**
+ * The one reading of who stands behind a call (`CallerPresence`). Either mark of a key makes
+ * the call a key's: only a key gives an identity `keyScopes`, and only a key is the delegated
+ * actor `api_key`.
+ */
+export function callerPresence(identity: AuthenticatedIdentity): CallerPresence {
+  if (isAuthenticatedServicePrincipal(identity)) return "service";
+  if (identity.delegatedActor?.kind === "api_key" || identity.keyScopes !== undefined) {
+    return "personal_key";
+  }
+  if (identity.delegatedActor !== undefined) return "delegated";
+  if (identity.principal?.kind === "service") return "service";
+  return "person";
+}
+
+/** `callerPresence(identity) === "person"`, as a guard. */
+export function isPersonInOwnSession(
+  identity: AuthenticatedIdentity
+): identity is AuthenticatedUser {
+  return callerPresence(identity) === "person";
+}
+
+/**
+ * The identity with the rights its person holds now, without the narrowing of the personal key
+ * it presents: what the authorizer reads where a person's own rights decide, never a key's. Its
+ * presence is unchanged otherwise; a service principal is returned as it is.
+ */
+export function asPersonWithoutKey<Identity extends AuthenticatedIdentity>(
+  identity: Identity
+): Identity {
+  if (isAuthenticatedServicePrincipal(identity) || identity.keyScopes === undefined) {
+    return identity;
+  }
+  const person = { ...identity };
+  Reflect.deleteProperty(person, "keyScopes");
+  return person;
+}
+
+/**
  * A service principal in the shape of the user an Agent Run acts for: a Workflow agent step's
  * run (CR-2) acts as its principal, with the principal's own rights and no person behind it.
  */
