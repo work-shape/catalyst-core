@@ -42,6 +42,7 @@ import {
   type ConnectionSignInEnding,
   type ConnectionConversationFiles,
   type ConnectionWorkspaceFiles,
+  type ConnectionConversationAttachments,
   type ConnectorTypeDefinition,
   type ConnectorTypeRegistry,
   type DataToolSource,
@@ -119,6 +120,13 @@ export interface InstanceConnections {
    * workspace storage, such an operation is refused `output_file_unavailable`.
    */
   bindWorkspaceFiles(files: ConnectionWorkspaceFiles): void;
+  /**
+   * Hands the operations that `producesConversationFiles` the conversation files they save
+   * into. The attachment services are built after the Connections; until this is called, or
+   * where the instance has no attachment handlers, such an operation is refused
+   * `output_file_unavailable`.
+   */
+  bindConversationAttachments(attachments: ConnectionConversationAttachments): void;
 }
 
 /**
@@ -344,6 +352,7 @@ async function buildInstanceConnections(
     : undefined;
   let boundFiles: ConnectionConversationFiles | undefined;
   let boundWorkspaceFiles: ConnectionWorkspaceFiles | undefined;
+  let boundAttachments: ConnectionConversationAttachments | undefined;
   const operations = {
     clientInstanceId,
     stores,
@@ -360,6 +369,9 @@ async function buildInstanceConnections(
     // Read at each call, so a call knows before the type runs whether it has a workspace.
     get workspaceFiles() {
       return boundWorkspaceFiles;
+    },
+    get conversationAttachments() {
+      return boundAttachments;
     }
   };
   const slots = new ConnectionCallSlots();
@@ -377,6 +389,9 @@ async function buildInstanceConnections(
     },
     bindWorkspaceFiles(files) {
       boundWorkspaceFiles = files;
+    },
+    bindConversationAttachments(attachments) {
+      boundAttachments = attachments;
     },
     ownServers,
     operationSource: createConnectionOperationSource(operations, slots),

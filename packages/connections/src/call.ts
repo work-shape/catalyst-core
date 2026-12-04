@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { bindingAuditSubject, credentialSubject } from "./personal-bindings";
 import { resolveConnectionPersonContext } from "./person-context";
 import { retryAfterSecondsOf } from "./retry-after";
@@ -13,6 +13,8 @@ import {
   connectionCallsArePersonal,
   connectionCallFailure,
   connectionCallReasonOf,
+  CONNECTION_CONVERSATION_FILE_MAX_BYTES,
+  CONNECTION_INPUT_FILE_LIST_MAX,
   CONNECTION_INPUT_FILE_MAX_BYTES,
   CONNECTION_OUTPUT_FILE_MAX_BYTES,
   connectionOperationName,
@@ -23,12 +25,14 @@ import {
   type ConnectionHealth,
   type ConnectionOperationEffect,
   type ConnectorContext,
+  type ConnectorConversationFiles,
   type ConnectorInputFile,
   type ConnectorOperationDescriptor,
   type ConnectorOutputFiles,
   type ConnectorTypeDefinition,
   type JsonValue,
   type OperationLimits,
+  type SavedConversationFile,
   requirePersonalConnectionContext,
   type OperationExecutionContext
 } from "@work-shape/catalyst-core";
@@ -543,18 +547,26 @@ async function checkOutput(
   if (issues === "uncompilable" || issues.length > 0) throw connectionCallError("output_invalid");
 }
 
+/** The files of one call, by the marked field that names each. */
+interface OpenedInputFiles {
+  inputFiles?: Record<string, ConnectorInputFile>;
+  inputFileLists?: Record<string, ConnectorInputFile[]>;
+}
+
 /**
  * Opens the conversation files the input names by the operation's marked fields, before anything
  * outside is contacted. Only a release's static catalog marks a field, and only an agent's call
- * in a conversation has a file to name. A file the caller may not open there answers as one
- * that does not exist. The reader holds the size bound, whatever the record of the file says.
+ * in a conversation has a file to name. A string field names one file, an array of strings up
+ * to `CONNECTION_INPUT_FILE_LIST_MAX`, each checked alike, and a field left out none. A file the
+ * caller may not open there answers as one that does not exist. The reader holds the size
+ * bound, whatever the record of the file says.
  */
 async function openInputFiles(
   deps: ConnectionOperationSourceDeps,
   found: Callable,
   input: JsonValue,
   context: ConnectionCallContext
-): Promise<Record<string, ConnectorInputFile> | undefined> {
+): Promise<OpenedInputFiles | undefined> {
   const fields = found.type.catalog ? (found.descriptor.conversationFileFields ?? []) : [];
   if (fields.length === 0) return undefined;
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -564,11 +576,10 @@ async function openInputFiles(
   if (origin?.kind !== "agent" || actor === undefined || deps.conversationFiles === undefined) {
     throw connectionCallError("input_file_unavailable");
   }
-  const files: Record<string, ConnectorInputFile> = {};
-  for (const field of fields) {
-    const fileId = Object.hasOwn(input, field) ? input[field] : undefined;
+  const conversationFiles = deps.conversationFiles;
+  const open = async (fileId: JsonValue | undefined): Promise<ConnectorInputFile> => {
     if (typeof fileId !== "string") throw connectionCallError("input_invalid");
-    const file = await deps.conversationFiles.open(actor, {
+    const file = await conversationFiles.open(actor, {
       conversationId: origin.conversationId,
       fileId
     });
@@ -576,7 +587,7 @@ async function openInputFiles(
     if (file.byteSize > CONNECTION_INPUT_FILE_MAX_BYTES) {
       throw connectionCallError("input_file_too_large");
     }
-    files[field] = {
+    return {
       byteSize: file.byteSize,
       read: async () => {
         const bytes = await file.read();
@@ -586,8 +597,21 @@ async function openInputFiles(
         return bytes;
       }
     };
+  };
+  const opened: OpenedInputFiles = {};
+  for (const field of fields) {
+    const value = Object.hasOwn(input, field) ? input[field] : undefined;
+    if (value === undefined) continue;
+    if (!Array.isArray(value)) {
+      (opened.inputFiles ??= {})[field] = await open(value);
+      continue;
+    }
+    if (value.length > CONNECTION_INPUT_FILE_LIST_MAX) throw connectionCallError("input_invalid");
+    const list: ConnectorInputFile[] = [];
+    for (const fileId of value) list.push(await open(fileId));
+    (opened.inputFileLists ??= {})[field] = list;
   }
-  return files;
+  return opened;
 }
 
 /**
@@ -635,6 +659,83 @@ function openOutputFiles(
         savedNow.add(answer.path);
         if (!earlier) saved.push({ name: file.name, path: answer.path });
         return { path: answer.path, byteSize: answer.byteSize };
+      }
+    };
+  };
+}
+
+/** The longest name a file saved into a conversation's files keeps, in characters. */
+const CONVERSATION_FILE_NAME_MAX = 200;
+
+/**
+ * The name a file is saved under in a conversation: its last path part, without control
+ * characters, at most `CONVERSATION_FILE_NAME_MAX` characters with its extension kept. A name
+ * that is left empty, `.` or `..` becomes `attachment`.
+ */
+function conversationFileName(name: string): string {
+  const last = name.split(/[\\/]/u).at(-1) ?? "";
+  const clean = [...last]
+    .filter((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code > 0x1f && (code < 0x7f || code > 0x9f);
+    })
+    .join("")
+    .trim();
+  if (clean === "" || clean === "." || clean === "..") return "attachment";
+  const characters = [...clean];
+  if (characters.length <= CONVERSATION_FILE_NAME_MAX) return clean;
+  const extension = /\.[^.]{1,16}$/u.exec(clean)?.[0] ?? "";
+  const kept = CONVERSATION_FILE_NAME_MAX - [...extension].length;
+  return `${characters.slice(0, kept).join("")}${extension}`;
+}
+
+/**
+ * Where an operation that `producesConversationFiles` saves, for each attempt of the call: the
+ * files of the root conversation of the agent's call, as if the person had attached them. Only
+ * a release's static catalog marks an operation, and a call with nowhere to save is refused
+ * before anything outside is contacted. A file over the bound is refused before the port sees
+ * it, so nothing of it is kept. An attempt made again after a refused token answers a file the
+ * attempt before saved with the same name and bytes by what was saved then, so a retry leaves
+ * no second copy.
+ */
+function openConversationFiles(
+  deps: ConnectionOperationSourceDeps,
+  found: Callable,
+  target: ConnectionCallTarget,
+  context: ConnectionCallContext
+): (() => ConnectorConversationFiles) | undefined {
+  if (!found.type.catalog || found.descriptor.producesConversationFiles !== true) return undefined;
+  const { origin, actor } = context;
+  const attachments = deps.conversationAttachments;
+  if (origin?.kind !== "agent" || actor === undefined || attachments === undefined) {
+    throw connectionCallError("output_file_unavailable");
+  }
+  const ref = {
+    conversationId: origin.conversationId,
+    agentRunId: origin.agentRunId,
+    operation: connectionOperationName(target.connectionName, target.operationName)
+  };
+  const saved = new Map<string, SavedConversationFile>();
+  return () => {
+    const savedNow = new Set<string>();
+    return {
+      maxBytes: CONNECTION_CONVERSATION_FILE_MAX_BYTES,
+      async save(file) {
+        if (file.bytes.byteLength > CONNECTION_CONVERSATION_FILE_MAX_BYTES) {
+          throw connectionCallError("output_file_too_large");
+        }
+        const name = conversationFileName(file.name);
+        const key = `${name}\u0000${createHash("sha256").update(file.bytes).digest("hex")}`;
+        const earlier = savedNow.has(key) ? undefined : saved.get(key);
+        savedNow.add(key);
+        if (earlier) return earlier;
+        const answer = await attachments.save(actor, ref, {
+          name,
+          ...(file.mediaType === undefined ? {} : { mediaType: file.mediaType }),
+          bytes: file.bytes
+        });
+        saved.set(key, answer);
+        return answer;
       }
     };
   };
@@ -1016,12 +1117,13 @@ async function call(
       });
       await current(sourceLease, aborted.promise, deadline.signal);
     }
-    const inputFiles = await current(
+    const files = await current(
       openInputFiles(deps, found, jsonInput, context),
       aborted.promise,
       deadline.signal
     );
     const outputFiles = openOutputFiles(deps, found, target, context);
+    const conversationFiles = openConversationFiles(deps, found, target, context);
     const key = idempotencyKeyOf(found, target, context.idempotencyKey);
     named.keyed = key.idempotencyKey !== undefined;
     let result: JsonValue;
@@ -1079,8 +1181,10 @@ async function call(
       secret = connectorContext.credentialFor(connectorContext.target)?.secret;
       const executing = type.execute(target.operationName, jsonInput, {
         ...connectorContext,
-        ...(inputFiles === undefined ? {} : { inputFiles }),
+        ...(files?.inputFiles === undefined ? {} : { inputFiles: files.inputFiles }),
+        ...(files?.inputFileLists === undefined ? {} : { inputFileLists: files.inputFileLists }),
         ...(outputFiles === undefined ? {} : { outputFiles: outputFiles() }),
+        ...(conversationFiles === undefined ? {} : { conversationFiles: conversationFiles() }),
         ...(context.runtime.pageAddress ? { pageAddress: context.runtime.pageAddress } : {}),
         ...(context.runtime.previousPageAddress
           ? { previousPageAddress: context.runtime.previousPageAddress }

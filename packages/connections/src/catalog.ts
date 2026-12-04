@@ -57,6 +57,9 @@ export function fingerprintOperation(descriptor: ConnectorOperationDescriptor): 
     fingerprinted.conversationFileFields = [...descriptor.conversationFileFields];
   }
   if (descriptor.producesFiles === true) fingerprinted.producesFiles = true;
+  if (descriptor.producesConversationFiles === true) {
+    fingerprinted.producesConversationFiles = true;
+  }
   return sha256Hex(canonicalJson(fingerprinted));
 }
 

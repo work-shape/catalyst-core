@@ -136,6 +136,7 @@ import {
 } from "./infrastructure";
 import {
   createConnectionConversationFiles,
+  createConnectionConversationAttachments,
   createConnectionWorkspaceFiles,
   createKnowledgeFiles
 } from "./knowledge-files";
@@ -777,6 +778,20 @@ export async function createClientInstanceExecutionAssembly(
       ...(workspaceService ? { workspace: workspaceService } : {})
     })
   );
+  // An operation saves into a conversation's files as a person's upload goes; where no handler
+  // takes the file's type, the workspace's source store keeps it as unsupported.
+  if (attachments) {
+    connections?.bindConversationAttachments(
+      createConnectionConversationAttachments({
+        clientInstanceId,
+        stores: store,
+        attachments,
+        ...(workspaceSourceAttachment
+          ? { keepUnsupported: (file) => workspaceSourceAttachment.keepUnsupportedFile(file) }
+          : {})
+      })
+    );
+  }
   // Where an instance has no workspace storage, an operation that saves a file is refused.
   if (workspaceService) {
     connections?.bindWorkspaceFiles(

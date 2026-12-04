@@ -45,6 +45,7 @@ import type {
   DocumentSourceSchedule
 } from "./document-source";
 import { AppError } from "./errors";
+import type { ConversationAttachmentStatus } from "./files";
 import type { AuthenticatedIdentity } from "./identity";
 import { createPlatformId, type ClientInstanceId } from "./ids";
 import type { JsonObject, JsonValue } from "./json";
@@ -274,11 +275,14 @@ export interface ConnectorOperationDescriptor {
   /** What the type or the outside system proposes. The Connection's accepted list decides. */
   proposedEffect: ConnectionOperationEffect;
   /**
-   * Top-level string fields of the input that name a file of the calling conversation: an
-   * attachment by its fileId, or a file of its execution workspace by its path. The platform checks the caller may open it there and hands the type a bounded reader
-   * (`ConnectorContext.inputFiles`); the bytes never enter the input, a run or an audit row. It
-   * stands beside the schema, and only a release's static catalog is read for it, so a schema an
-   * outside system wrote can never claim a person's file.
+   * Top-level fields of the input that name files of the calling conversation: an attachment by
+   * its fileId, or a file of its execution workspace by its path. A string field names one file
+   * (`ConnectorContext.inputFiles`); an array of strings names up to
+   * `CONNECTION_INPUT_FILE_LIST_MAX` (`ConnectorContext.inputFileLists`), each checked as a
+   * string field is. A field left out names none. The platform checks the caller may open each
+   * there and hands the type a bounded reader; the bytes never enter the input, a run or an
+   * audit row. It stands beside the schema, and only a release's static catalog is read for it,
+   * so a schema an outside system wrote can never claim a person's file.
    */
   conversationFileFields?: string[];
   /**
@@ -287,6 +291,13 @@ export interface ConnectorOperationDescriptor {
    * for it. A call outside an agent's conversation is refused before the type runs.
    */
   producesFiles?: true;
+  /**
+   * The operation saves files into the calling conversation's own files through
+   * `ConnectorContext.conversationFiles`, as if the person had attached them, such as a mail's
+   * attachments. Only a release's static catalog is read for it. A call outside an agent's
+   * conversation is refused before the type runs.
+   */
+  producesConversationFiles?: true;
 }
 
 /** The largest file one Connection call saves into a conversation's workspace (50 MiB). */
@@ -327,6 +338,56 @@ export interface ConnectionWorkspaceFiles {
 
 /** The largest conversation file one Connection call is handed (25 MiB). */
 export const CONNECTION_INPUT_FILE_MAX_BYTES = 25 * 1024 * 1024;
+
+/** The most files one array field of `conversationFileFields` names. */
+export const CONNECTION_INPUT_FILE_LIST_MAX = 10;
+
+/** The largest file one Connection call saves into a conversation's files (25 MiB). */
+export const CONNECTION_CONVERSATION_FILE_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * A file an operation that `producesConversationFiles` saved: a conversation attachment of the
+ * calling root conversation. `status` is the attachment's: `queued` while the instance's
+ * attachment handlers prepare it, `ready` once the chat reads it, `unsupported` for a type the
+ * chat does not read, which can still be filed or attached.
+ */
+export interface SavedConversationFile {
+  fileId: string;
+  /** The name the file was saved under: path parts and control characters removed. */
+  name: string;
+  mediaType?: string;
+  byteSize: number;
+  status: ConversationAttachmentStatus;
+}
+
+/**
+ * Where an operation that `producesConversationFiles` puts bytes: the calling conversation's
+ * own files, as if the person had attached them. The bytes never enter the result, a run or an
+ * audit row; the answer is the file's id. A file over `maxBytes` is refused
+ * (`output_file_too_large`) and nothing is kept.
+ */
+export interface ConnectorConversationFiles {
+  readonly maxBytes: number;
+  save(file: {
+    name: string;
+    mediaType?: string;
+    bytes: Uint8Array;
+  }): Promise<SavedConversationFile>;
+}
+
+/**
+ * Saves a file a Connection call produced as an attachment of the root conversation of the
+ * agent's call, for the acting person, through the instance's attachment handlers. Bound by the
+ * instance's assembly; without it no operation saves conversation files.
+ */
+export interface ConnectionConversationAttachments {
+  /** `operation` is the operation's full name. `name` is already cleaned and bounded. */
+  save(
+    actor: AuthenticatedIdentity,
+    ref: { conversationId: string; agentRunId: string; operation: string },
+    file: { name: string; mediaType?: string; bytes: Uint8Array }
+  ): Promise<SavedConversationFile>;
+}
 
 /** A conversation file a call may read. `read` never answers more than the bound above. */
 export interface ConnectorInputFile {
@@ -892,8 +953,18 @@ export interface ConnectorContext {
    * (`conversationFileFields`). Already checked against the caller and the size bound.
    */
   inputFiles?: Readonly<Record<string, ConnectorInputFile>>;
+  /**
+   * The conversation files of this call named by an array field of `conversationFileFields`,
+   * in the order the input names them. Checked as `inputFiles` are.
+   */
+  inputFileLists?: Readonly<Record<string, readonly ConnectorInputFile[]>>;
   /** Set on a call of an operation that `producesFiles`, in an agent's conversation only. */
   outputFiles?: ConnectorOutputFiles;
+  /**
+   * Set on a call of an operation that `producesConversationFiles`, in an agent's conversation
+   * only.
+   */
+  conversationFiles?: ConnectorConversationFiles;
   /** Ends when the call is cancelled or its deadline passes. */
   signal: AbortSignal;
 }

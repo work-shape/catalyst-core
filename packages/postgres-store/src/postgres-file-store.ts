@@ -70,6 +70,7 @@ import {
 import {
   claimConversationAttachmentForPreprocessing,
   claimReadyDraftAttachmentsForMessage,
+  claimDraftAttachmentForMessage,
   completeClaimedConversationAttachment,
   createConversationAttachment,
   deleteDraftAttachment,
@@ -734,6 +735,16 @@ class PostgresPlatformFileStore implements PlatformFileStore {
     claimedAt: string;
   }): Promise<ConversationAttachment[]> {
     return claimReadyDraftAttachmentsForMessage(this.db, input);
+  }
+
+  async claimDraftAttachmentForMessage(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    attachmentId: ConversationAttachmentId;
+    messageId: MessageId;
+    claimedAt: string;
+  }): Promise<ConversationAttachment | undefined> {
+    return claimDraftAttachmentForMessage(this.db, input);
   }
 
   /**

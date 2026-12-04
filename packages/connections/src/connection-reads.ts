@@ -7,6 +7,7 @@ import {
   type ConnectionConfig,
   type ConnectionConversationFiles,
   type ConnectionWorkspaceFiles,
+  type ConnectionConversationAttachments,
   type ConnectionCredentialResolver,
   type ConnectionStateRecord,
   type ConnectorTypeDefinition,
@@ -62,6 +63,11 @@ export interface ConnectionOperationSourceDeps {
    * workspace. Left out, such an operation is refused `output_file_unavailable`.
    */
   workspaceFiles?: ConnectionWorkspaceFiles;
+  /**
+   * Saves a file an operation that `producesConversationFiles` made as an attachment of the
+   * calling root conversation. Left out, such an operation is refused `output_file_unavailable`.
+   */
+  conversationAttachments?: ConnectionConversationAttachments;
 }
 
 /** One stored Connection as a reader of this package sees it. */

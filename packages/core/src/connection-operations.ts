@@ -125,7 +125,7 @@ export function connectionExposureRefusal(
 /** One tool as the last discovery read it. Untrusted data. */
 export interface ConnectionCatalogEntry extends Omit<
   ConnectorOperationDescriptor,
-  "conversationFileFields" | "producesFiles"
+  "conversationFileFields" | "producesFiles" | "producesConversationFiles"
 > {
   /**
    * sha256, hex, over the canonical JSON of name, description, inputSchema, outputSchema and
@@ -236,9 +236,12 @@ export const CONNECTION_CALL_REASONS = {
   target_changed: "CONFLICT",
   /** The item is one the Connection never changes, such as an allowed folder itself. */
   item_protected: "CONFLICT",
-  /** The operation saves a file, and this call has no conversation workspace to save it in. */
+  /** The operation saves a file, and this call has no conversation to save it in. */
   output_file_unavailable: "CONFLICT",
-  /** The file is over `CONNECTION_OUTPUT_FILE_MAX_BYTES` or the room the workspace has left. */
+  /**
+   * The file is over `CONNECTION_OUTPUT_FILE_MAX_BYTES` or the room the workspace has left, or,
+   * into the conversation's files, over `CONNECTION_CONVERSATION_FILE_MAX_BYTES`.
+   */
   output_file_too_large: "VALIDATION_FAILED"
 } as const satisfies Record<string, AppErrorCode>;
 
@@ -307,7 +310,7 @@ const CONNECTION_CALL_MESSAGES: Record<ConnectionCallReason, string> = {
   target_exists: "something else already has this name; nothing was changed",
   target_changed: "the item changed since it was read; nothing was changed",
   item_protected: "the connection never changes this item",
-  output_file_unavailable: "the call has no conversation workspace to save a file in",
+  output_file_unavailable: "the call has no conversation to save a file in",
   output_file_too_large: "the file is larger than a Connection call may save"
 };
 
@@ -455,9 +458,9 @@ const CONNECTION_CALL_SENTENCES: Record<
   item_protected: (c) =>
     `${c} does not change this item: it is a folder the connection is limited to, or a folder that holds items the connection keeps out. Trying again will not help; work on single files inside it instead.`,
   output_file_unavailable: (c) =>
-    `${c} did not run this action because it saves a file, and only an agent in a conversation with workspace tools can receive one. Nothing was read.`,
+    `${c} did not run this action because it saves a file, and only an agent in a conversation can receive one. Nothing was read.`,
   output_file_too_large: (c) =>
-    `${c} did not save the file because it is larger than the 50 MiB an action may save, or than the room left in the workspace. Nothing was kept; remove files that are no longer needed, or ask the person to share a smaller file.`
+    `${c} did not save the file because it is larger than an action may save (50 MiB into the workspace, 25 MiB into the conversation's files), or than the room left in the workspace. Nothing was kept; remove files that are no longer needed, or ask the person to share a smaller file.`
 };
 
 /** The display name as one word group of a sentence: one line, no control character, bounded. */
