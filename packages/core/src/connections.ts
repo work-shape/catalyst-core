@@ -392,6 +392,10 @@ export interface ConnectionConversationAttachments {
 /** A conversation file a call may read. `read` never answers more than the bound above. */
 export interface ConnectorInputFile {
   readonly byteSize: number;
+  /** The file's own name, without a path, where the conversation knows it. */
+  readonly name?: string;
+  /** Its media type, where the conversation knows it. */
+  readonly mediaType?: string;
   read(): Promise<Uint8Array>;
 }
 

@@ -9,12 +9,12 @@ import type { TestCertificate } from "./test-certificate";
 
 // An IMAP server in this process, for the Connector type `imap`. It speaks as much of IMAP4rev1
 // as the connector needs (LOGIN, AUTHENTICATE PLAIN, LIST, STATUS, EXAMINE, SELECT, CREATE,
-// UID SEARCH, UID FETCH, UID STORE, UID COPY, UID MOVE where `MOVE` is a capability, UID EXPUNGE
-// where `UIDPLUS` is, EXPUNGE, APPEND, LOGOUT), keeps every command it was sent, and changes
-// flags the way a real server does: a fetch of BODY[...] without PEEK marks a message as seen,
-// and a STORE in a folder opened with EXAMINE is refused, so a test sees when a client changed
-// one. Folder names travel in modified UTF-7 (RFC 3501, 5.1.3). Accounts and mail are made up
-// by each test.
+// UID SEARCH, UID FETCH with partial sections, UID STORE, UID COPY, UID MOVE where `MOVE` is a
+// capability, UID EXPUNGE where `UIDPLUS` is, EXPUNGE, APPEND, LOGOUT), keeps every command it
+// was sent, and changes flags the way a real server does: a fetch of BODY[...] without PEEK
+// marks a message as seen, and a STORE in a folder opened with EXAMINE is refused, so a test
+// sees when a client changed one. Folder names travel in modified UTF-7 (RFC 3501, 5.1.3).
+// Accounts and mail are made up by each test.
 
 interface FakeAddress {
   name?: string;
@@ -32,6 +32,8 @@ interface FakePart {
   filename?: string;
   /** The part's body as it travels, already in its transfer encoding. */
   body?: string | Buffer;
+  /** The size BODYSTRUCTURE reports, where a test wants one other than the body's. */
+  size?: number;
   children?: FakePart[];
 }
 
@@ -153,7 +155,7 @@ function structure(part: FakePart): string {
       : `(${quote(part.disposition.toUpperCase())} ${
           part.filename === undefined ? "NIL" : `("FILENAME" ${quote(part.filename)})`
         })`;
-  const basic = `${quote(major)} ${quote(minor)} ${params.length === 0 ? "NIL" : `(${params.join(" ")})`} NIL NIL ${quote((part.encoding ?? "7bit").toUpperCase())} ${bytes.length}`;
+  const basic = `${quote(major)} ${quote(minor)} ${params.length === 0 ? "NIL" : `(${params.join(" ")})`} NIL NIL ${quote((part.encoding ?? "7bit").toUpperCase())} ${part.size ?? bytes.length}`;
   const lines = major === "TEXT" ? ` ${bytes.toString("latin1").split("\n").length}` : "";
   return `(${basic}${lines} NIL ${disposition} NIL NIL)`;
 }

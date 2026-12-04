@@ -11,6 +11,13 @@ export interface DraftAddress {
   address: string;
 }
 
+/** A file a draft carries: its name, media type and bytes. */
+export interface DraftFile {
+  name: string;
+  type: string;
+  bytes: Buffer;
+}
+
 export interface Draft {
   from?: DraftAddress;
   to: readonly DraftAddress[];
@@ -21,6 +28,8 @@ export interface Draft {
   inReplyTo?: string;
   /** The thread the draft answers, oldest first, each with its angle brackets. */
   references?: readonly string[];
+  /** Files the draft carries, in order; the draft is `multipart/mixed` where there is one. */
+  attachments?: readonly DraftFile[];
   date: Date;
 }
 
@@ -122,16 +131,107 @@ function textEntity(text: string): MimeEntity {
   };
 }
 
+/** `type/subtype` of tokens (RFC 2045), lower case; anything else travels as octet-stream. */
+const MEDIA_TYPE = /^[a-z0-9!#$&^_.+-]{1,64}\/[a-z0-9!#$&^_.+-]{1,64}$/u;
+const FILE_NAME_MAX_CHARS = 200;
+/** A file name that travels as a plain quoted parameter: short printable ASCII, no quote. */
+const PLAIN_FILE_NAME = /^[\x20-\x7e]{1,60}$/u;
+/** The characters RFC 2231 leaves as they are in an extended value; every other byte is %XX. */
+const ATTRIBUTE_CHAR = /[A-Za-z0-9!#$&+\-.^_`|~]/u;
+/** Characters of one RFC 2231 continuation, so each header line stays short. */
+const CONTINUATION_CHARS = 60;
+
+function mediaTypeOf(type: string): string {
+  const lower = type.trim().toLowerCase();
+  return MEDIA_TYPE.test(lower) ? lower : "application/octet-stream";
+}
+
+/** The name a file travels under: its last path part, one line, at most 200 characters. */
+function fileNameOf(name: string): string {
+  const last = name.split(/[\\/]/u).at(-1) ?? "";
+  const clean = [...last.replace(new RegExp(CONTROLS, "gu"), "").trim()]
+    .slice(0, FILE_NAME_MAX_CHARS)
+    .join("")
+    .trim();
+  return clean === "" || clean === "." || clean === ".." ? "attachment" : clean;
+}
+
+/** RFC 2231 extended value of the name in UTF-8, cut into continuations of whole escapes. */
+function extendedValue(name: string): string[] {
+  const escaped = [...Buffer.from(name, "utf8")].map((byte) => {
+    const char = String.fromCharCode(byte);
+    return byte < 0x80 && ATTRIBUTE_CHAR.test(char)
+      ? char
+      : `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  });
+  const pieces: string[] = [];
+  let piece = "utf-8''";
+  for (const one of escaped) {
+    if (piece.length + one.length > CONTINUATION_CHARS) {
+      pieces.push(piece);
+      piece = "";
+    }
+    piece += one;
+  }
+  pieces.push(piece);
+  return pieces;
+}
+
 /**
- * The draft's content. Today the text alone; a draft that carries files wraps the text entity
- * and one entity per file into `multipart/mixed` here, and the message headers stay as they are.
+ * The name as the parameters of Content-Type and Content-Disposition: a plain quoted value
+ * where it is short ASCII, else `name` as RFC 2047 encoded words, which most mail programs
+ * read, and `filename*` as RFC 2231 continuations in UTF-8, which the standard says.
  */
-function contentOf(draft: Draft): MimeEntity {
-  return textEntity(draft.text);
+function nameParameters(name: string): { type: string; disposition: string } {
+  if (PLAIN_FILE_NAME.test(name) && !/["\\]|=\?/u.test(name))
+    return { type: `name="${name}"`, disposition: `filename="${name}"` };
+  const pieces = extendedValue(name);
+  return {
+    type: `name="${encodedWords(name).join("\r\n  ")}"`,
+    disposition:
+      pieces.length === 1
+        ? `filename*=${pieces[0] ?? ""}`
+        : pieces.map((piece, index) => `filename*${index}*=${piece}`).join(";\r\n ")
+  };
+}
+
+/** One file of the draft as an attachment entity, base64 in lines of 76. */
+function fileEntity(file: DraftFile): MimeEntity {
+  const { type, disposition } = nameParameters(fileNameOf(file.name));
+  return {
+    headers: [
+      ["Content-Type", `${mediaTypeOf(file.type)};\r\n ${type}`],
+      ["Content-Disposition", `attachment;\r\n ${disposition}`],
+      ["Content-Transfer-Encoding", "base64"]
+    ],
+    body: base64Lines(file.bytes)
+  };
 }
 
 const headerLines = (headers: readonly Header[]): string =>
   headers.map(([name, value]) => `${name}: ${value}\r\n`).join("");
+
+/**
+ * The draft's content: the text alone, or, where it carries files, `multipart/mixed` of the
+ * text entity and one entity per file. Every entity's body is base64, whose alphabet holds no
+ * `_`, so no line of it can be the boundary.
+ */
+function contentOf(draft: Draft): MimeEntity {
+  const text = textEntity(draft.text);
+  const files = draft.attachments ?? [];
+  if (files.length === 0) return text;
+  const boundary = `=_part_${randomUUID()}`;
+  const entities = [text, ...files.map(fileEntity)];
+  return {
+    headers: [["Content-Type", `multipart/mixed;\r\n boundary="${boundary}"`]],
+    body: [
+      ...entities.map(
+        (entity) => `--${boundary}\r\n${headerLines(entity.headers)}\r\n${entity.body}\r\n`
+      ),
+      `--${boundary}--`
+    ].join("")
+  };
+}
 
 /** The draft as the bytes that APPEND sends, and the Message-ID it carries. */
 export function buildDraft(draft: Draft): { bytes: Buffer; messageId: string } {

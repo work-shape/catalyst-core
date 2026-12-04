@@ -763,7 +763,12 @@ describe("The New connection dialog", () => {
           effect: "reading",
           exposure: ["agent"]
         }),
-        expect.objectContaining({ name: "get_message", effect: "reading", exposure: ["agent"] })
+        expect.objectContaining({ name: "get_message", effect: "reading", exposure: ["agent"] }),
+        expect.objectContaining({
+          name: "save_attachments",
+          effect: "reading",
+          exposure: ["agent"]
+        })
       ]);
       expect(JSON.stringify(puts)).not.toContain(PASSWORD);
       await click("[data-connection-who-uses-open]");
