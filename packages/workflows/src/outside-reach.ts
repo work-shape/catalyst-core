@@ -6,6 +6,7 @@ import {
   WORKFLOW_ASSET_KIND,
   WORKFLOW_OPERATION_PREFIX,
   WORKFLOW_OUTSIDE_TRIGGER,
+  answersOutsideClient,
   isAuthenticatedServicePrincipal,
   isOutsideCall,
   parseConnectionOperationName,
@@ -17,13 +18,15 @@ import {
   type PlatformStores,
   type WorkflowManifest,
   type WorkflowRun,
-  type WorkflowRunId
+  type WorkflowRunId,
+  type WorkflowRunsStore
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import { indexWorkflowSteps, parseWorkflowManifest } from "./definition";
-import { WORKFLOW_OUTSIDE_NOT_EXPOSED, type WorkflowDefinitionIssue } from "./definition-issue";
+import { WORKFLOW_OUTSIDE_NOT_EXPOSED } from "./definition-issue";
 import {
   workflowDefinitionPages,
+  workflowDefinitionRefusal,
   type WorkflowDefinitionRevision,
   type WorkflowDefinitionSource
 } from "./definition-source";
@@ -39,11 +42,13 @@ import { workflowOperationNames } from "./needed-rights";
 // while every Connection operation a run of it may call, through a child Workflow too, is
 // exposed to `outside`. The Connection's admin stays the one who decides whether its data
 // leaves the instance; the Workflow's publisher decides only whether the Workflow does.
-
-export { WORKFLOW_OUTSIDE_TRIGGER };
+//
+// Two gates apply it: `admitWorkflowStart`, which every start asks, and the publish checks
+// (`workflowOutsideSwitchRefusal`, `workflowPublishReachRefusal`), an early warning to the
+// publisher. The start is the boundary.
 
 /** Whether the definition's trigger lets an outside client start it. */
-export function startsFromOutside(manifest: Pick<WorkflowManifest, "steps">): boolean {
+function startsFromOutside(manifest: Pick<WorkflowManifest, "steps">): boolean {
   const [trigger] = manifest.steps;
   return (
     trigger?.type === "trigger" &&
@@ -94,7 +99,7 @@ export function workflowOutsideSwitchRefusal(
  * come from a Connection, directly or through a Workflow), a child Workflow that is not
  * published, or any other operation it calls. Each is named once.
  */
-export interface WorkflowOutsideBlocker {
+interface WorkflowOutsideBlocker {
   kind: "connection" | "knowledge_base" | "workflow" | "operation";
   name: string;
 }
@@ -141,10 +146,9 @@ function knowledgeBaseOf(name: string): string | undefined {
 /**
  * Everything that keeps the published definition from answering an outside client, read now:
  * its operation steps, its agent steps' tools and its child Workflows' published revisions,
- * however deep. Empty where it may answer one. Asked at every start from outside and at every
- * child start of such a run, so a Connection changed or a child published since is asked again.
+ * however deep. Empty where it may answer one.
  */
-export async function workflowOutsideBlockers(
+async function workflowOutsideBlockers(
   manifest: Pick<WorkflowManifest, "id" | "steps" | "tools">,
   deps: {
     clientInstanceId: ClientInstanceId;
@@ -239,7 +243,7 @@ async function scanOutsideBlockers(
  * The refusal of a start from outside that a blocker stops. It names no Connection: the caller
  * may use the Workflow and still not be one who may see the Connections it calls.
  */
-export function workflowOutsideRefusal(workflow: string): AppError {
+function workflowOutsideRefusal(workflow: string): AppError {
   return new AppError(
     "FORBIDDEN",
     `The Workflow '${workflow}' reads data that is not exposed to outside clients, so it is not started from outside`,
@@ -259,7 +263,7 @@ export function workflowOutsideDatasetRefusal(): AppError {
 }
 
 /** The refusal of a start from outside of a Workflow whose trigger does not admit one. */
-export function workflowNotOutsideRefusal(workflow: string): AppError {
+function workflowNotOutsideRefusal(workflow: string): AppError {
   return new AppError(
     "CONFLICT",
     `The Workflow '${workflow}' is not started from outside: whoever may publish it turns on starts by outside clients in its settings`,
@@ -326,48 +330,50 @@ async function outsideBlockerParts(
   return parts;
 }
 
-/**
- * What a publish is refused for: a revision outside clients may start that reads data not
- * exposed to them, named as `outsideBlockerParts` names it. The start asks again, since a
- * Connection or a child changes later.
- */
-export async function workflowOutsideIssues(
-  manifest: Pick<WorkflowManifest, "id" | "steps" | "tools">,
-  deps: OutsideReader
-): Promise<WorkflowDefinitionIssue[]> {
-  if (!startsFromOutside(manifest)) return [];
-  const parts = await outsideBlockerParts(manifest, deps);
-  if (parts.length === 0) return [];
-  const [trigger] = manifest.steps;
-  return [
-    {
-      code: WORKFLOW_OUTSIDE_NOT_EXPOSED,
-      path: trigger ? `steps.${trigger.id}.triggers` : "steps",
-      message: `Outside clients may start it, and it reads data they may not have: ${parts.join("; ")}. Expose the operations it calls to outside clients on the Connection's page, or turn off starts by outside clients`
-    }
-  ];
-}
-
-/** The reason a credential's publish of a Workflow that reaches closed data is refused. */
+/** The reason a credential's publish or start of a Workflow that reaches closed data is refused. */
 export const WORKFLOW_REACH_PERSON_ONLY = "reach_person_only";
 
+/** What a publish reads to name what blocks a Workflow: the publisher's view, and every Workflow. */
+export type WorkflowPublishReader = OutsideReader & {
+  definitions: Pick<WorkflowDefinitionSource, "read" | "list">;
+};
+
 /**
- * The refusal of a publish by a credential (a personal API key, a Service Principal's
- * credential or a run, as `workflowOutsideSwitchRefusal` names them) of a revision whose reach,
- * child Workflows included, is not open to outside clients by the scan a start from outside
- * asks, whatever its switch says. Such a Workflow can read a Connection kept from outside
- * clients or a Knowledge Base and copy it into a Data Store that an outside Workflow reads, so
- * publishing it is a signed-in person's act (WF-OUT). Nothing for a person, or for a revision
- * whose reach is open to outside clients: a key publishes that as before.
+ * What a publish of the revision is refused for by its reach, an early warning ahead of the
+ * start gate, which asks again since a Connection or a child changes later. Assets and callers
+ * are named only where the publisher may read them; the others are counted.
+ *
+ * 1. A revision outside clients may start that reads data not exposed to them, whoever
+ *    publishes it (`outside_not_exposed`).
+ * 2. A credential's publish (a personal API key, a Service Principal's credential or a run, as
+ *    `workflowOutsideSwitchRefusal` names them) of a revision whose reach, child Workflows
+ *    included, is closed to outside clients, whatever its switch says: it can read a
+ *    Connection kept from outside clients or a Knowledge Base and copy it into a Data Store an
+ *    outside Workflow reads, so publishing it is a signed-in person's act.
+ * 3. A credential's publish of a Workflow that a live Workflow with a closed reach starts,
+ *    directly or through others: that parent can hand it a closed Connection's data as input.
  */
-export async function workflowReachRefusal(
+export async function workflowPublishReachRefusal(
   manifest: Pick<WorkflowManifest, "id" | "steps" | "tools">,
   actor: AuthenticatedIdentity,
-  deps: OutsideReader
+  deps: WorkflowPublishReader
 ): Promise<AppError | undefined> {
-  if (publishesAsPerson(actor)) return undefined;
+  const outside = startsFromOutside(manifest);
+  const person = publishesAsPerson(actor);
+  if (!outside && person) return undefined;
   const parts = await outsideBlockerParts(manifest, deps);
-  if (parts.length === 0) return undefined;
+  if (outside && parts.length > 0) {
+    const [trigger] = manifest.steps;
+    return workflowDefinitionRefusal(manifest.id, [
+      {
+        code: WORKFLOW_OUTSIDE_NOT_EXPOSED,
+        path: trigger ? `steps.${trigger.id}.triggers` : "steps",
+        message: `Outside clients may start it, and it reads data they may not have: ${parts.join("; ")}. Expose the operations it calls to outside clients on the Connection's page, or turn off starts by outside clients`
+      }
+    ]);
+  }
+  if (person) return undefined;
+  if (parts.length === 0) return workflowCallerReachRefusal(manifest, deps);
   return new AppError(
     "FORBIDDEN",
     `The Workflow '${manifest.id}' reads data that is not exposed to outside clients (${parts.join("; ")}), so only a person signed in to Catalyst publishes it: publish it in Catalyst, or have the operations it calls exposed to outside clients on the Connection's page`,
@@ -416,19 +422,16 @@ async function liveCallersOf(
 }
 
 /**
- * The refusal of a publish by a credential of a Workflow that a live Workflow with a reach
- * closed to outside clients starts, directly or through others (WF-OUT): such a parent can read
- * a Connection kept from outside clients and pass what it read to this one as its input, which
- * this one, published by a key, could write to a Data Store an outside Workflow reads. The
- * callers are named only where the publisher may read them, the others counted. Nothing for a
- * person, or where every Workflow that starts it reaches only data open to outside clients.
+ * The refusal of a credential's publish of a Workflow that a live Workflow with a reach closed
+ * to outside clients starts, directly or through others: such a parent can read a Connection
+ * kept from outside clients and pass what it read to this one as its input, which this one,
+ * published by a key, could write to a Data Store an outside Workflow reads. Nothing where
+ * every Workflow that starts it reaches only data open to outside clients.
  */
-export async function workflowCallerReachRefusal(
+async function workflowCallerReachRefusal(
   manifest: Pick<WorkflowManifest, "id">,
-  actor: AuthenticatedIdentity,
-  deps: OutsideReader & { definitions: Pick<WorkflowDefinitionSource, "read" | "list"> }
+  deps: WorkflowPublishReader
 ): Promise<AppError | undefined> {
-  if (publishesAsPerson(actor)) return undefined;
   const closed: string[] = [];
   for (const caller of await liveCallersOf(manifest.id, deps)) {
     if ((await workflowOutsideBlockers(caller.manifest, deps)).length > 0)
@@ -580,74 +583,144 @@ const closedReach = async (
   ).length > 0;
 
 /**
- * The refusal of a start of a revision a credential published whose reach is closed to outside
- * clients now (WF-OUT): a child it starts was published since to read a Connection kept from
- * outside clients, or a Connection's admin took `outside` off an operation it calls. The
- * publish asked the same scan; the start is the boundary, so a schedule, a start by hand, an
- * App, a parent or an outside client starts it only while it reaches open data. It names no
- * Connection: the starter may not be one who may read them.
+ * Who starts a run, as the start gate asks it:
+ * - `outside`: an outside client (an API key, a Service Principal's credential, the CLI or the
+ *   platform MCP server), with the run whose step or agent made the call where one did (an
+ *   agent step's worker acting for a key).
+ * - `run`: a run that hands it its data: by its `workflow` step (`child`, whose result comes
+ *   back to the run), or by its operation step or an agent's tool (a run of its own whose
+ *   result does not come back, and answers no key).
+ * - `continuation`: the run that goes on as a new history (continue-as-new).
+ * - `person`: a person by hand, an agent in their chat or an App's action.
+ * - `schedule`: nobody present: a schedule's due time, an event or a webhook.
+ *
+ * `test` marks a test run by a person or a run: the person's act, whose own reach is not asked.
  */
-export async function workflowStartReachRefusal(
+export type WorkflowStarter =
+  | { kind: "outside"; runId?: string }
+  | { kind: "run"; runId: string; child?: boolean; test?: boolean }
+  | {
+      kind: "continuation";
+      run: Pick<
+        WorkflowRun,
+        | "id"
+        | "rootRunId"
+        | "mode"
+        | "trigger"
+        | "starterRunId"
+        | "parentRunId"
+        | "operationRunId"
+        | "continuation"
+      >;
+    }
+  | { kind: "person"; test?: boolean }
+  | { kind: "schedule" };
+
+/**
+ * The start gate (WF-OUT): the refusal of a start of the revision by this starter, or nothing
+ * where it may start. Every start asks it of the revision as it is now, before a run exists,
+ * since a Connection's exposure or a child's published revision changes after any publish.
+ *
+ * 1. Exposure to outside clients. A start from outside needs the trigger `outside`, as does the
+ *    continuation of a history an outside client started. That start, a `workflow` step's
+ *    child of a live run an outside client started and the continuation of any run under such
+ *    a root are refused while anything a run may call is closed to outside clients.
+ * 2. The reach of a revision a credential published (a personal API key, its Inbox
+ *    confirmation, a Service Principal's credential or a run). It starts only from runs whose
+ *    reach, and that of every run above them, is open to outside clients: such a run may hand
+ *    it what it read from a Connection kept from outside clients, for it to copy into a Data
+ *    Store an outside Workflow reads. And only while its own reach is open, except in a test.
+ *
+ * A run or a definition that cannot be read counts as closed: the rule never guesses open. A
+ * refusal names no Connection: the starter may not be one who may read them.
+ */
+export async function admitWorkflowStart(
   revision: WorkflowDefinitionRevision,
+  starter: WorkflowStarter,
   deps: StartReachDeps
 ): Promise<AppError | undefined> {
+  const { manifest } = revision;
+  const { clientInstanceId } = deps;
+  let ownReach: Promise<boolean> | undefined;
+  const ownReachClosed = () => (ownReach ??= closedReach(manifest, deps));
+  const answersOutside = (run: Pick<WorkflowRun, "id" | "rootRunId" | "mode" | "trigger">) =>
+    answersOutsideClient(deps.stores.workflowRuns, clientInstanceId, run);
+
+  // Whether the started run answers an outside client, and the run that hands it its data.
+  let outside = false;
+  let startingRunId: string | undefined;
+  switch (starter.kind) {
+    case "outside":
+      if (!startsFromOutside(manifest)) return workflowNotOutsideRefusal(manifest.id);
+      outside = true;
+      startingRunId = starter.runId;
+      break;
+    case "run": {
+      startingRunId = starter.runId;
+      if (starter.child !== true) break;
+      const parent = await deps.stores.workflowRuns.readRun({
+        clientInstanceId,
+        id: starter.runId
+      });
+      outside = parent !== undefined && (await answersOutside(parent));
+      break;
+    }
+    case "continuation": {
+      const { run } = starter;
+      outside = await answersOutside(run);
+      if (outside && run.rootRunId === run.id && !startsFromOutside(manifest))
+        return workflowNotOutsideRefusal(manifest.id);
+      startingRunId = await workflowRunStarter(run, deps);
+      break;
+    }
+    case "person":
+    case "schedule":
+      break;
+  }
+  if (outside && (await ownReachClosed())) return workflowOutsideRefusal(manifest.id);
+
   if (!(await publishedByCredential(deps, revision))) return undefined;
-  if (!(await closedReach(revision.manifest, deps))) return undefined;
-  const { id } = revision.manifest;
+  const seen = new Set<string>();
+  for (let runId = startingRunId; runId !== undefined && !seen.has(runId);) {
+    seen.add(runId);
+    const run = await deps.stores.workflowRuns.readRun({ clientInstanceId, id: runId });
+    const definition = run && (await runDefinition(run, deps));
+    // Asked of the runs' own definitions now, so a parent a person publishes later does not
+    // open it either.
+    if (!run || !definition || (await closedReach(definition, deps)))
+      return credentialReachRefusal(manifest.id, "starter");
+    runId = await workflowRunStarter(run, deps);
+  }
+  const test = (starter.kind === "person" || starter.kind === "run") && starter.test === true;
+  if (!test && (await ownReachClosed())) return credentialReachRefusal(manifest.id, "own");
+  return undefined;
+}
+
+/** The refusal of a start of a credential's revision: by its own reach or its starter's. */
+function credentialReachRefusal(workflow: string, closed: "own" | "starter"): AppError {
   return new AppError(
     "CONFLICT",
-    `The Workflow '${id}' was published with an API key or a technical account, and it now reads data that is not exposed to outside clients, so it is not started: a person signed in to Catalyst publishes it again in Catalyst`,
-    { reason: WORKFLOW_REACH_PERSON_ONLY, workflow: id },
+    closed === "own"
+      ? `The Workflow '${workflow}' was published with an API key or a technical account, and it now reads data that is not exposed to outside clients, so it is not started: a person signed in to Catalyst publishes it again in Catalyst`
+      : `The Workflow '${workflow}' was published with an API key or a technical account, and the Workflow that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
+    { reason: WORKFLOW_REACH_PERSON_ONLY, workflow },
     { exposeMessage: true }
   );
 }
 
 /**
- * The refusal of a start of a revision a credential published by a run (a `workflow` step or
- * an agent's tool) whose own reach, or that of a run above it, is closed to outside clients
- * (WF-OUT): that run may hand it, as input, what it read from a Connection kept from outside
- * clients, and the child, published by a key, may write it to a Data Store an outside Workflow
- * reads. Asked of the runs' own definitions now, so a parent a person publishes later does not
- * open it either.
+ * The refusal of a keyed `workflow` step's link to a run another start holds: a run that
+ * answers an outside client takes as its child only a run that answers one too, since another
+ * run read under `workflow` alone.
  */
-export async function workflowParentReachRefusal(
-  revision: WorkflowDefinitionRevision,
-  startingRunId: string,
-  deps: StartReachDeps
+export async function workflowRunLinkRefusal(
+  parent: Pick<WorkflowRun, "id" | "rootRunId" | "mode" | "trigger">,
+  linked: Pick<WorkflowRun, "id" | "rootRunId" | "mode" | "trigger" | "workflow">,
+  deps: { clientInstanceId: ClientInstanceId; workflowRuns: Pick<WorkflowRunsStore, "readRun"> }
 ): Promise<AppError | undefined> {
-  if (!(await publishedByCredential(deps, revision))) return undefined;
-  const { clientInstanceId } = deps;
-  const seen = new Set<string>();
-  for (let runId: string | undefined = startingRunId; runId !== undefined && !seen.has(runId);) {
-    seen.add(runId);
-    const run = await deps.stores.workflowRuns.readRun({ clientInstanceId, id: runId });
-    const definition = run && (await runDefinition(run, deps));
-    // A run, or its definition, that cannot be read counts as closed: the rule never guesses
-    // open. A starter the walk names is a run that started this one.
-    if (!run || !definition || (await closedReach(definition, deps))) {
-      const { id } = revision.manifest;
-      return new AppError(
-        "CONFLICT",
-        `The Workflow '${id}' was published with an API key or a technical account, and the Workflow that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${id}' again in Catalyst`,
-        { reason: WORKFLOW_REACH_PERSON_ONLY, workflow: id },
-        { exposeMessage: true }
-      );
-    }
-    runId = await workflowRunStarter(run, deps);
-  }
-  return undefined;
-}
-
-/**
- * The same refusal for a run that goes on as a new history (continue-as-new) of a revision a
- * credential published: asked of the runs that started it, as at its first start.
- */
-export async function workflowContinuationReachRefusal(
-  revision: WorkflowDefinitionRevision,
-  run: Pick<WorkflowRun, "id" | "starterRunId" | "parentRunId" | "operationRunId" | "continuation">,
-  deps: StartReachDeps
-): Promise<AppError | undefined> {
-  if (!(await publishedByCredential(deps, revision))) return undefined;
-  const starter = await workflowRunStarter(run, deps);
-  return starter === undefined ? undefined : workflowParentReachRefusal(revision, starter, deps);
+  const answers = (run: Pick<WorkflowRun, "id" | "rootRunId" | "mode" | "trigger">) =>
+    answersOutsideClient(deps.workflowRuns, deps.clientInstanceId, run);
+  return (await answers(parent)) && !(await answers(linked))
+    ? workflowOutsideRefusal(linked.workflow)
+    : undefined;
 }

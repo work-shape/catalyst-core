@@ -21,9 +21,9 @@ import {
   type WorkflowTrigger,
   type WorkflowWebhookRefusal
 } from "@work-shape/catalyst-core";
-import type { WorkflowDefinitionRevision, WorkflowDefinitionSource } from "./definition-source";
+import type { WorkflowDefinitionSource } from "./definition-source";
 import { principalActor } from "./run-identity";
-import type { PreparedStart } from "./run-start";
+import type { PrepareStart, PreparedStart } from "./run-start";
 import type { RunOrigin } from "./scheduled-start";
 
 // The `webhook` trigger (EW-4): an outside system posts a run's input to the Workflow's address.
@@ -121,7 +121,7 @@ interface WebhookTriggerOptions {
   keyring: SecretKeyring;
   definitions: Pick<WorkflowDefinitionSource, "read">;
   now(): Date;
-  prepareStart(published: WorkflowDefinitionRevision, given: unknown): Promise<PreparedStart>;
+  prepareStart: PrepareStart;
   openRun(
     tx: PlatformStores,
     prepared: PreparedStart,
@@ -281,7 +281,7 @@ export function createWebhookTrigger(options: WebhookTriggerOptions): WorkflowWe
       )
         return refuse(asset, WORKFLOW_WEBHOOK_REFUSALS.expired, correlationId);
       // Only now is the body read as the run's input.
-      const prepared = await prepareStart(published, request.input);
+      const prepared = await prepareStart(published, request.input, { kind: "schedule" });
       const { principal } = prepared;
       const outcome = await stores.transaction(async (tx) => {
         const admission = await tx.workflowWebhooks.admit({

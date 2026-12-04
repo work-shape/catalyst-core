@@ -4,7 +4,6 @@ import {
   WORKFLOW_RUN_KEY_MAX_LENGTH,
   WORKFLOW_RUN_MAX_DEPTH,
   WORKFLOW_START_KEY_INPUT,
-  answersOutsideClient,
   auditActorFromIdentity,
   isWorkflowRunEnded,
   requireUnmarkedConversation,
@@ -16,7 +15,6 @@ import {
   type OperationResolutionStores,
   type OperationSource,
   type PlatformStores,
-  type WorkflowManifest,
   type WorkflowRun,
   type WorkflowStepRun
 } from "@work-shape/catalyst-core";
@@ -24,16 +22,12 @@ import { z } from "zod";
 import { jsonObjectSchema } from "./json";
 import { workflowDefinitionPages, type WorkflowDefinitionSource } from "./definition-source";
 import { runKeyRefusal, type StartWorkflowRunInput } from "./run-open";
-import type { PreparedStart } from "./run-start";
+import type { PrepareStart, PreparedStart } from "./run-start";
 import type { RunOrigin } from "./scheduled-start";
 import { assertRunLinkIsAcyclic } from "./child-run-links";
 import { workflowResource } from "./workflow-resource";
 import { childDefinition } from "./child-definition";
-import {
-  workflowOutsideBlockers,
-  workflowOutsideRefusal,
-  workflowParentReachRefusal
-} from "./outside-reach";
+import { workflowRunLinkRefusal } from "./outside-reach";
 
 /** A start must record its durable run promptly; overdue Operation Runs can be recovered. */
 const WORKFLOW_START_OPERATION_TIMEOUT_MS = 30_000;
@@ -79,10 +73,7 @@ export function createWorkflowStartSource(options: {
   definitions: WorkflowDefinitionSource;
   now(): Date;
   start(input: StartWorkflowRunInput, mode: WorkflowRun["mode"]): Promise<WorkflowRun>;
-  prepare(
-    revision: NonNullable<Awaited<ReturnType<WorkflowDefinitionSource["read"]>>>,
-    input: unknown
-  ): Promise<PreparedStart>;
+  prepare: PrepareStart;
   open(
     tx: PlatformStores,
     prepared: PreparedStart,
@@ -96,42 +87,6 @@ export function createWorkflowStartSource(options: {
   ): Promise<boolean>;
 }): OperationSource {
   const { clientInstanceId, stores, definitions } = options;
-  /**
-   * A live run an outside client started asks its child again at the child's start: the child
-   * may have been published, or a Connection's exposure changed, since the root was started.
-   */
-  const startedFromOutside = (
-    readers: Pick<PlatformStores, "workflowRuns">,
-    run: Pick<WorkflowRun, "id" | "rootRunId" | "mode" | "trigger">
-  ) => answersOutsideClient(readers.workflowRuns, clientInstanceId, run);
-  async function requireOutsideChild(
-    parentRunId: string,
-    child: Pick<WorkflowManifest, "id" | "steps" | "tools">
-  ): Promise<void> {
-    const parent = await stores.workflowRuns.readRun({ clientInstanceId, id: parentRunId });
-    if (!parent || !(await startedFromOutside(stores, parent))) return;
-    const blockers = await workflowOutsideBlockers(child, {
-      clientInstanceId,
-      configAssets: stores.configAssets,
-      definitions
-    });
-    if (blockers.length > 0) throw workflowOutsideRefusal(child.id);
-  }
-  /**
-   * A child a credential published starts only from runs whose reach is open to outside
-   * clients: a closed one may hand it a Connection's data to copy into a Data Store (WF-OUT).
-   */
-  async function requireOpenStarter(
-    revision: NonNullable<Awaited<ReturnType<WorkflowDefinitionSource["read"]>>>,
-    runId: string
-  ): Promise<void> {
-    const refusal = await workflowParentReachRefusal(revision, runId, {
-      clientInstanceId,
-      stores,
-      definitions
-    });
-    if (refusal) throw refusal;
-  }
   async function resolve(name: string, readers?: OperationResolutionStores) {
     const match = /^workflow\.([a-z][a-z0-9_-]{0,62})\.start$/u.exec(name);
     const workflow = match?.[1];
@@ -243,9 +198,11 @@ export function createWorkflowStartSource(options: {
             reason: "no_parent_trigger"
           });
         }
-        await requireOutsideChild(step.runId, revision.manifest);
-        await requireOpenStarter(revision, step.runId);
-        const prepared = await options.prepare(revision, inputs);
+        const prepared = await options.prepare(revision, inputs, {
+          kind: "run",
+          runId: step.runId,
+          child: true
+        });
         const run = await stores.transaction(async (tx) => {
           // Keyed starts may link existing runs. Serialize their guard reads through the
           // link write, before either run row lock; disjoint row pairs can close a cycle.
@@ -301,11 +258,11 @@ export function createWorkflowStartSource(options: {
           // A run of another step or start holds the key: the step links to it and does not
           // own it. The holder is locked, so its end comes after this link and wakes the step.
           if (run && run.parentStepRunId !== step.id) {
-            // A run another start holds answers a run an outside client started only where
-            // an outside client started it too: another run read under `workflow` alone.
-            if ((await startedFromOutside(tx, parent)) && !(await startedFromOutside(tx, run))) {
-              throw workflowOutsideRefusal(revision.manifest.id);
-            }
+            const refused = await workflowRunLinkRefusal(parent, run, {
+              clientInstanceId,
+              workflowRuns: tx.workflowRuns
+            });
+            if (refused) throw refused;
             await assertRunLinkIsAcyclic(tx.workflowRuns, parent, run);
             await tx.workflowRuns.linkStepRun({
               clientInstanceId,
