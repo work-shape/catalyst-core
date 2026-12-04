@@ -46,20 +46,15 @@ vi.mock(
       >();
     return {
       ...actual,
-      createPostgresConversationsStore(
-        ...args: Parameters<typeof actual.createPostgresConversationsStore>
-      ) {
-        const store = actual.createPostgresConversationsStore(...args);
-        return {
-          ...store,
-          async listMessages(input: Parameters<typeof store.listMessages>[0]) {
-            const messages = await store.listMessages(input);
-            const step = afterTranscriptRead.step;
-            afterTranscriptRead.step = undefined;
-            await step?.();
-            return messages;
-          }
-        };
+      conversationOperations: {
+        ...actual.conversationOperations,
+        async listMessages(...args: Parameters<typeof actual.conversationOperations.listMessages>) {
+          const messages = await actual.conversationOperations.listMessages(...args);
+          const step = afterTranscriptRead.step;
+          afterTranscriptRead.step = undefined;
+          await step?.();
+          return messages;
+        }
       }
     };
   }

@@ -13,6 +13,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { listedConversations } from "./postgres-conversation-list-operations";
 import { conversationMessages } from "./postgres-conversation-operations";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { conversations, messages } from "./schema";
 
@@ -55,7 +56,7 @@ const position = (alias: string) =>
  * (active chats they read, no Try conversation), with a message sent, without the
  * personal-data mark, and never the calling conversation.
  */
-export async function listRecallConversations(
+async function listRecallConversations(
   db: PostgresConnection,
   input: ConversationsInput
 ): Promise<RecallConversation[]> {
@@ -88,7 +89,7 @@ export async function listRecallConversations(
   }));
 }
 
-export async function searchRecallMessages(
+async function searchRecallMessages(
   db: PostgresConnection,
   input: SearchInput
 ): Promise<RecallHit[]> {
@@ -192,7 +193,7 @@ function snippetAroundMatch(headline: string): string {
   return `${start > 0 ? "…" : ""}${piece}${start + piece.length < text.length ? "…" : ""}`;
 }
 
-export async function readRecallMessages(
+async function readRecallMessages(
   db: PostgresConnection,
   input: ReadInput
 ): Promise<Awaited<ReturnType<ConversationRecallStore["readRecallMessages"]>>> {
@@ -321,3 +322,9 @@ async function toolsOfRuns(
   }
   return byMessage;
 }
+
+export const recallOperations = {
+  listRecallConversations,
+  searchRecallMessages,
+  readRecallMessages
+} satisfies StoreOperations<ConversationRecallStore>;

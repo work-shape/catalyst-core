@@ -3,6 +3,7 @@ import {
   type ClientInstanceId,
   type Conversation,
   type ConversationId,
+  type ConversationsStore,
   type ExpireConversationResult
 } from "@work-shape/catalyst-core";
 import { and, asc, eq, inArray, lte, notExists, or, type SQL } from "drizzle-orm";
@@ -13,6 +14,7 @@ import {
   lockActiveConversation,
   markLockedConversationTreeDeleted
 } from "./postgres-conversation-operations";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection, PostgresTransaction } from "./postgres-database";
 import { conversationFields } from "./postgres-conversation-fields";
 import { mapConversation } from "./rows";
@@ -74,7 +76,7 @@ function conversationExpiryCriteria(
   };
 }
 
-export async function listExpiredConversations(
+async function listExpiredConversations(
   db: PostgresConnection,
   input: {
     clientInstanceId: ClientInstanceId;
@@ -102,7 +104,7 @@ export async function listExpiredConversations(
   return rows.map(mapConversation);
 }
 
-export async function expireConversation(
+async function expireConversation(
   db: PostgresConnection,
   input: {
     clientInstanceId: ClientInstanceId;
@@ -159,3 +161,8 @@ async function lockedConversationMeets(
     .limit(1);
   return row !== undefined;
 }
+
+export const conversationExpiryOperations = {
+  listExpiredConversations,
+  expireConversation
+} satisfies Partial<StoreOperations<ConversationsStore>>;

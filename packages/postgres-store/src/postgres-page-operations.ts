@@ -41,6 +41,7 @@ import {
   viewedPreview
 } from "./postgres-preview-captures";
 import { publishedRevisions } from "./postgres-config-asset-revisions";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { configAssetRevisions, configAssets } from "./schema/configAssets";
 import { conversations } from "./schema/conversations";
@@ -602,42 +603,40 @@ function mapFileSet(row: FileSetRow): FileSet {
   };
 }
 
-export function createPostgresPagesStore(db: PostgresConnection): PagesStore {
-  return {
-    getAppUserStorage: (input) => getAppUserStorage(db, input),
-    mutateAppUserStorage: (input) => mutateAppUserStorage(db, input),
-    allowDraftHost: (input) => allowDraftHost(db, input),
-    listDraftHostAllowances: (input) => listDraftHostAllowances(db, input),
-    removeDraftHostAllowances: (input) => removeDraftHostAllowances(db, input),
-    putPreviewReport: (input) => putPreviewReport(db, input),
-    getPreviewReport: (input) => getPreviewReport(db, input),
-    previewViewedSince: (input) => previewViewedSince(db, input),
-    takePreviewReport: (input) => takePreviewReport(db, input),
-    prunePreviewReports: (input) => prunePreviewReports(db, input),
-    getServerPreviewCapture: (input) => getServerPreviewCapture(db, input),
-    claimServerPreviewCapture: (input) => claimServerPreviewCapture(db, input),
-    finishServerPreviewCapture: (input) => finishServerPreviewCapture(db, input),
-    viewedPreview: (input) => viewedPreview(db, input),
-    requestPreviewCapture: (input) => requestPreviewCapture(db, input),
-    pendingPreviewCaptures: (input) => pendingPreviewCaptures(db, input),
-    claimPreviewCapture: (input) => claimPreviewCapture(db, input),
-    settlePreviewCapture: (input) => settlePreviewCapture(db, input),
-    getPreviewCapture: (input) => getPreviewCapture(db, input),
-    ensurePage: (input) => ensurePage(db, input),
-    createPageFileSet: (input) => createPageFileSet(db, input),
-    listPages: (input) => listPages(db, input),
-    getPage: (input) => getPage(db, input),
-    listPageFileSets: (input) => listPageFileSets(db, input),
-    getPageFileSet: (input) => getPageFileSet(db, input),
-    getServedFileSet: (input) => getServedFileSet(db, input),
-    createAssetFileSet: (input) => createAssetFileSet(db, input),
-    getAssetFileSet: (input) => getAssetFileSet(db, input),
-    deleteAssetFileSet: (input) => deleteAssetFileSet(db, input),
-    listConversationPageIds: (input) => listConversationPageIds(db, input),
-    deletePage: (input) => deletePage(db, input),
-    createPageBuild: (input) => createPageBuild(db, input),
-    getPageBuild: (input) => getPageBuild(db, input),
-    finishPageBuild: (input) => finishPageBuild(db, input),
-    deletePageBuild: (input) => deletePageBuild(db, input)
-  };
-}
+export const pageOperations = {
+  getAppUserStorage,
+  mutateAppUserStorage,
+  allowDraftHost,
+  listDraftHostAllowances,
+  removeDraftHostAllowances,
+  putPreviewReport,
+  getPreviewReport,
+  previewViewedSince,
+  takePreviewReport,
+  prunePreviewReports,
+  getServerPreviewCapture,
+  claimServerPreviewCapture,
+  finishServerPreviewCapture,
+  viewedPreview,
+  requestPreviewCapture,
+  pendingPreviewCaptures,
+  claimPreviewCapture,
+  settlePreviewCapture,
+  getPreviewCapture,
+  ensurePage,
+  createPageFileSet,
+  listPages,
+  getPage,
+  listPageFileSets,
+  getPageFileSet,
+  getServedFileSet,
+  createAssetFileSet,
+  getAssetFileSet,
+  deleteAssetFileSet,
+  listConversationPageIds,
+  deletePage,
+  createPageBuild,
+  getPageBuild,
+  finishPageBuild,
+  deletePageBuild
+} satisfies StoreOperations<PagesStore>;

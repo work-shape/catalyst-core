@@ -18,6 +18,7 @@ import {
   type Conversation,
   type ConversationListItem,
   type ConversationListScope,
+  type ConversationsStore,
   type SharedFromOutsideListItem,
   type StorePage
 } from "@work-shape/catalyst-core";
@@ -27,6 +28,7 @@ import {
   conversationDraftAttachments,
   conversationMessages
 } from "./postgres-conversation-operations";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { conversationFields, namesPerson, readsConversation } from "./postgres-conversation-people";
 import { mapConversation } from "./rows";
@@ -47,7 +49,7 @@ export type ListConversationsInput = {
   page?: StorePage;
 };
 
-export async function listConversationsForWorkspace(
+async function listConversationsForWorkspace(
   db: PostgresConnection,
   input: ListConversationsInput
 ): Promise<Conversation[]> {
@@ -112,7 +114,7 @@ function tryConversationLink(db: PostgresConnection) {
  * The same page with the active run of each Conversation, in one statement. A Conversation
  * holds one active run at most (`agent_runs_active_conversation_idx`), so the join adds no row.
  */
-export async function listConversationsWithActiveRun(
+async function listConversationsWithActiveRun(
   db: PostgresConnection,
   input: ListConversationsInput
 ): Promise<ConversationListItem[]> {
@@ -126,7 +128,7 @@ export async function listConversationsWithActiveRun(
  * each with its workspace's name. The clause is that of `readsChatFromOutside`: named, not the
  * creator, no membership. A workspace whose deletion was requested is closed and lists nothing.
  */
-export async function listConversationsSharedFromOutside(
+async function listConversationsSharedFromOutside(
   db: PostgresConnection,
   input: {
     clientInstanceId: ClientInstanceId;
@@ -228,3 +230,9 @@ async function selectWithActiveRun(
     return { item, workspaceName };
   });
 }
+
+export const conversationListOperations = {
+  listConversationsForWorkspace,
+  listConversationsWithActiveRun,
+  listConversationsSharedFromOutside
+} satisfies Partial<StoreOperations<ConversationsStore>>;
