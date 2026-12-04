@@ -25,7 +25,7 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.hostInvalid":
       "Enter only the host name, such as imap.example.com, without imaps://, a port or a path.",
     "ownMailbox.usernameEmpty": "Enter the user name.",
-    "ownMailbox.usernameInvalid": "The mail server takes no such user name.",
+    "ownMailbox.usernameInvalid": "This user name cannot be used here.",
     "ownMailbox.passwordEmpty": "Enter the password.",
     "ownMailbox.portInvalid": "Enter a port from 1 to 65535.",
     "ownMailbox.portPlain": "Port 143 is IMAP without TLS. Use the TLS port, usually 993.",
@@ -51,8 +51,7 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.enterPassword": "Enter password",
     "ownMailbox.replacePassword": "Replace password",
     "ownMailbox.passwordTitle": "Password for {title}",
-    "ownMailbox.passwordText":
-      "Type the password {host} takes for this mailbox. It replaces the one stored here.",
+    "ownMailbox.passwordText": "Enter this mailbox's password at {host}.",
     "ownMailbox.passwordFailed": "The password could not be saved.",
     "ownMailbox.passwordUnchecked":
       "The password is saved, but {host} did not answer. Try again later.",
@@ -62,7 +61,7 @@ export const ownMailbox = defineTranslations({
   de: {
     "ownMailbox.add": "Eigenes Postfach hinzufügen",
     "ownMailbox.intro":
-      "Deine Agents lesen und sortieren dieses Postfach in deinen privaten Chats. Sie senden nichts und löschen nichts.",
+      "Deine Agenten lesen und sortieren dieses Postfach in deinen privaten Chats. Sie senden nichts und löschen nichts.",
     "ownMailbox.hostLabel": "Server",
     "ownMailbox.hostHint":
       "Der Hostname des IMAP-Servers, etwa imap.example.com, ohne imaps:// und ohne Port.",
@@ -81,7 +80,7 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.hostInvalid":
       "Gib nur den Hostnamen ein, etwa imap.example.com, ohne imaps://, Port oder Pfad.",
     "ownMailbox.usernameEmpty": "Gib den Benutzernamen ein.",
-    "ownMailbox.usernameInvalid": "Einen solchen Benutzernamen nimmt der Mailserver nicht.",
+    "ownMailbox.usernameInvalid": "Dieser Benutzername lässt sich hier nicht verwenden.",
     "ownMailbox.passwordEmpty": "Gib das Passwort ein.",
     "ownMailbox.portInvalid": "Gib einen Port von 1 bis 65535 ein.",
     "ownMailbox.portPlain": "Port 143 ist IMAP ohne TLS. Nimm den TLS-Port, meist 993.",
@@ -97,22 +96,21 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.failed": "Das Hinzufügen hat nicht geklappt. Versuch es noch einmal.",
     "ownMailbox.connected": "Bei {host} angemeldet.",
     "ownMailbox.nameLabel": "Name",
-    "ownMailbox.nameHint": "So heißt das Postfach für dich und deine Agents.",
+    "ownMailbox.nameHint": "So heißt das Postfach für dich und deine Agenten.",
     "ownMailbox.toolsText":
-      "Wähle, was deine Agents in deinen privaten Chats in diesem Postfach tun dürfen. Alles ist angehakt, weil das Postfach nur dir gehört.",
+      "Wähle, was deine Agenten in deinen privaten Chats in diesem Postfach tun dürfen. Alles ist angehakt, weil das Postfach nur dir gehört.",
     "ownMailbox.done": "Fertig",
     "ownMailbox.saveFailed": "Das Speichern hat nicht geklappt.",
     "ownMailbox.statePassword": "Passwort neu eingeben",
-    "ownMailbox.offText": "Abgeschaltet. Deine Agents nutzen es nicht.",
+    "ownMailbox.offText": "Abgeschaltet. Deine Agenten nutzen es nicht.",
     "ownMailbox.enterPassword": "Passwort eingeben",
     "ownMailbox.replacePassword": "Passwort ersetzen",
     "ownMailbox.passwordTitle": "Passwort für {title}",
-    "ownMailbox.passwordText":
-      "Gib das Passwort ein, das {host} für dieses Postfach nimmt. Es ersetzt das hier gespeicherte.",
+    "ownMailbox.passwordText": "Gib das Passwort dieses Postfachs bei {host} ein.",
     "ownMailbox.passwordFailed": "Das Passwort ließ sich nicht speichern.",
     "ownMailbox.passwordUnchecked":
       "Das Passwort ist gespeichert, aber {host} hat nicht geantwortet. Versuch es später noch einmal.",
     "ownMailbox.removeText":
-      "Deine Agents können dieses Postfach dann nicht mehr nutzen. Dein Passwort wird hier gelöscht. Das Postfach selbst und seine Mails bleiben, wie sie sind."
+      "Deine Agenten können dieses Postfach dann nicht mehr nutzen. Dein Passwort wird hier gelöscht. Das Postfach selbst und seine Mails bleiben, wie sie sind."
   }
 });

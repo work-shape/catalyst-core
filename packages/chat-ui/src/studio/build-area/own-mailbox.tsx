@@ -123,8 +123,10 @@ export function OwnMailboxAddDialog({
   );
   const host = ownMailboxHostOf(draft.host);
 
-  // A dialog that goes away with a mailbox not yet finished takes it along.
+  // A dialog that goes away with a mailbox not yet finished takes it along, also one whose save
+  // was still on its way when it went.
   const finished = useRef(false);
+  const open = useRef(true);
   const discard = async () => {
     const current = saved.current;
     saved.current = undefined;
@@ -140,12 +142,13 @@ export function OwnMailboxAddDialog({
   };
   const discardRef = useRef(discard);
   discardRef.current = discard;
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
       if (!finished.current) discardRef.current().catch(() => undefined);
-    },
-    []
-  );
+    };
+  }, []);
 
   const change = (field: OwnMailboxField, value: string) => {
     setDraft((current) => ({ ...current, [field]: value }));
@@ -174,6 +177,11 @@ export function OwnMailboxAddDialog({
         t("ownMailbox.failed")
       );
       saved.current = { name, revision, config };
+      // Closed while it was saved: the mailbox goes again, and the password is never sent.
+      if (!open.current) {
+        await discard();
+        return;
+      }
     } catch (error) {
       const refused = ownMailboxSaveRefusal(readRefusalDetails(error));
       if (refused.at === "form") {
