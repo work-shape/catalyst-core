@@ -901,8 +901,14 @@ async function connectablesOf(
     (resource) => access.authorize(CONNECTION_ACTIONS.use, resource).allowed,
     access.authorize(CONNECTION_ACTIONS.addOwn).allowed
   );
-  const shown = mine.connections.filter((row) => row.ownServer?.enabled !== false);
-  const added = new Set(shown.flatMap((row) => (row.catalogue ? [row.catalogue.entry] : [])));
+  // A person's own server or mailbox is named after what they typed, often its host: listed only
+  // in a chat no one else reads, where its tools work, and only while it is on.
+  const shown = mine.connections.filter(
+    (row) => row.ownServer === undefined || (row.ownServer.enabled && run.privateChat)
+  );
+  const added = new Set(
+    mine.connections.flatMap((row) => (row.catalogue ? [row.catalogue.entry] : []))
+  );
   const connectables: Connectable[] = [
     ...shown.map((row): Connectable => ({
       kind: "connection",
@@ -910,7 +916,13 @@ async function connectablesOf(
       title: row.title,
       ...(row.service === undefined ? {} : { service: row.service }),
       state:
-        row.state === "connected" || row.state === "needs_reconnect" ? row.state : "not_connected"
+        row.state === "connected" || row.state === "needs_reconnect" ? row.state : "not_connected",
+      // The card asks for these on the person's Connections page, never in a popup.
+      ...(row.ownServer?.mailbox === true
+        ? { signIn: "password" as const }
+        : row.token === undefined
+          ? {}
+          : { signIn: "token" as const })
     })),
     ...(mine.ownServers?.entries ?? [])
       .filter((entry) => !added.has(entry.id))

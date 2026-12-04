@@ -31,11 +31,17 @@ export type Connectable =
       title: string;
       service?: string;
       state: ConnectionProposalBindingState;
+      /** Signed in with a password (an own mailbox) or a pasted token, not in a popup. */
+      signIn?: ConnectableSignIn;
     }
   /** An own-server entry they have not added: its card opens the add screen beside the chat. */
   | { kind: "own_server_entry"; id: string; entry: string; title: string; url: string }
   /** A mailbox of their own over IMAP: the card holds its form. */
   | { kind: "own_mailbox"; id: string; title: string };
+
+/** How a Connection that is no OAuth sign-in takes the person's secret. */
+export const CONNECTABLE_SIGN_INS = ["password", "token"] as const;
+export type ConnectableSignIn = (typeof CONNECTABLE_SIGN_INS)[number];
 
 /** What the person of a call may connect, and whether no one but them reads the chat. */
 export interface ConnectableSource {
@@ -74,7 +80,8 @@ const cardSchema = z.discriminatedUnion("kind", [
     name: z.string(),
     title: z.string(),
     service: z.string().optional(),
-    state: stateSchema
+    state: stateSchema,
+    signIn: z.enum(CONNECTABLE_SIGN_INS).optional()
   }),
   z.object({
     kind: z.literal("own_server_entry"),
@@ -183,7 +190,8 @@ function cardOf(item: Connectable): z.infer<typeof cardSchema> {
         name: item.id,
         title: item.title,
         ...(item.service === undefined ? {} : { service: item.service }),
-        state: item.state
+        state: item.state,
+        ...(item.signIn === undefined ? {} : { signIn: item.signIn })
       };
     case "own_server_entry":
       return { kind: "own_server_entry", entry: item.entry, title: item.title, url: item.url };

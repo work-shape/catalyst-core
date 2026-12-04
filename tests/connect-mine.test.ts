@@ -50,6 +50,13 @@ const MINE: PersonalConnections = {
       state: "connected",
       inMyChats: true,
       ownServer: { host: "off.example.com", enabled: false, tools: 1 }
+    },
+    {
+      name: "mail-example-com",
+      title: "mail.example.com",
+      state: "needs_reconnect",
+      inMyChats: true,
+      ownServer: { host: "mail.example.com", enabled: true, tools: 3, mailbox: true }
     }
   ],
   ownServers: {
@@ -73,7 +80,8 @@ function entryOf(id: string, title: string) {
   };
 }
 
-async function setup() {
+/** `team`: the chat is in a workspace others read. */
+async function setup(options: { team?: boolean } = {}) {
   const t = await setupAccessInstance({ modules: { connections: { enabled: true } } });
   const runs = new Map<string, AgentRun>();
   const asked: { userId: string; mayAddOwn: boolean }[] = [];
@@ -108,9 +116,20 @@ async function setup() {
       userId: asUserId(t.kai.id)
     })
   ).id;
+  const team = options.team === true ? await t.sharedWorkspace("Team") : undefined;
+  if (team) {
+    for (const user of [t.kai, t.lena]) {
+      await t.stores.workspaces.addMembership({
+        clientInstanceId,
+        collaborationWorkspaceId: team,
+        userId: asUserId(user.id),
+        role: "member"
+      });
+    }
+  }
   const chat = await t.stores.conversations.createConversation({
     clientInstanceId,
-    collaborationWorkspaceId: home,
+    collaborationWorkspaceId: team ?? home,
     createdByUserId: t.kai.id,
     createdByExternalUserId: t.kai.id,
     visibility: "workspace",
@@ -220,6 +239,12 @@ describe("platform.connections.connect_mine", () => {
       connectable: [
         { id: "dropbox-files", title: "Meine Dropbox", kind: "connection", state: "not_connected" },
         { id: "notes-a", title: "Notes A", kind: "connection", state: "connected" },
+        {
+          id: "mail-example-com",
+          title: "mail.example.com",
+          kind: "connection",
+          state: "needs_reconnect"
+        },
         { id: "entry:notes-b", title: "Notes B", kind: "own_server_entry", state: "not_connected" },
         {
           id: "own_mailbox",
@@ -258,9 +283,32 @@ describe("platform.connections.connect_mine", () => {
       kind: "own_mailbox",
       title: "Own mailbox (IMAP)"
     });
+    // A mailbox's password is asked for on the person's page, never in a sign-in popup.
+    expect(await cardOf("mail-example-com")).toMatchObject({
+      kind: "connection",
+      state: "needs_reconnect",
+      signIn: "password"
+    });
     expect(await cardOf("switched-off")).toMatchObject({
       status: "failed",
       error: { code: "validation_failed" }
     });
+  });
+
+  it("leaves the person's own servers and mailboxes out of a chat others read", async () => {
+    const { t, tool, record } = await setup({ team: true });
+    const answer = await tool.execute(
+      tool.inputSchema.parse({}),
+      callIn(record(), personOf(t.kai))
+    );
+    // The own server and mailbox are left out; the entry already added is not offered again.
+    expect(answer).toMatchObject({
+      status: "success",
+      output: {
+        privateChat: false,
+        connectable: [{ id: "dropbox-files" }, { id: "entry:notes-b" }, { id: "own_mailbox" }]
+      }
+    });
+    expect(JSON.stringify(answer)).not.toContain("mail.example.com");
   });
 });
