@@ -503,6 +503,7 @@ class PostgresPlatformFileStore implements PlatformFileStore {
 
   async getManagedArtifact(input: {
     clientInstanceId: ClientInstanceId;
+    conversationId?: ConversationId;
     artifactId: ManagedArtifactId;
   }): Promise<ManagedArtifactRecord | undefined> {
     const [row] = await this.db
@@ -512,6 +513,9 @@ class PostgresPlatformFileStore implements PlatformFileStore {
         and(
           eq(managedArtifacts.clientInstanceId, input.clientInstanceId),
           eq(managedArtifacts.id, input.artifactId),
+          input.conversationId === undefined
+            ? undefined
+            : eq(managedArtifacts.conversationId, input.conversationId),
           ne(managedArtifacts.status, "deleted")
         )
       )
@@ -677,6 +681,7 @@ class PostgresPlatformFileStore implements PlatformFileStore {
 
   async getConversationAttachment(input: {
     clientInstanceId: ClientInstanceId;
+    conversationId?: ConversationId;
     attachmentId: ConversationAttachmentId;
   }): Promise<ConversationAttachment | undefined> {
     return getConversationAttachment(this.db, input);

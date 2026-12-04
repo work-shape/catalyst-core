@@ -645,8 +645,10 @@ export interface OwnedManagedFile {
 export interface ManagedArtifactStore {
   createManagedArtifact(input: CreateManagedArtifactInput): Promise<ManagedArtifactRecord>;
   ensureManagedArtifact(input: EnsureManagedArtifactInput): Promise<ManagedArtifactRecord>;
+  /** With `conversationId`, an artifact of another conversation reads as none. */
   getManagedArtifact(input: {
     clientInstanceId: ClientInstanceId;
+    conversationId?: ConversationId;
     artifactId: ManagedArtifactId;
   }): Promise<ManagedArtifactRecord | undefined>;
   listManagedArtifactsForFile(input: {
@@ -730,8 +732,10 @@ export interface ConversationAttachmentStore {
   createConversationAttachment(
     input: CreateConversationAttachmentInput
   ): Promise<ConversationAttachment>;
+  /** With `conversationId`, an attachment of another conversation reads as none. */
   getConversationAttachment(input: {
     clientInstanceId: ClientInstanceId;
+    conversationId?: ConversationId;
     attachmentId: ConversationAttachmentId;
   }): Promise<ConversationAttachment | undefined>;
   listDraftAttachments(input: {

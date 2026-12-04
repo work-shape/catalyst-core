@@ -108,6 +108,18 @@ describe("artifact preview routes", () => {
         params: { conversationId: conversation.id, attachmentId: attachment.id }
       });
       expect(second.json()).toMatchObject({ artifactId: previewSourceId });
+      // Read by its conversation: under another one the caller reads, it is not there.
+      const elsewhere = await store.createConversationForTesting({
+        clientInstanceId,
+        createdByUserId: owner.id,
+        createdByExternalUserId: owner.externalUserId,
+        title: "Elsewhere",
+        retainedUntil: "2030-01-01T00:00:00.000Z"
+      });
+      const wrongConversation = await server.call("conversations.attachments.get_preview", {
+        params: { conversationId: elsewhere.id, attachmentId: attachment.id }
+      });
+      expect(wrongConversation.statusCode).toBe(404);
       await expect(
         store.files.listManagedArtifactsForFile({
           clientInstanceId,

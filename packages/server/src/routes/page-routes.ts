@@ -68,12 +68,14 @@ export function registerPageRoutes(route: Route, options: ResolvedChatServerOpti
     params: { conversationId: string; pageId: string },
     user: Parameters<ConversationWorkflow["requireConversationAccess"]>[1]
   ): Promise<Page> {
-    const conversationId = conversationIdParam(params);
-    await conversations.requireConversationAccess(conversationId, user);
+    const conversation = await conversations.requireConversationAccess(
+      conversationIdParam(params),
+      user
+    );
     const page = isPageId(params.pageId)
       ? await options.stores.pages.getPage({
           clientInstanceId: options.clientInstanceId,
-          conversationId,
+          conversationId: conversation.id,
           pageId: params.pageId
         })
       : undefined;

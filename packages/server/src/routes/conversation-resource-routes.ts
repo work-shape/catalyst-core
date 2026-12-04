@@ -14,13 +14,15 @@ export function registerConversationResourceRoutes(route: Route, options: ChatSe
   const conversations = new ConversationWorkflow(options);
 
   route(apiOperations["conversations.resources.list"], async ({ user, params }) => {
-    const conversationId = conversationIdParam(params);
-    await conversations.requireConversationAccess(conversationId, user);
+    const conversation = await conversations.requireConversationAccess(
+      conversationIdParam(params),
+      user
+    );
     return (
       await listConversationResources({
         store: options.stores,
         clientInstanceId: options.clientInstanceId,
-        conversationId
+        conversationId: conversation.id
       })
     ).items;
   });

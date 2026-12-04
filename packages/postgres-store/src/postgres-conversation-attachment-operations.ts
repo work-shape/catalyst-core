@@ -82,6 +82,7 @@ export async function getConversationAttachment(
   db: PostgresConnection,
   input: {
     clientInstanceId: ClientInstanceId;
+    conversationId?: ConversationId;
     attachmentId: ConversationAttachmentId;
   }
 ): Promise<ConversationAttachment | undefined> {
@@ -92,6 +93,9 @@ export async function getConversationAttachment(
       and(
         eq(conversationAttachments.clientInstanceId, input.clientInstanceId),
         eq(conversationAttachments.id, input.attachmentId),
+        input.conversationId === undefined
+          ? undefined
+          : eq(conversationAttachments.conversationId, input.conversationId),
         ne(conversationAttachments.status, "deleted")
       )
     )

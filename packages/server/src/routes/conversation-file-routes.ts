@@ -14,9 +14,14 @@ import {
   resolveFilePreviewCapability,
   type ArtifactPreviewLifecycleState,
   type ArtifactPreviewStore,
+  type AuthenticatedUser,
   type ConversationAttachment,
   type ManagedArtifactRecord
 } from "@work-shape/catalyst-core";
+import {
+  conversationArtifact,
+  sentConversationAttachment
+} from "../conversations/conversation-access";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import { displaysInline } from "../http/download";
 import type { Route } from "../http/route";
@@ -26,11 +31,46 @@ import type { ChatServerOptions } from "../types";
 export function registerConversationFileRoutes(route: Route, options: ChatServerOptions): void {
   const conversations = new ConversationWorkflow(options);
 
+  /** An artifact of a conversation the caller reads, by the conversation and its id. */
+  async function checkedArtifact(
+    user: AuthenticatedUser,
+    params: { conversationId: string; artifactId: string }
+  ): Promise<ManagedArtifactRecord> {
+    const conversation = await conversations.requireConversationAccess(
+      conversationIdParam(params),
+      user
+    );
+    return conversationArtifact(
+      options,
+      conversation,
+      asManagedArtifactId(artifactIdParam(params))
+    );
+  }
+
+  /** A sent attachment of a conversation the caller reads, by the conversation and its id. */
+  async function checkedAttachment(
+    user: AuthenticatedUser,
+    params: { conversationId: string; attachmentId: string }
+  ): Promise<ConversationAttachment> {
+    const conversation = await conversations.requireConversationAccess(
+      conversationIdParam(params),
+      user
+    );
+    return sentConversationAttachment(
+      options,
+      conversation,
+      asConversationAttachmentId(attachmentIdParam(params))
+    );
+  }
+
   route(
     apiOperations["conversations.files.get_content"],
     async ({ user, params, query, reply }) => {
-      const conversationId = conversationIdParam(params);
-      await conversations.requireConversationAccess(conversationId, user);
+      const conversation = await conversations.requireConversationAccess(
+        conversationIdParam(params),
+        user
+      );
+      const conversationId = conversation.id;
       const service = attachments(options);
       const download = query.download === "true";
       const sentAttachment = download
@@ -56,13 +96,10 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
       if (viewId && options.managedObjects) {
         const view = await options.stores.files.getManagedArtifact({
           clientInstanceId: options.clientInstanceId,
+          conversationId,
           artifactId: viewId
         });
-        if (
-          view?.conversationId !== conversationId ||
-          view.sourceFileId !== attachment.fileId ||
-          view.status !== "available"
-        ) {
+        if (view?.sourceFileId !== attachment.fileId || view.status !== "available") {
           throw new AppError("NOT_FOUND", "Attachment view is not available");
         }
         const content = await options.managedObjects.readArtifact({
@@ -109,16 +146,8 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
   route(
     apiOperations["conversations.artifacts.get_content"],
     async ({ user, params, query, reply }) => {
-      const conversationId = conversationIdParam(params);
-      await conversations.requireConversationAccess(conversationId, user);
-      const artifactId = asManagedArtifactId(artifactIdParam(params));
-      const artifactRecord = await options.stores.files.getManagedArtifact({
-        clientInstanceId: options.clientInstanceId,
-        artifactId
-      });
-      if (!artifactRecord || artifactRecord.conversationId !== conversationId) {
-        throw new AppError("NOT_FOUND", "Managed artifact is not available in this conversation");
-      }
+      const artifactRecord = await checkedArtifact(user, params);
+      const artifactId = artifactRecord.id;
       if (!options.managedObjects) {
         throw new AppError("VALIDATION_FAILED", "Managed artifact downloads are not configured");
       }
@@ -149,52 +178,25 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
   );
 
   route(apiOperations["conversations.artifacts.get_preview"], async ({ user, params, reply }) => {
-    const conversationId = conversationIdParam(params);
-    await conversations.requireConversationAccess(conversationId, user);
-    const artifactId = asManagedArtifactId(artifactIdParam(params));
-    const artifactRecord = await options.stores.files.getManagedArtifact({
-      clientInstanceId: options.clientInstanceId,
-      artifactId
-    });
-    if (!artifactRecord || artifactRecord.conversationId !== conversationId) {
-      throw new AppError("NOT_FOUND", "Managed artifact is not available in this conversation");
-    }
-    const preview = await readArtifactPreviewState(options.stores.files, artifactRecord);
+    const preview = await readArtifactPreviewState(
+      options.stores.files,
+      await checkedArtifact(user, params)
+    );
     void reply.header("cache-control", "private, no-store, max-age=0");
     return preview;
   });
 
   route(apiOperations["conversations.artifacts.start_preview"], async ({ user, params, reply }) => {
-    const conversationId = conversationIdParam(params);
-    await conversations.requireConversationAccess(conversationId, user);
-    const artifactId = asManagedArtifactId(artifactIdParam(params));
-    const artifactRecord = await options.stores.files.getManagedArtifact({
-      clientInstanceId: options.clientInstanceId,
-      artifactId
-    });
-    if (!artifactRecord || artifactRecord.conversationId !== conversationId) {
-      throw new AppError("NOT_FOUND", "Managed artifact is not available in this conversation");
-    }
-    const preview = await startArtifactPreviewState(options.stores.files, artifactRecord);
+    const preview = await startArtifactPreviewState(
+      options.stores.files,
+      await checkedArtifact(user, params)
+    );
     void reply.header("cache-control", "private, no-store, max-age=0");
     return preview;
   });
 
   route(apiOperations["conversations.attachments.get_preview"], async ({ user, params, reply }) => {
-    const conversationId = conversationIdParam(params);
-    await conversations.requireConversationAccess(conversationId, user);
-    const attachment = await options.stores.files.getConversationAttachment({
-      clientInstanceId: options.clientInstanceId,
-      attachmentId: asConversationAttachmentId(attachmentIdParam(params))
-    });
-    if (
-      !attachment ||
-      attachment.conversationId !== conversationId ||
-      !attachment.messageId ||
-      attachment.status === "deleted"
-    ) {
-      throw new AppError("NOT_FOUND", "Attachment is not available in this conversation");
-    }
+    const attachment = await checkedAttachment(user, params);
     if (!isOfficePagePreviewCapability(resolveFilePreviewCapability(attachment))) {
       throw new AppError("VALIDATION_FAILED", "This attachment uses its native preview path");
     }
@@ -213,20 +215,7 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
   route(
     apiOperations["conversations.attachments.start_preview"],
     async ({ user, params, reply }) => {
-      const conversationId = conversationIdParam(params);
-      await conversations.requireConversationAccess(conversationId, user);
-      const attachment = await options.stores.files.getConversationAttachment({
-        clientInstanceId: options.clientInstanceId,
-        attachmentId: asConversationAttachmentId(attachmentIdParam(params))
-      });
-      if (
-        !attachment ||
-        attachment.conversationId !== conversationId ||
-        !attachment.messageId ||
-        attachment.status === "deleted"
-      ) {
-        throw new AppError("NOT_FOUND", "Attachment is not available in this conversation");
-      }
+      const attachment = await checkedAttachment(user, params);
       if (!isOfficePagePreviewCapability(resolveFilePreviewCapability(attachment))) {
         throw new AppError("VALIDATION_FAILED", "This attachment uses its native preview path");
       }
@@ -239,17 +228,10 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
   );
 
   route(apiOperations["conversations.artifacts.retry_preview"], async ({ user, params, reply }) => {
-    const conversationId = conversationIdParam(params);
-    await conversations.requireConversationAccess(conversationId, user);
-    const artifactId = asManagedArtifactId(artifactIdParam(params));
-    const artifactRecord = await options.stores.files.getManagedArtifact({
-      clientInstanceId: options.clientInstanceId,
-      artifactId
-    });
-    if (!artifactRecord || artifactRecord.conversationId !== conversationId) {
-      throw new AppError("NOT_FOUND", "Managed artifact is not available in this conversation");
-    }
-    const preview = await retryArtifactPreviewState(options.stores.files, artifactRecord);
+    const preview = await retryArtifactPreviewState(
+      options.stores.files,
+      await checkedArtifact(user, params)
+    );
     void reply.header("cache-control", "private, no-store, max-age=0");
     return preview;
   });
@@ -289,13 +271,10 @@ async function ensureAttachmentPreviewSource(
   if (referencedId) {
     const referenced = await options.stores.files.getManagedArtifact({
       clientInstanceId: options.clientInstanceId,
+      conversationId: attachment.conversationId,
       artifactId: referencedId
     });
-    if (
-      referenced?.conversationId === attachment.conversationId &&
-      referenced.sourceFileId === attachment.fileId &&
-      referenced.status === "available"
-    ) {
+    if (referenced?.sourceFileId === attachment.fileId && referenced.status === "available") {
       return referenced;
     }
   }
