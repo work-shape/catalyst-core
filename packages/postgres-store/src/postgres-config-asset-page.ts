@@ -14,6 +14,7 @@ import {
 import type { AssetScope, ConfigAssetRecord, ConfigAssetStore } from "@work-shape/catalyst-core";
 import { containsPattern, prefixPattern } from "./like-pattern";
 import { publishedColumns, publishedRevisions } from "./postgres-config-asset-revisions";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { mapAssetScope, mapConfigAsset, withPersonTitle } from "./rows";
 import { configAssetRevisions, configAssets } from "./schema";
@@ -25,7 +26,7 @@ import { configAssetRevisions, configAssets } from "./schema";
  */
 const ASSET_LIST_SCAN_BATCH = 1000;
 
-export async function listConfigAssetPage(
+async function listConfigAssetPage(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["listConfigAssetPage"]>[0]
 ): Promise<ConfigAssetRecord[]> {
@@ -196,3 +197,7 @@ export async function listActiveConfigAssets(
   const rows = await (input.limit === undefined ? query : query.limit(input.limit));
   return rows.map((row) => mapConfigAsset(row.asset, row.revision));
 }
+
+export const configAssetPageOperations = {
+  listConfigAssetPage
+} satisfies Partial<StoreOperations<ConfigAssetStore>>;

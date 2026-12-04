@@ -1,5 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { AppError, type ConfigAssetStore, type PersonalChatSkill } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { collaborationWorkspaces, configAssets, personalChatSkills } from "./schema";
 
@@ -38,7 +39,7 @@ function ownSkills(
     );
 }
 
-export async function listPersonalChatSkills(
+async function listPersonalChatSkills(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["listPersonalChatSkills"]>[0]
 ): Promise<PersonalChatSkill[]> {
@@ -48,7 +49,7 @@ export async function listPersonalChatSkills(
   return rows.map((row) => ({ name: row.name, inMyChats: row.on !== null }));
 }
 
-export async function setPersonalChatSkill(
+async function setPersonalChatSkill(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["setPersonalChatSkill"]>[0]
 ): Promise<PersonalChatSkill> {
@@ -71,3 +72,8 @@ export async function setPersonalChatSkill(
   }
   return { name: skill.name, inMyChats: input.inMyChats };
 }
+
+export const personalChatSkillOperations = {
+  listPersonalChatSkills,
+  setPersonalChatSkill
+} satisfies Partial<StoreOperations<ConfigAssetStore>>;

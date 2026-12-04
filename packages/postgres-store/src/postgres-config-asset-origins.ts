@@ -2,6 +2,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { ConfigAssetFromPage, ConfigAssetStore } from "@work-shape/catalyst-core";
 import { publishedColumns, publishedRevisions } from "./postgres-config-asset-revisions";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { mapConfigAsset } from "./rows";
 import { configAssetRevisions, configAssets } from "./schema";
@@ -12,7 +13,7 @@ import { configAssetRevisions, configAssets } from "./schema";
 const pageRevisions = alias(configAssetRevisions, "page_revisions");
 const namesPage = sql`${pageRevisions.origin} ->> 'kind' = 'page'`;
 
-export async function listConfigAssetsFromPage(
+async function listConfigAssetsFromPage(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["listConfigAssetsFromPage"]>[0]
 ): Promise<ConfigAssetFromPage[]> {
@@ -54,7 +55,7 @@ export async function listConfigAssetsFromPage(
   }));
 }
 
-export async function getConfigAssetPageOrigin(
+async function getConfigAssetPageOrigin(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["getConfigAssetPageOrigin"]>[0]
 ): ReturnType<ConfigAssetStore["getConfigAssetPageOrigin"]> {
@@ -73,3 +74,8 @@ export async function getConfigAssetPageOrigin(
     .limit(1);
   return row?.origin?.kind === "page" ? row.origin : undefined;
 }
+
+export const configAssetOriginOperations = {
+  listConfigAssetsFromPage,
+  getConfigAssetPageOrigin
+} satisfies Partial<StoreOperations<ConfigAssetStore>>;

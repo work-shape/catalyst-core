@@ -11,24 +11,6 @@ import { workspaceDeletionOperations } from "./postgres-workspace-deletion";
 import { createPostgresProjectFileStore } from "./postgres-project-file-operations";
 import { createPostgresWorkflowNoticesStore } from "./postgres-workflow-notices";
 import { createPostgresNoticeMailStore } from "./postgres-notice-mail";
-import {
-  listAgentAvailability as listPostgresAgentAvailability,
-  agentAwaitsFirstPublish as postgresAgentAwaitsFirstPublish,
-  setAgentAvailability as setPostgresAgentAvailability
-} from "./postgres-agent-availability";
-import {
-  listAgentUseLimits as listPostgresAgentUseLimits,
-  setAgentUse as setPostgresAgentUse
-} from "./postgres-agent-use";
-import {
-  listPersonalChatSkills as listPostgresPersonalChatSkills,
-  setPersonalChatSkill as setPostgresPersonalChatSkill
-} from "./postgres-personal-chat-skills";
-import { listConfigAssetPage as listPostgresConfigAssetPage } from "./postgres-config-asset-page";
-import {
-  getConfigAssetPageOrigin as getPostgresConfigAssetPageOrigin,
-  listConfigAssetsFromPage as listPostgresConfigAssetsFromPage
-} from "./postgres-config-asset-origins";
 import { drizzle } from "drizzle-orm/postgres-js";
 import {
   inspectCapabilityRecordsAccess,
@@ -36,10 +18,13 @@ import {
 } from "./capability-records-access";
 import postgres, { type Notice } from "postgres";
 import type {
+  AgentRunsStore,
   CapabilityRecordStore,
   CollaborationWorkspaceStore,
+  ConfigAssetStore,
   ConversationsStore,
   DatabaseReadiness,
+  ExecutionWorkspacesStore,
   Logger,
   PagesStore,
   PlatformStores
@@ -52,7 +37,7 @@ import { createPostgresFollowUpStore } from "./postgres-follow-up-operations";
 import { createPostgresScheduledStartsStore } from "./postgres-scheduled-starts";
 import { conversationOperations, lockActiveConversation } from "./postgres-conversation-operations";
 import { conversationExpiryOperations } from "./postgres-conversation-expiry";
-import { createPostgresAgentRunsStore } from "./postgres-agent-run-operations";
+import { agentRunOperations } from "./postgres-agent-run-operations";
 import { createPostgresChildAgentRunStore } from "./postgres-child-agent-run-operations";
 import { createPostgresFilesStore } from "./postgres-file-store";
 import { createPostgresAuditStore } from "./postgres-audit-usage-operations";
@@ -63,10 +48,15 @@ import { createPostgresApiAccessStore } from "./postgres-api-access-operations";
 import { createPostgresPersonalApiKeyStore } from "./postgres-personal-api-key-operations";
 import { createPostgresAccessStore } from "./postgres-access-operations";
 import { createPostgresRoleStore } from "./postgres-role-operations";
-import { createPostgresConfigAssetsStore } from "./postgres-config-asset-operations";
+import { configAssetOperations } from "./postgres-config-asset-operations";
+import { configAssetPageOperations } from "./postgres-config-asset-page";
+import { configAssetOriginOperations } from "./postgres-config-asset-origins";
+import { agentAvailabilityOperations } from "./postgres-agent-availability";
+import { agentUseOperations } from "./postgres-agent-use";
+import { personalChatSkillOperations } from "./postgres-personal-chat-skills";
 import { createPostgresApprovalsStore } from "./postgres-approval-request-operations";
 import type { TransactWithStores } from "./postgres-approval-request-operations";
-import { createPostgresExecutionWorkspacesStore } from "./postgres-execution-workspace-operations";
+import { executionWorkspaceOperations } from "./postgres-execution-workspace-operations";
 import { createPostgresStructuredDataStore } from "./postgres-structured-data-operations";
 import { createPostgresJobsStore, notifyJobsEnqueued } from "./jobs/store";
 import { createPostgresOperationRunsStore } from "./postgres-operation-run-operations";
@@ -165,7 +155,7 @@ function bindStores(
     }),
     followUps: createPostgresFollowUpStore(db, { lockActiveConversation, enqueued }),
     scheduledStarts: createPostgresScheduledStartsStore(db),
-    agentRuns: createPostgresAgentRunsStore(db, enqueued),
+    agentRuns: bindOperations<AgentRunsStore>(db, agentRunOperations(enqueued)),
     childAgentRuns: createPostgresChildAgentRunStore(db, enqueued),
     files: createPostgresFilesStore(db, enqueued),
     audit: createPostgresAuditStore(db, workflowEvents ? enqueued : undefined),
@@ -181,28 +171,20 @@ function bindStores(
     personalApiKeys: createPostgresPersonalApiKeyStore(db),
     access: createPostgresAccessStore(db, inTransaction),
     roles: createPostgresRoleStore(db),
-    configAssets: createPostgresConfigAssetsStore(
-      db,
-      {
-        getConfigAssetPageOrigin: (input) => getPostgresConfigAssetPageOrigin(db, input),
-        listConfigAssetsFromPage: (input) => listPostgresConfigAssetsFromPage(db, input),
-        listConfigAssetPage: (input) => listPostgresConfigAssetPage(db, input),
-        listAgentAvailability: (input) => listPostgresAgentAvailability(db, input),
-        agentAwaitsFirstPublish: (input) => postgresAgentAwaitsFirstPublish(db, input),
-        setAgentAvailability: (input) => setPostgresAgentAvailability(db, input),
-        listAgentUseLimits: (input) => listPostgresAgentUseLimits(db, input),
-        setAgentUse: (input) => setPostgresAgentUse(db, input),
-        listPersonalChatSkills: (input) => listPostgresPersonalChatSkills(db, input),
-        setPersonalChatSkill: (input) => setPostgresPersonalChatSkill(db, input)
-      },
-      inTransaction
-    ),
+    configAssets: bindOperations<ConfigAssetStore>(db, {
+      ...configAssetOperations,
+      ...configAssetPageOperations,
+      ...configAssetOriginOperations,
+      ...agentAvailabilityOperations,
+      ...agentUseOperations,
+      ...personalChatSkillOperations
+    }),
     agentProposals: createPostgresAgentProposalStore(db),
     agentTryConversations: createPostgresAgentTryConversationStore(db),
     approvals: createPostgresApprovalsStore(db, transact),
     noticeMail: createPostgresNoticeMailStore(db),
     workflowNotices: createPostgresWorkflowNoticesStore(db),
-    executionWorkspaces: createPostgresExecutionWorkspacesStore(db),
+    executionWorkspaces: bindOperations<ExecutionWorkspacesStore>(db, executionWorkspaceOperations),
     structuredData: createPostgresStructuredDataStore(db),
     jobs: createPostgresJobsStore(db, enqueued),
     operationRuns: createPostgresOperationRunsStore(db, enqueued),
