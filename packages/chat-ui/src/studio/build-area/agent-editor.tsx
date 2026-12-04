@@ -23,7 +23,8 @@ import {
 } from "@work-shape/catalyst-ui";
 import { actionLabel } from "../../admin/access/right-words";
 import { useTranslation } from "../../shared/i18n";
-import { AssetEditorShell, useAssetForm, type AssetSection } from "./asset-editor-shell";
+import { useSavedForm } from "../../shared/saved-form";
+import { AssetEditorShell, type AssetSection } from "./asset-editor-shell";
 import {
   FieldRefusals,
   InitialPromptsEditor,
@@ -33,7 +34,6 @@ import {
 import {
   agentConfigToForm,
   agentMissingTranslations,
-  countChangedFields,
   editedAgentConfig,
   selectAgentModelBinding,
   setAgentModelReasoningEffort,
@@ -162,8 +162,14 @@ export function AgentEditor({
   draft?: AgentDraftSource;
 }) {
   const { locale, t } = useTranslation();
-  const state = useAssetForm(initialForm);
-  const { form, setForm, outcome } = state;
+  const state = useSavedForm(initialForm);
+  const [outcome, setOutcome] = useState<BuildWriteOutcome>();
+  // A discarded form says nothing of its last save any more.
+  const discardForm = () => {
+    state.discard();
+    setOutcome(undefined);
+  };
+  const { form, set: setForm } = state;
   const [saving, setSaving] = useState(false);
   const [defaultError, setDefaultError] = useState<string>();
   const [deciding, setDeciding] = useState<DraftDecision>();
@@ -386,7 +392,7 @@ export function AgentEditor({
   const instructionsLabel = t(
     shipped.shipped ? "agentDraft.platformInstructions" : "configSystemPrompt"
   );
-  const changedFields = countChangedFields(form, state.baseline);
+  const changedFields = state.changes;
   const dirty = changedFields > 0 || availabilityChanged || useEdit.changed;
   const { amend } = state;
   const { latest, latestRevision, behind, busy, answer, stale } = useDraftFollow(draft, {
@@ -436,7 +442,7 @@ export function AgentEditor({
           refusals: [{ message: t("build.dependencyCheckFailed") }]
         };
         setSaving(false);
-        state.setOutcome(failed);
+        setOutcome(failed);
         return failed;
       }
       const { dependencies } = checked;
@@ -488,7 +494,7 @@ export function AgentEditor({
           ? { ok: false, conflict: false, refusals: [{ field: "agentUse", message: useRefused }] }
           : saved;
     setSaving(false);
-    state.setOutcome(answer);
+    setOutcome(answer);
     return answer;
   };
   // What the agent's read reported unavailable, as far as the last save left it named.
@@ -1084,7 +1090,7 @@ export function AgentEditor({
         changes: changedFields + (availabilityChanged ? 1 : 0) + (useEdit.changed ? 1 : 0),
         submit,
         discard: () => {
-          state.discard();
+          discardForm();
           availabilityEdit.discard();
           draft?.settleOffer?.();
           useEdit.discard();

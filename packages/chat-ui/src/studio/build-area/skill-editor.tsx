@@ -13,11 +13,11 @@ import {
 import { actionLabel } from "../../admin/access/right-words";
 import type { AssetFileEntry } from "../../shared/api/asset-writes";
 import { useTranslation } from "../../shared/i18n";
+import { useSavedForm } from "../../shared/saved-form";
 import { AgentDraftNotice, AgentDraftStatus } from "./agent-draft";
 import { useDraftFollow, type AgentDraftSource, type SharedDraft } from "./agent-draft-source";
-import { AssetEditorShell, useAssetForm, type AssetSection } from "./asset-editor-shell";
+import { AssetEditorShell, type AssetSection } from "./asset-editor-shell";
 import { FieldRefusals } from "./asset-form-fields";
-import { countChangedFields } from "./asset-form-model";
 import type { BuildAssetEditorProps } from "./build-asset-kind";
 import type { DraftDecision } from "./build-data";
 import { refusalsOf, type BuildWriteOutcome } from "./build-refusals";
@@ -73,8 +73,14 @@ export function SkillEditor({
   draft?: AgentDraftSource;
 }) {
   const { t } = useTranslation();
-  const state = useAssetForm(initialForm);
-  const { form, setForm, outcome, amend } = state;
+  const state = useSavedForm(initialForm);
+  const [outcome, setOutcome] = useState<BuildWriteOutcome>();
+  // A discarded form says nothing of its last save any more.
+  const discardForm = () => {
+    state.discard();
+    setOutcome(undefined);
+  };
+  const { form, set: setForm, amend } = state;
   const [saving, setSaving] = useState(false);
   // The draft from before SKILL-LIVE-1 the form shows, which Publish and Discard decide. While
   // there is one, nothing is saved: a new live revision would leave it behind.
@@ -87,7 +93,7 @@ export function SkillEditor({
   const pendingDraft = draft !== undefined && held !== null;
   const editable = frame.canWrite && instanceEditable && !pendingDraft;
   const { folder } = frame;
-  const changes = countChangedFields(form, state.baseline);
+  const changes = state.changes;
   const { behind, busy, answer, stale } = useDraftFollow(draft, {
     held,
     setHeld,
@@ -165,7 +171,7 @@ export function SkillEditor({
         : await frame.save(config);
     const { stored, ...answer } = saved;
     setSaving(false);
-    state.setOutcome(answer);
+    setOutcome(answer);
     return { answer, stored };
   };
 
@@ -183,7 +189,7 @@ export function SkillEditor({
     );
     if (answer.ok && answer.filed) {
       // The change waits in the Inbox, whole: the form shows what is live again.
-      state.discard();
+      discardForm();
       setSelected("root");
     } else if (answer.ok) {
       state.markSaved();
@@ -202,7 +208,7 @@ export function SkillEditor({
     setSelected("root");
     setForm(replaced);
     const { answer, stored } = await write(replaced, true);
-    if (answer.ok && answer.filed) state.discard();
+    if (answer.ok && answer.filed) discardForm();
     else if (answer.ok) amend(() => (stored ? withStoredHashes(replaced, stored) : replaced));
   };
 
@@ -449,7 +455,7 @@ export function SkillEditor({
         changes,
         submit,
         discard: () => {
-          state.discard();
+          discardForm();
           setSelected("root");
         }
       }}
@@ -513,7 +519,7 @@ export function SkillEditor({
         <SkillReplaceDialog
           title={form.title.trim() || form.name}
           current={state.baseline}
-          unsaved={countChangedFields(form, state.baseline) > 0}
+          unsaved={state.changes > 0}
           initial={replacing.initial}
           onClose={() => setReplacing(undefined)}
           onSave={(replaced) => {

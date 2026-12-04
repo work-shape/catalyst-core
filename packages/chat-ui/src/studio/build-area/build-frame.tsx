@@ -28,7 +28,12 @@ import {
 import { formatDateTime } from "../../shared/locale-format";
 import { useTranslation } from "../../shared/i18n";
 import { useOfferDockCreationScope } from "../../shared/dock-page-chat";
-import { holdLeaveGuard } from "../../shared/leave-guard";
+import {
+  askBeforeLeavingAgain,
+  leaveUnasked,
+  mayLeave,
+  useLeaveGuard
+} from "../../shared/leave-guard";
 import {
   isEditableKind,
   opensAssets,
@@ -210,56 +215,13 @@ function BuildFrameBody({
     }
   }, [onCapabilities, atCapabilities]);
 
-  // An editor with unsaved changes is not left without a question. The question is one promise:
-  // the back button, the router and a second attempt while it is open all wait for one answer.
+  // An editor with unsaved changes is not left without a question: the forms of the page and
+  // what else of it is not saved, such as where an asset is available, ask the same one.
   const [unsaved, setUnsaved] = useState(false);
-  const [leaveAsked, setLeaveAsked] = useState(false);
-  const leaveQuestion = useRef<{ promise: Promise<boolean>; answer(leave: boolean): void }>(
-    undefined
-  );
-  // Set by an exit that needs no question: the answer "discard", a save that opens the new
-  // asset, a delete. It ends with the place it was set on.
-  const leaveAllowed = useRef(false);
-  const askToLeave = useCallback((): Promise<boolean> => {
-    if (leaveAllowed.current) {
-      return Promise.resolve(true);
-    }
-    if (leaveQuestion.current) {
-      return leaveQuestion.current.promise;
-    }
-    let answer: (leave: boolean) => void = () => undefined;
-    const promise = new Promise<boolean>((resolve) => {
-      answer = resolve;
-    });
-    leaveQuestion.current = { promise, answer };
-    setLeaveAsked(true);
-    return promise;
-  }, []);
-  const answerLeave = (leave: boolean) => {
-    leaveAllowed.current = leave;
-    leaveQuestion.current?.answer(leave);
-    leaveQuestion.current = undefined;
-    setLeaveAsked(false);
-  };
-  useEffect(() => {
-    if (!unsaved) {
-      return;
-    }
-    const release = holdLeaveGuard(askToLeave);
-    // Closing or reloading the tab is the browser's own question.
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => {
-      release();
-      window.removeEventListener("beforeunload", warn);
-      leaveQuestion.current?.answer(true);
-      leaveQuestion.current = undefined;
-      setLeaveAsked(false);
-    };
-  }, [unsaved, askToLeave]);
-  useEffect(() => {
-    leaveAllowed.current = false;
-  }, [locationKey, creating]);
+  useLeaveGuard(unsaved);
+  // An exit that needs no question, a save that opens the new asset or a delete, ends with
+  // the place it was taken on.
+  useEffect(askBeforeLeavingAgain, [locationKey, creating]);
 
   // Between a list and an asset the page changes under the reader: the focus goes to its
   // heading. The area focuses the first heading itself, and the rail keeps the focus on a kind.
@@ -347,11 +309,8 @@ function BuildFrameBody({
       setStart(undefined);
       open({ kindPath: entry.path });
     };
-    if (!unsaved) {
-      leave();
-      return;
-    }
-    askToLeave().then(
+    // With something unsaved the reader is asked first; the router then lets the answer pass.
+    mayLeave().then(
       (answer) => {
         if (answer) {
           leave();
@@ -415,7 +374,7 @@ function BuildFrameBody({
   }
   if (isEditableKind(entry) && (start !== undefined || assetName !== undefined)) {
     const leaveTo = (name: string | undefined) => {
-      leaveAllowed.current = true;
+      leaveUnasked();
       open({ kindPath: entry.path, name }, name === undefined ? { replace: true } : undefined);
     };
     const page = { ref: pageRef, above: loadError, shown: pageShown };
@@ -460,15 +419,6 @@ function BuildFrameBody({
             }}
           />
         ) : null}
-        <ConfirmDialog
-          open={leaveAsked && unsaved}
-          title={t("build.leaveTitle")}
-          confirmLabel={t("build.leaveConfirm")}
-          onConfirm={() => answerLeave(true)}
-          onClose={() => answerLeave(false)}
-        >
-          {t("build.leaveDescription")}
-        </ConfirmDialog>
       </>
     );
   }

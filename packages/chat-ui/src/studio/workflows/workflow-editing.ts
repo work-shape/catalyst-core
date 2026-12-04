@@ -3,6 +3,7 @@ import { ApiError } from "@work-shape/catalyst-api-client";
 import type { FlowChange } from "@work-shape/catalyst-ui";
 import { instanceSentence, readRefusalDetails } from "../build-area/build-refusals";
 import { useTranslation } from "../../shared/i18n";
+import { useLeaveGuard } from "../../shared/leave-guard";
 import { draftChanges, withRemovedSteps, type DraftChanges } from "./draft-changes";
 import type { WorkflowIssue } from "./source-shapes";
 import {
@@ -344,6 +345,8 @@ export function useWorkflowEditing(input: {
     };
   }, [published, manifest, stepFacts]);
   const unsaved = useMemo(() => new Set(unsavedEdits.map((edit) => edit.step)), [unsavedEdits]);
+  // What is not saved is lost with the page: the reader is asked before leaving it.
+  useLeaveGuard(unsaved.size > 0);
   const marks = useMemo(() => {
     const found = new Map<string, StepMark>();
     const publishedById = new Map<string, WorkflowStepView>();

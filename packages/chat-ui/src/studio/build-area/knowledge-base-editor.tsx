@@ -22,15 +22,15 @@ import {
   Textarea
 } from "@work-shape/catalyst-ui";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
+import { useSavedForm } from "../../shared/saved-form";
 import { useOptionalSettingsPage } from "../../shared/settings-page-context";
-import { AssetEditorShell, useAssetForm, type AssetSection } from "./asset-editor-shell";
+import { AssetEditorShell, type AssetSection } from "./asset-editor-shell";
 import {
   AvailabilityFields,
   useAvailabilityEdit,
   type AvailabilityChoice
 } from "./asset-availability-fields";
 import { FieldRefusals } from "./asset-form-fields";
-import { countChangedFields } from "./asset-form-model";
 import type { BuildAssetEditorProps } from "./build-asset-kind";
 import { refusalsOf, type BuildWriteOutcome } from "./build-refusals";
 import { scrollToSection } from "./build-scroll";
@@ -105,8 +105,14 @@ export function KnowledgeBaseEditor({
 }) {
   const { locale, t } = useTranslation();
   const settings = useOptionalSettingsPage();
-  const state = useAssetForm(initialForm);
-  const { form, setForm, outcome } = state;
+  const state = useSavedForm(initialForm);
+  const [outcome, setOutcome] = useState<BuildWriteOutcome>();
+  // A discarded form says nothing of its last save any more.
+  const discardForm = () => {
+    state.discard();
+    setOutcome(undefined);
+  };
+  const { form, set: setForm } = state;
   const [saving, setSaving] = useState(false);
   const { canWrite, asset, onNewTitle } = frame;
   // The page of a new Knowledge Base asks the instance about the id its name makes.
@@ -116,7 +122,7 @@ export function KnowledgeBaseEditor({
   const update = (patch: Partial<KnowledgeBaseForm>) =>
     setForm((value) => ({ ...value, ...patch }));
   const availabilityEdit = useAvailabilityEdit(availability);
-  const changedFields = countChangedFields(form, state.baseline);
+  const changedFields = state.changes;
   // The definition first, then where it is available, each only when it changed.
   const submit = async (): Promise<BuildWriteOutcome> => {
     setSaving(true);
@@ -139,7 +145,7 @@ export function KnowledgeBaseEditor({
     if (asset !== undefined && !documents && refusalsOf(answer, "source").length > 0) {
       setSettingsOpen(true);
     }
-    state.setOutcome(answer);
+    setOutcome(answer);
     return answer;
   };
   const published = asset?.publishedRevision;
@@ -690,7 +696,7 @@ export function KnowledgeBaseEditor({
         changes: changedFields + (availabilityEdit.changed ? 1 : 0),
         submit,
         discard: () => {
-          state.discard();
+          discardForm();
           availabilityEdit.discard();
         }
       }}

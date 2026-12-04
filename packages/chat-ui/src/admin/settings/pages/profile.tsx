@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
 import {
   Button,
@@ -15,9 +15,8 @@ import {
 } from "../../../shared/api/workspace-mutations";
 import { isEmbeddedSession } from "../../../shared/embedded-session";
 import { useTranslation } from "../../../shared/i18n";
+import { useSavedForm } from "../../../shared/saved-form";
 import { useSettingsPage } from "../../../shared/settings-page-context";
-
-type Notice = { tone: "error" | "success"; text: string };
 
 /** You > Profile: the person's name and email, and the way to delete the account. */
 export function ProfilePage() {
@@ -35,33 +34,32 @@ export function ProfilePage() {
     client,
     onDeleted: onAccountDeleted
   });
-  const [displayLabel, setDisplayLabel] = useState(user.displayLabel);
-  const [notice, setNotice] = useState<Notice | undefined>();
+  const state = useSavedForm(
+    { displayLabel: user.displayLabel },
+    {
+      version: user.displayLabel,
+      save: async (form) => {
+        await updateProfile.mutateAsync({ displayLabel: form.displayLabel.trim() });
+        return t("profileUpdated");
+      },
+      failed: (error) => errorText(error, t("profileUpdateFailed"))
+    }
+  );
+  const { displayLabel } = state.form;
+  const { notice } = state;
   const [nameError, setNameError] = useState<string | undefined>();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | undefined>();
   const name = displayLabel.trim();
   const changed = name.length > 0 && name !== user.displayLabel;
 
-  useEffect(() => {
-    setDisplayLabel(user.displayLabel);
-  }, [user.displayLabel]);
-
   function save(event: FormEvent) {
     event.preventDefault();
-    setNotice(undefined);
     if (!name) {
       setNameError(t("displayNameRequired"));
       return;
     }
-    updateProfile.mutate(
-      { displayLabel: name },
-      {
-        onSuccess: () => setNotice({ tone: "success", text: t("profileUpdated") }),
-        onError: (error) =>
-          setNotice({ tone: "error", text: errorText(error, t("profileUpdateFailed")) })
-      }
-    );
+    state.save();
   }
 
   function confirmDelete() {
@@ -82,9 +80,8 @@ export function ProfilePage() {
               autoComplete="name"
               value={displayLabel}
               onChange={(event) => {
-                setDisplayLabel(event.currentTarget.value);
+                state.set({ displayLabel: event.currentTarget.value });
                 setNameError(undefined);
-                setNotice(undefined);
               }}
             />
           </Field>
@@ -94,7 +91,7 @@ export function ProfilePage() {
             </Field>
           ) : null}
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" loading={updateProfile.isPending} disabled={!changed}>
+            <Button type="submit" loading={state.saveBarProps.saving} disabled={!changed}>
               {t("saveProfile")}
             </Button>
             {notice ? <FormNotice tone={notice.tone}>{notice.text}</FormNotice> : null}
