@@ -53,6 +53,11 @@ export interface ConnectionDraftHost {
    */
   openOwnServer?(proposal: OwnServerProposal): void;
   /**
+   * Opens Settings > You > Connections with the conversation docked beside it: where the person
+   * replaces the password of their own mailbox or a token they pasted (CHAT-CONN-3).
+   */
+  openMyConnections?(): void;
+  /**
    * The Connection of an id as the instance holds it, or nothing where there is none: the card
    * names an existing Connection by its own title, never by the agent's.
    */

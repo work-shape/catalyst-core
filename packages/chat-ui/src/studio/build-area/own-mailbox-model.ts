@@ -1,18 +1,28 @@
-import type { ConnectionTestResult, PersonalConnections } from "@work-shape/catalyst-api-client";
+import {
+  completedOutput,
+  type ApiClient,
+  type ConnectionTestResult,
+  type PersonalConnections
+} from "@work-shape/catalyst-api-client";
 import {
   EGRESS_DENIED,
   OWN_MAILBOX_CONNECTOR_TYPE,
   OWN_SERVER_REFUSALS
 } from "@work-shape/catalyst-core";
-import type { readRefusalDetails } from "./build-refusals";
-import { operationTitle, type ApprovalCandidate } from "./connection-approval-model";
+import { readRefusalDetails } from "./build-refusals";
+import {
+  operationTitle,
+  selectedCandidates,
+  type ApprovalCandidate
+} from "./connection-approval-model";
 import { personalViewOf } from "./connection-people-model";
 import type { OwnServerRow } from "./own-server-model";
 
 // A person's own mailbox over IMAP (MBX-P, connections-and-secrets.md): what "Meine
-// Verbindungen" reads and writes for it. Pure: the dialog and the card hold the state, these
-// functions read and make it. The instance decides every write, the hosts a mailbox may be on
-// and whether the password is taken; these decide only what is shown and sent.
+// Verbindungen" reads and writes for it. The dialog and the cards hold the state, these
+// functions read and make it, and `sendOwnMailbox` is the one place that sends an add. The
+// instance decides every write, the hosts a mailbox may be on and whether the password is
+// taken; these decide only what is shown and sent.
 
 /** IMAP over implicit TLS: the port the dialog starts with. */
 export const OWN_MAILBOX_PORT = 993;
@@ -147,6 +157,75 @@ export function ownMailboxTestStep(status: ConnectionTestResult["status"]): OwnM
   }
 }
 
+/** The owner's test: a login with the password just set. No answer reads as unreachable. */
+export async function testOwnMailbox(
+  client: Pick<ApiClient, "connections">,
+  name: string
+): Promise<OwnMailboxTestStep> {
+  try {
+    return ownMailboxTestStep(
+      completedOutput(await client.connections.test({ params: { name } })).status
+    );
+  } catch {
+    return "unreachable";
+  }
+}
+
+/** A mailbox as the add saved it: what its later writes and its removal start from. */
+export interface OwnMailboxSaved {
+  name: string;
+  revision: number;
+  config: Record<string, unknown>;
+}
+
+/** How far an add came. Past the save, whoever sent it removes a mailbox that did not log in. */
+export type OwnMailboxSent =
+  | { step: "ready"; saved: OwnMailboxSaved }
+  /** The instance refused the save: nothing is there, and the password was never sent. */
+  | { step: "save_refused"; refusal: OwnMailboxSaveRefusal }
+  /** Whoever asked went away while it was saved: the password was never sent. */
+  | { step: "left"; saved: OwnMailboxSaved }
+  | { step: "password_failed"; saved: OwnMailboxSaved }
+  | { step: "test_refused"; saved: OwnMailboxSaved; test: Exclude<OwnMailboxTestStep, "ready"> };
+
+/**
+ * Sends an add: the definition without the password, then the password once through
+ * `connections.set_own_secret`, then the owner's test, which logs in. The password goes into
+ * that one call and nowhere else. `onSaved` hears of the mailbox as soon as it is there and
+ * answers whether to go on.
+ */
+export async function sendOwnMailbox(
+  client: Pick<ApiClient, "assets" | "connections">,
+  input: { name: string; title: string; draft: OwnMailboxDraft },
+  onSaved: (saved: OwnMailboxSaved) => boolean = () => true
+): Promise<OwnMailboxSent> {
+  const { name, draft } = input;
+  const config = ownMailboxConfig({ name, title: input.title, draft });
+  let saved: OwnMailboxSaved;
+  try {
+    const { revision } = completedOutput(
+      await client.assets.put({
+        params: { kind: "connection", name },
+        body: { config, expectedRevision: null }
+      })
+    );
+    saved = { name, revision, config };
+  } catch (error) {
+    return { step: "save_refused", refusal: ownMailboxSaveRefusal(readRefusalDetails(error)) };
+  }
+  if (!onSaved(saved)) return { step: "left", saved };
+  try {
+    await client.connections.set_own_secret({
+      params: { name },
+      body: { value: draft.password, expectedVersion: null }
+    });
+  } catch {
+    return { step: "password_failed", saved };
+  }
+  const test = await testOwnMailbox(client, name);
+  return test === "ready" ? { step: "ready", saved } : { step: "test_refused", saved, test };
+}
+
 /** A mailbox's operations, as `connections.mine` lists them while the person may add one. */
 export type OwnMailboxOperation = NonNullable<
   NonNullable<PersonalConnections["ownMailboxes"]>["operations"]
@@ -173,6 +252,15 @@ export function ownMailboxStart(candidates: readonly ApprovalCandidate[]): {
   effects: Map<string, ApprovalCandidate["effect"]>;
 } {
   return { selected: new Set(candidates.map((candidate) => candidate.name)), effects: new Map() };
+}
+
+/** Every operation, changing ones too: what an add without the list of tools accepts. */
+export function ownMailboxAllOperations(
+  operations: readonly OwnMailboxOperation[]
+): ApprovalCandidate[] {
+  const candidates = ownMailboxCandidates(operations);
+  const start = ownMailboxStart(candidates);
+  return selectedCandidates(candidates, start.selected, start.effects);
 }
 
 /** A row of the person's list that is their own mailbox. */

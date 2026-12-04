@@ -5,6 +5,7 @@ import { defineTranslations } from "./translation-area";
 export const ownMailbox = defineTranslations({
   en: {
     "ownMailbox.add": "Add your own mailbox",
+    "ownMailbox.cardName": "your own mailbox",
     "ownMailbox.intro":
       "Your agents read and sort this mailbox in your private chats. They send nothing and delete nothing.",
     "ownMailbox.hostLabel": "Server",
@@ -60,6 +61,7 @@ export const ownMailbox = defineTranslations({
   },
   de: {
     "ownMailbox.add": "Eigenes Postfach hinzufügen",
+    "ownMailbox.cardName": "Eigenes Postfach",
     "ownMailbox.intro":
       "Deine Agenten lesen und sortieren dieses Postfach in deinen privaten Chats. Sie senden nichts und löschen nichts.",
     "ownMailbox.hostLabel": "Server",

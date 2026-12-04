@@ -131,6 +131,7 @@ export function connectionDraftHost(input: {
     requestOwnServerAdd(ownServerAddRequestOf(proposal, from));
     input.showRoute(OWN_SERVERS_ROUTE);
   };
+  host.openMyConnections = () => input.showRoute(OWN_SERVERS_ROUTE);
   if (input.mayWriteConnections) {
     host.open = (draft) =>
       openConnectionDraftIn(draft, {

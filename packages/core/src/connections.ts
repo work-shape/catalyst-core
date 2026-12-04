@@ -3,6 +3,8 @@ export {
   CONNECTION_PROPOSAL_STATES,
   CONNECTION_PROPOSAL_BINDING_STATES,
   CONNECTION_SIGN_IN_NEEDS,
+  CONNECTABLE_SIGN_INS,
+  type ConnectableSignIn,
   type ConnectionProposalState,
   type ConnectionSignInNeed,
   type ConnectionProposalBindingState,

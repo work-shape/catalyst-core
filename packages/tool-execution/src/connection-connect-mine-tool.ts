@@ -1,5 +1,7 @@
 import {
+  CONNECTABLE_SIGN_INS,
   CONNECTION_PROPOSAL_BINDING_STATES,
+  type ConnectableSignIn,
   type ConnectionProposalBindingState,
   type ToolExecutionContext,
   type ToolHandlerResult
@@ -39,9 +41,7 @@ export type Connectable =
   /** A mailbox of their own over IMAP: the card holds its form. */
   | { kind: "own_mailbox"; id: string; title: string };
 
-/** How a Connection that is no OAuth sign-in takes the person's secret. */
-export const CONNECTABLE_SIGN_INS = ["password", "token"] as const;
-export type ConnectableSignIn = (typeof CONNECTABLE_SIGN_INS)[number];
+export { CONNECTABLE_SIGN_INS, type ConnectableSignIn };
 
 /** What the person of a call may connect, and whether no one but them reads the chat. */
 export interface ConnectableSource {

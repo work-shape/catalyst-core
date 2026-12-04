@@ -10,6 +10,7 @@ import {
   ownMailboxTestStep,
   ownMailboxViewOf,
   ownServerName,
+  sendOwnMailbox,
   type OwnServerRow
 } from "@work-shape/catalyst-chat-ui/build-area";
 import { CONNECTION_NAME_PATTERN } from "@work-shape/catalyst-core";
@@ -98,6 +99,70 @@ describe("what the add dialog writes", () => {
       { name: "create_draft", title: "Create draft", effect: "changing" }
     ]);
     expect([...ownMailboxStart(candidates).selected]).toEqual(["list_folders", "create_draft"]);
+  });
+});
+
+describe("what an add sends", () => {
+  /** A client that records each call and answers the test with `status`. */
+  function recording(status: string, refuseSave = false) {
+    const calls: { call: string; sent: unknown }[] = [];
+    const client = {
+      assets: {
+        put: async (sent: unknown) => {
+          calls.push({ call: "assets.put", sent });
+          if (refuseSave) throw new Error("refused");
+          return { status: "done", output: { revision: 1 } };
+        }
+      },
+      connections: {
+        set_own_secret: async (sent: unknown) => {
+          calls.push({ call: "set_own_secret", sent });
+          return { version: 1 };
+        },
+        test: async (sent: unknown) => {
+          calls.push({ call: "test", sent });
+          return { status: "done", output: { status } };
+        }
+      }
+    };
+    return { calls, client: client as unknown as Parameters<typeof sendOwnMailbox>[0] };
+  }
+  const input = {
+    name: "mail-example-test-a1b2c3",
+    title: "mail.example.test",
+    draft: { ...draft, password: "s3cret-pass" }
+  };
+
+  it("sends the password to the one call that stores it, after the save and before the login", async () => {
+    const { calls, client } = recording("ready");
+    expect(await sendOwnMailbox(client, input)).toMatchObject({
+      step: "ready",
+      saved: { name: input.name, revision: 1 }
+    });
+    expect(calls.map(({ call }) => call)).toEqual(["assets.put", "set_own_secret", "test"]);
+    expect(calls[1]?.sent).toEqual({
+      params: { name: input.name },
+      body: { value: "s3cret-pass", expectedVersion: null }
+    });
+    const others = calls.filter(({ call }) => call !== "set_own_secret");
+    expect(JSON.stringify(others)).not.toContain("s3cret-pass");
+  });
+
+  it("never sends the password of a mailbox the instance refused or whose view went away", async () => {
+    const refused = recording("ready", true);
+    expect(await sendOwnMailbox(refused.client, input)).toMatchObject({ step: "save_refused" });
+    const left = recording("ready");
+    expect(await sendOwnMailbox(left.client, input, () => false)).toMatchObject({ step: "left" });
+    expect(JSON.stringify([refused.calls, left.calls])).not.toContain("s3cret-pass");
+  });
+
+  it("says which login the mail server refused, for whoever sent it to take the mailbox back", async () => {
+    const { client } = recording("token_required");
+    expect(await sendOwnMailbox(client, input)).toMatchObject({
+      step: "test_refused",
+      test: "password",
+      saved: { name: input.name }
+    });
   });
 });
 

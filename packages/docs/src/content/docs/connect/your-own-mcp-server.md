@@ -46,6 +46,8 @@ In a chat only you read, you can ask any agent to set up your server, such as "a
 
 Where the instance offers a tile for your service, the agent names that tile instead of an address, such as for "connect my notes service": the card shows the service's mark and **Connect …** ("… verbinden"), and the dialog opens at that tile. The address is then always the instance's, never one the agent wrote. When it is unclear which service you mean, the agent asks.
 
+You can also ask any agent in a chat to connect something of your own, such as "connect my mailbox" or "connect my files account": it answers with a card in the chat that signs your own account in, opens the add dialog for your server, or holds the form for your own mailbox, and you never type a password or a token into a message.
+
 The agent never sees a sign-in or a token, never saves the server and never chooses its tools. It offers this only where you may add a server yourself, never in a chat others read, a Workflow or a run started with a key. An agent whose publisher turned own servers off for it does not offer it.
 
 ## Each change asks first

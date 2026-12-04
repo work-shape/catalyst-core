@@ -1,0 +1,5 @@
+---
+section: Added
+---
+
+- **Chat:** A call of `platform.connections.connect_mine` that names one id shows its card in the conversation (CHAT-CONN-3). A personal Connection gets the Connect card, which signs the person's own account in and says "Connected as …"; an own-server entry gets the card that opens the add screen beside the chat; "Own mailbox" gets a Connect card that holds the mailbox form itself: server, user name and password, with the port under "Technical details". The form adds the mailbox with every operation, named after its host, and the password goes only to the call that stores it, never into a message. Once the mail server took the login, the card names the account and the person's word that it is connected is queued, so the turn continues. A Connection that takes a password or a pasted token (the card's `signIn`) starts no sign-in: its button opens the person's Connections beside the chat, where they replace it. Only the person whose message the run answered gets the buttons. The add dialog under "My connections" and the card share one form.

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { completedOutput, type ApiClient } from "@work-shape/catalyst-api-client";
+import { useRef, useState } from "react";
+import { completedOutput } from "@work-shape/catalyst-api-client";
 import {
   Badge,
   Banner,
@@ -7,41 +7,27 @@ import {
   Card,
   ConfirmDialog,
   Dialog,
-  Disclosure,
-  DisclosureContent,
-  DisclosureTrigger,
   Field,
   FormNotice,
   Input,
-  ServiceMark,
-  Spinner
+  ServiceMark
 } from "@work-shape/catalyst-ui";
 import { useInvalidatePersonalConnections } from "../../shared/api/personal-connections";
-import { useTranslation, type TranslationKey } from "../../shared/i18n";
+import { useTranslation } from "../../shared/i18n";
 import { useSettingsPage } from "../../shared/settings-page-context";
-import { readRefusalDetails } from "./build-refusals";
 import { ConnectionApprovalList, useApprovalChoice } from "./connection-approval";
 import { selectedCandidates, type ApprovalCandidate } from "./connection-approval-model";
-import { withApprovedOperations } from "./connection-form-model";
 import { useInMyChatsSwitch } from "./in-my-chats-switch";
+import { OwnMailboxFields, useOwnMailboxAdd } from "./own-mailbox-add";
 import {
-  OWN_MAILBOX_PORT,
   ownMailboxCandidates,
-  ownMailboxConfig,
-  ownMailboxHostOf,
-  ownMailboxIssues,
-  ownMailboxSaveRefusal,
   ownMailboxShownHost,
   ownMailboxStart,
-  ownMailboxTestStep,
   ownMailboxViewOf,
-  type OwnMailboxDraft,
-  type OwnMailboxField,
-  type OwnMailboxIssue,
-  type OwnMailboxOperation,
-  type OwnMailboxTestStep
+  testOwnMailbox,
+  type OwnMailboxOperation
 } from "./own-mailbox-model";
-import { ownServerName, ownServerSuffix, type OwnServerRow } from "./own-server-model";
+import type { OwnServerRow } from "./own-server-model";
 import { readStored } from "./own-servers";
 
 // A person's own mailbox over IMAP (MBX-P, connections-and-secrets.md): the add dialog, the
@@ -49,51 +35,14 @@ import { readStored } from "./own-servers";
 // own session; the instance decides every write, which hosts a mailbox may be on and whether
 // the mail server takes the password. The password is typed into a password field, held in
 // this browser's memory until it is sent once through `connections.set_own_secret`, and never
-// read back or logged.
-
-/** Only agents use a mailbox's tools, in the owner's private chats. */
-const OWN_MAILBOX_EXPOSURE = ["agent"] as const;
-
-const FIELD_ISSUES: Record<OwnMailboxField, Partial<Record<OwnMailboxIssue, TranslationKey>>> = {
-  host: { empty: "ownMailbox.hostEmpty", invalid: "ownMailbox.hostInvalid" },
-  username: { empty: "ownMailbox.usernameEmpty", invalid: "ownMailbox.usernameInvalid" },
-  password: { empty: "ownMailbox.passwordEmpty" },
-  port: {
-    empty: "ownMailbox.portInvalid",
-    invalid: "ownMailbox.portInvalid",
-    plain: "ownMailbox.portPlain"
-  }
-};
-
-const TEST_REFUSALS: Record<
-  Exclude<OwnMailboxTestStep, "ready">,
-  { at: OwnMailboxField; text: TranslationKey }
-> = {
-  password: { at: "password", text: "ownMailbox.loginRefused" },
-  egress: { at: "host", text: "ownMailbox.egress" },
-  unreachable: { at: "host", text: "ownMailbox.unreachable" }
-};
-
-type FieldErrors = Partial<Record<OwnMailboxField, string>>;
-
-/** The owner's test: a login with the password just set. No answer reads as unreachable. */
-async function testMailbox(client: ApiClient, name: string): Promise<OwnMailboxTestStep> {
-  try {
-    return ownMailboxTestStep(
-      completedOutput(await client.connections.test({ params: { name } })).status
-    );
-  } catch {
-    return "unreachable";
-  }
-}
+// read back or logged. The add's form and writes are in own-mailbox-add.tsx.
 
 type AddStage = { step: "form" } | { step: "tools"; candidates: ApprovalCandidate[] };
 
 /**
  * Adds a mailbox: server, user name and password, Verbinden, the tools to accept, and Fertig.
- * Verbinden saves the mailbox, sets the password and logs in once. A mailbox the instance or
- * the mail server turns away is deleted again, so a second try starts afresh, with the problem
- * at its field. A dialog closed before Fertig leaves no mailbox behind.
+ * The form and what it sends are `useOwnMailboxAdd`'s. A dialog closed before Fertig leaves no
+ * mailbox behind.
  */
 export function OwnMailboxAddDialog({
   operations,
@@ -105,188 +54,24 @@ export function OwnMailboxAddDialog({
 }) {
   const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
-  const invalidate = useInvalidatePersonalConnections({ apiBaseUrl, authScope, client });
+  const add = useOwnMailboxAdd({ apiBaseUrl, authScope, client });
   const [stage, setStage] = useState<AddStage>({ step: "form" });
-  const [draft, setDraft] = useState<OwnMailboxDraft>({
-    host: "",
-    username: "",
-    password: "",
-    port: String(OWN_MAILBOX_PORT)
-  });
   const [title, setTitle] = useState("");
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [problem, setProblem] = useState<string>();
-  const [busy, setBusy] = useState(false);
   const approval = useApprovalChoice([]);
-  const saved = useRef<{ name: string; revision: number; config: Record<string, unknown> }>(
-    undefined
-  );
-  const host = ownMailboxHostOf(draft.host);
-
-  // A dialog that goes away with a mailbox not yet finished takes it along, also one whose save
-  // was still on its way when it went.
-  const finished = useRef(false);
-  const open = useRef(true);
-  const discard = async () => {
-    const current = saved.current;
-    saved.current = undefined;
-    if (!current) return;
-    const stored = await readStored(client, current.name).catch(() => undefined);
-    await client.assets
-      .delete({
-        params: { kind: "connection", name: current.name },
-        body: { expectedRevision: stored?.revision ?? current.revision }
-      })
-      .catch(() => undefined);
-    await invalidate().catch(() => undefined);
-  };
-  const discardRef = useRef(discard);
-  discardRef.current = discard;
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-      if (!finished.current) discardRef.current().catch(() => undefined);
-    };
-  }, []);
-
-  const change = (field: OwnMailboxField, value: string) => {
-    setDraft((current) => ({ ...current, [field]: value }));
-    setErrors((current) => ({ ...current, [field]: undefined }));
-  };
+  const { busy, host, problem } = add;
 
   const connect = async () => {
-    const issues = ownMailboxIssues(draft);
-    setProblem(undefined);
-    const found: FieldErrors = {};
-    for (const field of ["host", "username", "password", "port"] as const) {
-      const key = issues[field] && FIELD_ISSUES[field][issues[field]];
-      if (key) found[field] = t(key);
-    }
-    setErrors(found);
-    if (Object.keys(found).length > 0) return;
-    setBusy(true);
-    const name = ownServerName(host, ownServerSuffix());
-    const config = ownMailboxConfig({ name, title: host, draft });
-    try {
-      const { revision } = completedOutput(
-        await client.assets.put({
-          params: { kind: "connection", name },
-          body: { config, expectedRevision: null }
-        }),
-        t("ownMailbox.failed")
-      );
-      saved.current = { name, revision, config };
-      // Closed while it was saved: the mailbox goes again, and the password is never sent.
-      if (!open.current) {
-        await discard();
-        return;
-      }
-    } catch (error) {
-      const refused = ownMailboxSaveRefusal(readRefusalDetails(error));
-      if (refused.at === "form") {
-        setProblem(
-          refused.why === "limit"
-            ? t("ownMailbox.limit", { limit: refused.limit })
-            : t(refused.why === "off" ? "ownMailbox.off" : "ownMailbox.failed")
-        );
-      } else {
-        setErrors({
-          [refused.at]:
-            refused.why === "egress"
-              ? t("ownMailbox.egress", { host })
-              : t(FIELD_ISSUES[refused.at].invalid ?? "ownMailbox.failed")
-        });
-      }
-      setBusy(false);
-      return;
-    }
-    let step: OwnMailboxTestStep;
-    try {
-      await client.connections.set_own_secret({
-        params: { name },
-        body: { value: draft.password, expectedVersion: null }
-      });
-      step = await testMailbox(client, name);
-    } catch {
-      await discard();
-      setProblem(t("ownMailbox.passwordFailed"));
-      setBusy(false);
-      return;
-    }
-    if (step !== "ready") {
-      await discard();
-      const refusal = TEST_REFUSALS[step];
-      setErrors({ [refusal.at]: t(refusal.text, { host }) });
-      // A refused password is typed again; any other problem keeps it for the next try.
-      if (step === "password") setDraft((current) => ({ ...current, password: "" }));
-      setBusy(false);
-      return;
-    }
-    // Logged in: the password leaves this browser's memory.
-    setDraft((current) => ({ ...current, password: "" }));
+    if (!(await add.connect())) return;
     const candidates = ownMailboxCandidates(operations);
     approval.reset(candidates, ownMailboxStart(candidates));
     setTitle(host);
-    setBusy(false);
     setStage({ step: "tools", candidates });
   };
 
-  /** Fertig: the name and the accepted tools in one write. */
   const finish = async (candidates: readonly ApprovalCandidate[]) => {
-    const current = saved.current;
-    if (!current) return;
     const chosen = selectedCandidates(candidates, approval.choice.selected);
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      const stored = await readStored(client, current.name).catch(() => undefined);
-      completedOutput(
-        await client.assets.put({
-          params: { kind: "connection", name: current.name },
-          body: {
-            config: {
-              ...withApprovedOperations(
-                stored?.config ?? current.config,
-                chosen,
-                OWN_MAILBOX_EXPOSURE
-              ),
-              displayName: title.trim() || host
-            },
-            expectedRevision: stored?.revision ?? current.revision
-          }
-        }),
-        t("ownMailbox.saveFailed")
-      );
-    } catch {
-      setBusy(false);
-      setProblem(t("ownMailbox.saveFailed"));
-      return;
-    }
-    finished.current = true;
-    setBusy(false);
-    await invalidate();
-    onClose();
+    if ((await add.finish({ title, chosen })) !== undefined) onClose();
   };
-
-  const field = (
-    name: OwnMailboxField,
-    label: TranslationKey,
-    hint: TranslationKey,
-    input: Partial<Parameters<typeof Input>[0]>
-  ) => (
-    <Field label={t(label)} hint={t(hint)} error={errors[name]} required>
-      <Input
-        autoComplete="off"
-        spellCheck={false}
-        value={draft[name]}
-        disabled={busy}
-        data-own-mailbox-field={name}
-        onChange={(event) => change(name, event.target.value)}
-        {...input}
-      />
-    </Field>
-  );
 
   return (
     <Dialog
@@ -306,7 +91,7 @@ export function OwnMailboxAddDialog({
             disabled={title.trim() === ""}
             data-own-mailbox-done=""
             onClick={() => {
-              finish(stage.candidates).catch(() => setBusy(false));
+              finish(stage.candidates).catch(() => undefined);
             }}
           >
             {t("ownMailbox.done")}
@@ -321,46 +106,11 @@ export function OwnMailboxAddDialog({
             className="grid min-w-0 gap-4"
             onSubmit={(event) => {
               event.preventDefault();
-              connect().catch(() => setBusy(false));
+              connect().catch(() => undefined);
             }}
           >
             <p className="text-body text-muted-foreground">{t("ownMailbox.intro")}</p>
-            {field("host", "ownMailbox.hostLabel", "ownMailbox.hostHint", {
-              className: "font-mono",
-              inputMode: "url",
-              placeholder: t("ownMailbox.hostPlaceholder")
-            })}
-            {field("username", "ownMailbox.usernameLabel", "ownMailbox.usernameHint", {})}
-            {field("password", "ownMailbox.passwordLabel", "ownMailbox.passwordHint", {
-              className: "font-mono",
-              type: "password",
-              autoComplete: "new-password"
-            })}
-            <Disclosure
-              defaultOpen={errors.port !== undefined}
-              key={errors.port === undefined ? "closed" : "port"}
-              data-own-mailbox-details=""
-            >
-              <DisclosureTrigger data-own-mailbox-details-open="">
-                {t("ownMailbox.details")}
-              </DisclosureTrigger>
-              <DisclosureContent>
-                {field("port", "ownMailbox.portLabel", "ownMailbox.portHint", {
-                  className: "font-mono",
-                  inputMode: "numeric"
-                })}
-              </DisclosureContent>
-            </Disclosure>
-            {busy ? (
-              <p
-                className="flex items-center gap-2 text-body text-muted-foreground"
-                role="status"
-                data-own-mailbox-checking=""
-              >
-                <Spinner size="sm" />
-                {t("ownMailbox.checking", { host })}
-              </p>
-            ) : null}
+            <OwnMailboxFields add={add} />
           </form>
         ) : (
           <div className="grid min-w-0 gap-4" data-own-mailbox-tools="">
@@ -583,7 +333,7 @@ function OwnMailboxPasswordDialog({
       await invalidate().catch(() => undefined);
       return;
     }
-    const step = await testMailbox(client, name);
+    const step = await testOwnMailbox(client, name);
     setBusy(false);
     await invalidate().catch(() => undefined);
     if (step === "ready") {

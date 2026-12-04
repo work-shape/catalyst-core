@@ -18,6 +18,11 @@ import {
   readConnectionDraft,
   readConnectionProposal
 } from "../../studio/build-area/connection-draft";
+import {
+  CONNECTION_CONNECT_MINE_TOOL_NAME,
+  readConnectMineCard
+} from "../../studio/build-area/connect-mine-card-model";
+import { ConnectMineCardPart } from "../../studio/build-area/connect-mine-card";
 import { ConnectionDraftCard } from "../../studio/build-area/connection-draft-card";
 import { readOwnServerProposal } from "../../studio/build-area/own-server-model";
 import { OwnServerProposalCard } from "../../studio/build-area/own-server-proposal-card";
@@ -289,6 +294,16 @@ export function ToolCallPart({
       : undefined;
   if (ownServerProposal) {
     return <OwnServerProposalCard proposal={ownServerProposal} toolCallId={toolCallId} />;
+  }
+
+  // The person's own account, server or mailbox they asked any agent to connect: its Connect
+  // card (CHAT-CONN-3). A call that only read the list stays an ordinary step.
+  const connectMine =
+    state === "completed" && toolName === CONNECTION_CONNECT_MINE_TOOL_NAME
+      ? readConnectMineCard(result)
+      : undefined;
+  if (connectMine) {
+    return <ConnectMineCardPart card={connectMine} toolCallId={toolCallId} />;
   }
 
   // The agent's question to the person: a card whose options answer it (ASK-1).
