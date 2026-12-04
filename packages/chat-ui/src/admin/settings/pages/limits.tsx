@@ -395,20 +395,10 @@ function refusalText(
   money: (amount: number | undefined) => string
 ): string {
   if (error instanceof ApiError) {
-    const details = detailsOf(error.payload);
-    if (details?.reason === "above_ceiling" && typeof details.ceiling === "number") {
-      return t("limits.aboveCeiling", { ceiling: money(details.ceiling) });
+    const ceiling = error.details?.ceiling;
+    if (error.reason === "above_ceiling" && typeof ceiling === "number") {
+      return t("limits.aboveCeiling", { ceiling: money(ceiling) });
     }
   }
   return t("limits.saveFailed");
-}
-
-function detailsOf(payload: unknown): Record<string, unknown> | undefined {
-  if (!isRecord(payload) || !isRecord(payload.error)) return undefined;
-  const details = payload.error.details;
-  return isRecord(details) ? details : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

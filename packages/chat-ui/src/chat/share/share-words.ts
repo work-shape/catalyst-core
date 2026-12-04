@@ -40,7 +40,7 @@ export function shareRefusal(error: unknown, t: Translate, name?: string): Share
   if (error instanceof ApiError && error.code === "RATE_LIMITED") {
     return { reason: undefined, message: t("chatShare.searchLimited") };
   }
-  const details = detailsOf(error);
+  const details = error instanceof ApiError ? error.details : undefined;
   const reason = CONVERSATION_SHARE_REFUSALS.find((known) => known === details?.reason);
   if (reason === undefined) {
     return {
@@ -88,17 +88,6 @@ export function listNames(names: readonly string[], t: Translate): string {
   });
 }
 
-function detailsOf(error: unknown): Record<string, unknown> | undefined {
-  if (!(error instanceof ApiError)) return undefined;
-  const { payload } = error;
-  if (!isRecord(payload) || !isRecord(payload.error)) return undefined;
-  return isRecord(payload.error.details) ? payload.error.details : undefined;
-}
-
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

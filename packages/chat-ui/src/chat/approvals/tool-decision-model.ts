@@ -46,11 +46,9 @@ export type ToolDecisionFailure =
 export function toolDecisionFailure(error: unknown): ToolDecisionFailure | undefined {
   if (!error) return undefined;
   if (error instanceof ApiError && (error.status === 409 || error.code === "CONFLICT")) {
-    return conflictReason(error.payload) === DECISION_EXPIRED_REASON
-      ? "expired"
-      : "already_decided";
+    return error.reason === DECISION_EXPIRED_REASON ? "expired" : "already_decided";
   }
-  if (error instanceof ApiError && conflictReason(error.payload) === ALWAYS_ALLOW_REFUSED) {
+  if (error instanceof ApiError && error.reason === ALWAYS_ALLOW_REFUSED) {
     return "always_allow_refused";
   }
   // The server answers a call of another person's run as one it does not know.
@@ -65,12 +63,6 @@ export function toolDecisionFailure(error: unknown): ToolDecisionFailure | undef
 
 /** The server's reason where "Always allow" is not, or no longer, permitted. */
 const ALWAYS_ALLOW_REFUSED = "always_allow_not_permitted";
-
-function conflictReason(payload: unknown): unknown {
-  const error = isRecord(payload) ? payload.error : undefined;
-  const details = isRecord(error) ? error.details : undefined;
-  return isRecord(details) ? details.reason : undefined;
-}
 
 /** The calls of a run that wait for a decision, by tool call. */
 export function readToolDecisions(

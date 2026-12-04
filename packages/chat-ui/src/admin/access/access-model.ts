@@ -465,24 +465,13 @@ export function grantableUsers(users: readonly AdministeredUser[]): Administered
 
 /** One field of the `details` the server sends with a refusal, when it is text. */
 export function refusalDetail(error: unknown, field: string): string | undefined {
-  if (!(error instanceof ApiError)) {
-    return undefined;
-  }
-  const envelope = readField(error.payload, "error");
-  const value = readField(readField(envelope, "details"), field);
+  const value = error instanceof ApiError ? error.details?.[field] : undefined;
   return typeof value === "string" ? value : undefined;
-}
-
-function readField(value: unknown, field: string): unknown {
-  if (typeof value !== "object" || value === null) {
-    return undefined;
-  }
-  return Object.entries(value).find(([key]) => key === field)?.[1];
 }
 
 /** The `details.reason` the server names in a refusal. */
 export function refusalReason(error: unknown): string | undefined {
-  return refusalDetail(error, "reason");
+  return error instanceof ApiError ? error.reason : undefined;
 }
 
 /** How a grant or build limit write failed, as far as the page has its own sentence for it. */

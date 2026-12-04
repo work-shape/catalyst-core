@@ -61,7 +61,7 @@ const unnarrowed = (setting: PolicySetting) =>
 /** Why a change was refused, in the person's language. */
 function refusalText(error: unknown, t: Translate): string {
   if (error instanceof ApiError) {
-    const reason = reasonOf(error.payload);
+    const { reason } = error;
     const key = `policies.refused.${reason ?? ""}`;
     if (reason !== undefined && isRefusalKey(key)) return t(key);
   }
@@ -78,16 +78,6 @@ const REFUSAL_KEYS = [
 
 function isRefusalKey(key: string): key is (typeof REFUSAL_KEYS)[number] {
   return (REFUSAL_KEYS as readonly string[]).includes(key);
-}
-
-function reasonOf(payload: unknown): string | undefined {
-  if (!isRecord(payload) || !isRecord(payload.error)) return undefined;
-  const details = payload.error.details;
-  return isRecord(details) && typeof details.reason === "string" ? details.reason : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 interface ChangeState {

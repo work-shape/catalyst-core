@@ -94,10 +94,6 @@ export type FramePdfAnswer =
 export type FrameFeedbackAnswer =
   { ok: true } | { ok: false; error: NonNullable<CallAnswer["error"]> };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * The sentences the interface words itself for a frame, in the language of the person who
  * looks at it. An App shows them as they are, so no App words a refusal of the platform.
@@ -154,8 +150,7 @@ export function frameCallFailure(
   if (!(error instanceof ApiError)) {
     return { code: "failed", message: "The call could not be made." };
   }
-  const envelope = isRecord(error.payload) ? error.payload.error : undefined;
-  const details = isRecord(envelope) && isRecord(envelope.details) ? envelope.details : {};
+  const details = error.details ?? {};
   const run = typeof details.operationRunId === "string" ? { runId: details.operationRunId } : {};
   if (error.code === "FORBIDDEN" && typeof details.action === "string") {
     const label = typeof details.connectionLabel === "string" ? details.connectionLabel : undefined;
@@ -170,7 +165,7 @@ export function frameCallFailure(
       ...run
     };
   }
-  const reason = typeof details.reason === "string" ? details.reason : undefined;
+  const { reason } = error;
   const code =
     reason === MODEL_USAGE_LIMIT_REACHED_CODE
       ? LIMIT_REACHED
@@ -199,13 +194,6 @@ export interface FrameCallHooks {
    * shows the guardrail's answer beside it, which the frame's own code never reads.
    */
   onGuardrailAnswer?(answer: GuardrailAnswerRef): void;
-}
-
-/** The details of an error the instance sent, or nothing. */
-function errorDetails(error: unknown): unknown {
-  if (!(error instanceof ApiError) || !isRecord(error.payload)) return undefined;
-  const envelope = error.payload.error;
-  return isRecord(envelope) ? envelope.details : undefined;
 }
 
 /** What the calls of a frame use of the API client: the calls of a page session. */
@@ -269,7 +257,9 @@ export function createFrameCalls(
       } catch (error) {
         const failure = frameCallFailure(error, texts);
         if (PREVIEW_IS_NO_APP_REFUSALS.includes(failure.code)) hooks?.onPreviewIsNoApp?.();
-        const guardrail = guardrailAnswerOfErrorDetails(errorDetails(error));
+        const guardrail = guardrailAnswerOfErrorDetails(
+          error instanceof ApiError ? error.details : undefined
+        );
         if (guardrail) hooks?.onGuardrailAnswer?.(guardrail);
         return { ok: false, error: failure };
       }
