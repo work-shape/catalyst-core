@@ -3,6 +3,7 @@ import {
   CONNECTION_INPUT_FILE_LIST_MAX,
   connectionCallError,
   connectionCallReasonOf,
+  fileExtensionOfMediaType,
   type ConnectorConversationFiles,
   type ConnectorInputFile,
   type ConnectorOperationDescriptor,
@@ -729,24 +730,19 @@ export async function getMessage(
   };
 }
 
-/** Extensions of usual types, for an attachment the mail names no file for. */
-const EXTENSIONS: Readonly<Record<string, string>> = {
-  "application/pdf": ".pdf",
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/gif": ".gif",
-  "text/plain": ".txt",
-  "text/html": ".html",
-  "text/calendar": ".ics",
-  "message/rfc822": ".eml"
-};
 const MEDIA_TYPE = /^[a-z0-9!#$&^_.+-]{1,64}\/[a-z0-9!#$&^_.+-]{1,64}$/u;
+
+/** The extension of a usual type, with its dot, for an attachment the mail names no file for. */
+function extensionFor(type: string): string {
+  const extension = fileExtensionOfMediaType(type);
+  return extension === undefined ? "" : `.${extension}`;
+}
 
 /** The name an attachment is saved or carried under: its own, else one made of its part. */
 function attachmentName(part: MailPart): string {
   return (
     optionalLine(part.filename, NAME_MAX_CHARS) ??
-    `attachment-${sectionOf(part).replace(/\./gu, "-")}${EXTENSIONS[part.type] ?? ""}`
+    `attachment-${sectionOf(part).replace(/\./gu, "-")}${extensionFor(part.type)}`
   );
 }
 

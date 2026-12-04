@@ -1,5 +1,6 @@
 import type { AuthenticatedUser } from "./identity";
 import type { AgentRunId, ClientInstanceId, CollaborationWorkspaceId, ConversationId } from "./ids";
+import { mediaTypeOfFileName } from "./file-types";
 import type { ISODateString } from "./time";
 import {
   type PROJECT_FILE_CHANGES,
@@ -449,38 +450,11 @@ export function projectFileConflictPath(input: {
 
 /** The type of a project file by its name; text where nothing better is known. */
 export function projectFileMimeType(path: string, given?: string): string {
-  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-  const known = PROJECT_FILE_TYPES[extension];
+  const known = mediaTypeOfFileName(path);
   if (known) return known;
   if (given && given !== "application/octet-stream") return given;
   return path.includes(".") ? "application/octet-stream" : "text/plain";
 }
-
-const PROJECT_FILE_TYPES: Record<string, string> = {
-  md: "text/markdown",
-  markdown: "text/markdown",
-  txt: "text/plain",
-  csv: "text/csv",
-  json: "application/json",
-  yaml: "application/yaml",
-  yml: "application/yaml",
-  html: "text/html",
-  xml: "application/xml",
-  pdf: "application/pdf",
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  doc: "application/msword",
-  xls: "application/vnd.ms-excel",
-  zip: "application/zip",
-  eml: "message/rfc822"
-};
 
 /** The prefix of every stored object of a project's files: below its asset, never its workspace. */
 export function projectFileObjectPrefix(projectId: string): string {

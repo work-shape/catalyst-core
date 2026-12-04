@@ -3,6 +3,7 @@ import { gunzipSync } from "node:zlib";
 import { z } from "zod";
 import {
   DocumentSourceError,
+  mediaTypeOfFileName,
   type ConnectorContext,
   type DocumentSourceBoundary,
   type DocumentSourceCapability,
@@ -79,12 +80,11 @@ const DOCUMENT_TYPES: Record<string, string> = {
   "text/plain": "txt",
   "text/markdown": "md"
 };
-const DOCUMENT_EXTENSIONS: Record<string, string> = {
-  pdf: "application/pdf",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  txt: "text/plain",
-  md: "text/markdown"
-};
+/** The document type a file name says, where it is one the walk reads. */
+function documentTypeOfName(name: string): string | undefined {
+  const mime = mediaTypeOfFileName(name);
+  return mime !== undefined && DOCUMENT_TYPES[mime] ? mime : undefined;
+}
 const ACCEPT =
   "text/html,application/xhtml+xml,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain;q=0.9,*/*;q=0.1";
 
@@ -370,8 +370,7 @@ async function walkStep(
       const url = new URL(link);
       if (boundary.prefixOf(url) === -1 || boundary.excluded(url) || !session.listed(url)) continue;
       // A file linked from the deepest page is still read: it links nothing further.
-      const extension = lastSegment(url).split(".").at(-1)?.toLowerCase() ?? "";
-      if (depth > boundary.web.maxDepth && !DOCUMENT_EXTENSIONS[extension]) continue;
+      if (depth > boundary.web.maxDepth && !documentTypeOfName(lastSegment(url))) continue;
       enqueue({ u: url.href, k: "link", p: entry.p, d: depth });
     }
   };
@@ -496,7 +495,7 @@ async function walkStep(
       return;
     }
     const extension = lastSegment(response.url).split(".").at(-1)?.toLowerCase() ?? "";
-    const mime = DOCUMENT_TYPES[type] ? type : DOCUMENT_EXTENSIONS[extension];
+    const mime = DOCUMENT_TYPES[type] ? type : documentTypeOfName(lastSegment(response.url));
     if (!mime) {
       response.body.close();
       return;

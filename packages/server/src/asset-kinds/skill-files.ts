@@ -18,6 +18,7 @@ import {
   AppError,
   fileSetContentType,
   fileSetPathIssue,
+  mediaTypeOfFileName,
   type FileSet,
   type JsonObject
 } from "@work-shape/catalyst-core";
@@ -104,35 +105,12 @@ export function skillFileText(bytes: Uint8Array): string | undefined {
   }
 }
 
-/**
- * The media types of what a skill commonly carries beside its text, by extension. A file set
- * knows the types a Page serves; a skill holds documents, images and scripts as well.
- */
-const SKILL_MEDIA_TYPES: Readonly<Record<string, string>> = {
-  pdf: "application/pdf",
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  csv: "text/csv",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  py: "text/x-python",
-  sh: "application/x-sh",
-  js: "text/javascript",
-  ts: "text/typescript"
-};
-
 /** The media type of a file of a skill, from its path. */
 function skillMediaType(path: string): string {
-  const extension = /\.([A-Za-z0-9]+)$/u.exec(path)?.[1]?.toLowerCase();
   return (
     (path === SKILL_MANIFEST_FILE ? "text/markdown" : undefined) ??
     skillResourceMediaTypeForPath(path) ??
-    (extension === undefined ? undefined : SKILL_MEDIA_TYPES[extension]) ??
+    mediaTypeOfFileName(path) ??
     fileSetContentType(path)
   );
 }

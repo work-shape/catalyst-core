@@ -1,6 +1,7 @@
 import { oneSaveAtATime } from "./workspace-saves";
 import { z } from "zod";
 import {
+  fileExtensionOfMediaType,
   isJsonObject,
   type JsonObject,
   type ToolExecutionContext,
@@ -246,31 +247,6 @@ function filenameOf(url: string): string {
   }
 }
 
-const EXTENSIONS: Readonly<Record<string, string>> = {
-  "application/pdf": ".pdf",
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/gif": ".gif",
-  "image/webp": ".webp",
-  "image/svg+xml": ".svg",
-  "image/tiff": ".tiff",
-  "image/heic": ".heic",
-  "text/csv": ".csv",
-  "text/plain": ".txt",
-  "text/markdown": ".md",
-  "text/tab-separated-values": ".tsv",
-  "application/json": ".json",
-  "application/xml": ".xml",
-  "text/xml": ".xml",
-  "application/zip": ".zip",
-  "application/msword": ".doc",
-  "application/vnd.ms-excel": ".xls",
-  "application/vnd.ms-powerpoint": ".ppt",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx"
-};
-
 /** `path`, or the first of `name-1.ext`, `name-2.ext` ... that no file or folder takes. */
 export function freePath(files: readonly { path: string }[], path: string): string {
   const taken = (candidate: string) =>
@@ -290,5 +266,6 @@ export function freePath(files: readonly { path: string }[], path: string): stri
 export function withExtension(path: string, mediaType: string): string {
   const name = path.split("/").at(-1) ?? path;
   if (/\.[a-z0-9]{1,16}$/iu.test(name)) return path;
-  return `${path}${EXTENSIONS[mediaType] ?? ""}`;
+  const extension = fileExtensionOfMediaType(mediaType);
+  return extension === undefined ? path : `${path}.${extension}`;
 }
