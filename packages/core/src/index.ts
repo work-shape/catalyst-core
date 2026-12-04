@@ -37,6 +37,7 @@ export * from "./draft-calls";
 export * from "./errors";
 export * from "./events";
 export * from "./file-search";
+export * from "./file-types";
 export * from "./follow-up-jobs";
 export * from "./follow-up-store";
 export * from "./follow-ups";

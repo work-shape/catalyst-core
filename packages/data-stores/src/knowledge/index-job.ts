@@ -13,6 +13,7 @@ import {
   knowledgeFetchJob,
   knowledgeFetchWindowHasRoom,
   knowledgeIndexJob,
+  mediaTypeOfFileName,
   type AssetScope,
   type ConfigAssetRecord,
   type AuditRecorder,
@@ -465,16 +466,8 @@ export function createKnowledgeIndexJobHandler(
       const processing = knowledgeProcessingOf(found.definition.documentTypes, {
         name: document.fileName,
         path: document.path ?? document.fileName,
-        mime:
-          document.mime ??
-          {
-            pdf: "application/pdf",
-            docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            markdown: "text/markdown",
-            txt: "text/plain"
-          }[content.format],
+        // Every format is named as an extension of it (`markdown` too).
+        mime: document.mime ?? mediaTypeOfFileName(`.${content.format}`) ?? "",
         format: content.format
       });
       const previousKey =

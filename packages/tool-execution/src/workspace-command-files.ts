@@ -1,4 +1,5 @@
 import {
+  mediaTypeOfFileName,
   readObjectBytes,
   type ExecutionWorkspace,
   type ObjectStorage,
@@ -39,38 +40,6 @@ function cachedWorkspaceDirectoryName(workerId: string, workspaceId: string): st
 
 function setsEqual(left: Set<string>, right: Set<string>): boolean {
   return left.size === right.size && [...left].every((value) => right.has(value));
-}
-
-function inferWorkspaceMimeType(path: string): string | undefined {
-  const lower = path.toLowerCase();
-  if (lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".csv")) {
-    return "text/plain";
-  }
-  if (lower.endsWith(".json")) {
-    return "application/json";
-  }
-  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
-    return "application/javascript";
-  }
-  if (lower.endsWith(".ts") || lower.endsWith(".tsx")) {
-    return "application/typescript";
-  }
-  if (lower.endsWith(".html")) {
-    return "text/html";
-  }
-  if (lower.endsWith(".xml")) {
-    return "application/xml";
-  }
-  if (lower.endsWith(".pdf")) {
-    return "application/pdf";
-  }
-  if (lower.endsWith(".png")) {
-    return "image/png";
-  }
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
-    return "image/jpeg";
-  }
-  return undefined;
 }
 
 export async function hydrateWorkspace(
@@ -277,7 +246,7 @@ export async function* iterateWorkspaceFiles(
         bytes,
         byteSize: bytes.byteLength,
         checksum: createWorkspaceChecksum(bytes),
-        mimeType: inferWorkspaceMimeType(normalized.value)
+        mimeType: mediaTypeOfFileName(normalized.value)
       };
     }
   };
