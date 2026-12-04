@@ -11,7 +11,6 @@ import {
   type ChatMessage,
   type RuntimeCallContext,
   type StartAgentRunInput,
-  asAgentRunId,
   createPlatformId,
   getAuthPrincipal,
   getAuthScopes,
@@ -292,8 +291,4 @@ export class LocalAgentRuntime implements AgentRuntime {
     }
     return state;
   }
-}
-
-export function asRuntimeRunId(value: string): AgentRunId {
-  return asAgentRunId(value);
 }

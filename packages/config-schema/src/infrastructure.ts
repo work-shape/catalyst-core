@@ -117,8 +117,6 @@ export const mailOutboundSettingsSchema = z
   })
   .prefault({});
 
-export type MailOutboundSettings = z.infer<typeof mailOutboundSettingsSchema>;
-
 const mailEntrySchema = z.looseObject({
   notices: noticeMailSettingsSchema,
   outbound: mailOutboundSettingsSchema,
@@ -156,8 +154,6 @@ export const managedOAuthClientSchema = z.strictObject({
     })
     .optional()
 });
-
-export type ManagedOAuthClientConfig = z.infer<typeof managedOAuthClientSchema>;
 
 /**
  * What an instance runs on: one provider per port. `models` holds named entries because an

@@ -37,7 +37,7 @@ type SubjectOffer = Pick<ConversationOffer, "toolNames" | "skillNames"> & {
   subject: ConversationSubject;
 };
 
-export interface SystemSkillMetadata {
+interface SystemSkillMetadata {
   name: string;
   title: string;
   description: string;

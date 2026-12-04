@@ -39,7 +39,7 @@ export interface CreateClientInstanceArtifactPreviewWorkerInput {
   sourceReaderFactory?: ArtifactPreviewSourceReaderFactory;
 }
 
-export type ArtifactPreviewSourceReaderFactory = (input: {
+type ArtifactPreviewSourceReaderFactory = (input: {
   config: ClientInstanceConfig;
   clientInstanceId: ReturnType<typeof getClientInstanceId>;
   env: ClientInstanceEnv;

@@ -5,7 +5,6 @@ import {
   createAssistantFinalMetadata,
   createAssistantToolCallsMetadata,
   createToolResultMetadata,
-  createUserMessageMetadata,
   readAssistantFinalMetadata,
   readAssistantProviderContinuation,
   readAssistantReasoningSummaries,
@@ -42,10 +41,8 @@ export {
   createAssistantFinalMetadata,
   createAssistantToolCallsMetadata,
   createToolResultMetadata,
-  createUserMessageMetadata,
   readAssistantReasoningSummaries,
-  readAssistantProviderContinuation,
-  unknownToJsonValue
+  readAssistantProviderContinuation
 };
 export type { StoredReasoningSummary } from "@work-shape/catalyst-core";
 

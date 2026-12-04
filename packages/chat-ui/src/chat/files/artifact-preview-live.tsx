@@ -14,9 +14,7 @@ import {
   type ToolArtifactImagePagesPreview
 } from "../tools/tool-artifacts";
 
-export const ARTIFACT_PREVIEW_POLL_DELAYS_MS = [
-  1000, 2000, 3000, 5000, 5000, 5000, 5000, 5000
-] as const;
+const ARTIFACT_PREVIEW_POLL_DELAYS_MS = [1000, 2000, 3000, 5000, 5000, 5000, 5000, 5000] as const;
 
 type ReadyArtifactPreview = Extract<ArtifactPreviewResponse, { status: "ready" }>;
 

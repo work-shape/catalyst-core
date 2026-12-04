@@ -27,12 +27,12 @@ export interface UploadFileContent {
   openStream(): AsyncIterable<Uint8Array>;
 }
 
-export interface ReadConversationFileInput {
+interface ReadConversationFileInput {
   conversationId: ConversationId;
   fileId: string;
 }
 
-export interface ReadConversationFileResult {
+interface ReadConversationFileResult {
   fileId: ManagedFileId;
   filename: string;
   mimeType?: string;

@@ -108,7 +108,7 @@ export function AssistantActivityStatus({
   );
 }
 
-export function useAssistantActivityLabel({
+function useAssistantActivityLabel({
   activity,
   preparingToolName,
   variationSeed,

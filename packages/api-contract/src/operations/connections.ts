@@ -607,11 +607,8 @@ export type ConnectionSecretState = z.infer<typeof connectionSecretStateSchema>;
 export type ConnectionDiscoveredTool = z.infer<typeof connectionDiscoveredToolSchema>;
 export type ConnectionOperationDetail = z.infer<typeof connectionOperationDetailSchema>;
 export type ConnectionTestResult = z.infer<typeof connectionTestResultSchema>;
-export type ConnectionTryCallResult = z.infer<typeof connectionTryCallResultSchema>;
-export type ConnectionSourceFolders = z.infer<typeof connectionSourceFoldersSchema>;
 export type ConnectionTools = z.infer<typeof connectionToolsSchema>;
 export type ConnectionOAuthStart = z.infer<typeof connectionOAuthStartSchema>;
-export type ConnectionOAuthSignIn = z.infer<typeof connectionOAuthSignInSchema>;
 
 /** The one field these operations take: the Connection's name, from the path. */
 export const connectionNameParamsSchema = z.object({ name: connectionNameSchema });

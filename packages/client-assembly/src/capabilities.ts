@@ -3,7 +3,6 @@ export type {
   ClientInstanceCapability,
   ClientInstanceCapabilityContext,
   ClientInstanceCapabilityContribution,
-  ClientInstanceEnv,
   ClientInstanceCapabilityFiles,
   ClientInstanceManagedObjectReader,
   ClientInstanceManagedObjectReaderContribution,

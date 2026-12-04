@@ -9,7 +9,7 @@ import { rasterImageType } from "../files/viewer-object-url";
 
 export const WORKSPACE_PROMOTED_ARTIFACTS_DATA_TYPE = "data-workspace-promoted-artifacts";
 
-export type ToolArtifactPreviewSnapshot = Extract<ArtifactPreviewResponse, { status: "ready" }>;
+type ToolArtifactPreviewSnapshot = Extract<ArtifactPreviewResponse, { status: "ready" }>;
 
 export interface ToolArtifactDownloadRef {
   artifactId: string;
@@ -20,7 +20,7 @@ export interface ToolArtifactDownloadRef {
   preview?: ToolArtifactPreviewSnapshot;
 }
 
-export interface ToolArtifactMetadata {
+interface ToolArtifactMetadata {
   preview?: ToolArtifactImagePagesPreview;
 }
 
@@ -30,7 +30,7 @@ export interface ToolArtifactImagePagesPreview {
   pages: ToolArtifactPreviewImagePageRef[];
 }
 
-export interface ToolArtifactPreviewImagePageRef {
+interface ToolArtifactPreviewImagePageRef {
   artifactId: string;
   kind?: string;
   filename?: string;

@@ -53,19 +53,6 @@ export interface ResolvedModelSelection {
   reasoningEffort?: ModelBindingConfig["reasoningEffort"];
 }
 
-export function getModelProviderForAgent(
-  config: ClientInstanceConfig,
-  agent: AgentConfig
-): ModelProviderConfig {
-  return getModelSelectionForAgent(config, agent).provider;
-}
-
-export function getModelProviderForConversationTitles(
-  config: ClientInstanceConfig
-): ModelProviderConfig {
-  return getModelSelectionForConversationTitles(config).provider;
-}
-
 export function getModelSelectionForAgent(
   config: ClientInstanceConfig,
   agent: AgentConfig

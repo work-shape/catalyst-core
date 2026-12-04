@@ -58,8 +58,6 @@ import { normalizeWorkspaceDirectory, resolveWorkspaceFilesystemPath } from "./w
 
 const DEFAULT_MAX_PATH_LENGTH = 512;
 
-export type WorkspaceCommandRunnerStore = Pick<PlatformStores, "files" | "executionWorkspaces">;
-
 export interface LocalWorkspaceCommandRunnerOptions {
   store: Pick<PlatformStores, "files" | "executionWorkspaces">;
   /** The `workspaces` store. */

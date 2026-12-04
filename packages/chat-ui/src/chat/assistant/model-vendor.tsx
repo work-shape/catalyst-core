@@ -33,7 +33,7 @@ const vendorByModelId: Array<[RegExp, string]> = [
 ];
 
 /** Who makes a model: the vendor release config names, else what its model id suggests. */
-export function modelVendor(model: Pick<AgentSelectableModel, "vendor" | "model">) {
+function modelVendor(model: Pick<AgentSelectableModel, "vendor" | "model">) {
   return (
     model.vendor?.toLowerCase() ??
     vendorByModelId.find(([pattern]) => pattern.test(model.model))?.[1]

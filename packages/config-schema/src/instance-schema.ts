@@ -39,5 +39,3 @@ export const instanceConfigSchema = z
       .optional()
   })
   .default({});
-
-export type InstanceConfig = z.infer<typeof instanceConfigSchema>;

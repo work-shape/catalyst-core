@@ -51,5 +51,3 @@ export const standaloneAuthConfigSchema = z.object({
 });
 
 export type UserIdentityConfig = z.infer<typeof userIdentitySchema>;
-
-export type StandaloneSeedUserConfig = z.infer<typeof standaloneSeedUserSchema>;
