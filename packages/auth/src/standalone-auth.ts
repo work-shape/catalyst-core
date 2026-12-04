@@ -76,6 +76,8 @@ export const STANDALONE_AUTH_CLIENT_ADDRESS_HEADER = "x-catalyst-client-address"
 export interface SetStandalonePasswordInput {
   externalUserId: string;
   password: string;
+  /** The password is one somebody else created: the person changes it at their next sign-in. */
+  changeRequired?: boolean;
 }
 
 export interface SetOrCreateStandalonePasswordSignInInput {
@@ -85,6 +87,8 @@ export interface SetOrCreateStandalonePasswordSignInInput {
   permissionRefs: string[];
   permissions: string[];
   password: string;
+  /** The password is one somebody else created: the person changes it at their next sign-in. */
+  changeRequired?: boolean;
 }
 
 export interface StandalonePasswordSignIn {
@@ -321,6 +325,7 @@ class BetterAuthAdapter implements AuthAdapter {
       email: session.user.email,
       emailVerified: session.user.emailVerified ?? false,
       twoFactor: session.user.twoFactorEnabled === true ? "enrolled" : "missing",
+      ...(profile.passwordChangeRequired ? { passwordChangeRequired: true as const } : {}),
       roles: profile.roles,
       permissionRefs: profile.permissionRefs,
       permissions: profile.permissions,
@@ -369,7 +374,11 @@ class StandaloneAuthProfileStore {
     if (!profile) {
       throw new AppError("NOT_FOUND", "No standalone auth account exists for this user");
     }
-    await this.upsertCredentialAccount(profile.authUserId, input.password);
+    await this.upsertCredentialAccount(
+      profile.authUserId,
+      input.password,
+      input.changeRequired === true
+    );
     await this.db.delete(authSessions).where(eq(authSessions.userId, profile.authUserId));
     // A new password asks every browser for the code again.
     await this.deleteTrustedBrowsers(profile.authUserId);
@@ -387,7 +396,8 @@ class StandaloneAuthProfileStore {
       displayLabel: input.displayLabel,
       roles: input.roles,
       permissionRefs: input.permissionRefs,
-      permissions: input.permissions
+      permissions: input.permissions,
+      passwordChangeRequired: input.changeRequired === true
     });
     await this.db.delete(authSessions).where(eq(authSessions.userId, authUser.id));
     await this.deleteTrustedBrowsers(authUser.id);
@@ -423,6 +433,9 @@ class StandaloneAuthProfileStore {
     });
     if (!currentPasswordMatches) {
       throw new AppError("FORBIDDEN", "Current password is incorrect");
+    }
+    if (input.newPassword === input.currentPassword) {
+      throw new AppError("VALIDATION_FAILED", "The new password must differ from the current one");
     }
     await this.upsertCredentialAccount(profile.authUserId, input.newPassword);
     await this.deleteTrustedBrowsers(profile.authUserId);
@@ -645,14 +658,28 @@ class StandaloneAuthProfileStore {
     return profile;
   }
 
-  private async upsertCredentialAccount(authUserId: string, password: string): Promise<void> {
-    await this.writeCredentialAccount(this.db, authUserId, await hashPassword(password));
+  private async upsertCredentialAccount(
+    authUserId: string,
+    password: string,
+    changeRequired = false
+  ): Promise<void> {
+    await this.writeCredentialAccount(
+      this.db,
+      authUserId,
+      await hashPassword(password),
+      changeRequired
+    );
   }
 
+  /**
+   * Writes the password and, with it, whether the person has to change it (USER-PASSWORD-1):
+   * only a password an admin created asks for that, and every later password ends it.
+   */
   private async writeCredentialAccount(
-    db: Pick<StandaloneAuthDatabase, "insert" | "delete">,
+    db: Pick<StandaloneAuthDatabase, "insert" | "delete" | "update">,
     authUserId: string,
-    passwordHash: string
+    passwordHash: string,
+    changeRequired = false
   ): Promise<void> {
     const now = new Date();
     await db
@@ -673,6 +700,15 @@ class StandaloneAuthProfileStore {
           updatedAt: now
         }
       });
+    await db
+      .update(standaloneAuthProfiles)
+      .set({ passwordChangeRequired: changeRequired })
+      .where(
+        and(
+          eq(standaloneAuthProfiles.clientInstanceId, this.clientInstanceId),
+          eq(standaloneAuthProfiles.authUserId, authUserId)
+        )
+      );
     // A changed password invalidates every outstanding emailed setup link.
     await db.delete(authVerifications).where(passwordSetupTokensOf(authUserId));
   }
@@ -684,8 +720,14 @@ class StandaloneAuthProfileStore {
     roles: string[];
     permissionRefs: string[];
     permissions: string[];
+    /** Left out, a new profile asks for no change and an existing one keeps what it has. */
+    passwordChangeRequired?: boolean;
   }): Promise<void> {
     const now = new Date();
+    const changeRequired =
+      input.passwordChangeRequired === undefined
+        ? {}
+        : { passwordChangeRequired: input.passwordChangeRequired };
     await this.db
       .insert(standaloneAuthProfiles)
       .values({
@@ -696,6 +738,7 @@ class StandaloneAuthProfileStore {
         roles: input.roles,
         permissionRefs: input.permissionRefs,
         permissions: input.permissions,
+        ...changeRequired,
         createdAt: now,
         updatedAt: now
       })
@@ -707,6 +750,7 @@ class StandaloneAuthProfileStore {
           roles: input.roles,
           permissionRefs: input.permissionRefs,
           permissions: input.permissions,
+          ...changeRequired,
           updatedAt: now
         }
       });

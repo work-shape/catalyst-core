@@ -3,6 +3,7 @@
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { createApiClient, type AdministeredUser } from "@work-shape/catalyst-api-client";
 import { apiOperations } from "@work-shape/catalyst-api-contract";
 import { administration } from "@work-shape/catalyst-chat-ui/admin";
@@ -352,21 +353,33 @@ describe("the Users page", () => {
     }
   });
 
-  it("resets a person's password through their detail", async () => {
+  it("creates a one-time password only after the dialog confirms, shows it once and takes none typed", async () => {
     const mounted = await usersPage(["superadmin"]);
     try {
       await act(async () => rowButton("Managed person", "managed@example.test").click());
       await waitForText(mounted.container, "Sign-in methods");
-      await fill("New password", "replacement-person-password");
-      await act(async () => button("Reset password").click());
-      await waitForText(mounted.container, "Password updated");
-      expect(mounted.requests).toEqual([
-        {
-          method: "POST",
-          path: apiOperations["users.password.reset"].buildPath({ params: { userId: account.id } }),
-          body: { password: "replacement-person-password" }
-        }
-      ]);
+      // USER-PASSWORD-1: no field takes a password, so none is left unsaved beside the profile.
+      expect(mounted.container.querySelector('input[type="password"]')).toBeNull();
+      await act(async () => button("Create a one-time password").click());
+      const dialog = required(document.querySelector('dialog[open], [role="dialog"]'));
+      expect(mounted.requests).toEqual([]);
+      await act(async () => button("Create password", dialog).click());
+      await vi.waitFor(() => expect(mounted.requests).toHaveLength(1), {
+        timeout: CONDITION_WAIT_MS
+      });
+      const [request] = mounted.requests;
+      expect(request).toMatchObject({
+        method: "POST",
+        path: apiOperations["users.password.reset"].buildPath({ params: { userId: account.id } })
+      });
+      const { password } = z.object({ password: z.string().length(20) }).parse(request?.body);
+      await vi.waitFor(
+        () =>
+          expect(required(dialog.querySelector<HTMLInputElement>("input[readonly]")).value).toBe(
+            password
+          ),
+        { timeout: CONDITION_WAIT_MS }
+      );
     } finally {
       await mounted.unmount();
     }

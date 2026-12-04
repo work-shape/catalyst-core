@@ -187,7 +187,11 @@ export function useWorkspaceChatModel({
   // and nothing else (TWO-FACTOR-1): nothing else is asked for until the setup screen is done.
   const twoFactorSetupRequired =
     meQuery.data?.twoFactor?.required === true && !meQuery.data.twoFactor.enrolled;
-  const isAuthenticated = Boolean(meQuery.data) && !twoFactorSetupRequired;
+  // A person signed in with a one-time password sets their own before anything else is asked
+  // for (USER-PASSWORD-1): until then the server answers their record and the change only.
+  const passwordChangeRequired = meQuery.data?.passwordChangeRequired === true;
+  const isAuthenticated =
+    Boolean(meQuery.data) && !twoFactorSetupRequired && !passwordChangeRequired;
   const { localePreference, selectLocale } = useAccountLocale({
     apiBaseUrl,
     authScope: WORKSPACE_AUTH_SCOPE,
@@ -1148,6 +1152,7 @@ export function useWorkspaceChatModel({
       sessionUnavailable: Boolean(meQuery.error),
       accountDisabled: apiErrorReason(meQuery.error) === "user_disabled",
       twoFactorSetupRequired,
+      passwordChangeRequired,
       sessionRetrying: meQuery.isFetching,
       signingOut: signOutMutation.isPending,
       signOut: () => signOutMutation.mutate(),

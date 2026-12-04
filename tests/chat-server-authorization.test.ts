@@ -558,7 +558,9 @@ describe("client instance app vertical slice", () => {
     expect(resetPasswords).toEqual([
       {
         externalUserId: "auth-Jane@Example.Test",
-        password: "replacement-password"
+        password: "replacement-password",
+        // USER-PASSWORD-1: a password an admin sets is the person's for one sign-in.
+        changeRequired: true
       }
     ]);
 

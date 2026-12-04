@@ -322,7 +322,9 @@ export class UserAdministrationWorkflow {
   }
 
   /**
-   * Sets a user's password. The password goes to the auth store, which keeps its own slow
+   * Sets a user's password to one the caller created. The person changes it at their next
+   * sign-in, before anything else (USER-PASSWORD-1): a password somebody else knows is good for
+   * one sign-in. The password goes to the auth store, which keeps its own slow
    * hash, and nowhere else: no audit row, log line or answer names it. The operation is
    * registered as `secret` and marks the password in its hashed input, so the run keeps
    * neither an answer nor a hash of the password, and a repeated call sets nothing.
@@ -352,12 +354,16 @@ export class UserAdministrationWorkflow {
         );
         if (!identity) {
           return {
-            user: await held.attachPasswordSignIn(now, current, command.password),
+            user: await held.attachPasswordSignIn(now, current, command.password, true),
             created: true
           };
         }
         // The last step before the commit, after the check: a password set is not taken back.
-        await setPassword({ externalUserId: identity.externalUserId, password: command.password });
+        await setPassword({
+          externalUserId: identity.externalUserId,
+          password: command.password,
+          changeRequired: true
+        });
         return { user: current, created: false };
       }
     );
@@ -518,7 +524,8 @@ export class UserAdministrationWorkflow {
   private async attachPasswordSignIn(
     now: HeldChangeContext,
     user: UserRecord,
-    password: string
+    password: string,
+    changeRequired = false
   ): Promise<UserRecord> {
     const auth = this.options.standaloneAuth;
     if (!auth) {
@@ -538,7 +545,8 @@ export class UserAdministrationWorkflow {
       roles: user.roles,
       permissionRefs: user.permissionRefs,
       permissions: user.permissions,
-      password
+      password,
+      changeRequired
     });
     if (!before) now.createdSignIns.push(signIn.externalUserId);
     await this.requireAvailablePasswordIdentity(user, signIn.externalUserId);

@@ -109,6 +109,11 @@ export const standaloneAuthProfiles = pgTable(
     roles: jsonb("roles").$type<string[]>().notNull(),
     permissionRefs: jsonb("permission_refs").$type<string[]>().notNull(),
     permissions: jsonb("permissions").$type<string[]>().notNull().default([]),
+    /**
+     * Set while the password is one an admin created for the person (USER-PASSWORD-1): they
+     * choose their own before anything else. Cleared by every password the person sets.
+     */
+    passwordChangeRequired: boolean("password_change_required").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull()
   },

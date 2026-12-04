@@ -541,6 +541,8 @@ export function useSuperadminUserMutations(
         body: { password: mutationInput.password }
       }),
     onSuccess: () => {
+      // A first one-time password creates the person's password sign-in.
+      invalidateSuperadminUsers();
       invalidateAuditEvents();
     }
   });

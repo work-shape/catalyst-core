@@ -1,7 +1,11 @@
 import { beforeAllWithPostgres as beforeAll } from "./support/postgres-hooks";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createLogger } from "@work-shape/catalyst-client-assembly";
-import { apiOperations, TWO_FACTOR_SETUP_REQUIRED_REASON } from "@work-shape/catalyst-api-contract";
+import {
+  apiOperations,
+  PASSWORD_CHANGE_REQUIRED_REASON,
+  TWO_FACTOR_SETUP_REQUIRED_REASON
+} from "@work-shape/catalyst-api-contract";
 import {
   createStandaloneAuthRuntime,
   IdentityResolvingAuthAdapter,
@@ -449,6 +453,54 @@ describe("two-factor sign-in without the setting (TWO-FACTOR-1)", () => {
       });
       expect(off.status).toBe(200);
       expect((await api(stack, browser, apiOperations["users.list"])).status).toBe(200);
+    } finally {
+      await stack.close();
+    }
+  });
+});
+
+// USER-PASSWORD-1 uses the same stack: the gate beside the two-factor one, on real sessions.
+describe("a one-time password through the server (USER-PASSWORD-1)", () => {
+  it("holds the person to their record and the change until they set their own password", async () => {
+    const stack = await createStack({ required: false });
+    try {
+      const admin = await signIn(stack, await account(stack, { roles: ["user", "admin"] }));
+      const person = await account(stack);
+      const personId = await userIdOf(stack, await signIn(stack, person));
+      const oneTime = "one-time-password-from-admin";
+      const reset = await api(stack, admin, apiOperations["users.password.reset"], {
+        params: { userId: personId },
+        body: { password: oneTime }
+      });
+      expect(reset.status).toBe(200);
+
+      const browser = await signIn(stack, {
+        credentials: { email: person.email, password: oneTime }
+      });
+      expect(await (await api(stack, browser, apiOperations["me.get"])).json()).toMatchObject({
+        passwordChangeRequired: true
+      });
+      const blocked = await api(stack, browser, apiOperations["conversations.list"]);
+      expect(blocked.status).toBe(403);
+      expect((await readJson(blocked, refusalReasonSchema)).error?.details?.reason).toBe(
+        PASSWORD_CHANGE_REQUIRED_REASON
+      );
+      // The one-time password is not kept as the person's own.
+      const same = await api(stack, browser, apiOperations["me.password.change"], {
+        body: { currentPassword: oneTime, newPassword: oneTime }
+      });
+      expect(same.status).toBe(422);
+
+      const changed = await api(stack, browser, apiOperations["me.password.change"], {
+        body: { currentPassword: oneTime, newPassword: "a-password-of-their-own" }
+      });
+      expect(changed.status).toBe(200);
+      const me = await readJson(
+        await api(stack, browser, apiOperations["me.get"]),
+        z.object({ passwordChangeRequired: z.boolean().optional() })
+      );
+      expect(me.passwordChangeRequired).toBeUndefined();
+      expect((await api(stack, browser, apiOperations["conversations.list"])).status).toBe(200);
     } finally {
       await stack.close();
     }

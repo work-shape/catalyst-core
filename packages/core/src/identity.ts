@@ -93,6 +93,12 @@ export interface AuthenticatedUser {
    * the password sign-in's adapter; absent for every other way in.
    */
   twoFactor?: TwoFactorState;
+  /**
+   * Set while the person's password is one an admin created for them (USER-PASSWORD-1): they
+   * reach their own record and the password change, and nothing else. Set only by the password
+   * sign-in's adapter.
+   */
+  passwordChangeRequired?: true;
 }
 
 export interface AuthenticatedServicePrincipal {

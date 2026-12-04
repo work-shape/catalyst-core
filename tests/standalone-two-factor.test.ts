@@ -401,14 +401,6 @@ describe("two-factor sign-in in the sign-in library (TWO-FACTOR-1)", () => {
     };
 
     await trustBrowser();
-    await auth.changePassword({
-      externalUserId: account.authUserId,
-      currentPassword: account.credentials.password,
-      newPassword: account.credentials.password
-    });
-    expect(await trustRows(account.authUserId)).toHaveLength(0);
-
-    await trustBrowser();
     await auth.setPassword({
       externalUserId: account.authUserId,
       password: account.credentials.password
@@ -421,6 +413,15 @@ describe("two-factor sign-in in the sign-in library (TWO-FACTOR-1)", () => {
       ttlMs: 60_000
     });
     await auth.completePasswordSetup({ token, password: account.credentials.password });
+    expect(await trustRows(account.authUserId)).toHaveLength(0);
+
+    // Last, because the person's own change takes no password equal to the current one.
+    await trustBrowser();
+    await auth.changePassword({
+      externalUserId: account.authUserId,
+      currentPassword: account.credentials.password,
+      newPassword: `${account.credentials.password}-changed`
+    });
     expect(await trustRows(account.authUserId)).toHaveLength(0);
   });
 
