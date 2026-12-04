@@ -172,11 +172,24 @@ export function authSourceLabel(authSource: string, t: (key: TranslationKey) => 
     : authSource;
 }
 
+/**
+ * A password to pass on once: 20 characters without the ones that read alike (I and l, O and 0,
+ * 1), so it survives being read out or typed off a screen. About 116 bits.
+ */
 export function generatePassword(): string {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  // Bytes at or above the largest multiple of the alphabet's length would favour its start.
+  const limit = 256 - (256 % alphabet.length);
+  let password = "";
+  while (password.length < 20) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    for (const byte of bytes) {
+      if (byte < limit && password.length < 20) {
+        password += alphabet[byte % alphabet.length];
+      }
+    }
+  }
+  return password;
 }
 
 /** The server's own message for a failed request, or `fallback` when it sent none. */

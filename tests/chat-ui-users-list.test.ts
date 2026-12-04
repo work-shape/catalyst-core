@@ -372,7 +372,7 @@ describe("the Users page", () => {
         method: "POST",
         path: apiOperations["users.password.reset"].buildPath({ params: { userId: account.id } })
       });
-      const { password } = z.object({ password: z.string().min(16) }).parse(request?.body);
+      const { password } = z.object({ password: z.string().length(20) }).parse(request?.body);
       await vi.waitFor(
         () =>
           expect(required(dialog.querySelector<HTMLInputElement>("input[readonly]")).value).toBe(

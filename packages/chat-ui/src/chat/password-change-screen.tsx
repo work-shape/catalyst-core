@@ -55,12 +55,21 @@ export function PasswordChangeScreen({
       setError(t("newPasswordsDoNotMatch"));
       return;
     }
+    if (newPassword === currentPassword) {
+      setError(t("passwordChangeSame"));
+      return;
+    }
     changePassword.mutate(
       { currentPassword, newPassword },
       {
         onSuccess: onDone,
+        // The server answers in English; the one mistake to expect here gets its own words.
         onError: (failure) =>
-          setError(failure instanceof ApiError ? failure.message : t("passwordUpdateFailed"))
+          setError(
+            failure instanceof ApiError && failure.status === 403
+              ? t("passwordChangeWrong")
+              : t("passwordUpdateFailed")
+          )
       }
     );
   }

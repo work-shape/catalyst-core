@@ -531,10 +531,11 @@ function PasswordCard({
     }
   }
 
-  // One line says why an action is not offered; the first that applies.
+  // One line says why an action is not offered; the first that applies. A missing address
+  // holds the link, and the one-time password only where it would create the sign-in.
   const hint =
     disabledReason ??
-    (!user.email
+    (!user.email && (onSendInvitation || !hasPasswordIdentity)
       ? t("settings.userPasswordNeedsEmail")
       : !active
         ? t("settings.userPasswordNeedsActive")
