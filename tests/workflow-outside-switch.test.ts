@@ -13,9 +13,9 @@ import {
   type WorkflowTrigger
 } from "@work-shape/catalyst-core";
 import {
-  workflowOutsideBlockers,
-  workflowOutsideIssues,
-  workflowOutsideSwitchRefusal
+  workflowOutsideSwitchRefusal,
+  workflowPublishReachRefusal,
+  type WorkflowPublishReader
 } from "@work-shape/catalyst-workflows";
 import { clientInstanceId, errorSchema } from "./support/access-instance";
 import { operationOf } from "./support/connection-operations";
@@ -483,25 +483,43 @@ describe("what keeps a Workflow from outside clients", () => {
     };
   }
 
-  const deps: Parameters<typeof workflowOutsideBlockers>[1] = {
+  const deps: WorkflowPublishReader = {
     clientInstanceId,
     configAssets: {
       getConfigAsset: ({ kind, name }) => Promise.resolve(assetOf(kind, name))
     },
-    definitions: { read: () => Promise.resolve(undefined) }
+    definitions: { read: () => Promise.resolve(undefined), list: () => Promise.resolve([]) },
+    readable: () => Promise.resolve(true)
   };
-
+  const person: AuthenticatedIdentity = {
+    id: "usr_tim",
+    externalUserId: "tim",
+    displayLabel: "Tim",
+    roles: ["user"],
+    permissionRefs: [],
+    clientInstanceId,
+    authSource: "test",
+    authenticationMethod: "session-cookie"
+  };
+  /** What a person's publish is refused for, by the scan a start from outside asks. */
+  const outsideIssue = async (
+    manifest: Pick<WorkflowManifest, "id" | "steps">,
+    reader: WorkflowPublishReader = deps
+  ) => {
+    const refusal = await workflowPublishReachRefusal(manifest, person, reader);
+    return z
+      .object({ issues: z.array(z.object({ code: z.string(), message: z.string() })) })
+      .optional()
+      .parse(refusal?.details)?.issues[0];
+  };
   it("opens a Connection operation exposed to outside, a Data Store and mail", async () => {
     await expect(
-      workflowOutsideBlockers(
-        blockerManifest(["connection.crm.echo", "data_store.leads.query", "mail.send"]),
-        deps
-      )
-    ).resolves.toEqual([]);
+      outsideIssue(blockerManifest(["connection.crm.echo", "data_store.leads.query", "mail.send"]))
+    ).resolves.toBeUndefined();
   });
 
   it("closes what is not exposed, every Knowledge Base and every other operation", async () => {
-    const blockers = await workflowOutsideBlockers(
+    const issue = await outsideIssue(
       blockerManifest([
         "connection.crm.write",
         "connection.gone.read",
@@ -511,21 +529,16 @@ describe("what keeps a Workflow from outside clients", () => {
         "app.report.refresh",
         "custom.tool",
         "workflow.unpublished.start"
-      ]),
-      deps
-    );
-    expect(blockers).toEqual(
-      expect.arrayContaining([
-        { kind: "connection", name: "crm" },
-        { kind: "connection", name: "gone" },
-        { kind: "knowledge_base", name: "uploads" },
-        { kind: "operation", name: "workflows.list_step_runs" },
-        { kind: "operation", name: "app.report.refresh" },
-        { kind: "operation", name: "custom.tool" },
-        { kind: "workflow", name: "unpublished" }
       ])
     );
-    expect(blockers).toHaveLength(7);
+    for (const named of [
+      "the Connections 'crm', 'gone'",
+      "the Knowledge Base 'uploads'",
+      "the unpublished child Workflow 'unpublished'",
+      "the operations 'workflows.list_step_runs', 'app.report.refresh', 'custom.tool'"
+    ]) {
+      expect(issue?.message).toContain(named);
+    }
   });
 
   // A child Workflow's account may use Connections its parent's publisher may not see: the
@@ -539,11 +552,12 @@ describe("what keeps a Workflow from outside clients", () => {
       inputs: { type: "object" },
       outputs: { type: "object" }
     };
-    const [issue] = await workflowOutsideIssues(
+    const issue = await outsideIssue(
       blockerManifest(["connection.crm.write", "workflow.payroll-sync.start"]),
       {
         ...deps,
         definitions: {
+          ...deps.definitions,
           read: (id) =>
             Promise.resolve(
               id === child.id ? { revisionId: "rev-child", manifest: child } : undefined
@@ -577,9 +591,10 @@ describe("what keeps a Workflow from outside clients", () => {
       "workflow.private-definition.start",
       "public.tool"
     ]);
-    const dependencies = {
+    const dependencies: WorkflowPublishReader = {
       ...deps,
       definitions: {
+        ...deps.definitions,
         read: (id: string) =>
           Promise.resolve(id === child.id ? { revisionId: "child", manifest: child } : undefined)
       },
@@ -589,7 +604,7 @@ describe("what keeps a Workflow from outside clients", () => {
             (kind === "workflow" && name === "public-child")
         )
     };
-    const [issue] = await workflowOutsideIssues(root, dependencies);
+    const issue = await outsideIssue(root, dependencies);
     expect(issue?.message).toContain(
       "the Knowledge Base 'uploads'; a Knowledge Base you may not read"
     );
@@ -607,7 +622,7 @@ describe("what keeps a Workflow from outside clients", () => {
       expect(issue?.message).not.toContain(secret);
     }
     // Once the child is readable its operations may be named, without lending asset read rights.
-    const [readable] = await workflowOutsideIssues(root, {
+    const readable = await outsideIssue(root, {
       ...dependencies,
       readable: (kind, name) => Promise.resolve(kind === "workflow" && name === child.id)
     });
@@ -626,11 +641,12 @@ describe("what keeps a Workflow from outside clients", () => {
       outputs: { type: "object" }
     }));
     for (const order of [children, [...children].reverse()]) {
-      const [issue] = await workflowOutsideIssues(
+      const issue = await outsideIssue(
         blockerManifest(order.map(({ id }) => `workflow.${id}.start`)),
         {
           ...deps,
           definitions: {
+            ...deps.definitions,
             read: (id) => {
               const child = children.find((child) => child.id === id);
               return Promise.resolve(child ? { revisionId: id, manifest: child } : undefined);

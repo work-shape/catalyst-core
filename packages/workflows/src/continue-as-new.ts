@@ -20,19 +20,10 @@ import {
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import type { WorkflowDefinitionSource } from "./definition-source";
-import type { PreparedStart } from "./run-start";
+import type { PrepareStart, PreparedStart } from "./run-start";
 import type { createRunOpening } from "./run-open";
 import { principalActor } from "./run-identity";
-import {
-  WORKFLOW_OUTSIDE_TRIGGER,
-  WORKFLOW_REACH_PERSON_ONLY,
-  startsFromOutside,
-  workflowContinuationReachRefusal,
-  workflowRunStarter,
-  workflowNotOutsideRefusal,
-  workflowOutsideBlockers,
-  workflowOutsideRefusal
-} from "./outside-reach";
+import { WORKFLOW_REACH_PERSON_ONLY, workflowRunStarter } from "./outside-reach";
 
 type Loop = Extract<WorkflowStep, { type: "loop" }>;
 const reachSchema = z.object({ reason: z.literal(WORKFLOW_REACH_PERSON_ONLY) });
@@ -48,10 +39,7 @@ export function createContinuation(options: {
   definitions: WorkflowDefinitionSource;
   datasets?: WorkflowDatasets;
   now(): Date;
-  prepare: (
-    revision: import("./definition-source").WorkflowDefinitionRevision,
-    input: unknown
-  ) => Promise<PreparedStart>;
+  prepare: PrepareStart;
   open: ReturnType<typeof createRunOpening>["openRun"];
   retireData(tx: PlatformStores, run: WorkflowRun): Promise<void>;
   finish(
@@ -168,21 +156,6 @@ export function createContinuation(options: {
         return true;
       }
       if (!published) throw new AppError("NOT_FOUND", "The Workflow is no longer published");
-      // A history an outside client started goes on only on a revision that still answers one.
-      const root =
-        run.rootRunId === run.id
-          ? run
-          : await tx.workflowRuns.readRun({ clientInstanceId, id: run.rootRunId });
-      if (run.mode === "live" && root?.trigger === WORKFLOW_OUTSIDE_TRIGGER) {
-        if (run.id === root.id && !startsFromOutside(published.manifest))
-          throw workflowNotOutsideRefusal(published.manifest.id);
-        const blockers = await workflowOutsideBlockers(published.manifest, {
-          clientInstanceId,
-          configAssets: tx.configAssets,
-          definitions: options.definitions
-        });
-        if (blockers.length > 0) throw workflowOutsideRefusal(published.manifest.id);
-      }
       if (!completePage || checkpoint.blocks) {
         const index = indexWorkflowSteps(published.manifest);
         if (
@@ -197,19 +170,16 @@ export function createContinuation(options: {
             "The published revision no longer has the checkpointed loop"
           );
       }
-      // A child a credential published goes on only under runs whose reach is open (WF-OUT).
-      const starter = await workflowContinuationReachRefusal(published, run, {
-        clientInstanceId,
-        stores: tx,
-        definitions: options.definitions
-      });
-      if (starter) throw starter;
+      // A history an outside client started goes on only on a revision that still answers
+      // one, and a credential's revision only under runs whose reach is open (WF-OUT).
       prepared = await options.prepare(
         {
           ...published,
           manifest: { ...published.manifest, onFailure: priorDefinition?.onFailure }
         },
-        input
+        input,
+        { kind: "continuation", run },
+        tx
       );
     } catch (caught) {
       if (!isAppError(caught)) throw caught;

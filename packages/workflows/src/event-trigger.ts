@@ -21,7 +21,7 @@ import {
   type WorkflowDefinitionSource
 } from "./definition-source";
 import { principalActor } from "./run-identity";
-import type { PreparedStart } from "./run-start";
+import type { PrepareStart, PreparedStart } from "./run-start";
 import type { RunOrigin } from "./scheduled-start";
 
 // The `platform_event` trigger (EW-4). The audit record of an event of
@@ -45,7 +45,7 @@ interface EventTriggerOptions {
   stores: PlatformStores;
   definitions: WorkflowDefinitionSource;
   now(): Date;
-  prepareStart(published: WorkflowDefinitionRevision, given: unknown): Promise<PreparedStart>;
+  prepareStart: PrepareStart;
   openRun(
     tx: PlatformStores,
     prepared: PreparedStart,
@@ -191,7 +191,7 @@ export function createEventTrigger(options: EventTriggerOptions): RegisteredJobH
           let prepared: PreparedStart;
           try {
             // An event gives a run no input: a Workflow that needs one is not started by it.
-            prepared = await prepareStart(revision, {});
+            prepared = await prepareStart(revision, {}, { kind: "schedule" });
           } catch (error) {
             if (!isAppError(error)) throw error;
             await dropped(asset.id, refusalReason(error));

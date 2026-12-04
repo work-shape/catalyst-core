@@ -4,6 +4,7 @@ import { WorkflowStepFailure } from "./step-failure";
 import { datasetReferences } from "./dataset-schema";
 import {
   AppError,
+  WORKFLOW_OUTSIDE_TRIGGER,
   WORKFLOW_RUN_KEY_MAX_LENGTH,
   auditActorFromIdentity,
   createPlatformId,
@@ -30,14 +31,13 @@ import { workflowDeadlineJobKind, workflowDeadlineKey } from "./run-deadline";
 import { codeStepIssues, workflowStepFilesRefusal, type WorkflowStepFiles } from "./code-step";
 import type { WorkflowDefinitionRevision, WorkflowDefinitionSource } from "./definition-source";
 import { workflowRunBounds, type WorkflowLimitContext } from "./run-limits";
-import type { PreparedStart } from "./run-start";
+import type { PrepareStart, PreparedStart } from "./run-start";
 import type { RunOrigin } from "./scheduled-start";
 import { workflowResource } from "./workflow-resource";
 import {
-  WORKFLOW_OUTSIDE_TRIGGER,
   workflowOutsideDatasetRefusal,
-  workflowParentReachRefusal,
-  workflowRunOfOrigin
+  workflowRunOfOrigin,
+  type WorkflowStarter
 } from "./outside-reach";
 
 // How a run comes to exist: its row, the step run of its trigger and the audit of its start,
@@ -112,11 +112,7 @@ export function createRunOpening(options: {
   limits: WorkflowLimitContext;
   now(): Date;
   stepFiles: WorkflowStepFiles;
-  prepareStart(
-    revision: WorkflowDefinitionRevision,
-    given: unknown,
-    mode?: WorkflowRunMode
-  ): Promise<PreparedStart>;
+  prepareStart: PrepareStart;
   /** Creates the step run of the trigger and the job that executes it. */
   beginTrigger(tx: PlatformStores, run: WorkflowRun, trigger: WorkflowStep): Promise<unknown>;
 }) {
@@ -331,19 +327,20 @@ export function createRunOpening(options: {
     // An operation step or an agent's tool in a run hands the run's data on as input, as a
     // `workflow` step does. The run started keeps that run as its starter for every later
     // history, which neither its Operation Run (not carried on, pruned by age) nor a parent
-    // tells; a revision a credential published starts only under starters whose reach is open.
+    // tells; the start gate asks it of a revision a credential published.
     const starterRunId = input.callOrigin
       ? await workflowRunOfOrigin(input.callOrigin, { clientInstanceId, stores })
       : undefined;
-    if (starterRunId !== undefined) {
-      const refusal = await workflowParentReachRefusal(revision, starterRunId, {
-        clientInstanceId,
-        stores,
-        definitions: options.definitions
-      });
-      if (refusal) throw refusal;
-    }
-    const prepared = await options.prepareStart(revision, input.input, mode);
+    const test = mode === "test" ? { test: true } : {};
+    // A test run from outside is the person's test, its steps held to the key: no start from
+    // outside, which needs the trigger `outside`.
+    const starter: WorkflowStarter =
+      input.outside === true && mode !== "test"
+        ? { kind: "outside", ...(starterRunId === undefined ? {} : { runId: starterRunId }) }
+        : starterRunId !== undefined
+          ? { kind: "run", runId: starterRunId, ...test }
+          : { kind: "person", ...test };
+    const prepared = await options.prepareStart(revision, input.input, starter);
     const scripts = await codeStepIssues(revision, options.stepFiles);
     if (scripts.length > 0) throw workflowStepFilesRefusal(revision.manifest.id, scripts);
     const { startedBy } = input;

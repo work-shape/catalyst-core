@@ -220,18 +220,13 @@ export {
 } from "./agent-workspace";
 export { createWorkflowRunFiles, runFilesOwner, type WorkflowRunFiles } from "./run-files";
 export {
-  WORKFLOW_OUTSIDE_TRIGGER,
-  startsFromOutside,
-  workflowOutsideBlockers,
-  type WorkflowOutsideBlocker
-} from "./outside-reach";
-export {
   WORKFLOW_OUTSIDE_SWITCH_PERSON_ONLY,
   WORKFLOW_REACH_PERSON_ONLY,
-  workflowCallerReachRefusal,
-  workflowOutsideIssues,
+  admitWorkflowStart,
   workflowOutsideSwitchRefusal,
-  workflowReachRefusal
+  workflowPublishReachRefusal,
+  type WorkflowPublishReader,
+  type WorkflowStarter
 } from "./outside-reach";
 
 export { createWorkflowSourceCache } from "./source-cache";

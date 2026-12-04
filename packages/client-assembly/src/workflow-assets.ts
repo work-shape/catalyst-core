@@ -73,10 +73,9 @@ import {
   WorkflowStepFailure,
   type WorkflowSourceLimits,
   workflowDefinitionRefusal,
-  workflowCallerReachRefusal,
-  workflowOutsideIssues,
   workflowOutsideSwitchRefusal,
-  workflowReachRefusal,
+  workflowPublishReachRefusal,
+  type WorkflowPublishReader,
   workflowStepFileIssues,
   workflowStepFilesRefusal,
   workflowAgentModelIssues,
@@ -293,7 +292,7 @@ export function createWorkflowAssetKind(
     access: ActorAccess
   ): Promise<void> {
     // What it reaches is named to the publisher only where they may read it.
-    const reader: Parameters<typeof workflowCallerReachRefusal>[2] = {
+    const reader: WorkflowPublishReader = {
       clientInstanceId,
       configAssets: stores.configAssets,
       definitions: createWorkflowAssetDefinitions({
@@ -331,19 +330,10 @@ export function createWorkflowAssetKind(
         );
       }
     };
-    // Started from outside, it may read only what is exposed to outside (named here; asked
-    // again at every start, since a Connection or a child changes after this publish).
-    const outside = await workflowOutsideIssues(manifest, reader);
-    if (outside.length > 0) throw workflowDefinitionRefusal(manifest.id, outside);
-    // A credential publishes only what reaches data open to outside clients, whatever the
-    // switch: otherwise a key fills a Data Store from a Connection kept from outside clients
-    // for an outside Workflow to read (WF-OUT). The scan is the start's.
-    const reach = await workflowReachRefusal(manifest, actor, reader);
-    if (reach) throw reach;
-    // Nor what a live Workflow with a closed reach starts, directly or through others: that
-    // parent can hand it a closed Connection's data as input, for it to copy into a Data Store.
-    const callers = await workflowCallerReachRefusal(manifest, actor, reader);
-    if (callers) throw callers;
+    // Named here, early; the start gate asks again, since a Connection or a child changes
+    // after this publish (WF-OUT).
+    const refusal = await workflowPublishReachRefusal(manifest, actor, reader);
+    if (refusal) throw refusal;
   }
   async function reschedule(
     stores: PlatformStores,

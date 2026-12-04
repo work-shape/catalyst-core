@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import type { WorkflowDefinitionRevision } from "./definition-source";
 import { principalActor } from "./run-identity";
-import type { PreparedStart } from "./run-start";
+import type { PrepareStart, PreparedStart } from "./run-start";
 
 // The start of the run of one due time: what a schedule checks before it writes a run, and
 // what it writes. The job of the due time is in `schedule-trigger.ts`.
@@ -44,7 +44,7 @@ export type RunOrigin = Pick<WorkflowRun, "trigger" | "startedBy" | "correlation
 
 interface ScheduledStartOptions {
   clientInstanceId: ClientInstanceId;
-  prepareStart(published: WorkflowDefinitionRevision, given: unknown): Promise<PreparedStart>;
+  prepareStart: PrepareStart;
   openRun(
     tx: PlatformStores,
     prepared: PreparedStart,
@@ -71,7 +71,7 @@ export function createScheduledStart(options: ScheduledStartOptions) {
     let prepared: PreparedStart;
     try {
       // A schedule gives a run no input: a Workflow that needs one is not started by it.
-      prepared = await prepareStart(published, {});
+      prepared = await prepareStart(published, {}, { kind: "schedule" });
     } catch (error) {
       if (!isAppError(error)) throw error;
       return { refused: refusalReason(error) };

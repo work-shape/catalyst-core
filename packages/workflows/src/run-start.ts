@@ -15,7 +15,7 @@ import type { WorkflowDefinitionRevision } from "./definition-source";
 import { jsonBytes, jsonObjectSchema, unstorableTextPaths } from "./json";
 import type { WorkflowRunLimits } from "./limits";
 import { secretOperationSteps, type WorkflowOperationCalls } from "./operation-step";
-import { workflowStartReachRefusal } from "./outside-reach";
+import { admitWorkflowStart, type WorkflowStarter } from "./outside-reach";
 import { workflowRunPrincipal } from "./run-identity";
 
 /** What a start is checked against: the instance, its operations and the bounds of a run. */
@@ -36,22 +36,38 @@ export interface PreparedStart {
   principal: WorkflowRun["principal"];
 }
 
+/** The check of a start: the revision, the run's input and who starts it. */
+export type PrepareStart = (
+  published: WorkflowDefinitionRevision,
+  given: unknown,
+  starter: WorkflowStarter,
+  /** What the start gate reads with: a continuation's transaction. */
+  readers?: PlatformStores
+) => Promise<PreparedStart>;
+
 /**
  * The check every start of a run passes, by hand, by a schedule, by an App, by a parent or from
  * outside, before a run exists.
  */
-export function createStartCheck(options: StartCheckOptions) {
+export function createStartCheck(options: StartCheckOptions): PrepareStart {
   const { clientInstanceId, stores, operationCalls, limits } = options;
   /**
-   * What every start checks before a run exists: the input against the definition, the
-   * operations of the steps, and the principal the run acts as. It throws the refusal.
+   * What every start checks before a run exists: the start gate of its starter (WF-OUT), the
+   * input against the definition, the operations of the steps, and the principal the run acts
+   * as. It throws the refusal.
    */
-  return async function prepareStart(
-    published: WorkflowDefinitionRevision,
-    given: unknown,
-    mode?: WorkflowRunMode
-  ): Promise<PreparedStart> {
+  return async function prepareStart(published, given, starter, readers = stores) {
     const { manifest } = published;
+    const admitted = await admitWorkflowStart(published, starter, {
+      clientInstanceId,
+      stores: readers,
+      definitions: options.definitions
+    });
+    if (admitted) throw admitted;
+    const mode: WorkflowRunMode | undefined =
+      (starter.kind === "person" || starter.kind === "run") && starter.test === true
+        ? "test"
+        : undefined;
     await checkDatasetContracts(manifest, options.definitions, operationCalls.registry);
     const [trigger] = manifest.steps;
     if (trigger?.type !== "trigger") {
@@ -127,17 +143,6 @@ export function createStartCheck(options: StartCheckOptions) {
           ...(account ? { principalDisplayLabel: account.displayLabel } : {})
         }
       );
-    }
-    // A revision a credential published starts only while its reach is open to outside
-    // clients, asked now: a child or a Connection's exposure changes after the publish
-    // (WF-OUT). A person's test run of a draft is the person's act.
-    if (mode !== "test") {
-      const reach = await workflowStartReachRefusal(published, {
-        clientInstanceId,
-        stores,
-        definitions: options.definitions
-      });
-      if (reach) throw reach;
     }
     return { published, trigger, input: runInput.data, principal };
   };

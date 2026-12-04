@@ -1,0 +1,261 @@
+import { describe, expect, it } from "vitest";
+import {
+  asClientInstanceId,
+  createPlatformId,
+  type ConfigAssetRecord,
+  type PlatformStores,
+  type WorkflowManifest,
+  type WorkflowRun,
+  type WorkflowTrigger
+} from "@work-shape/catalyst-core";
+import { admitWorkflowStart, type WorkflowStarter } from "@work-shape/catalyst-workflows";
+import {
+  unusedConfigAssetStore,
+  unusedPlatformStores,
+  unusedWorkflowNoticesStore,
+  unusedWorkflowRunsStore
+} from "./support/workflow-memory-ports";
+
+// The start gate (WF-OUT) over every kind of starter: exposure to outside clients, and the
+// reach of a revision a credential published, its own and that of the runs that start it.
+// Every start path asks only this gate; the call paths are in workflow-outside-starts.test.ts
+// and workflow-credential-publication-starts.test.ts.
+
+const clientInstanceId = asClientInstanceId("start-gate");
+const stamp = new Date(0).toISOString();
+
+/** A Connection whose `read` is exposed to outside clients and whose `write` is not. */
+const crm: ConfigAssetRecord = {
+  id: "connection-crm",
+  clientInstanceId,
+  kind: "connection",
+  name: "crm",
+  scope: { kind: "instance" },
+  status: "active",
+  activeRevisionId: "rev-1",
+  revision: 1,
+  config: {
+    operations: [
+      { name: "read", exposure: ["workflow", "outside"] },
+      { name: "write", exposure: ["workflow"] }
+    ]
+  },
+  createdAt: stamp,
+  updatedAt: stamp
+};
+
+function manifest(id: string, operation: string, triggers: WorkflowTrigger[]): WorkflowManifest {
+  return {
+    id,
+    name: id,
+    inputs: { type: "object" },
+    outputs: { type: "object" },
+    steps: [
+      { id: "start", name: "Start", type: "trigger", triggers },
+      { id: "call", name: "Call", type: "operation", operation, input: {} },
+      { id: "result", name: "Result", type: "output", input: {} }
+    ]
+  };
+}
+
+const byHand: WorkflowTrigger[] = [{ kind: "manual" }, { kind: "parent" }];
+const open = manifest("open", "connection.crm.read", [...byHand, { kind: "outside" }]);
+const closed = manifest("closed", "connection.crm.write", [...byHand, { kind: "outside" }]);
+const inside = manifest("inside", "connection.crm.read", byHand);
+
+function run(name: string, definition: WorkflowManifest, fields: Partial<WorkflowRun> = {}) {
+  const id = createPlatformId<"WorkflowRunId">(name);
+  const value: WorkflowRun = {
+    id,
+    clientInstanceId,
+    workflow: definition.id,
+    definitionRevisionId: `rev-${name}`,
+    mode: "live",
+    trigger: "manual",
+    status: "running",
+    principal: {
+      id: createPlatformId<"ServicePrincipalId">("sp"),
+      name: "runner",
+      displayLabel: "Runner"
+    },
+    startedBy: { kind: "user", id: "usr_1", label: "Person" },
+    rootRunId: id,
+    depth: 0,
+    stepRunCount: 0,
+    deadlineAt: stamp,
+    limits: { durationMs: 60_000, stepRuns: 100, loopItems: 100 },
+    waitedMs: 0,
+    correlationId: name,
+    createdAt: stamp,
+    ...fields
+  };
+  return value;
+}
+
+// Runs the gate reads, with the definitions they started on.
+const outsideRoot = run("outside-root", open, { trigger: "outside" });
+const closedRun = run("closed-run", closed);
+const openRun = run("open-run", open);
+const runs = new Map<string, [WorkflowRun, WorkflowManifest]>([
+  [outsideRoot.id, [outsideRoot, open]],
+  [closedRun.id, [closedRun, closed]],
+  [openRun.id, [openRun, open]]
+]);
+/** A history an operation step of the run that reads closed data started. */
+const startedByClosed = run("started-by-closed", open, { starterRunId: closedRun.id });
+
+function deps(credential: boolean) {
+  const overrides: Partial<PlatformStores> = {
+    configAssets: {
+      ...unusedConfigAssetStore,
+      getConfigAsset: ({ kind, name }) =>
+        Promise.resolve(kind === "connection" && name === "crm" ? crm : undefined)
+    },
+    workflowNotices: {
+      ...unusedWorkflowNoticesStore,
+      publishedByCredential: () => Promise.resolve(credential)
+    },
+    workflowRuns: {
+      ...unusedWorkflowRunsStore,
+      readRun: ({ id }) => Promise.resolve(runs.get(id)?.[0]),
+      readRunDefinition: ({ id }) => Promise.resolve(runs.get(id)?.[1])
+    }
+  };
+  const stores = new Proxy(unusedPlatformStores, {
+    get: (target, key, receiver) =>
+      Reflect.has(overrides, key) ? Reflect.get(overrides, key) : Reflect.get(target, key, receiver)
+  });
+  return { clientInstanceId, stores, definitions: { read: () => Promise.resolve(undefined) } };
+}
+
+type Publisher = "person" | "credential";
+type Case = [string, WorkflowStarter, WorkflowManifest, Publisher, string | undefined];
+
+const cases: Case[] = [
+  // From outside: the switch, then what a run may call, then a credential's reach.
+  ["outside, switch off", { kind: "outside" }, inside, "person", "no_outside_trigger"],
+  ["outside, closed reach", { kind: "outside" }, closed, "person", "no_grant"],
+  ["outside, open reach", { kind: "outside" }, open, "credential", undefined],
+  [
+    "outside, called from a run that reads closed data",
+    { kind: "outside", runId: closedRun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  // A run: a `workflow` step's child answers its outside root, a call's run answers no key.
+  [
+    "child of an outside root, closed reach",
+    { kind: "run", runId: outsideRoot.id, child: true },
+    closed,
+    "person",
+    "no_grant"
+  ],
+  [
+    "call of an outside root, closed reach",
+    { kind: "run", runId: outsideRoot.id },
+    closed,
+    "person",
+    undefined
+  ],
+  [
+    "credential's child of a closed run",
+    { kind: "run", runId: closedRun.id, child: true },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's child of a closed run",
+    { kind: "run", runId: closedRun.id },
+    open,
+    "person",
+    undefined
+  ],
+  [
+    "credential's child of an open run",
+    { kind: "run", runId: openRun.id },
+    open,
+    "credential",
+    undefined
+  ],
+  [
+    "credential's closed revision in a run's test",
+    { kind: "run", runId: openRun.id, test: true },
+    closed,
+    "credential",
+    undefined
+  ],
+  [
+    "credential's revision from a run that is gone",
+    { kind: "run", runId: "wfr_gone" },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  // A continuation: asked as its first history was, again now.
+  [
+    "continuation of an outside root, switch off",
+    { kind: "continuation", run: outsideRoot },
+    inside,
+    "person",
+    "no_outside_trigger"
+  ],
+  [
+    "continuation of an outside root, closed reach",
+    { kind: "continuation", run: outsideRoot },
+    closed,
+    "person",
+    "no_grant"
+  ],
+  [
+    "credential's continuation of a history a closed run started",
+    { kind: "continuation", run: startedByClosed },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "continuation of an open run",
+    { kind: "continuation", run: openRun },
+    open,
+    "credential",
+    undefined
+  ],
+  // A person and a schedule: a credential's revision only while its own reach is open.
+  [
+    "person, credential's closed revision",
+    { kind: "person" },
+    closed,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's test, credential's closed revision",
+    { kind: "person", test: true },
+    closed,
+    "credential",
+    undefined
+  ],
+  ["person, person's closed revision", { kind: "person" }, closed, "person", undefined],
+  [
+    "schedule, credential's closed revision",
+    { kind: "schedule" },
+    closed,
+    "credential",
+    "reach_person_only"
+  ],
+  ["schedule, credential's open revision", { kind: "schedule" }, open, "credential", undefined]
+];
+
+describe("the start gate", () => {
+  it.each(cases)("%s", async (_name, starter, definition, publisher, reason) => {
+    const refusal = await admitWorkflowStart(
+      { revisionId: `rev-${definition.id}`, manifest: definition },
+      starter,
+      deps(publisher === "credential")
+    );
+    if (reason === undefined) expect(refusal).toBeUndefined();
+    else expect(refusal?.details).toMatchObject({ reason });
+  });
+});
