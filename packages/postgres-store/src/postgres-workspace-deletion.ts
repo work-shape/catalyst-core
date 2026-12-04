@@ -12,6 +12,7 @@ import {
 } from "./postgres-collaboration-workspace-operations";
 import { deleteWorkspaceScheduledStartHistory } from "./postgres-scheduled-starts";
 import { deleteWorkspaceOwnedAssets } from "./postgres-config-asset-operations";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { requireNoPendingConversationCleanup } from "./postgres-pending-cleanup";
 import { mapCollaborationWorkspace, mapWorkspaceMembership } from "./rows";
@@ -22,7 +23,7 @@ import {
   conversations
 } from "./schema";
 
-export async function markWorkspaceDeletionRequested(
+async function markWorkspaceDeletionRequested(
   db: PostgresConnection,
   input: Parameters<CollaborationWorkspaceStore["markWorkspaceDeletionRequested"]>[0]
 ): Promise<boolean> {
@@ -45,7 +46,7 @@ export async function markWorkspaceDeletionRequested(
   return false;
 }
 
-export async function lockWorkspacesForOwnerChange(
+async function lockWorkspacesForOwnerChange(
   db: PostgresConnection,
   input: Parameters<CollaborationWorkspaceStore["lockWorkspacesForOwnerChange"]>[0]
 ): Promise<void> {
@@ -80,7 +81,7 @@ export async function lockWorkspacesForOwnerChange(
     .for("update");
 }
 
-export async function getWorkspaceInDeletion(
+async function getWorkspaceInDeletion(
   db: PostgresConnection,
   input: Parameters<CollaborationWorkspaceStore["getWorkspaceInDeletion"]>[0]
 ): Promise<WorkspaceInDeletion | undefined> {
@@ -112,7 +113,7 @@ export async function getWorkspaceInDeletion(
   };
 }
 
-export async function deleteWorkspace(
+async function deleteWorkspace(
   db: PostgresConnection,
   input: Parameters<CollaborationWorkspaceStore["deleteWorkspace"]>[0]
 ): Promise<CollaborationWorkspace> {
@@ -194,3 +195,10 @@ export async function deleteWorkspace(
     return mapCollaborationWorkspace(row);
   });
 }
+
+export const workspaceDeletionOperations = {
+  markWorkspaceDeletionRequested,
+  lockWorkspacesForOwnerChange,
+  getWorkspaceInDeletion,
+  deleteWorkspace
+} satisfies Partial<StoreOperations<CollaborationWorkspaceStore>>;

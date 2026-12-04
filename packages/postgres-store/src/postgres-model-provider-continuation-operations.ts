@@ -7,6 +7,7 @@ import {
   type ModelProviderTurnContinuation
 } from "@work-shape/catalyst-core";
 import { requireClaimedAgentRun } from "./postgres-agent-run-worker-operations";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { modelProviderContinuations, modelProviderTurnContinuations } from "./schema";
 
@@ -14,7 +15,7 @@ type ContinuationKey = Parameters<
   ModelProviderContinuationStore["getModelProviderContinuation"]
 >[0];
 
-export async function getModelProviderContinuation(
+async function getModelProviderContinuation(
   db: PostgresConnection,
   input: ContinuationKey
 ): Promise<ModelProviderContinuationCheckpoint | undefined> {
@@ -32,7 +33,7 @@ export async function getModelProviderContinuation(
   return row ? mapModelProviderContinuation(row) : undefined;
 }
 
-export async function getModelProviderTurnContinuation(
+async function getModelProviderTurnContinuation(
   db: PostgresConnection,
   input: ContinuationKey
 ): Promise<ModelProviderTurnContinuation | undefined> {
@@ -50,7 +51,7 @@ export async function getModelProviderTurnContinuation(
   return row ? { ...mapModelProviderContinuation(row), model: row.model } : undefined;
 }
 
-export async function deleteModelProviderContinuation(
+async function deleteModelProviderContinuation(
   db: PostgresConnection,
   input: Parameters<ModelProviderContinuationStore["deleteModelProviderContinuation"]>[0]
 ): Promise<void> {
@@ -96,3 +97,9 @@ function mapModelProviderContinuation(
     updatedAt: row.updatedAt.toISOString()
   };
 }
+
+export const modelProviderContinuationOperations = {
+  getModelProviderContinuation,
+  getModelProviderTurnContinuation,
+  deleteModelProviderContinuation
+} satisfies StoreOperations<ModelProviderContinuationStore>;

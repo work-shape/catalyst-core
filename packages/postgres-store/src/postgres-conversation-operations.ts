@@ -21,16 +21,10 @@ import {
   type ConversationCreatedAssetInput,
   type ConversationDataStore,
   type ConversationId,
-  type ConversationListItem,
-  type SharedFromOutsideListItem,
   type ConversationsStore,
   type ConversationStore,
   type CreateConversationInput,
   type CreateMessageInput,
-  type FoundFile,
-  type ModelProviderContinuationCheckpoint,
-  type ModelProviderContinuationStore,
-  type ModelProviderTurnContinuation,
   type MoveConversationInput,
   type SetConversationProjectInput,
   type SetConversationSubjectInput,
@@ -39,6 +33,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull, ne, not, notExists, or, sql } from "drizzle-orm";
 import { lockWorkspaceProject } from "./postgres-project-operations";
 import { isPrunedRunThread } from "./postgres-pruned-run";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection, type PostgresTransaction } from "./postgres-database";
 import { writeAssistantMessageContinuations } from "./postgres-model-provider-continuation-writes";
 import { mapAssetScope, mapConversation, mapMessage, type MessageRow } from "./rows";
@@ -805,7 +800,7 @@ async function appendMessageRecord(
   return row;
 }
 
-async function listMessages(
+async function readMessages(
   db: PostgresConnection,
   input: {
     clientInstanceId: ClientInstanceId;
@@ -894,196 +889,82 @@ export async function touchConversation(
 }
 
 // The composition root supplies operations whose query modules depend on this module.
-export function createPostgresConversationsStore(
+async function markPersonalData(
   db: PostgresConnection,
-  deps: Pick<
-    ConversationsStore,
-    | "listConversationsForWorkspace"
-    | "listConversationsWithActiveRun"
-    | "listConversationsSharedFromOutside"
-    | "searchWorkspaceFiles"
-    | "listRecallConversations"
-    | "searchRecallMessages"
-    | "readRecallMessages"
-    | "deleteModelProviderContinuation"
-    | "getModelProviderContinuation"
-    | "getModelProviderTurnContinuation"
-    | "listExpiredConversations"
-    | "expireConversation"
-  >
-): ConversationsStore {
-  return {
-    async createConversation(input: CreateConversationInput): Promise<Conversation> {
-      return createConversation(db, input);
-    },
-    async getConversation(
-      clientInstanceId: ClientInstanceId,
-      conversationId: ConversationId
-    ): Promise<Conversation | undefined> {
-      return getConversation(db, clientInstanceId, conversationId);
-    },
-    async listConversationsForWorkspace(
-      input: Parameters<ConversationStore["listConversationsForWorkspace"]>[0]
-    ): Promise<Conversation[]> {
-      return deps.listConversationsForWorkspace(input);
-    },
-    async listConversationsWithActiveRun(
-      input: Parameters<ConversationStore["listConversationsWithActiveRun"]>[0]
-    ): Promise<ConversationListItem[]> {
-      return deps.listConversationsWithActiveRun(input);
-    },
-    async listConversationsSharedFromOutside(
-      input: Parameters<ConversationStore["listConversationsSharedFromOutside"]>[0]
-    ): Promise<SharedFromOutsideListItem[]> {
-      return deps.listConversationsSharedFromOutside(input);
-    },
-    async searchWorkspaceFiles(
-      input: Parameters<ConversationsStore["searchWorkspaceFiles"]>[0]
-    ): Promise<FoundFile[]> {
-      return deps.searchWorkspaceFiles(input);
-    },
-    listRecallConversations: (input) => deps.listRecallConversations(input),
-    searchRecallMessages: (input) => deps.searchRecallMessages(input),
-    readRecallMessages: (input) => deps.readRecallMessages(input),
-    async listPrivateConversationsCreatedByUser(
-      input: Parameters<ConversationStore["listPrivateConversationsCreatedByUser"]>[0]
-    ): Promise<Conversation[]> {
-      return listPrivateConversationsCreatedByUser(db, input);
-    },
-    async markPersonalData(input): Promise<void> {
-      await db.transaction(async (tx) => {
-        if (!(await lockActiveConversation(tx, input.clientInstanceId, input.conversationId))) {
-          throw personalConnectionContextError("the conversation is no longer active");
-        }
-        const conversation = await getConversation(
-          tx,
-          input.clientInstanceId,
-          input.conversationId
-        );
-        const [workspace] = conversation
-          ? await tx
-              .select()
-              .from(collaborationWorkspaces)
-              .where(
-                and(
-                  eq(collaborationWorkspaces.clientInstanceId, input.clientInstanceId),
-                  eq(collaborationWorkspaces.id, conversation.collaborationWorkspaceId)
-                )
-              )
-          : [];
-        if (!conversation || !chatReadOnlyBy(conversation, workspace, input.userId)) {
-          throw personalConnectionContextError(
-            "only the acting person may read the root conversation"
-          );
-        }
-        await tx
-          .update(conversations)
-          .set({
-            personalDataAt: sql`coalesce(${conversations.personalDataAt}, ${input.at}::timestamptz)`
-          })
+  input: Parameters<ConversationStore["markPersonalData"]>[0]
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    if (!(await lockActiveConversation(tx, input.clientInstanceId, input.conversationId))) {
+      throw personalConnectionContextError("the conversation is no longer active");
+    }
+    const conversation = await getConversation(tx, input.clientInstanceId, input.conversationId);
+    const [workspace] = conversation
+      ? await tx
+          .select()
+          .from(collaborationWorkspaces)
           .where(
             and(
-              eq(conversations.clientInstanceId, input.clientInstanceId),
-              eq(conversations.id, input.conversationId)
+              eq(collaborationWorkspaces.clientInstanceId, input.clientInstanceId),
+              eq(collaborationWorkspaces.id, conversation.collaborationWorkspaceId)
             )
-          );
-      });
-    },
-    async moveConversation(input: Parameters<ConversationStore["moveConversation"]>[0]) {
-      return moveConversation(db, input);
-    },
-    addConversationPerson(input) {
-      return addConversationPerson(db, input);
-    },
-    removeConversationPerson(input) {
-      return removeConversationPerson(db, input);
-    },
-    removePersonFromWorkspaceConversations(input) {
-      return removePersonFromWorkspaceConversations(db, input);
-    },
-    listShareCandidates(input) {
-      return listShareCandidates(db, input);
-    },
-    setConversationProject(input: SetConversationProjectInput) {
-      return setConversationProject(db, input);
-    },
-    async listExpiredConversations(input) {
-      return deps.listExpiredConversations(input);
-    },
-    async updateConversationTitle(input: {
-      clientInstanceId: ClientInstanceId;
-      conversationId: ConversationId;
-      title: string;
-      updatedAt: string;
-    }): Promise<Conversation> {
-      return updateConversationTitle(db, input);
-    },
-    async replaceConversationTitle(input): Promise<boolean> {
-      return replaceConversationTitle(db, input);
-    },
-    async setConversationSubject(input): Promise<Conversation | undefined> {
-      return setConversationSubject(db, input);
-    },
-    async addConversationDataStore(input): Promise<boolean> {
-      return addConversationDataStore(db, input);
-    },
-    async listConversationDataStores(input): Promise<ConversationDataStore[]> {
-      return listConversationDataStores(db, input);
-    },
-    async recordCreatedAsset(input): Promise<void> {
-      return recordCreatedAsset(db, input);
-    },
-    async createdAsset(input): Promise<boolean> {
-      return createdAsset(db, input);
-    },
-    async appendMessage(input: CreateMessageInput): Promise<ChatMessage> {
-      return appendMessage(db, input);
-    },
-    async appendAssistantMessage(input: AppendAssistantMessageInput): Promise<ChatMessage> {
-      return appendAssistantMessage(db, input);
-    },
-    async listMessages(input): Promise<ChatMessage[]> {
-      if (!input.forSharing) return listMessages(db, input);
-      return db.transaction(async (tx) => {
-        // Sharing and the first personal call serialize on the root, as moves do.
-        const thread = await getConversation(tx, input.clientInstanceId, input.conversationId);
-        const rootId = thread?.parentConversationId ?? input.conversationId;
-        if (!(await lockActiveConversation(tx, input.clientInstanceId, rootId)))
-          throw new AppError("NOT_FOUND", "Conversation is not available");
-        const root = await getConversation(tx, input.clientInstanceId, rootId);
-        if (root?.personalDataAt) throw personalConversationPrivateError();
-        return listMessages(tx, input);
-      });
-    },
-    async listRecentMessages(input: {
-      clientInstanceId: ClientInstanceId;
-      conversationId: ConversationId;
-      limit: number;
-    }): Promise<ChatMessage[]> {
-      return listRecentMessages(db, input);
-    },
-    async getModelProviderContinuation(
-      input: Parameters<ModelProviderContinuationStore["getModelProviderContinuation"]>[0]
-    ): Promise<ModelProviderContinuationCheckpoint | undefined> {
-      return deps.getModelProviderContinuation(input);
-    },
-    async getModelProviderTurnContinuation(
-      input: Parameters<ModelProviderContinuationStore["getModelProviderTurnContinuation"]>[0]
-    ): Promise<ModelProviderTurnContinuation | undefined> {
-      return deps.getModelProviderTurnContinuation(input);
-    },
-    async deleteModelProviderContinuation(
-      input: Parameters<ModelProviderContinuationStore["deleteModelProviderContinuation"]>[0]
-    ): Promise<void> {
-      return deps.deleteModelProviderContinuation(input);
-    },
-    async deleteConversation(
-      input: Parameters<ConversationStore["deleteConversation"]>[0]
-    ): Promise<Conversation> {
-      return deleteConversation(db, input);
-    },
-    async expireConversation(input) {
-      return deps.expireConversation(input);
+          )
+      : [];
+    if (!conversation || !chatReadOnlyBy(conversation, workspace, input.userId)) {
+      throw personalConnectionContextError("only the acting person may read the root conversation");
     }
-  };
+    await tx
+      .update(conversations)
+      .set({
+        personalDataAt: sql`coalesce(${conversations.personalDataAt}, ${input.at}::timestamptz)`
+      })
+      .where(
+        and(
+          eq(conversations.clientInstanceId, input.clientInstanceId),
+          eq(conversations.id, input.conversationId)
+        )
+      );
+  });
 }
+
+async function listMessages(
+  db: PostgresConnection,
+  input: Parameters<ConversationStore["listMessages"]>[0]
+): Promise<ChatMessage[]> {
+  if (!input.forSharing) return readMessages(db, input);
+  return db.transaction(async (tx) => {
+    // Sharing and the first personal call serialize on the root, as moves do.
+    const thread = await getConversation(tx, input.clientInstanceId, input.conversationId);
+    const rootId = thread?.parentConversationId ?? input.conversationId;
+    if (!(await lockActiveConversation(tx, input.clientInstanceId, rootId)))
+      throw new AppError("NOT_FOUND", "Conversation is not available");
+    const root = await getConversation(tx, input.clientInstanceId, rootId);
+    if (root?.personalDataAt) throw personalConversationPrivateError();
+    return readMessages(tx, input);
+  });
+}
+
+// Listing, recall, expiry and the provider continuations are in modules of their own.
+export const conversationOperations = {
+  createConversation,
+  getConversation,
+  listPrivateConversationsCreatedByUser,
+  markPersonalData,
+  moveConversation,
+  addConversationPerson,
+  removeConversationPerson,
+  removePersonFromWorkspaceConversations,
+  listShareCandidates,
+  setConversationProject,
+  updateConversationTitle,
+  replaceConversationTitle,
+  setConversationSubject,
+  addConversationDataStore,
+  listConversationDataStores,
+  recordCreatedAsset,
+  createdAsset,
+  appendMessage,
+  appendAssistantMessage,
+  listMessages,
+  listRecentMessages,
+  deleteConversation
+} satisfies Partial<StoreOperations<ConversationsStore>>;

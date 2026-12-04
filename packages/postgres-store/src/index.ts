@@ -2,6 +2,12 @@ import { createPostgresToolCodeCallsStore } from "./postgres-tool-code-call-oper
 import { createPostgresFeedbackStore } from "./postgres-feedback-operations";
 import { createPostgresPlatformReportStore } from "./postgres-platform-report-operations";
 import { createPostgresProjectStore } from "./postgres-project-operations";
+import { bindOperations } from "./bind-operations";
+import { conversationListOperations } from "./postgres-conversation-list-operations";
+import { recallOperations } from "./postgres-conversation-recall";
+import { fileSearchOperations } from "./postgres-file-search-operations";
+import { modelProviderContinuationOperations } from "./postgres-model-provider-continuation-operations";
+import { workspaceDeletionOperations } from "./postgres-workspace-deletion";
 import { createPostgresProjectFileStore } from "./postgres-project-file-operations";
 import { createPostgresWorkflowNoticesStore } from "./postgres-workflow-notices";
 import { createPostgresNoticeMailStore } from "./postgres-notice-mail";
@@ -23,28 +29,6 @@ import {
   getConfigAssetPageOrigin as getPostgresConfigAssetPageOrigin,
   listConfigAssetsFromPage as listPostgresConfigAssetsFromPage
 } from "./postgres-config-asset-origins";
-import {
-  deleteWorkspace as deletePostgresWorkspace,
-  getWorkspaceInDeletion as getPostgresWorkspaceInDeletion,
-  lockWorkspacesForOwnerChange as lockPostgresWorkspacesForOwnerChange,
-  markWorkspaceDeletionRequested as markPostgresWorkspaceDeletionRequested
-} from "./postgres-workspace-deletion";
-import {
-  deleteModelProviderContinuation as deletePostgresModelProviderContinuation,
-  getModelProviderContinuation as getPostgresModelProviderContinuation,
-  getModelProviderTurnContinuation as getPostgresModelProviderTurnContinuation
-} from "./postgres-model-provider-continuation-operations";
-import { searchWorkspaceFiles as searchPostgresWorkspaceFiles } from "./postgres-file-search-operations";
-import {
-  listRecallConversations,
-  readRecallMessages,
-  searchRecallMessages
-} from "./postgres-conversation-recall";
-import {
-  listConversationsForWorkspace as listPostgresConversationsForWorkspace,
-  listConversationsSharedFromOutside as listPostgresConversationsSharedFromOutside,
-  listConversationsWithActiveRun as listPostgresConversationsWithActiveRun
-} from "./postgres-conversation-list-operations";
 import { drizzle } from "drizzle-orm/postgres-js";
 import {
   inspectCapabilityRecordsAccess,
@@ -53,8 +37,11 @@ import {
 import postgres, { type Notice } from "postgres";
 import type {
   CapabilityRecordStore,
+  CollaborationWorkspaceStore,
+  ConversationsStore,
   DatabaseReadiness,
   Logger,
+  PagesStore,
   PlatformStores
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
@@ -63,16 +50,15 @@ import { createDatabaseReadinessCheck } from "./readiness";
 import { schema } from "./schema";
 import { createPostgresFollowUpStore } from "./postgres-follow-up-operations";
 import { createPostgresScheduledStartsStore } from "./postgres-scheduled-starts";
-import { lockActiveConversation } from "./postgres-conversation-operations";
-import { createPostgresConversationsStore } from "./postgres-conversation-operations";
-import { expireConversation, listExpiredConversations } from "./postgres-conversation-expiry";
+import { conversationOperations, lockActiveConversation } from "./postgres-conversation-operations";
+import { conversationExpiryOperations } from "./postgres-conversation-expiry";
 import { createPostgresAgentRunsStore } from "./postgres-agent-run-operations";
 import { createPostgresChildAgentRunStore } from "./postgres-child-agent-run-operations";
 import { createPostgresFilesStore } from "./postgres-file-store";
 import { createPostgresAuditStore } from "./postgres-audit-usage-operations";
 import { createPostgresUsageStore } from "./postgres-usage-ledger";
 import { createPostgresUsersStore } from "./postgres-user-operations";
-import { createPostgresWorkspacesStore } from "./postgres-collaboration-workspace-operations";
+import { workspaceOperations } from "./postgres-collaboration-workspace-operations";
 import { createPostgresApiAccessStore } from "./postgres-api-access-operations";
 import { createPostgresPersonalApiKeyStore } from "./postgres-personal-api-key-operations";
 import { createPostgresAccessStore } from "./postgres-access-operations";
@@ -93,7 +79,7 @@ import { createPostgresCentralPolicySettingsStore } from "./postgres-central-pol
 import { createPostgresAgentProposalStore } from "./postgres-agent-proposal-operations";
 import { createPostgresAgentTryConversationStore } from "./postgres-agent-try-conversation-operations";
 import { createPostgresInfrastructureChecksStore } from "./postgres-infrastructure-check-operations";
-import { createPostgresPagesStore } from "./postgres-page-operations";
+import { pageOperations } from "./postgres-page-operations";
 import { createPostgresConnectionsStore } from "./postgres-connection-operations";
 import { createPostgresDataStoreRecordsStore } from "./postgres-data-store-operations";
 import { createPostgresGuardrailsStore } from "./postgres-guardrail-operations";
@@ -169,22 +155,13 @@ function bindStores(
     return result;
   };
   return {
-    conversations: createPostgresConversationsStore(db, {
-      listConversationsForWorkspace: (input) => listPostgresConversationsForWorkspace(db, input),
-      listConversationsWithActiveRun: (input) => listPostgresConversationsWithActiveRun(db, input),
-      listConversationsSharedFromOutside: (input) =>
-        listPostgresConversationsSharedFromOutside(db, input),
-      searchWorkspaceFiles: (input) => searchPostgresWorkspaceFiles(db, input),
-      listRecallConversations: (input) => listRecallConversations(db, input),
-      searchRecallMessages: (input) => searchRecallMessages(db, input),
-      readRecallMessages: (input) => readRecallMessages(db, input),
-      deleteModelProviderContinuation: (input) =>
-        deletePostgresModelProviderContinuation(db, input),
-      getModelProviderContinuation: (input) => getPostgresModelProviderContinuation(db, input),
-      getModelProviderTurnContinuation: (input) =>
-        getPostgresModelProviderTurnContinuation(db, input),
-      listExpiredConversations: (input) => listExpiredConversations(db, input),
-      expireConversation: (input) => expireConversation(db, input)
+    conversations: bindOperations<ConversationsStore>(db, {
+      ...conversationOperations,
+      ...conversationListOperations,
+      ...fileSearchOperations,
+      ...recallOperations,
+      ...modelProviderContinuationOperations,
+      ...conversationExpiryOperations
     }),
     followUps: createPostgresFollowUpStore(db, { lockActiveConversation, enqueued }),
     scheduledStarts: createPostgresScheduledStartsStore(db),
@@ -196,11 +173,9 @@ function bindStores(
     users: createPostgresUsersStore(db),
     userOperationSettings: createPostgresUserOperationSettingsStore(db),
     centralPolicySettings: createPostgresCentralPolicySettingsStore(db),
-    workspaces: createPostgresWorkspacesStore(db, {
-      deleteWorkspace: (input) => deletePostgresWorkspace(db, input),
-      getWorkspaceInDeletion: (input) => getPostgresWorkspaceInDeletion(db, input),
-      lockWorkspacesForOwnerChange: (input) => lockPostgresWorkspacesForOwnerChange(db, input),
-      markWorkspaceDeletionRequested: (input) => markPostgresWorkspaceDeletionRequested(db, input)
+    workspaces: bindOperations<CollaborationWorkspaceStore>(db, {
+      ...workspaceOperations,
+      ...workspaceDeletionOperations
     }),
     apiAccess: createPostgresApiAccessStore(db),
     personalApiKeys: createPostgresPersonalApiKeyStore(db),
@@ -234,7 +209,7 @@ function bindStores(
     liveOnceSwitches: createPostgresLiveOnceSwitchesStore(db),
     capabilityRecords: createPostgresCapabilityRecordStore(db),
     infrastructureChecks: createPostgresInfrastructureChecksStore(db),
-    pages: createPostgresPagesStore(db),
+    pages: bindOperations<PagesStore>(db, pageOperations),
     connections: createPostgresConnectionsStore(db),
     workflowRuns: createPostgresWorkflowRunsStore(db),
     workflowStepPins: createPostgresWorkflowStepPinsStore(db),

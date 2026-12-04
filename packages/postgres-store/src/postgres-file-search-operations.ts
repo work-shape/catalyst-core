@@ -3,6 +3,7 @@ import { asConversationId, type FileSearchStore, type FoundFile } from "@work-sh
 import { containsPattern } from "./like-pattern";
 import { keysetFilter } from "./paging";
 import { listedConversations } from "./postgres-conversation-list-operations";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import {
   conversationAttachments,
@@ -32,7 +33,7 @@ interface FoundRow extends Record<string, unknown> {
  * the index on its conversation; the cost grows with the files of those conversations, which
  * are sorted to answer one page.
  */
-export async function searchWorkspaceFiles(
+async function searchWorkspaceFiles(
   db: PostgresConnection,
   input: SearchInput
 ): Promise<FoundFile[]> {
@@ -124,3 +125,7 @@ export async function searchWorkspaceFiles(
     conversation: { id: asConversationId(row.conversation_id), title: row.conversation_title }
   }));
 }
+
+export const fileSearchOperations = {
+  searchWorkspaceFiles
+} satisfies StoreOperations<FileSearchStore>;
