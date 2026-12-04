@@ -13,8 +13,7 @@ import {
   type JsonObject,
   ownerOnlyResource
 } from "@work-shape/catalyst-core";
-import type { WorkflowAssetKind } from "../asset-kinds/shared";
-import type { AssetWorkflowOptions } from "../types";
+import type { AssetWorkflowOptions, InstanceAssetKind } from "../types";
 import { accessResource, type AssetCall } from "./asset-access";
 import {
   currentRevisionOf,
@@ -35,7 +34,7 @@ export interface AssetAddress {
 
 /** What a call's address comes to once the store is read. */
 export interface AssetTarget {
-  kind: WorkflowAssetKind;
+  kind: InstanceAssetKind;
   name: string;
   scope: AssetScope;
   /** The row that carries the name in the addressed scope, a deleted one included. */
@@ -59,7 +58,7 @@ export function scopeOf(workspaceId: string | undefined): AssetScope {
 /** Resolves a name once, keeping another owner's row out of the requested scope. */
 export async function resolveAssetTarget(
   options: Pick<AssetWorkflowOptions, "clientInstanceId" | "configAssets">,
-  kind: WorkflowAssetKind,
+  kind: InstanceAssetKind,
   address: AssetAddress
 ): Promise<AssetTarget> {
   const scope = scopeOf(address.workspaceId);

@@ -27,12 +27,10 @@ import {
   type PlatformStores
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
-import {
-  readDefinitionName,
-  type PublishReach,
-  type WorkflowAssetKind
-} from "../asset-kinds/shared";
+import { readDefinitionName, type PublishReach } from "../asset-kinds/shared";
 import { unlistedDataStore } from "./action-kinds";
+import { APP_ASSET_READS } from "./app-reads";
+import type { InstanceAssetKind } from "../types";
 
 /** The id of an App: what its manifest calls `id`. Unique on the instance. */
 export const APP_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/u;
@@ -350,7 +348,7 @@ export function appWorkflowInputMisfit(
  * revision. A write moves the draft, and nobody but its writers is shown it. It belongs to one
  * workspace, is no part of the release bundle and holds no instance default.
  */
-export function createAppAssetKind(): WorkflowAssetKind {
+export function createAppAssetKind(): InstanceAssetKind {
   return {
     ...defineAssetKind({
       kind: APP_ASSET_KIND,
@@ -408,6 +406,7 @@ export function createAppAssetKind(): WorkflowAssetKind {
     },
     holdsInstanceDefault: false,
     hasWorkspaceAvailability: false,
+    reads: APP_ASSET_READS,
     prepareInteractiveUpsert: ({ next }) => next,
     missingUpsertRight: () => undefined,
     assertInteractiveUpsertAllowed: () => undefined,

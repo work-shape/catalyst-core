@@ -1,22 +1,7 @@
-import { workflowStepFacts } from "../workflows/workflow-step-facts";
-import { appCallersByWorkflow } from "../workflows/app-callers";
-import { workflowCallers } from "../workflows/workflow-callers";
-import { agentDependencyAvailability } from "./agent-dependency-availability";
-import { appAudienceReview } from "../apps/app-audience";
 import { publishHandoverGate } from "./data-handover";
-import {
-  appWorkflowClosure,
-  draftTestTargets,
-  storesPendingWith,
-  workflowPending
-} from "../apps/app-closure";
+import { draftTestTargets } from "../apps/app-closure";
 import { publishChangesOf } from "../approvals/publish-approval";
-import { APP_ASSET_KIND } from "../apps/app-kind";
 import type { AppAudience, AuditActor } from "@work-shape/catalyst-core";
-import {
-  agentConfigSchema,
-  resolveStoredAgentReferences
-} from "@work-shape/catalyst-config-schema";
 import {
   AppError,
   asCollaborationWorkspaceId,
@@ -25,9 +10,7 @@ import {
   getSubjectUserId,
   isAppError,
   isAuthenticatedServicePrincipal,
-  isOwnServerOwner,
   liveRevisionId,
-  ownerOnlyOwnerOf,
   ownerOnlyResource,
   type ActorAccess,
   type AuthenticatedIdentity,
@@ -43,13 +26,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { resolveConfigLocale } from "@work-shape/catalyst-config-schema";
 import { accessResource, decide, listedTo, type AssetCall } from "./asset-access";
-import {
-  isReleaseSync,
-  loadStoredAssets,
-  pendingSharedDrafts,
-  withPublishedConfigs
-} from "./asset-write-rules";
-import { agentsListingSkill } from "../asset-kinds/skill";
+import { isReleaseSync } from "./asset-write-rules";
 import { readRevisionFiles, readSourceFiles, type AssetFileOutput } from "./asset-files";
 import { hasSharedDrafts } from "./shared-drafts";
 import type { AddresseeNames, WorkflowAssetKind } from "../asset-kinds/shared";
@@ -60,13 +37,12 @@ import {
   type AssetAddress,
   type AssetTarget
 } from "./asset-target";
-import type { AssetWorkflowOptions } from "../types";
+import type { AssetReadQuery, AssetWorkflowOptions, InstanceAssetKind } from "../types";
 import { assetTitle } from "./asset-reference-labels";
 import { unavailablePublishNarrative } from "../publish-narrative/publish-narrator";
 import { createPlatformAssetPolicy } from "../platform/platform-asset-policy";
 import { heldCallApproverNames } from "../approvals/visible-approvers";
 import { HELD_ASSET_OPERATION } from "../approvals/held-asset-preview";
-import { SKILL_APPROVE_ACTION, skillApproveResource } from "../approvals/skill-approval";
 
 /**
  * Who is told of an agent's pending draft: a holder of `agent.write` on it, and the holder of
@@ -88,7 +64,7 @@ const DEFAULT_ASSET_LIST_LIMIT = 51;
 export interface AssetReadHost {
   target(address: AssetAddress): Promise<AssetTarget>;
   /** A kind of a module that is off does not exist here, whatever the store still holds. */
-  kind(kind: string): WorkflowAssetKind;
+  kind(kind: string): InstanceAssetKind;
   policyTargets(address: { kind: string; name?: string; workspaceId?: string }): PolicyTarget[];
 }
 
@@ -115,8 +91,9 @@ export class AssetReadWorkflow {
     call: Pick<AssetCall, "actor" | "access">,
     target: AssetTarget
   ): Promise<{ approverNames: string[] } | undefined> {
+    const decider = target.kind.reads?.heldSaveDecider;
     if (
-      target.kind.kind !== "skill" ||
+      decider === undefined ||
       isAuthenticatedServicePrincipal(call.actor) ||
       !call.access.authorize(target.kind.actions.write, target.resource).allowed
     ) {
@@ -127,12 +104,9 @@ export class AssetReadWorkflow {
       target.address
     );
     if (floor !== "approval") return undefined;
-    // A save of a stored skill files a request `skill.approve` on that skill decides too.
+    // A save of a stored asset files a request that its kind's right on it decides too.
     const stored = target.asset?.status === "active" ? target.asset : undefined;
-    const also = stored && {
-      permission: SKILL_APPROVE_ACTION,
-      resource: skillApproveResource(stored.name, stored.scope, stored.id)
-    };
+    const also = stored && decider(stored);
     return { approverNames: await heldCallApproverNames(this.options, call.actor, also) };
   }
 
@@ -271,32 +245,8 @@ export class AssetReadWorkflow {
             .map((record) => record.id)
         : []
     });
-    const health = new Map(
-      (kind.kind === "connection"
-        ? await this.options.stores.connections.listConnectionStates({
-            clientInstanceId: this.options.clientInstanceId,
-            connectionAssetIds: records.map((record) => record.id)
-          })
-        : []
-      ).map((state) => [state.connectionAssetId, state.health])
-    );
-    // A person's own server says whose it is: the reader's, or another person's by name, so a
-    // list that shows it to an admin does not read as theirs (PMCP).
-    const ownServers =
-      kind.kind === "connection" ? await this.ownServerAttributes(call, records) : undefined;
-    // How many people connected their own account to each personal Connection, from one read
-    // of the instance's sign-ins: named only on a Connection the reader may change.
-    const connectedPeople =
-      kind.kind === "connection" ? await this.connectedPeopleByConnection(records) : undefined;
-    // The Apps that start each Workflow of the page, from one pass over the Apps.
-    const appCallers =
-      kind.kind === "workflow" && records.length > 0
-        ? await appCallersByWorkflow(this.options, call.access)
-        : undefined;
-    const startedBy = (name: string) => {
-      const callers = appCallers?.get(name);
-      return callers === undefined || callers.length === 0 ? {} : { appCallers: callers };
-    };
+    // What only the kind says of the entries of this page.
+    const kindEntries = await kind.reads?.listPage?.({ options: this.options, call, records });
     return records.map((record) => {
       const resource = {
         ...accessResource(
@@ -314,24 +264,13 @@ export class AssetReadWorkflow {
         return {
           ...this.publishedSummary(kind, record, locale),
           allowed,
-          ...startedBy(record.name)
+          ...kindEntries?.entry?.(record)
         };
       }
       const summary = summarizeAsset(kind, record.name, record.config, locale);
-      // Health is a `connection.read` field; use holders see the published summary only.
-      const attributes =
-        kind.kind === "connection"
-          ? {
-              ...summary.attributes,
-              health: health.get(record.id) ?? "unknown",
-              ...ownServers?.get(record.id),
-              ...(summary.attributes?.personalSignIn === true &&
-              !ownServers?.has(record.id) &&
-              allowed.includes("write")
-                ? { connectedPeople: String(connectedPeople?.get(record.id) ?? 0) }
-                : {})
-            }
-          : summary.attributes;
+      const attributes = kindEntries?.attributes
+        ? kindEntries.attributes(record, summary.attributes, allowed)
+        : summary.attributes;
       return {
         id: record.id,
         kind: record.kind,
@@ -345,65 +284,10 @@ export class AssetReadWorkflow {
         ...(record.name === defaultName && record.scope.kind === "instance"
           ? { isDefault: true as const }
           : {}),
-        ...startedBy(record.name),
+        ...kindEntries?.entry?.(record),
         updatedAt: record.updatedAt
       };
     });
-  }
-
-  /**
-   * How many people have their own account connected to each Connection among the records, by
-   * asset id: a sign-in or an own token that stands, counted once per person.
-   */
-  private async connectedPeopleByConnection(
-    records: readonly ConfigAssetRecord[]
-  ): Promise<Map<string, number>> {
-    const counts = new Map<string, number>();
-    if (records.length === 0) return counts;
-    const { clientInstanceId, stores } = this.options;
-    const [signIns, tokens] = await Promise.all([
-      stores.connections.listConnectionBindings({ clientInstanceId }),
-      stores.connections.listConnectionOwnSecrets({ clientInstanceId })
-    ]);
-    const seen = new Set<string>();
-    for (const binding of [...signIns, ...tokens]) {
-      if (binding.state !== "connected" || binding.userId === undefined) continue;
-      if (binding.subject !== `user:${binding.userId}`) continue;
-      const key = `${binding.connectionAssetId}\n${binding.subject}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      counts.set(binding.connectionAssetId, (counts.get(binding.connectionAssetId) ?? 0) + 1);
-    }
-    return counts;
-  }
-
-  /**
-   * What a list says of each person's own server among the records, by asset id: `ownServer`
-   * is `reader` for the reader's own and `other` for another person's, which also names its
-   * owner as `ownerLabel`, the account's name now (empty for an account that is gone).
-   */
-  private async ownServerAttributes(
-    call: AssetCall,
-    records: readonly ConfigAssetRecord[]
-  ): Promise<Map<string, Record<string, string>>> {
-    const labelOf = createPersonLabelLookup(
-      this.options.stores.users,
-      this.options.clientInstanceId
-    );
-    const entries = await Promise.all(
-      records.map(async (record): Promise<[string, Record<string, string>] | undefined> => {
-        const owner = ownerOnlyOwnerOf(record.config);
-        if (owner === undefined) return undefined;
-        if (isOwnServerOwner(call.actor, record.config)) {
-          return [record.id, { ownServer: "reader" }];
-        }
-        return [
-          record.id,
-          { ownServer: "other", ownerLabel: owner === "" ? "" : await labelOf(owner, "") }
-        ];
-      })
-    );
-    return new Map(entries.filter((entry) => entry !== undefined));
   }
 
   /** The right a read of the revision the call names asks. */
@@ -427,17 +311,7 @@ export class AssetReadWorkflow {
     return decision;
   }
 
-  async get(
-    call: AssetCall,
-    address: AssetAddress & {
-      revision?: string;
-      files?: boolean;
-      audience?: AppAudience;
-      availabilityMode?: AgentAvailability["mode"];
-      availabilityPersonalWorkspaces?: string;
-      availabilityWorkspaceIds?: string;
-    }
-  ) {
+  async get(call: AssetCall, address: AssetAddress & AssetReadQuery) {
     const target = await this.readTarget(address);
     const read = this.readAction(call.access, target, address);
     call.access.require(read.action, target.resource);
@@ -446,16 +320,10 @@ export class AssetReadWorkflow {
     const publishedOnly = read.publishedView;
     if (publishedOnly) address = { ...address, revision: "published" };
     const readsDraft = readsAgentDraft(call.access, target.resource, target.kind.kind);
-    const [defaultName, availability, content, useLimits] = await Promise.all([
+    const [defaultName, availability, content] = await Promise.all([
       this.defaultName(target.kind, target.scope),
       this.availability(call, target.kind, asset.name),
-      this.revisionContent(target, asset, address, readsDraft),
-      target.kind.kind === "agent"
-        ? this.options.configAssets.store.listAgentUseLimits({
-            clientInstanceId: this.options.clientInstanceId,
-            agentName: asset.name
-          })
-        : undefined
+      this.revisionContent(target, asset, address, readsDraft)
     ]);
     // Resolve only after authorization, from the revision the caller is allowed to read.
     const runsAs = await target.kind.readRunsAs?.(content.config);
@@ -491,17 +359,24 @@ export class AssetReadWorkflow {
         : undefined);
     const publishConfirmation = review?.confirmation;
     const publishProcessing = review?.processing;
-    const appAudience =
-      target.kind.kind === "app" && locale
-        ? await appAudienceReview(
-            this.options,
-            asset,
-            call.access,
-            locale,
-            address.audience,
-            call.actor
-          )
-        : undefined;
+    // What the caller may do here, decided as each write decides it, so the page offers no
+    // action the instance refuses and hides none it allows (AD-4).
+    const allowed = allowedOn(target.kind, call, target.resource);
+    // What only the kind answers of the asset. Every kind's fields below win over its own.
+    const kindFields =
+      (await target.kind.reads?.detail?.({
+        options: this.options,
+        call,
+        kind: target.kind,
+        asset,
+        resource: target.resource,
+        config: content.config,
+        query: address,
+        publishedOnly,
+        allowed,
+        locale,
+        availability
+      })) ?? {};
     // The sentence the publish question leads with, for the revision this read returns (PUBQ-1).
     const publishNarrative = locale
       ? await this.options.operationCalls?.publishNarrator
@@ -513,53 +388,21 @@ export class AssetReadWorkflow {
             config: content.config,
             locale,
             access: call.access,
-            ...(appAudience ? { audienceLabel: appAudience.label } : {})
+            ...(kindFields.appAudience ? { audienceLabel: kindFields.appAudience.label } : {})
           })
           .catch(() => unavailablePublishNarrative(locale))
       : undefined;
-    const stepFacts =
-      target.kind.kind === "workflow"
-        ? await workflowStepFacts(
-            this.options,
-            content.config,
-            asset.name,
-            call.access,
-            // The zone and the next due time both of the published revision, which is what runs.
-            (asset.publishedConfig
-              ? target.kind.readSchedule?.(asset.publishedConfig)
-              : undefined) ?? { timeZone: this.options.config.clientInstance.timeZone ?? "UTC" }
-          )
-        : undefined;
-    const agentStatus =
-      target.kind.kind === "agent" ? await this.agentStatus(content.config) : undefined;
-    // What the caller may do here, decided as each write decides it, so the page offers no
-    // action the instance refuses and hides none it allows (AD-4).
-    const allowed = allowedOn(target.kind, call, target.resource);
-    // The agents that keep a skill from its delete, for who may delete it (SKILL-DEL-1).
-    const listedBy =
-      target.kind.kind === "skill" && allowed.includes("delete")
-        ? await this.skillListedBy(call, asset.name, locale)
-        : undefined;
     // The widening check (DS-13c), for who may publish the revision: the publish asks it again.
     // A failed check never breaks the read: the publish asks it again and refuses or holds.
     const publishHandover =
       locale && allowed.includes("publish")
-        ? await this.publishHandover(call, target.kind.kind, asset, content, address, locale).catch(
+        ? await this.publishHandover(call, target.kind, asset, content, address, locale).catch(
             () => undefined
-          )
-        : undefined;
-    // The Data Store drafts one Publish of the Workflow publishes with it, for who may (LIVE-2).
-    const publishDataStores =
-      target.kind.kind === "workflow" && !publishedOnly && allowed.includes("publish")
-        ? await storesPendingWith(
-            this.options,
-            { kind: target.kind.kind, scope: asset.scope, config: content.config },
-            call.access
           )
         : undefined;
     const saveApproval = await this.saveApproval(call, target);
     // The version the draft's head names: the newest publication, while something is live.
-    const draftsCalls = target.kind.kind === "app" || target.kind.kind === "workflow";
+    const draftsCalls = target.kind.draftCalls;
     const liveVersion =
       draftsCalls && !publishedOnly && asset.publishedRevision !== undefined
         ? await this.liveVersion(asset.id, asset.publishedRevision)
@@ -591,24 +434,9 @@ export class AssetReadWorkflow {
             effectOf
           )
         : undefined;
-    // Read-only presence: existing checkout/conversation retention and region, no new payload
-    // or audit record. Only a writer reads it; the store names current workspace co-members.
-    const appEditors =
-      target.kind.kind === "app" &&
-      !address.revision &&
-      allowed.includes("write") &&
-      !isAuthenticatedServicePrincipal(call.actor)
-        ? await this.options.configAssets.store.listOpenAssetCheckouts({
-            clientInstanceId: this.options.clientInstanceId,
-            assetId: asset.id,
-            viewerId: getSubjectUserId(call.actor),
-            activeAfter: new Date(Date.now() - 24 * 60 * 60 * 1000)
-          })
-        : undefined;
     return {
-      ...(appEditors ? { appEditors } : {}),
+      ...kindFields,
       ...(saveApproval ? { saveApproval } : {}),
-      ...(agentStatus ?? {}),
       ...(draftSummary ? { agentDraft: draftSummary } : {}),
       id: asset.id,
       kind: asset.kind,
@@ -620,36 +448,20 @@ export class AssetReadWorkflow {
         : pointersOf(target.kind, asset)),
       ...content,
       ...(runsAs === undefined ? {} : { runsAs }),
-      ...(stepFacts === undefined ? {} : { stepFacts }),
-      ...(target.kind.kind === "workflow"
-        ? {
-            workflowCallers: await workflowCallers(this.options, asset.name, call.access),
-            appCallers:
-              (await appCallersByWorkflow(this.options, call.access)).get(asset.name) ?? []
-          }
-        : {}),
       ...(liveVersion ? { liveVersion } : {}),
       ...(publishChanges ? { publishChanges } : {}),
       ...(draftTestCopies?.length ? { draftTestCopies } : {}),
-      ...(target.kind.kind === "app" && !publishedOnly && asset.publishedRevision !== undefined
-        ? { draftChangedSinceLive: asset.revision !== asset.publishedRevision }
-        : {}),
       // A Workflow's and a Knowledge Base's question and the CLI show the check's lines with
       // the rest; the App's Publish dialog reads them from `publishHandover`.
       ...(publishQuestion?.length || publishHandover
         ? { publishQuestion: [...(publishQuestion ?? []), ...(publishHandover?.lines ?? [])] }
         : {}),
       ...(publishHandover ? { publishHandover } : {}),
-      ...(publishDataStores?.length ? { publishDataStores } : {}),
       ...(publishConfirmation ? { publishConfirmation } : {}),
       ...(publishProcessing ? { publishProcessing } : {}),
       ...(publishNarrative ? { publishNarrative } : {}),
-      ...(appAudience ? { appAudience } : {}),
       ...(asset.name === defaultName ? { isDefault: true as const } : {}),
       ...(availability ? { availability } : {}),
-      ...(useLimits
-        ? { agentUse: useLimits.has(asset.name) ? ("granted" as const) : ("everyone" as const) }
-        : {}),
       ...(target.kind.hasWorkspaceAvailability
         ? {
             // A Personal Workspace's asset is offered nowhere beyond its owner (`ownerReachRefusal`),
@@ -660,28 +472,6 @@ export class AssetReadWorkflow {
               !(await this.inPersonalWorkspace(asset.scope))
           }
         : {}),
-      ...(target.kind.kind === "agent" &&
-      (call.access.authorize("agent.write", target.resource).allowed ||
-        call.access.authorize("agent.publish", target.resource).allowed)
-        ? {
-            dependencyAvailability: await agentDependencyAvailability(
-              this.options,
-              call,
-              content.config,
-              address.availabilityMode
-                ? {
-                    mode: address.availabilityMode,
-                    personalWorkspaces: address.availabilityPersonalWorkspaces === "true",
-                    collaborationWorkspaceIds: (
-                      address.availabilityWorkspaceIds?.split(",").filter(Boolean) ?? []
-                    ).map(asCollaborationWorkspaceId)
-                  }
-                : availability
-            )
-          }
-        : {}),
-      ...(listedBy?.agents.length ? { listedBy: listedBy.agents } : {}),
-      ...(listedBy?.unread ? { listedByUnread: listedBy.unread } : {}),
       allowed,
       updatedAt: asset.updatedAt
     };
@@ -698,13 +488,13 @@ export class AssetReadWorkflow {
   }
 
   /**
-   * The widening check (DS-13c) of publishing the revision read, as its publish asks it: an
-   * App's draft with each Workflow its one Publish makes live with it, as `apps.publish_review`
+   * The widening check (DS-13c) of publishing the revision read, as its publish asks it: the
+   * draft with each Workflow its one Publish makes live with it, as `apps.publish_review`
    * names them and the dialog sends them.
    */
   private async publishHandover(
     call: AssetCall,
-    kind: string,
+    kind: InstanceAssetKind,
     asset: ConfigAssetRecord,
     content: { config: JsonObject; contentRevision?: number },
     address: { audience?: AppAudience },
@@ -712,24 +502,14 @@ export class AssetReadWorkflow {
   ) {
     const revision = content.contentRevision ?? asset.revision;
     const workflows =
-      kind === APP_ASSET_KIND && revision === asset.revision
-        ? (
-            await appWorkflowClosure(
-              this.options,
-              { scope: asset.scope, config: content.config },
-              (it) => (workflowPending(it) ? (it.config ?? undefined) : it.publishedConfig)
-            )
-          ).flatMap(({ asset: workflow }) =>
-            workflow && workflowPending(workflow)
-              ? [{ name: workflow.name, revision: workflow.revision }]
-              : []
-          )
+      kind.reads?.publishesWith && revision === asset.revision
+        ? await kind.reads.publishesWith({ options: this.options, asset, config: content.config })
         : [];
     const gate = publishHandoverGate(this.options, () => Promise.resolve(content.config));
     return gate.question(
       call,
       {
-        kind,
+        kind: kind.kind,
         name: asset.name,
         revision,
         ...(address.audience ? { audience: address.audience } : {}),
@@ -737,59 +517,6 @@ export class AssetReadWorkflow {
       },
       locale
     );
-  }
-
-  /**
-   * The agents that list the skill, as its delete refuses for them: those the caller may read
-   * by name and title, the others counted.
-   */
-  private async skillListedBy(
-    call: AssetCall,
-    name: string,
-    locale: LocaleCode | undefined
-  ): Promise<{ agents: { name: string; title: string }[]; unread: number }> {
-    const stored = await loadStoredAssets(this.options);
-    const listing = await agentsListingSkill({
-      name,
-      assets: (kind) => withPublishedConfigs(this.options, stored.assets, kind),
-      drafts: (assetIds) => pendingSharedDrafts(this.options, assetIds)
-    });
-    const readable = listing.filter(
-      (agent) =>
-        call.access.authorize(
-          "agent.read",
-          accessResource(agent.kind, agent.name, agent.scope, agent.id)
-        ).allowed
-    );
-    return {
-      agents: readable.map((agent) => ({
-        name: agent.name,
-        title: assetTitle(
-          this.options.configAssets.kinds.kinds,
-          agent.kind,
-          agent.name,
-          agent.publishedConfig ?? agent.config ?? {},
-          locale
-        )
-      })),
-      unread: listing.length - readable.length
-    };
-  }
-
-  private async agentStatus(config: unknown) {
-    const assets = await this.options.configAssets.store.listActiveConfigAssets({
-      clientInstanceId: this.options.clientInstanceId,
-      withoutSkillResources: true
-    });
-    const { agent: _effective, ...status } = resolveStoredAgentReferences(
-      agentConfigSchema.parse(config),
-      assets.filter((asset) => asset.kind === "skill").map((asset) => asset.name),
-      {
-        ...this.options.configAssets.validationRefs,
-        offToolModule: (name) => this.options.modules.offModuleOf("tool", name)
-      }
-    );
-    return status;
   }
 
   /**

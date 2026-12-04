@@ -28,9 +28,10 @@ import {
   configValuesEqual,
   readDefinitionField,
   readDefinitionName,
-  type ConfigAssetValidationRefs,
-  type WorkflowAssetKind
+  type ConfigAssetValidationRefs
 } from "./shared";
+import { AGENT_ASSET_READS } from "./agent-reads";
+import type { InstanceAssetKind } from "../types";
 
 export interface AgentAssetKindOptions {
   config: ClientInstanceConfig;
@@ -48,7 +49,7 @@ export interface AgentAssetKindOptions {
 }
 
 /** The agent kind: instructions with a model, tools and skills, usable where it is available. */
-export function createAgentAssetKind(options: AgentAssetKindOptions): WorkflowAssetKind {
+export function createAgentAssetKind(options: AgentAssetKindOptions): InstanceAssetKind {
   const policy = () => options.config.administration.agentConfiguration;
   const defaultLocale = options.config.localization.defaultLocale;
   const shippedNames = new Set(options.shippedAgentNames ?? []);
@@ -120,6 +121,7 @@ export function createAgentAssetKind(options: AgentAssetKindOptions): WorkflowAs
     inRelease: true,
     holdsInstanceDefault: true,
     hasWorkspaceAvailability: true,
+    reads: AGENT_ASSET_READS,
     references: (agent) => {
       const tools = readDefinitionField(agent, "toolNames");
       return [
