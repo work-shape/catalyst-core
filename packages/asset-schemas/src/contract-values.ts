@@ -806,6 +806,9 @@ export const CONNECTION_PROPOSAL_BINDING_STATES = [
   "not_connected"
 ] as const;
 export type ConnectionProposalBindingState = (typeof CONNECTION_PROPOSAL_BINDING_STATES)[number];
+/** How a Connection that is no OAuth sign-in takes the person's secret (CHAT-CONN-3). */
+export const CONNECTABLE_SIGN_INS = ["password", "token"] as const;
+export type ConnectableSignIn = (typeof CONNECTABLE_SIGN_INS)[number];
 
 /** What a refused call of a personal Connection needs of its person: a first or a new sign-in. */
 export const CONNECTION_SIGN_IN_NEEDS = ["not_connected", "needs_reconnect"] as const;

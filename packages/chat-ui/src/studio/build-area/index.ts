@@ -79,6 +79,12 @@ export {
   type ConnectCard,
   type ConnectCardState
 } from "./connection-connect-card-model";
+export {
+  CONNECTION_CONNECT_MINE_TOOL_NAME,
+  connectedSince,
+  readConnectMineCard,
+  type ConnectMineCard
+} from "./connect-mine-card-model";
 export { connectionReadyMessage, type ConnectionReadyOutcome } from "./connection-ready";
 export * from "./connection-give";
 export {

@@ -212,6 +212,15 @@ export const connectionCreate = defineTranslations({
     "connectionCreate.connectCardAskAdminUse":
       "You may not use {title} here yet; ask your administration.",
     "connectionCreate.connectCardTold": "{title} is connected.",
+    "connectionCreate.connectMineReader": "Only the person who asked connects their own account.",
+    "connectionCreate.connectMinePassword":
+      "Enter the password again under your connections. The agent then carries on.",
+    "connectionCreate.connectMineToken":
+      "Paste the token again under your connections. The agent then carries on.",
+    "connectionCreate.connectMinePasswordFirst":
+      "Enter the password under your connections. The agent then carries on.",
+    "connectionCreate.connectMineTokenFirst":
+      "Paste the token under your connections. The agent then carries on.",
     "connectionCreate.readyTools":
       "{title} is connected ({name}), {count} tools approved for {surfaces}: {tools}.",
     "connectionCreate.readyToolsOne":
@@ -439,6 +448,16 @@ export const connectionCreate = defineTranslations({
     "connectionCreate.connectCardAskAdminUse":
       "Du darfst {title} hier noch nicht nutzen; frag deine Administration.",
     "connectionCreate.connectCardTold": "{title} ist verbunden.",
+    "connectionCreate.connectMineReader":
+      "Nur die Person, die danach gefragt hat, verbindet ihr eigenes Konto.",
+    "connectionCreate.connectMinePassword":
+      "Gib das Passwort unter deinen Verbindungen neu ein. Danach macht der Agent weiter.",
+    "connectionCreate.connectMineToken":
+      "Füg den Token unter deinen Verbindungen neu ein. Danach macht der Agent weiter.",
+    "connectionCreate.connectMinePasswordFirst":
+      "Gib das Passwort unter deinen Verbindungen ein. Danach macht der Agent weiter.",
+    "connectionCreate.connectMineTokenFirst":
+      "Füg den Token unter deinen Verbindungen ein. Danach macht der Agent weiter.",
     "connectionCreate.readyTools":
       "{title} ist verbunden ({name}), {count} Werkzeuge freigegeben für {surfaces}: {tools}.",
     "connectionCreate.readyToolsOne":

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button, Card, ConnectionIcon, FormNotice, ServiceMark } from "@work-shape/catalyst-ui";
 import {
   useInvalidatePersonalConnections,
@@ -118,7 +118,11 @@ const LINES: Record<Exclude<ConnectCardState, "connected">, TranslationKey> = {
   ask_admin: "connectionCreate.connectCardAskAdmin"
 };
 
-/** The card as it shows one state. Without `signIn` or `onSetup` it has no button. */
+/**
+ * The card as it shows one state. Without `signIn`, `onSetup` or an `action` it has no button.
+ * A variant that connects in another way (an own mailbox, CHAT-CONN-3) gives its own mark,
+ * line, button and the body it holds.
+ */
 export function ConnectionConnectCardView({
   title,
   name,
@@ -127,7 +131,11 @@ export function ConnectionConnectCardView({
   account,
   signIn,
   onSetup,
-  unusable = false
+  unusable = false,
+  mark,
+  text,
+  action,
+  children
 }: {
   title: string;
   name: string;
@@ -140,6 +148,14 @@ export function ConnectionConnectCardView({
   account?: string;
   signIn?: ConnectionSignIn;
   onSetup?: (() => Promise<ConnectionDraftOpening>) | undefined;
+  /** In place of the service's mark. */
+  mark?: ReactNode;
+  /** In place of the state's line while it is not connected. */
+  text?: string;
+  /** In place of the state's button. */
+  action?: ReactNode;
+  /** Held under the head: a variant's form. */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [opening, setOpening] = useState(false);
@@ -158,9 +174,11 @@ export function ConnectionConnectCardView({
       ? account
         ? t("personalConnections.stateConnected", { account })
         : t("personalConnections.stateConnectedUnnamed")
-      : state === "ask_admin" && unusable
-        ? t("connectionCreate.connectCardAskAdminUse", { title })
-        : t(LINES[state], { title });
+      : text !== undefined
+        ? text
+        : state === "ask_admin" && unusable
+          ? t("connectionCreate.connectCardAskAdminUse", { title })
+          : t(LINES[state], { title });
   const phase = signIn?.state.phase;
   const setup = () => {
     if (!onSetup) return;
@@ -172,7 +190,9 @@ export function ConnectionConnectCardView({
       .finally(() => setOpening(false));
   };
   const button =
-    (state === "connect" || state === "reconnect") && signIn ? (
+    action !== undefined ? (
+      action
+    ) : (state === "connect" || state === "reconnect") && signIn ? (
       phase === "waiting" ? (
         <Button size="sm" variant="outline" data-sign-in-cancel="" onClick={signIn.cancel}>
           {t("connectionSignIn.cancel")}
@@ -208,7 +228,9 @@ export function ConnectionConnectCardView({
       data-connection={name}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
-        {service ? (
+        {mark !== undefined ? (
+          mark
+        ) : service ? (
           <ConnectionIcon size="lg" service={service} />
         ) : (
           <ServiceMark name={title} size="lg" showName={false} />
@@ -224,6 +246,7 @@ export function ConnectionConnectCardView({
       {signIn && (phase === "waiting" || phase === "failed") ? (
         <SignInBody signIn={signIn} />
       ) : null}
+      {children}
       {setupFailed ? (
         <FormNotice tone="error">{t("connectionCreate.draftCardFailed")}</FormNotice>
       ) : null}

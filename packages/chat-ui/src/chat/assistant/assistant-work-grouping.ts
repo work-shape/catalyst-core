@@ -8,6 +8,10 @@ import {
   readConnectionProposal
 } from "../../studio/build-area/connection-draft";
 import { connectCardOfRefusal } from "../../studio/build-area/connection-connect-card-model";
+import {
+  CONNECTION_CONNECT_MINE_TOOL_NAME,
+  readConnectMineCard
+} from "../../studio/build-area/connect-mine-card-model";
 import { readOwnServerProposal } from "../../studio/build-area/own-server-model";
 import {
   CONNECTION_OFFER_TOOL_NAME,
@@ -283,7 +287,10 @@ function isConnectionDraftCard(part: {
           readOwnServerProposal(part.result) !== undefined)) ||
       // The offer of a Connection's tools to an agent is how the person gives them: it stays.
       (part.toolName === CONNECTION_OFFER_TOOL_NAME &&
-        readConnectionOffer(part.result) !== undefined))
+        readConnectionOffer(part.result) !== undefined) ||
+      // The card of what the person asked to connect themself is how they do it (CHAT-CONN-3).
+      (part.toolName === CONNECTION_CONNECT_MINE_TOOL_NAME &&
+        readConnectMineCard(part.result) !== undefined))
   );
 }
 
