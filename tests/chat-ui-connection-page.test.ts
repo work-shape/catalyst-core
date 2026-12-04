@@ -768,12 +768,12 @@ describe("Connection page", () => {
     ).toEqual(["agent"]);
     const all = connectionAsset("feedback-mailbox", {
       ...asset.config,
-      operations: [
-        { name: "list_folders", effect: "reading", exposure: ["agent"], enabled: true },
-        { name: "search_messages", effect: "reading", exposure: ["agent"], enabled: true },
-        { name: "get_message", effect: "reading", exposure: ["agent"], enabled: true },
-        { name: "create_draft", effect: "changing", exposure: ["agent"], enabled: true }
-      ]
+      operations: (createImapConnectorType().catalog ?? []).map((operation) => ({
+        name: operation.name,
+        effect: operation.proposedEffect,
+        exposure: ["agent" as const],
+        enabled: true
+      }))
     });
     expect(renderPage({ asset: all, detail, types: imap })).not.toContain(
       "data-connection-type-tools"

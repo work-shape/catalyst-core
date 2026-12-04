@@ -133,6 +133,7 @@ describe("the Connector type imap", () => {
     password: string;
     folders?: string[];
     draftsFolder?: string;
+    wholeMailbox?: true;
     username?: string;
     allow?: { host: string; port: number; protocol: "imaps" | "https" }[];
   }
@@ -147,7 +148,7 @@ describe("the Connector type imap", () => {
         host: HOST,
         port: setup.port,
         username: setup.username ?? USERNAME,
-        folders: setup.folders ?? ["INBOX"],
+        ...(setup.wholeMailbox ? { wholeMailbox: true } : { folders: setup.folders ?? ["INBOX"] }),
         ...(setup.draftsFolder === undefined ? {} : { draftsFolder: setup.draftsFolder })
       },
       authScheme: "password",
@@ -156,7 +157,10 @@ describe("the Connector type imap", () => {
         { name: "list_folders", effect: "reading", exposure: ["agent"], enabled: true },
         { name: "search_messages", effect: "reading", exposure: ["agent"], enabled: true },
         { name: "get_message", effect: "reading", exposure: ["agent"], enabled: true },
-        { name: "create_draft", effect: "changing", exposure: ["agent"], enabled: true }
+        { name: "create_draft", effect: "changing", exposure: ["agent"], enabled: true },
+        { name: "move_message", effect: "changing", exposure: ["agent"], enabled: true },
+        { name: "mark_read", effect: "changing", exposure: ["agent"], enabled: true },
+        { name: "flag_messages", effect: "changing", exposure: ["agent"], enabled: true }
       ]
     });
     await applyAtCurrentRevisions(stores.configAssets, {
@@ -396,6 +400,85 @@ describe("the Connector type imap", () => {
       const since = pageOf(await w.execute("search_messages", { since: "2026-10-02" }));
       expect(since.items.map((item) => item.subject)).toEqual(["Invoice May", "Invoice April"]);
     });
+
+    it("filters by recipient, unread and flagged on the server, and answers to and flagged", async () => {
+      const server = await serve({
+        INBOX: inbox([
+          message(1, { to: [person("team")], flags: ["\\Flagged"] }),
+          message(2, { to: [person("team")], flags: ["\\Flagged", "\\Seen"] }),
+          message(3, { to: [person("team")] }),
+          message(4, { flags: ["\\Flagged"] })
+        ])
+      });
+      const w = await connect({ port: server.port, password: server.password });
+      const found = pageOf(
+        await w.execute("search_messages", { to: "team", unread: true, flagged: true })
+      );
+      expect(found.items).toEqual([
+        expect.objectContaining({ subject: "Request 1", to: "team@example.test", flagged: true })
+      ]);
+      const search = required(server.commands.find((command) => command.name === "UID SEARCH"));
+      expect(search.args).toMatch(/TO team/u);
+      expect(search.args).toMatch(/UNSEEN/u);
+      expect(search.args).toMatch(/FLAGGED/u);
+      expect(server.flagsOf("INBOX", 1)).toEqual(["\\Flagged"]);
+    });
+
+    it("narrows to attachments on the server, confirms each from its structure and pages exactly", async () => {
+      const withFile = (uid: number) =>
+        message(uid, {
+          body: {
+            type: "multipart/mixed",
+            children: [
+              plain("See the file."),
+              { type: "application/pdf", disposition: "attachment", filename: "a.pdf", body: "x" }
+            ]
+          }
+        });
+      const server = await serve({
+        INBOX: inbox([
+          withFile(1),
+          message(2),
+          message(3, { body: { type: "multipart/mixed", children: [plain("Only text.")] } }),
+          withFile(4)
+        ])
+      });
+      const w = await connect({ port: server.port, password: server.password });
+      const first = pageOf(await w.execute("search_messages", { hasAttachments: true, limit: 2 }));
+      expect(first.items.map((item) => item.subject)).toEqual(["Request 4"]);
+      const second = pageOf(
+        await w.execute("search_messages", {
+          hasAttachments: true,
+          limit: 2,
+          cursor: required(first.nextCursor)
+        })
+      );
+      expect(second.items.map((item) => item.subject)).toEqual(["Request 1"]);
+      expect(second.nextCursor).toBeUndefined();
+      const search = required(server.commands.find((command) => command.name === "UID SEARCH"));
+      expect(search.args).toMatch(/HEADER CONTENT-TYPE multipart\/mixed/u);
+    });
+
+    it("answers a message's folder, thread ids and flags, and changes none", async () => {
+      const server = await serve({
+        INBOX: inbox([
+          message(6, {
+            flags: ["\\Flagged", "\\Answered"],
+            references: "<m1@example.test> <m4@example.test>"
+          })
+        ])
+      });
+      const w = await connect({ port: server.port, password: server.password });
+      const [found] = pageOf(await w.execute("search_messages", {})).items;
+      const read = messageOf(await w.execute("get_message", { id: required(found).id }));
+      expect(read).toMatchObject({
+        folder: "INBOX",
+        references: ["<m1@example.test>", "<m4@example.test>"],
+        flags: { seen: false, flagged: true, answered: true, draft: false }
+      });
+      expect(server.flagsOf("INBOX", 6)).toEqual(["\\Answered", "\\Flagged"]);
+      expect(sent(server)).not.toContain("SELECT");
+    });
   });
 
   describe("the folder boundary", () => {
@@ -563,6 +646,96 @@ describe("the Connector type imap", () => {
       expect(sent(server)).not.toContain("SELECT");
     });
 
+    it("replies to all: To from Reply-To and the other recipients, Cc kept, without the own address, Re: subject", async () => {
+      const server = await serve({
+        INBOX: inbox([
+          message(4, {
+            replyTo: [person("replies", "Replies")],
+            to: [person("desk"), person("colleague", "A Colleague")],
+            cc: [person("boss")]
+          })
+        ]),
+        Drafts: { uidValidity: 9, messages: [] }
+      });
+      const w = await connect({
+        port: server.port,
+        password: server.password,
+        draftsFolder: "Drafts"
+      });
+      const [found] = pageOf(await w.execute("search_messages", {})).items;
+      await w.execute("create_draft", {
+        inReplyToId: required(found).id,
+        replyAll: true,
+        text: "Thanks."
+      });
+      const draft = draftOf(required(server.appends[0]).raw);
+      expect(draft.to).toBe(
+        '"Replies" <replies@example.test>, "A Colleague" <colleague@example.test>'
+      );
+      expect(draft.headers.get("cc")).toBe("boss@example.test");
+      expect(draft.subject).toBe("Re: Request 4");
+      expect(draft.headers.get("in-reply-to")).toBe("<m4@example.test>");
+      expect(server.flagsOf("INBOX", 4)).toEqual([]);
+    });
+
+    it("forwards: Fwd: subject, the original's header block and text quoted below, read with PEEK", async () => {
+      const server = await serve({
+        INBOX: inbox([message(3, { cc: [person("boss")] })]),
+        Drafts: { uidValidity: 9, messages: [] }
+      });
+      const w = await connect({
+        port: server.port,
+        password: server.password,
+        draftsFolder: "Drafts"
+      });
+      const [found] = pageOf(await w.execute("search_messages", {})).items;
+      await w.execute("create_draft", {
+        forwardId: required(found).id,
+        to: ["office@example.test"],
+        text: "For you."
+      });
+      const draft = draftOf(required(server.appends[0]).raw);
+      expect(draft.subject).toBe("Fwd: Request 3");
+      expect(draft.to).toBe("office@example.test");
+      expect(draft.headers.has("in-reply-to")).toBe(false);
+      expect(draft.text).toBe(
+        [
+          "For you.",
+          "",
+          "---------- Forwarded message ----------",
+          "From: Sender 3 <sender3@example.test>",
+          `Date: ${at(3).toUTCString()}`,
+          "Subject: Request 3",
+          "To: desk@example.test",
+          "Cc: boss@example.test",
+          "",
+          "Body of message 3."
+        ].join("\r\n")
+      );
+      expect(server.flagsOf("INBOX", 3)).toEqual([]);
+      expect(sent(server)).not.toContain("SELECT");
+    });
+
+    it("refuses a reply and forward at once, replyAll without a reply and a new draft without subject, before it connects", async () => {
+      const server = await serve({ INBOX: inbox([]), Drafts: { uidValidity: 1, messages: [] } });
+      const w = await connect({
+        port: server.port,
+        password: server.password,
+        draftsFolder: "Drafts"
+      });
+      const id = Buffer.from(JSON.stringify([1, "INBOX", "7", 1])).toString("base64url");
+      const inputs: JsonObject[] = [
+        { text: "x", inReplyToId: id, forwardId: id },
+        { text: "x", subject: "Hello", replyAll: true },
+        { text: "x" }
+      ];
+      for (const input of inputs)
+        expect(await reasonOf(w.execute("create_draft", input)), JSON.stringify(input)).toBe(
+          "input_invalid"
+        );
+      expect(server.connections()).toBe(0);
+    });
+
     it("refuses a header written into a value, and an answered id outside the boundary, before it connects", async () => {
       const server = await serve({ INBOX: inbox([]), Drafts: { uidValidity: 1, messages: [] } });
       const w = await connect({
@@ -614,6 +787,139 @@ describe("the Connector type imap", () => {
         draftsFolder: "Drafts"
       });
       expect(await reasonOf(w.test())).toBe("folder_not_found");
+    });
+  });
+
+  describe("changing messages", () => {
+    const folders = ["INBOX", "Archive"];
+
+    it("moves a message with UID MOVE and answers its new id", async () => {
+      const server = await serve(
+        { INBOX: inbox([message(1)]), Archive: inbox([message(5)], 11) },
+        { capabilities: ["MOVE", "UIDPLUS"] }
+      );
+      const w = await connect({ port: server.port, password: server.password, folders });
+      const [found] = pageOf(await w.execute("search_messages", {})).items;
+      const moved = z
+        .object({ id: z.string() })
+        .parse(await w.execute("move_message", { id: required(found).id, folder: "Archive" }));
+      expect(required(server.folders.INBOX).messages).toEqual([]);
+      const read = messageOf(await w.execute("get_message", { id: moved.id }));
+      expect(read).toMatchObject({ folder: "Archive", subject: "Request 1" });
+      expect(sent(server)).toContain("UID MOVE");
+      expect(sent(server).some((name) => name.includes("EXPUNGE"))).toBe(false);
+    });
+
+    it("without MOVE copies and expunges that one message, never another marked deleted", async () => {
+      const server = await serve(
+        {
+          INBOX: inbox([message(1), message(2, { flags: ["\\Deleted"] })]),
+          Archive: inbox([])
+        },
+        { capabilities: ["UIDPLUS"] }
+      );
+      const w = await connect({ port: server.port, password: server.password, folders });
+      const one = Buffer.from(JSON.stringify([1, "INBOX", "7", 1])).toString("base64url");
+      await w.execute("move_message", { id: one, folder: "Archive" });
+      expect(required(server.folders.INBOX).messages.map((entry) => entry.uid)).toEqual([2]);
+      expect(required(server.folders.Archive).messages.map((entry) => entry.subject)).toEqual([
+        "Request 1"
+      ]);
+      expect(sent(server)).toEqual(expect.arrayContaining(["UID COPY", "UID EXPUNGE"]));
+      expect(sent(server)).not.toContain("EXPUNGE");
+    });
+
+    it("refuses a move the server cannot keep to one message, and leaves it where it is", async () => {
+      const server = await serve({ INBOX: inbox([message(1)]), Archive: inbox([]) });
+      const w = await connect({ port: server.port, password: server.password, folders });
+      const one = Buffer.from(JSON.stringify([1, "INBOX", "7", 1])).toString("base64url");
+      expect(await reasonOf(w.execute("move_message", { id: one, folder: "Archive" }))).toBe(
+        "move_unsupported"
+      );
+      expect(required(server.folders.INBOX).messages).toHaveLength(1);
+      expect(sent(server).some((name) => /COPY|MOVE|STORE|EXPUNGE/u.test(name))).toBe(false);
+    });
+
+    it("refuses a move to a folder outside the boundary before it connects", async () => {
+      const server = await serve({ INBOX: inbox([message(1)]), Private: inbox([]) });
+      const w = await connect({ port: server.port, password: server.password });
+      const one = Buffer.from(JSON.stringify([1, "INBOX", "7", 1])).toString("base64url");
+      expect(await reasonOf(w.execute("move_message", { id: one, folder: "Private" }))).toBe(
+        "folder_not_found"
+      );
+      expect(server.connections()).toBe(0);
+    });
+
+    it("marks messages read or unread and counts only those that changed", async () => {
+      const server = await serve({
+        INBOX: inbox([message(1, { flags: ["\\Seen"] }), message(2)])
+      });
+      const w = await connect({ port: server.port, password: server.password });
+      const ids = pageOf(await w.execute("search_messages", {})).items.map((item) => item.id);
+      expect(await w.execute("mark_read", { ids, read: true })).toEqual({ changed: 1 });
+      expect([server.flagsOf("INBOX", 1), server.flagsOf("INBOX", 2)]).toEqual([
+        ["\\Seen"],
+        ["\\Seen"]
+      ]);
+      expect(await w.execute("mark_read", { ids, read: false })).toEqual({ changed: 2 });
+      expect(server.flagsOf("INBOX", 1)).toEqual([]);
+      expect(sent(server)).toContain("SELECT");
+    });
+
+    it("flags a message and removes the flag", async () => {
+      const server = await serve({ INBOX: inbox([message(1)]) });
+      const w = await connect({ port: server.port, password: server.password });
+      const ids = pageOf(await w.execute("search_messages", {})).items.map((item) => item.id);
+      expect(await w.execute("flag_messages", { ids, flagged: true })).toEqual({ changed: 1 });
+      expect(server.flagsOf("INBOX", 1)).toEqual(["\\Flagged"]);
+      expect(await w.execute("flag_messages", { ids, flagged: false })).toEqual({ changed: 1 });
+      expect(server.flagsOf("INBOX", 1)).toEqual([]);
+    });
+
+    it("refuses ids of two folders before it connects", async () => {
+      const server = await serve({ INBOX: inbox([message(1)]), Archive: inbox([message(1)]) });
+      const w = await connect({ port: server.port, password: server.password, folders });
+      const id = (folder: string) =>
+        Buffer.from(JSON.stringify([1, folder, "7", 1])).toString("base64url");
+      expect(
+        await reasonOf(w.execute("mark_read", { ids: [id("INBOX"), id("Archive")], read: true }))
+      ).toBe("input_invalid");
+      expect(server.connections()).toBe(0);
+    });
+
+    it("creates a folder inside another of the whole mailbox, and answers one that exists as it is", async () => {
+      const server = await serve({ INBOX: inbox([]), Projects: inbox([]) });
+      const w = await connect({ port: server.port, password: server.password, wholeMailbox: true });
+      expect(await w.execute("create_folder", { name: "Done", parent: "Projects" })).toEqual({
+        folder: "Projects/Done",
+        created: true
+      });
+      expect(server.folders["Projects/Done"]).toBeDefined();
+      expect(await w.execute("create_folder", { name: "Projects" })).toEqual({
+        folder: "Projects",
+        created: false
+      });
+      expect(await reasonOf(w.execute("create_folder", { name: "a/b" }))).toBe("input_invalid");
+      expect(await reasonOf(w.execute("create_folder", { name: "x", parent: "Gone" }))).toBe(
+        "folder_not_found"
+      );
+      expect(sent(server).filter((name) => name === "CREATE")).toHaveLength(1);
+    });
+
+    it("creates no folder where the boundary is a list of folders, at save and at call", async () => {
+      expect(
+        type.operationRefusal?.(
+          "create_folder",
+          { host: HOST, port: 993, username: USERNAME, folders: ["INBOX"] },
+          "shared"
+        )
+      ).toMatch(/wholeMailbox/u);
+      const server = await serve({ INBOX: inbox([]) });
+      const w = await connect({ port: server.port, password: server.password });
+      expect(await reasonOf(w.execute("create_folder", { name: "Done" }))).toBe(
+        "operation_disabled"
+      );
+      expect(server.connections()).toBe(0);
     });
   });
 
@@ -759,7 +1065,11 @@ describe("the Connector type imap", () => {
         list_folders: "reading",
         search_messages: "reading",
         get_message: "reading",
-        create_draft: "changing"
+        create_draft: "changing",
+        move_message: "changing",
+        mark_read: "changing",
+        flag_messages: "changing",
+        create_folder: "changing"
       });
     });
   });

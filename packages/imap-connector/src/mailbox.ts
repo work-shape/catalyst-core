@@ -24,8 +24,10 @@ import type { ImapSettings } from "./settings";
 //   TLS name and the certificate checked against it. The transport has no upgrade, so a server
 //   that asks for STARTTLS gets none, and nothing goes out before the handshake.
 // - Folders are opened with EXAMINE (read-only) and every body section is read with
-//   BODY.PEEK, never BINARY: the server keeps every flag as it was. The one write is APPEND
-//   of a draft, which adds a message and changes none.
+//   BODY.PEEK, never BINARY: the server keeps every flag as it was. A changing operation opens
+//   its folder with SELECT and changes only the UIDs it names: a STORE of one flag, a MOVE,
+//   or, without MOVE, a COPY and an EXPUNGE of that UID alone (UIDPLUS); never a plain
+//   EXPUNGE, which would remove every message another client marked deleted.
 // - The library logs nothing, and none of its errors leaves this file: some of them carry the
 //   command as it was sent, a login's password included, or the server's text. A failure is
 //   one reason of the platform's own.
@@ -48,6 +50,28 @@ export interface MailPart {
   children?: MailPart[];
 }
 
+/** The system flags of a message. */
+interface MailFlags {
+  seen: boolean;
+  flagged: boolean;
+  answered: boolean;
+  draft: boolean;
+}
+
+/** One flag a changing operation sets or removes. */
+export type MailFlag = "seen" | "flagged";
+
+/** One folder as the server lists it. */
+interface MailFolder {
+  path: string;
+  /** The server's hierarchy delimiter, such as `/` or `.`. */
+  delimiter?: string;
+  /** `\Drafts`, `\Sent`, `\Trash`, `\Junk`, `\Archive` and the like (RFC 6154). */
+  specialUse?: string;
+  /** False for a folder the server marks `\Noselect` or `\NonExistent`. */
+  selectable: boolean;
+}
+
 export interface MailEnvelope {
   uid: number;
   date?: string;
@@ -59,16 +83,23 @@ export interface MailEnvelope {
   messageId?: string;
   inReplyTo?: string;
   size?: number;
-  seen: boolean;
+  flags: MailFlags;
   structure?: MailPart;
 }
 
 interface MailSearch {
   from?: string;
+  to?: string;
   subject?: string;
   text?: string;
   since?: Date;
   before?: Date;
+  /** `UNSEEN` where true, `SEEN` where false. */
+  unread?: boolean;
+  /** `FLAGGED` where true, `UNFLAGGED` where false. */
+  flagged?: boolean;
+  /** Only messages whose top part is `multipart/mixed`: the server's narrowing for attachments. */
+  multipartMixed?: true;
   /** Only messages whose UID is lower: the page after a cursor. */
   belowUid?: number;
 }
@@ -76,6 +107,8 @@ interface MailSearch {
 export interface MailboxSession {
   /** Opens one folder read-only. A folder the server does not have is `folder_not_found`. */
   examine(folder: string): Promise<{ uidValidity: string }>;
+  /** Opens one folder to change it. A folder the server does not have is `folder_not_found`. */
+  select(folder: string): Promise<{ uidValidity: string }>;
   /** The UIDs that match in the folder opened last, in any order. */
   search(criteria: MailSearch): Promise<number[]>;
   /** Envelope, flags, size and structure of these UIDs; one the server lacks is left out. */
@@ -93,6 +126,18 @@ export interface MailboxSession {
   draftsFolder(): Promise<string | undefined>;
   /** The paths of every folder the server lists that can be selected, in the server's order. */
   selectableFolders(): Promise<string[]>;
+  /** Every folder the server lists. */
+  folders(): Promise<MailFolder[]>;
+  /** Creates one folder at this full path; `created` is false where it was there already. */
+  createFolder(path: string): Promise<{ created: boolean }>;
+  /** Sets or removes one flag on these UIDs of the folder selected last. */
+  setFlag(uids: readonly number[], flag: MailFlag, on: boolean): Promise<void>;
+  /**
+   * Moves one UID of the folder selected last to another folder: UID MOVE (RFC 6851), else
+   * UID COPY and UID EXPUNGE of that UID (RFC 4315). With neither, `move_unsupported`. The
+   * new UID where the server says it.
+   */
+  move(uid: number, destination: string): Promise<{ uid?: number; uidValidity?: string }>;
   /** Adds one message to a folder with these flags; the UID where the server says it. */
   append(
     folder: string,
@@ -253,7 +298,12 @@ function envelopeOf(message: FetchMessageObject): MailEnvelope {
     ...(text(envelope?.messageId) === undefined ? {} : { messageId: envelope?.messageId }),
     ...(text(envelope?.inReplyTo) === undefined ? {} : { inReplyTo: envelope?.inReplyTo }),
     ...(typeof message.size === "number" ? { size: message.size } : {}),
-    seen: message.flags?.has("\\Seen") === true,
+    flags: {
+      seen: message.flags?.has("\\Seen") === true,
+      flagged: message.flags?.has("\\Flagged") === true,
+      answered: message.flags?.has("\\Answered") === true,
+      draft: message.flags?.has("\\Draft") === true
+    },
     ...(message.bodyStructure === undefined ? {} : { structure: partOf(message.bodyStructure) })
   };
 }
@@ -262,10 +312,14 @@ function searchQueryOf(criteria: MailSearch): SearchObject {
   return {
     ...(criteria.belowUid === undefined ? { all: true } : { uid: `1:${criteria.belowUid - 1}` }),
     ...(criteria.from === undefined ? {} : { from: criteria.from }),
+    ...(criteria.to === undefined ? {} : { to: criteria.to }),
     ...(criteria.subject === undefined ? {} : { subject: criteria.subject }),
     ...(criteria.text === undefined ? {} : { text: criteria.text }),
     ...(criteria.since === undefined ? {} : { since: criteria.since }),
-    ...(criteria.before === undefined ? {} : { before: criteria.before })
+    ...(criteria.before === undefined ? {} : { before: criteria.before }),
+    ...(criteria.unread === undefined ? {} : { seen: !criteria.unread }),
+    ...(criteria.flagged === undefined ? {} : { flagged: criteria.flagged }),
+    ...(criteria.multipartMixed === true ? { header: { "content-type": "multipart/mixed" } } : {})
   };
 }
 
@@ -333,18 +387,29 @@ export async function openMailboxSession(
     await close();
     throw failureOf(error, signal);
   }
+  const open = async (folder: string, readOnly: boolean) => {
+    try {
+      const mailbox = await client.mailboxOpen(folder, { readOnly });
+      return { uidValidity: String(mailbox.uidValidity) };
+    } catch (error) {
+      const failure = libraryErrorOf(error);
+      if (!signal.aborted && (failure.mailboxMissing === true || failure.responseStatus === "NO"))
+        throw connectionCallError("folder_not_found");
+      throw failureOf(error, signal);
+    }
+  };
+  const folders = () =>
+    run(async () =>
+      (await client.list()).map((folder): MailFolder => ({
+        path: folder.path,
+        ...(text(folder.delimiter) === undefined ? {} : { delimiter: folder.delimiter }),
+        ...(text(folder.specialUse) === undefined ? {} : { specialUse: folder.specialUse }),
+        selectable: !folder.flags.has("\\Noselect") && !folder.flags.has("\\NonExistent")
+      }))
+    );
   return {
-    async examine(folder) {
-      try {
-        const mailbox = await client.mailboxOpen(folder, { readOnly: true });
-        return { uidValidity: String(mailbox.uidValidity) };
-      } catch (error) {
-        const failure = libraryErrorOf(error);
-        if (!signal.aborted && (failure.mailboxMissing === true || failure.responseStatus === "NO"))
-          throw connectionCallError("folder_not_found");
-        throw failureOf(error, signal);
-      }
-    },
+    examine: (folder) => open(folder, true),
+    select: (folder) => open(folder, false),
     search: (criteria) =>
       run(async () => {
         if (criteria.belowUid !== undefined && criteria.belowUid <= 1) return [];
@@ -411,20 +476,40 @@ export async function openMailboxSession(
         throw failureOf(error, signal);
       }
     },
-    draftsFolder: () =>
+    draftsFolder: async () =>
+      (await folders()).find((folder) => folder.specialUse === "\\Drafts" && folder.selectable)
+        ?.path,
+    folders,
+    createFolder: (path) =>
       run(async () => {
-        const folders = await client.list();
-        const drafts = folders.find(
-          (folder) => folder.specialUse === "\\Drafts" && !folder.flags.has("\\Noselect")
-        );
-        return drafts?.path;
+        const created = await client.mailboxCreate(path);
+        return { created: created.created };
       }),
-    selectableFolders: () =>
-      run(async () =>
-        (await client.list())
-          .filter((folder) => !folder.flags.has("\\Noselect") && !folder.flags.has("\\NonExistent"))
-          .map((folder) => folder.path)
-      ),
+    selectableFolders: async () =>
+      (await folders()).filter((folder) => folder.selectable).map((folder) => folder.path),
+    setFlag: (uids, flag, on) =>
+      run(async () => {
+        if (uids.length === 0) return;
+        const flags = [flag === "seen" ? "\\Seen" : "\\Flagged"];
+        const options = { uid: true, silent: true };
+        const done = on
+          ? await client.messageFlagsAdd(uids.join(","), flags, options)
+          : await client.messageFlagsRemove(uids.join(","), flags, options);
+        if (!done) throw connectionCallError("upstream_error");
+      }),
+    async move(uid, destination) {
+      // Without MOVE the library copies and then expunges, and only UID EXPUNGE (UIDPLUS) keeps
+      // that to this one message: a server with neither refuses the move.
+      if (!client.capabilities.has("MOVE") && !client.capabilities.has("UIDPLUS"))
+        throw connectionCallError("move_unsupported");
+      const moved = await run(() => client.messageMove(String(uid), destination, { uid: true }));
+      if (moved === false) throw connectionCallError("upstream_error");
+      const newUid = moved.uidMap?.get(uid);
+      return {
+        ...(newUid === undefined ? {} : { uid: newUid }),
+        ...(moved.uidValidity === undefined ? {} : { uidValidity: String(moved.uidValidity) })
+      };
+    },
     async append(folder, message, flags) {
       try {
         const appended = await client.append(folder, message, [...flags]);
