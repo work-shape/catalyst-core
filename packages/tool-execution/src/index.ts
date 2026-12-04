@@ -43,6 +43,14 @@ export {
 export { createWorkflowTestTools, WORKFLOW_TEST_TOOL_NAMES } from "./workflow-test-tools";
 export { CONNECTION_DRAFT_TOOL_NAME, createConnectionDraftTool } from "./connection-draft-tool";
 export { CONNECTION_OFFER_TOOL_NAME, createConnectionOfferTool } from "./connection-offer-tool";
+export {
+  CONNECTION_CONNECT_MINE_TOOL_NAME,
+  OWN_MAILBOX_CONNECTABLE_ID,
+  OWN_SERVER_ENTRY_CONNECTABLE_PREFIX,
+  createConnectionConnectMineTool,
+  type Connectable,
+  type ConnectableSource
+} from "./connection-connect-mine-tool";
 export { createAskQuestionTool, type AskedQuestion } from "./ask-question-tool";
 export {
   CONVERSATION_RENAME_TOOL,

@@ -6,6 +6,7 @@ import {
   SCHEDULED_START_TOOL_NAMES
 } from "@work-shape/catalyst-tool-execution";
 import { describeAgentDataTools } from "@work-shape/catalyst-agent-runtime";
+import type { PersonalConnections } from "@work-shape/catalyst-api-contract";
 import { createPlatformAssetCalls, type AssetWorkflowOptions } from "@work-shape/catalyst-server";
 import { connectionProposalCatalogue } from "./connection-proposal-catalogue";
 import {
@@ -51,6 +52,7 @@ import {
   PROJECT_INSTRUCTIONS_PATH,
   projectFolderManifest,
   projectInstructionsText,
+  type OperationResource,
   type ToolExecutionContext
 } from "@work-shape/catalyst-core";
 import {
@@ -71,8 +73,13 @@ import {
   createProjectConversationTools,
   createAppEditTool,
   APP_EDIT_TOOL_NAME,
+  createConnectionConnectMineTool,
   createConnectionDraftTool,
   createConnectionOfferTool,
+  CONNECTION_CONNECT_MINE_TOOL_NAME,
+  OWN_MAILBOX_CONNECTABLE_ID,
+  OWN_SERVER_ENTRY_CONNECTABLE_PREFIX,
+  type Connectable,
   createConnectionProposeTool,
   type OwnServerProposalEntry,
   CONNECTION_DRAFT_TOOL_NAME,
@@ -585,6 +592,11 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
       const personalNames = await personalConnectionToolNames(input, request, conversation);
       // An agent without the platform's tools is offered the proposal for its own-server
       // mode alone, where that is allowed; the tool refuses it every other mode.
+      // Every agent shows its person the Connect card of what they may connect themself
+      // (CHAT-CONN-3), in a run they started themself in a chat.
+      const connectsMine =
+        input.hasTool(CONNECTION_CONNECT_MINE_TOOL_NAME) &&
+        (await firstPartyRunOf(input, request, conversation)) !== undefined;
       const proposes =
         holds ||
         (input.hasTool(CONNECTION_PROPOSE_TOOL_NAME) &&
@@ -606,6 +618,7 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
             ]
           : []),
         ...(proposes ? [CONNECTION_PROPOSE_TOOL_NAME] : []),
+        ...(connectsMine ? [CONNECTION_CONNECT_MINE_TOOL_NAME] : []),
         ...(holds || subject?.kind === "connection"
           ? [CONNECTION_DRAFT_TOOL_NAME, CONNECTION_OFFER_TOOL_NAME]
           : []),
@@ -831,6 +844,101 @@ async function proposalAccessOf(
     : { ownServer: true, otherModes, privateChat: proposal.privateChat };
 }
 
+/** The person's own list, as `connections.mine` answers it. */
+type MyConnections = (
+  userId: string,
+  usable: (resource: OperationResource) => boolean,
+  mayAddOwn: boolean
+) => Promise<PersonalConnections>;
+
+/**
+ * What the person of a call may connect themself (CHAT-CONN-3), from their own list with their
+ * rights: the personal Connections they may use, their own servers and mailboxes among them,
+ * the own-server entries they have not added and a new mailbox, the last two where they may add
+ * their own. Only for a run they started themself in a chat, never for a subagent, a Workflow
+ * step, an unattended start or a call for someone else.
+ */
+async function connectablesOf(
+  input: ConversationOfferInput,
+  myConnections: MyConnections,
+  context: ToolExecutionContext
+): Promise<{ connectables: Connectable[]; privateChat: boolean } | undefined> {
+  const call = context.toolRequest;
+  const authorizer = input.authorizer?.();
+  if (
+    !call ||
+    !authorizer ||
+    context.subagent ||
+    context.workflowAgent ||
+    context.workflowDraft ||
+    context.unattended ||
+    context.delegatedActor
+  ) {
+    return undefined;
+  }
+  const conversation = await input.stores.conversations.getConversation(
+    context.clientInstanceId,
+    call.conversationId
+  );
+  const run =
+    conversation === undefined
+      ? undefined
+      : await firstPartyRunOf(
+          input,
+          {
+            clientInstanceId: context.clientInstanceId,
+            conversationId: call.conversationId,
+            agentToolNames: [],
+            user: context.user,
+            runId: call.agentRunId
+          },
+          conversation
+        );
+  if (run === undefined) return undefined;
+  const access = await authorizer.forActor(context.user);
+  const mine = await myConnections(
+    run.person,
+    (resource) => access.authorize(CONNECTION_ACTIONS.use, resource).allowed,
+    access.authorize(CONNECTION_ACTIONS.addOwn).allowed
+  );
+  const shown = mine.connections.filter((row) => row.ownServer?.enabled !== false);
+  const added = new Set(shown.flatMap((row) => (row.catalogue ? [row.catalogue.entry] : [])));
+  const connectables: Connectable[] = [
+    ...shown.map((row): Connectable => ({
+      kind: "connection",
+      id: row.name,
+      title: row.title,
+      ...(row.service === undefined ? {} : { service: row.service }),
+      state:
+        row.state === "connected" || row.state === "needs_reconnect" ? row.state : "not_connected"
+    })),
+    ...(mine.ownServers?.entries ?? [])
+      .filter((entry) => !added.has(entry.id))
+      .map((entry): Connectable => ({
+        kind: "own_server_entry",
+        id: `${OWN_SERVER_ENTRY_CONNECTABLE_PREFIX}${entry.id}`,
+        entry: entry.id,
+        title: textIn(entry.title, entry.id),
+        url: entry.url
+      })),
+    ...(mine.ownMailboxes?.mayAdd === true
+      ? [
+          {
+            kind: "own_mailbox" as const,
+            id: OWN_MAILBOX_CONNECTABLE_ID,
+            title: "Own mailbox (IMAP)"
+          }
+        ]
+      : [])
+  ];
+  return { connectables, privateChat: run.privateChat };
+}
+
+/** A name in words for the agent: English where there is one. */
+function textIn(text: string | { en?: string; de?: string }, fallback: string): string {
+  return typeof text === "string" ? text : (text.en ?? text.de ?? fallback);
+}
+
 export async function conversationToolNames(
   listed: readonly string[],
   offer: Awaited<ReturnType<ConversationOfferSource["offerOf"]>>
@@ -874,6 +982,8 @@ export function createPlatformTools(
           catalogue?: Catalogue;
           ownServerTools?: OwnServerTools;
           personalConnectionTools?: PersonalConnectionTools;
+          /** The person's own list, which the Connect card of any agent reads (CHAT-CONN-3). */
+          management?: { myConnections: MyConnections };
         }
       | undefined;
     /**
@@ -974,7 +1084,26 @@ export function createPlatformTools(
               connectorTypes: input.connections.connectorTypes,
               connectorType: HTTP_API_CONNECTOR_TYPE
             }),
-            createConnectionOfferTool()
+            createConnectionOfferTool(),
+            ...(input.connections.management
+              ? [
+                  createConnectionConnectMineTool({
+                    source: {
+                      of: (context) =>
+                        connectablesOf(
+                          offerInput,
+                          (userId, usable, mayAddOwn) =>
+                            input.connections?.management?.myConnections(
+                              userId,
+                              usable,
+                              mayAddOwn
+                            ) ?? Promise.resolve({ connections: [] }),
+                          context
+                        )
+                    }
+                  })
+                ]
+              : [])
           ]
         : [])
     ],
