@@ -145,9 +145,11 @@ export function countChangedFields<Form extends object>(form: Form, baseline: Fo
 export function LeaveQuestion() {
   const { t } = useTranslation();
   const open = useSyncExternalStore(subscribeLeaveGuard, leaveQuestionOpen, () => false);
+  // Nothing stands in the page while nobody is asked.
+  if (!open) return null;
   return (
     <ConfirmDialog
-      open={open}
+      open
       title={t("build.leaveTitle")}
       confirmLabel={t("build.leaveConfirm")}
       onConfirm={() => answerLeaveQuestion(true)}
