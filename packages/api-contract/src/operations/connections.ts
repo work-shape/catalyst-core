@@ -706,7 +706,13 @@ export const personalConnectionsSchema = z.object({
         )
         .optional()
     })
-    .optional()
+    .optional(),
+  /**
+   * Whether the caller may add their own mailbox over IMAP (MBX-P): as `ownServers.mayAdd`, and
+   * the operator named a mail server one may be on, under
+   * `modules.connections.ownMailboxes.hosts` or as a `public` `imaps` entry of `egress.allow`.
+   */
+  ownMailboxes: z.object({ mayAdd: z.boolean() }).optional()
 });
 export const connectionPeopleSchema = z.object({
   people: z.array(

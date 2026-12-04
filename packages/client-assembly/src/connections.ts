@@ -64,6 +64,7 @@ import {
 } from "@work-shape/catalyst-server";
 import { createImapConnectorType } from "@work-shape/catalyst-imap-connector";
 import {
+  getOwnMailboxHosts,
   getOwnServers,
   getPersonalModelRegions,
   type ClientInstanceConfig
@@ -306,14 +307,18 @@ async function buildInstanceConnections(
       "A test build: people's own MCP servers are judged by egress.allow alone, not by their own egress rule"
     );
   }
+  // The hosts of an offered entry join the operator's list; an entry only names them.
+  const allow = [...config.egress.allow, ...catalogue.egress];
+  const ownMailboxHosts = getOwnMailboxHosts(config);
   const egress = createEgressChecker({
-    // The hosts of an offered entry join the operator's list; an entry only names them.
-    allow: [...config.egress.allow, ...catalogue.egress],
+    allow,
     allowPublicHttps: config.egress.allowPublicHttps === true,
     platformStore: platformStore ?? [],
     platformStoreUnknown: platformStore === undefined,
     // A server a person adds for themselves never reaches the instance itself (PMCP-3).
     ownServersPublicHttps: ownServers.publicHttps,
+    // The mail servers a person's own mailbox may be on (MBX-P).
+    ownMailboxHosts,
     ...(ownServersByOperatorList ? { ownServersByOperatorListForTests: true } : {}),
     ...(config.instance.publicUrl === undefined ? {} : { instanceUrl: config.instance.publicUrl })
   });
@@ -363,6 +368,10 @@ async function buildInstanceConnections(
     personalModelRegions: getPersonalModelRegions(config),
     managedClients,
     ownServers,
+    // A person may add their own mailbox where the operator named a mail server for it.
+    ownMailboxesOffered:
+      ownMailboxHosts.length > 0 ||
+      allow.some((entry) => entry.protocol === "imaps" && entry.network === "public"),
     conversationFiles: {
       open: (actor, ref) => boundFiles?.open(actor, ref) ?? Promise.resolve(undefined)
     } satisfies ConnectionConversationFiles,

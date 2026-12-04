@@ -34,6 +34,8 @@ import {
   type SecretState,
   type ConnectorTypeDefinition,
   requireOwnServersOn,
+  isOwnServerOwner,
+  notOwnerError,
   endConnectionOwnSecrets,
   ownSecretSubject
 } from "@work-shape/catalyst-core";
@@ -52,6 +54,7 @@ import type {
   ConnectionOwnTokenState
 } from "@work-shape/catalyst-core";
 import { connectionCallLimits } from "./call";
+import { refuseOwnToken } from "./own-secret-refusal";
 import { egressOfConnection } from "./egress";
 import { connectionOperationStatus, type ConnectionOperationState } from "./catalog";
 import {
@@ -558,9 +561,10 @@ export function createConnectionManagement(
         });
 
   /**
-   * The reader's own token on a personal MCP Connection that takes one (PMCP-6): set, refused
-   * by the server, or not set, since when and the scheme. A token set for another address of
-   * the Connection is none for this one.
+   * The reader's own token on a personal MCP Connection that takes one (PMCP-6), or their
+   * password on their own mailbox (MBX-P): set, refused by the server, or not set, since when
+   * and the scheme. A secret set for another address or account of the Connection is none for
+   * this one.
    */
   async function ownTokenOf(
     connection: StoredConnection,
@@ -570,7 +574,7 @@ export function createConnectionManagement(
     const { authScheme } = connection.config;
     if (
       !takesOwnSecret(connection.config) ||
-      (authScheme !== "bearer" && authScheme !== "header")
+      (authScheme !== "bearer" && authScheme !== "header" && authScheme !== "password")
     ) {
       return undefined;
     }
@@ -760,9 +764,19 @@ export function createConnectionManagement(
       if (!connection) throw notFound(name);
       const { type } = connection;
       if (!type) throw connectionCallError("connection_unavailable");
-      if (connection.config.ownerOnly === true) {
+      if (connection.config.ownerOnly === true && type.probe) {
         return probeOwnServer(deps, connection, type, outer, now);
       }
+      // A person's own Connection whose type has no probe, an own mailbox (MBX-P): its owner's
+      // test logs in with the owner's own password, and nobody else's test does.
+      const ownTest = connection.config.ownerOnly === true;
+      if (ownTest) {
+        requireOwnServersOn(connection.config, deps.ownServers);
+        if (!isOwnServerOwner(actor, connection.config)) {
+          throw notOwnerError("tests it with their own password");
+        }
+      }
+      const held: { secret?: string } = {};
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), connectionCallLimits(type).callTimeoutMs);
       const onOuterAbort = () => controller.abort();
@@ -783,8 +797,10 @@ export function createConnectionManagement(
           credentials: deps.credentials ?? NO_CREDENTIALS,
           resolvePersonContext: (header, origin) =>
             resolveConnectionPersonContext(deps, connection.assetId, header, origin, actor),
+          ...(ownTest && actor !== undefined ? { personalDiscovery: { userId: actor.id } } : {}),
           signal: controller.signal
         });
+        if (ownTest) held.secret = context.credentialFor(context.target)?.secret;
         const testing = type.test(context);
         testing.catch(() => undefined);
         // A type that ignores the signal does not hold the test open past its deadline.
@@ -805,7 +821,34 @@ export function createConnectionManagement(
         if (reason === "person_context_unmapped" || reason === "personal_connection_context")
           throw connectionCallError(reason);
         status = testStatusOf(reason);
+        if (ownTest && actor !== undefined) {
+          // The owner's own password the server refused is deleted, and the binding asks for a
+          // new one, as a call's refused login does.
+          if (
+            reason === "upstream_unauthorized" &&
+            held.secret !== undefined &&
+            !controller.signal.aborted
+          ) {
+            await refuseOwnToken(deps, {
+              connectionAssetId: connection.assetId,
+              connectionName: connection.config.name,
+              connectionRevision: connection.revision,
+              subject: `user:${actor.id}`,
+              refused: held.secret,
+              correlationId: "connection_test"
+            }).catch(() => false);
+            reason = CREDENTIAL_REFUSALS.needsReconnect;
+          }
+          // No password, or a refused one: the owner types one, there is no sign-in.
+          if (
+            reason === CREDENTIAL_REFUSALS.notConnected ||
+            reason === CREDENTIAL_REFUSALS.needsReconnect
+          ) {
+            status = "token_required";
+          }
+        }
       } finally {
+        held.secret = undefined;
         clearTimeout(timer);
         outer?.removeEventListener("abort", onOuterAbort);
       }
@@ -1023,7 +1066,7 @@ export function createConnectionManagement(
         if (!type || !takesOwnSecret(config)) {
           throw secretWriteRefusal(
             CONNECTION_REFUSALS.ownSecretUnsupported,
-            "a person's own token is set on a personal MCP Connection that sends a bearer token or a header"
+            "a person's own token is set on a personal MCP Connection that sends a bearer token or a header, or their own password on their own mailbox"
           );
         }
         // An own server is its owner's alone, whatever right reached here.

@@ -57,8 +57,8 @@ export interface CreateFields {
   form: ConnectionFormState;
   /** The key, in this browser only until the dialog closes. */
   key: string;
-  /** How the key is sent: the same two ways a person's own token goes. */
-  sendAs: ConnectionOwnTokenScheme;
+  /** How the key is sent: the same two ways a person's own token goes to an MCP server. */
+  sendAs: Exclude<ConnectionOwnTokenScheme, "password">;
   /** For a REST API: a key, or an OAuth choice whose client secret is `key`. */
   auth: CreateAuth;
   /**

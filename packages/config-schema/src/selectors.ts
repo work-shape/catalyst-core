@@ -38,6 +38,14 @@ export function getOwnServers(config: ClientInstanceConfig): OwnServersSettings 
   };
 }
 
+/**
+ * The mail server patterns a person's own mailbox may be on:
+ * `modules.connections.ownMailboxes.hosts`, empty where release config names none (MBX-P).
+ */
+export function getOwnMailboxHosts(config: ClientInstanceConfig): readonly string[] {
+  return config.modules.connections?.ownMailboxes?.hosts ?? [];
+}
+
 export interface ResolvedModelSelection {
   provider: ModelProviderConfig;
   binding?: ModelBindingConfig;

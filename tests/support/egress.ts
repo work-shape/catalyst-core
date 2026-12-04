@@ -20,6 +20,7 @@ export function checkerOf(
     platformStore?: { host: string; port: number }[];
     platformStoreUnknown?: boolean;
     ownServersPublicHttps?: boolean;
+    ownMailboxHosts?: string[];
     instanceUrl?: string;
     now?: () => number;
   } = {}

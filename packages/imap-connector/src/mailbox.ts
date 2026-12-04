@@ -91,6 +91,8 @@ export interface MailboxSession {
   status(folder: string): Promise<{ messages: number; unseen: number }>;
   /** The folder the server marks as `\Drafts`, where there is one. */
   draftsFolder(): Promise<string | undefined>;
+  /** The paths of every folder the server lists that can be selected, in the server's order. */
+  selectableFolders(): Promise<string[]>;
   /** Adds one message to a folder with these flags; the UID where the server says it. */
   append(
     folder: string,
@@ -417,6 +419,12 @@ export async function openMailboxSession(
         );
         return drafts?.path;
       }),
+    selectableFolders: () =>
+      run(async () =>
+        (await client.list())
+          .filter((folder) => !folder.flags.has("\\Noselect") && !folder.flags.has("\\NonExistent"))
+          .map((folder) => folder.path)
+      ),
     async append(folder, message, flags) {
       try {
         const appended = await client.append(folder, message, [...flags]);

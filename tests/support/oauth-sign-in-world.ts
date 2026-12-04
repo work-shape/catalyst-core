@@ -220,6 +220,8 @@ export async function createOAuthWorld(
     plainPeople?: true;
     /** `modules.connections.ownServers`: people's own MCP servers (PMCP). */
     ownServers?: { enabled?: boolean; perPerson?: number };
+    /** `modules.connections.ownMailboxes`: the mail servers a person's own mailbox is on. */
+    ownMailboxes?: { hosts: string[] };
   } = {}
 ): Promise<OAuthWorld> {
   const secrets: string[] = [];
@@ -339,7 +341,8 @@ export async function createOAuthWorld(
         ...(options.personalModelRegions
           ? { personalModelRegions: options.personalModelRegions }
           : {}),
-        ...(options.ownServers ? { ownServers: options.ownServers } : {})
+        ...(options.ownServers ? { ownServers: options.ownServers } : {}),
+        ...(options.ownMailboxes ? { ownMailboxes: options.ownMailboxes } : {})
       },
       assetManagement: { enabled: true },
       personalApiKeys: { enabled: true }
