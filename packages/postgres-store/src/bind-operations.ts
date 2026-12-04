@@ -1,3 +1,6 @@
+// A new store is bound with `bindOperations`: its methods are written once, as operations, and
+// a store that needs more than the connection takes it as an argument of the function that
+// returns its operations, as `agentRunOperations(enqueued)` does.
 import type { PostgresConnection } from "./postgres-database";
 
 /**

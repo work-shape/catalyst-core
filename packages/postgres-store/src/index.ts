@@ -19,6 +19,8 @@ import {
 import postgres, { type Notice } from "postgres";
 import type {
   AgentRunsStore,
+  ApiAccessStore,
+  ApprovalsStore,
   CapabilityRecordStore,
   CollaborationWorkspaceStore,
   ConfigAssetStore,
@@ -27,7 +29,9 @@ import type {
   ExecutionWorkspacesStore,
   Logger,
   PagesStore,
-  PlatformStores
+  PlatformStores,
+  StructuredDataStore,
+  UserStore
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
 import { assertDatabaseMigrated } from "./migrations";
@@ -42,9 +46,9 @@ import { createPostgresChildAgentRunStore } from "./postgres-child-agent-run-ope
 import { createPostgresFilesStore } from "./postgres-file-store";
 import { createPostgresAuditStore } from "./postgres-audit-usage-operations";
 import { createPostgresUsageStore } from "./postgres-usage-ledger";
-import { createPostgresUsersStore } from "./postgres-user-operations";
+import { userOperations } from "./postgres-user-operations";
 import { workspaceOperations } from "./postgres-collaboration-workspace-operations";
-import { createPostgresApiAccessStore } from "./postgres-api-access-operations";
+import { apiAccessOperations } from "./postgres-api-access-operations";
 import { createPostgresPersonalApiKeyStore } from "./postgres-personal-api-key-operations";
 import { createPostgresAccessStore } from "./postgres-access-operations";
 import { createPostgresRoleStore } from "./postgres-role-operations";
@@ -54,10 +58,10 @@ import { configAssetOriginOperations } from "./postgres-config-asset-origins";
 import { agentAvailabilityOperations } from "./postgres-agent-availability";
 import { agentUseOperations } from "./postgres-agent-use";
 import { personalChatSkillOperations } from "./postgres-personal-chat-skills";
-import { createPostgresApprovalsStore } from "./postgres-approval-request-operations";
+import { approvalOperations } from "./postgres-approval-request-operations";
 import type { TransactWithStores } from "./postgres-approval-request-operations";
 import { executionWorkspaceOperations } from "./postgres-execution-workspace-operations";
-import { createPostgresStructuredDataStore } from "./postgres-structured-data-operations";
+import { structuredDataOperations } from "./postgres-structured-data-operations";
 import { createPostgresJobsStore, notifyJobsEnqueued } from "./jobs/store";
 import { createPostgresOperationRunsStore } from "./postgres-operation-run-operations";
 import { createPostgresLiveOnceSwitchesStore } from "./postgres-live-once-switch-operations";
@@ -160,14 +164,14 @@ function bindStores(
     files: createPostgresFilesStore(db, enqueued),
     audit: createPostgresAuditStore(db, workflowEvents ? enqueued : undefined),
     usage: createPostgresUsageStore(db),
-    users: createPostgresUsersStore(db),
+    users: bindOperations<UserStore>(db, userOperations),
     userOperationSettings: createPostgresUserOperationSettingsStore(db),
     centralPolicySettings: createPostgresCentralPolicySettingsStore(db),
     workspaces: bindOperations<CollaborationWorkspaceStore>(db, {
       ...workspaceOperations,
       ...workspaceDeletionOperations
     }),
-    apiAccess: createPostgresApiAccessStore(db),
+    apiAccess: bindOperations<ApiAccessStore>(db, apiAccessOperations),
     personalApiKeys: createPostgresPersonalApiKeyStore(db),
     access: createPostgresAccessStore(db, inTransaction),
     roles: createPostgresRoleStore(db),
@@ -181,11 +185,11 @@ function bindStores(
     }),
     agentProposals: createPostgresAgentProposalStore(db),
     agentTryConversations: createPostgresAgentTryConversationStore(db),
-    approvals: createPostgresApprovalsStore(db, transact),
+    approvals: bindOperations<ApprovalsStore>(db, approvalOperations(transact)),
     noticeMail: createPostgresNoticeMailStore(db),
     workflowNotices: createPostgresWorkflowNoticesStore(db),
     executionWorkspaces: bindOperations<ExecutionWorkspacesStore>(db, executionWorkspaceOperations),
-    structuredData: createPostgresStructuredDataStore(db),
+    structuredData: bindOperations<StructuredDataStore>(db, structuredDataOperations),
     jobs: createPostgresJobsStore(db, enqueued),
     operationRuns: createPostgresOperationRunsStore(db, enqueued),
     liveOnceSwitches: createPostgresLiveOnceSwitchesStore(db),
