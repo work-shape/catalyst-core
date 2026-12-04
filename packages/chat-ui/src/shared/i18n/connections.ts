@@ -16,6 +16,7 @@ export const connections = defineTranslations({
     "myConnections.description":
       "Your own accounts with other services. Only you use them, and agents only in your private chats.",
     "myConnections.addOwn": "Add your own server",
+    "myConnections.addOwnMailbox": "Add your own mailbox",
     "myConnections.empty":
       "Nothing here needs your own account yet. An administrator sets that up.",
     "myConnections.emptyMayAdd":
@@ -376,6 +377,7 @@ export const connections = defineTranslations({
     "myConnections.description":
       "Deine eigenen Konten bei anderen Diensten. Nur du nutzt sie, und Agenten nur in deinen privaten Chats.",
     "myConnections.addOwn": "Eigenen Server hinzufügen",
+    "myConnections.addOwnMailbox": "Eigenes Postfach hinzufügen",
     "myConnections.empty":
       "Noch braucht keine Verbindung dein eigenes Konto. Eine Administratorin oder ein Administrator richtet das ein.",
     "myConnections.emptyMayAdd":

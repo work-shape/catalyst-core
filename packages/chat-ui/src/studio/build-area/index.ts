@@ -106,6 +106,7 @@ export * from "./connection-operation-schema";
 export * from "./connection-sign-in-model";
 export * from "./connection-people-model";
 export * from "./own-server-model";
+export * from "./own-mailbox-model";
 export { OwnServerAddDialog, type OwnServerAdded } from "./own-servers";
 export { MyConnectionsSection } from "./my-connections";
 export * from "./my-connections-model";

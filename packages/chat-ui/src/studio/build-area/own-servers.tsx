@@ -108,7 +108,7 @@ const PROBE_REFUSALS: Record<Exclude<OwnServerProbeStep, "sign_in" | "token">, T
 };
 
 /** The Connection's stored definition and revision, as the owner may read it. */
-async function readStored(client: ApiClient, name: string) {
+export async function readStored(client: ApiClient, name: string) {
   const asset = await client.assets.get({ params: { kind: "connection", name } });
   return { config: asset.config, revision: asset.revision };
 }

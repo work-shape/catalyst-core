@@ -22,6 +22,7 @@ import type { SignInBrowser } from "./connection-sign-in";
 import { useInMyChatsSwitch } from "./in-my-chats-switch";
 import { offerText } from "./connection-typed-model";
 import { markArt, myConnectionCards } from "./my-connections-model";
+import { OwnMailboxAddDialog, OwnMailboxCard } from "./own-mailbox";
 import { ownServerAddedMessage, type OwnServerEntry } from "./own-server-model";
 import {
   takeOwnServerAdd,
@@ -66,6 +67,9 @@ export function MyConnectionsSection({
   const mayAdd = query.data?.ownServers?.mayAdd === true;
   const entries = (mayAdd ? query.data?.ownServers?.entries : undefined) ?? [];
   const [adding, setAdding] = useState<Adding>();
+  // An own mailbox (MBX-P) is offered where the operator named a mail server it may be on.
+  const mayAddMailbox = query.data?.ownMailboxes?.mayAdd === true;
+  const [addingMailbox, setAddingMailbox] = useState(false);
   const openAdd = (start: Omit<Adding, "key"> = {}) =>
     setAdding((current) => ({ ...start, key: (current?.key ?? 0) + 1 }));
   // An agent's proposal from a chat (PMCP-CHAT) opens the add screen filled, once, where the
@@ -89,12 +93,28 @@ export function MyConnectionsSection({
 
   const cards = myConnectionCards({ connections: query.data?.connections ?? [], entries });
   const from = adding?.from;
-  const addOwn = mayAdd ? (
-    <Button size="sm" variant="outline" data-own-server-add="" onClick={() => openAdd()}>
-      <Plus aria-hidden="true" />
-      {t("myConnections.addOwn")}
-    </Button>
-  ) : undefined;
+  const addOwn =
+    mayAdd || mayAddMailbox ? (
+      <span className="flex flex-wrap items-center gap-2">
+        {mayAdd ? (
+          <Button size="sm" variant="outline" data-own-server-add="" onClick={() => openAdd()}>
+            <Plus aria-hidden="true" />
+            {t("myConnections.addOwn")}
+          </Button>
+        ) : null}
+        {mayAddMailbox ? (
+          <Button
+            size="sm"
+            variant="outline"
+            data-own-mailbox-add=""
+            onClick={() => setAddingMailbox(true)}
+          >
+            <Plus aria-hidden="true" />
+            {t("myConnections.addOwnMailbox")}
+          </Button>
+        ) : null}
+      </span>
+    ) : undefined;
   const content = (
     <>
       {query.isPending ? (
@@ -125,6 +145,8 @@ export function MyConnectionsSection({
             >
               {card.kind === "account" ? (
                 <AccountCard connection={card.row} {...(browser ? { browser } : {})} />
+              ) : card.kind === "mailbox" ? (
+                <OwnMailboxCard row={card.row} />
               ) : card.kind === "own" ? (
                 <OwnServerCard
                   row={card.row}
@@ -164,6 +186,12 @@ export function MyConnectionsSection({
               }
             : {})}
           {...(browser ? { browser } : {})}
+        />
+      ) : null}
+      {addingMailbox ? (
+        <OwnMailboxAddDialog
+          operations={query.data?.ownMailboxes?.operations ?? []}
+          onClose={() => setAddingMailbox(false)}
         />
       ) : null}
     </>

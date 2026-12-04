@@ -222,7 +222,16 @@ describe("a person's own mailbox (MBX-P1)", () => {
   it("is offered to whoever may add their own server, where the operator named a mail server", async () => {
     const answer = await api("connections.mine", carol);
     expect(answer.status, answer.text).toBe(200);
-    expect(JSON.parse(answer.text)).toMatchObject({ ownMailboxes: { mayAdd: true } });
+    // With the mailbox's operations, which the add dialog's approval list shows.
+    expect(JSON.parse(answer.text)).toMatchObject({
+      ownMailboxes: {
+        mayAdd: true,
+        operations: expect.arrayContaining([
+          expect.objectContaining({ name: "list_folders", effect: "reading" }),
+          expect.objectContaining({ name: "create_draft", effect: "changing" })
+        ])
+      }
+    });
   });
 
   it("is refused in the mode user unless a person adds it for themselves", async () => {
@@ -246,6 +255,16 @@ describe("a person's own mailbox (MBX-P1)", () => {
 
     expect((await setPassword("carol-mail", password, carol, null)).status).toBe(200);
     expect(await ownPassword("carol-mail", carol)).toMatchObject({ state: "set" });
+    // The owner's list names it as their mailbox, connected.
+    expect(JSON.parse((await api("connections.mine", carol)).text)).toMatchObject({
+      connections: expect.arrayContaining([
+        expect.objectContaining({
+          name: "carol-mail",
+          state: "connected",
+          ownServer: expect.objectContaining({ mailbox: true })
+        })
+      ])
+    });
     expect(JSON.parse((await test("carol-mail", carol)).text)).toMatchObject({ status: "ready" });
     // An admin switches it off and deletes it, and never logs in with the owner's password.
     expect((await test("carol-mail", alice)).reason).toBe("not_owner");
