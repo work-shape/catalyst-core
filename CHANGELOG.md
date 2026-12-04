@@ -7,6 +7,88 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.56 — 2026-12-04
+
+### Added
+
+- **Connections:** "Add your own mailbox" under "My connections" (MBX-P-UI), beside "Add your own server", where `connections.mine` answers `ownMailboxes.mayAdd`. The dialog asks for the server, the user name and the password or app password, with the port under "Technical details". Connect saves the mailbox, sets the password and logs in once; a host the operator's list refuses, a refused login and a server that does not answer are told at their fields. The tools are then accepted from a list with every operation ticked, reading and changing. The mailbox's card shows its name, host and state, with "Replace password" and "Remove". The password is held in the browser's memory only until it is sent.
+- **Connections:** `connections.mine` lists the mailbox operations under `ownMailboxes.operations` while the caller may add a mailbox, and marks a person's own mailbox with `ownServer.mailbox`.
+- **Connections:** A person adds their own mailbox over IMAP for themselves (MBX-P1), as they add their own MCP server: `assets.put` of an `imap` Connection with `credentialMode: user`, `ownerOnly: true` and auth scheme `password`, on the right `connection.add_own` and the switch `modules.connections.ownServers.enabled`, counted in `ownServers.perPerson`. The password is the owner's own, set with `connections.set_own_secret` and bound to the server's origin and the user name; a change of either deletes it, and a login the server refuses deletes it and asks for a new one. The owner's `connections.test` logs in with it; nobody else's does (`not_owner`). A `user`-mode `imap` Connection that is not the person's own is refused (`personal_mailbox_own_only`).
+- **Connections:** The `imap` setting `wholeMailbox: true` makes every selectable folder of the mailbox its boundary; `folders` is refused beside it, and `list_folders` lists up to 200 folders, with counts for the first 50.
+- **Connections:** The release config list `modules.connections.ownMailboxes.hosts` names the mail servers a person's own mailbox may be on, as `host:port` or `*.domain:port` (one label in front, a domain of at least two labels, port required and never 143, at most 50). The egress rule of a person's own Connections admits `imaps` to a host a pattern matches or an exact `public` `imaps` entry of `egress.allow` names, with every answer public. Empty by default. `connections.mine` answers `ownMailboxes.mayAdd`.
+- **Connections:** The operations of a person's own mailbox join the owner's private chats as their own MCP servers' do, without the extra question once another Connection ran in the chat, since they are the release's own catalog.
+- **Connections:** the `imap` type gains mail operations (MBX-P2). `search_messages` filters by
+  recipient, unread, flagged and attachments and answers the first recipient and whether a
+  message is flagged; `get_message` answers its folder, thread ids and flags. New changing
+  operations: `move_message` (`UID MOVE`, else `UID COPY` and a `UID EXPUNGE` of that one
+  message; a server with neither answers `move_unsupported`), `mark_read`, `flag_messages`, and
+  `create_folder` for a Connection whose boundary is the whole mailbox. `create_draft` writes
+  replies (`to` from Reply-To or From where left out, `replyAll`, "Re:" subject) and forwards
+  (`forwardId`, "Fwd:" subject, the original's header block and text quoted). Reading still
+  changes no flag, and nothing is sent or deleted.
+- **Connections:** a release catalog entry can declare `producesConversationFiles`; its call
+  then gets `ConnectorContext.conversationFiles.save({ name, mediaType, bytes })`, which keeps
+  the bytes as a file of the calling root conversation, as if the person had attached it: it goes
+  through the instance's attachment handlers, belongs to the message that started the run, and
+  shows with the conversation's files. A type no handler takes is kept as `unsupported`, which a
+  Connection can still file or attach and the chat does not read. Only an agent's call in a
+  conversation gets it (`output_file_unavailable` otherwise); a file is at most 25 MiB
+  (`output_file_too_large`), and its name loses path parts and control characters. The bytes
+  never enter the input, an Operation Run or audit (MBX-P3).
+- **Connections:** a field of `conversationFileFields` may also be an array of strings, each one
+  conversation file checked as a single field is, at most 10 (`ConnectorContext.inputFileLists`).
+  A marked field left out names no file.
+- **Connections:** the `imap` type saves attachments (MBX-P3). `save_attachments` (reading)
+  saves one message's attachments, all of them or the named `parts`, as files of the calling
+  chat, as if the person had attached them, and answers each one's `fileId`; `read_document`
+  reads them and `create_draft` attaches them. At most 20 per call, each at most 25 MiB and 50
+  MiB together; a larger one is answered under `skipped` with `attachment_too_large`, judged by
+  the size the server reports before it is fetched, and the others are saved. Reading stays
+  `BODY.PEEK`, in pieces, and changes no flag.
+- **Connections:** `create_draft` takes `attachments`, up to 10 files of the chat by fileId or
+  workspace path, and a forward carries the original's attachments along. A draft with files is
+  `multipart/mixed` with RFC 2231 and RFC 2047 file names, and holds at most 25 MiB of
+  attachments (`draft_too_large`, and nothing is written).
+- **Connections:** a conversation file a Connection call is handed carries its name and media
+  type where the conversation knows them, and a call whose input names no file through a marked
+  field needs no conversation.
+- **Connections:** A person's connected personal Connections follow the person (PCONN-FOLLOW). A run the person starts themself in a chat only they read is offered the agent tools of every personal Connection they connected at its current address and may use (`connection.use`), also where the agent does not list them. A shared chat, another person's chat, a subagent and a Workflow step get none beyond the tools an agent lists; a changing operation still asks.
+- **Agents:** The new agent field `personalConnections` (`all` by default, `none`, or a list of Connection names) sets which of them an agent lets in. A tool the agent lists is offered as before. The person's Connections list ("Genutzt von") follows it.
+- **Connections:** On their own Connections list (`connections.mine`) each personal Connection, own MCP servers included, has `inMyChats`, the person's switch "Use in my chats", on by default. The person sets it themself in their signed-in session with `connections.set_in_my_chats` (`PUT /api/v1/me/connections/:name/in-my-chats`); a key, a service principal and an embedding host are refused. Switched off, the Connection's tools are withheld from every run for that person, also where an agent lists them; the sign-in stays and the switch outlasts a disconnect. Each change is audited as `user.connection_in_my_chats_changed`, the Connection's name and the switch only.
+- **Connections:** Each connected card of "My connections" (Studio > Connections and Settings > You > Connections), own MCP servers included, has the switch "Use in my chats" beside its buttons. Switched off, the card says so in place of the agents that use it.
+- **Agents:** The agent page's Tools section has the setting "Personal connections" beside "Your MCP servers": All, None or Selected, with one check box per personal Connection of the instance for Selected. It writes the agent field `personalConnections`.
+
+### Changed
+
+- **Users:** The password card on a person's page under Instance > Users has no password field any more, so no typed password is lost when the profile is saved. Its main action mails the person a link to set their own password. The other creates a one-time password: generated, shown once with a copy button, and changed by the person at their next sign-in, before they reach anything else. `users.password.reset` now always sets such a one-time password, and `me.password.change` refuses a new password equal to the current one. An account nobody has signed in to reads "Invited" in the header and in the status field alike.
+- **Chat:** A command the agent runs on the chat's files reads as what it does, such as "Create a PDF from the presentation", not as "Run command" and the command. `workspace.exec` takes a `summary` of a few plain words in the conversation's language, and the tool description tells the model to always set it. The command moves into the opened step. A call without a summary, such as one of an earlier chat, reads "Work on the files".
+- **Connections:** an agent's call of a shared Connection's tool that the agent's own definition
+  carries now runs for a person who may use the agent without that person holding
+  `connection.use` on the Connection (CONN-WHO-2). A deny of `connection.use` still refuses.
+  Personal Connections, own servers, API keys, service principals, Workflows and their agent
+  steps, agent previews, code tool handlers and direct calls still need `connection.use`.
+
+### Fixed
+
+- **Chat:** In a chat several people write in that is shared through its project or workspace rather than with named people, the creator's messages and their line among the chat's readers show their name, taken from their own turns, instead of "Someone".
+- **Chat:** in a wide window, scrolled messages no longer read beside or between the agent picker
+  and Share in the chat's head. The head is the page's background down to the controls and fades
+  out below them, and Share stands at the head's end again.
+
+### Database
+
+- **Users:** migration 0213 `password_change_required` adds the column
+  `password_change_required` (boolean, default `false`) to `standalone_auth_profiles`: set while
+  a person's password is one an admin created for them. A constant default, so no row is
+  rewritten and no existing account is asked to change anything. It locks the table briefly
+  and gives up after a 5 s `lock_timeout`. A rollback leaves the column unused.
+- **Connections:** migration 0212 `connection_chat_opt_outs` adds the table
+  `connection_chat_opt_outs`: one row per person and personal Connection the person keeps out of
+  their own chats (client instance, user id, Connection asset id, time). No row is on. The rows go
+  with the Connection and with the person's account. A new, empty table: its foreign keys lock
+  `config_assets` and `product_users` briefly, and it gives up after a 5 s `lock_timeout`. A
+  rollback leaves the table unused.
+
 ## 0.8.0-rc.55 — 2026-12-03
 
 ### Changed
