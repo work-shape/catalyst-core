@@ -36,7 +36,6 @@ import {
   type ConversationRunAgent,
   type CreateAgentRunInput,
   type PrepareConversationRunStartInput,
-  type PreparedConversationRunStart,
   type ConversationRunStartResult,
   type ReleaseRunStartCommandInput,
   type RunObservation,
@@ -48,13 +47,6 @@ import {
   asMessageId,
   type RunStartCommand,
   type UpdateAgentRunStatusInput,
-  type ChatMessage,
-  type AssertClaimedAgentRunInput,
-  type AgentRunStore,
-  type AppendClaimedAgentRunMessageInput,
-  type AppendClaimedRunObservationInput,
-  type RequestAgentRunCancellationInput,
-  type RunObservationStore,
   type AgentRunsStore
 } from "@work-shape/catalyst-core";
 import {
@@ -67,6 +59,7 @@ import {
 } from "./postgres-follow-up-operations";
 import { enqueueJob } from "./jobs/store";
 import { lockActiveConversation } from "./postgres-conversation-operations";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { mapAgentRun, mapMessage, mapRunObservation } from "./rows";
 import {
@@ -754,74 +747,41 @@ function mapRunStartCommand(row: typeof runStartCommands.$inferSelect): RunStart
 }
 
 /** `enqueued` is called for every job this store inserts, before its transaction commits. */
-export function createPostgresAgentRunsStore(
-  db: PostgresConnection,
-  enqueued: () => void
-): AgentRunsStore {
-  function prepare(
-    input: PrepareConversationRunStartInput & { followUp?: undefined }
-  ): Promise<PreparedConversationRunStart>;
-  function prepare(input: PrepareConversationRunStartInput): Promise<ConversationRunStartResult>;
-  async function prepare(
-    input: PrepareConversationRunStartInput
-  ): Promise<ConversationRunStartResult> {
-    let resumed = false;
-    const result = await prepareConversationRunStart(db, input, () => {
-      resumed = true;
-    });
-    if (resumed || ("run" in result && result.run.status === "queued")) enqueued();
-    return result;
-  }
+export function agentRunOperations(enqueued: () => void) {
   return {
-    async claimRunStartCommand(
-      input: ClaimRunStartCommandInput
-    ): Promise<ClaimRunStartCommandResult> {
-      return claimRunStartCommand(db, input);
+    claimRunStartCommand,
+    completeRunStartCommand,
+    releaseRunStartCommand,
+    createAgentRun,
+    getAgentRun,
+    getConversationAgentRun,
+    getActiveConversationAgentRun,
+    getLatestConversationAgentRun,
+    listConversationRunAgents,
+    updateAgentRunStatus,
+    claimAgentRunForJob,
+    renewAgentRunJobLease,
+    failLostAgentRun,
+    failAgentRunsQueuedTooLong,
+    failAgentRunsWithoutWorker,
+    listAgentRunsWithoutJob,
+    requestAgentRunCancellation,
+    listAgentRunsInProgress,
+    appendClaimedRunObservation,
+    assertClaimedAgentRun,
+    appendClaimedAgentRunMessage,
+    takeClaimedAgentRunSteers,
+    appendRunObservation,
+    listRunObservations,
+    async prepareConversationRunStart(db, input) {
+      let resumed = false;
+      const result = await prepareConversationRunStart(db, input, () => {
+        resumed = true;
+      });
+      if (resumed || ("run" in result && result.run.status === "queued")) enqueued();
+      return result;
     },
-    async completeRunStartCommand(input: CompleteRunStartCommandInput) {
-      return completeRunStartCommand(db, input);
-    },
-    async releaseRunStartCommand(input: ReleaseRunStartCommandInput): Promise<void> {
-      return releaseRunStartCommand(db, input);
-    },
-    prepareConversationRunStart: prepare,
-    async createAgentRun(input: Parameters<AgentRunStore["createAgentRun"]>[0]): Promise<AgentRun> {
-      return createAgentRun(db, input);
-    },
-    async getAgentRun(input: {
-      clientInstanceId: ClientInstanceId;
-      runId: AgentRunId;
-    }): Promise<AgentRun | undefined> {
-      return getAgentRun(db, input);
-    },
-    async getConversationAgentRun(input: {
-      clientInstanceId: ClientInstanceId;
-      conversationId: ConversationId;
-      runId: AgentRunId;
-    }): Promise<AgentRun | undefined> {
-      return getConversationAgentRun(db, input);
-    },
-    async getActiveConversationAgentRun(input: {
-      clientInstanceId: ClientInstanceId;
-      conversationId: ConversationId;
-      ownerUserId: string;
-    }): Promise<AgentRun | undefined> {
-      return getActiveConversationAgentRun(db, input);
-    },
-    async getLatestConversationAgentRun(
-      input: Parameters<AgentRunStore["getLatestConversationAgentRun"]>[0]
-    ): Promise<AgentRun | undefined> {
-      return getLatestConversationAgentRun(db, input);
-    },
-    async listConversationRunAgents(
-      input: Parameters<AgentRunStore["listConversationRunAgents"]>[0]
-    ): Promise<ConversationRunAgent[]> {
-      return listConversationRunAgents(db, input);
-    },
-    async updateAgentRunStatus(input: UpdateAgentRunStatusInput): Promise<AgentRun> {
-      return updateAgentRunStatus(db, input);
-    },
-    async recordAgentRunProject(input: Parameters<AgentRunStore["recordAgentRunProject"]>[0]) {
+    async recordAgentRunProject(db, input) {
       await db
         .update(agentRuns)
         .set({
@@ -832,64 +792,10 @@ export function createPostgresAgentRunsStore(
           and(eq(agentRuns.clientInstanceId, input.clientInstanceId), eq(agentRuns.id, input.runId))
         );
     },
-    async claimAgentRunForJob(input: Parameters<AgentRunStore["claimAgentRunForJob"]>[0]) {
-      return claimAgentRunForJob(db, input);
-    },
-    async renewAgentRunJobLease(input: Parameters<AgentRunStore["renewAgentRunJobLease"]>[0]) {
-      return renewAgentRunJobLease(db, input);
-    },
-    async failLostAgentRun(input: Parameters<AgentRunStore["failLostAgentRun"]>[0]) {
-      return failLostAgentRun(db, input);
-    },
-    async failAgentRunsQueuedTooLong(
-      input: Parameters<AgentRunStore["failAgentRunsQueuedTooLong"]>[0]
-    ) {
-      return failAgentRunsQueuedTooLong(db, input);
-    },
-    async failAgentRunsWithoutWorker(
-      input: Parameters<AgentRunStore["failAgentRunsWithoutWorker"]>[0]
-    ) {
-      return failAgentRunsWithoutWorker(db, input);
-    },
-    async listAgentRunsWithoutJob(input: Parameters<AgentRunStore["listAgentRunsWithoutJob"]>[0]) {
-      return listAgentRunsWithoutJob(db, input);
-    },
-    decideWaitingToolCall: (input) => decideWaitingToolCall(db, input, enqueued),
-    async requestAgentRunCancellation(input: RequestAgentRunCancellationInput): Promise<AgentRun> {
-      return requestAgentRunCancellation(db, input);
-    },
-    async listAgentRunsInProgress(
-      input: Parameters<AgentRunsStore["listAgentRunsInProgress"]>[0]
-    ): Promise<AgentRun[]> {
-      return listAgentRunsInProgress(db, input);
-    },
-    async appendClaimedRunObservation(
-      input: AppendClaimedRunObservationInput
-    ): Promise<RunObservation> {
-      return appendClaimedRunObservation(db, input);
-    },
-    async assertClaimedAgentRun(input: AssertClaimedAgentRunInput): Promise<AgentRun> {
-      return assertClaimedAgentRun(db, input);
-    },
-    async appendClaimedAgentRunEnd(
-      input: Parameters<AgentRunStore["appendClaimedAgentRunEnd"]>[0]
-    ) {
+    decideWaitingToolCall: (db, input) => decideWaitingToolCall(db, input, enqueued),
+    async appendClaimedAgentRunEnd(db, input) {
       await appendClaimedAgentRunEnd(db, input);
       if (input.events.some((event) => event.type === "run_completed")) enqueued();
-    },
-    async appendClaimedAgentRunMessage(
-      input: AppendClaimedAgentRunMessageInput
-    ): Promise<ChatMessage> {
-      return appendClaimedAgentRunMessage(db, input);
-    },
-    async takeClaimedAgentRunSteers(input) {
-      return takeClaimedAgentRunSteers(db, input);
-    },
-    async appendRunObservation(input: AppendRunObservationInput): Promise<RunObservation> {
-      return appendRunObservation(db, input);
-    },
-    async listRunObservations(input: Parameters<RunObservationStore["listRunObservations"]>[0]) {
-      return listRunObservations(db, input);
     }
-  };
+  } satisfies StoreOperations<AgentRunsStore>;
 }

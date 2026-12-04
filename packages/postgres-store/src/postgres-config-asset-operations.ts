@@ -24,7 +24,6 @@ import {
   type ConfigAssetRecord,
   type ConfigAssetPublicationRecord,
   type ConfigAssetRevisionRecord,
-  type ConfigAssetState,
   type ConfigAssetStore
 } from "@work-shape/catalyst-core";
 import {
@@ -44,6 +43,8 @@ import {
   insertInitialAgentAvailability,
   resolveBatchInitialAvailability
 } from "./postgres-initial-agent-availability";
+import { PgTransaction } from "drizzle-orm/pg-core";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection, type PostgresTransaction } from "./postgres-database";
 import {
   forgetRemovedWorkspaceDefaults,
@@ -72,14 +73,14 @@ import {
 import {
   publishedColumns,
   publishedRevisions,
-  getConfigAssetRevision as getPostgresConfigAssetRevision,
-  getConfigAssetRevisionById as getPostgresConfigAssetRevisionById
+  getConfigAssetRevision,
+  getConfigAssetRevisionById
 } from "./postgres-config-asset-revisions";
 import {
-  discardConfigAssetDraft as discardPostgresConfigAssetDraft,
-  unpublishConfigAsset as unpublishPostgresConfigAsset,
-  publishConfigAssetRevision as publishPostgresConfigAssetRevision,
-  removeConfigAsset as removePostgresConfigAsset,
+  discardConfigAssetDraft,
+  unpublishConfigAsset,
+  publishConfigAssetRevision,
+  removeConfigAsset,
   setConfigAssetPersonTitle as setPostgresConfigAssetPersonTitle
 } from "./postgres-config-asset-pointers";
 import { sweepAssetRepoSaves } from "./jobs/asset-repo-sweep";
@@ -780,109 +781,50 @@ export async function findConfigAssetRow(
   return row;
 }
 
-// The composition root supplies operations whose query modules depend on this module.
-export function createPostgresConfigAssetsStore(
-  db: PostgresConnection,
-  deps: Pick<
-    ConfigAssetStore,
-    | "getConfigAssetPageOrigin"
-    | "listConfigAssetsFromPage"
-    | "listConfigAssetPage"
-    | "listAgentAvailability"
-    | "agentAwaitsFirstPublish"
-    | "setAgentAvailability"
-    | "listAgentUseLimits"
-    | "setAgentUse"
-    | "listPersonalChatSkills"
-    | "setPersonalChatSkill"
-  >,
-  inTransaction = false
-): ConfigAssetStore {
-  // The row of a save says which object may be in the store, so it is written for itself and
-  // at once. Inside a transaction a rollback would take the row and leave the object.
-  const own = () => {
-    if (inTransaction) {
-      throw new AppError(
-        "INTERNAL",
-        "A save of a repository is begun, named and swept outside of a transaction"
-      );
-    }
-    return db;
-  };
-  return {
-    async getConfigAssetState(
-      input: Parameters<ConfigAssetStore["getConfigAssetState"]>[0]
-    ): Promise<ConfigAssetState> {
-      return getConfigAssetState(db, input);
-    },
-    async listActiveConfigAssets(
-      input: Parameters<ConfigAssetStore["listActiveConfigAssets"]>[0]
-    ): Promise<ConfigAssetRecord[]> {
-      return listActiveConfigAssets(db, input);
-    },
-    async listConfigAssetPage(
-      input: Parameters<ConfigAssetStore["listConfigAssetPage"]>[0]
-    ): Promise<ConfigAssetRecord[]> {
-      return deps.listConfigAssetPage(input);
-    },
-    listPublishedConfigAssets: (input) => listPublishedConfigAssets(db, input),
-    async getConfigAsset(
-      input: Parameters<ConfigAssetStore["getConfigAsset"]>[0]
-    ): Promise<ConfigAssetRecord | undefined> {
-      return getConfigAsset(db, input);
-    },
-    async listConfigAssetRevisions(
-      input: Parameters<ConfigAssetStore["listConfigAssetRevisions"]>[0]
-    ): Promise<ConfigAssetRevisionRecord[]> {
-      return listConfigAssetRevisions(db, input);
-    },
-    listConfigAssetPublications: (input) => listConfigAssetPublications(db, input),
-    async getConfigAssetRevision(
-      input: Parameters<ConfigAssetStore["getConfigAssetRevision"]>[0]
-    ): Promise<ConfigAssetRevisionRecord | undefined> {
-      return getPostgresConfigAssetRevision(db, input);
-    },
-    getConfigAssetRevisionById: (input) => getPostgresConfigAssetRevisionById(db, input),
-    listConfigAssetsByKey: (input) => listConfigAssetsByKey(db, input),
-    listConfigAssetsFromPage: (input) => deps.listConfigAssetsFromPage(input),
-    getConfigAssetPageOrigin: (input) => deps.getConfigAssetPageOrigin(input),
-    applyConfigAssetMutations: (input) => applyConfigAssetMutations(db, input),
-    publishConfigAssetRevision: (input) => publishPostgresConfigAssetRevision(db, input),
-    discardConfigAssetDraft: (input) => discardPostgresConfigAssetDraft(db, input),
-    unpublishConfigAsset: (input) => unpublishPostgresConfigAsset(db, input),
-    removeConfigAsset: (input) => removePostgresConfigAsset(db, input),
-    listWorkspaceDefaultAgents: (input) => listWorkspaceDefaultAgents(db, input),
-    setWorkspaceDefaultAgent: (input) => setWorkspaceDefaultAgent(db, input),
-    async setConfigAssetPersonTitle(input) {
-      await setPostgresConfigAssetPersonTitle(db, input);
-      return getConfigAsset(db, input);
-    },
-    listAssetRepoBundles: (input) => listAssetRepoBundles(db, input),
-    listAssetsWithoutCommits: (input) => listAssetsWithoutCommits(db, input),
-    fillAssetRepoRevision: (input) => fillAssetRepoRevision(db, input),
-    beginAssetRepoSave: (input) => beginAssetRepoSave(own(), input),
-    nameAssetRepoSaveBundle: (input) => nameAssetRepoSaveBundle(own(), input),
-    getAssetRepoSave: (input) => getAssetRepoSave(db, input),
-    answerAssetRepoSave: (input) => answerAssetRepoSave(db, input),
-    sweepAssetRepoSaves: (input) => sweepAssetRepoSaves(own(), input),
-    listOpenAssetCheckouts: (input) => listOpenAssetCheckouts(db, input),
-    getAssetCheckout: (input) => getAssetCheckout(db, input),
-    setAssetCheckout: (input) => setAssetCheckout(db, input),
-    async listAgentAvailability(
-      input: Parameters<ConfigAssetStore["listAgentAvailability"]>[0]
-    ): ReturnType<ConfigAssetStore["listAgentAvailability"]> {
-      return deps.listAgentAvailability(input);
-    },
-    agentAwaitsFirstPublish: (input) => deps.agentAwaitsFirstPublish(input),
-    async setAgentAvailability(
-      input: Parameters<ConfigAssetStore["setAgentAvailability"]>[0]
-    ): ReturnType<ConfigAssetStore["setAgentAvailability"]> {
-      return deps.setAgentAvailability(input);
-    },
-    listAgentUseLimits: (input) => deps.listAgentUseLimits(input),
-    setAgentUse: (input) => deps.setAgentUse(input),
-    listPersonalChatSkills: (input) => deps.listPersonalChatSkills(input),
-    setPersonalChatSkill: (input) => deps.setPersonalChatSkill(input),
-    moveConfigAssets: (input) => moveConfigAssets(db, input)
-  };
+// The row of a save says which object may be in the store, so it is written for itself and at
+// once. Inside a transaction a rollback would take the row and leave the object.
+function outsideTransaction(db: PostgresConnection): PostgresConnection {
+  if (db instanceof PgTransaction) {
+    throw new AppError(
+      "INTERNAL",
+      "A save of a repository is begun, named and swept outside of a transaction"
+    );
+  }
+  return db;
 }
+
+// The page, origins, availability, use and personal skills are in modules that depend on this one.
+export const configAssetOperations = {
+  getConfigAssetState,
+  listActiveConfigAssets,
+  listPublishedConfigAssets,
+  getConfigAsset,
+  listConfigAssetRevisions,
+  listConfigAssetPublications,
+  getConfigAssetRevision,
+  getConfigAssetRevisionById,
+  listConfigAssetsByKey,
+  applyConfigAssetMutations,
+  publishConfigAssetRevision,
+  discardConfigAssetDraft,
+  unpublishConfigAsset,
+  removeConfigAsset,
+  listWorkspaceDefaultAgents,
+  setWorkspaceDefaultAgent,
+  listAssetRepoBundles,
+  listAssetsWithoutCommits,
+  fillAssetRepoRevision,
+  getAssetRepoSave,
+  answerAssetRepoSave,
+  listOpenAssetCheckouts,
+  getAssetCheckout,
+  setAssetCheckout,
+  moveConfigAssets,
+  async setConfigAssetPersonTitle(db, input) {
+    await setPostgresConfigAssetPersonTitle(db, input);
+    return getConfigAsset(db, input);
+  },
+  beginAssetRepoSave: (db, input) => beginAssetRepoSave(outsideTransaction(db), input),
+  nameAssetRepoSaveBundle: (db, input) => nameAssetRepoSaveBundle(outsideTransaction(db), input),
+  sweepAssetRepoSaves: (db, input) => sweepAssetRepoSaves(outsideTransaction(db), input)
+} satisfies Partial<StoreOperations<ConfigAssetStore>>;

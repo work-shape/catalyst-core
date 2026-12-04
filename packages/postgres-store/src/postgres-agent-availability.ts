@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { AppError, type AgentAvailability, type ConfigAssetStore } from "@work-shape/catalyst-core";
 import { findConfigAssetRow } from "./postgres-config-asset-operations";
 import { requireDefaultsKept } from "./postgres-default-agents";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import {
   configAssetAvailability,
@@ -13,7 +14,7 @@ import {
 
 // Which workspaces an agent is offered in: the read and the write of that setting.
 
-export async function listAgentAvailability(
+async function listAgentAvailability(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["listAgentAvailability"]>[0]
 ): Promise<Map<string, AgentAvailability>> {
@@ -72,7 +73,7 @@ export async function listAgentAvailability(
   );
 }
 
-export async function agentAwaitsFirstPublish(
+async function agentAwaitsFirstPublish(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["agentAwaitsFirstPublish"]>[0]
 ): Promise<boolean> {
@@ -92,7 +93,7 @@ export async function agentAwaitsFirstPublish(
   return row?.awaiting === true;
 }
 
-export async function setAgentAvailability(
+async function setAgentAvailability(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["setAgentAvailability"]>[0]
 ): Promise<AgentAvailability> {
@@ -268,3 +269,9 @@ function availabilitiesEqual(
     ids(left.collaborationWorkspaceIds) === ids(right.collaborationWorkspaceIds)
   );
 }
+
+export const agentAvailabilityOperations = {
+  listAgentAvailability,
+  agentAwaitsFirstPublish,
+  setAgentAvailability
+} satisfies Partial<StoreOperations<ConfigAssetStore>>;

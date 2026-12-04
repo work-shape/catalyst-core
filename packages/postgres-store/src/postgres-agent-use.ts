@@ -1,12 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { AppError, type AgentUse, type ConfigAssetStore } from "@work-shape/catalyst-core";
 import { findConfigAssetRow } from "./postgres-config-asset-operations";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { agentUseLimits, configAssets } from "./schema";
 
 // Who uses an agent where it is available (AGENT-USE-1): the read and the write of that setting.
 
-export async function listAgentUseLimits(
+async function listAgentUseLimits(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["listAgentUseLimits"]>[0]
 ): Promise<ReadonlySet<string>> {
@@ -25,7 +26,7 @@ export async function listAgentUseLimits(
   return new Set(rows.map((row) => row.name));
 }
 
-export async function setAgentUse(
+async function setAgentUse(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["setAgentUse"]>[0]
 ): Promise<AgentUse> {
@@ -60,3 +61,8 @@ export async function setAgentUse(
     return input.use;
   });
 }
+
+export const agentUseOperations = {
+  listAgentUseLimits,
+  setAgentUse
+} satisfies Partial<StoreOperations<ConfigAssetStore>>;
