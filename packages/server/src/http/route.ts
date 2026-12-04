@@ -58,6 +58,7 @@ import type { ResolvedChatServerOptions } from "../types";
 import { resolveRequestLocale } from "../routes/request-context";
 import { stageOperationUpload } from "./multipart-upload";
 import { accountTried, requireWithinLimit } from "./rate-limit";
+import { requireOwnPassword } from "./password-change-gate";
 import { requireSecondFactor } from "./two-factor-gate";
 
 type RouteServerOptions = Pick<
@@ -832,6 +833,7 @@ async function authenticate(
     case "principal": {
       const authenticated = await authenticateIdentity(options, request, correlationId);
       await requireSecondFactor(options, operation.id, authenticated);
+      requireOwnPassword(operation.id, authenticated);
       return {
         identity: isAuthenticatedServicePrincipal(authenticated)
           ? authenticated
@@ -845,6 +847,7 @@ async function authenticate(
         throw new AppError("FORBIDDEN", "Service principals cannot access user-scoped routes");
       }
       await requireSecondFactor(options, operation.id, authenticated);
+      requireOwnPassword(operation.id, authenticated);
       const user = normalizeAuthenticatedUser(authenticated);
       return {
         user,

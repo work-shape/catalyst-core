@@ -65,6 +65,7 @@ import { useSharedFromOutsideQuery } from "./shared/api/shared-from-outside";
 import { useRailProjectFolds } from "./chat/projects/rail-project-chats";
 import { ProjectChangeDialogs, type ProjectChange } from "./chat/projects/project-move-dialog";
 import { LoginPanel } from "./chat/login-panel";
+import { PasswordChangeScreen } from "./chat/password-change-screen";
 import { TwoFactorSetupScreen } from "./chat/two-factor-setup-screen";
 import { operationRunHref, operationRunsHref } from "./shared/operations-model";
 import { PageHostProvider } from "./studio/pages/page-host";
@@ -436,6 +437,25 @@ function ChatWorkspaceContent({
               setTwoFactorSetupOpen(false);
               model.auth.signOut();
             }}
+          />
+        </UiRoot>
+      </TranslationProvider>
+    );
+  }
+
+  // After the two-factor setup: the server asks for the factor first where it requires one.
+  if (model.auth.passwordChangeRequired && model.auth.user) {
+    return (
+      <TranslationProvider locale={model.config.activeLocale} labelOverrides={labelOverrides}>
+        <UiRoot as="main" mode={themeMode} labels={uiLabels}>
+          <PasswordChangeScreen
+            apiBaseUrl={model.auth.apiBaseUrl}
+            authScope={WORKSPACE_AUTH_SCOPE}
+            client={model.selectedChat.client}
+            accountName={model.auth.user.email ?? model.auth.user.displayLabel}
+            signingOut={model.auth.signingOut}
+            onDone={model.auth.invalidateCurrentUser}
+            onSignOut={model.auth.signOut}
           />
         </UiRoot>
       </TranslationProvider>

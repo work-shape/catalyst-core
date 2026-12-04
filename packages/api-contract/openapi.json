@@ -26349,7 +26349,7 @@
     "/api/v1/instance/users/{userId}/password": {
       "post": {
         "operationId": "users.password.reset",
-        "summary": "Set a user's password. Needs the right `users.manage`. Only a superadmin changes a superadmin.",
+        "summary": "Set a one-time password for a user: they must change it at their next sign-in, and their sessions end. Needs the right `users.manage`. Only a superadmin changes a superadmin.",
         "tags": [
           "Users"
         ],
@@ -49047,6 +49047,10 @@
               "required",
               "enrolled"
             ]
+          },
+          "passwordChangeRequired": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

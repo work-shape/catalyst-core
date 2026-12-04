@@ -82,6 +82,13 @@ export const BODY_TOO_LARGE_REASON = "body_too_large";
 export const TWO_FACTOR_SETUP_REQUIRED_REASON = "two_factor_setup_required";
 
 /**
+ * `details.reason` of the 403 a person signed in with a password an admin created for them gets
+ * on every operation but `me.get` and `me.password.change`, until they have set their own
+ * (USER-PASSWORD-1). The interface shows the password change on it.
+ */
+export const PASSWORD_CHANGE_REQUIRED_REASON = "password_change_required";
+
+/**
  * `details.reason` of the 400 a server answers for a JSON request body it does not read: one
  * that is empty, does not parse, or names `__proto__` or `constructor.prototype` as a key.
  */

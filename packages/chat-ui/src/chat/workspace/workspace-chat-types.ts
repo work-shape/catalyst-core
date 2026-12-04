@@ -151,6 +151,8 @@ export interface WorkspaceAuthModel {
   accountDisabled: boolean;
   /** The instance requires two-factor sign-in and this person has not set it up yet. */
   twoFactorSetupRequired: boolean;
+  /** The person signed in with a one-time password and has not set their own yet. */
+  passwordChangeRequired: boolean;
   sessionRetrying: boolean;
   signingOut: boolean;
   signOut(): void;

@@ -59,7 +59,8 @@ export class IdentityResolvingAuthAdapter implements AuthAdapter {
             }),
       delegatedActor: claims.delegatedActor,
       scopes: claims.scopes,
-      ...(claims.twoFactor === undefined ? {} : { twoFactor: claims.twoFactor })
+      ...(claims.twoFactor === undefined ? {} : { twoFactor: claims.twoFactor }),
+      ...(claims.passwordChangeRequired ? { passwordChangeRequired: true as const } : {})
     });
   }
 }

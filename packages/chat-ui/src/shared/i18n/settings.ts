@@ -226,20 +226,30 @@ export const settings = defineTranslations({
     "settings.userLastActive": "Last active",
     "settings.userNew": "New user",
     "settings.userOpen": "Open user",
+    "settings.statusInvitedHint": "Active from the first sign-in.",
+    "settings.userOneTimePassword": "One-time password",
+    "settings.userOneTimePasswordChange":
+      "At the next sign-in {name} has to set a password of their own.",
+    "settings.userOneTimePasswordConfirm": "Create password",
+    "settings.userOneTimePasswordConfirmTitle": "Create a one-time password for {name}?",
+    "settings.userOneTimePasswordCreate": "Create a one-time password",
+    "settings.userOneTimePasswordEffect":
+      "The current password stops working and {name} is signed out everywhere.",
+    "settings.userOneTimePasswordEffectFirst":
+      "{name} gets a password sign-in with the email address from the profile.",
+    "settings.userOneTimePasswordShownOnce":
+      "Shown only now. Pass it on in person or over a secure channel, not by chat or email.",
+    "settings.userOneTimePasswordTitle": "One-time password for {name}",
+    "settings.userPasswordDescription": "{name} sets their own password with a link sent by email.",
+    "settings.userPasswordDescriptionNoMail":
+      "This instance sends no email, so there is no link. A one-time password signs {name} in, and they then set their own.",
+    "settings.userPasswordEmailLink": "Send a link to set the password",
+    "settings.userPasswordLinkSent": "The link was emailed to {email}.",
+    "settings.userPasswordNeedsActive": "Only an active account gets a link or a password.",
+    "settings.userPasswordNeedsEmail": "Add an email address in Profile first.",
     "settings.userPasswordCopied": "Password copied.",
     "settings.userPasswordCopyFailed": "Password could not be copied automatically.",
-    "settings.userPasswordEmailLink": "Email a set-password link",
-    "settings.userPasswordHint":
-      "At least 8 characters. Share it with the user over a secure channel.",
-    "settings.userPasswordLinkSent": "A link to set a password was emailed to the user.",
-    "settings.userPasswordMissing":
-      "This user has no password sign-in yet. Creating one uses their profile email.",
-    "settings.userPasswordNeedsEmail":
-      "Add an email in Profile before creating a password sign-in.",
-    "settings.userPasswordReset": "Reset password",
     "settings.userPasswordSignInCreate": "Create password sign-in",
-    "settings.userPasswordSignInCreated": "Password sign-in created.",
-    "settings.userPasswordUpdated": "Password updated. The user was signed out everywhere.",
     "settings.userPermissionRefs": "Tool rights",
     "settings.userPermissionRefsHint": "Names of tool rights, separated by commas",
     "settings.userSaveChanges": "Save changes",
@@ -485,21 +495,32 @@ export const settings = defineTranslations({
     "settings.userLastActive": "Zuletzt aktiv",
     "settings.userNew": "Neuer Benutzer",
     "settings.userOpen": "Benutzer öffnen",
+    "settings.statusInvitedHint": "Aktiv ab der ersten Anmeldung.",
+    "settings.userOneTimePassword": "Einmalpasswort",
+    "settings.userOneTimePasswordChange":
+      "Bei der nächsten Anmeldung muss {name} ein eigenes Passwort festlegen.",
+    "settings.userOneTimePasswordConfirm": "Passwort erstellen",
+    "settings.userOneTimePasswordConfirmTitle": "Einmalpasswort für {name} erstellen?",
+    "settings.userOneTimePasswordCreate": "Einmalpasswort erstellen",
+    "settings.userOneTimePasswordEffect":
+      "Das bisherige Passwort gilt dann nicht mehr, und {name} wird überall abgemeldet.",
+    "settings.userOneTimePasswordEffectFirst":
+      "{name} erhält eine Anmeldung per Passwort mit der E-Mail-Adresse aus dem Profil.",
+    "settings.userOneTimePasswordShownOnce":
+      "Wird nur jetzt angezeigt. Gib es persönlich oder über einen sicheren Kanal weiter, nicht per Chat oder E-Mail.",
+    "settings.userOneTimePasswordTitle": "Einmalpasswort für {name}",
+    "settings.userPasswordDescription":
+      "{name} legt das Passwort selbst fest, über einen Link per E-Mail.",
+    "settings.userPasswordDescriptionNoMail":
+      "Diese Instanz versendet keine E-Mails, deshalb gibt es keinen Link. Mit einem Einmalpasswort meldet sich {name} an und legt danach ein eigenes fest.",
+    "settings.userPasswordEmailLink": "Link zum Festlegen des Passworts senden",
+    "settings.userPasswordLinkSent": "Der Link wurde an {email} gesendet.",
+    "settings.userPasswordNeedsActive":
+      "Nur ein aktives Konto erhält einen Link oder ein Passwort.",
+    "settings.userPasswordNeedsEmail": "Trage zuerst im Profil eine E-Mail-Adresse ein.",
     "settings.userPasswordCopied": "Passwort kopiert.",
     "settings.userPasswordCopyFailed": "Das Passwort konnte nicht automatisch kopiert werden.",
-    "settings.userPasswordEmailLink": "Link zum Festlegen des Passworts senden",
-    "settings.userPasswordHint":
-      "Mindestens 8 Zeichen. Gib es dem Benutzer über einen sicheren Kanal weiter.",
-    "settings.userPasswordLinkSent":
-      "Der Benutzer hat per E-Mail einen Link zum Festlegen des Passworts erhalten.",
-    "settings.userPasswordMissing":
-      "Dieser Benutzer kann sich noch nicht per Passwort anmelden. Beim Einrichten wird die E-Mail-Adresse aus dem Profil verwendet.",
-    "settings.userPasswordNeedsEmail":
-      "Trage im Profil eine E-Mail-Adresse ein, bevor du die Anmeldung per Passwort einrichtest.",
-    "settings.userPasswordReset": "Passwort zurücksetzen",
     "settings.userPasswordSignInCreate": "Anmeldung per Passwort einrichten",
-    "settings.userPasswordSignInCreated": "Anmeldung per Passwort eingerichtet.",
-    "settings.userPasswordUpdated": "Passwort geändert. Der Benutzer wurde überall abgemeldet.",
     "settings.userPermissionRefs": "Werkzeugrechte",
     "settings.userPermissionRefsHint": "Namen von Werkzeugrechten, durch Kommas getrennt",
     "settings.userSaveChanges": "Änderungen speichern",

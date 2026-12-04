@@ -2,6 +2,9 @@ import { defineTranslations } from "./translation-area";
 
 export const signIn = defineTranslations({
   en: {
+    passwordChangeCurrent: "One-time password",
+    passwordChangeRequired: "You signed in with a one-time password. Set your own to continue.",
+    passwordChangeTitle: "Set your own password",
     passwordResetDescription:
       "Enter your email address and we will send you a link to set a new password.",
     passwordResetForgot: "Forgot password?",
@@ -22,6 +25,10 @@ export const signIn = defineTranslations({
     signingIn: "Signing in"
   },
   de: {
+    passwordChangeCurrent: "Einmalpasswort",
+    passwordChangeRequired:
+      "Du hast dich mit einem Einmalpasswort angemeldet. Lege jetzt dein eigenes fest, um fortzufahren.",
+    passwordChangeTitle: "Eigenes Passwort festlegen",
     passwordResetDescription:
       "Gib deine E-Mail-Adresse ein. Wir senden dir einen Link, mit dem du ein neues Passwort festlegst.",
     passwordResetForgot: "Passwort vergessen?",

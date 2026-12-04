@@ -1,5 +1,15 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, KeyRound, Link2, Mail, Plus, Save, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Copy,
+  KeyRound,
+  Link2,
+  Mail,
+  Plus,
+  Save,
+  ShieldCheck,
+  Trash2
+} from "lucide-react";
 import type {
   AdministeredUser,
   UserDeletionState,
@@ -213,6 +223,7 @@ function ProfileCard({
         <form className="grid gap-3" onSubmit={submit}>
           <UserFields
             form={form}
+            invited={userDisplayStatus(user) === "invited"}
             canManageSuperadminAccess={canManageSuperadminAccess}
             disabled={Boolean(disabledReason)}
             onChange={setForm}
@@ -441,6 +452,12 @@ function IdentitiesCard({
   );
 }
 
+/**
+ * USER-PASSWORD-1. The person sets their own password: the main action mails them the link. The
+ * other creates a one-time password, which nobody types: it is generated here, shown once and
+ * changed by the person at their next sign-in. No field takes a password, so none can be left
+ * unsaved beside the profile's own save.
+ */
 function PasswordCard({
   user,
   disabledReason,
@@ -455,47 +472,90 @@ function PasswordCard({
   onSendInvitation?(userId: string): Promise<unknown>;
 }) {
   const { t } = useTranslation();
-  const [password, setPassword] = useState("");
   const [notice, setNotice] = useState<FormNoticeState>();
+  // The dialog asks first; `created` holds the password it then shows, until it closes.
+  const [dialog, setDialog] = useState<{ created?: string } | undefined>();
+  const [dialogNotice, setDialogNotice] = useState<FormNoticeState>();
   const hasPasswordIdentity = user.identities.some(
     (identity) => identity.authSource === STANDALONE_AUTH_SOURCE
   );
+  const active = user.status === "active";
+  const name = user.displayLabel;
 
   useEffect(() => {
-    setPassword("");
     setNotice(undefined);
+    setDialog(undefined);
+    setDialogNotice(undefined);
   }, [user.id]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setNotice(undefined);
-    try {
-      await onResetPassword(user.id, password);
-      setNotice({
-        kind: "success",
-        text: t(
-          hasPasswordIdentity
-            ? "settings.userPasswordUpdated"
-            : "settings.userPasswordSignInCreated"
-        )
-      });
-    } catch (error) {
-      setNotice({ kind: "error", text: errorMessage(error, t("settings.requestFailed")) });
-    }
-  }
-
-  async function sendInvitation() {
+  async function sendLink() {
     if (!onSendInvitation) {
       return;
     }
     setNotice(undefined);
     try {
       await onSendInvitation(user.id);
-      setNotice({ kind: "success", text: t("settings.userPasswordLinkSent") });
+      setNotice({
+        kind: "success",
+        text: t("settings.userPasswordLinkSent", { email: user.email ?? "" })
+      });
     } catch (error) {
       setNotice({ kind: "error", text: errorMessage(error, t("settings.requestFailed")) });
     }
   }
+
+  async function createOneTimePassword() {
+    setDialogNotice(undefined);
+    const password = generatePassword();
+    try {
+      await onResetPassword(user.id, password);
+      setDialog({ created: password });
+    } catch (error) {
+      setDialogNotice({ kind: "error", text: errorMessage(error, t("settings.requestFailed")) });
+    }
+  }
+
+  async function copyPassword(password: string) {
+    try {
+      await navigator.clipboard.writeText(password);
+      setDialogNotice({ kind: "success", text: t("settings.userPasswordCopied") });
+    } catch {
+      setDialogNotice({ kind: "error", text: t("settings.userPasswordCopyFailed") });
+    }
+  }
+
+  function closeDialog() {
+    if (!mutating) {
+      setDialog(undefined);
+      setDialogNotice(undefined);
+    }
+  }
+
+  // One line says why an action is not offered; the first that applies.
+  const hint =
+    disabledReason ??
+    (!user.email
+      ? t("settings.userPasswordNeedsEmail")
+      : !active
+        ? t("settings.userPasswordNeedsActive")
+        : undefined);
+  const blocked = mutating || Boolean(disabledReason) || !active;
+  const oneTimeButton = (
+    <Button
+      type="button"
+      variant={onSendInvitation ? "outline" : "primary"}
+      // Without a password sign-in the one-time password creates one, on the profile's address.
+      disabled={blocked || (!hasPasswordIdentity && !user.email)}
+      onClick={() => {
+        setNotice(undefined);
+        setDialogNotice(undefined);
+        setDialog({});
+      }}
+    >
+      <KeyRound size={16} aria-hidden="true" />
+      {t("settings.userOneTimePasswordCreate")}
+    </Button>
+  );
 
   return (
     <Card>
@@ -505,67 +565,103 @@ function PasswordCard({
           {t("password")}
         </CardTitle>
       </CardHeader>
-      <CardContent className="p-4 pt-2">
-        <form className="grid gap-3" onSubmit={submit}>
-          {!hasPasswordIdentity ? (
-            <p className="text-sm text-muted-foreground">{t("settings.userPasswordMissing")}</p>
-          ) : null}
-          {disabledReason ? (
-            <p className="text-sm text-muted-foreground">{disabledReason}</p>
-          ) : null}
-          <Field
-            label={t(hasPasswordIdentity ? "newPassword" : "settings.passwordInitial")}
-            hint={t(user.email ? "settings.userPasswordHint" : "settings.userPasswordNeedsEmail")}
-          >
-            <div className="flex gap-2">
-              <MaskedPasswordInput
-                value={password}
-                autoComplete={hasPasswordIdentity ? "off" : "new-password"}
-                disabled={Boolean(disabledReason)}
-                onChange={setPassword}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                className="shrink-0"
-                disabled={Boolean(disabledReason)}
-                onClick={() => setPassword(generatePassword())}
-              >
-                {t("settings.generate")}
-              </Button>
-            </div>
-          </Field>
+      <CardContent className="grid gap-3 p-4 pt-2">
+        <p className="text-sm text-muted-foreground">
+          {t(
+            onSendInvitation
+              ? "settings.userPasswordDescription"
+              : "settings.userPasswordDescriptionNoMail",
+            { name }
+          )}
+        </p>
+        {onSendInvitation ? (
           <Button
-            type="submit"
-            disabled={
-              mutating ||
-              Boolean(disabledReason) ||
-              password.length < 8 ||
-              (!hasPasswordIdentity && !user.email)
-            }
+            type="button"
+            disabled={blocked || !user.email}
+            onClick={() => {
+              sendLink().catch(() => undefined);
+            }}
           >
-            <KeyRound size={16} aria-hidden="true" />
-            {t(
-              hasPasswordIdentity
-                ? "settings.userPasswordReset"
-                : "settings.userPasswordSignInCreate"
-            )}
+            <Mail size={16} aria-hidden="true" />
+            {t("settings.userPasswordEmailLink")}
           </Button>
-          {onSendInvitation ? (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={
-                mutating || Boolean(disabledReason) || !user.email || user.status !== "active"
-              }
-              onClick={() => void sendInvitation()}
-            >
-              <Mail size={16} aria-hidden="true" />
-              {t("settings.userPasswordEmailLink")}
-            </Button>
-          ) : null}
-          <FormNotice notice={notice} />
-        </form>
+        ) : null}
+        {oneTimeButton}
+        {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
+        <FormNotice notice={notice} />
+        <Dialog
+          open={dialog !== undefined}
+          title={t(
+            dialog?.created
+              ? "settings.userOneTimePasswordTitle"
+              : "settings.userOneTimePasswordConfirmTitle",
+            { name }
+          )}
+          onClose={closeDialog}
+        >
+          {dialog?.created ? (
+            <div className="grid gap-4">
+              <Field
+                label={t("settings.userOneTimePassword")}
+                hint={t("settings.userOneTimePasswordShownOnce", { name })}
+              >
+                <div className="flex gap-2">
+                  <MaskedPasswordInput
+                    readOnly
+                    value={dialog.created}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => {
+                      copyPassword(dialog.created ?? "").catch(() => undefined);
+                    }}
+                  >
+                    <Copy size={16} aria-hidden="true" />
+                    {t("copy")}
+                  </Button>
+                </div>
+              </Field>
+              <FormNotice notice={dialogNotice} />
+              <div className="flex justify-end">
+                <Button type="button" onClick={closeDialog}>
+                  {t("close")}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              <div className="grid gap-2 text-sm text-muted-foreground">
+                <p className="text-foreground">
+                  {t(
+                    hasPasswordIdentity
+                      ? "settings.userOneTimePasswordEffect"
+                      : "settings.userOneTimePasswordEffectFirst",
+                    { name }
+                  )}
+                </p>
+                <p>{t("settings.userOneTimePasswordChange", { name })}</p>
+              </div>
+              <FormNotice notice={dialogNotice} />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" disabled={mutating} onClick={closeDialog}>
+                  {t("cancel")}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={mutating}
+                  onClick={() => {
+                    createOneTimePassword().catch(() => undefined);
+                  }}
+                >
+                  {t("settings.userOneTimePasswordConfirm")}
+                </Button>
+              </div>
+            </div>
+          )}
+        </Dialog>
       </CardContent>
     </Card>
   );

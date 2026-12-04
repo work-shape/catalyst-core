@@ -20,11 +20,17 @@ import { useTranslation } from "../../shared/i18n";
 
 export function UserFields({
   form,
+  invited = false,
   canManageSuperadminAccess,
   disabled = false,
   onChange
 }: {
   form: UserFormState;
+  /**
+   * The account is active and nobody has signed in to it yet: the field names it as the header
+   * and the list do, so one account never reads "invited" and "active" at once.
+   */
+  invited?: boolean;
   canManageSuperadminAccess: boolean;
   disabled?: boolean;
   onChange(nextForm: UserFormState): void;
@@ -51,7 +57,10 @@ export function UserFields({
         </Field>
       </div>
       <div className="grid gap-3 @xl:grid-cols-3">
-        <Field label={t("settings.status")}>
+        <Field
+          label={t("settings.status")}
+          hint={invited && form.status === "active" ? t("settings.statusInvitedHint") : undefined}
+        >
           <Select
             value={form.status}
             disabled={disabled}
@@ -59,7 +68,9 @@ export function UserFields({
               onChange({ ...form, status: event.target.value as UserFormState["status"] })
             }
           >
-            <option value="active">{t("settings.statusActive")}</option>
+            <option value="active">
+              {t(invited ? "settings.statusInvited" : "settings.statusActive")}
+            </option>
             <option value="disabled">{t("settings.statusDisabled")}</option>
           </Select>
         </Field>
