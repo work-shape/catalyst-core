@@ -480,6 +480,41 @@ describe("api client derived from the operation catalog", () => {
     }
   });
 
+  it("reads a refusal's details and reason once, each field on its own", () => {
+    const refusal = (error: unknown) => new ApiError(409, "Refused", { error });
+
+    expect(
+      refusal({
+        code: "CONFLICT",
+        message: "Refused",
+        correlationId: "corr_1",
+        details: { reason: "decision_expired", operationRunId: "run_1" }
+      })
+    ).toMatchObject({
+      code: "CONFLICT",
+      correlationId: "corr_1",
+      details: { reason: "decision_expired", operationRunId: "run_1" },
+      reason: "decision_expired"
+    });
+    // A code this client does not know hides neither the details nor the reason.
+    expect(refusal({ code: "MADE_UP", details: { reason: "not_visible" } })).toMatchObject({
+      code: undefined,
+      details: { reason: "not_visible" },
+      reason: "not_visible"
+    });
+    expect(refusal({ code: "CONFLICT", details: { reason: 7 } })).toMatchObject({
+      details: { reason: 7 },
+      reason: undefined
+    });
+    for (const details of [undefined, "text", ["reason"]]) {
+      expect(refusal({ code: "CONFLICT", details })).toMatchObject({
+        details: undefined,
+        reason: undefined
+      });
+    }
+    expect(new ApiError(0, "API request failed", new TypeError("offline")).details).toBe(undefined);
+  });
+
   it("does not trust the body of a refusal", async () => {
     const answers = [
       () => new Response("<html>Bad gateway</html>", { status: 502 }),

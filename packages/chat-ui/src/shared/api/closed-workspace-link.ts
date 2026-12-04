@@ -40,15 +40,8 @@ export function useClosedWorkspaceLinkQuery(input: {
 /** The names a refused read of a workspace gives. Any other failure names nobody. */
 function refusalAdministrators(error: unknown): string[] {
   if (!(error instanceof ApiError) || error.code !== "NOT_FOUND") return [];
-  const envelope = error.payload;
-  const refusal = isRecord(envelope) ? envelope.error : undefined;
-  const details = isRecord(refusal) ? refusal.details : undefined;
-  const named = isRecord(details) ? details.administrators : undefined;
+  const named = error.details?.administrators;
   return Array.isArray(named)
     ? named.filter((name): name is string => typeof name === "string" && name.trim() !== "")
     : [];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
