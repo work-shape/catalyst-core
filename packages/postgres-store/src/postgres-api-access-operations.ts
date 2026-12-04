@@ -19,6 +19,7 @@ import {
   type ServicePrincipalRecord,
   type UpdateServicePrincipalInput
 } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { mapApiCredential, mapServicePrincipal } from "./rows";
 import { lockRights } from "./rights-lock";
@@ -449,67 +450,29 @@ async function requireServicePrincipal(
   return row;
 }
 
-export function createPostgresApiAccessStore(db: PostgresConnection): ApiAccessStore {
-  return {
-    async findServicePrincipalByOwner({ clientInstanceId, owner }) {
-      const [row] = await db
-        .select()
-        .from(servicePrincipals)
-        .where(
-          and(
-            eq(servicePrincipals.clientInstanceId, clientInstanceId),
-            eq(servicePrincipals.ownerKind, owner.kind),
-            eq(servicePrincipals.ownerAssetId, owner.assetId)
-          )
+export const apiAccessOperations = {
+  async findServicePrincipalByOwner(db, { clientInstanceId, owner }) {
+    const [row] = await db
+      .select()
+      .from(servicePrincipals)
+      .where(
+        and(
+          eq(servicePrincipals.clientInstanceId, clientInstanceId),
+          eq(servicePrincipals.ownerKind, owner.kind),
+          eq(servicePrincipals.ownerAssetId, owner.assetId)
         )
-        .limit(1);
-      return row ? mapServicePrincipal(row, await principalList(db, row)) : undefined;
-    },
-    async listServicePrincipals(
-      input: Parameters<ApiAccessStore["listServicePrincipals"]>[0]
-    ): Promise<ServicePrincipalRecord[]> {
-      return listServicePrincipals(db, input);
-    },
-    async findServicePrincipalByName(
-      input: Parameters<ApiAccessStore["findServicePrincipalByName"]>[0]
-    ): Promise<ServicePrincipalRecord | undefined> {
-      return findServicePrincipalByName(db, input);
-    },
-    async createServicePrincipal(
-      input: CreateServicePrincipalInput
-    ): Promise<ServicePrincipalRecord> {
-      return createServicePrincipal(db, input);
-    },
-    async updateServicePrincipal(
-      input: UpdateServicePrincipalInput
-    ): Promise<ServicePrincipalRecord> {
-      return updateServicePrincipal(db, input);
-    },
-    async deleteServicePrincipal(
-      input: Parameters<ApiAccessStore["deleteServicePrincipal"]>[0]
-    ): Promise<ServicePrincipalRecord | undefined> {
-      return deleteServicePrincipal(db, input);
-    },
-    async listApiCredentials(
-      input: Parameters<ApiAccessStore["listApiCredentials"]>[0]
-    ): Promise<ApiCredentialRecord[]> {
-      return listApiCredentials(db, input);
-    },
-    async createApiCredential(input: CreateApiCredentialInput) {
-      return createApiCredential(db, input);
-    },
-    async revokeApiCredential(
-      input: Parameters<ApiAccessStore["revokeApiCredential"]>[0]
-    ): Promise<ApiCredentialRecord> {
-      return revokeApiCredential(db, input);
-    },
-    async resolveApiCredential(input: Parameters<ApiAccessStore["resolveApiCredential"]>[0]) {
-      return resolveApiCredential(db, input);
-    },
-    async updateApiCredentialLastUsed(
-      input: Parameters<ApiAccessStore["updateApiCredentialLastUsed"]>[0]
-    ): Promise<ApiCredentialRecord> {
-      return updateApiCredentialLastUsed(db, input);
-    }
-  };
-}
+      )
+      .limit(1);
+    return row ? mapServicePrincipal(row, await principalList(db, row)) : undefined;
+  },
+  listServicePrincipals,
+  findServicePrincipalByName,
+  createServicePrincipal,
+  updateServicePrincipal,
+  deleteServicePrincipal,
+  listApiCredentials,
+  createApiCredential,
+  revokeApiCredential,
+  resolveApiCredential,
+  updateApiCredentialLastUsed
+} satisfies StoreOperations<ApiAccessStore>;

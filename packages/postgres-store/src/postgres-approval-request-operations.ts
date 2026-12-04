@@ -10,6 +10,7 @@ import {
   type ApprovalsStore
 } from "@work-shape/catalyst-core";
 import { requireClaimedAgentRun } from "./postgres-agent-run-worker-operations";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { mapApprovalRequest } from "./rows";
 import { approvalRequests, operationRuns } from "./schema";
@@ -431,50 +432,21 @@ async function replaceEndedApprovalRequestPayload(
   return rows.length > 0;
 }
 
-export function createPostgresApprovalsStore(
-  db: PostgresConnection,
-  transact: TransactWithStores
-): ApprovalsStore {
+export function approvalOperations(transact: TransactWithStores) {
   return {
-    async appendApprovalDecision(request: ApprovalRequest): Promise<void> {
+    async appendApprovalDecision(db, request) {
       await db.transaction((tx) => appendApprovalDecision(tx, request));
     },
-    createApprovalRequest(input: Parameters<ApprovalRequestStore["createApprovalRequest"]>[0]) {
-      return createApprovalRequest(db, input);
-    },
-    getApprovalRequest(input: Parameters<ApprovalRequestStore["getApprovalRequest"]>[0]) {
-      return getApprovalRequest(db, input);
-    },
-    listApprovalRequests(input: Parameters<ApprovalRequestStore["listApprovalRequests"]>[0]) {
-      return listApprovalRequests(db, input);
-    },
-    countApprovalRequests(input: Parameters<ApprovalRequestStore["countApprovalRequests"]>[0]) {
-      return countApprovalRequests(db, input);
-    },
-    countPendingApprovalRequests(
-      input: Parameters<ApprovalRequestStore["countPendingApprovalRequests"]>[0]
-    ) {
-      return countPendingApprovalRequests(db, input);
-    },
-    countOwnApprovalRequests(
-      input: Parameters<ApprovalRequestStore["countOwnApprovalRequests"]>[0]
-    ) {
-      return countOwnApprovalRequests(db, input);
-    },
-    transitionPendingApprovalRequest(
-      input: Parameters<ApprovalRequestStore["transitionPendingApprovalRequest"]>[0]
-    ) {
-      return transitionPendingApprovalRequest(transact, input);
-    },
-    transitionApprovedApprovalRequest(
-      input: Parameters<ApprovalRequestStore["transitionApprovedApprovalRequest"]>[0]
-    ) {
-      return transitionApprovedApprovalRequest(transact, input);
-    },
-    replaceEndedApprovalRequestPayload(
-      input: Parameters<ApprovalRequestStore["replaceEndedApprovalRequestPayload"]>[0]
-    ) {
-      return replaceEndedApprovalRequestPayload(db, input);
-    }
-  };
+    createApprovalRequest,
+    getApprovalRequest,
+    listApprovalRequests,
+    countApprovalRequests,
+    countPendingApprovalRequests,
+    countOwnApprovalRequests,
+    transitionPendingApprovalRequest: (_db, input) =>
+      transitionPendingApprovalRequest(transact, input),
+    transitionApprovedApprovalRequest: (_db, input) =>
+      transitionApprovedApprovalRequest(transact, input),
+    replaceEndedApprovalRequestPayload
+  } satisfies StoreOperations<ApprovalsStore>;
 }

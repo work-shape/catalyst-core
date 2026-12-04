@@ -30,6 +30,7 @@ import {
   type UserStore
 } from "@work-shape/catalyst-core";
 import { and, eq, inArray, isNull, ne, sql as drizzleSql } from "drizzle-orm";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection, type PostgresTransaction } from "./postgres-database";
 import { mapUserIdentity, mapUserRecord, type ProductUserRow, type UserIdentityRow } from "./rows";
 import {
@@ -854,93 +855,67 @@ function identitiesForUser(user: ProductUserRow, identities: UserIdentityRow[]):
     );
 }
 
-export function createPostgresUsersStore(db: PostgresConnection): UserStore {
-  return {
-    async resolveUserIdentity(input: ResolveUserIdentityInput) {
-      return resolveUserIdentity(db, input, (event) => appendPostgresAuditEvent(db, event));
-    },
-    async getUser(input: Parameters<UserStore["getUser"]>[0]): Promise<UserRecord | undefined> {
-      return getUserRecord(db, input.clientInstanceId, input.userId);
-    },
-    async findUserByIdentity(input) {
-      const [linked] = await db
-        .select({ userId: userIdentities.userId })
-        .from(userIdentities)
-        .where(
-          and(
-            eq(userIdentities.clientInstanceId, input.clientInstanceId),
-            eq(userIdentities.authSource, input.authSource),
-            eq(userIdentities.externalUserId, input.externalUserId)
-          )
+export const userOperations = {
+  async resolveUserIdentity(db, input) {
+    return resolveUserIdentity(db, input, (event) => appendPostgresAuditEvent(db, event));
+  },
+  async getUser(db, input) {
+    return getUserRecord(db, input.clientInstanceId, input.userId);
+  },
+  async findUserByIdentity(db, input) {
+    const [linked] = await db
+      .select({ userId: userIdentities.userId })
+      .from(userIdentities)
+      .where(
+        and(
+          eq(userIdentities.clientInstanceId, input.clientInstanceId),
+          eq(userIdentities.authSource, input.authSource),
+          eq(userIdentities.externalUserId, input.externalUserId)
         )
-        .limit(1);
-      return linked ? getUserRecord(db, input.clientInstanceId, linked.userId) : undefined;
-    },
-    async hasOtherActiveSuperadmin({ clientInstanceId, userId }) {
-      const [row] = await db
-        .select({ id: productUsers.id })
-        .from(productUsers)
-        .where(
-          and(
-            eq(productUsers.clientInstanceId, clientInstanceId),
-            ne(productUsers.id, userId),
-            eq(productUsers.status, "active"),
-            isNull(productUsers.deletionRequestedAt),
-            drizzleSql`${productUsers.roles} @> '["superadmin"]'::jsonb`
-          )
+      )
+      .limit(1);
+    return linked ? getUserRecord(db, input.clientInstanceId, linked.userId) : undefined;
+  },
+  async hasOtherActiveSuperadmin(db, { clientInstanceId, userId }) {
+    const [row] = await db
+      .select({ id: productUsers.id })
+      .from(productUsers)
+      .where(
+        and(
+          eq(productUsers.clientInstanceId, clientInstanceId),
+          ne(productUsers.id, userId),
+          eq(productUsers.status, "active"),
+          isNull(productUsers.deletionRequestedAt),
+          drizzleSql`${productUsers.roles} @> '["superadmin"]'::jsonb`
         )
-        .limit(1);
-      return row !== undefined;
-    },
-    async countActiveUsers({ clientInstanceId }) {
-      const [row] = await db
-        .select({ count: drizzleSql<number>`count(*)::integer` })
-        .from(productUsers)
-        .where(
-          and(
-            eq(productUsers.clientInstanceId, clientInstanceId),
-            eq(productUsers.status, "active"),
-            isNull(productUsers.deletionRequestedAt)
-          )
-        );
-      return row?.count ?? 0;
-    },
-    async listUsers(input: Parameters<UserStore["listUsers"]>[0]): Promise<UserRecord[]> {
-      return listUsers(db, input);
-    },
-    getInstanceAdminName: ({ clientInstanceId }) =>
-      findAdminContact(db, clientInstanceId, ["superadmin", "admin"]),
-    getSuperadminName: ({ clientInstanceId }) =>
-      findAdminContact(db, clientInstanceId, ["superadmin"]),
-    async createUser(input: CreateUserInput): Promise<UserRecord> {
-      return createUser(db, input);
-    },
-    async updateUser(input: UpdateUserInput): Promise<UserRecord> {
-      return updateUser(db, input);
-    },
-    async markUserDeletionRequested(input: DeleteUserInput): Promise<boolean> {
-      return markUserDeletionRequested(db, input);
-    },
-    async deleteUser(input: DeleteUserInput): Promise<UserRecord> {
-      return deleteUser(db, input);
-    },
-    async upsertUserIdentity(input: UpsertUserIdentityInput): Promise<UserRecord> {
-      return upsertUserIdentity(db, input);
-    },
-    async deleteUserIdentity(input: DeleteUserIdentityInput): Promise<UserRecord> {
-      return deleteUserIdentity(db, input);
-    },
-    async getUserModelPreference(
-      input: UserModelPreferenceInput
-    ): Promise<UserModelPreference | undefined> {
-      return getUserModelPreference(db, input);
-    },
-    async setUserModelPreference(
-      input: UserModelPreferenceInput & {
-        preference: UserModelPreference;
-      }
-    ): Promise<void> {
-      return setUserModelPreference(db, input);
-    }
-  };
-}
+      )
+      .limit(1);
+    return row !== undefined;
+  },
+  async countActiveUsers(db, { clientInstanceId }) {
+    const [row] = await db
+      .select({ count: drizzleSql<number>`count(*)::integer` })
+      .from(productUsers)
+      .where(
+        and(
+          eq(productUsers.clientInstanceId, clientInstanceId),
+          eq(productUsers.status, "active"),
+          isNull(productUsers.deletionRequestedAt)
+        )
+      );
+    return row?.count ?? 0;
+  },
+  listUsers,
+  getInstanceAdminName: (db, { clientInstanceId }) =>
+    findAdminContact(db, clientInstanceId, ["superadmin", "admin"]),
+  getSuperadminName: (db, { clientInstanceId }) =>
+    findAdminContact(db, clientInstanceId, ["superadmin"]),
+  createUser,
+  updateUser,
+  markUserDeletionRequested,
+  deleteUser,
+  upsertUserIdentity,
+  deleteUserIdentity,
+  getUserModelPreference,
+  setUserModelPreference
+} satisfies StoreOperations<UserStore>;

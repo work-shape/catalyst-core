@@ -4,6 +4,7 @@ import {
   type StructuredDataResourceRecord,
   type StructuredDataStore
 } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { mapStructuredDataResource } from "./rows";
 import { structuredDataResources } from "./schema";
@@ -78,22 +79,8 @@ async function publishStructuredDataResource(
   return mapStructuredDataResource(row);
 }
 
-export function createPostgresStructuredDataStore(db: PostgresConnection): StructuredDataStore {
-  return {
-    async getStructuredDataResource(
-      input: Parameters<StructuredDataStore["getStructuredDataResource"]>[0]
-    ): Promise<StructuredDataResourceRecord | undefined> {
-      return getStructuredDataResource(db, input);
-    },
-    async listStructuredDataResources(
-      input: Parameters<StructuredDataStore["listStructuredDataResources"]>[0]
-    ): Promise<StructuredDataResourceRecord[]> {
-      return listStructuredDataResources(db, input);
-    },
-    async publishStructuredDataResource(
-      input: Parameters<StructuredDataStore["publishStructuredDataResource"]>[0]
-    ): Promise<StructuredDataResourceRecord> {
-      return publishStructuredDataResource(db, input);
-    }
-  };
-}
+export const structuredDataOperations = {
+  getStructuredDataResource,
+  listStructuredDataResources,
+  publishStructuredDataResource
+} satisfies StoreOperations<StructuredDataStore>;
