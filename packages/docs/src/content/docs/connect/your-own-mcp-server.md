@@ -85,6 +85,21 @@ modules:
 
 A self-added server never reaches a private address, the Platform Store or the instance itself, whatever `egress.allow` lists.
 
+### Own mailboxes
+
+A person can add their own mailbox over IMAP the same way, with their own password, on the same right, switch and per-person limit. It reaches only the mail servers the operator names, on implicit TLS:
+
+```yaml
+modules:
+  connections:
+    ownMailboxes:
+      hosts:
+        - "*.mail.example.com:993" # one label in front of the domain, such as w0123.mail.example.com
+        - imap.example.org:993
+```
+
+A pattern is `host:port` or `*.domain:port` in lower case, with the port, never 143; `*` stands for one whole label in front of a domain of at least two labels. The list holds at most 50 patterns and is empty by default, so nobody can add a mailbox until the operator names a provider. A `public` `imaps` entry of `egress.allow` admits its exact host too. The patterns admit no shared mailbox an administrator sets up, and every address a host resolves to must be public.
+
 ### Services to pick
 
 A catalogue entry with an `ownServer` part shows as a tile on the add screen once `catalogue.entries` names it:

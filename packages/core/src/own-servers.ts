@@ -5,7 +5,8 @@ import type { AccessResource } from "./permissions";
 // A person's own MCP server (PMCP, connections-and-secrets.md): a Connection of type `mcp` in
 // the credential mode `user` with `ownerOnly`, which only the person who added it reads, uses,
 // changes and deletes. An instance admin reads it, switches it off and deletes it, and nothing
-// more. What a self-added server needs beyond a personal connection is decided here.
+// more. What a self-added server needs beyond a personal connection is decided here. A person's
+// own mailbox (MBX-P) is added the same way: type `imap`, auth scheme `password`.
 
 /** Why a self-added server, or the add of one, is refused. */
 export const OWN_SERVER_REFUSALS = {
@@ -63,6 +64,81 @@ export function isOwnServerOwner(
 ): boolean {
   const owner = ownerOnlyOwnerOf(config);
   return owner !== undefined && owner !== "" && actor !== undefined && actor.id === owner;
+}
+
+/**
+ * The Connector types a person adds for themselves (`ownerOnly`) and the auth schemes each
+ * takes in the credential mode `user`: an MCP server signs in or takes the person's token
+ * (PMCP), a mailbox takes the person's password (MBX-P). The password, like the token, is on
+ * the owner's binding, never the Connection's.
+ */
+export const SELF_ADDED_CONNECTOR_TYPES: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    mcp: Object.freeze(["oauth", "bearer", "header"]),
+    imap: Object.freeze(["password"])
+  });
+
+/** Whether a Connection of this type and auth scheme may be added by a person for themselves. */
+export function isSelfAddable(connectorType: string, authScheme: string): boolean {
+  return SELF_ADDED_CONNECTOR_TYPES[connectorType]?.includes(authScheme) === true;
+}
+
+/** How many patterns `modules.connections.ownMailboxes.hosts` holds at most. */
+export const OWN_MAILBOX_HOSTS_MAX = 50;
+
+/** One pattern of `modules.connections.ownMailboxes.hosts`, as read. */
+export type OwnMailboxHostPattern =
+  | { host: string; port: number }
+  | { /** The domain whose direct subdomains match: `*.domain`. */ domain: string; port: number };
+
+const MAIL_HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+/** Plain IMAP: never a port of an own mailbox (MBX). */
+const PLAIN_IMAP_PORT = 143;
+
+/**
+ * Reads one pattern of `modules.connections.ownMailboxes.hosts` (MBX-P): `host:port` or
+ * `*.domain:port`, lower case, the port required and never 143. `*` is one whole label at the
+ * left and nothing else, and the domain after it holds at least two labels. A string is the
+ * sentence why it is refused.
+ */
+export function readOwnMailboxHostPattern(pattern: string): OwnMailboxHostPattern | string {
+  const colon = pattern.lastIndexOf(":");
+  if (colon <= 0) return "is host:port or *.domain:port, with the port";
+  const name = pattern.slice(0, colon);
+  const portText = pattern.slice(colon + 1);
+  if (!/^[1-9]\d{0,4}$/u.test(portText) || Number(portText) > 65_535) {
+    return "names no port from 1 to 65535";
+  }
+  const port = Number(portText);
+  if (port === PLAIN_IMAP_PORT)
+    return "names port 143, plain IMAP. A mailbox is read over implicit TLS";
+  const wildcard = name.startsWith("*.");
+  const rest = wildcard ? name.slice(2) : name;
+  if (rest.length > 253) return "names a host longer than 253 characters";
+  const labels = rest.split(".");
+  if (!labels.every((label) => MAIL_HOST_LABEL.test(label))) {
+    return "names a host that is not lower-case labels of letters, digits and hyphens; '*' stands only as the whole first label";
+  }
+  if (wildcard && labels.length < 2) {
+    return "puts '*' before a domain of one label. The domain after '*.' holds at least two labels";
+  }
+  return wildcard ? { domain: rest, port } : { host: rest, port };
+}
+
+/**
+ * Whether a target's host and port match a pattern: the host itself, or for `*.domain` one
+ * label more and no more (`a.domain`, never `domain` or `a.b.domain`). The host is normalized.
+ */
+export function matchesOwnMailboxHost(
+  pattern: OwnMailboxHostPattern,
+  target: { host: string; port: number }
+): boolean {
+  if (pattern.port !== target.port) return false;
+  if ("host" in pattern) return pattern.host === target.host;
+  const suffix = `.${pattern.domain}`;
+  if (!target.host.endsWith(suffix)) return false;
+  const label = target.host.slice(0, -suffix.length);
+  return MAIL_HOST_LABEL.test(label);
 }
 
 /** Whether people's own servers are on: the operator's switch, or the release default. */
@@ -128,7 +204,7 @@ export function ownerOnlyFixedError(): AppError {
 export function notOwnerError(what: string): AppError {
   return new AppError(
     "FORBIDDEN",
-    `${OWN_SERVER_REFUSALS.notOwner}: only the person who added this MCP server ${what}`,
+    `${OWN_SERVER_REFUSALS.notOwner}: only the person who added this Connection for themselves ${what}`,
     { reason: OWN_SERVER_REFUSALS.notOwner },
     { exposeMessage: true }
   );

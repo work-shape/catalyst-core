@@ -23,7 +23,12 @@ import type {
   UsageSafeguardsConfig,
   WebAccessConfig
 } from "@work-shape/catalyst-core";
-import { dataScopesSchema, AGENT_EDITABLE_FIELDS } from "@work-shape/catalyst-core";
+import {
+  dataScopesSchema,
+  AGENT_EDITABLE_FIELDS,
+  OWN_MAILBOX_HOSTS_MAX,
+  readOwnMailboxHostPattern
+} from "@work-shape/catalyst-core";
 import { z } from "zod";
 import { developmentAuthConfigSchema, standaloneAuthConfigSchema } from "./auth-schema";
 import {
@@ -344,7 +349,20 @@ const moduleSwitchSchema = z.object({ enabled: z.boolean() }).strict();
  * `perPerson` (default 10) bounds how many one person adds; `publicHttps` (default on) lets a
  * self-added server reach a public `https` host on port 443 without an entry of `egress.allow`.
  * Off, only a `public` entry admits one; a `private` entry never does.
+ *
+ * `modules.connections.ownMailboxes.hosts` lists the mail servers a person's own mailbox
+ * (MBX-P) may be on, beside the `public` `imaps` entries of `egress.allow`: `host:port` or
+ * `*.domain:port`, lower case, the port required and never 143, `*` one whole label at the
+ * left of a domain of at least two labels, at most 50 patterns. Empty by default: no own
+ * mailbox can be added until the operator names a provider. It admits no shared Connection.
  */
+const ownMailboxHostPatternSchema = z.string().superRefine((pattern, context) => {
+  const read = readOwnMailboxHostPattern(pattern);
+  if (typeof read === "string") {
+    context.addIssue({ code: "custom", message: `The pattern '${pattern}' ${read}` });
+  }
+});
+
 export const modulesConfigSchema = z
   .object({
     connections: moduleSwitchSchema
@@ -360,6 +378,20 @@ export const modulesConfigSchema = z
             enabled: z.boolean().optional(),
             perPerson: z.number().int().min(1).max(100).optional(),
             publicHttps: z.boolean().optional()
+          })
+          .strict()
+          .optional(),
+        ownMailboxes: z
+          .object({
+            hosts: z
+              .array(ownMailboxHostPatternSchema)
+              .max(OWN_MAILBOX_HOSTS_MAX, {
+                message: `List at most ${OWN_MAILBOX_HOSTS_MAX} mail server patterns`
+              })
+              .refine((hosts) => new Set(hosts).size === hosts.length, {
+                message: "A pattern is listed once"
+              })
+              .optional()
           })
           .strict()
           .optional()

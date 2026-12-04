@@ -7033,7 +7033,8 @@
                           "type": "string",
                           "enum": [
                             "bearer",
-                            "header"
+                            "header",
+                            "password"
                           ]
                         },
                         "since": {
@@ -32541,6 +32542,17 @@
                               "tools"
                             ]
                           }
+                        }
+                      },
+                      "required": [
+                        "mayAdd"
+                      ]
+                    },
+                    "ownMailboxes": {
+                      "type": "object",
+                      "properties": {
+                        "mayAdd": {
+                          "type": "boolean"
                         }
                       },
                       "required": [

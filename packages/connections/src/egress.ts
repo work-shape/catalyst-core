@@ -6,12 +6,15 @@ import {
   EGRESS_UNRESOLVED,
   egressRuleOf,
   egressSettingFor,
+  matchesOwnMailboxHost,
   normalizeEgressHost,
+  readOwnMailboxHostPattern,
   type EgressChecker,
   type EgressGrant,
   type EgressProtocol,
   type EgressRule,
-  type EgressTarget
+  type EgressTarget,
+  type OwnMailboxHostPattern
 } from "@work-shape/catalyst-core";
 import {
   embeddedIpv4AddressesOf,
@@ -59,6 +62,10 @@ import { BlockList, isIP } from "node:net";
 //   leaves the `public` entries only. The Platform Store's host and the host of
 //   `instance.publicUrl` are refused on every port, by name and by every address they resolve
 //   to, so nobody adds the instance itself, or a host behind its address, as their server.
+// - A person's own mailbox (MBX-P) is a self-added Connection too, on `imaps`: an exact
+//   `public` `imaps` entry admits it, or a pattern of `modules.connections.ownMailboxes.hosts`
+//   such as `*.mail.example:993`, with every answer public as above. `allowPublicHttps` and
+//   `ownServers.publicHttps` never open `imaps`, and the patterns admit no shared Connection.
 
 /** One entry of release config `egress.allow`, as the schema reads it. */
 export interface EgressAllowEntry {
@@ -125,6 +132,12 @@ export interface EgressCheckerOptions {
    */
   ownServersByOperatorListForTests?: boolean;
   /**
+   * Release config `modules.connections.ownMailboxes.hosts`: the mail servers a person's own
+   * mailbox may be on, `host:port` or `*.domain:port` (MBX-P). Read at startup by the release
+   * config schema; a pattern it would refuse is left out here. None unless set.
+   */
+  ownMailboxHosts?: readonly string[];
+  /**
    * Release config `instance.publicUrl`. Its host is refused, by name and by address, to
    * every self-added Connection.
    */
@@ -154,21 +167,30 @@ type EgressDenial =
  * - `own_unlisted`: `https` on another port than 443, or on 443 with `ownServers.publicHttps`
  *   off, and no `public` entry names it. A `public` entry would.
  * - `own_not_public`: an answer is not a public address. No setting reaches it.
- * - `own_protocol`: not `https`. No setting reaches it.
+ * - `own_mailbox_unlisted`: `imaps` that no `public` entry names and no pattern of
+ *   `ownMailboxes.hosts` matches. Either would.
+ * - `own_protocol`: neither `https` nor `imaps`. No setting reaches it.
  * - `own_instance`: the instance's own host or an address it resolves to. No setting reaches it.
  * - `instance_unresolved`: the instance's host gave no address, so the target cannot be told
  *   apart from it.
  */
 type OwnServerDenial =
-  "own_unlisted" | "own_not_public" | "own_protocol" | "own_instance" | "instance_unresolved";
+  | "own_unlisted"
+  | "own_mailbox_unlisted"
+  | "own_not_public"
+  | "own_protocol"
+  | "own_instance"
+  | "instance_unresolved";
 
 const DENIAL_HINTS: Record<Exclude<EgressDenial, "unlisted">, string> = {
   own_unlisted:
     "A server a person adds for themselves reaches a public HTTPS host on port 443. An operator adds another port under 'egress.allow' with 'network: public'",
   own_not_public:
     "It resolves to an address that is not public. No setting lets a server a person adds for themselves reach it",
+  own_mailbox_unlisted:
+    "A mailbox a person adds for themselves is on a mail server the operator lists under 'modules.connections.ownMailboxes.hosts', such as '*.mail.example:993', or under 'egress.allow' with protocol 'imaps' and 'network: public'",
   own_protocol:
-    "A server a person adds for themselves is reached over https only. No setting allows another protocol",
+    "A server a person adds for themselves is reached over https, a mailbox over imaps. No setting allows another protocol",
   own_instance: "It is this instance's own address. No setting allows it",
   instance_unresolved:
     "The instance's own host did not resolve, so the target cannot be told apart from it",
@@ -391,6 +413,10 @@ export function createEgressChecker(options: EgressCheckerOptions): EgressChecke
   }));
   const instanceHost = instanceHostOf(options.instanceUrl);
   const ownPublicHttps = options.ownServersPublicHttps !== false;
+  const mailboxHosts = (options.ownMailboxHosts ?? []).flatMap((pattern) => {
+    const read = readOwnMailboxHostPattern(pattern);
+    return typeof read === "string" ? [] : [read];
+  }) satisfies OwnMailboxHostPattern[];
   // Holds the answer for each target that was asked. A refusal by a rule is held as long as a
   // grant, one that came from the resolver for `EGRESS_RESOLUTION_FAILURE_TTL_MS`. Without
   // `allowPublicHttps` there is at most one entry per line of `egress.allow`; with it any host
@@ -566,12 +592,13 @@ export function createEgressChecker(options: EgressCheckerOptions): EgressChecke
     };
   };
   /**
-   * The rule `own_server`, decided without an address: `https`, never the Store's or the
-   * instance's host by name on any port, a `public` entry that names it exactly, else port 443
-   * while `ownServers.publicHttps` is on. A `private` entry is not looked at.
+   * The rule `own_server`, decided without an address: `https` or `imaps`, never the Store's or
+   * the instance's host by name on any port, a `public` entry that names it exactly, else for
+   * `https` port 443 while `ownServers.publicHttps` is on, and for `imaps` a pattern of
+   * `ownMailboxes.hosts`. A `private` entry is not looked at.
    */
   const ownServerEntryOf = (target: EgressTarget): ListedEntry | EgressDenial => {
-    if (target.protocol !== "https") return "own_protocol";
+    if (target.protocol !== "https" && target.protocol !== "imaps") return "own_protocol";
     if (platformStore.some((store) => store.host === target.host)) return "never";
     if (target.host === instanceHost) return "own_instance";
     if (isLocalHostName(target.host)) return "own_not_public";
@@ -587,15 +614,27 @@ export function createEgressChecker(options: EgressCheckerOptions): EgressChecke
     }
     const listed = entries.find(
       (candidate) =>
-        candidate.entry.protocol === "https" &&
+        candidate.entry.protocol === target.protocol &&
         candidate.entry.network === "public" &&
         candidate.host === target.host &&
         candidate.entry.port === target.port
     );
     if (listed) return { ...listed, own: true };
-    if (target.port !== 443 || !ownPublicHttps) return "own_unlisted";
+    if (target.protocol === "imaps") {
+      if (!mailboxHosts.some((pattern) => matchesOwnMailboxHost(pattern, target))) {
+        return "own_mailbox_unlisted";
+      }
+    } else if (target.port !== 443 || !ownPublicHttps) {
+      return "own_unlisted";
+    }
     return {
-      entry: { protocol: "https", host: target.host, port: 443, network: "public", cidrs: [] },
+      entry: {
+        protocol: target.protocol,
+        host: target.host,
+        port: target.port,
+        network: "public",
+        cidrs: []
+      },
       host: target.host,
       ranges: NO_RANGES,
       opened: true,

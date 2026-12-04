@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connectionConfigSchema } from "@work-shape/catalyst-config-schema";
+import { connectionConfigSchema, modulesConfigSchema } from "@work-shape/catalyst-config-schema";
 import {
   createMcpConnectorType,
   egressOfConnection,
@@ -156,7 +156,7 @@ describe("the egress rule of a self-added server (check 79)", () => {
     await denied(checker.check(https("store-alias.example.com"), "own_server"));
   });
 
-  it("speaks https only: http, postgres and imaps are refused whatever is listed", async () => {
+  it("speaks https, or imaps for a mailbox: http and postgres are refused whatever is listed", async () => {
     const { checker } = checkerOf(
       [
         {
@@ -171,16 +171,82 @@ describe("the egress rule of a self-added server (check 79)", () => {
     );
     for (const target of [
       { protocol: "http" as const, host: "notes.example.com", port: 80 },
-      { protocol: "postgres" as const, host: "notes.example.com", port: 5432 },
-      { protocol: "imaps" as const, host: "notes.example.com", port: 993 }
+      { protocol: "postgres" as const, host: "notes.example.com", port: 5432 }
     ]) {
       expect(checker.admits(target, "own_server")).toBe(false);
       const error = await denied(checker.check(target, "own_server"));
-      expect(error.message).toContain("https only");
+      expect(error.message).toContain("No setting allows another protocol");
     }
     expect(
       await checker.check({ protocol: "http", host: "notes.example.com", port: 80 })
     ).toBeTruthy();
+  });
+
+  it("reaches a person's own mailbox through a pattern of ownMailboxes.hosts or an exact public imaps entry (MBX-P)", async () => {
+    const imaps = (host: string, port = 993) => ({ protocol: "imaps" as const, host, port });
+    const { checker } = checkerOf(
+      [
+        { protocol: "imaps", host: "imap.listed.example.test", port: 993 },
+        {
+          protocol: "imaps",
+          host: "imap.inside.example.test",
+          port: 993,
+          network: "private",
+          cidrs: ["10.0.0.0/8"]
+        }
+      ],
+      {
+        "w01.mail.example.test": [PUBLIC],
+        "w02.mail.example.test": ["10.0.0.5"],
+        "imap.listed.example.test": [PUBLIC],
+        "imap.inside.example.test": ["10.0.0.9"]
+      },
+      { ownMailboxHosts: ["*.mail.example.test:993"], allowPublicHttps: true }
+    );
+    expect(await checker.check(imaps("w01.mail.example.test"), "own_server")).toMatchObject({
+      address: PUBLIC,
+      network: "public"
+    });
+    expect(await checker.check(imaps("imap.listed.example.test"), "own_server")).toMatchObject({
+      address: PUBLIC
+    });
+    // One whole label in front, on the pattern's port, and nothing else.
+    for (const target of [
+      imaps("mail.example.test"),
+      imaps("a.w01.mail.example.test"),
+      imaps("w01.mail.example.test", 995),
+      imaps("imap.other.example.test")
+    ]) {
+      expect(checker.admits(target, "own_server"), target.host).toBe(false);
+    }
+    const unlisted = await denied(checker.check(imaps("imap.other.example.test"), "own_server"));
+    expect(unlisted.message).toContain("modules.connections.ownMailboxes.hosts");
+    // Every answer public, and a private entry never admits it.
+    await denied(checker.check(imaps("w02.mail.example.test"), "own_server"));
+    expect(checker.admits(imaps("imap.inside.example.test"), "own_server")).toBe(false);
+    // The pattern is for a person's own mailbox alone: the operator's rule does not read it.
+    expect(checker.admits(imaps("w01.mail.example.test"))).toBe(false);
+  });
+
+  it("refuses a mail server pattern that is not one provider's domain at startup", () => {
+    const parse = (hosts: string[]) =>
+      modulesConfigSchema.safeParse({ connections: { enabled: true, ownMailboxes: { hosts } } })
+        .success;
+    expect(parse(["*.mail.example.test:993", "imap.example.test:993"])).toBe(true);
+    for (const pattern of [
+      "*.test:993",
+      "*.mail.example.test",
+      "*.mail.example.test:143",
+      "w*.mail.example.test:993",
+      "*.*.example.test:993",
+      "a.*.example.test:993",
+      "*.Mail.example.test:993"
+    ]) {
+      expect(parse([pattern]), pattern).toBe(false);
+    }
+    expect(parse(Array.from({ length: 51 }, (_, index) => `m${index}.example.test:993`))).toBe(
+      false
+    );
   });
 
   it("reaches another port only through a public entry that names it exactly", async () => {

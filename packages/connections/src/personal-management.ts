@@ -203,7 +203,10 @@ export function createPersonalConnectionManagement(
         ownServers:
           mayAddOwn && switchOn
             ? { mayAdd: true, entries: ownServerEntries.map((entry) => structuredClone(entry)) }
-            : { mayAdd: false }
+            : { mayAdd: false },
+        // An own mailbox is added on the same right and switch, where the operator named a
+        // mail server it may be on (MBX-P).
+        ownMailboxes: { mayAdd: mayAddOwn && switchOn && deps.ownMailboxesOffered === true }
       };
     },
     /**

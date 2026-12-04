@@ -26,9 +26,13 @@ const folderName = z
 /**
  * The settings of an `imap` Connection: the server, the account's user name, the folders it
  * reads, which are its boundary, and the folder `create_draft` writes to. The password is the
- * Connection's own secret and never a setting.
+ * Connection's own secret, or on a person's own mailbox their own, and never a setting.
+ *
+ * `wholeMailbox: true` makes every selectable folder the server lists the boundary (MBX-P), as
+ * a person's own mailbox is added; `folders` is then refused beside it, and a call that names
+ * no folder reads `INBOX`.
  */
-export const imapSettingsSchema = z.strictObject({
+const imapSettingsObjectSchema = z.strictObject({
   host: z
     .string()
     .min(1)
@@ -63,14 +67,42 @@ export const imapSettingsSchema = z.strictObject({
     .default(["INBOX"]),
   // Where a draft goes. Left out, the folder the server marks as `\Drafts` (RFC 6154). It is no
   // folder of the boundary: a draft is written there, never read from there unless listed.
-  draftsFolder: folderName.optional()
+  draftsFolder: folderName.optional(),
+  wholeMailbox: z.boolean().optional()
 });
 
-export type ImapSettings = z.infer<typeof imapSettingsSchema>;
+export const imapSettingsSchema = z.preprocess((value, context) => {
+  // Asked before the default fills `folders` in: a list beside the whole mailbox is a boundary
+  // that says two things.
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    Reflect.get(value, "wholeMailbox") === true &&
+    Reflect.get(value, "folders") !== undefined
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["folders"],
+      message: "With wholeMailbox every folder is the boundary: leave folders out"
+    });
+  }
+  return value;
+}, imapSettingsObjectSchema);
 
-/** The settings of a Connection its schema accepted. */
+export type ImapSettings = z.infer<typeof imapSettingsObjectSchema>;
+
+/** Whether a folder is inside the Connection's boundary, checked before the server is asked. */
+export function inBoundary(settings: ImapSettings, folder: string): boolean {
+  // The whole mailbox: every folder the server lets be selected, which it answers itself.
+  return settings.wholeMailbox === true || settings.folders.includes(folder);
+}
+
+/**
+ * The settings of a Connection its schema accepted, read again as they were answered: with the
+ * default `folders` filled in, also beside `wholeMailbox`.
+ */
 export function imapSettingsOf(settings: JsonObject): ImapSettings {
-  return imapSettingsSchema.parse(settings);
+  return imapSettingsObjectSchema.parse(settings);
 }
 
 export function imapTarget(settings: JsonObject): EgressTarget {

@@ -364,7 +364,13 @@ function definitionOf(
       ? {
           ownServerOwnerId: ownerOnlyOwnerOf(connection.config) ?? "",
           policyFloorOf: (origin: OperationOrigin) =>
-            ownServerPolicyFloor(deps, connection.config.name, operation, origin)
+            ownServerPolicyFloor(
+              deps,
+              connection.config.name,
+              operation,
+              origin,
+              connection.type?.catalog !== undefined
+            )
         }
       : // An MCP read still sends its arguments to an outside host; readOnlyHint is no boundary.
         connection.config.connectorType === "mcp" && connection.config.credentialMode !== "user"

@@ -22,6 +22,9 @@ import { readConnections, type ConnectionOperationSourceDeps } from "./connectio
 // - a reading tool asks too in a conversation where an operation of any other Connection ran,
 //   in the chat or in one of its run threads, so what another system answered does not leave
 //   for this one unasked. Where that cannot be read, it asks.
+// A person's own mailbox (MBX-P) is a self-added Connection too and joins the same offer. Its
+// operations are the release's own catalog, not an unvetted server's, so the second rule
+// (ruling 10) does not hold for it: it counts as one of the owner's own personal Connections.
 
 /** The tools of people's own servers, as a conversation's offer asks for them. */
 export interface OwnServerTools {
@@ -74,16 +77,19 @@ export function createOwnServerTools(deps: ConnectionOperationSourceDeps): OwnSe
  * of its threads, or where that cannot be read; a tool its owner always allows asks there too.
  * Outside an agent's run a changing call is `confirm`. Nothing else: that an agent's change
  * asks in a chat where only this server ran is the policy's, which the owner's "Always allow"
- * lowers (PMCP-4b).
+ * lowers (PMCP-4b). `catalogShipped`: the Connection's type ships its operations with the
+ * release, as an own mailbox's does (MBX-P), so ruling 10 does not hold for it.
  */
 export async function ownServerPolicyFloor(
   deps: OwnServerFloorDeps,
   connectionName: string,
   operation: Pick<ConnectionOperationConfig, "effect">,
-  origin: OperationOrigin
+  origin: OperationOrigin,
+  catalogShipped = false
 ): Promise<PolicyValue | undefined> {
   // Outside an agent's run no person's setting applies, and a change asks all the same.
   if (origin.kind !== "agent") return operation.effect === "changing" ? "confirm" : undefined;
+  if (catalogShipped) return undefined;
   return (await otherConnectionRan(deps, connectionName, origin.conversationId))
     ? "confirm"
     : undefined;

@@ -291,16 +291,18 @@ export function takesTestCredential(
 }
 
 /**
- * Whether each person sets their own token on the Connection (PMCP-6): a personal MCP
- * Connection that sends a bearer token or a header.
+ * Whether each person sets their own secret on the Connection: a personal MCP Connection that
+ * sends a bearer token or a header (PMCP-6), or a person's own mailbox with its password
+ * (MBX-P).
  */
 export function takesOwnSecret(
   config: Pick<ConnectionConfig, "credentialMode" | "authScheme" | "connectorType">
 ): boolean {
   return (
     config.credentialMode === "user" &&
-    config.connectorType === "mcp" &&
-    (config.authScheme === "bearer" || config.authScheme === "header")
+    ((config.connectorType === "mcp" &&
+      (config.authScheme === "bearer" || config.authScheme === "header")) ||
+      (config.connectorType === "imap" && config.authScheme === "password"))
   );
 }
 

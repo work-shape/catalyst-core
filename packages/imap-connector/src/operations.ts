@@ -7,7 +7,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { buildDraft, messageIdsOf, readAddress, type DraftAddress } from "./draft";
 import type { MailEnvelope, MailPart, MailboxSession } from "./mailbox";
-import type { ImapSettings } from "./settings";
+import { inBoundary, type ImapSettings } from "./settings";
 import { cut, decodePart, plainLine, plainText } from "./text";
 
 /** How many messages one search answers, and by default. */
@@ -19,6 +19,9 @@ export const ADDRESSES_MAX = 20;
 export const MESSAGE_TEXT_MAX_CHARS = 20_000;
 /** How many bytes of text parts one message reads from the server, all parts together. */
 export const TEXT_PARTS_MAX_BYTES = 1024 * 1024;
+/** How many folders `list_folders` answers of a whole mailbox, and of how many it counts. */
+const WHOLE_MAILBOX_FOLDERS_MAX = 200;
+const WHOLE_MAILBOX_COUNTED_MAX = 50;
 /** How many attachments a message names. */
 const ATTACHMENTS_MAX = 50;
 const SUBJECT_MAX_CHARS = 500;
@@ -158,7 +161,7 @@ const listFoldersOutputSchema = z.strictObject({
         unread: z.number().int().optional()
       })
     )
-    .max(20)
+    .max(WHOLE_MAILBOX_FOLDERS_MAX)
 });
 
 const createDraftOutputSchema = z.strictObject({
@@ -317,7 +320,7 @@ const optionalLine = (value: string | undefined, max: number): string | undefine
 /** The folder of a call: one of the boundary, never another, checked before the server is. */
 function boundaryFolder(settings: ImapSettings, folder: string | undefined): string {
   const chosen = folder ?? settings.folders[0];
-  if (chosen === undefined || !settings.folders.includes(chosen))
+  if (chosen === undefined || !inBoundary(settings, chosen))
     throw connectionCallError("folder_not_found");
   return chosen;
 }
@@ -391,7 +394,7 @@ export async function searchMessages(
 /** The id of a message before the server is contacted: inside the boundary or not found. */
 export function readMessageId(settings: ImapSettings, id: string): Position {
   const position = decodePosition(id);
-  if (position === undefined || !settings.folders.includes(position.folder))
+  if (position === undefined || !inBoundary(settings, position.folder))
     throw connectionCallError("message_not_found");
   return position;
 }
@@ -481,12 +484,27 @@ export async function getMessage(
   };
 }
 
-/** The boundary folders with their counts. A folder the server lacks is named unavailable. */
+/**
+ * The boundary folders with their counts. A folder the server lacks is named unavailable. Of a
+ * whole mailbox, the selectable folders the server lists, at most 200, counted for the first 50.
+ */
 export async function listFolders(
   session: MailboxSession,
   settings: ImapSettings
 ): Promise<ListFoldersOutput> {
   const folders: ListFoldersOutput["folders"] = [];
+  if (settings.wholeMailbox === true) {
+    const names = (await session.selectableFolders()).slice(0, WHOLE_MAILBOX_FOLDERS_MAX);
+    for (const [index, name] of names.entries()) {
+      if (index >= WHOLE_MAILBOX_COUNTED_MAX) {
+        folders.push({ name: plainLine(name, 200), available: true });
+        continue;
+      }
+      const { messages, unseen } = await session.status(name);
+      folders.push({ name: plainLine(name, 200), available: true, messages, unread: unseen });
+    }
+    return { folders };
+  }
   for (const name of settings.folders) {
     try {
       const { messages, unseen } = await session.status(name);
@@ -577,7 +595,7 @@ export async function createDraft(
   const appended = await session.append(folder, bytes, DRAFT_FLAGS);
   // An id only where get_message may read it: a folder of the boundary, with the server's UID.
   const readable =
-    settings.folders.includes(folder) &&
+    inBoundary(settings, folder) &&
     appended.uid !== undefined &&
     appended.uidValidity !== undefined;
   return {

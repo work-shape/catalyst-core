@@ -535,6 +535,16 @@ describe("the tools of a person's own MCP server", () => {
     expect(await floor(asConversationId("conv_orphan"))).toBe("confirm");
     readFails = true;
     expect(await floor(chat)).toBe("confirm");
+    // A person's own mailbox runs the release's own catalog (MBX-P): no floor in its owner's
+    // chat, whatever ran there, while a change outside an agent's run still asks.
+    ran = [SEARCH, "connection.crm.echo"];
+    readFails = false;
+    expect(
+      await ownServerPolicyFloor(deps, KAI_NOTES, read, agentOrigin(chat), true)
+    ).toBeUndefined();
+    expect(
+      await ownServerPolicyFloor(deps, KAI_NOTES, { effect: "changing" }, { kind: "user" }, true)
+    ).toBe("confirm");
   });
 
   it("is refused on an agent's save, and its delete is never refused by an agent that lists it", async () => {

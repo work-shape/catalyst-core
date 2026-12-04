@@ -55,6 +55,12 @@ export interface ConnectionOperationSourceDeps {
    * default (off).
    */
   ownServers?: Pick<OwnServersSettings, "enabled">;
+  /**
+   * Whether the operator named a mail server a person's own mailbox may be on (MBX-P): a
+   * pattern of `modules.connections.ownMailboxes.hosts` or a `public` `imaps` entry of
+   * `egress.allow`. Left out, none: nobody is offered to add one.
+   */
+  ownMailboxesOffered?: boolean;
   /** Opens a conversation's file for an operation that takes one. Left out, none is opened. */
   conversationFiles?: ConnectionConversationFiles;
   /**

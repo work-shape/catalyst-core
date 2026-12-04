@@ -1,0 +1,8 @@
+---
+section: Added
+---
+
+- **Connections:** A person adds their own mailbox over IMAP for themselves (MBX-P1), as they add their own MCP server: `assets.put` of an `imap` Connection with `credentialMode: user`, `ownerOnly: true` and auth scheme `password`, on the right `connection.add_own` and the switch `modules.connections.ownServers.enabled`, counted in `ownServers.perPerson`. The password is the owner's own, set with `connections.set_own_secret` and bound to the server's origin and the user name; a change of either deletes it, and a login the server refuses deletes it and asks for a new one. The owner's `connections.test` logs in with it; nobody else's does (`not_owner`). A `user`-mode `imap` Connection that is not the person's own is refused (`personal_mailbox_own_only`).
+- **Connections:** The `imap` setting `wholeMailbox: true` makes every selectable folder of the mailbox its boundary; `folders` is refused beside it, and `list_folders` lists up to 200 folders, with counts for the first 50.
+- **Connections:** The release config list `modules.connections.ownMailboxes.hosts` names the mail servers a person's own mailbox may be on, as `host:port` or `*.domain:port` (one label in front, a domain of at least two labels, port required and never 143, at most 50). The egress rule of a person's own Connections admits `imaps` to a host a pattern matches or an exact `public` `imaps` entry of `egress.allow` names, with every answer public. Empty by default. `connections.mine` answers `ownMailboxes.mayAdd`.
+- **Connections:** The operations of a person's own mailbox join the owner's private chats as their own MCP servers' do, without the extra question once another Connection ran in the chat, since they are the release's own catalog.

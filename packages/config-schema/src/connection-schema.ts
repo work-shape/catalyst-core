@@ -22,6 +22,7 @@ import {
   EGRESS_PROTOCOLS,
   RESULT_SHAPER_NAME_PATTERN,
   connectionExposureRefusal,
+  isSelfAddable,
   operationLimitsSchema,
   operationPagingSchema,
   secretRef,
@@ -347,26 +348,43 @@ export const storedConnectionConfigSchema = z
   .superRefine((connection, context) => {
     // Each person signs in, or on an MCP server pastes their own token (PMCP-6). Whether the
     // type takes a personal sign-in is its own declaration (`personalSignIn`), checked with it.
+    // A person's own mailbox takes their password (MBX-P), also on their own binding.
     const personalScheme =
       connection.authScheme === "oauth" ||
-      (connection.connectorType === "mcp" && ["bearer", "header"].includes(connection.authScheme));
+      (connection.connectorType === "mcp" &&
+        ["bearer", "header"].includes(connection.authScheme)) ||
+      (connection.connectorType === "imap" && connection.authScheme === "password");
     if (connection.credentialMode === "user" && !personalScheme) {
       context.addIssue({
         code: "custom",
         path: ["credentialMode"],
         message:
-          "personal_oauth_required: personal Connections require OAuth on a type that takes a personal sign-in, or a bearer token or header on mcp"
+          "personal_oauth_required: personal Connections require OAuth on a type that takes a personal sign-in, a bearer token or header on mcp, or a password on a person's own imap mailbox"
       });
     }
-    // A person's own server is an MCP server each person signs in to (PMCP).
+    // A personal mailbox is one person's own, which they add themselves (MBX-P).
+    if (
+      connection.credentialMode === "user" &&
+      connection.connectorType === "imap" &&
+      connection.ownerOnly !== true
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["credentialMode"],
+        message: `${CONNECTION_REFUSALS.personalMailboxOwnOnly}: a mailbox each person reads with their own password is one a person adds for themselves`
+      });
+    }
+    // A person's own server is an MCP server, or an IMAP mailbox, in the mode 'user' (PMCP, MBX-P).
     if (
       connection.ownerOnly === true &&
-      (connection.connectorType !== "mcp" || connection.credentialMode !== "user")
+      (!isSelfAddable(connection.connectorType, connection.authScheme) ||
+        connection.credentialMode !== "user")
     ) {
       context.addIssue({
         code: "custom",
         path: ["ownerOnly"],
-        message: "A person's own server is an MCP server in the credential mode 'user'"
+        message:
+          "A person's own server is an MCP server, or an IMAP mailbox with a password, in the credential mode 'user'"
       });
     }
     for (const { path, finding } of findCredentialsInSettings(connection.settings)) {

@@ -507,10 +507,11 @@ export interface EgressChecker {
 /**
  * Which rule judges a target (PMCP-3):
  * - `operator`: the operator's `egress.allow` and `egress.allowPublicHttps`. The default.
- * - `own_server`: a Connection a person added for themselves (`ownerOnly`). `https` only:
- *   on port 443 with every answer public, unless `ownServers.publicHttps` is off, or as a
- *   `public` entry names it. A `private` entry never admits it, and the instance's own host
- *   is refused by name and by address.
+ * - `own_server`: a Connection a person added for themselves (`ownerOnly`). `https` on port
+ *   443 with every answer public, unless `ownServers.publicHttps` is off, or as a `public`
+ *   entry names it; `imaps` (an own mailbox, MBX-P) as a `public` entry names it or a pattern
+ *   of `ownMailboxes.hosts` matches it, with every answer public. A `private` entry never
+ *   admits it, and the instance's own host is refused by name and by address.
  */
 export type EgressRule = "operator" | "own_server";
 
@@ -1330,6 +1331,11 @@ export const CONNECTION_REFUSALS = {
    * header (PMCP-6), and nowhere else.
    */
   ownSecretUnsupported: "own_secret_unsupported",
+  /**
+   * A mailbox in the credential mode `user` is a person's own, added by them for themselves
+   * (`ownerOnly`, MBX-P): there is no personal mailbox an admin sets up for many people.
+   */
+  personalMailboxOwnOnly: "personal_mailbox_own_only",
   /** The Connection holds no test credential to remove. */
   testCredentialNotSet: "test_credential_not_set",
   /**
