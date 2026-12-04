@@ -1,6 +1,8 @@
+import { createUploadFileContent } from "@work-shape/catalyst-capability-sdk";
 import { requireConversationAccess, type ChatAttachmentService } from "@work-shape/catalyst-server";
 import type { WorkspaceCommandService } from "@work-shape/catalyst-tool-execution";
 import {
+  asAgentRunId,
   asConversationId,
   asManagedFileId,
   connectionCallError,
@@ -9,7 +11,9 @@ import {
   isAuthenticatedServicePrincipal,
   type AuthenticatedIdentity,
   type ClientInstanceId,
+  type ConnectionConversationAttachments,
   type ConnectionConversationFiles,
+  type ConversationAttachment,
   type ConnectionWorkspaceFiles,
   type KnowledgeFiles,
   type ObjectStorage,
@@ -30,7 +34,9 @@ interface ConversationFileParts {
 async function openConversationFile(
   { clientInstanceId, stores, attachments }: ConversationFileParts,
   actor: AuthenticatedIdentity,
-  ref: { conversationId: string; fileId: string }
+  ref: { conversationId: string; fileId: string },
+  /** A file kept `unsupported` too, which a Connection files or attaches and nothing reads. */
+  unsupported = false
 ) {
   if (!attachments || isAuthenticatedServicePrincipal(actor)) return undefined;
   const conversationId = asConversationId(ref.conversationId);
@@ -45,7 +51,12 @@ async function openConversationFile(
     conversationId,
     fileId: asManagedFileId(ref.fileId)
   });
-  if (attachment?.status !== "ready") return undefined;
+  if (
+    !attachment ||
+    (attachment.status !== "ready" && !(unsupported && attachment.status === "unsupported"))
+  ) {
+    return undefined;
+  }
   return {
     filename: attachment.filename,
     ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
@@ -95,10 +106,12 @@ export function createConnectionConversationFiles(
       const rootId =
         conversation.kind === "run_thread" ? conversation.parentConversationId : conversation.id;
       if (rootId) {
-        const file = await openConversationFile(input, actor, {
-          conversationId: rootId,
-          fileId: ref.fileId
-        });
+        const file = await openConversationFile(
+          input,
+          actor,
+          { conversationId: rootId, fileId: ref.fileId },
+          true
+        );
         if (file) return { byteSize: file.byteSize, read: file.read };
       }
       if (!input.workspace) return undefined;
@@ -149,6 +162,116 @@ export function createConnectionWorkspaceFiles(input: {
       if (saved.status === "too_large") throw connectionCallError("output_file_too_large");
       if (saved.status === "unavailable") throw connectionCallError("output_file_unavailable");
       return { path: saved.path, byteSize: saved.byteSize };
+    }
+  };
+}
+
+/** Keeps a file no attachment handler takes as a draft attachment with status `unsupported`. */
+export type KeepUnsupportedConversationFile = (file: {
+  conversationId: ReturnType<typeof asConversationId>;
+  ownerUserId: string;
+  filename: string;
+  mimeType?: string;
+  bytes: Uint8Array;
+}) => Promise<ConversationAttachment>;
+
+/**
+ * Where a Connection operation that `producesConversationFiles` saves: the files of the root
+ * conversation of the agent's call, through the instance's attachment handlers as a person's
+ * upload goes, so they prepare it where they keep their files. A subagent's thread saves into
+ * its root chat, a Workflow agent step's thread into itself. A person must be allowed to open
+ * the root chat now. The attachment belongs to the message that started the run in the root
+ * conversation, so it is one of the conversation's files at once and never waits in the
+ * composer. A type no handler takes is kept as `unsupported` where `keepUnsupported` is given.
+ */
+export function createConnectionConversationAttachments(input: {
+  clientInstanceId: ClientInstanceId;
+  stores: PlatformStores;
+  attachments: Pick<ChatAttachmentService, "uploadDraftAttachment">;
+  keepUnsupported?: KeepUnsupportedConversationFile;
+}): ConnectionConversationAttachments {
+  const { clientInstanceId, stores } = input;
+  const unavailable = () => connectionCallError("output_file_unavailable");
+  return {
+    async save(actor, ref, file) {
+      const conversation = await stores.conversations.getConversation(
+        clientInstanceId,
+        asConversationId(ref.conversationId)
+      );
+      if (!conversation) throw unavailable();
+      const rootId = asConversationId(
+        conversation.kind === "run_thread"
+          ? (conversation.parentConversationId ?? conversation.id)
+          : conversation.id
+      );
+      if (isAuthenticatedServicePrincipal(actor)) {
+        // Only the thread of a Workflow agent step, which has no root chat.
+        if (conversation.kind !== "run_thread" || conversation.parentConversationId) {
+          throw unavailable();
+        }
+      } else {
+        try {
+          await requireConversationAccess({ clientInstanceId, stores }, rootId, actor);
+        } catch (error) {
+          if (isAppError(error) && error.code === "NOT_FOUND") throw unavailable();
+          throw error;
+        }
+      }
+      // The run of the root conversation the call was made under: a subagent's parent.
+      let run = await stores.agentRuns.getAgentRun({
+        clientInstanceId,
+        runId: asAgentRunId(ref.agentRunId)
+      });
+      if (run?.conversationId !== conversation.id) throw unavailable();
+      while (run && run.conversationId !== rootId && run.parentRunId) {
+        run = await stores.agentRuns.getAgentRun({ clientInstanceId, runId: run.parentRunId });
+      }
+      const ownerUserId = run?.ownerUserId ?? run?.principalId;
+      if (!run || run.conversationId !== rootId || !ownerUserId) throw unavailable();
+      const mimeType = file.mediaType;
+      let attachment: ConversationAttachment;
+      try {
+        ({ attachment } = await input.attachments.uploadDraftAttachment({
+          conversationId: rootId,
+          ownerUserId,
+          filename: file.name,
+          ...(mimeType === undefined ? {} : { mimeType }),
+          content: createUploadFileContent(file.bytes)
+        }));
+      } catch (error) {
+        // No handler takes this kind of file, or its bytes are not what its name says.
+        if (
+          !isAppError(error) ||
+          (error.code !== "BAD_REQUEST" && error.code !== "VALIDATION_FAILED")
+        ) {
+          throw error;
+        }
+        if (!input.keepUnsupported) throw unavailable();
+        attachment = await input.keepUnsupported({
+          conversationId: rootId,
+          ownerUserId,
+          filename: file.name,
+          ...(mimeType === undefined ? {} : { mimeType }),
+          bytes: file.bytes
+        });
+      }
+      if (attachment.messageId === undefined) {
+        attachment =
+          (await stores.files.claimDraftAttachmentForMessage({
+            clientInstanceId,
+            conversationId: rootId,
+            attachmentId: attachment.id,
+            messageId: run.inputMessageId,
+            claimedAt: new Date().toISOString()
+          })) ?? attachment;
+      }
+      return {
+        fileId: attachment.fileId,
+        name: attachment.filename,
+        ...(attachment.mimeType === undefined ? {} : { mediaType: attachment.mimeType }),
+        byteSize: attachment.byteSize,
+        status: attachment.status
+      };
     }
   };
 }

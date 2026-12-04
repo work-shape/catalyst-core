@@ -352,6 +352,34 @@ export async function claimReadyDraftAttachmentsForMessage(
   return rows.map(mapConversationAttachment);
 }
 
+/** Binds one draft attachment, whatever its status, to a message of its conversation. */
+export async function claimDraftAttachmentForMessage(
+  db: PostgresConnection,
+  input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    attachmentId: ConversationAttachmentId;
+    messageId: MessageId;
+    claimedAt: string;
+  }
+): Promise<ConversationAttachment | undefined> {
+  const [row] = await db
+    .update(conversationAttachments)
+    .set({ messageId: input.messageId, updatedAt: new Date(input.claimedAt) })
+    .where(
+      and(
+        eq(conversationAttachments.clientInstanceId, input.clientInstanceId),
+        eq(conversationAttachments.conversationId, input.conversationId),
+        eq(conversationAttachments.id, input.attachmentId),
+        ne(conversationAttachments.status, "deleted"),
+        isNull(conversationAttachments.messageId),
+        isNull(conversationAttachments.followUpId)
+      )
+    )
+    .returning();
+  return row ? mapConversationAttachment(row) : undefined;
+}
+
 /**
  * Takes an attachment by id for the executor job that preprocesses it and writes the job's
  * lease onto the row's lease columns, which a worker of the previous release reads. The row

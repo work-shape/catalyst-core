@@ -769,6 +769,17 @@ export interface ConversationAttachmentStore {
     claimedAt: ISODateString;
   }): Promise<ConversationAttachment[]>;
   /**
+   * Binds one draft attachment to a message of its conversation, whatever its status, as a send
+   * binds the ready ones. Nothing where it is not a draft of that conversation any more.
+   */
+  claimDraftAttachmentForMessage(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    attachmentId: ConversationAttachmentId;
+    messageId: MessageId;
+    claimedAt: ISODateString;
+  }): Promise<ConversationAttachment | undefined>;
+  /**
    * The first step of the job that preprocesses an attachment: takes the row by id when it is
    * queued, when its lease ran out or when an earlier attempt of the same job held it, and
    * writes the job's lease onto the row's lease columns. The times are the database's.

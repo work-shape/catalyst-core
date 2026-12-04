@@ -22,11 +22,13 @@ import {
   type PlatformFileStore
 } from "@work-shape/catalyst-core";
 import { EXECUTION_WORKSPACE_ARTIFACT_METADATA_SOURCE } from "@work-shape/catalyst-tool-execution";
+import { createHash } from "node:crypto";
 import { posix as posixPath } from "node:path";
 import type {
   ClientInstanceAttachmentHandler,
   ClientInstanceManagedObjectReaderContribution
 } from "./capabilities";
+import type { KeepUnsupportedConversationFile } from "./knowledge-files";
 
 /** The upload surface and source handler use the same refusal in the selected language. */
 export function unsupportedAttachmentMessage(locale: LocaleCode | undefined): string {
@@ -153,7 +155,7 @@ export interface CreateExecutionWorkspaceSourceAttachmentHandlerInput {
 
 export function createExecutionWorkspaceSourceAttachmentHandler(
   input: CreateExecutionWorkspaceSourceAttachmentHandlerInput
-): ClientInstanceAttachmentHandler {
+): ClientInstanceAttachmentHandler & { keepUnsupportedFile: KeepUnsupportedConversationFile } {
   const { objectStore } = input;
   const maxFileBytes = input.maxFileBytes ?? DEFAULT_WORKSPACE_SOURCE_MAX_FILE_BYTES;
   const service = new ExecutionWorkspaceSourceAttachmentService({
@@ -218,6 +220,9 @@ export function createExecutionWorkspaceSourceAttachmentHandler(
     },
     isInlineDisplayMimeType(mimeType) {
       return isModelImageMimeType(mimeType);
+    },
+    keepUnsupportedFile(file) {
+      return service.keepUnsupportedFile(file);
     }
   };
 }
@@ -512,6 +517,61 @@ class ExecutionWorkspaceSourceAttachmentService {
     return attachment as DraftAttachment;
   }
 
+  /**
+   * Keeps a file no handler takes, such as a Connection call saved into a conversation: stored
+   * as a source file and recorded `unsupported`, so it can be downloaded, filed or attached, and
+   * the chat does not read it.
+   */
+  async keepUnsupportedFile(input: {
+    conversationId: ConversationId;
+    ownerUserId: string;
+    filename: string;
+    mimeType?: string;
+    bytes: Uint8Array;
+  }): Promise<ConversationAttachment> {
+    if (input.bytes.byteLength > this.maxFileBytes) {
+      throw new AppError(
+        "VALIDATION_FAILED",
+        "File exceeds the configured workspace source upload size limit"
+      );
+    }
+    const checksum = createHash("sha256").update(input.bytes).digest("hex");
+    const objectKey = createSourceObjectKey({
+      clientInstanceId: this.clientInstanceId,
+      conversationId: input.conversationId,
+      checksum,
+      filename: input.filename
+    });
+    await this.objectStore.put(objectKey, input.bytes, {
+      ...(input.mimeType ? { contentType: input.mimeType } : {}),
+      size: input.bytes.byteLength
+    });
+    const file = await this.files.createManagedFile({
+      clientInstanceId: this.clientInstanceId,
+      ownerUserId: input.ownerUserId,
+      filename: input.filename,
+      byteSize: input.bytes.byteLength,
+      checksum,
+      objectKey,
+      ...(input.mimeType ? { mimeType: input.mimeType } : {})
+    });
+    return this.files.createConversationAttachment({
+      clientInstanceId: this.clientInstanceId,
+      conversationId: input.conversationId,
+      fileId: file.id,
+      filename: input.filename,
+      byteSize: input.bytes.byteLength,
+      checksum,
+      status: "unsupported",
+      processingMetadata: {
+        detectedType: detectWorkspaceSourceFileType(input.bytes).description,
+        source: WORKSPACE_SOURCE_METADATA_SOURCE
+      },
+      warnings: [],
+      ...(input.mimeType ? { mimeType: input.mimeType } : {})
+    });
+  }
+
   async retryDraftAttachment(input: {
     conversationId: ConversationId;
     attachmentId: string;
@@ -586,7 +646,12 @@ class ExecutionWorkspaceSourceAttachmentService {
       conversationId: input.conversationId,
       fileId: asManagedFileId(input.fileId)
     });
-    if (!attachment || attachment.status !== "ready" || !isWorkspaceSourceAttachment(attachment)) {
+    // A file kept `unsupported` is read for its download and for filing, never by the chat.
+    if (
+      !attachment ||
+      (attachment.status !== "ready" && attachment.status !== "unsupported") ||
+      !isWorkspaceSourceAttachment(attachment)
+    ) {
       throw new AppError("NOT_FOUND", "Managed source file is not available in this conversation");
     }
     const file = await this.files.getManagedFile({

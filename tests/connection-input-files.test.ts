@@ -167,6 +167,60 @@ describe("a conversation file as an operation's input", () => {
     ).toBe("input_file_too_large");
   });
 
+  it("takes an array field as up to ten files, each checked as one field is", async () => {
+    const attaching: ConnectorOperationDescriptor = {
+      name: "attach_them",
+      description: "Attaches conversation files.",
+      inputSchema: {
+        type: "object",
+        properties: { attachments: { type: "array", items: { type: "string" } } },
+        additionalProperties: false
+      },
+      proposedEffect: "changing",
+      conversationFileFields: ["attachments"]
+    };
+    const t = await fixtureOn(setupAccessInstance, { catalog: [attaching] });
+    await t.seed("crm", { operations: [operationOf("attach_them", { effect: "changing" })] });
+    const stored = required(await readConnection(t.sourceDeps, "crm"));
+    t.setBehaviour(async (_operation, _input, context) => {
+      const files = context.inputFileLists?.attachments ?? [];
+      const read = await Promise.all(files.map((file) => file.read()));
+      return { names: read.map((bytes) => new TextDecoder().decode(bytes)) };
+    });
+    const files: ConnectionConversationFiles = {
+      open: (_actor, ref) =>
+        Promise.resolve(
+          ref.fileId === "gone"
+            ? undefined
+            : { byteSize: 1, read: () => Promise.resolve(new TextEncoder().encode(ref.fileId)) }
+        )
+    };
+    const attach = (input: JsonObject) =>
+      callConnectionOperation(
+        { ...t.sourceDeps, conversationFiles: files },
+        new ConnectionCallSlots(),
+        {
+          connectionName: "crm",
+          operationName: "attach_them",
+          assetId: stored.assetId,
+          revision: stored.revision
+        },
+        input,
+        { runtime: {}, actor: identityOf(t.kai), origin: agentOrigin("connection.crm.attach_them") }
+      );
+
+    expect(await attach({ attachments: ["file_1", "outputs/deck.pptx"] })).toEqual({
+      names: ["file_1", "outputs/deck.pptx"]
+    });
+    // A field left out names no file.
+    expect(await attach({})).toEqual({ names: [] });
+    expect(await refusal(attach({ attachments: ["file_1", "gone"] }))).toBe(
+      "input_file_unavailable"
+    );
+    const eleven = Array.from({ length: 11 }, (_, index) => `file_${index}`);
+    expect(await refusal(attach({ attachments: eleven }))).toBe("input_invalid");
+  });
+
   it("never reads a mark from a catalog an outside system described", () => {
     const catalog = buildConnectionCatalog({
       discovered: [filing],
