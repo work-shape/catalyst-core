@@ -64,30 +64,32 @@ function htmlToText(html: string): string {
     .trim();
 }
 
-/** Base64 of a part that may have been cut: whole groups of four only. */
+/** Base64 of a part that may have been cut: whole groups of four only, padding kept. */
 function base64Bytes(raw: Buffer): Buffer {
-  const compact = raw.toString("latin1").replace(/[^A-Za-z0-9+/]/gu, "");
+  const compact = raw.toString("latin1").replace(/[^A-Za-z0-9+/=]/gu, "");
   return Buffer.from(compact.slice(0, compact.length - (compact.length % 4)), "base64");
 }
 
 /** Quoted-printable (RFC 2045 6.7). A sequence cut at the end is dropped. */
 function quotedPrintableBytes(raw: Buffer): Buffer {
   const source = raw.toString("latin1").replace(/=\r?\n/gu, "");
-  const bytes: number[] = [];
+  // Never longer than the source: an attachment's bytes are written in place, not as a list.
+  const bytes = Buffer.alloc(source.length);
+  let length = 0;
   for (let index = 0; index < source.length; index++) {
     const char = source.charCodeAt(index);
     if (source[index] === "=") {
       const hex = source.slice(index + 1, index + 3);
       if (/^[0-9A-Fa-f]{2}$/u.test(hex)) {
-        bytes.push(Number.parseInt(hex, 16));
+        bytes[length++] = Number.parseInt(hex, 16);
         index += 2;
         continue;
       }
       if (index + 3 > source.length) break;
     }
-    bytes.push(char & 0xff);
+    bytes[length++] = char & 0xff;
   }
-  return Buffer.from(bytes);
+  return bytes.subarray(0, length);
 }
 
 /** Text in a charset the runtime knows; UTF-8 where the label is unknown or absent. */
@@ -102,18 +104,19 @@ function decodeCharset(bytes: Buffer, charset: string | undefined): string {
   return decoder.decode(bytes);
 }
 
+/** The bytes of a part from its raw section: base64 and quoted-printable decoded, else as is. */
+export function decodeTransfer(raw: Buffer, encoding: string | undefined): Buffer {
+  const name = (encoding ?? "7bit").toLowerCase();
+  if (name === "base64") return base64Bytes(raw);
+  if (name === "quoted-printable") return quotedPrintableBytes(raw);
+  return raw;
+}
+
 /** The text of one part from its raw section: transfer encoding first, then the charset. */
 export function decodePart(
   raw: Buffer,
   part: { encoding?: string; charset?: string; type: string }
 ): string {
-  const encoding = (part.encoding ?? "7bit").toLowerCase();
-  const bytes =
-    encoding === "base64"
-      ? base64Bytes(raw)
-      : encoding === "quoted-printable"
-        ? quotedPrintableBytes(raw)
-        : raw;
-  const decoded = decodeCharset(bytes, part.charset);
+  const decoded = decodeCharset(decodeTransfer(raw, part.encoding), part.charset);
   return part.type === "text/html" ? htmlToText(decoded) : decoded;
 }

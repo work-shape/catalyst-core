@@ -22,11 +22,14 @@ import {
   markReadInputSchema,
   moveInputSchema,
   moveMessage,
+  readDraftFiles,
   readDraftInput,
   readMessageId,
   readMessageIds,
   readMoveInput,
   readSearchInput,
+  saveAttachments,
+  saveAttachmentsInputSchema,
   searchInputSchema,
   searchMessages,
   setMessagesFlag
@@ -151,16 +154,17 @@ const IMAP_FORM: ConnectorTypeForm = {
 /**
  * The Connector type `imap`: one mailbox over IMAP with implicit TLS and the password of the
  * Connection (MBX, MBX-P). It reads the folders its settings list and nothing else, opens them
- * read-only and reads bodies with BODY.PEEK, so reading changes no flag. Its changing
- * operations put a draft into the drafts folder, move a message, set or remove a flag, or
- * create a folder; none sends or deletes anything. What it answers is one person's to read
- * (`privateResults`). Building it opens no connection.
+ * read-only and reads bodies with BODY.PEEK, so reading changes no flag. It saves a message's
+ * attachments as files of the calling conversation. Its changing operations put a draft into
+ * the drafts folder, with files of the conversation where it names them, move a message, set
+ * or remove a flag, or create a folder; none sends or deletes anything. What it answers is one
+ * person's to read (`privateResults`). Building it opens no connection.
  */
 export function createImapConnectorType(): ConnectorTypeDefinition {
   return {
     type: IMAP_CONNECTOR_TYPE,
     description:
-      "A mailbox over IMAP with implicit TLS: it reads without changing a flag, puts drafts into the drafts folder, moves, marks and flags messages and creates folders. It sends and deletes nothing.",
+      "A mailbox over IMAP with implicit TLS: it reads without changing a flag, saves attachments as files of the chat, puts drafts with files into the drafts folder, moves, marks and flags messages and creates folders. It sends and deletes nothing.",
     settingsSchema: imapSettingsSchema,
     authSchemes: ["password"],
     secretFields: ["password"],
@@ -207,7 +211,20 @@ export function createImapConnectorType(): ConnectorTypeDefinition {
       if (operation === "create_draft") {
         const read = inputOf(createDraftInputSchema, input);
         readDraftInput(settings, read);
-        return withSession(context, settings, (session) => createDraft(session, settings, read));
+        const files = readDraftFiles(read, context.inputFileLists);
+        return withSession(context, settings, (session) =>
+          createDraft(session, settings, read, files)
+        );
+      }
+      if (operation === "save_attachments") {
+        const read = inputOf(saveAttachmentsInputSchema, input);
+        readMessageId(settings, read.id);
+        const files = context.conversationFiles;
+        // The call path offers it to an agent's call in a conversation only.
+        if (files === undefined) throw connectionCallError("output_file_unavailable");
+        return withSession(context, settings, (session) =>
+          saveAttachments(session, settings, read, files)
+        );
       }
       if (operation === "get_message") {
         const { id } = inputOf(getInputSchema, input);

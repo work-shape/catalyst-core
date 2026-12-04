@@ -61,6 +61,8 @@ const REASONS: ConnectionCallReason[] = [
   "target_changed",
   "item_protected",
   "move_unsupported",
+  "attachment_too_large",
+  "draft_too_large",
   "output_file_unavailable",
   "output_file_too_large"
 ];

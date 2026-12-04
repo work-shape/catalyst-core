@@ -229,6 +229,13 @@ export const CONNECTION_CALL_REASONS = {
    * a copy (UIDPLUS). Nothing was moved.
    */
   move_unsupported: "CONFLICT",
+  /**
+   * A mail attachment is larger than one call saves (25 MiB each, 50 MiB together). Answered
+   * per attachment beside the ones that were saved.
+   */
+  attachment_too_large: "VALIDATION_FAILED",
+  /** A draft would carry more than 25 MiB of attachments, forwarded ones included. */
+  draft_too_large: "VALIDATION_FAILED",
   /** A file or folder the call names is outside the Connection's boundary, or is gone. */
   item_not_found: "NOT_FOUND",
   /** The conversation file the input names is not one the caller may open in this conversation. */
@@ -310,6 +317,8 @@ const CONNECTION_CALL_MESSAGES: Record<ConnectionCallReason, string> = {
   message_not_found: "the message is not in the Connection's folders or is gone",
   cursor_expired: "the cursor no longer fits the folder",
   move_unsupported: "the mail server cannot move a single message; nothing was moved",
+  attachment_too_large: "the attachment is larger than a call saves",
+  draft_too_large: "the draft would carry more attachments than a draft holds; nothing was written",
   item_not_found: "the item is outside the Connection's boundary or is gone",
   input_file_unavailable: "the file is not available to this call in this conversation",
   input_file_too_large: "the file is larger than a Connection call takes",
@@ -453,6 +462,10 @@ const CONNECTION_CALL_SENTENCES: Record<
     `The page of results from ${c} cannot be continued because the folder changed on the server. Trying again with it will not help; a new search without it starts over.`,
   move_unsupported: (c) =>
     `${c} did not move the message because its mail server cannot move a single message without risking others. Nothing was moved, and trying again will not help; the person can move it in their mail program.`,
+  attachment_too_large: (c) =>
+    `${c} did not save this attachment because it is larger than one call saves: 25 MiB each, 50 MiB together. A file over 25 MiB cannot be saved, and the person can open it in their mail program; one left out because the call reached 50 MiB is saved by a call that names its part alone.`,
+  draft_too_large: (c) =>
+    `${c} did not write the draft because its attachments, forwarded ones included, come to more than the 25 MiB a draft holds. Nothing was written; leave out files or send them another way.`,
   item_not_found: (c) =>
     `${c} cannot reach this file or folder: it is outside the folders the connection may use, or it is gone. Trying again will not help. An administrator can check the folders under ${WHERE}.`,
   input_file_unavailable: (c) =>

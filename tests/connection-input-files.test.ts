@@ -103,17 +103,33 @@ describe("a conversation file as an operation's input", () => {
     let read: Uint8Array | undefined;
     t.setBehaviour(async (_operation, input, context) => {
       read = await context.inputFiles?.fileId?.read();
-      return { input, size: context.inputFiles?.fileId?.byteSize ?? 0 };
+      const opened = context.inputFiles?.fileId;
+      return {
+        input,
+        size: opened?.byteSize ?? 0,
+        name: opened?.name ?? "",
+        type: opened?.mediaType ?? ""
+      };
     });
     const answer = await direct(t, {
       open: (_actor, ref) => {
         asked.push(ref);
-        return Promise.resolve({ byteSize: BYTES.byteLength, read: () => Promise.resolve(BYTES) });
+        return Promise.resolve({
+          byteSize: BYTES.byteLength,
+          name: "scan.pdf",
+          mediaType: "application/pdf",
+          read: () => Promise.resolve(BYTES)
+        });
       }
     });
     expect(read).toEqual(BYTES);
     expect(asked).toEqual([{ conversationId: "conv_test", fileId: "file_1" }]);
-    expect(answer).toEqual({ input: { fileId: "file_1" }, size: BYTES.byteLength });
+    expect(answer).toEqual({
+      input: { fileId: "file_1" },
+      size: BYTES.byteLength,
+      name: "scan.pdf",
+      type: "application/pdf"
+    });
     expect(JSON.stringify(t.executed)).not.toContain("the file's bytes");
   });
 
@@ -212,8 +228,22 @@ describe("a conversation file as an operation's input", () => {
     expect(await attach({ attachments: ["file_1", "outputs/deck.pptx"] })).toEqual({
       names: ["file_1", "outputs/deck.pptx"]
     });
-    // A field left out names no file.
+    // A field left out names no file, and such a call needs no conversation.
     expect(await attach({})).toEqual({ names: [] });
+    expect(
+      await callConnectionOperation(
+        t.sourceDeps,
+        new ConnectionCallSlots(),
+        {
+          connectionName: "crm",
+          operationName: "attach_them",
+          assetId: stored.assetId,
+          revision: stored.revision
+        },
+        {},
+        { runtime: {}, actor: identityOf(t.kai), origin: { kind: "user" } }
+      )
+    ).toEqual({ names: [] });
     expect(await refusal(attach({ attachments: ["file_1", "gone"] }))).toBe(
       "input_file_unavailable"
     );
@@ -276,6 +306,7 @@ describe("which conversation file a person may open", () => {
 
     const opened = await files.open(actor, own);
     expect(opened?.byteSize).toBe(4);
+    expect(opened?.name).toBe("scan.txt");
     expect(new TextDecoder().decode(await opened?.read())).toBe("scan");
     expect(
       (await files.open(actor, { conversationId: threadId, fileId: own.fileId }))?.byteSize
@@ -338,9 +369,9 @@ describe("which conversation file a person may open", () => {
       workspace: { openFile }
     });
 
-    expect(
-      (await files.open(actor, { conversationId: own.conversationId, fileId: deck }))?.byteSize
-    ).toBe(7);
+    expect(await files.open(actor, { conversationId: own.conversationId, fileId: deck })).toEqual(
+      expect.objectContaining({ byteSize: 7, name: "deck.pptx" })
+    );
     // An attachment's fileId is the attachment, never looked up in the workspace.
     expect((await files.open(actor, own))?.byteSize).toBe(4);
     expect(openFile).toHaveBeenCalledTimes(1);

@@ -112,7 +112,14 @@ export function createConnectionConversationFiles(
           { conversationId: rootId, fileId: ref.fileId },
           true
         );
-        if (file) return { byteSize: file.byteSize, read: file.read };
+        if (file) {
+          return {
+            byteSize: file.byteSize,
+            name: file.filename,
+            ...(file.mimeType === undefined ? {} : { mediaType: file.mimeType }),
+            read: file.read
+          };
+        }
       }
       if (!input.workspace) return undefined;
       if (isAuthenticatedServicePrincipal(actor)) {
@@ -131,7 +138,14 @@ export function createConnectionConversationFiles(
         conversationId: conversation.id,
         path: ref.fileId
       });
-      return file && { byteSize: file.byteSize, read: file.read };
+      if (!file) return undefined;
+      const name = ref.fileId.split("/").at(-1);
+      return {
+        byteSize: file.byteSize,
+        ...(name ? { name } : {}),
+        ...(file.mimeType === undefined ? {} : { mediaType: file.mimeType }),
+        read: file.read
+      };
     }
   };
 }

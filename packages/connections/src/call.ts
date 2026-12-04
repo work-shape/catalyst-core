@@ -567,11 +567,16 @@ async function openInputFiles(
   input: JsonValue,
   context: ConnectionCallContext
 ): Promise<OpenedInputFiles | undefined> {
-  const fields = found.type.catalog ? (found.descriptor.conversationFileFields ?? []) : [];
-  if (fields.length === 0) return undefined;
+  const marked = found.type.catalog ? (found.descriptor.conversationFileFields ?? []) : [];
+  if (marked.length === 0) return undefined;
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw connectionCallError("input_invalid");
   }
+  // A call that names no file needs no conversation, such as a draft without attachments.
+  const fields = marked.filter(
+    (field) => Object.hasOwn(input, field) && input[field] !== undefined
+  );
+  if (fields.length === 0) return undefined;
   const { origin, actor } = context;
   if (origin?.kind !== "agent" || actor === undefined || deps.conversationFiles === undefined) {
     throw connectionCallError("input_file_unavailable");
@@ -589,6 +594,8 @@ async function openInputFiles(
     }
     return {
       byteSize: file.byteSize,
+      ...(file.name === undefined ? {} : { name: file.name }),
+      ...(file.mediaType === undefined ? {} : { mediaType: file.mediaType }),
       read: async () => {
         const bytes = await file.read();
         if (bytes.byteLength > CONNECTION_INPUT_FILE_MAX_BYTES) {
@@ -600,8 +607,7 @@ async function openInputFiles(
   };
   const opened: OpenedInputFiles = {};
   for (const field of fields) {
-    const value = Object.hasOwn(input, field) ? input[field] : undefined;
-    if (value === undefined) continue;
+    const value = input[field];
     if (!Array.isArray(value)) {
       (opened.inputFiles ??= {})[field] = await open(value);
       continue;

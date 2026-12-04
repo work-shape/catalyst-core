@@ -24,10 +24,12 @@ import type { ImapSettings } from "./settings";
 //   TLS name and the certificate checked against it. The transport has no upgrade, so a server
 //   that asks for STARTTLS gets none, and nothing goes out before the handshake.
 // - Folders are opened with EXAMINE (read-only) and every body section is read with
-//   BODY.PEEK, never BINARY: the server keeps every flag as it was. A changing operation opens
-//   its folder with SELECT and changes only the UIDs it names: a STORE of one flag, a MOVE,
-//   or, without MOVE, a COPY and an EXPUNGE of that UID alone (UIDPLUS); never a plain
-//   EXPUNGE, which would remove every message another client marked deleted.
+//   BODY.PEEK, never BINARY: the server keeps every flag as it was. A long section, such as
+//   an attachment, is read in pieces (`<start.length>`), each within the literal bound. A
+//   changing operation opens its folder with SELECT and changes only the UIDs it names: a
+//   STORE of one flag, a MOVE, or, without MOVE, a COPY and an EXPUNGE of that UID alone
+//   (UIDPLUS); never a plain EXPUNGE, which would remove every message another client
+//   marked deleted.
 // - The library logs nothing, and none of its errors leaves this file: some of them carry the
 //   command as it was sent, a login's password included, or the server's text. A failure is
 //   one reason of the platform's own.
@@ -118,6 +120,16 @@ export interface MailboxSession {
     uid: number,
     wanted: readonly { part: string; maxBytes: number }[]
   ): Promise<Map<string, Buffer>>;
+  /**
+   * One section of a message of the folder opened last, as it travels, read with BODY.PEEK in
+   * pieces the session's literal bound allows, and at most `maxBytes` of it: `complete` is
+   * false where the section holds more. Undefined where the message is gone.
+   */
+  part(
+    uid: number,
+    section: string,
+    maxBytes: number
+  ): Promise<{ bytes: Buffer; complete: boolean } | undefined>;
   /** The References header of one message of the folder opened last, as the server sent it. */
   references(uid: number): Promise<string | undefined>;
   /** How many messages one folder holds and how many are unread, without opening it. */
@@ -157,6 +169,8 @@ const SOCKET_TIMEOUT_MS = 20_000;
 const MAX_LITERAL_BYTES = 2 * 1024 * 1024;
 const MAX_LINE_BYTES = 1024 * 1024;
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+/** One piece of a long section, such as an attachment: half the literal a server may send. */
+const PART_PIECE_BYTES = MAX_LITERAL_BYTES / 2;
 /** The most of a References header read for a reply. */
 const REFERENCES_MAX_BYTES = 16 * 1024;
 /** What the client says it is, where the server asks (RFC 2971). Nothing of the instance. */
@@ -451,6 +465,35 @@ export async function openMailboxSession(
           if (bytes !== undefined) found.set(part, bytes.subarray(0, maxBytes));
         }
         return found;
+      }),
+    part: (uid, section, maxBytes) =>
+      run(async () => {
+        const pieces: Buffer[] = [];
+        let read = 0;
+        // One byte past the bound tells a section that holds more from one that ends there.
+        for (;;) {
+          const length = Math.min(PART_PIECE_BYTES, maxBytes + 1 - read);
+          const message = await client.fetchOne(
+            String(uid),
+            { uid: true, bodyParts: [{ key: section, start: read, maxLength: length }] },
+            { uid: true }
+          );
+          if (message === false) return undefined;
+          const piece = message.bodyParts?.get(section) ?? Buffer.alloc(0);
+          // A piece longer than asked for is the whole section from its start, sent by a server
+          // that ignores the range: kept once, never joined to what came before.
+          if (piece.length > length) {
+            if (read > 0) throw connectionCallError("upstream_error");
+            return piece.length > maxBytes
+              ? { bytes: piece.subarray(0, maxBytes), complete: false }
+              : { bytes: piece, complete: true };
+          }
+          pieces.push(piece);
+          read += piece.length;
+          if (read > maxBytes)
+            return { bytes: Buffer.concat(pieces).subarray(0, maxBytes), complete: false };
+          if (piece.length < length) return { bytes: Buffer.concat(pieces), complete: true };
+        }
       }),
     references: (uid) =>
       run(async () => {

@@ -11,14 +11,18 @@ import {
   openConnectorContext
 } from "@work-shape/catalyst-connections";
 import {
+  CONNECTION_CONVERSATION_FILE_MAX_BYTES,
   SHARED_CREDENTIAL_SUBJECT,
   asClientInstanceId,
+  connectionCallError,
   connectionCallReasonOf,
   connectionCallsArePersonal,
   createConnectionSecretHandle,
   createConnectorTypeRegistry,
   findConnectorTypeIssues,
   type ConnectorContext,
+  type ConnectorConversationFiles,
+  type ConnectorInputFile,
   type ConnectorTypeDefinition,
   type JsonObject,
   type JsonValue
@@ -84,6 +88,34 @@ function message(uid: number, overrides: Partial<FakeMessage> = {}): FakeMessage
 const inbox = (messages: FakeMessage[], uidValidity = 7): FakeFolder => ({
   uidValidity,
   messages
+});
+
+const MiB = 1024 * 1024;
+type Part = FakeMessage["body"];
+/** An attachment as it travels: base64 in lines of 76 unless another encoding is named. */
+const file = (
+  filename: string | undefined,
+  type: string,
+  bytes: Buffer,
+  encoding = "base64"
+): Part => ({
+  type,
+  encoding,
+  ...(filename === undefined ? {} : { disposition: "attachment" as const, filename }),
+  body:
+    encoding === "base64" ? (bytes.toString("base64").match(/.{1,76}/gu) ?? []).join("\r\n") : bytes
+});
+/** A message's body: a line of text, then the parts, from section 2 on. */
+const mixed = (...children: Part[]): Part => ({
+  type: "multipart/mixed",
+  children: [plain("See the files."), ...children]
+});
+/** A conversation file as the call path hands it to the type. */
+const chatFile = (name: string, mediaType: string, bytes: Buffer): ConnectorInputFile => ({
+  byteSize: bytes.length,
+  name,
+  mediaType,
+  read: () => Promise.resolve(new Uint8Array(bytes))
 });
 
 describe("the Connector type imap", () => {
@@ -157,6 +189,7 @@ describe("the Connector type imap", () => {
         { name: "list_folders", effect: "reading", exposure: ["agent"], enabled: true },
         { name: "search_messages", effect: "reading", exposure: ["agent"], enabled: true },
         { name: "get_message", effect: "reading", exposure: ["agent"], enabled: true },
+        { name: "save_attachments", effect: "reading", exposure: ["agent"], enabled: true },
         { name: "create_draft", effect: "changing", exposure: ["agent"], enabled: true },
         { name: "move_message", effect: "changing", exposure: ["agent"], enabled: true },
         { name: "mark_read", effect: "changing", exposure: ["agent"], enabled: true },
@@ -200,8 +233,11 @@ describe("the Connector type imap", () => {
     return {
       egress,
       test: async () => type.test(await open()),
-      execute: async (operation: string, input: JsonObject = {}): Promise<JsonValue> =>
-        type.execute(operation, input, await open())
+      execute: async (
+        operation: string,
+        input: JsonObject = {},
+        extra: Partial<ConnectorContext> = {}
+      ): Promise<JsonValue> => type.execute(operation, input, { ...(await open()), ...extra })
     };
   }
 
@@ -214,6 +250,12 @@ describe("the Connector type imap", () => {
   const messageSchema = z.looseObject({ text: z.string() });
   const pageOf = (value: JsonValue) => pageSchema.parse(value);
   const messageOf = (value: JsonValue) => messageSchema.parse(value);
+  /** Every section the client fetched, as it asked for them. */
+  const fetched = (server: ImapTestServer) =>
+    server.commands
+      .filter((command) => command.name === "UID FETCH")
+      .map((command) => command.args)
+      .join(" ");
 
   describe("reading", () => {
     it("searches newest first and leaves every flag as it was, with EXAMINE and no change", async () => {
@@ -572,6 +614,34 @@ describe("the Connector type imap", () => {
       };
     }
 
+    /** The entities of a multipart draft: each one's headers, unfolded, and its body decoded. */
+    function entitiesOf(raw: string) {
+      const [head = ""] = raw.split("\r\n\r\n", 1);
+      const boundary = required(/boundary="([^"]+)"/u.exec(head)?.[1]);
+      return raw
+        .slice(head.length + 4)
+        .split(`--${boundary}`)
+        .slice(1, -1)
+        .map((entity) => {
+          const [entityHead = "", body = ""] = entity.replace(/^\r\n/u, "").split("\r\n\r\n");
+          const headers = new Map<string, string>();
+          for (const line of entityHead.replace(/\r\n[ \t]+/gu, " ").split("\r\n")) {
+            const colon = line.indexOf(":");
+            headers.set(line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim());
+          }
+          return { headers, bytes: Buffer.from(body.replace(/\s+/gu, ""), "base64") };
+        });
+    }
+
+    /** The file name of a Content-Disposition in RFC 2231, its continuations joined. */
+    const extendedName = (disposition: string | undefined) =>
+      decodeURIComponent(
+        [...(disposition ?? "").matchAll(/filename\*(?:\d+\*)?=([^;\s]+)/gu)]
+          .map((match) => match[1] ?? "")
+          .join("")
+          .replace(/^utf-8''/u, "")
+      );
+
     it("appends a draft to the server's drafts folder, flagged, in UTF-8, and sends nothing", async () => {
       const server = await serve(
         {
@@ -716,6 +786,118 @@ describe("the Connector type imap", () => {
       expect(sent(server)).not.toContain("SELECT");
     });
 
+    it("attaches files of the chat as multipart/mixed, names in RFC 2231 and 2047 where they are not plain", async () => {
+      const server = await serve({ INBOX: inbox([]), Drafts: { uidValidity: 9, messages: [] } });
+      const w = await connect({
+        port: server.port,
+        password: server.password,
+        draftsFolder: "Drafts"
+      });
+      const pdf = Buffer.from("%PDF-1.4 report");
+      const long = `Übersicht der Objekte ${"und weitere Angaben ".repeat(3)}2026.pdf`;
+      await w.execute(
+        "create_draft",
+        {
+          to: ["office@example.test"],
+          subject: "Files",
+          text: "See attached.",
+          attachments: ["file_1", "outputs/notes.txt"]
+        },
+        {
+          inputFileLists: {
+            attachments: [
+              chatFile(long, "application/pdf", pdf),
+              chatFile("notes.txt", "text/plain", Buffer.from("Notes"))
+            ]
+          }
+        }
+      );
+      const raw = required(server.appends[0]).raw;
+      expect(/^[\x20-\x7e\r\n\t]*$/u.test(raw)).toBe(true);
+      expect(raw.split("\r\n").every((line) => line.length <= 998)).toBe(true);
+      expect(raw).toMatch(/\r\nContent-Type: multipart\/mixed;\r\n boundary="/u);
+      const [text, first, second] = entitiesOf(raw);
+      expect(required(text).headers.get("content-type")).toBe("text/plain; charset=utf-8");
+      expect(required(text).bytes.toString("utf8")).toBe("See attached.");
+      expect(required(first).headers.get("content-type")).toMatch(
+        /^application\/pdf; name="=\?UTF-8\?B\?/u
+      );
+      expect(required(first).headers.get("content-disposition")).toMatch(/filename\*1\*=/u);
+      expect(extendedName(required(first).headers.get("content-disposition"))).toBe(long);
+      expect(required(first).bytes).toEqual(pdf);
+      expect(required(second).headers.get("content-type")).toBe('text/plain; name="notes.txt"');
+      expect(required(second).headers.get("content-disposition")).toBe(
+        'attachment; filename="notes.txt"'
+      );
+      expect(required(second).bytes.toString("utf8")).toBe("Notes");
+    });
+
+    it("carries a forwarded message's attachments into the draft, read with BODY.PEEK", async () => {
+      const pdf = Buffer.from("%PDF-1.4 plan");
+      const server = await serve({
+        INBOX: inbox([message(3, { body: mixed(file("plan.pdf", "application/pdf", pdf)) })]),
+        Drafts: { uidValidity: 9, messages: [] }
+      });
+      const w = await connect({
+        port: server.port,
+        password: server.password,
+        draftsFolder: "Drafts"
+      });
+      const [found] = pageOf(await w.execute("search_messages", {})).items;
+      await w.execute("create_draft", {
+        forwardId: required(found).id,
+        to: ["office@example.test"],
+        text: "For you."
+      });
+      const [text, carried] = entitiesOf(required(server.appends[0]).raw);
+      expect(required(text).bytes.toString("utf8")).toContain("See the files.");
+      expect(required(carried).headers.get("content-disposition")).toBe(
+        'attachment; filename="plan.pdf"'
+      );
+      expect(required(carried).bytes).toEqual(pdf);
+      expect(fetched(server)).toMatch(/BODY\.PEEK\[2\]<0\.\d+>/u);
+      expect(fetched(server)).not.toMatch(/BODY\[/u);
+      expect(server.flagsOf("INBOX", 3)).toEqual([]);
+    });
+
+    it("refuses more than 25 MiB of attachments: the chat's before it connects, a forward's before it fetches", async () => {
+      const server = await serve({
+        INBOX: inbox([
+          message(3, {
+            body: mixed({ ...file("scan.tif", "image/tiff", Buffer.from("x")), size: 40 * MiB })
+          })
+        ]),
+        Drafts: { uidValidity: 9, messages: [] }
+      });
+      const w = await connect({
+        port: server.port,
+        password: server.password,
+        draftsFolder: "Drafts"
+      });
+      const unread = (byteSize: number): ConnectorInputFile => ({
+        byteSize,
+        read: () => Promise.reject(new Error("not read"))
+      });
+      expect(
+        await reasonOf(
+          w.execute(
+            "create_draft",
+            { to: ["office@example.test"], subject: "Big", text: "x", attachments: ["a", "b"] },
+            { inputFileLists: { attachments: [unread(20 * MiB), unread(6 * MiB)] } }
+          )
+        )
+      ).toBe("draft_too_large");
+      expect(server.connections()).toBe(0);
+      const [found] = pageOf(await w.execute("search_messages", {})).items;
+      expect(
+        await reasonOf(
+          w.execute("create_draft", { forwardId: required(found).id, text: "For you." })
+        )
+      ).toBe("draft_too_large");
+      expect(fetched(server)).not.toMatch(/\[2\]/u);
+      expect(server.appends).toEqual([]);
+    });
+
     it("refuses a reply and forward at once, replyAll without a reply and a new draft without subject, before it connects", async () => {
       const server = await serve({ INBOX: inbox([]), Drafts: { uidValidity: 1, messages: [] } });
       const w = await connect({
@@ -787,6 +969,173 @@ describe("the Connector type imap", () => {
         draftsFolder: "Drafts"
       });
       expect(await reasonOf(w.test())).toBe("folder_not_found");
+    });
+  });
+
+  describe("attachments", () => {
+    const savedSchema = z.object({
+      files: z.array(
+        z.object({
+          part: z.string(),
+          fileId: z.string(),
+          name: z.string(),
+          type: z.string(),
+          size: z.number()
+        })
+      ),
+      skipped: z.array(z.object({ part: z.string(), reason: z.string() }))
+    });
+
+    /** The conversation's files as a call gets them; a refused name is a type it cannot keep. */
+    function chatFiles(refused?: string) {
+      const saved: { name: string; mediaType?: string; bytes: Buffer }[] = [];
+      const conversationFiles: ConnectorConversationFiles = {
+        maxBytes: CONNECTION_CONVERSATION_FILE_MAX_BYTES,
+        save(saving) {
+          if (saving.name === refused)
+            return Promise.reject(connectionCallError("output_file_unavailable"));
+          saved.push({ ...saving, bytes: Buffer.from(saving.bytes) });
+          return Promise.resolve({
+            fileId: `file_${saved.length}`,
+            name: saving.name,
+            byteSize: saving.bytes.byteLength,
+            status: "ready"
+          });
+        }
+      };
+      return { conversationFiles, saved };
+    }
+
+    async function saving(body: Part, input: JsonObject = {}, refused?: string) {
+      const server = await serve({ INBOX: inbox([message(1, { body })]) });
+      const w = await connect({ port: server.port, password: server.password });
+      const [found] = pageOf(await w.execute("search_messages", {})).items;
+      const { conversationFiles, saved } = chatFiles(refused);
+      const result = savedSchema.parse(
+        await w.execute(
+          "save_attachments",
+          { id: required(found).id, ...input },
+          { conversationFiles }
+        )
+      );
+      return { server, w, id: required(found).id, result, saved };
+    }
+
+    it("saves every attachment as a file of the chat, decoded, read with BODY.PEEK", async () => {
+      const pdf = Buffer.from("%PDF-1.4 offer");
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 255]);
+      const { server, result, saved } = await saving(
+        mixed(
+          // A server answers a name outside ASCII as the mail wrote it, here RFC 2047.
+          file("=?UTF-8?Q?Angebot_M=C3=A4rz.pdf?=", "application/pdf", pdf),
+          {
+            type: "text/csv",
+            encoding: "quoted-printable",
+            disposition: "attachment",
+            filename: "list.csv",
+            body: "Name;Ort\r\nM=C3=BCller;K=\r\n=C3=B6ln"
+          },
+          file(undefined, "image/png", png)
+        )
+      );
+      const csv = Buffer.from("Name;Ort\r\nMüller;Köln");
+      expect(result).toEqual({
+        files: [
+          {
+            part: "2",
+            fileId: "file_1",
+            name: "Angebot März.pdf",
+            type: "application/pdf",
+            size: pdf.length
+          },
+          { part: "3", fileId: "file_2", name: "list.csv", type: "text/csv", size: csv.length },
+          {
+            part: "4",
+            fileId: "file_3",
+            name: "attachment-4.png",
+            type: "image/png",
+            size: png.length
+          }
+        ],
+        skipped: []
+      });
+      expect(saved.map((one) => one.bytes)).toEqual([pdf, csv, png]);
+      expect(saved.map((one) => one.mediaType)).toEqual([
+        "application/pdf",
+        "text/csv",
+        "image/png"
+      ]);
+      expect(fetched(server)).toMatch(/BODY\.PEEK\[2\]<0\.\d+>/u);
+      expect(fetched(server)).not.toMatch(/BODY\[|BINARY/u);
+      expect(server.flagsOf("INBOX", 1)).toEqual([]);
+    });
+
+    it("saves the named parts only, answers a part that is no attachment, and needs the chat's files", async () => {
+      const { server, w, id, result } = await saving(
+        mixed(
+          file("a.pdf", "application/pdf", Buffer.from("a")),
+          file("b.pdf", "application/pdf", Buffer.from("b"))
+        ),
+        { parts: ["3", "1", "7"] }
+      );
+      expect(result).toEqual({
+        files: [{ part: "3", fileId: "file_1", name: "b.pdf", type: "application/pdf", size: 1 }],
+        skipped: [
+          { part: "1", reason: "part_not_found" },
+          { part: "7", reason: "part_not_found" }
+        ]
+      });
+      expect(fetched(server)).not.toMatch(/\[2\]/u);
+      const connections = server.connections();
+      expect(await reasonOf(w.execute("save_attachments", { id }))).toBe("output_file_unavailable");
+      expect(server.connections()).toBe(connections);
+    });
+
+    it("leaves out one over 25 MiB by the size the server reports, before fetching it, and saves the others", async () => {
+      const { server, result } = await saving(
+        mixed(
+          { ...file("huge.zip", "application/zip", Buffer.from("x")), size: 40 * MiB },
+          file("small.pdf", "application/pdf", Buffer.from("small"))
+        )
+      );
+      expect(result.skipped).toEqual([{ part: "2", reason: "attachment_too_large" }]);
+      expect(result.files.map((one) => one.part)).toEqual(["3"]);
+      expect(fetched(server)).not.toMatch(/\[2\]/u);
+    });
+
+    it("saves at most 50 MiB in one call, in pieces, and still saves a smaller one after one that does not fit", async () => {
+      const one = Buffer.alloc(13 * MiB, 0x61);
+      const two = Buffer.alloc(13 * MiB, 0x62);
+      const { server, result, saved } = await saving(
+        mixed(
+          file("one.bin", "application/octet-stream", one, "binary"),
+          file("two.bin", "application/octet-stream", two, "binary"),
+          {
+            ...file("three.bin", "application/octet-stream", Buffer.from("x"), "binary"),
+            size: 24.5 * MiB
+          },
+          file("four.pdf", "application/pdf", Buffer.from("four"))
+        )
+      );
+      expect(result.files.map((entry) => entry.part)).toEqual(["2", "3", "5"]);
+      expect(result.skipped).toEqual([{ part: "4", reason: "attachment_too_large" }]);
+      expect(required(saved[0]).bytes.equals(one)).toBe(true);
+      expect(required(saved[1]).bytes.equals(two)).toBe(true);
+      const pieces = fetched(server).match(/BODY\.PEEK\[2\]/gu) ?? [];
+      expect(pieces.length).toBeGreaterThan(1);
+    });
+
+    it("saves at most 20 in one call and leaves out a type the instance cannot keep", async () => {
+      const parts = Array.from({ length: 22 }, (_, index) =>
+        file(`part${index + 2}.bin`, "application/octet-stream", Buffer.from(`file ${index}`))
+      );
+      const { result } = await saving(mixed(...parts), {}, "part4.bin");
+      expect(result.files).toHaveLength(19);
+      expect(result.skipped).toEqual([
+        { part: "22", reason: "attachment_limit" },
+        { part: "23", reason: "attachment_limit" },
+        { part: "4", reason: "output_file_unavailable" }
+      ]);
     });
   });
 
@@ -1065,6 +1414,7 @@ describe("the Connector type imap", () => {
         list_folders: "reading",
         search_messages: "reading",
         get_message: "reading",
+        save_attachments: "reading",
         create_draft: "changing",
         move_message: "changing",
         mark_read: "changing",
