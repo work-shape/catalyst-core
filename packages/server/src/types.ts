@@ -1,5 +1,18 @@
 import type { DataHandover, JobRetry, PlatformStores } from "@work-shape/catalyst-core";
 import type {
+  AccessResource,
+  AgentAvailability,
+  AppAudience,
+  ApprovalFurtherRight,
+  ConfigAssetRecord,
+  JsonObject,
+  LocaleCode
+} from "@work-shape/catalyst-core";
+import type {
+  Asset as AssetRead,
+  AssetSummary as AssetSummaryEntry
+} from "@work-shape/catalyst-api-contract";
+import type {
   ApiKeyAccessTokenExchange,
   HmacSessionTokenIssuer,
   StandaloneAuthRuntime
@@ -48,6 +61,7 @@ import type { SystemModelGateway } from "./guardrails/system-model-call";
 import type { ApprovalRequestWorkflowOptions } from "./approvals/approval-request-service";
 import type { AssetRepoCommitClient } from "./assets/asset-repo-jobs";
 import type { PublishNarrator } from "./publish-narrative/publish-narrator";
+import type { AssetCall } from "./assets/asset-access";
 
 export interface ConversationRetentionOptions {
   batchSize?: number;
@@ -119,7 +133,7 @@ export interface ChatServerOptions {
     store: ConfigAssetStore;
     source: ConfigAssetSource;
     /** The registered asset kinds, assembled once with the instance. */
-    kinds: AssetKindRegistry<WorkflowAssetKind>;
+    kinds: AssetKindRegistry<InstanceAssetKind>;
     validationRefs: ConfigAssetValidationRefs;
     /** Live data tools, resolved by the same sources used when an agent runs. */
     dataTools?: DataToolSource;
@@ -284,6 +298,89 @@ export type AssetWorkflowOptions = Pick<
   | "operationCalls"
   | "approvalRequests"
 >;
+
+/**
+ * A kind as the instance registers it: the asset workflow's kind with what reads of its assets
+ * answer beside what every kind's answer. `reads` is declared here and not in
+ * `asset-kinds/shared.ts` because its hooks take these options, which hold the registry.
+ */
+export interface InstanceAssetKind extends WorkflowAssetKind {
+  readonly reads?: AssetKindReads;
+}
+
+/** The query of a read of one asset beside its address. */
+export interface AssetReadQuery {
+  revision?: string;
+  files?: boolean;
+  audience?: AppAudience;
+  availabilityMode?: AgentAvailability["mode"];
+  availabilityPersonalWorkspaces?: string;
+  availabilityWorkspaceIds?: string;
+}
+
+/** What a read of one asset asks its kind's `detail` with. */
+interface AssetDetailInput {
+  options: AssetWorkflowOptions;
+  call: AssetCall;
+  kind: InstanceAssetKind;
+  asset: ConfigAssetRecord & { config: JsonObject };
+  resource: AccessResource;
+  /** The config of the revision the read answers. */
+  config: JsonObject;
+  query: AssetReadQuery;
+  /** The reader is answered the published revision and nothing of the draft. */
+  publishedOnly: boolean;
+  /** The verbs the reader may use on the asset, as the read answers them. */
+  allowed: readonly string[];
+  /** The reader's language, where the read asks the publish question. */
+  locale?: LocaleCode;
+  /** The workspaces the asset is offered in, as the reader sees them. */
+  availability?: AgentAvailability;
+}
+
+/** What a kind adds to the entries of one page of a list. */
+interface AssetListPageReads {
+  /** Fields of an entry, whether the reader is shown all of the asset or its published view. */
+  entry?(record: ConfigAssetRecord): Partial<AssetSummaryEntry>;
+  /** The attributes of an entry the reader is shown in full, in place of its summary's. */
+  attributes?(
+    record: ConfigAssetRecord,
+    summary: AssetSummaryEntry["attributes"],
+    allowed: readonly string[]
+  ): AssetSummaryEntry["attributes"];
+}
+
+/**
+ * What reads of a kind's assets answer that only the kind knows. A kind without it is read as
+ * every kind is.
+ */
+export interface AssetKindReads {
+  /** Asked once for each page of a list, with the records of the page. */
+  listPage?(input: {
+    options: AssetWorkflowOptions;
+    call: AssetCall;
+    records: readonly ConfigAssetRecord[];
+  }): Promise<AssetListPageReads>;
+  /**
+   * The fields a read of one asset answers beside every kind's. Every kind's fields win over
+   * one of the same name. An `appAudience` names the audience the publish question words.
+   */
+  detail?(input: AssetDetailInput): Promise<Partial<AssetRead>>;
+  /**
+   * Of a kind whose save a policy may hold for an approval: the right whose holders on the
+   * stored asset decide the request too, beside the approvers the policy names.
+   */
+  heldSaveDecider?(stored: ConfigAssetRecord): ApprovalFurtherRight;
+  /**
+   * The Workflows one publish of the newest revision makes live with it, as its publish names
+   * them: the data handover check asks about them with the asset.
+   */
+  publishesWith?(input: {
+    options: AssetWorkflowOptions;
+    asset: ConfigAssetRecord;
+    config: JsonObject;
+  }): Promise<{ name: string; revision: number }[]>;
+}
 
 /** The options as the server's own modules see them, with every default filled in. */
 export type ResolvedChatServerOptions = ChatServerOptions &

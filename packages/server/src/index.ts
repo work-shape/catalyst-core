@@ -447,7 +447,8 @@ function adaptLogger(logger: Logger): FastifyInstance["log"] {
   };
 }
 export { createPlatformAssetCalls } from "./platform/platform-asset-calls";
-export type { AssetWorkflowOptions } from "./types";
+export type { AssetKindReads, AssetWorkflowOptions, InstanceAssetKind } from "./types";
+export { WORKFLOW_ASSET_READS } from "./workflows/workflow-reads";
 
 export { createNoticeMailJobs } from "./notices/notice-mail";
 export {

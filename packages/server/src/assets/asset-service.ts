@@ -12,7 +12,7 @@ import { publishAgentDraft, publishFirstVersion } from "./agent-publication";
 import { AgentDraftWorkflow } from "./agent-drafts";
 import { SkillDraftWorkflow } from "./skill-drafts";
 import { AssetDraftWorkflow } from "./asset-draft-service";
-import { readDefinitionName, type WorkflowAssetKind } from "../asset-kinds/shared";
+import { readDefinitionName } from "../asset-kinds/shared";
 import { decide, deleteDecision, type AssetCall } from "./asset-access";
 import { committingHandover } from "./handover-commit";
 import {
@@ -34,7 +34,7 @@ import {
   type AssetTarget
 } from "./asset-target";
 import { AssetReadWorkflow } from "./asset-read-service";
-import type { AssetWorkflowOptions } from "../types";
+import type { AssetWorkflowOptions, InstanceAssetKind } from "../types";
 import type { AssetVerbScope, EditingSurface } from "./verbs/scope";
 import { writeAssetConfig } from "./verbs/apply";
 import { deleteAsset } from "./verbs/delete";
@@ -294,7 +294,7 @@ export class AssetWorkflow {
   }
 
   /** A kind of a module that is off does not exist here, whatever the store still holds. */
-  private kind(kind: string): WorkflowAssetKind {
+  private kind(kind: string): InstanceAssetKind {
     requireAssetKindModuleOn(this.options.modules, kind);
     return this.options.configAssets.kinds.require(kind);
   }

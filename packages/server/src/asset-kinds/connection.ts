@@ -63,9 +63,10 @@ import {
   configValuesEqual,
   readDefinitionField,
   type AssetWriteFollowUp,
-  type AssetWriteSurface,
-  type WorkflowAssetKind
+  type AssetWriteSurface
 } from "./shared";
+import { CONNECTION_ASSET_READS } from "./connection-reads";
+import type { InstanceAssetKind } from "../types";
 
 export interface ConnectionAssetKindOptions {
   /** The Connector types of this build. A Connection of another type is refused. */
@@ -511,7 +512,7 @@ function ownServerWriteDecision(input: {
  * runtime`) is created, changed and deleted through the asset operations: the server writes
  * its origin, its owner and its secret handle, whatever the caller sent.
  */
-export function createConnectionAssetKind(options: ConnectionAssetKindOptions): WorkflowAssetKind {
+export function createConnectionAssetKind(options: ConnectionAssetKindOptions): InstanceAssetKind {
   return {
     ...defineAssetKind({
       kind: CONNECTION_ASSET_KIND,
@@ -597,6 +598,7 @@ export function createConnectionAssetKind(options: ConnectionAssetKindOptions): 
     }),
     references: () => [],
     holdsInstanceDefault: false,
+    reads: CONNECTION_ASSET_READS,
     hasWorkspaceAvailability: true,
     prepareInteractiveUpsert: ({ current, next, principalId }) => {
       assertCatalogueLink(options, current, next);

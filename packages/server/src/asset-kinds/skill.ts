@@ -5,16 +5,12 @@ import {
   skillPortabilityIssues,
   type ClientInstanceConfig
 } from "@work-shape/catalyst-config-schema";
-import {
-  ASSET_OWNER_KINDS,
-  AppError,
-  defineAssetKind,
-  type ConfigAssetRecord,
-  type JsonObject
-} from "@work-shape/catalyst-core";
+import { ASSET_OWNER_KINDS, AppError, defineAssetKind } from "@work-shape/catalyst-core";
 import { skillSecretWarnings } from "./skill-secret-warnings";
 import { z } from "zod";
 import { readDefinitionField, readDefinitionName, type WorkflowAssetKind } from "./shared";
+import { SKILL_ASSET_READS, agentsListingSkill } from "./skill-reads";
+import type { InstanceAssetKind } from "../types";
 import {
   SKILL_MANIFEST_FILE,
   readSkillFiles,
@@ -51,7 +47,7 @@ function shippedSkillRefusal(name: string | undefined): AppError {
 export function createSkillAssetKind(options: {
   config: ClientInstanceConfig;
   shippedSkillNames: readonly string[];
-}): WorkflowAssetKind {
+}): InstanceAssetKind {
   const shipped = new Set(options.shippedSkillNames);
   const assertEditingAllowed = () => {
     if (!options.config.administration.agentConfiguration.allowSkillEditing) {
@@ -115,6 +111,7 @@ export function createSkillAssetKind(options: {
     references: () => [],
     holdsInstanceDefault: false,
     hasWorkspaceAvailability: false,
+    reads: SKILL_ASSET_READS,
     prepareInteractiveUpsert: ({ next }) => next,
     missingUpsertRight: () => undefined,
     // Asked before anything else of a write, a release's and a delete included.
@@ -151,26 +148,6 @@ export function createSkillAssetKind(options: {
   };
 }
 
-/**
- * The agents that list the skill, in their draft, their live revision or their pending shared
- * draft, sorted by name: while one does, the skill is not deleted (SKILL-DEL-1).
- */
-export async function agentsListingSkill(input: {
-  name: string;
-  assets(kind: string): Promise<readonly ConfigAssetRecord[]>;
-  drafts(assetIds: readonly string[]): Promise<ReadonlyMap<string, JsonObject>>;
-}): Promise<ConfigAssetRecord[]> {
-  const agents = await input.assets("agent");
-  const pending = await input.drafts(agents.map((agent) => agent.id));
-  return agents
-    .filter((agent) =>
-      [agent.config, agent.publishedConfig, pending.get(agent.id)].some((config) =>
-        skillNamesOf(config).includes(input.name)
-      )
-    )
-    .sort((left, right) => left.name.localeCompare(right.name));
-}
-
 /** The refusal of a delete of a skill that agents list, naming only those the caller reads. */
 function skillInUseMessage(name: string, agents: readonly string[], unreadAgents: number): string {
   const users = [
@@ -185,14 +162,6 @@ function skillInUseMessage(name: string, agents: readonly string[], unreadAgents
   ];
   const those = agents.length + unreadAgents === 1 ? "that agent" : "those agents";
   return `The skill '${name}' is used by ${users.join(" and ")}. Take it off ${those} first, then delete it`;
-}
-
-/** The skills an agent's config lists; none where it lists none or is not there. */
-function skillNamesOf(config: unknown): string[] {
-  const names = readDefinitionField(config, "skillNames");
-  return Array.isArray(names)
-    ? names.filter((value): value is string => typeof value === "string")
-    : [];
 }
 
 /** How a revision of a skill holds its folder: text in the config, other files beside it. */

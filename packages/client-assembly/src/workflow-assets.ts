@@ -18,8 +18,9 @@ import {
   skillSecretWarnings,
   mailSendStepRefusal,
   workflowLiveCallerWarnings,
+  WORKFLOW_ASSET_READS,
+  type InstanceAssetKind,
   type PublishReach,
-  type WorkflowAssetKind,
   type WorkflowAssetRef,
   type WorkflowRunAsOptions
 } from "@work-shape/catalyst-server";
@@ -196,7 +197,7 @@ export function createWorkflowAssetKind(
     repository?: boolean;
     sourceLimits?: WorkflowSourceLimits;
   }
-): WorkflowAssetKind {
+): InstanceAssetKind {
   const { clientInstanceId, timeZone = "UTC", now = () => new Date(), limits } = options;
   /** An agent step on a model binding agents may not select is refused by name. */
   const assertAgentModels = (name: string, manifest: WorkflowManifest) => {
@@ -420,6 +421,7 @@ export function createWorkflowAssetKind(
       })
     }),
     crossOwnerReferences: ["app", "data_store", "knowledge_base"],
+    reads: WORKFLOW_ASSET_READS,
     references: (config) => {
       // onFailure is a declared reference even before the engine executes failure Workflows.
       // Inventory the rest through the bounded engine parser without that unsupported field.
