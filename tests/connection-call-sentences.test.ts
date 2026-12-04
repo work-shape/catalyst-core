@@ -60,6 +60,7 @@ const REASONS: ConnectionCallReason[] = [
   "target_exists",
   "target_changed",
   "item_protected",
+  "move_unsupported",
   "output_file_unavailable",
   "output_file_too_large"
 ];

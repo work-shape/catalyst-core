@@ -7,18 +7,29 @@ import {
 } from "@work-shape/catalyst-core";
 import { openMailboxSession, type MailboxSession } from "./mailbox";
 import {
+  checkCreateFolder,
   createDraft,
   createDraftInputSchema,
+  createFolder,
+  createFolderInputSchema,
+  flagInputSchema,
   getInputSchema,
   getMessage,
   IMAP_OPERATIONS,
+  imapOperationRefusal,
   listFolders,
   listFoldersInputSchema,
+  markReadInputSchema,
+  moveInputSchema,
+  moveMessage,
   readDraftInput,
   readMessageId,
+  readMessageIds,
+  readMoveInput,
   readSearchInput,
   searchInputSchema,
-  searchMessages
+  searchMessages,
+  setMessagesFlag
 } from "./operations";
 import {
   IMAP_FOLDERS_MAX,
@@ -32,7 +43,7 @@ import {
 
 /** The id a Connection names as its `connectorType`. */
 export const IMAP_CONNECTOR_TYPE = "imap";
-/** The deadline of one call: login, EXAMINE, SEARCH and FETCH, or an APPEND. */
+/** The deadline of one call: login, EXAMINE, SEARCH and FETCH, or one change. */
 export const IMAP_CALL_TIMEOUT_MS = 20_000;
 /** The largest answer of one call, as JSON. */
 export const IMAP_RESULT_MAX_BYTES = 512 * 1024;
@@ -138,17 +149,18 @@ const IMAP_FORM: ConnectorTypeForm = {
 };
 
 /**
- * The Connector type `imap`: one functional mailbox, read over IMAP with implicit TLS and the
- * password of the Connection (MBX). It reads the folders its settings list and nothing else,
- * opens them read-only and reads bodies with BODY.PEEK, so no flag of the mailbox changes. Its
- * one write, `create_draft`, appends a draft to the drafts folder and sends nothing. What it
- * answers is one person's to read (`privateResults`). Building it opens no connection.
+ * The Connector type `imap`: one mailbox over IMAP with implicit TLS and the password of the
+ * Connection (MBX, MBX-P). It reads the folders its settings list and nothing else, opens them
+ * read-only and reads bodies with BODY.PEEK, so reading changes no flag. Its changing
+ * operations put a draft into the drafts folder, move a message, set or remove a flag, or
+ * create a folder; none sends or deletes anything. What it answers is one person's to read
+ * (`privateResults`). Building it opens no connection.
  */
 export function createImapConnectorType(): ConnectorTypeDefinition {
   return {
     type: IMAP_CONNECTOR_TYPE,
     description:
-      "A functional mailbox over IMAP with implicit TLS: it reads without changing a flag, and puts drafts into the drafts folder. It sends nothing.",
+      "A mailbox over IMAP with implicit TLS: it reads without changing a flag, puts drafts into the drafts folder, moves, marks and flags messages and creates folders. It sends and deletes nothing.",
     settingsSchema: imapSettingsSchema,
     authSchemes: ["password"],
     secretFields: ["password"],
@@ -156,6 +168,7 @@ export function createImapConnectorType(): ConnectorTypeDefinition {
     credentialAccount: imapCredentialAccount,
     privateResults: true,
     catalog: IMAP_OPERATIONS,
+    operationRefusal: (operation, settings) => imapOperationRefusal(operation, settings),
     form: IMAP_FORM,
     limits: {
       callTimeoutMs: IMAP_CALL_TIMEOUT_MS,
@@ -200,6 +213,30 @@ export function createImapConnectorType(): ConnectorTypeDefinition {
         const { id } = inputOf(getInputSchema, input);
         readMessageId(settings, id);
         return withSession(context, settings, (session) => getMessage(session, settings, id));
+      }
+      if (operation === "move_message") {
+        const read = inputOf(moveInputSchema, input);
+        readMoveInput(settings, read);
+        return withSession(context, settings, (session) => moveMessage(session, settings, read));
+      }
+      if (operation === "mark_read") {
+        const { ids, read } = inputOf(markReadInputSchema, input);
+        readMessageIds(settings, ids);
+        return withSession(context, settings, (session) =>
+          setMessagesFlag(session, settings, ids, "seen", read)
+        );
+      }
+      if (operation === "flag_messages") {
+        const { ids, flagged } = inputOf(flagInputSchema, input);
+        readMessageIds(settings, ids);
+        return withSession(context, settings, (session) =>
+          setMessagesFlag(session, settings, ids, "flagged", flagged)
+        );
+      }
+      if (operation === "create_folder") {
+        const read = inputOf(createFolderInputSchema, input);
+        checkCreateFolder(settings);
+        return withSession(context, settings, (session) => createFolder(session, settings, read));
       }
       throw connectionCallError("operation_unknown");
     }

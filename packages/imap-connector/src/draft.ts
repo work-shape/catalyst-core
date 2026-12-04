@@ -32,8 +32,8 @@ const NAME_MAX_CHARS = 200;
 /** `Name <address>`, the name optionally in double quotes. */
 const NAMED = /^\s*(?:"([^"]*)"|([^<>"]*?))\s*<([^<>\s]+)>\s*$/u;
 const CONTROLS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
-/** One message id as it travels: `<…>` without space or brackets inside. */
-const MESSAGE_ID = /<[^<>\s]{1,994}>/gu;
+/** One message id as it travels: `<…>` of printable ASCII, without space or brackets inside. */
+const MESSAGE_ID = /<[\x21-\x3b\x3d\x3f-\x7e]{1,994}>/gu;
 /** How many ids a References header keeps: the first and the latest ones. */
 const REFERENCES_MAX = 20;
 
@@ -102,29 +102,58 @@ function base64Lines(bytes: Buffer): string {
   return (bytes.toString("base64").match(/.{1,76}/gu) ?? []).join("\r\n");
 }
 
+type Header = [name: string, value: string];
+
+/** One MIME entity: the headers that describe its content, and its body as it travels. */
+interface MimeEntity {
+  headers: Header[];
+  body: string;
+}
+
+/** The draft's text as one `text/plain` entity in UTF-8, base64 in lines of 76. */
+function textEntity(text: string): MimeEntity {
+  const lines = text.replace(/\r\n?/gu, "\n").replace(/\n/gu, "\r\n");
+  return {
+    headers: [
+      ["Content-Type", "text/plain; charset=utf-8"],
+      ["Content-Transfer-Encoding", "base64"]
+    ],
+    body: base64Lines(Buffer.from(lines, "utf8"))
+  };
+}
+
+/**
+ * The draft's content. Today the text alone; a draft that carries files wraps the text entity
+ * and one entity per file into `multipart/mixed` here, and the message headers stay as they are.
+ */
+function contentOf(draft: Draft): MimeEntity {
+  return textEntity(draft.text);
+}
+
+const headerLines = (headers: readonly Header[]): string =>
+  headers.map(([name, value]) => `${name}: ${value}\r\n`).join("");
+
 /** The draft as the bytes that APPEND sends, and the Message-ID it carries. */
 export function buildDraft(draft: Draft): { bytes: Buffer; messageId: string } {
   const domain = draft.from?.address.split("@")[1] ?? "draft.invalid";
   const messageId = `<${randomUUID()}@${domain}>`;
-  const text = draft.text.replace(/\r\n?/gu, "\n").replace(/\n/gu, "\r\n");
-  const headers: [string, string][] = [
-    ...(draft.from === undefined ? [] : [["From", addressValue(draft.from)] as [string, string]]),
-    ...(draft.to.length === 0 ? [] : [["To", addressesValue(draft.to)] as [string, string]]),
-    ...(draft.cc.length === 0 ? [] : [["Cc", addressesValue(draft.cc)] as [string, string]]),
+  const content = contentOf(draft);
+  const headers: Header[] = [
+    ...(draft.from === undefined ? [] : [["From", addressValue(draft.from)] as Header]),
+    ...(draft.to.length === 0 ? [] : [["To", addressesValue(draft.to)] as Header]),
+    ...(draft.cc.length === 0 ? [] : [["Cc", addressesValue(draft.cc)] as Header]),
     ["Subject", textValue(draft.subject)],
     ["Date", dateValue(draft.date)],
     ["Message-ID", messageId],
-    ...(draft.inReplyTo === undefined
-      ? []
-      : [["In-Reply-To", draft.inReplyTo] as [string, string]]),
+    ...(draft.inReplyTo === undefined ? [] : [["In-Reply-To", draft.inReplyTo] as Header]),
     ...(draft.references === undefined || draft.references.length === 0
       ? []
-      : [["References", draft.references.join("\r\n ")] as [string, string]]),
+      : [["References", draft.references.join("\r\n ")] as Header]),
     ["MIME-Version", "1.0"],
-    ["Content-Type", "text/plain; charset=utf-8"],
-    ["Content-Transfer-Encoding", "base64"]
+    ...content.headers
   ];
-  const head = headers.map(([name, value]) => `${name}: ${value}\r\n`).join("");
-  const body = base64Lines(Buffer.from(text, "utf8"));
-  return { bytes: Buffer.from(`${head}\r\n${body}\r\n`, "utf8"), messageId };
+  return {
+    bytes: Buffer.from(`${headerLines(headers)}\r\n${content.body}\r\n`, "utf8"),
+    messageId
+  };
 }

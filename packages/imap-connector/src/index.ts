@@ -7,6 +7,7 @@ export {
 } from "./connector";
 export {
   ADDRESSES_MAX,
+  CHANGE_IDS_MAX,
   DRAFT_TEXT_MAX_CHARS,
   MESSAGE_TEXT_MAX_CHARS,
   SEARCH_LIMIT_MAX,

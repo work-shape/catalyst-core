@@ -224,6 +224,11 @@ export const CONNECTION_CALL_REASONS = {
   message_not_found: "NOT_FOUND",
   /** A paging cursor of an earlier call no longer fits the folder: start again without it. */
   cursor_expired: "CONFLICT",
+  /**
+   * The mail server can move a message neither with MOVE nor by removing that one message after
+   * a copy (UIDPLUS). Nothing was moved.
+   */
+  move_unsupported: "CONFLICT",
   /** A file or folder the call names is outside the Connection's boundary, or is gone. */
   item_not_found: "NOT_FOUND",
   /** The conversation file the input names is not one the caller may open in this conversation. */
@@ -304,6 +309,7 @@ const CONNECTION_CALL_MESSAGES: Record<ConnectionCallReason, string> = {
   folder_not_found: "the folder is not one of the Connection's folders or is not on the server",
   message_not_found: "the message is not in the Connection's folders or is gone",
   cursor_expired: "the cursor no longer fits the folder",
+  move_unsupported: "the mail server cannot move a single message; nothing was moved",
   item_not_found: "the item is outside the Connection's boundary or is gone",
   input_file_unavailable: "the file is not available to this call in this conversation",
   input_file_too_large: "the file is larger than a Connection call takes",
@@ -445,6 +451,8 @@ const CONNECTION_CALL_SENTENCES: Record<
     `${c} cannot find this message: it is outside the connection's folders, or it was moved or deleted. Trying again will not help; a new search finds the messages there now.`,
   cursor_expired: (c) =>
     `The page of results from ${c} cannot be continued because the folder changed on the server. Trying again with it will not help; a new search without it starts over.`,
+  move_unsupported: (c) =>
+    `${c} did not move the message because its mail server cannot move a single message without risking others. Nothing was moved, and trying again will not help; the person can move it in their mail program.`,
   item_not_found: (c) =>
     `${c} cannot reach this file or folder: it is outside the folders the connection may use, or it is gone. Trying again will not help. An administrator can check the folders under ${WHERE}.`,
   input_file_unavailable: (c) =>

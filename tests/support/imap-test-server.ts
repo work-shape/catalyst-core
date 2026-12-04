@@ -8,11 +8,13 @@ import { createServer as createTlsServer } from "node:tls";
 import type { TestCertificate } from "./test-certificate";
 
 // An IMAP server in this process, for the Connector type `imap`. It speaks as much of IMAP4rev1
-// as the connector needs (LOGIN, AUTHENTICATE PLAIN, LIST, STATUS, EXAMINE, UID SEARCH,
-// UID FETCH, APPEND, LOGOUT), keeps every command it was sent, and changes flags the way a real
-// server does: a fetch of BODY[...] without PEEK and a STORE mark a message as seen, so a test
-// sees when a client changed one. Folder names travel in modified UTF-7 (RFC 3501, 5.1.3).
-// Accounts and mail are made up by each test.
+// as the connector needs (LOGIN, AUTHENTICATE PLAIN, LIST, STATUS, EXAMINE, SELECT, CREATE,
+// UID SEARCH, UID FETCH, UID STORE, UID COPY, UID MOVE where `MOVE` is a capability, UID EXPUNGE
+// where `UIDPLUS` is, EXPUNGE, APPEND, LOGOUT), keeps every command it was sent, and changes
+// flags the way a real server does: a fetch of BODY[...] without PEEK marks a message as seen,
+// and a STORE in a folder opened with EXAMINE is refused, so a test sees when a client changed
+// one. Folder names travel in modified UTF-7 (RFC 3501, 5.1.3). Accounts and mail are made up
+// by each test.
 
 interface FakeAddress {
   name?: string;
@@ -261,7 +263,12 @@ function textOf(part: FakePart): string {
   return [bodyBytes(part).toString("utf8"), ...(part.children ?? []).map(textOf)].join(" ");
 }
 
-function matches(message: FakeMessage, criteria: Token[], max: number): boolean | "bad" {
+function matches(
+  message: FakeMessage,
+  flags: ReadonlySet<string>,
+  criteria: Token[],
+  max: number
+): boolean | "bad" {
   for (let index = 0; index < criteria.length; index++) {
     const key = valueOf(criteria[index]).toUpperCase();
     const next = () => valueOf(criteria[++index]);
@@ -286,6 +293,23 @@ function matches(message: FakeMessage, criteria: Token[], max: number): boolean 
       case "FROM":
         if (!contains(addressText(message.from))) return false;
         break;
+      case "TO":
+        if (!contains(addressText(message.to))) return false;
+        break;
+      case "SEEN":
+      case "UNSEEN":
+      case "FLAGGED":
+      case "UNFLAGGED": {
+        const flag = key.endsWith("SEEN") ? "\\Seen" : "\\Flagged";
+        if (flags.has(flag) !== !key.startsWith("UN")) return false;
+        break;
+      }
+      case "HEADER": {
+        // Only Content-Type is known: the top part's type.
+        const name = next().toLowerCase();
+        if (name !== "content-type" || !contains(message.body.type)) return false;
+        break;
+      }
       case "SUBJECT":
         if (!contains(message.subject ?? "")) return false;
         break;
@@ -341,6 +365,7 @@ export async function startImapTestServer(options: ImapTestServerOptions): Promi
     let authenticated = false;
     let sasl: string | undefined;
     let opened: string | undefined;
+    let readOnly = true;
     let buffer = Buffer.alloc(0);
     let pending = "";
     let literal: number | undefined;
@@ -377,7 +402,7 @@ export async function startImapTestServer(options: ImapTestServerOptions): Promi
           const [user, pass] = args.map(valueOf);
           if (user === options.account.username && pass === options.account.password) {
             authenticated = true;
-            return ok("[CAPABILITY IMAP4rev1] logged in");
+            return ok(`[CAPABILITY ${capabilities}] logged in`);
           }
           return send(`${tag} NO [AUTHENTICATIONFAILED] Invalid credentials`);
         }
@@ -403,7 +428,14 @@ export async function startImapTestServer(options: ImapTestServerOptions): Promi
         }
         return ok();
       }
-      if (name === "LSUB") return ok();
+      if (name === "LSUB" || name === "SUBSCRIBE") return ok();
+      if (name === "CREATE") {
+        const folderName = decodeFolder(valueOf(args[0]));
+        if (folders[folderName] !== undefined)
+          return send(`${tag} NO [ALREADYEXISTS] folder exists`);
+        folders[folderName] = { uidValidity: 1, messages: [] };
+        return ok();
+      }
       if (name === "STATUS") {
         const folderName = decodeFolder(valueOf(args[0]));
         const folder = folders[folderName];
@@ -438,6 +470,7 @@ export async function startImapTestServer(options: ImapTestServerOptions): Promi
         const folder = folders[folderName];
         if (folder === undefined) return send(`${tag} NO [NONEXISTENT] no such folder`);
         opened = folderName;
+        readOnly = name === "EXAMINE";
         const max = Math.max(0, ...folder.messages.map((message) => message.uid));
         send("* FLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)");
         send(`* ${folder.messages.length} EXISTS`);
@@ -452,7 +485,7 @@ export async function startImapTestServer(options: ImapTestServerOptions): Promi
       if (name === "UID SEARCH") {
         const found: number[] = [];
         for (const message of folder.messages) {
-          const result = matches(message, args, max);
+          const result = matches(message, flagSet(opened, message), args, max);
           if (result === "bad") return send(`${tag} BAD unknown search key`);
           if (result) found.push(message.uid);
         }
@@ -504,8 +537,71 @@ export async function startImapTestServer(options: ImapTestServerOptions): Promi
         });
         return ok();
       }
-      if (name === "STORE" || name === "UID STORE") {
-        for (const message of folder.messages) flagSet(opened, message).add("\\Seen");
+      if (name === "UID STORE") {
+        if (readOnly) return send(`${tag} NO [READ-ONLY] folder opened with EXAMINE`);
+        const set = valueOf(args[0]);
+        const operation = valueOf(args[1]).toUpperCase();
+        const listToken = args[2];
+        const stored =
+          listToken !== undefined && "list" in listToken ? listToken.list : [listToken];
+        for (const message of folder.messages) {
+          if (!inSet(set, message.uid, max)) continue;
+          const own = flagSet(opened, message);
+          for (const flag of stored.map(valueOf)) {
+            if (operation.startsWith("-")) own.delete(flag);
+            else own.add(flag);
+          }
+        }
+        return ok();
+      }
+      const expunge = (removed: (message: FakeMessage) => boolean) => {
+        // Highest sequence number first, so each one stays right while the earlier ones go.
+        for (let index = folder.messages.length - 1; index >= 0; index--) {
+          const message = folder.messages[index];
+          if (message === undefined || !removed(message)) continue;
+          folder.messages.splice(index, 1);
+          flags.delete(`${opened}\u0000${message.uid}`);
+          send(`* ${index + 1} EXPUNGE`);
+        }
+      };
+      const copyInto = (target: string, uids: number[]): string | undefined => {
+        const destination = folders[target];
+        if (destination === undefined) return undefined;
+        const from: number[] = [];
+        const to: number[] = [];
+        for (const message of folder.messages) {
+          if (!uids.includes(message.uid)) continue;
+          const uid = Math.max(0, ...destination.messages.map((entry) => entry.uid)) + 1;
+          destination.messages.push({
+            ...message,
+            uid,
+            flags: [...flagSet(opened ?? "", message)]
+          });
+          from.push(message.uid);
+          to.push(uid);
+        }
+        return `COPYUID ${destination.uidValidity} ${from.join(",")} ${to.join(",")}`;
+      };
+      const named = (set: string) =>
+        folder.messages.map((message) => message.uid).filter((uid) => inSet(set, uid, max));
+      if (name === "UID COPY" || (name === "UID MOVE" && capabilities.includes("MOVE"))) {
+        if (readOnly && name === "UID MOVE") return send(`${tag} NO [READ-ONLY] read-only`);
+        const uids = named(valueOf(args[0]));
+        const code = copyInto(decodeFolder(valueOf(args[1])), uids);
+        if (code === undefined) return send(`${tag} NO [TRYCREATE] no such folder`);
+        if (name === "UID COPY") return ok(`[${code}] COPY completed`);
+        send(`* OK [${code}] moved`);
+        expunge((message) => uids.includes(message.uid));
+        return ok();
+      }
+      if (name === "EXPUNGE" || (name === "UID EXPUNGE" && capabilities.includes("UIDPLUS"))) {
+        if (readOnly) return send(`${tag} NO [READ-ONLY] read-only`);
+        const uids = name === "EXPUNGE" ? undefined : named(valueOf(args[0]));
+        expunge(
+          (message) =>
+            flagSet(opened ?? "", message).has("\\Deleted") &&
+            (uids === undefined || uids.includes(message.uid))
+        );
         return ok();
       }
       return send(`${tag} BAD unknown command`);
