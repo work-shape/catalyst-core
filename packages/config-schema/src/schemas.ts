@@ -209,8 +209,7 @@ export {
   WORKFLOW_NAME_PATTERN,
   WORKFLOW_NAME_RULE,
   workflowConfigSchema,
-  type SkillFileEntry,
-  type WorkflowAssetConfig
+  type SkillFileEntry
 } from "@work-shape/catalyst-asset-schemas";
 
 // The base theme: clean off-white neutrals without a colour cast, one restrained orange accent,
@@ -735,8 +734,6 @@ export const clientInstanceConfigFileSchema = z.preprocess(
     })
 );
 
-export type ToolInstanceConfig = z.infer<typeof toolInstanceConfigSchema>;
-
 export type {
   AgentConfig,
   AgentRuntimeConfig,
@@ -760,11 +757,7 @@ export type {
 export type RateLimitsConfig = z.infer<typeof rateLimitsConfigSchema>;
 
 export type ClientInstanceConfig = z.infer<typeof clientInstanceConfigSchema>;
-export {
-  userIdentitySchema,
-  type StandaloneSeedUserConfig,
-  type UserIdentityConfig
-} from "./auth-schema";
+export { userIdentitySchema, type UserIdentityConfig } from "./auth-schema";
 
 export {
   usageBudgetConfigSchema,

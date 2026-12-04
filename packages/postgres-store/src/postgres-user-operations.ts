@@ -779,7 +779,7 @@ async function getUserRecord(
   );
 }
 
-export async function requireUserRecord(
+async function requireUserRecord(
   db: PostgresConnection,
   clientInstanceId: ClientInstanceId,
   userId: string

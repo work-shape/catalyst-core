@@ -45,14 +45,12 @@ import {
 } from "../tools/tool-artifacts";
 
 export {
-  ARTIFACT_PREVIEW_POLL_DELAYS_MS,
   artifactPreviewPollDelayMs,
   createArtifactPreviewView,
   createImagePagesArtifactPreviewLoadPlan,
   getArtifactSourceFallbackKind,
   shouldUseLiveArtifactPreviewState
 } from "./artifact-preview-live";
-export type { ArtifactPreviewView, ArtifactSourceFallbackKind } from "./artifact-preview-live";
 
 export function ArtifactPreview({
   artifact,
@@ -203,7 +201,7 @@ export function SpreadsheetFilePreview({ blob }: { blob: Blob }) {
 }
 
 /** Whether a stored text file is an HTML page: by its type, or by what its name ends on. */
-export function isHtmlFile(file: { filename?: string; mimeType?: string }): boolean {
+function isHtmlFile(file: { filename?: string; mimeType?: string }): boolean {
   return (
     file.mimeType?.split(";")[0]?.trim().toLowerCase() === "text/html" ||
     /\.html?$/iu.test(file.filename ?? "")

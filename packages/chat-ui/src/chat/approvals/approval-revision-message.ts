@@ -10,7 +10,7 @@ import {
 type Translate = TranslationContextValue["t"];
 
 /** Changed lines the message shows before it only counts the rest. */
-export const REVISION_MESSAGE_MAX_CHANGED_LINES = 40;
+const REVISION_MESSAGE_MAX_CHANGED_LINES = 40;
 
 const REMOVED_PREFIX = "− ";
 /** Escaped: a line starting with a bare plus sign is a Markdown list item. */

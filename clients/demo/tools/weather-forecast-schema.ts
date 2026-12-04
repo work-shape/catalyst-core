@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const forecastDaySchema = z.object({
+const forecastDaySchema = z.object({
   date: z.string(),
   condition: z.enum(["sunny", "partly_cloudy", "cloudy", "rain", "wind"]),
   high: z.number(),

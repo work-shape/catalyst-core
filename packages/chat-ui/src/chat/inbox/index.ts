@@ -5,12 +5,7 @@
 export { approvalActionFailure } from "../../shared/api/approval-request-api";
 export { InboxArea, InboxAreaView } from "./inbox-area";
 export type { InboxItemActions } from "./inbox-item-actions";
-export {
-  inboxItemKinds,
-  InboxItemKindsProvider,
-  type InboxDecision,
-  type InboxItemKind
-} from "./inbox-item-kinds";
+export { inboxItemKinds, InboxItemKindsProvider, type InboxItemKind } from "./inbox-item-kinds";
 export { InboxItemPanel, InboxItemView } from "./inbox-item-panel";
 export { inboxItemSurface } from "./inbox-item-surface";
 export { InboxList } from "./inbox-list";

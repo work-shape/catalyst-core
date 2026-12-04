@@ -206,8 +206,6 @@ export function createWorkflowStepPins(options: {
   };
 }
 
-export type WorkflowStepPins = ReturnType<typeof createWorkflowStepPins>;
-
 /**
  * The output a step run ends with instead of running, and the run it is taken from: in a test
  * run of the draft a step the run took a pin of (EW-10), and in a re-run from a chosen step

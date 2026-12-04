@@ -83,8 +83,6 @@ export const workflowSummaryToolFactory = defineConfiguredTool({
   }
 });
 
-export const workflowSummaryTool = workflowSummaryToolFactory.create(toolConfigSchema.parse({}));
-
 function createInputSchema(defaultCurrency: string) {
   return z.object({
     applicantName: z.string().min(1),

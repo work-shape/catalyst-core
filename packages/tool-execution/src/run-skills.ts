@@ -11,11 +11,6 @@ import {
 } from "@work-shape/catalyst-core";
 import { createSkillSourceVersion } from "./skill-source-version";
 
-/** The skills this run may read or use, including its frozen Try draft and conversation offer. */
-export async function runSkillNames(options: RunSkillOptions): Promise<Set<string>> {
-  return (await runSkillOffer(options)).names;
-}
-
 interface RunSkillOptions {
   context: ToolExecutionContext;
   assets: RuntimeAssetSnapshot;

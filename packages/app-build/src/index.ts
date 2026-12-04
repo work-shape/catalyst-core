@@ -42,7 +42,6 @@ export {
   applyAppActionMapping,
   bindSqlActionParameters,
   compiledActionsOf,
-  declaredConnectionsOf,
   declaredDataStoresOf,
   declaredExternalHostsOf,
   externalHostSchema,

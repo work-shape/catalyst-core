@@ -1,6 +1,6 @@
 import type { JsonObject, ReasoningEffortConfig } from "@work-shape/catalyst-core";
 
-export interface OpenAiCompatibleUsage {
+interface OpenAiCompatibleUsage {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
@@ -18,7 +18,7 @@ export interface OpenAiResponsesUsage {
   };
 }
 
-export type OpenAiServiceTierRequest = "priority";
+type OpenAiServiceTierRequest = "priority";
 
 export interface OpenAiCompatibleResponse {
   usage?: OpenAiCompatibleUsage;

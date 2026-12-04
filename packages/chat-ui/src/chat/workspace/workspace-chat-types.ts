@@ -142,7 +142,7 @@ interface AppsModel {
   startNew?(prompt: string): void;
 }
 
-export interface WorkspaceAuthModel {
+interface WorkspaceAuthModel {
   apiBaseUrl: string;
   user: ApiUser | undefined;
   loginRequired: boolean;
@@ -162,7 +162,7 @@ export interface WorkspaceAuthModel {
   retryCurrentUser(): void;
 }
 
-export interface WorkspaceConfigModel {
+interface WorkspaceConfigModel {
   config: SafeConfig | undefined;
   /**
    * Why the configuration did not load. `outdated`: the answer or the path belongs to another
@@ -192,7 +192,7 @@ export interface WorkspaceConfigModel {
 /** The pages of the Settings group "You" that the account menu leads to. */
 type OwnSettingsPage = "profile" | "language-appearance";
 
-export interface WorkspaceRouteModel {
+interface WorkspaceRouteModel {
   route: WorkspaceRoute;
   view: WorkspaceView;
   selectedConversationId: string | undefined;
@@ -202,7 +202,7 @@ export interface WorkspaceRouteModel {
   showRoute(route: WorkspaceRoute): void;
 }
 
-export interface WorkspaceChromeModel {
+interface WorkspaceChromeModel {
   sidebarCollapsed: boolean;
   sidebarDrawerOpen: boolean;
   composerFocusRequestId: number;
@@ -212,7 +212,7 @@ export interface WorkspaceChromeModel {
   requestComposerFocus(): void;
 }
 
-export interface ConversationRailModel {
+interface ConversationRailModel {
   /** The conversations of the active workspace the rail has loaded, latest activity first. */
   conversations: readonly ConversationListItem[];
   /** The conversation on screen as a row, once its thread is there. */
@@ -412,6 +412,6 @@ export interface SelectedChatModel {
   readerNote?: { text: string; blocksSend: boolean };
 }
 
-export interface ToolDisplayModel {
+interface ToolDisplayModel {
   open: boolean;
 }

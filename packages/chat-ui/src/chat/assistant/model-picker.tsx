@@ -34,7 +34,7 @@ const PANEL_ROOM = 294;
 const HOVER_SWITCH_MS = 250;
 
 /** Whether the composer has anything to offer: another model, or an effort for the only one. */
-export function hasModelChoice(
+function hasModelChoice(
   models: AgentSelectableModel[],
   selectedModel: AgentSelectableModel | undefined
 ): boolean {

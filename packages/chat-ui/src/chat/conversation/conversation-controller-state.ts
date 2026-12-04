@@ -17,12 +17,12 @@ import {
 } from "@work-shape/catalyst-core";
 
 export type ConversationSnapshotStatus = "loading" | "ready" | "not_found" | "error";
-export type ConversationConnectionStatus =
+type ConversationConnectionStatus =
   "idle" | "connecting" | "connected" | "reconnecting" | "caught_up" | "disconnected";
-export type ConversationControllerErrorClass =
+type ConversationControllerErrorClass =
   "send_failed" | "stream_disconnected" | "run_failed" | "run_cancelled" | "auth_expired";
 
-export interface ConversationControllerRunSummary extends Omit<ActiveRunSummary, "status"> {
+interface ConversationControllerRunSummary extends Omit<ActiveRunSummary, "status"> {
   status: AgentRun["status"];
 }
 

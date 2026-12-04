@@ -5,7 +5,7 @@ import type {
 } from "@work-shape/catalyst-api-client";
 import type { ResourcesPanelPreference } from "../../shared/workspace-utils";
 
-export const RESOURCE_SECTION_ORDER = [
+const RESOURCE_SECTION_ORDER = [
   "structured_data",
   "structured_result",
   "generated_file",

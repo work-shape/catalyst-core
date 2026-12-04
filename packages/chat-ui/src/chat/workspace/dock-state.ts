@@ -13,7 +13,7 @@ import {
  */
 
 /** The name of the address's search parameter that carries the dock's conversation. */
-export const DOCK_SEARCH_PARAM = "chat";
+const DOCK_SEARCH_PARAM = "chat";
 
 /** Where the person is: the route and the conversation of the dock beside it. */
 export interface WorkspaceAddress {

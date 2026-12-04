@@ -257,12 +257,6 @@ export function declaredExternalHostsOf(manifest: unknown): string[] {
   return [...new Set(hosts)];
 }
 
-/** The Connections a stored manifest lists. */
-export function declaredConnectionsOf(manifest: unknown): string[] {
-  const read = z.object({ connections: z.array(z.string()) }).safeParse(manifest);
-  return read.success ? read.data.connections : [];
-}
-
 const PLACEHOLDER = /^\{\{\s*([A-Za-z_][A-Za-z0-9_]{0,62})\s*\}\}$/u;
 
 /**

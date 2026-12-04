@@ -70,7 +70,6 @@ export type MailTemplate =
   | WorkflowNoticeMail
   | WorkflowMessageMail
   | PlatformReportMail;
-export type MailTemplateId = MailTemplate["template"];
 
 /** A platform mail to one person. */
 export type SinglePersonMailMessage = (

@@ -68,7 +68,7 @@ export const ACCESS_LEVEL_OPTIONS: Array<{
   }
 ];
 
-export const emptyUserForm: UserFormState = {
+const emptyUserForm: UserFormState = {
   displayLabel: "",
   email: "",
   accessLevel: "user",
@@ -261,7 +261,7 @@ export function rolesToAccessLevel(roles: string[]): AccessLevel {
   return "user";
 }
 
-export function accessLevelToRoles(accessLevel: AccessLevel): string[] {
+function accessLevelToRoles(accessLevel: AccessLevel): string[] {
   if (accessLevel === "superadmin") {
     return [...BUILT_IN_ROLES];
   }

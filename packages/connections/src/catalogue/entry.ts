@@ -501,8 +501,6 @@ export const catalogueEntrySchema = z
 type ParsedEntry = z.infer<typeof catalogueEntrySchema>;
 export type CatalogueEntryPart = NonNullable<ParsedEntry["tools"]>;
 export type CatalogueEntryOperation = CatalogueEntryPart["operations"][number];
-export type CatalogueEntryField = NonNullable<CatalogueEntryPart["fields"]>[number];
-export type CatalogueOwnServerPart = NonNullable<ParsedEntry["ownServer"]>;
 
 /**
  * A loaded entry. Its mark carries the logo as an address the browser draws, read from the file

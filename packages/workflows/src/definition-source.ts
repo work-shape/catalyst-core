@@ -76,12 +76,6 @@ export async function* workflowDefinitionPages(source: Pick<WorkflowDefinitionSo
   }
 }
 
-/** A source that knows no Workflow: what an instance has until definitions are stored. */
-export const noWorkflowDefinitions: WorkflowDefinitionSource = {
-  read: () => Promise.resolve(undefined),
-  list: () => Promise.resolve([])
-};
-
 /**
  * The refusal of a definition that cannot be run, for a save, a publish and a start alike. Its
  * reason is the contract's code where an issue carries one (`block_depth`,

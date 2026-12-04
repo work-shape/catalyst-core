@@ -108,7 +108,7 @@ export function collaborationWorkspaceAccentTokens(
   return accentPalette[accentColor][themeMode];
 }
 
-export function isCollaborationWorkspaceAccentColor(
+function isCollaborationWorkspaceAccentColor(
   value: string | null | undefined
 ): value is CollaborationWorkspaceAccentColor {
   return collaborationWorkspaceAccentColors.includes(value as CollaborationWorkspaceAccentColor);

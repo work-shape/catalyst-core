@@ -58,7 +58,7 @@ export interface StandardSchemaV1<Input = unknown, Output = Input> {
   readonly "~standard": StandardSchemaV1Props<Input, Output>;
 }
 
-export interface StandardSchemaV1Props<Input, Output> {
+interface StandardSchemaV1Props<Input, Output> {
   readonly version: 1;
   readonly vendor: string;
   readonly validate: (
@@ -67,24 +67,23 @@ export interface StandardSchemaV1Props<Input, Output> {
   readonly types?: StandardSchemaV1Types<Input, Output> | undefined;
 }
 
-export interface StandardSchemaV1Types<Input, Output> {
+interface StandardSchemaV1Types<Input, Output> {
   readonly input: Input;
   readonly output: Output;
 }
 
-export type StandardSchemaV1Result<Output> =
-  StandardSchemaV1Success<Output> | StandardSchemaV1Failure;
+type StandardSchemaV1Result<Output> = StandardSchemaV1Success<Output> | StandardSchemaV1Failure;
 
-export interface StandardSchemaV1Success<Output> {
+interface StandardSchemaV1Success<Output> {
   readonly value: Output;
   readonly issues?: undefined;
 }
 
-export interface StandardSchemaV1Failure {
+interface StandardSchemaV1Failure {
   readonly issues: ReadonlyArray<StandardSchemaV1Issue>;
 }
 
-export interface StandardSchemaV1Issue {
+interface StandardSchemaV1Issue {
   readonly message: string;
 }
 

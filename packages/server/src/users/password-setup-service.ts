@@ -8,7 +8,7 @@ import {
 } from "@work-shape/catalyst-core";
 import type { ResolvedChatServerOptions } from "../types";
 
-export const PASSWORD_RESET_VALID_MINUTES = 60;
+const PASSWORD_RESET_VALID_MINUTES = 60;
 export const PLATFORM_INVITATION_VALID_DAYS = 7;
 
 const HOUR_MS = 60 * 60 * 1000;

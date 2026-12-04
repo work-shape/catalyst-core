@@ -15,15 +15,6 @@ export interface ThreadActivityPart {
   };
 }
 
-export interface ThreadActivityMessage {
-  id?: string;
-  role?: string;
-  status?: {
-    type?: string;
-  };
-  parts?: readonly ThreadActivityPart[];
-}
-
 export interface ThreadActivityInput {
   conversationRunning?: boolean;
   optimisticPending?: boolean;
