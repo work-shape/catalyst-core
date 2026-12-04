@@ -1,5 +1,6 @@
 import type { PersonalConnections } from "@work-shape/catalyst-api-client";
 import { personalViewOf } from "./connection-people-model";
+import { isOwnMailbox } from "./own-mailbox-model";
 import {
   listedOwnServer,
   ownServerEntryOf,
@@ -21,12 +22,14 @@ export type MyConnectionCard =
   | { kind: "account"; row: PersonalRow }
   /** A server the person added for themselves, with the service's entry while it is at its host. */
   | { kind: "own"; row: OwnServerRow; entry: OwnServerEntry | undefined }
+  /** The person's own mailbox (MBX-P), which takes a password and no sign-in. */
+  | { kind: "mailbox"; row: OwnServerRow }
   /** A service the person may connect themselves and has not yet: Connect starts its add. */
   | { kind: "offer"; entry: OwnServerEntry };
 
 /**
  * The cards, in the order a person acts on them: the accounts the instance asks for, the
- * servers they added, then the services they could still connect. A service they already added
+ * servers and mailboxes they added, then the services they could still connect. A service they already added
  * is offered no second time.
  */
 export function myConnectionCards(input: {
@@ -43,11 +46,11 @@ export function myConnectionCards(input: {
   );
   return [
     ...personal.map((row) => ({ kind: "account" as const, row })),
-    ...own.map((row) => ({
-      kind: "own" as const,
-      row,
-      entry: ownServerEntryOf(row, input.entries)
-    })),
+    ...own.map((row) =>
+      isOwnMailbox(row)
+        ? { kind: "mailbox" as const, row }
+        : { kind: "own" as const, row, entry: ownServerEntryOf(row, input.entries) }
+    ),
     ...input.entries
       .filter((entry) => !added.has(entry.id))
       .map((entry) => ({ kind: "offer" as const, entry }))

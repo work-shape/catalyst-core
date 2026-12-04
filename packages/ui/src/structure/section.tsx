@@ -66,7 +66,9 @@ export function Section({
             </Heading>
             {count === undefined ? null : <CountBadge count={count} tone="muted" />}
             {state}
-            {action === undefined ? null : <div className="ml-auto shrink-0">{action}</div>}
+            {action === undefined ? null : (
+              <div className="ml-auto max-w-full shrink-0">{action}</div>
+            )}
           </div>
           {description === undefined ? null : (
             <p className="text-caption text-muted-foreground">{description}</p>

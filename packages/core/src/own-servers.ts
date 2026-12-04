@@ -83,6 +83,9 @@ export function isSelfAddable(connectorType: string, authScheme: string): boolea
   return SELF_ADDED_CONNECTOR_TYPES[connectorType]?.includes(authScheme) === true;
 }
 
+/** The Connector type of a person's own mailbox (MBX-P): the one self-added type that is mail. */
+export const OWN_MAILBOX_CONNECTOR_TYPE = "imap";
+
 /** How many patterns `modules.connections.ownMailboxes.hosts` holds at most. */
 export const OWN_MAILBOX_HOSTS_MAX = 50;
 

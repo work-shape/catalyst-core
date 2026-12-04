@@ -662,7 +662,9 @@ export const personalConnectionsSchema = z.object({
         .object({
           host: z.string(),
           enabled: z.boolean(),
-          tools: z.number().int().nonnegative()
+          tools: z.number().int().nonnegative(),
+          /** It is the caller's own mailbox (MBX-P), which takes a password and has no tools to read. */
+          mailbox: z.literal(true).optional()
         })
         .optional(),
       /**
@@ -712,7 +714,24 @@ export const personalConnectionsSchema = z.object({
    * the operator named a mail server one may be on, under
    * `modules.connections.ownMailboxes.hosts` or as a `public` `imaps` entry of `egress.allow`.
    */
-  ownMailboxes: z.object({ mayAdd: z.boolean() }).optional()
+  ownMailboxes: z
+    .object({
+      mayAdd: z.boolean(),
+      /**
+       * The operations of a mailbox, listed while the caller may add one: the add dialog's
+       * approval list, each with what it does and whether it reads or changes.
+       */
+      operations: z
+        .array(
+          z.object({
+            name: z.string(),
+            description: z.string(),
+            effect: connectionOperationEffectSchema
+          })
+        )
+        .optional()
+    })
+    .optional()
 });
 export const connectionPeopleSchema = z.object({
   people: z.array(

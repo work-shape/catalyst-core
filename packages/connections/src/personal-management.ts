@@ -4,6 +4,7 @@ import {
   endConnectionOwnSecrets,
   endConnectionSignIn,
   isOwnServerOwner,
+  OWN_MAILBOX_CONNECTOR_TYPE,
   ownServersOn,
   ownerOnlyOwnerOf,
   parseConnectionOperationName,
@@ -75,7 +76,10 @@ function ownServerOf(connection: StoredConnection, switchOn: boolean) {
   return {
     host,
     enabled: switchOn && connection.config.enabled,
-    tools: connection.config.operations.length
+    tools: connection.config.operations.length,
+    ...(connection.config.connectorType === OWN_MAILBOX_CONNECTOR_TYPE
+      ? { mailbox: true as const }
+      : {})
   };
 }
 
@@ -143,6 +147,7 @@ export function createPersonalConnectionManagement(
           .map((binding) => [binding.connectionAssetId, binding])
       );
       const switchOn = ownServersOn(deps.ownServers);
+      const mayAddMailbox = mayAddOwn && switchOn && deps.ownMailboxesOffered === true;
       return {
         connections: connections
           .filter((connection) => {
@@ -206,7 +211,19 @@ export function createPersonalConnectionManagement(
             : { mayAdd: false },
         // An own mailbox is added on the same right and switch, where the operator named a
         // mail server it may be on (MBX-P).
-        ownMailboxes: { mayAdd: mayAddOwn && switchOn && deps.ownMailboxesOffered === true }
+        ownMailboxes: mayAddMailbox
+          ? {
+              mayAdd: true,
+              // What the add dialog's approval list shows: the type's own catalog.
+              operations: (deps.connectorTypes.get(OWN_MAILBOX_CONNECTOR_TYPE)?.catalog ?? []).map(
+                (operation) => ({
+                  name: operation.name,
+                  description: operation.description,
+                  effect: operation.proposedEffect
+                })
+              )
+            }
+          : { mayAdd: false }
       };
     },
     /**
