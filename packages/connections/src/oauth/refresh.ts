@@ -6,7 +6,9 @@ import {
   StoreBackedAuditRecorder,
   connectionCallError,
   connectionOAuthReasonOf,
+  raceSignal,
   signInSecretSubject,
+  sleep,
   type AuditActor,
   type ClientInstanceId,
   type ConnectionBindingKey,
@@ -173,47 +175,6 @@ function due(tokenSet: StoredTokenSet, now: number, refused: string | undefined)
 
 function stillValid(tokenSet: StoredTokenSet, now: number): boolean {
   return tokenSet.expiresAt === undefined || Date.parse(tokenSet.expiresAt) > now;
-}
-
-function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(connectionCallError("upstream_timeout"));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(connectionCallError("upstream_timeout"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-/** Rejects when the signal ends, so a call that stops does not wait for a shared refresh. */
-function untilAborted<Value>(
-  work: Promise<Value>,
-  signal: AbortSignal | undefined
-): Promise<Value> {
-  if (!signal) return work;
-  if (signal.aborted) return Promise.reject(connectionCallError("upstream_timeout"));
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(connectionCallError("upstream_timeout"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    work.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      }
-    );
-  });
 }
 
 export function createSignInTokens(deps: SignInTokensDeps): SignInTokens {
@@ -524,7 +485,9 @@ export function createSignInTokens(deps: SignInTokensDeps): SignInTokens {
       // Another process refreshes. Its result is read as soon as it is written; a binding that
       // ended, or a Connection deleted, stops the wait.
       if (Date.now() >= deadline) throw connectionCallError("connection_busy");
-      await wait(SIGN_IN_REFRESH_POLL_MS, signal);
+      if (!(await sleep(SIGN_IN_REFRESH_POLL_MS, signal))) {
+        throw connectionCallError("upstream_timeout");
+      }
       const current = await stores.connections.getConnectionBinding(key);
       if (!usable(current, origin) || current === undefined) throw refusalOf(current, origin);
       if (current.rowVersion !== seen.rowVersion) {
@@ -566,7 +529,10 @@ export function createSignInTokens(deps: SignInTokensDeps): SignInTokens {
       // A token another call refreshed since this one was refused is the newer one.
       if (refused !== undefined && refused !== tokenSet.accessToken) return tokenSet.accessToken;
       if (!due(tokenSet, now().getTime(), refused)) return tokenSet.accessToken;
-      return untilAborted(sharedRefresh(binding, origin, refused), signal);
+      // A call that stops does not wait for a shared refresh.
+      return raceSignal(sharedRefresh(binding, origin, refused), signal, () =>
+        connectionCallError("upstream_timeout")
+      );
     },
 
     async keepAlive({ signal }) {

@@ -8,7 +8,9 @@ import {
   egressSettingFor,
   matchesOwnMailboxHost,
   normalizeEgressHost,
+  raceSignal,
   readOwnMailboxHostPattern,
+  withDeadline,
   type EgressChecker,
   type EgressGrant,
   type EgressProtocol,
@@ -388,20 +390,6 @@ function listEntries(allow: readonly EgressAllowEntry[]): ListedEntry[] {
   });
 }
 
-async function withTimeout<Value>(work: Promise<Value>, ms: number): Promise<Value> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("timeout")), ms);
-      })
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** The egress checker of one process, over the operator's list. */
 export function createEgressChecker(options: EgressCheckerOptions): EgressChecker {
   const entries = listEntries(options.allow);
@@ -439,7 +427,12 @@ export function createEgressChecker(options: EgressCheckerOptions): EgressChecke
     if (literal) {
       return [literal];
     }
-    const resolved = await withTimeout(resolve(host), EGRESS_RESOLVE_TIMEOUT_MS);
+    const deadline = withDeadline(undefined, EGRESS_RESOLVE_TIMEOUT_MS);
+    const resolved = await raceSignal(
+      resolve(host),
+      deadline.signal,
+      () => new Error("timeout")
+    ).finally(deadline.dispose);
     // An answer that is no address stays as it is and is refused when it is judged.
     return resolved.map((answer) => canonicalAddress(answer.address) ?? answer);
   };

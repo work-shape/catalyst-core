@@ -22,7 +22,6 @@ import {
   operationDenialError,
   personContextHeaderOf,
   type ConnectionCallReason,
-  type ConnectionHealth,
   type ConnectionOperationEffect,
   type ConnectorContext,
   type ConnectorConversationFiles,
@@ -42,12 +41,8 @@ import {
   type ConnectionOperationSourceDeps,
   type StoredConnection
 } from "./connection-reads";
-import {
-  NO_CREDENTIALS,
-  openConnectorContext,
-  takesOwnSecret,
-  type OpenConnectorContextInput
-} from "./connector-context";
+import { takesOwnSecret, type OpenConnectorContextInput } from "./connector-context";
+import { connectorTimeLimitMs, invokeConnector, lacksScope } from "./invoke";
 import { ownTokenRefusedError, refuseOwnToken } from "./own-secret-refusal";
 import { compileJsonSchema } from "./json-schema";
 import { jsonOfCheckedValue, outsideSchemaChecker } from "./schema-check";
@@ -58,12 +53,7 @@ import { jsonOfCheckedValue, outsideSchemaChecker } from "./schema-check";
 // Connector type, check the result. A refusal before the type is called contacts no outside
 // system, and a refusal before the egress check passed resolves no credential.
 
-/**
- * The longest one call of a Connection may take, in milliseconds, from the egress check to
- * the result. A Connector type may set a shorter time and never a longer one. A call that
- * takes longer is stopped and answers `upstream_timeout`.
- */
-export const CONNECTION_CALL_TIMEOUT_MS = 30_000;
+export { CONNECTION_CALL_TIMEOUT_MS, CONNECTION_HEALTH_WRITE_TIMEOUT_MS } from "./invoke";
 
 /**
  * The largest result of one call, in bytes of its JSON. A Connector type may set a smaller
@@ -96,12 +86,6 @@ export const CONNECTION_MAX_WAITING_CALLS = 64;
  */
 export const CONNECTION_SECRET_ECHO_MIN_CHARS = 8;
 
-/**
- * How long a failed call waits for the write of the Connection's health. The call holds its
- * slot while it waits, so a store that does not answer costs a slot this long and no longer.
- */
-export const CONNECTION_HEALTH_WRITE_TIMEOUT_MS = 2_000;
-
 /** The bounds of a call of one type: the type's own, never beyond the platform's. */
 export function connectionCallLimits(type: Pick<ConnectorTypeDefinition, "limits">): {
   callTimeoutMs: number;
@@ -109,7 +93,7 @@ export function connectionCallLimits(type: Pick<ConnectorTypeDefinition, "limits
   maxParallelCalls: number;
   slotWaitMs: number;
 } {
-  const callTimeoutMs = Math.min(type.limits.callTimeoutMs, CONNECTION_CALL_TIMEOUT_MS);
+  const callTimeoutMs = connectorTimeLimitMs(type);
   return {
     callTimeoutMs,
     resultMaxBytes: Math.min(type.limits.resultMaxBytes, CONNECTION_RESULT_MAX_BYTES),
@@ -297,59 +281,6 @@ function safeCallError(
   return connectionCallError(reason, undefined, retryAfterSecondsOf(error));
 }
 
-/** The health a failed call leaves behind, for the reasons that say the Connection is broken. */
-const HEALTH_OF_FAILURE: Partial<Record<ConnectionCallReason, ConnectionHealth>> = {
-  upstream_unauthorized: "failed",
-  connection_unavailable: "failed",
-  connection_disabled: "failed",
-  secret_unreadable: "secret_unreadable",
-  connection_not_connected: "needs_configuration",
-  connection_needs_reconnect: "failed"
-};
-
-/**
- * Writes what a failed call says about the Connection. A row that says it already is left
- * alone, so an outage costs one write and not one per call. A write that fails, or one that
- * is not answered within `CONNECTION_HEALTH_WRITE_TIMEOUT_MS`, changes nothing about how the
- * call ends.
- */
-async function recordFailedHealth(
-  deps: ConnectionOperationSourceDeps,
-  connection: StoredConnection,
-  reason: ConnectionCallReason | undefined
-): Promise<void> {
-  const health = reason === undefined ? undefined : HEALTH_OF_FAILURE[reason];
-  if (health === undefined || reason === undefined) return;
-  if (connection.state?.health === health && connection.state.lastErrorCode === reason) return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const writing = deps.stores.connections.putConnectionState({
-      clientInstanceId: deps.clientInstanceId,
-      connectionAssetId: connection.assetId,
-      health,
-      lastErrorCode: reason
-    });
-    // The write may still fail after nobody waits for it.
-    writing.catch(() => undefined);
-    await Promise.race([
-      writing,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("The write took too long")),
-          CONNECTION_HEALTH_WRITE_TIMEOUT_MS
-        );
-      })
-    ]);
-  } catch {
-    deps.logger.warn(
-      { connection: connection.config.name, reason },
-      "The health of a Connection could not be written after a failed call"
-    );
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 function base64Forms(secret: string): string[] {
   const bytes = Buffer.from(secret, "utf8");
   const forms: string[] = [];
@@ -411,48 +342,6 @@ function namesSecret(target: string, secret: string | undefined): boolean {
     holdsSecret(target, secret) ||
     encodedForms(secret).some((form) => lowered.includes(form.toLowerCase()))
   );
-}
-
-/** Ends when the deadline passes or the caller stops the call, whichever is first. */
-function callSignal(
-  timeoutMs: number,
-  outer: AbortSignal | undefined
-): { signal: AbortSignal; timedOut(): boolean; stop(): void } {
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const onOuterAbort = () => controller.abort();
-  if (outer?.aborted) controller.abort();
-  outer?.addEventListener("abort", onOuterAbort, { once: true });
-  return {
-    signal: controller.signal,
-    timedOut: () => timedOut,
-    stop() {
-      clearTimeout(timer);
-      outer?.removeEventListener("abort", onOuterAbort);
-    }
-  };
-}
-
-/** Rejects when the signal ends, so a type that ignores it does not hold the call open. */
-function untilAborted(signal: AbortSignal): { promise: Promise<never>; stop(): void } {
-  let onAbort: (() => void) | undefined;
-  const promise = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(connectionCallError("upstream_timeout"));
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  });
-  // The race may be over before this rejects.
-  promise.catch(() => undefined);
-  return {
-    promise,
-    stop: () => {
-      if (onAbort) signal.removeEventListener("abort", onAbort);
-    }
-  };
 }
 
 /** What a call found when it read its Connection. */
@@ -1013,17 +902,6 @@ function missingScopesOf(details: unknown, secret: string | undefined): string |
     : undefined;
 }
 
-/** Whether a refusal says the sign-in lacks a scope, which leaves it connected. */
-function lacksScope(error: unknown): boolean {
-  return (
-    isAppError(error) &&
-    typeof error.details === "object" &&
-    error.details !== null &&
-    "cause" in error.details &&
-    error.details.cause === "insufficient_scope"
-  );
-}
-
 /**
  * Executes one call. The caller is `runOperation`, which has authorized the actor on the
  * Connection, resolved the policy and written the run. Answers the result of the Connector
@@ -1104,188 +982,200 @@ async function call(
   const limits = connectionCallLimits(first.type);
 
   const { release } = await slots.acquire(first.connection.assetId, limits, context.runtime.signal);
-  const deadline = callSignal(limits.callTimeoutMs, context.runtime.signal);
-  const aborted = untilAborted(deadline.signal);
   let sourceLease: Promise<() => Promise<void>> | undefined;
+  /** The type was asked: a failure from here on is said by its reason alone (`safeCallError`). */
+  let calling = false;
+  let secret: string | undefined;
+  const invoked = { ...first.connection, type: first.type };
   try {
-    // The Connection is read again now that the call has its slot, so it runs on the revision
-    // and the state of that moment whether it waited or not. The read is inside the deadline
-    // of the call: a store that does not answer costs the slot that long and no longer.
-    const found = await current(read(), aborted.promise, deadline.signal);
-    const { connection, type } = found;
-    const sourceLimits = connection.config.operations.find(
-      (candidate) => candidate.name === target.operationName
-    )?.limits;
-    if (sourceLimits) {
-      sourceLease = admitSourceCall(deps, connection.assetId, target.operationName, {
-        limits: sourceLimits,
-        leaseMs: limits.callTimeoutMs
-      });
-      await current(sourceLease, aborted.promise, deadline.signal);
-    }
-    const files = await current(
-      openInputFiles(deps, found, jsonInput, context),
-      aborted.promise,
-      deadline.signal
-    );
-    const outputFiles = openOutputFiles(deps, found, target, context);
-    const conversationFiles = openConversationFiles(deps, found, target, context);
-    const key = idempotencyKeyOf(found, target, context.idempotencyKey);
-    named.keyed = key.idempotencyKey !== undefined;
-    let result: JsonValue;
-    let secret: string | undefined;
-    /** Opens the context of the call; `refused` names a token a 401 refused. */
-    const open = async (refused?: string): Promise<ConnectorContext> => {
-      const test = await current(
-        testCredentialOf(deps, connection, context),
-        aborted.promise,
-        deadline.signal
-      );
-      // Egress first, then the credential: `openConnectorContext` keeps that order.
-      const opening = openConnectorContext({
-        ...(test === undefined ? {} : { test }),
-        type,
-        ...(connectionCallsArePersonal(connection.config, type)
-          ? {
-              personalCall: async () => {
-                const root = await requirePersonalConnectionContext({
-                  ...deps,
-                  modelRoutes: context.runtime.modelRoutes,
-                  actor: context.actor,
-                  origin: context.origin,
-                  byAppAction: context.byAppAction
-                });
-                await deps.stores.conversations.markPersonalData({
-                  clientInstanceId: deps.clientInstanceId,
-                  conversationId: root.id,
-                  userId: root.createdByUserId,
-                  at: new Date().toISOString()
-                });
-              }
-            }
-          : {}),
-        actor: context.actor,
-        connection: {
-          id: connection.assetId,
-          revision: connection.revision,
-          config: connection.config
-        },
-        egress: deps.egress,
-        credentials: deps.credentials ?? NO_CREDENTIALS,
-        ...(heldSignIn === undefined ? {} : { checkSignIn: heldSignIn.check }),
-        signal: deadline.signal,
-        resolvePersonContext: (header, origin) =>
-          resolveConnectionPersonContext(deps, connection.assetId, header, origin, context.actor),
-        ...key,
-        ...(refused === undefined ? {} : { refused })
-      });
-      opening.catch(() => undefined);
-      return Promise.race([opening, aborted.promise]);
-    };
-    const attempt = async (refused?: string): Promise<JsonValue> => {
-      const connectorContext = await open(refused);
-      secret = connectorContext.credentialFor(connectorContext.target)?.secret;
-      const executing = type.execute(target.operationName, jsonInput, {
-        ...connectorContext,
-        ...(files?.inputFiles === undefined ? {} : { inputFiles: files.inputFiles }),
-        ...(files?.inputFileLists === undefined ? {} : { inputFileLists: files.inputFileLists }),
-        ...(outputFiles === undefined ? {} : { outputFiles: outputFiles() }),
-        ...(conversationFiles === undefined ? {} : { conversationFiles: conversationFiles() }),
-        ...(context.runtime.pageAddress ? { pageAddress: context.runtime.pageAddress } : {}),
-        ...(context.runtime.previousPageAddress
-          ? { previousPageAddress: context.runtime.previousPageAddress }
-          : {}),
-        ...(context.runtime.notePageAddress
-          ? { notePageAddress: context.runtime.notePageAddress }
-          : {})
-      });
-      executing.catch(() => undefined);
-      return Promise.race([executing, aborted.promise]);
-    };
-    try {
-      try {
-        result = await attempt();
-      } catch (error) {
-        // A person's own token the server refused (PMCP-6) is deleted and its binding asks for
-        // a new one. No call is made again: there is no other token to make it with.
-        if (
-          takesOwnSecret(connection.config) &&
-          secret !== undefined &&
-          !deadline.signal.aborted &&
-          connectionCallReasonOf(error) === "upstream_unauthorized"
-        ) {
-          await refuseOwnToken(deps, {
-            connectionAssetId: connection.assetId,
-            connectionName: connection.config.name,
-            connectionRevision: connection.revision,
-            subject: credentialSubject(connection.config, context.actor),
-            refused: secret,
-            correlationId: context.runId ?? "connection_call"
-          }).catch(() => {
-            deps.logger.warn(
-              { connection: connection.config.name },
-              "A refused own token of a Connection was not recorded"
-            );
-          });
-          throw ownTokenRefusedError();
-        }
-        // A sign-in's token, or one of the client credentials grant, the outside system refused
-        // although it was believed valid is obtained anew once. A reading call is made once more
-        // with the new token; a changing call is never made again, since the system may have
-        // carried it out.
-        const refusedToken = secret;
-        if (
-          !RENEWED_TOKEN_SCHEMES.has(connection.config.authScheme) ||
-          refusedToken === undefined ||
-          deadline.signal.aborted ||
-          connectionCallReasonOf(error) !== "upstream_unauthorized"
-        ) {
-          throw error;
-        }
-        const effect = connection.config.operations.find(
+    const outcome = await invokeConnector(
+      deps,
+      invoked,
+      "call",
+      async (session) => {
+        // The Connection is read again now that the call has its slot, so it runs on the
+        // revision and the state of that moment whether it waited or not. The read is inside
+        // the deadline of the call: a store that does not answer costs the slot that long and
+        // no longer. Its refusal says nothing about the outside system, so no health is
+        // written for it.
+        const found = await session.race(read());
+        const { connection, type } = found;
+        // A failure is compared with the health of this moment, not of before the wait.
+        invoked.state = connection.state;
+        const sourceLimits = connection.config.operations.find(
           (candidate) => candidate.name === target.operationName
-        )?.effect;
-        if (effect !== "reading") {
-          await open(refusedToken).catch(() => undefined);
-          throw error;
+        )?.limits;
+        if (sourceLimits) {
+          sourceLease = admitSourceCall(deps, connection.assetId, target.operationName, {
+            limits: sourceLimits,
+            leaseMs: limits.callTimeoutMs
+          });
+          await session.race(sourceLease);
         }
-        result = await attempt(refusedToken);
-      }
-    } catch (caught) {
-      // This refusal came from our approval gate, not the connector or provider. Keep its
-      // policy reason without allowing an outside error to bypass credential redaction.
-      if (heldSignIn !== undefined && caught === heldSignIn.stale) throw caught;
-      const reason = deadline.signal.aborted ? "upstream_timeout" : connectionCallReasonOf(caught);
-      let error = caught;
-      if (reason === "connection_needs_reconnect" && lacksScope(caught)) {
-        error = await withoutGrantedScopes(deps, connection, context, caught);
-        await recordMissingScope(connection, context, missingScopesOf(errorDetails(error), secret));
-      } else if (context.target !== "test") {
-        // The health is the live credential's: what a test credential met says nothing of it.
-        await recordFailedHealth(deps, connection, reason);
-      }
-      if (reason === undefined) {
-        // Nothing of the error is logged: its text may be the outside system's.
-        deps.logger.error(
-          { connection: connection.config.name, operation: target.operationName },
-          "A connector failed without a reason"
-        );
-      }
-      throw safeCallError(error, reason, secret);
-    }
+        const files = await session.race(openInputFiles(deps, found, jsonInput, context));
+        const outputFiles = openOutputFiles(deps, found, target, context);
+        const conversationFiles = openConversationFiles(deps, found, target, context);
+        const key = idempotencyKeyOf(found, target, context.idempotencyKey);
+        named.keyed = key.idempotencyKey !== undefined;
+        /** Opens the context of the call; `refused` names a token a 401 refused. */
+        const open = async (refused?: string): Promise<ConnectorContext> => {
+          const test = await session.race(testCredentialOf(deps, connection, context));
+          // Egress first, then the credential: `openConnectorContext` keeps that order.
+          return session.open({
+            ...(test === undefined ? {} : { test }),
+            ...(connectionCallsArePersonal(connection.config, type)
+              ? {
+                  personalCall: async () => {
+                    const root = await requirePersonalConnectionContext({
+                      ...deps,
+                      modelRoutes: context.runtime.modelRoutes,
+                      actor: context.actor,
+                      origin: context.origin,
+                      byAppAction: context.byAppAction
+                    });
+                    await deps.stores.conversations.markPersonalData({
+                      clientInstanceId: deps.clientInstanceId,
+                      conversationId: root.id,
+                      userId: root.createdByUserId,
+                      at: new Date().toISOString()
+                    });
+                  }
+                }
+              : {}),
+            actor: context.actor,
+            ...(heldSignIn === undefined ? {} : { checkSignIn: heldSignIn.check }),
+            resolvePersonContext: (header, origin) =>
+              resolveConnectionPersonContext(
+                deps,
+                connection.assetId,
+                header,
+                origin,
+                context.actor
+              ),
+            ...key,
+            ...(refused === undefined ? {} : { refused })
+          });
+        };
+        const attempt = async (refused?: string): Promise<JsonValue> => {
+          const connectorContext = await open(refused);
+          secret = connectorContext.credentialFor(connectorContext.target)?.secret;
+          return session.connector(
+            type.execute(target.operationName, jsonInput, {
+              ...connectorContext,
+              ...(files?.inputFiles === undefined ? {} : { inputFiles: files.inputFiles }),
+              ...(files?.inputFileLists === undefined
+                ? {}
+                : { inputFileLists: files.inputFileLists }),
+              ...(outputFiles === undefined ? {} : { outputFiles: outputFiles() }),
+              ...(conversationFiles === undefined
+                ? {}
+                : { conversationFiles: conversationFiles() }),
+              ...(context.runtime.pageAddress ? { pageAddress: context.runtime.pageAddress } : {}),
+              ...(context.runtime.previousPageAddress
+                ? { previousPageAddress: context.runtime.previousPageAddress }
+                : {}),
+              ...(context.runtime.notePageAddress
+                ? { notePageAddress: context.runtime.notePageAddress }
+                : {})
+            })
+          );
+        };
+        calling = true;
+        let result: JsonValue;
+        try {
+          result = await attempt();
+        } catch (error) {
+          // A person's own token the server refused (PMCP-6) is deleted and its binding asks
+          // for a new one. No call is made again: there is no other token to make it with.
+          if (
+            takesOwnSecret(connection.config) &&
+            secret !== undefined &&
+            !session.signal.aborted &&
+            connectionCallReasonOf(error) === "upstream_unauthorized"
+          ) {
+            await refuseOwnToken(deps, {
+              connectionAssetId: connection.assetId,
+              connectionName: connection.config.name,
+              connectionRevision: connection.revision,
+              subject: credentialSubject(connection.config, context.actor),
+              refused: secret,
+              correlationId: context.runId ?? "connection_call"
+            }).catch(() => {
+              deps.logger.warn(
+                { connection: connection.config.name },
+                "A refused own token of a Connection was not recorded"
+              );
+            });
+            throw ownTokenRefusedError();
+          }
+          // A sign-in's token, or one of the client credentials grant, the outside system
+          // refused although it was believed valid is obtained anew once. A reading call is
+          // made once more with the new token; a changing call is never made again, since the
+          // system may have carried it out.
+          const refusedToken = secret;
+          if (
+            !RENEWED_TOKEN_SCHEMES.has(connection.config.authScheme) ||
+            refusedToken === undefined ||
+            session.signal.aborted ||
+            connectionCallReasonOf(error) !== "upstream_unauthorized"
+          ) {
+            throw error;
+          }
+          const effect = connection.config.operations.find(
+            (candidate) => candidate.name === target.operationName
+          )?.effect;
+          if (effect !== "reading") {
+            await open(refusedToken).catch(() => undefined);
+            throw error;
+          }
+          result = await attempt(refusedToken);
+        }
+        calling = false;
 
-    const serialized = serializedOrUndefined(result);
-    if (serialized === undefined || Buffer.byteLength(serialized, "utf8") > limits.resultMaxBytes) {
-      throw connectionCallError("output_invalid");
+        const serialized = serializedOrUndefined(result);
+        if (
+          serialized === undefined ||
+          Buffer.byteLength(serialized, "utf8") > limits.resultMaxBytes
+        ) {
+          throw connectionCallError("output_invalid");
+        }
+        if (secret !== undefined && holdsSecret(serialized, secret)) {
+          throw connectionCallError("output_rejected");
+        }
+        await checkOutput(deps, found, result, serialized);
+        return result;
+      },
+      {
+        signal: context.runtime.signal,
+        // The health is the live credential's: what a test credential met says nothing of it.
+        record: context.target === "test" ? false : undefined
+      }
+    );
+    if (outcome.ok) return outcome.value;
+    const { error: caught, reason } = outcome;
+    // A refusal before the type was asked, or of what it answered, leaves as it is.
+    if (!calling) throw caught;
+    // This refusal came from our approval gate, not the connector or provider. Keep its
+    // policy reason without allowing an outside error to bypass credential redaction.
+    if (heldSignIn !== undefined && caught === heldSignIn.stale) throw caught;
+    let error = caught;
+    if (reason === "connection_needs_reconnect" && lacksScope(caught)) {
+      error = await withoutGrantedScopes(deps, first.connection, context, caught);
+      await recordMissingScope(
+        first.connection,
+        context,
+        missingScopesOf(errorDetails(error), secret)
+      );
     }
-    if (secret !== undefined && holdsSecret(serialized, secret)) {
-      throw connectionCallError("output_rejected");
+    if (reason === undefined) {
+      // Nothing of the error is logged: its text may be the outside system's.
+      deps.logger.error(
+        { connection: first.connection.config.name, operation: target.operationName },
+        "A connector failed without a reason"
+      );
     }
-    await checkOutput(deps, found, result, serialized);
-    return result;
+    throw safeCallError(error, reason, secret);
   } finally {
-    aborted.stop();
-    deadline.stop();
     release();
     // An admission that ends after the call stopped waiting for it is released all the same;
     // a lease nobody releases ends with its call's timeout.
@@ -1435,24 +1325,6 @@ function serializedOrUndefined(value: unknown): string | undefined {
     return serialized;
   } catch {
     return undefined;
-  }
-}
-
-/**
- * What the read of the Connection answers, unless the call ends first. A refusal of the read
- * leaves as it is: it says nothing about the outside system, so no health is written for it.
- */
-async function current<Found>(
-  reading: Promise<Found>,
-  ended: Promise<never>,
-  signal: AbortSignal
-): Promise<Found> {
-  // The read may still fail after nobody waits for it.
-  reading.catch(() => undefined);
-  try {
-    return await Promise.race([reading, ended]);
-  } catch (error) {
-    throw signal.aborted ? connectionCallError("upstream_timeout") : error;
   }
 }
 

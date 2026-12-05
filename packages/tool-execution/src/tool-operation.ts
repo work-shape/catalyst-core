@@ -12,6 +12,8 @@ import {
   RUN_AGENT_TOOL_NAME,
   answerAsTool,
   isAppError,
+  raceSignal,
+  withDeadline,
   forbiddenPreviewTool,
   isAuthenticatedServicePrincipal,
   servicePrincipalAsRunUser,
@@ -630,10 +632,16 @@ async function calledTool(
     };
   }
   let described: DataToolDescriptor[];
+  // The read itself cannot be stopped: the wait for it ends with the time.
+  const deadline = withDeadline(
+    undefined,
+    dataTools.describeTimeoutMs ?? DATA_TOOL_DESCRIBE_TIMEOUT_MS
+  );
   try {
-    described = await withinTimeout(
+    described = await raceSignal(
       dataTools.source.describe([toolName], {}),
-      dataTools.describeTimeoutMs ?? DATA_TOOL_DESCRIBE_TIMEOUT_MS
+      deadline.signal,
+      () => new DataToolDescribeTimeout()
     );
   } catch (error) {
     deps.logger.warn(
@@ -653,6 +661,8 @@ async function calledTool(
         { correlationId }
       )
     };
+  } finally {
+    deadline.dispose();
   }
   const descriptor = described.find((candidate) => candidate.name === toolName);
   return descriptor
@@ -668,21 +678,6 @@ async function calledTool(
 
 class DataToolDescribeTimeout extends Error {
   override readonly name = "DataToolDescribeTimeout";
-}
-
-/** The answer, or a failure once the time is over. The read itself cannot be stopped. */
-async function withinTimeout<T>(answer: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      answer,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new DataToolDescribeTimeout()), timeoutMs);
-      })
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /** What a call that was refused before it had a run answers, or nothing for any other error. */
