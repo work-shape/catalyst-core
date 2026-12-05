@@ -9,10 +9,31 @@ import {
   type AuthenticatedUser,
   type CollaborationWorkspace,
   type Conversation,
-  type ConversationId
+  type ConversationAttachment,
+  type ConversationAttachmentId,
+  type ConversationId,
+  type ManagedArtifactId,
+  type ManagedArtifactRecord
 } from "@work-shape/catalyst-core";
 import type { ChatServerOptions } from "../types";
 import { requireWorkspaceToWorkIn } from "../workspaces/workspace-access";
+
+const conversationChecked: unique symbol = Symbol("conversation checked");
+
+/**
+ * A Conversation whose read check passed for the caller of this call. Only this module makes
+ * one, so a path that acts on a conversation and takes it cannot be handed one nobody checked:
+ * a raw id or a Conversation read from the store does not compile there.
+ */
+export type CheckedConversation = Conversation & { readonly [conversationChecked]: true };
+
+/**
+ * What a check answers once it passed: nothing else in the server brands a Conversation. The
+ * mark is a symbol, so no answer that is serialised carries it.
+ */
+function checked(conversation: Conversation): CheckedConversation {
+  return { ...conversation, [conversationChecked]: true };
+}
 
 /**
  * The single read check of a Conversation: it is active, the user reaches its Collaboration
@@ -26,7 +47,7 @@ export async function requireConversationAccess(
   options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
   conversationId: ConversationId,
   user: AuthenticatedUser
-): Promise<Conversation> {
+): Promise<CheckedConversation> {
   return (await requireConversationReach(options, conversationId, user)).conversation;
 }
 
@@ -37,6 +58,15 @@ export async function requireConversationAccess(
  * their own rights as a non-member: only the conversation's own paths take this answer.
  */
 export async function requireConversationReach(
+  options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
+  conversationId: ConversationId,
+  user: AuthenticatedUser
+): Promise<{ conversation: CheckedConversation; outside: boolean }> {
+  const reach = await reachOf(options, conversationId, user);
+  return { conversation: checked(reach.conversation), outside: reach.outside };
+}
+
+async function reachOf(
   options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
   conversationId: ConversationId,
   user: AuthenticatedUser
@@ -54,11 +84,7 @@ export async function requireConversationReach(
     if (!conversation.parentConversationId) {
       throw new AppError("NOT_FOUND", "Conversation is not available");
     }
-    const { outside } = await requireConversationReach(
-      options,
-      conversation.parentConversationId,
-      user
-    );
+    const { outside } = await reachOf(options, conversation.parentConversationId, user);
     return { conversation, outside };
   }
   const userId = getSubjectUserId(user);
@@ -127,7 +153,7 @@ export async function requireChatConversationAccess(
   options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
   conversationId: ConversationId,
   user: AuthenticatedUser
-): Promise<Conversation> {
+): Promise<CheckedConversation> {
   const conversation = await requireConversationAccess(options, conversationId, user);
   if (conversation.kind === "run_thread") {
     throw runThreadIsReadOnly();
@@ -140,7 +166,7 @@ export async function requireChatConversationReach(
   options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
   conversationId: ConversationId,
   user: AuthenticatedUser
-): Promise<{ conversation: Conversation; outside: boolean }> {
+): Promise<{ conversation: CheckedConversation; outside: boolean }> {
   const reach = await requireConversationReach(options, conversationId, user);
   if (reach.conversation.kind === "run_thread") {
     throw runThreadIsReadOnly();
@@ -155,7 +181,7 @@ export async function requireChatConversationReach(
  */
 export async function workspaceOfConversation(
   options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
-  conversation: Pick<Conversation, "collaborationWorkspaceId">
+  conversation: CheckedConversation
 ): Promise<CollaborationWorkspace> {
   const workspace = await options.stores.workspaces.getWorkspace(
     options.clientInstanceId,
@@ -195,6 +221,46 @@ export async function readsChatFromOutside(
     userId: asUserId(userId)
   });
   return membership === undefined;
+}
+
+/**
+ * A managed artifact of a checked conversation, read by the conversation and its id: one of
+ * another conversation reads as one that does not exist.
+ */
+export async function conversationArtifact(
+  options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
+  conversation: CheckedConversation,
+  artifactId: ManagedArtifactId
+): Promise<ManagedArtifactRecord> {
+  const artifact = await options.stores.files.getManagedArtifact({
+    clientInstanceId: options.clientInstanceId,
+    conversationId: conversation.id,
+    artifactId
+  });
+  if (!artifact) {
+    throw new AppError("NOT_FOUND", "Managed artifact is not available in this conversation");
+  }
+  return artifact;
+}
+
+/**
+ * An attachment sent in a checked conversation, read by the conversation and its id. A draft
+ * one, not yet sent with a message, and one of another conversation read as none.
+ */
+export async function sentConversationAttachment(
+  options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
+  conversation: CheckedConversation,
+  attachmentId: ConversationAttachmentId
+): Promise<ConversationAttachment> {
+  const attachment = await options.stores.files.getConversationAttachment({
+    clientInstanceId: options.clientInstanceId,
+    conversationId: conversation.id,
+    attachmentId
+  });
+  if (!attachment?.messageId) {
+    throw new AppError("NOT_FOUND", "Attachment is not available in this conversation");
+  }
+  return attachment;
 }
 
 /** The refusal of a write to a run thread. An agent reads it too, so it says what it refuses. */

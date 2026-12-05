@@ -33,7 +33,10 @@ import {
   type ProjectCommandFolderRequest,
   type WriteProjectFileVersionResult
 } from "@work-shape/catalyst-core";
-import { requireChatConversationAccess } from "../conversations/conversation-access";
+import {
+  requireChatConversationAccess,
+  type CheckedConversation
+} from "../conversations/conversation-access";
 import type { ChatServerOptions } from "../types";
 import {
   projectNotAvailable,
@@ -389,7 +392,7 @@ export class ProjectFileService implements ProjectFolderPort, ProjectCommandFold
    * the chat is in no project or the folder has no room.
    */
   async landUpload(
-    conversation: Conversation,
+    conversation: CheckedConversation,
     user: AuthenticatedUser,
     input: { filename: string; mimeType?: string; bytes: Uint8Array }
   ): Promise<ProjectFileChange | undefined> {
@@ -450,7 +453,7 @@ export class ProjectFileService implements ProjectFolderPort, ProjectCommandFold
   }
 
   /** Whether the folder has room for one more file of this size, before an upload is taken. */
-  async roomFor(conversation: Conversation, byteSize: number): Promise<boolean> {
+  async roomFor(conversation: CheckedConversation, byteSize: number): Promise<boolean> {
     if (conversation.projectId === undefined || !this.options.modules.isEnabled("projects")) {
       return true;
     }
@@ -829,7 +832,7 @@ export class ProjectFileService implements ProjectFolderPort, ProjectCommandFold
   }
 
   private async conversationFile(
-    conversation: Conversation,
+    conversation: CheckedConversation,
     source: { fileId: string } | { artifactId: string }
   ): Promise<{ filename: string; mimeType?: string; bytes: Uint8Array }> {
     if ("fileId" in source) {
@@ -847,9 +850,10 @@ export class ProjectFileService implements ProjectFolderPort, ProjectCommandFold
     const artifactId = asManagedArtifactId(source.artifactId);
     const record = await this.options.stores.files.getManagedArtifact({
       clientInstanceId: this.options.clientInstanceId,
+      conversationId: conversation.id,
       artifactId
     });
-    if (!record || record.conversationId !== conversation.id || !this.options.managedObjects) {
+    if (!record || !this.options.managedObjects) {
       throw fileNotAvailable();
     }
     const artifact = await this.options.managedObjects.readArtifact({

@@ -46,7 +46,8 @@ import {
   requireChatConversationAccess,
   requireChatConversationReach,
   requireConversationAccess,
-  workspaceOfConversation
+  workspaceOfConversation,
+  type CheckedConversation
 } from "./conversation-access";
 import { assertConversationIdle } from "./conversation-idle";
 import { renameChatConversation } from "./conversation-rename";
@@ -456,7 +457,7 @@ export class ConversationWorkflow {
         { exposeMessage: true }
       );
     }
-    await this.requirePendingUse(conversationId, command.toolCallId, command.store, user);
+    await this.requirePendingUse(conversation, command.toolCallId, command.store, user);
     return useDataStoreInConversation(this.options, {
       conversation,
       actor: user,
@@ -475,11 +476,12 @@ export class ConversationWorkflow {
    * Every refusal reads the same, so it tells nothing of another person's calls.
    */
   private async requirePendingUse(
-    conversationId: ConversationId,
+    conversation: CheckedConversation,
     toolCallId: string,
     store: string,
     user: AuthenticatedUser
   ): Promise<void> {
+    const conversationId = conversation.id;
     const messages = await this.options.stores.conversations.listMessages({
       clientInstanceId: this.options.clientInstanceId,
       conversationId
@@ -497,12 +499,13 @@ export class ConversationWorkflow {
     const run =
       runId === undefined
         ? undefined
-        : await this.options.stores.agentRuns.getAgentRun({
+        : await this.options.stores.agentRuns.getConversationAgentRun({
             clientInstanceId: this.options.clientInstanceId,
+            conversationId,
             runId: asAgentRunId(runId)
           });
     if (
-      run?.conversationId !== conversationId ||
+      run === undefined ||
       run.ownerUserId !== getSubjectUserId(user) ||
       run.parentRunId !== undefined ||
       run.workflowStepRunId !== undefined
@@ -857,7 +860,7 @@ export class ConversationWorkflow {
   requireConversationAccess(
     conversationId: ConversationId,
     user: AuthenticatedUser
-  ): Promise<Conversation> {
+  ): Promise<CheckedConversation> {
     return requireConversationAccess(this.options, conversationId, user);
   }
 
@@ -865,7 +868,7 @@ export class ConversationWorkflow {
   requireChatConversationAccess(
     conversationId: ConversationId,
     user: AuthenticatedUser
-  ): Promise<Conversation> {
+  ): Promise<CheckedConversation> {
     return requireChatConversationAccess(this.options, conversationId, user);
   }
 
@@ -873,12 +876,12 @@ export class ConversationWorkflow {
   requireChatConversationReach(
     conversationId: ConversationId,
     user: AuthenticatedUser
-  ): Promise<{ conversation: Conversation; outside: boolean }> {
+  ): Promise<{ conversation: CheckedConversation; outside: boolean }> {
     return requireChatConversationReach(this.options, conversationId, user);
   }
 
   /** The workspace of a conversation whose access was checked, reached through it alone. */
-  workspaceOfConversation(conversation: Conversation): Promise<CollaborationWorkspace> {
+  workspaceOfConversation(conversation: CheckedConversation): Promise<CollaborationWorkspace> {
     return workspaceOfConversation(this.options, conversation);
   }
 

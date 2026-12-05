@@ -7,12 +7,14 @@ import {
   mayUseOwnInChat,
   type ActorAccess,
   type AuthenticatedUser,
-  type Conversation,
   type JsonObject,
   type LocaleCode
 } from "@work-shape/catalyst-core";
 import { ConversationWorkflow } from "../conversations/conversation-service";
-import { readsChatFromOutside } from "../conversations/conversation-access";
+import {
+  readsChatFromOutside,
+  type CheckedConversation
+} from "../conversations/conversation-access";
 import { readMultipartFile, stageMultipartFile } from "../http/multipart-upload";
 import type { Route } from "../http/route";
 import { conversationIdParam, requirePathParam, resolveRequestLocale } from "./request-context";
@@ -131,7 +133,7 @@ async function workspaceToolsFor(
   conversations: ConversationWorkflow,
   user: AuthenticatedUser,
   access: ActorAccess,
-  conversation: Conversation,
+  conversation: CheckedConversation,
   agentName: string | undefined
 ): Promise<boolean> {
   if (agentName === undefined) return false;
@@ -163,7 +165,7 @@ async function workspaceToolsFor(
 export async function addDraftAttachmentFromBytes(
   options: ChatServerOptions,
   input: {
-    conversation: Conversation;
+    conversation: CheckedConversation;
     user: AuthenticatedUser;
     access: ActorAccess;
     agentName?: string;
