@@ -3,6 +3,7 @@ import {
   AppError,
   requireUnmarkedConversation,
   isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   getAuthScopes,
   type OperationExecutionContext,
   type StorePage
@@ -22,9 +23,7 @@ function pageOf(page: StorePage | undefined): StorePage {
 export function registerScheduledStartRoutes(route: Route, options: ChatServerOptions) {
   const workflow = new ScheduledStartsWorkflow(options);
   const authorize = (_input: unknown, { actor }: Pick<OperationExecutionContext, "actor">) =>
-    isAuthenticatedServicePrincipal(actor) ||
-    actor.delegatedActor ||
-    !getAuthScopes(actor).includes("*")
+    !isPersonInOwnSession(actor) || !getAuthScopes(actor).includes("*")
       ? {
           allowed: false as const,
           action: "scheduled_starts.manage",

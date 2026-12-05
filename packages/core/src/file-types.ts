@@ -38,6 +38,7 @@ const MEDIA_TYPES_BY_EXTENSION: Readonly<Record<string, string>> = {
   eml: "message/rfc822",
   msg: "application/vnd.ms-outlook",
   zip: "application/zip",
+  bmp: "image/bmp",
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",

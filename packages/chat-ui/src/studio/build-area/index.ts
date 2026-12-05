@@ -196,6 +196,7 @@ export {
   queueUploads,
   retryUpload,
   settleUpload,
+  uploadAccept,
   uploadableFile,
   uploadFileMaxBytes,
   uploadFormats

@@ -15,6 +15,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { enqueueJob } from "./jobs/store";
 import { and, desc, eq, gte, lt, sql as drizzleSql } from "drizzle-orm";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { removePersonCounters } from "./postgres-usage-counters";
 import { mapAuditEvent, mapModelUsageEvent } from "./rows";
@@ -294,12 +295,9 @@ export async function backfillModelUsageAttribution(
  * written outside a transaction, the job follows it at once. Without `enqueued`, as where the
  * module `workflows` is off, no such job is queued.
  */
-export function createPostgresAuditStore(
-  db: PostgresConnection,
-  enqueued?: () => void
-): AuditEventStore {
+export function auditOperations(enqueued?: () => void) {
   return {
-    async appendAuditEvent(input: AuditEventInput): Promise<AuditEvent> {
+    async appendAuditEvent(db, input) {
       const event = await appendAuditEvent(db, input);
       const payload = enqueued ? workflowEventJobOf(input, event) : undefined;
       if (payload) {
@@ -313,16 +311,7 @@ export function createPostgresAuditStore(
       }
       return event;
     },
-    async listAuditEvents(input: {
-      clientInstanceId: ClientInstanceId;
-      limit?: number;
-      type?: string;
-      page?: StorePage;
-    }): Promise<AuditEvent[]> {
-      return listAuditEvents(db, input);
-    },
-    async deleteAuditEventsOlderThan(input) {
-      return deleteAuditEventsOlderThan(db, input);
-    }
-  };
+    listAuditEvents,
+    deleteAuditEventsOlderThan
+  } satisfies StoreOperations<AuditEventStore>;
 }

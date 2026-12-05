@@ -1,6 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import type ExcelJS from "exceljs";
 import JSZip from "jszip";
+import { mediaTypeOfFileName } from "@work-shape/catalyst-core";
 
 export interface SpreadsheetVisualAnchor {
   startRow: number;
@@ -199,8 +200,8 @@ async function drawingVisual(
       return unsupported(sheetName, id, { kind: "missingImage" }, anchor, name);
     }
     const extension = imagePath.split(".").pop()?.toLowerCase() ?? "";
-    const mime = IMAGE_MIME_TYPES[extension];
-    if (!mime) {
+    const mime = mediaTypeOfFileName(imagePath);
+    if (!mime || !SHOWN_IMAGE_TYPES.has(mime)) {
       return unsupported(
         sheetName,
         id,
@@ -607,12 +608,12 @@ function emusToPixels(value: unknown): number | undefined {
   return pixels > 0 ? Math.round(pixels) : undefined;
 }
 
-const IMAGE_MIME_TYPES: Record<string, string> = {
-  bmp: "image/bmp",
-  gif: "image/gif",
-  jpeg: "image/jpeg",
-  jpg: "image/jpeg",
-  png: "image/png",
-  svg: "image/svg+xml",
-  webp: "image/webp"
-};
+/** The image types a browser shows, of those a workbook embeds. */
+const SHOWN_IMAGE_TYPES: ReadonlySet<string> = new Set([
+  "image/bmp",
+  "image/gif",
+  "image/jpeg",
+  "image/png",
+  "image/svg+xml",
+  "image/webp"
+]);

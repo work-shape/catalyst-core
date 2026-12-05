@@ -1,5 +1,5 @@
 import { createPostgresToolCodeCallsStore } from "./postgres-tool-code-call-operations";
-import { createPostgresFeedbackStore } from "./postgres-feedback-operations";
+import { feedbackOperations } from "./postgres-feedback-operations";
 import { createPostgresPlatformReportStore } from "./postgres-platform-report-operations";
 import { createPostgresProjectStore } from "./postgres-project-operations";
 import { bindOperations } from "./bind-operations";
@@ -18,20 +18,30 @@ import {
 } from "./capability-records-access";
 import postgres, { type Notice } from "postgres";
 import type {
+  AgentProposalStore,
   AgentRunsStore,
+  AgentTryConversationStore,
   ApiAccessStore,
   ApprovalsStore,
+  AuditEventStore,
   CapabilityRecordStore,
+  ChildAgentRunStore,
   CollaborationWorkspaceStore,
   ConfigAssetStore,
   ConversationsStore,
   DatabaseReadiness,
   ExecutionWorkspacesStore,
+  FeedbackStore,
+  LiveOnceSwitchStore,
   Logger,
+  ModelUsageEventStore,
+  OperationRunStore,
   PagesStore,
+  PersonalApiKeyStore,
   PlatformStores,
   StructuredDataStore,
-  UserStore
+  UserStore,
+  WorkflowRunsStore
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
 import { assertDatabaseMigrated } from "./migrations";
@@ -42,14 +52,14 @@ import { createPostgresScheduledStartsStore } from "./postgres-scheduled-starts"
 import { conversationOperations, lockActiveConversation } from "./postgres-conversation-operations";
 import { conversationExpiryOperations } from "./postgres-conversation-expiry";
 import { agentRunOperations } from "./postgres-agent-run-operations";
-import { createPostgresChildAgentRunStore } from "./postgres-child-agent-run-operations";
+import { childAgentRunOperations } from "./postgres-child-agent-run-operations";
 import { createPostgresFilesStore } from "./postgres-file-store";
-import { createPostgresAuditStore } from "./postgres-audit-usage-operations";
-import { createPostgresUsageStore } from "./postgres-usage-ledger";
+import { auditOperations } from "./postgres-audit-usage-operations";
+import { usageOperations } from "./postgres-usage-ledger";
 import { userOperations } from "./postgres-user-operations";
 import { workspaceOperations } from "./postgres-collaboration-workspace-operations";
 import { apiAccessOperations } from "./postgres-api-access-operations";
-import { createPostgresPersonalApiKeyStore } from "./postgres-personal-api-key-operations";
+import { personalApiKeyOperations } from "./postgres-personal-api-key-operations";
 import { createPostgresAccessStore } from "./postgres-access-operations";
 import { createPostgresRoleStore } from "./postgres-role-operations";
 import { configAssetOperations } from "./postgres-config-asset-operations";
@@ -63,15 +73,15 @@ import type { TransactWithStores } from "./postgres-approval-request-operations"
 import { executionWorkspaceOperations } from "./postgres-execution-workspace-operations";
 import { structuredDataOperations } from "./postgres-structured-data-operations";
 import { createPostgresJobsStore, notifyJobsEnqueued } from "./jobs/store";
-import { createPostgresOperationRunsStore } from "./postgres-operation-run-operations";
-import { createPostgresLiveOnceSwitchesStore } from "./postgres-live-once-switch-operations";
+import { operationRunOperations } from "./postgres-operation-run-operations";
+import { liveOnceSwitchOperations } from "./postgres-live-once-switch-operations";
 import { createPostgresWorkflowStepPinsStore } from "./postgres-workflow-step-pin-operations";
 import { createPostgresWorkflowWebhookStore } from "./postgres-workflow-webhooks";
-import { createPostgresCapabilityRecordStore } from "./postgres-capability-record-operations";
+import { capabilityRecordOperations } from "./postgres-capability-record-operations";
 import { createPostgresUserOperationSettingsStore } from "./postgres-user-operation-settings";
 import { createPostgresCentralPolicySettingsStore } from "./postgres-central-policy-settings";
-import { createPostgresAgentProposalStore } from "./postgres-agent-proposal-operations";
-import { createPostgresAgentTryConversationStore } from "./postgres-agent-try-conversation-operations";
+import { agentProposalOperations } from "./postgres-agent-proposal-operations";
+import { agentTryConversationOperations } from "./postgres-agent-try-conversation-operations";
 import { createPostgresInfrastructureChecksStore } from "./postgres-infrastructure-check-operations";
 import { pageOperations } from "./postgres-page-operations";
 import { createPostgresConnectionsStore } from "./postgres-connection-operations";
@@ -80,7 +90,7 @@ import { createPostgresGuardrailsStore } from "./postgres-guardrail-operations";
 import { createPostgresKnowledgeBaseStateStore } from "./postgres-knowledge-base-operations";
 import {
   createPostgresWorkflowRunDatasetsStore,
-  createPostgresWorkflowRunsStore
+  workflowRunOperations
 } from "./postgres-workflow-run-operations";
 
 export interface PostgresStoresOptions {
@@ -160,10 +170,13 @@ function bindStores(
     followUps: createPostgresFollowUpStore(db, { lockActiveConversation, enqueued }),
     scheduledStarts: createPostgresScheduledStartsStore(db),
     agentRuns: bindOperations<AgentRunsStore>(db, agentRunOperations(enqueued)),
-    childAgentRuns: createPostgresChildAgentRunStore(db, enqueued),
+    childAgentRuns: bindOperations<ChildAgentRunStore>(db, childAgentRunOperations(enqueued)),
     files: createPostgresFilesStore(db, enqueued),
-    audit: createPostgresAuditStore(db, workflowEvents ? enqueued : undefined),
-    usage: createPostgresUsageStore(db),
+    audit: bindOperations<AuditEventStore>(
+      db,
+      auditOperations(workflowEvents ? enqueued : undefined)
+    ),
+    usage: bindOperations<ModelUsageEventStore>(db, usageOperations),
     users: bindOperations<UserStore>(db, userOperations),
     userOperationSettings: createPostgresUserOperationSettingsStore(db),
     centralPolicySettings: createPostgresCentralPolicySettingsStore(db),
@@ -172,7 +185,7 @@ function bindStores(
       ...workspaceDeletionOperations
     }),
     apiAccess: bindOperations<ApiAccessStore>(db, apiAccessOperations),
-    personalApiKeys: createPostgresPersonalApiKeyStore(db),
+    personalApiKeys: bindOperations<PersonalApiKeyStore>(db, personalApiKeyOperations),
     access: createPostgresAccessStore(db, inTransaction),
     roles: createPostgresRoleStore(db),
     configAssets: bindOperations<ConfigAssetStore>(db, {
@@ -183,28 +196,31 @@ function bindStores(
       ...agentUseOperations,
       ...personalChatSkillOperations
     }),
-    agentProposals: createPostgresAgentProposalStore(db),
-    agentTryConversations: createPostgresAgentTryConversationStore(db),
+    agentProposals: bindOperations<AgentProposalStore>(db, agentProposalOperations),
+    agentTryConversations: bindOperations<AgentTryConversationStore>(
+      db,
+      agentTryConversationOperations
+    ),
     approvals: bindOperations<ApprovalsStore>(db, approvalOperations(transact)),
     noticeMail: createPostgresNoticeMailStore(db),
     workflowNotices: createPostgresWorkflowNoticesStore(db),
     executionWorkspaces: bindOperations<ExecutionWorkspacesStore>(db, executionWorkspaceOperations),
     structuredData: bindOperations<StructuredDataStore>(db, structuredDataOperations),
     jobs: createPostgresJobsStore(db, enqueued),
-    operationRuns: createPostgresOperationRunsStore(db, enqueued),
-    liveOnceSwitches: createPostgresLiveOnceSwitchesStore(db),
-    capabilityRecords: createPostgresCapabilityRecordStore(db),
+    operationRuns: bindOperations<OperationRunStore>(db, operationRunOperations(enqueued)),
+    liveOnceSwitches: bindOperations<LiveOnceSwitchStore>(db, liveOnceSwitchOperations),
+    capabilityRecords: bindOperations<CapabilityRecordStore>(db, capabilityRecordOperations),
     infrastructureChecks: createPostgresInfrastructureChecksStore(db),
     pages: bindOperations<PagesStore>(db, pageOperations),
     connections: createPostgresConnectionsStore(db),
-    workflowRuns: createPostgresWorkflowRunsStore(db),
+    workflowRuns: bindOperations<WorkflowRunsStore>(db, workflowRunOperations),
     workflowStepPins: createPostgresWorkflowStepPinsStore(db),
     workflowWebhooks: createPostgresWorkflowWebhookStore(db),
     workflowRunDatasets: createPostgresWorkflowRunDatasetsStore(db),
     dataStores: createPostgresDataStoreRecordsStore(db),
     knowledgeBases: createPostgresKnowledgeBaseStateStore(db),
     guardrails: createPostgresGuardrailsStore(db),
-    feedback: createPostgresFeedbackStore(db),
+    feedback: bindOperations<FeedbackStore>(db, feedbackOperations),
     platformReports: createPostgresPlatformReportStore(db),
     projects: createPostgresProjectStore(db),
     projectFiles: createPostgresProjectFileStore(db),
@@ -273,7 +289,11 @@ export async function createPostgresCapabilityRecords(
   const db = drizzle(sql, { schema });
   try {
     const access = await inspectCapabilityRecordsAccess(sql, options.capability);
-    return { records: createPostgresCapabilityRecordStore(db), access, close: () => sql.end() };
+    return {
+      records: bindOperations<CapabilityRecordStore>(db, capabilityRecordOperations),
+      access,
+      close: () => sql.end()
+    };
   } catch (error) {
     await sql.end();
     throw error;

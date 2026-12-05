@@ -39,6 +39,7 @@ import { enqueueJob } from "./jobs/store";
 import { enqueueSubagentWake, hasOpenChildren } from "./postgres-agent-run-lineage";
 import { lockAgentRunConversations } from "./postgres-agent-run-locks";
 import { claimedRunWhere, requireJobLease } from "./postgres-agent-run-worker-operations";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { mapAgentRun } from "./rows";
 import {
@@ -58,12 +59,26 @@ import {
 
 type AgentRunRow = typeof agentRuns.$inferSelect;
 
-export function createPostgresChildAgentRunStore(
+async function readWorkflowAgentRun(
   db: PostgresConnection,
-  enqueued: () => void
-): ChildAgentRunStore {
+  input: Parameters<ChildAgentRunStore["readWorkflowAgentRun"]>[0]
+) {
+  const [row] = await db
+    .select()
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.clientInstanceId, input.clientInstanceId),
+        eq(agentRuns.workflowStepRunId, input.stepRunId)
+      )
+    )
+    .limit(1);
+  return row ? mapAgentRun(row) : undefined;
+}
+
+export function childAgentRunOperations(enqueued: () => void) {
   return {
-    async readWorkflowAgentSummaries(input) {
+    async readWorkflowAgentSummaries(db, input) {
       if (input.stepRunIds.length === 0) return new Map();
       const rows = await db
         .select({
@@ -95,8 +110,8 @@ export function createPostgresChildAgentRunStore(
         if (stepRunId) summaries.set(stepRunId, { runId: asAgentRunId(runId), status, usage });
       return summaries;
     },
-    async readWorkflowAgentTranscript(input) {
-      const child = await this.readWorkflowAgentRun(input);
+    async readWorkflowAgentTranscript(db, input) {
+      const child = await readWorkflowAgentRun(db, input);
       if (!child) return undefined;
       const rows = await db
         .select({
@@ -137,7 +152,7 @@ export function createPostgresChildAgentRunStore(
         });
       return { runId: child.id, messages: transcriptMessages, truncated };
     },
-    async startWorkflowAgentRun(input) {
+    async startWorkflowAgentRun(db, input) {
       const [existing] = await db
         .select()
         .from(agentRuns)
@@ -224,7 +239,7 @@ export function createPostgresChildAgentRunStore(
       enqueued();
       return run;
     },
-    async attachWorkflowAgentFiles(input) {
+    async attachWorkflowAgentFiles(db, input) {
       await db.transaction(async (tx) => {
         const [run] = await tx
           .select({ conversationId: agentRuns.conversationId, messageId: agentRuns.inputMessageId })
@@ -296,7 +311,7 @@ export function createPostgresChildAgentRunStore(
           );
       });
     },
-    async listWorkflowRunThreadIds(input) {
+    async listWorkflowRunThreadIds(db, input) {
       const rows = await db
         .select({ id: conversations.id })
         .from(conversations)
@@ -310,7 +325,7 @@ export function createPostgresChildAgentRunStore(
         .orderBy(asc(conversations.id));
       return rows.map((row) => asConversationId(row.id));
     },
-    async cancelWorkflowAgentRuns(input) {
+    async cancelWorkflowAgentRuns(db, input) {
       const rows = await db
         .select({ id: agentRuns.id })
         .from(agentRuns)
@@ -330,31 +345,19 @@ export function createPostgresChildAgentRunStore(
           reason: "The Workflow run ended"
         });
     },
-    async readWorkflowAgentRun(input) {
-      const [row] = await db
-        .select()
-        .from(agentRuns)
-        .where(
-          and(
-            eq(agentRuns.clientInstanceId, input.clientInstanceId),
-            eq(agentRuns.workflowStepRunId, input.stepRunId)
-          )
-        )
-        .limit(1);
-      return row ? mapAgentRun(row) : undefined;
-    },
-    async startSubagentRun(input) {
+    readWorkflowAgentRun,
+    async startSubagentRun(db, input) {
       const started = await startSubagentRun(db, input);
       if (started.status === "started" && started.run.status === "queued") enqueued();
       return started;
     },
-    async pauseClaimedAgentRunForSubagents(input) {
+    async pauseClaimedAgentRunForSubagents(db, input) {
       const paused = await pauseClaimedAgentRunForSubagents(db, input);
       if (paused.status === "queued") enqueued();
       return paused;
     },
-    readSubagentOutcomes: (input) => readSubagentOutcomes(db, input),
-    async listRunThreadIds(input) {
+    readSubagentOutcomes,
+    async listRunThreadIds(db, input) {
       const rows = await db
         .select({ id: conversations.id })
         .from(conversations)
@@ -367,8 +370,8 @@ export function createPostgresChildAgentRunStore(
         .orderBy(asc(conversations.id));
       return rows.map((row) => asConversationId(row.id));
     },
-    listSubagents: (input) => listSubagents(db, input)
-  };
+    listSubagents
+  } satisfies StoreOperations<ChildAgentRunStore>;
 }
 
 /**

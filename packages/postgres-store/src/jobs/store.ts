@@ -21,6 +21,7 @@ import {
   type PruneEndedJobsResult
 } from "@work-shape/catalyst-core";
 import { and, asc, eq, gt, inArray, lt, lte, not, sql } from "drizzle-orm";
+import { bindOperations, type StoreOperations } from "../bind-operations";
 import type { PostgresConnection } from "../postgres-database";
 import { jobWakes, jobWorkerReports, platformJobs } from "../schema/jobs";
 import { productUsers } from "../schema/users";
@@ -75,8 +76,14 @@ export function notifyJobsEnqueued(connection: PostgresConnection): void {
 
 /** `enqueued` is called for every job this store inserts, before its transaction commits. */
 export function createPostgresJobsStore(db: PostgresConnection, enqueued: () => void): JobsStore {
-  const store: JobsStore = {
-    async runAgainAfter(kind, payload, options) {
+  const store = bindOperations<JobsStore>(db, jobOperations(enqueued));
+  connections.set(store, db);
+  return store;
+}
+
+function jobOperations(enqueued: () => void) {
+  return {
+    async runAgainAfter(db, kind, payload, options) {
       await db
         .insert(jobWakes)
         .values({
@@ -96,12 +103,12 @@ export function createPostgresJobsStore(db: PostgresConnection, enqueued: () => 
         });
       enqueued();
     },
-    async enqueue(kind, payload, options) {
+    async enqueue(db, kind, payload, options) {
       const job = await enqueueJob(db, kind, payload, options);
       enqueued();
       return job;
     },
-    async hasten(kind, input) {
+    async hasten(db, kind, input) {
       const hastened = await db
         .update(platformJobs)
         .set({ runAfter: sql`now()` })
@@ -119,7 +126,7 @@ export function createPostgresJobsStore(db: PostgresConnection, enqueued: () => 
       if (hastened.length > 0) enqueued();
       return hastened.length;
     },
-    async withdraw(kind, options) {
+    async withdraw(db, kind, options) {
       await db
         .delete(jobWakes)
         .where(
@@ -140,17 +147,17 @@ export function createPostgresJobsStore(db: PostgresConnection, enqueued: () => 
           )
         );
     },
-    readWorkerReport: (input) => readJobWorkerReport(db, input),
-    readKindActivity: (input) => readJobKindActivity(db, input),
-    pruneEndedJobs: (input) => pruneEndedJobs(db, input),
-    summarizeByKind: (input) => summarizeJobsByKind(db, input),
-    listOverview: (input) => listJobOverview(db, input),
-    async retry(input) {
+    readWorkerReport: readJobWorkerReport,
+    readKindActivity: readJobKindActivity,
+    pruneEndedJobs,
+    summarizeByKind: summarizeJobsByKind,
+    listOverview: listJobOverview,
+    async retry(db, input) {
       const result = await retryJob(db, input);
       if (result.outcome === "requeued") enqueued();
       return result;
     },
-    async listDead(kind, input) {
+    async listDead(db, kind, input) {
       const rows = await db
         .select()
         .from(platformJobs)
@@ -166,9 +173,7 @@ export function createPostgresJobsStore(db: PostgresConnection, enqueued: () => 
         .limit(input.limit);
       return rows.map(mapJob);
     }
-  };
-  connections.set(store, db);
-  return store;
+  } satisfies StoreOperations<JobsStore>;
 }
 
 export function mapJob(row: JobRow): Job {

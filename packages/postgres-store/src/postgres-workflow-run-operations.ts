@@ -1,17 +1,17 @@
 import { lockWorkflowRun, lockWorkflowRunByKey } from "./postgres-workflow-run-lock-order";
 import { failedItemCount } from "./postgres-workflow-item-counts";
-import { workflowRetention } from "./postgres-workflow-retention";
+import { workflowRetentionOperations } from "./postgres-workflow-retention";
 import { runIsWaiting } from "./postgres-workflow-run-waiting";
 import { countWorkflowFailures } from "./postgres-workflow-failure-counts";
 import { countWorkflowLoops, listWorkflowStepRuns } from "./postgres-workflow-step-reads";
 import {
   createWorkflowRun,
-  continuationWorkflowRuns,
+  continuationWorkflowRunOperations,
   noteLoopStarted,
   noteLoopEnded
 } from "./postgres-workflow-continuation";
 import { endWorkflowRun } from "./postgres-workflow-run-end";
-import { childWorkflowRuns } from "./postgres-workflow-child-operations";
+import { childWorkflowRunOperations } from "./postgres-workflow-child-operations";
 import {
   runColumns,
   stepRunColumns,
@@ -41,6 +41,7 @@ import {
   type WorkflowStepRunId
 } from "@work-shape/catalyst-core";
 import { keysetFilter } from "./paging";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { workflowRuns, workflowRunStarterIs, workflowStepRuns } from "./schema/workflowRuns";
 
@@ -578,94 +579,92 @@ async function readWorkflowLoopCounts(
   return row ? (await countWorkflowLoops(db, [row.id])).get(row.id) : undefined;
 }
 
-export function createPostgresWorkflowRunsStore(db: PostgresConnection): WorkflowRunsStore {
-  return {
-    ...childWorkflowRuns(db),
-    ...workflowRetention(db),
-    ...continuationWorkflowRuns(db),
-    createRun: (run) => createWorkflowRun(db, run),
-    lockRunByKey: (input) => lockWorkflowRunByKey(db, input),
-    linkStepRun: (ref) => linkWorkflowStepRun(db, ref),
-    listLinkedStepRuns: (ref) => listLinkedWorkflowStepRuns(db, ref),
-    readScheduleState: (input) => readWorkflowScheduleState(db, input),
-    countLoopItemsStarted: (ref) => countWorkflowLoopItemsStarted(db, ref),
-    recordStepRunInput: async (ref) => {
-      await db
-        .update(workflowStepRuns)
-        .set({ input: { preview: ref.preview } })
-        .where(and(stepRunIs(ref), eq(workflowStepRuns.status, "running")));
-    },
-    stageCodeStep: (ref) => stageWorkflowCodeStep(db, ref),
-    readStagedCode: (ref) => readWorkflowStagedCode(db, ref),
-    recordCodeOutcome: (ref) => recordWorkflowCodeOutcome(db, ref),
-    readCodeOutcome: (ref) => readWorkflowCodeOutcome(db, ref),
-    lockRun: (ref) => lockWorkflowRun(db, ref),
-    markRunWaiting: (ref) => markWorkflowRunWaiting(db, ref),
-    endRunWait: (ref) => endWorkflowRunWait(db, ref),
-    readRun: (input) => readWorkflowRun(db, input),
-    readRunView: (input) => readWorkflowRunView(db, input),
-    listRuns: (input) => listWorkflowRuns(db, input),
-    listLastRuns: (input) => listLastWorkflowRuns(db, input),
-    listOpenRunIds: (input) => listOpenWorkflowRunIds(db, input),
-    readRunInput: (ref) => readWorkflowRunInput(db, ref),
-    readRunDefinition: (input) => readWorkflowRunDefinition(db, input),
-    markRunRunning: (ref) => markWorkflowRunRunning(db, ref),
-    endRun: (ref) => endWorkflowRun(db, ref),
-    createStepRun: (stepRun) => createWorkflowStepRun(db, stepRun),
-    getStepRun: (ref) => getWorkflowStepRun(db, ref),
-    markStepRunRunning: (ref) => markWorkflowStepRunRunning(db, ref),
-    endStepRun: (ref) => endWorkflowStepRun(db, ref),
-    async readLoopDataset(ref) {
-      const [row] = await db
-        .select({ input: workflowStepRuns.input })
-        .from(workflowStepRuns)
-        .where(stepRunIs(ref));
-      return row?.input?.dataset;
-    },
-    markLoopWaiting: (ref) => markWorkflowLoopWaiting(db, ref),
-    noteStepRunOperation: (ref) => noteWorkflowStepRunOperation(db, ref),
-    listOpenStepRuns: (ref) => listOpenWorkflowStepRuns(db, ref),
-    listStepRuns: (input) => listWorkflowStepRuns(db, input),
-    readBlockSteps: async (ref) => {
-      const rows = await db
-        .select(stepRunColumns)
-        .from(workflowStepRuns)
-        .where(
-          and(
-            eq(workflowStepRuns.clientInstanceId, ref.clientInstanceId),
-            sql`${workflowStepRuns.containerStepRunId} = ${ref.id}`,
-            ref.iteration === undefined ? undefined : eq(workflowStepRuns.iteration, ref.iteration)
-          )
-        );
-      return rows.map(mapStepRun);
-    },
-    readBlockTaken: async (ref) => {
-      const [row] = await db
-        .select({ input: workflowStepRuns.input })
-        .from(workflowStepRuns)
-        .where(stepRunIs(ref));
-      const taken = row?.input?.taken;
-      return taken === "then" || taken === "else" ? taken : undefined;
-    },
-    markBlockWaiting: async (ref) => {
-      await db
-        .update(workflowStepRuns)
-        .set({
-          status: "waiting",
-          ...(ref.failure ? { error: ref.failure } : {}),
-          ...(ref.taken
-            ? {
-                input: sql`coalesce(${workflowStepRuns.input}, '{}'::jsonb) || ${JSON.stringify({ taken: ref.taken })}::jsonb`
-              }
-            : {})
-        })
-        .where(and(stepRunIs(ref), inArray(workflowStepRuns.status, ["running", "waiting"])));
-    },
-    findStepOutput: (input) => findWorkflowStepOutput(db, input),
-    countLoopItems: (ref) => countWorkflowLoopItems(db, ref),
-    readLoopItem: (ref) => readWorkflowLoopItem(db, ref),
-    readLoopCounts: (ref) => readWorkflowLoopCounts(db, ref)
-  };
-}
+export const workflowRunOperations = {
+  ...childWorkflowRunOperations,
+  ...workflowRetentionOperations,
+  ...continuationWorkflowRunOperations,
+  createRun: createWorkflowRun,
+  lockRunByKey: lockWorkflowRunByKey,
+  linkStepRun: linkWorkflowStepRun,
+  listLinkedStepRuns: listLinkedWorkflowStepRuns,
+  readScheduleState: readWorkflowScheduleState,
+  countLoopItemsStarted: countWorkflowLoopItemsStarted,
+  recordStepRunInput: async (db, ref) => {
+    await db
+      .update(workflowStepRuns)
+      .set({ input: { preview: ref.preview } })
+      .where(and(stepRunIs(ref), eq(workflowStepRuns.status, "running")));
+  },
+  stageCodeStep: stageWorkflowCodeStep,
+  readStagedCode: readWorkflowStagedCode,
+  recordCodeOutcome: recordWorkflowCodeOutcome,
+  readCodeOutcome: readWorkflowCodeOutcome,
+  lockRun: lockWorkflowRun,
+  markRunWaiting: markWorkflowRunWaiting,
+  endRunWait: endWorkflowRunWait,
+  readRun: readWorkflowRun,
+  readRunView: readWorkflowRunView,
+  listRuns: listWorkflowRuns,
+  listLastRuns: listLastWorkflowRuns,
+  listOpenRunIds: listOpenWorkflowRunIds,
+  readRunInput: readWorkflowRunInput,
+  readRunDefinition: readWorkflowRunDefinition,
+  markRunRunning: markWorkflowRunRunning,
+  endRun: endWorkflowRun,
+  createStepRun: createWorkflowStepRun,
+  getStepRun: getWorkflowStepRun,
+  markStepRunRunning: markWorkflowStepRunRunning,
+  endStepRun: endWorkflowStepRun,
+  async readLoopDataset(db, ref) {
+    const [row] = await db
+      .select({ input: workflowStepRuns.input })
+      .from(workflowStepRuns)
+      .where(stepRunIs(ref));
+    return row?.input?.dataset;
+  },
+  markLoopWaiting: markWorkflowLoopWaiting,
+  noteStepRunOperation: noteWorkflowStepRunOperation,
+  listOpenStepRuns: listOpenWorkflowStepRuns,
+  listStepRuns: listWorkflowStepRuns,
+  readBlockSteps: async (db, ref) => {
+    const rows = await db
+      .select(stepRunColumns)
+      .from(workflowStepRuns)
+      .where(
+        and(
+          eq(workflowStepRuns.clientInstanceId, ref.clientInstanceId),
+          sql`${workflowStepRuns.containerStepRunId} = ${ref.id}`,
+          ref.iteration === undefined ? undefined : eq(workflowStepRuns.iteration, ref.iteration)
+        )
+      );
+    return rows.map(mapStepRun);
+  },
+  readBlockTaken: async (db, ref) => {
+    const [row] = await db
+      .select({ input: workflowStepRuns.input })
+      .from(workflowStepRuns)
+      .where(stepRunIs(ref));
+    const taken = row?.input?.taken;
+    return taken === "then" || taken === "else" ? taken : undefined;
+  },
+  markBlockWaiting: async (db, ref) => {
+    await db
+      .update(workflowStepRuns)
+      .set({
+        status: "waiting",
+        ...(ref.failure ? { error: ref.failure } : {}),
+        ...(ref.taken
+          ? {
+              input: sql`coalesce(${workflowStepRuns.input}, '{}'::jsonb) || ${JSON.stringify({ taken: ref.taken })}::jsonb`
+            }
+          : {})
+      })
+      .where(and(stepRunIs(ref), inArray(workflowStepRuns.status, ["running", "waiting"])));
+  },
+  findStepOutput: findWorkflowStepOutput,
+  countLoopItems: countWorkflowLoopItems,
+  readLoopItem: readWorkflowLoopItem,
+  readLoopCounts: readWorkflowLoopCounts
+} satisfies StoreOperations<WorkflowRunsStore>;
 
 export { createPostgresWorkflowRunDatasetsStore } from "./postgres-workflow-datasets";

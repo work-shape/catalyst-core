@@ -29,6 +29,7 @@ import {
   getAuthPrincipal,
   getAuthScopes,
   getSubjectUserId,
+  isPersonInOwnSession,
   authorReasoningEffort,
   defaultReasoningEffortForAgentBinding,
   isModelBindingUserSelectableForAgent,
@@ -530,9 +531,9 @@ export class RunStartWorkflow {
             locale: context.locale,
             authorization: {
               personalConnectionsAllowed:
+                isPersonInOwnSession(user) &&
                 user.authenticationMethod === "session-cookie" &&
-                user.sessionId !== undefined &&
-                user.delegatedActor === undefined,
+                user.sessionId !== undefined,
               principal: context.principal ?? getAuthPrincipal(user),
               subjectUserId: context.subjectUserId ?? getSubjectUserId(user),
               delegatedActor: context.delegatedActor ?? user.delegatedActor,

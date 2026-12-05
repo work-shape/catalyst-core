@@ -4,7 +4,7 @@ import {
   type ApiErrorCode,
   type LocaleCode
 } from "@work-shape/catalyst-api-client";
-import { localeCodes } from "@work-shape/catalyst-core";
+import { localeCodes, mediaTypeOfFileName } from "@work-shape/catalyst-core";
 import type { ThemeModePreference } from "./theme";
 
 export const STANDALONE_AUTH_SOURCE = "better-auth";
@@ -170,7 +170,7 @@ export function applyFavicon(href: string): void {
     document.head.querySelector<HTMLLinkElement>("link[rel~='icon']");
   const link = existing ?? document.createElement("link");
   link.rel = "icon";
-  link.type = href.endsWith(".svg") ? "image/svg+xml" : "image/png";
+  link.type = mediaTypeOfFileName(href) ?? "image/png";
   link.href = href;
   link.dataset.vivdFavicon = "true";
   if (!existing) {

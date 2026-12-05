@@ -1,5 +1,6 @@
 import { and, desc, eq, notExists, sql } from "drizzle-orm";
 import { type LiveOnceSwitch, type LiveOnceSwitchStore } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { configAssets } from "./schema/configAssets";
 import { liveOnceRuns, liveOnceSwitches } from "./schema/liveOnceSwitches";
@@ -215,11 +216,9 @@ function mapBinding(row: RunRow): LiveOnceSwitch {
   };
 }
 
-export function createPostgresLiveOnceSwitchesStore(db: PostgresConnection): LiveOnceSwitchStore {
-  return {
-    switchOn: (input) => switchLiveOnceOn(db, input),
-    take: (input) => takeLiveOnceSwitch(db, input),
-    clearStale: (input) => clearStaleLiveOnceSwitches(db, input),
-    list: (input) => listLiveOnceSwitches(db, input)
-  };
-}
+export const liveOnceSwitchOperations = {
+  switchOn: switchLiveOnceOn,
+  take: takeLiveOnceSwitch,
+  clearStale: clearStaleLiveOnceSwitches,
+  list: listLiveOnceSwitches
+} satisfies StoreOperations<LiveOnceSwitchStore>;

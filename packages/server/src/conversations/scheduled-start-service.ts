@@ -5,7 +5,7 @@ import {
   createPlatformId,
   getSubjectUserId,
   getAuthScopes,
-  isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   isTimeZone,
   nextDueAfter,
   parseCron,
@@ -81,13 +81,10 @@ function withheld(start: ScheduledStart, kind: CollaborationWorkspaceKind): With
 }
 
 function person(context: OperationExecutionContext): AuthenticatedUser {
-  if (
-    isAuthenticatedServicePrincipal(context.actor) ||
-    context.actor.delegatedActor ||
-    !getAuthScopes(context.actor).includes("*")
-  )
+  const { actor } = context;
+  if (!isPersonInOwnSession(actor) || !getAuthScopes(actor).includes("*"))
     throw new AppError("FORBIDDEN", "Only a person acting for themself manages scheduled prompts");
-  return context.actor;
+  return actor;
 }
 
 export class ScheduledStartsWorkflow {
@@ -414,7 +411,11 @@ export class ScheduledStartsWorkflow {
     context: OperationExecutionContext,
     user: AuthenticatedUser
   ): Promise<boolean> {
-    if (user.authenticationMethod === "session-cookie" && user.sessionId && !user.delegatedActor)
+    if (
+      isPersonInOwnSession(user) &&
+      user.authenticationMethod === "session-cookie" &&
+      user.sessionId
+    )
       return true;
     if (context.origin.kind !== "agent") return false;
     const run = await this.options.stores.agentRuns.getAgentRun({

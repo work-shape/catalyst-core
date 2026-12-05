@@ -221,11 +221,7 @@ export type AppPreviewProblem =
 
 /** The reason a refusal of the instance names, read from an answer nobody vouches for. */
 function refusalReason(error: unknown): string | undefined {
-  if (!(error instanceof ApiError)) {
-    return undefined;
-  }
-  const reason = field(field(field(error.payload, "error"), "details"), "reason");
-  return typeof reason === "string" ? reason : undefined;
+  return error instanceof ApiError ? error.reason : undefined;
 }
 
 /**

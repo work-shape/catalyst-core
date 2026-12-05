@@ -4,6 +4,7 @@ import type {
   CapabilityRecordStore,
   ClientInstanceId
 } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { capabilityRecords } from "./schema/capabilityRecords";
 
@@ -152,13 +153,11 @@ async function deleteExpiredRecords(db: PostgresConnection, input: Input<"delete
   return deleted.length;
 }
 
-export function createPostgresCapabilityRecordStore(db: PostgresConnection): CapabilityRecordStore {
-  return {
-    create: (input) => createRecord(db, input),
-    get: (input) => getRecord(db, input),
-    getByKey: (input) => getRecordByKey(db, input),
-    update: (input) => updateRecord(db, input),
-    claim: (input) => claimRecords(db, input),
-    deleteExpired: (input) => deleteExpiredRecords(db, input)
-  };
-}
+export const capabilityRecordOperations = {
+  create: createRecord,
+  get: getRecord,
+  getByKey: getRecordByKey,
+  update: updateRecord,
+  claim: claimRecords,
+  deleteExpired: deleteExpiredRecords
+} satisfies StoreOperations<CapabilityRecordStore>;

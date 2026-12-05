@@ -15,6 +15,7 @@ import {
   queueUploads,
   retryUpload,
   settleUpload,
+  uploadAccept,
   uploadableFile,
   uploadFileMaxBytes,
   uploadFormats,
@@ -799,6 +800,12 @@ describe("the upload queue of a Knowledge Base (ACCEPT-FIX-1, F1)", () => {
   it("reads text formats where the instance names none", () => {
     expect(uploadFormats(undefined)).toEqual(["txt", "markdown"]);
     expect(uploadFormats([])).toEqual(["txt", "markdown"]);
+  });
+
+  it("offers each format's extensions and their media type from core's table", () => {
+    expect(uploadAccept(["markdown", "pdf"])).toBe(
+      ".md,.markdown,text/markdown,.pdf,application/pdf"
+    );
   });
 
   it("refuses before sending a format the instance does not read and a file over its limit", () => {

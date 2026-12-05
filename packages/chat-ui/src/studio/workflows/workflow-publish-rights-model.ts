@@ -119,7 +119,7 @@ export function rightRefusalSentence(refusal: WorkflowRightRefusal, t: Translate
 
 /** The sentence for one right the instance refused to give from the publish question. */
 export function giveFailureSentence(error: unknown, t: Translate): string {
-  return error instanceof ApiError && detailsOf(error.payload).reason === "not_visible"
+  return error instanceof ApiError && error.reason === "not_visible"
     ? t("workflowRights.notVisible")
     : t("workflowRights.giveFailed");
 }
@@ -133,7 +133,7 @@ export function giveFailureSentence(error: unknown, t: Translate): string {
  */
 export function workflowAccountRefusal(error: unknown, t: Translate): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
-  const details = detailsOf(error.payload);
+  const details = detailsOf(error);
   const place = `${t("nav.settings")} › ${t("settings.apiAccess")}`;
   const label = details.principalDisplayLabel;
   switch (details.reason) {
@@ -167,7 +167,7 @@ export function workflowAccountRefusal(error: unknown, t: Translate): string | u
  */
 export function workflowPublishRefusal(error: unknown, t: Translate): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
-  const details = detailsOf(error.payload);
+  const details = detailsOf(error);
   const workflow = details.workflow;
   switch (details.reason) {
     case "child_use_forbidden":
@@ -209,22 +209,12 @@ export function workflowPublishRefusal(error: unknown, t: Translate): string | u
 
 type DetailName = "reason" | "action" | "workflow" | "runAs" | "principalDisplayLabel";
 
-function detailsOf(payload: unknown): Partial<Record<DetailName, string>> {
-  const envelope = field(payload, "error");
-  const details = field(envelope, "details");
-  const read = (name: string) => {
-    const value = field(details, name);
-    return typeof value === "string" ? value : undefined;
-  };
+/** The refusal's details this page names, each where the instance sent it as text. */
+function detailsOf(error: ApiError): Partial<Record<DetailName, string>> {
   const found: Partial<Record<DetailName, string>> = {};
   for (const name of ["reason", "action", "workflow", "runAs", "principalDisplayLabel"] as const) {
-    const value = read(name);
-    if (value !== undefined) found[name] = value;
+    const value = error.details?.[name];
+    if (typeof value === "string") found[name] = value;
   }
   return found;
-}
-
-function field(value: unknown, name: string): unknown {
-  if (typeof value !== "object" || value === null) return undefined;
-  return Object.entries(value).find(([key]) => key === name)?.[1];
 }

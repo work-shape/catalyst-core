@@ -6,6 +6,7 @@ import {
   type ConversationId
 } from "@work-shape/catalyst-core";
 import { createConversation } from "./postgres-conversation-operations";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { conversationFields } from "./postgres-conversation-fields";
 import { mapConversation } from "./rows";
@@ -111,28 +112,24 @@ async function removeTryConversation(
     );
 }
 
-export function createPostgresAgentTryConversationStore(
-  db: PostgresConnection
-): AgentTryConversationStore {
-  return {
-    get: async (input) => {
-      const [row] = await db
-        .select({ agentId: agentTryConversations.agentId, agentName: configAssets.name })
-        .from(agentTryConversations)
-        .leftJoin(configAssets, eq(configAssets.id, agentTryConversations.agentId))
-        .where(
-          and(
-            eq(agentTryConversations.clientInstanceId, input.clientInstanceId),
-            eq(agentTryConversations.conversationId, input.conversationId)
-          )
+export const agentTryConversationOperations = {
+  get: async (db, input) => {
+    const [row] = await db
+      .select({ agentId: agentTryConversations.agentId, agentName: configAssets.name })
+      .from(agentTryConversations)
+      .leftJoin(configAssets, eq(configAssets.id, agentTryConversations.agentId))
+      .where(
+        and(
+          eq(agentTryConversations.clientInstanceId, input.clientInstanceId),
+          eq(agentTryConversations.conversationId, input.conversationId)
         )
-        .limit(1);
-      return row
-        ? { agentId: row.agentId, ...(row.agentName === null ? {} : { agentName: row.agentName }) }
-        : undefined;
-    },
-    open: (input) => openTryConversation(db, input),
-    list: (input) => listTryConversations(db, input),
-    remove: (input) => removeTryConversation(db, input)
-  };
-}
+      )
+      .limit(1);
+    return row
+      ? { agentId: row.agentId, ...(row.agentName === null ? {} : { agentName: row.agentName }) }
+      : undefined;
+  },
+  open: openTryConversation,
+  list: listTryConversations,
+  remove: removeTryConversation
+} satisfies StoreOperations<AgentTryConversationStore>;

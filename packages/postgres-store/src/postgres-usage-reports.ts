@@ -12,6 +12,7 @@ import {
   type UserMonthSpend,
   type WorkspaceMemberUsage
 } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { modelUsageCounters, modelUsageDailyRollups } from "./schema";
 import { rollupContribution, TOTALS, toTotals, type TotalsRow } from "./postgres-usage-sums";
@@ -228,21 +229,19 @@ async function listUserMonthSpend(
   }));
 }
 
-export function createPostgresUsageReports(
-  db: PostgresConnection
-): Pick<
-  Store,
-  | "summarizeModelUsageBreakdown"
-  | "summarizeWorkspaceMemberUsage"
-  | "summarizeConversationUsage"
-  | "countUsageActivity"
-  | "listUserMonthSpend"
-> {
-  return {
-    summarizeModelUsageBreakdown: (input) => summarizeModelUsageBreakdown(db, input),
-    summarizeWorkspaceMemberUsage: (input) => summarizeWorkspaceMemberUsage(db, input),
-    summarizeConversationUsage: (input) => summarizeConversationUsage(db, input),
-    countUsageActivity: (input) => countUsageActivity(db, input),
-    listUserMonthSpend: (input) => listUserMonthSpend(db, input)
-  };
-}
+export const usageReportOperations = {
+  summarizeModelUsageBreakdown,
+  summarizeWorkspaceMemberUsage,
+  summarizeConversationUsage,
+  countUsageActivity,
+  listUserMonthSpend
+} satisfies StoreOperations<
+  Pick<
+    Store,
+    | "summarizeModelUsageBreakdown"
+    | "summarizeWorkspaceMemberUsage"
+    | "summarizeConversationUsage"
+    | "countUsageActivity"
+    | "listUserMonthSpend"
+  >
+>;
