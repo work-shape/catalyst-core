@@ -1,19 +1,5 @@
-import {
-  APP_ASSET_KIND,
-  type AgentRunProjection,
-  type ConversationListItem,
-  type PlatformContext,
-  type StartConversationRunResponse
-} from "@work-shape/catalyst-api-client";
-import { acceptStartedRun, listedOpenThread } from "../dock/dock-try";
-import type { DockCreationScope, DockPageChat } from "../../shared/dock-page-chat";
+import { APP_ASSET_KIND, type AgentRunProjection } from "@work-shape/catalyst-api-client";
 import { isEmbeddedSession } from "../../shared/embedded-session";
-import { dockCreationTarget } from "../dock/creation-target";
-import { collaborationWorkspaceDisplayName } from "../../shared/collaboration-workspace/collaboration-workspace-name";
-import {
-  createRunIdempotencyKey,
-  sendProductConversationMessage
-} from "../assistant/product-run-transport";
 import { openConnectionDraftIn } from "../../studio/build-area/connection-draft-card";
 import {
   OWN_SERVERS_ROUTE,
@@ -24,96 +10,54 @@ import {
   requestOwnServerAdd
 } from "../../studio/build-area/own-server-request";
 import type { ConnectionDraft } from "../../studio/build-area/connection-draft";
-import { dockBuildKind } from "../dock/subject-starters";
 import { WORKFLOW_ASSET_KIND } from "@work-shape/catalyst-core";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useControlPlaneModel } from "../../admin/control-plane/control-plane-model";
 import { useApprovalPendingCountQuery } from "../../shared/api/approval-request-api";
 import { useOwnUsageQuery } from "../../shared/api/usage-limits";
 import { useUsageNote } from "./usage-note";
 import { usageLimitBlockReason } from "./usage-limit-block";
-import { useRailConversations } from "../../shared/api/rail-conversations";
 import { readerOfferAgents } from "../../shared/api/reader-offer";
 import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import {
-  useCancelRunMutation,
-  useDeleteConversationMutation,
-  useRenameConversationMutation,
-  useWorkspaceSignOutMutation
-} from "../../shared/api/workspace-mutations";
+import { useWorkspaceSignOutMutation } from "../../shared/api/workspace-mutations";
 import {
   useCollaborationWorkspaceAgentsQuery,
-  usePlatformContextQuery,
   useWorkspaceCacheActions,
-  useWorkspaceConfigQuery,
-  useWorkspaceMeQuery,
-  useWorkspaceModelPreferenceQuery,
   useWorkspaceThreadQuery
 } from "../../shared/api/workspace-queries";
-import {
-  useCollaborationWorkspaceModel,
-  type BuildingWorkspace
-} from "../../shared/collaboration-workspace/collaboration-workspace-model";
-import { resolveBuildRights } from "../../shared/build-rights";
-import { canViewUsageGovernance } from "../../shared/governance";
+import { useCollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
 import { createTranslationContext } from "../../shared/i18n";
-import { workspaceRoutePath } from "../../shared/routes";
 import { isChatWorkspaceRoute } from "../../shared/workspace-route";
 import { useProjectStart } from "../projects/project-start";
-import {
-  apiErrorReason,
-  apiErrorStatus,
-  applyFavicon,
-  createEnvironmentDocumentTitle
-} from "../../shared/workspace-utils";
-import {
-  agentListStatus,
-  agentsRowShown,
-  buildingAgentNameFor,
-  editWithBuildingAgent
-} from "../../studio/agents/agents-model";
-import { appsRowShown, NO_APP_RIGHTS, resolveAppRights } from "../../studio/apps/app-model";
+import { apiErrorReason, apiErrorStatus } from "../../shared/workspace-utils";
+import { agentListStatus, agentsRowShown } from "../../studio/agents/agents-model";
+import { appsRowShown } from "../../studio/apps/app-model";
 import { inboxPlaces } from "../inbox/inbox-places";
-import {
-  instanceTimeZoneOf,
-  resolveWorkflowRights,
-  workflowsAccess,
-  workflowsRowShown
-} from "../../studio/workflows/workflow-model";
+import { workflowsRowShown } from "../../studio/workflows/workflow-model";
 import { startApprovalRevision } from "../approvals/approval-revision-host";
 import { resolveContextUsage } from "../assistant/context-usage";
-import { isLiveRunStatus } from "../conversation/conversation-controller-state";
-import { useDraftAttachmentController } from "../conversation/draft-attachment-controller";
 import { useAgentOpens } from "../conversation/use-agent-opens";
-import { useConversationController } from "../conversation/use-conversation-controller";
-import { useFollowUpSource } from "../conversation/use-follow-up-queue";
-import { useChatFileDropzone } from "../files/chat-file-dropzone";
 import { inboxRailEntry } from "../inbox/inbox-model";
 import { useToolDisplayPanel } from "../tools/tool-display-panel";
+import { useAreaRights, useInstanceAreas } from "./chat-model-areas";
+import { useChatAttachments } from "./chat-model-attachments";
 import {
-  agentModelSelection,
-  conversationModelPicks,
-  modelReasoningEffortSelection,
-  NO_MODEL_PICKS,
-  type ModelPicks
-} from "./agent-model-selection";
-import { useAccountLocale } from "./account-locale";
-import { useConversationListRefresh } from "./use-conversation-list-refresh";
+  useChatConversationChanges,
+  useChatConversationList
+} from "./chat-model-conversation-list";
+import { useChatDock } from "./chat-model-dock";
+import { useChatPicks } from "./chat-model-picks";
+import { runNoticeOf, useChatRunStream } from "./chat-model-run-stream";
+import { createChatSend } from "./chat-model-send";
+import { useChatSession, useDocumentBranding } from "./chat-model-session";
 import { useUnreadableDockConversation } from "./use-workspace-dock";
 import {
   activeAgentNameFor,
-  composerAgentFor,
-  conversationAgentPickFor,
   isOwnChat,
   outsideReaderNote,
-  rateLimitContinueOffer,
-  terminalRunNotice,
-  turnSenders,
-  withRunUnderway,
   workspaceScopedConfigFor
 } from "./workspace-chat-state";
 import { isConversationGone } from "../conversation/conversation-gone";
-import { platformFailureOfRunError } from "../platform-report/platform-report";
 import type { WorkspaceChatModel, WorkspaceChatModelInput } from "./workspace-chat-types";
 import {
   createWorkspaceConversationActions,
@@ -129,6 +73,19 @@ import {
   useWorkspaceRouteState,
   useWorkspaceTheme
 } from "./workspace-ui-state";
+
+// The model of the workspace chat, behind the one hook the shell reads. It composes:
+// - `chat-model-session`: who is signed in, their language, the instance's configuration;
+// - `chat-model-areas`: Apps, Projects and Workflows, and the person's rights in them;
+// - `chat-model-run-stream`: the run of the open conversation, its projection, its follow-ups
+//   and the notice of a run that ended;
+// - `chat-model-conversation-list`: the rail's conversations, and a rename or delete of one;
+// - `chat-model-picks`: the agent and the model of the composer;
+// - `chat-model-attachments`: the files of the draft;
+// - `chat-model-dock`: the chat beside a page, and building with the agent;
+// - `chat-model-send`: what follows each step of a sent message.
+// What stays here is the open workspace and conversation, and the model the shell is handed.
+
 export {
   activeAgentNameFor,
   composerAgentFor,
@@ -153,17 +110,6 @@ export function useWorkspaceChatModel({
   const [notice, setNotice] = useState<string | undefined>();
   // The run whose notice the person answered by picking another model.
   const [answeredRunId, setAnsweredRunId] = useState<string | undefined>();
-  // The agent a new conversation starts with, and the agent picked in an open one, by its id. A
-  // conversation otherwise keeps the agent of its latest run (T30).
-  const [newConversationAgentName, setNewConversationAgentName] = useState<string | undefined>();
-  const [conversationAgentPicks, setConversationAgentPicks] = useState<
-    Readonly<Record<string, string>>
-  >({});
-  // The user's default once they change it here; until then the stored one applies.
-  const [changedUserModelPicks, setChangedUserModelPicks] = useState<ModelPicks | undefined>();
-  const [changedConversationModelPicks, setChangedConversationModelPicks] = useState<
-    Readonly<Record<string, ModelPicks>>
-  >({});
   const { apiBaseUrl, client, interfaceOutdated } = useWorkspaceApiClient();
   const routeState = useWorkspaceRouteState();
   const chrome = useWorkspaceChromeState();
@@ -179,39 +125,18 @@ export function useWorkspaceChatModel({
     conversationId: selectedConversationId
   });
 
-  const meQuery = useWorkspaceMeQuery();
-  // On an instance that requires a second factor, a person without one reaches their own record
-  // and nothing else (TWO-FACTOR-1): nothing else is asked for until the setup screen is done.
-  const twoFactorSetupRequired =
-    meQuery.data?.twoFactor?.required === true && !meQuery.data.twoFactor.enrolled;
-  // A person signed in with a one-time password sets their own before anything else is asked
-  // for (USER-PASSWORD-1): until then the server answers their record and the change only.
-  const passwordChangeRequired = meQuery.data?.passwordChangeRequired === true;
-  const isAuthenticated =
-    Boolean(meQuery.data) && !twoFactorSetupRequired && !passwordChangeRequired;
-  const { localePreference, selectLocale } = useAccountLocale({
-    account: meQuery.data,
-    stored: preferences.localePreference,
-    selectStored: preferences.selectLocale,
-    onErrorMessage: setNotice
-  });
-  const configQuery = useWorkspaceConfigQuery({
+  const {
+    meQuery,
+    twoFactorSetupRequired,
+    passwordChangeRequired,
+    isAuthenticated,
     localePreference,
-    enabled: isAuthenticated
-  });
-  const configFailure = !configQuery.error
-    ? undefined
-    : interfaceOutdated
-      ? "outdated"
-      : "unavailable";
-  const { refetch: refetchConfig } = configQuery;
-  const retryConfig = useCallback(() => {
-    // A refetch reports its failure through the query and does not reject.
-    refetchConfig().catch(() => undefined);
-  }, [refetchConfig]);
-  const modelPreferenceQuery = useWorkspaceModelPreferenceQuery({
-    enabled: isAuthenticated
-  });
+    selectLocale,
+    configQuery,
+    configFailure,
+    retryConfig,
+    modelPreferenceQuery
+  } = useChatSession({ preferences, interfaceOutdated, onErrorMessage: setNotice });
   const threadQuery = useWorkspaceThreadQuery({
     conversationId: selectedConversationId,
     enabled: isAuthenticated && Boolean(selectedConversationId)
@@ -239,43 +164,19 @@ export function useWorkspaceChatModel({
     threadQuery.data?.conversation.id === selectedConversationId && !threadQuery.isFetching
       ? threadQuery.data?.conversation
       : undefined;
-  // The modules are the instance's, so they are read from its own configuration: the
-  // workspace's view of it is not there yet while the workspace's agents load.
-  const instanceModules = configQuery.data?.modules;
-  const appsEnabled = collaborationWorkspacesAvailable && instanceModules?.apps?.enabled === true;
-  // Projects are on in every workspace once the instance's module is (PRJ-1).
-  const projectsEnabled =
-    collaborationWorkspacesAvailable && instanceModules?.projects?.enabled === true;
+  const areas = useInstanceAreas({
+    configQuery,
+    collaborationWorkspacesAvailable,
+    isAuthenticated,
+    docked
+  });
+  const { appsEnabled, projectsEnabled, platformContext } = areas;
   // On a project's page the start page's first message starts a chat in the project, with the
   // project's agent unless the person picks another there (PRJ-7).
   const projectStart = useProjectStart(
     projectsEnabled && route.kind === "project" ? route.project : undefined
   );
   const startProjectId = projectStart.project?.id;
-  const [projectAgentPick, setProjectAgentPick] = useState<{
-    projectId: string;
-    agentName: string;
-  }>();
-  const platformContextQuery = usePlatformContextQuery({
-    // Beside a page the dock says where what its agent creates will belong, by the kind's owners.
-    enabled:
-      isAuthenticated &&
-      (appsEnabled ||
-        (collaborationWorkspacesAvailable &&
-          (docked || instanceModules?.workflows?.enabled === true)))
-  });
-  // Where the person builds without being a member: an App draft there opens. Known once the
-  // instance's configuration said whether Apps are on, and where they are, once it said where.
-  const buildingContext =
-    configQuery.isError ||
-    platformContextQuery.isError ||
-    (configQuery.data !== undefined && !appsEnabled)
-      ? NO_CONTEXT_WORKSPACES
-      : platformContextQuery.data;
-  const buildingWorkspaces = useMemo(
-    () => buildingWorkspacesOf(buildingContext),
-    [buildingContext]
-  );
   const collaborationWorkspace = useCollaborationWorkspaceModel({
     apiBaseUrl,
     isAuthenticated,
@@ -283,7 +184,7 @@ export function useWorkspaceChatModel({
     userId: meQuery.data?.id,
     localePreference,
     route,
-    buildingWorkspaces,
+    buildingWorkspaces: areas.buildingWorkspaces,
     loadedConversationCollaborationWorkspaceId: loadedConversation?.collaborationWorkspaceId,
     legacyConversationUnavailable:
       route.kind === "legacy-conversation" && Boolean(threadQuery.error),
@@ -305,12 +206,6 @@ export function useWorkspaceChatModel({
   const [privateStartIn, setPrivateStartIn] = useState<string | undefined>();
   const startsPrivate =
     privateStartIn !== undefined && privateStartIn === activeCollaborationWorkspaceId;
-  const railConversations = useRailConversations({
-    collaborationWorkspaceId: activeCollaborationWorkspaceId,
-    collaborationWorkspacesAvailable,
-    enabled: isAuthenticated
-  });
-
   const workspaceCache = useWorkspaceCacheActions({
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     collaborationWorkspacesAvailable
@@ -323,90 +218,35 @@ export function useWorkspaceChatModel({
       invalidateCurrentUser();
     }
   }, [configSessionEnded, invalidateCurrentUser]);
-  const controller = useConversationController({
+  const stream = useChatRunStream({
     client,
-    conversationId: selectedConversationId,
-    enabled: isAuthenticated && Boolean(selectedConversationId),
-    snapshot: threadQuery.data,
-    snapshotLoading: threadQuery.isLoading,
-    snapshotError: threadQuery.error,
-    refreshSnapshot: workspaceCache.refreshThreadSnapshot,
-    onToolCallCompleted: workspaceCache.invalidateConversationResources,
-    onConversationRenamed: workspaceCache.invalidateConversationStarted,
-    onTerminalObservation: workspaceCache.invalidateTerminalRunObservation
+    selectedConversationId,
+    isAuthenticated,
+    threadQuery,
+    workspaceCache,
+    user: meQuery.data,
+    collaborationWorkspaceId: activeCollaborationWorkspaceId,
+    isConversationVisible: routeState.isConversationVisible,
+    setNotice
   });
-  const followUpSource = useFollowUpSource({
-    followUps: controller.followUps,
-    currentUserId: meQuery.data?.id,
-    followUpMode: meQuery.data?.followUpMode ?? "queue",
-    refreshThread: workspaceCache.refreshThreadSnapshot
-  });
-  const conversationsQuery = railConversations.query;
-  const serverConversations = conversationsQuery.data?.conversations ?? NO_CONVERSATIONS;
-  const selectedConversationRunning = Boolean(
-    controller.activeRun && isLiveRunStatus(controller.activeRun.run.status)
-  );
-  const conversationListRefresh = useConversationListRefresh({
-    enabled: isAuthenticated,
-    conversations: serverConversations,
-    streamedConversationId: selectedConversationRunning ? selectedConversationId : undefined,
-    refresh: workspaceCache.refreshRailConversations
-  });
-
-  useEffect(() => {
-    const completedBackgroundConversationIds =
-      conversationActivity.syncConversationActivity(serverConversations);
-    for (const conversationId of completedBackgroundConversationIds) {
-      workspaceCache.removeThreadSnapshot(conversationId);
-    }
-  }, [
-    conversationActivity.syncConversationActivity,
-    serverConversations,
-    workspaceCache.removeThreadSnapshot
-  ]);
-
-  useEffect(() => {
-    if (selectedConversationId) {
-      conversationActivity.clearUnreadConversation(selectedConversationId);
-    }
-  }, [conversationActivity.clearUnreadConversation, selectedConversationId]);
-
-  const conversations = useMemo(() => {
-    if (conversationActivity.locallyUnreadConversationIds.size === 0) {
-      return serverConversations;
-    }
-    return serverConversations.map((conversation) =>
-      conversationActivity.locallyUnreadConversationIds.has(conversation.id)
-        ? { ...conversation, unread: true }
-        : conversation
-    );
-  }, [conversationActivity.locallyUnreadConversationIds, serverConversations]);
-  const messages = selectedConversationId ? controller.messages : [];
-  const messagesLoaded = !selectedConversationId || controller.snapshotStatus === "ready";
-  // The rail holds the pages a person has loaded. The open conversation may be older than
-  // those, and the thread on screen already holds what its row shows. Try's is in no list.
-  const openThread = listedOpenThread(threadQuery.data, selectedConversationId, dock);
-  const openConversation = useMemo((): ConversationListItem | undefined => {
-    if (
-      !openThread ||
-      (collaborationWorkspacesAvailable &&
-        openThread.conversation.collaborationWorkspaceId !== activeCollaborationWorkspaceId)
-    ) {
-      return undefined;
-    }
-    return {
-      ...openThread.conversation,
-      ...(selectedConversationRunning && controller.activeRun
-        ? { activeRun: controller.activeRun.run }
-        : {})
-    };
-  }, [
-    activeCollaborationWorkspaceId,
+  const { controller, messages, messagesLoaded } = stream;
+  const selectedConversationRunning = stream.running;
+  const list = useChatConversationList({
+    isAuthenticated,
     collaborationWorkspacesAvailable,
-    controller.activeRun,
-    openThread,
-    selectedConversationRunning
-  ]);
+    collaborationWorkspaceId: activeCollaborationWorkspaceId,
+    workspaceCache,
+    conversationActivity,
+    selectedConversationId,
+    dock,
+    thread: threadQuery.data,
+    running: selectedConversationRunning,
+    activeRun: controller.activeRun
+  });
+  const { conversations, openConversation } = list;
+  const conversationListRefresh = list.refresh;
+  const selectedThread =
+    threadQuery.data?.conversation.id === selectedConversationId ? threadQuery.data : undefined;
   const workspaceAgentsQuery = useCollaborationWorkspaceAgentsQuery({
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     localePreference,
@@ -458,8 +298,6 @@ export function useWorkspaceChatModel({
       workspaceAgentsQuery.isError
     ]
   );
-  const attachmentsEnabled = config?.features.attachments.enabled ?? false;
-  const attachmentAccept = config?.features.attachments.accept ?? "";
   const activeLocale = useWorkspaceLocale(config?.localization.locale, localePreference);
   // The spend limits that stop the person in the workspace they work in (LU-2). A run that
   // ended may have crossed one, so they are read again when it does.
@@ -477,26 +315,15 @@ export function useWorkspaceChatModel({
   const usageText = createTranslationContext(activeLocale);
   const usageLimitReason = usageLimitBlockReason(ownUsageQuery.data, usageText);
   const usageNote = useUsageNote(ownUsageQuery.data, usageText);
-  const controllerTerminalNotice = terminalRunNotice(
-    controller.error,
-    createTranslationContext(activeLocale).t,
-    { seesRateCard: canViewUsageGovernance(meQuery.data) }
-  );
-  // A notice of an ended run goes when another model is picked. The next run is another run,
-  // so its notice shows again.
-  const endedRunId = controller.activeRun?.run.id;
-  const visibleNotice =
-    notice ??
-    (endedRunId !== undefined && endedRunId === answeredRunId
-      ? undefined
-      : controllerTerminalNotice);
-  // A run that ended for a platform reason offers a report beside its notice (PLATFORM-REPORT).
-  const noticeFailure =
-    notice === undefined && visibleNotice !== undefined && endedRunId !== undefined
-      ? platformFailureOfRunError(controller.error)
-      : undefined;
-  const noticeReport =
-    noticeFailure && endedRunId ? { runId: endedRunId, failure: noticeFailure } : undefined;
+  const runNotice = runNoticeOf({
+    notice,
+    answeredRunId,
+    error: controller.error,
+    run: controller.activeRun?.run,
+    t: createTranslationContext(activeLocale).t,
+    viewer: meQuery.data,
+    conversationOwnerId: selectedThread?.conversation.createdByUserId
+  });
 
   const {
     showConversationInActiveCollaborationWorkspace,
@@ -542,30 +369,28 @@ export function useWorkspaceChatModel({
     setPrivateStartIn
   });
 
-  const activeAgentName = activeAgentNameFor(
+  // Try on an agent's page sends to the agent under construction, whatever was picked elsewhere.
+  const tryAgentName = docked && dock.tab === "try" ? dock.tryAgent : undefined;
+  const picks = useChatPicks({
+    client,
     config,
-    conversationAgentPickFor({
-      conversationId: selectedConversationId,
-      pickedIn: conversationAgentPicks,
-      thread: threadQuery.data,
-      forNew:
-        startProjectId === undefined
-          ? newConversationAgentName
-          : projectAgentPick?.projectId === startProjectId
-            ? projectAgentPick.agentName
-            : projectStart.startAgentName
-    })
-  );
-
-  const draftAttachmentController = useDraftAttachmentController({
-    agentName: activeAgentName,
-    enabled: attachmentsEnabled,
     selectedConversationId,
-    projectId: projectsEnabled
-      ? threadQuery.data?.conversation.id === selectedConversationId
-        ? (threadQuery.data?.conversation.projectId ?? undefined)
-        : undefined
-      : undefined,
+    thread: threadQuery.data,
+    projectStart: { id: startProjectId, agentName: projectStart.startAgentName },
+    tryAgentName,
+    storedModelPicks: modelPreferenceQuery.data,
+    onAnotherModel: () => {
+      setNotice(undefined);
+      setAnsweredRunId(runNotice.endedRunId);
+    }
+  });
+  const { activeAgentName, activeAgent, setNewConversationAgentName } = picks;
+
+  const attachments = useChatAttachments({
+    config,
+    agentName: activeAgentName,
+    selectedConversationId,
+    projectId: projectsEnabled ? (selectedThread?.conversation.projectId ?? undefined) : undefined,
     translation: createTranslationContext(activeLocale),
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     isAuthenticated,
@@ -574,164 +399,31 @@ export function useWorkspaceChatModel({
     onDraftAttachmentsEmptied: returnToStartPageAfterDraftEmptied,
     onError: setNotice
   });
-  const fileDropzone = useChatFileDropzone({
-    enabled: attachmentsEnabled,
-    onFilesSelected: draftAttachmentController.onFilesSelected
-  });
   const supportedLocales =
     config?.localization.supportedLocales ?? preferences.supportedFallbackLocales;
   const { resolvedThemeMode, theme, toggleTheme, themePreference, selectThemePreference } =
     useWorkspaceTheme(config?.ui);
-  // A pick in an open conversation applies to it alone; elsewhere it is for the new one.
-  const selectAgentName = (agentName: string | undefined) => {
-    if (selectedConversationId === undefined && startProjectId !== undefined && agentName) {
-      setProjectAgentPick({ projectId: startProjectId, agentName });
-      return;
-    }
-    if (selectedConversationId === undefined || agentName === undefined) {
-      setNewConversationAgentName(agentName);
-      return;
-    }
-    setConversationAgentPicks((picks) => ({ ...picks, [selectedConversationId]: agentName }));
-  };
-  // A first save creates only in a conversation of the person's own. Where the open workspace
-  // starts conversations its members read, a New button makes a private one first (E3).
-  const openWorkspace = collaborationWorkspace.activeCollaborationWorkspace;
-  const ownConversations =
-    openWorkspace !== undefined &&
-    (openWorkspace.kind === "personal" ||
-      openWorkspace.defaultConversationVisibility === "private");
-  const buildingAgentName =
-    openWorkspace === undefined
-      ? undefined
-      : buildingAgentNameFor(config?.agents ?? [], activeAgentName);
-  // The list page a New button opened the dock on, until the dock's first message is sent.
-  const newStartedFrom = useRef<string | undefined>(undefined);
-  // Where the page on screen builds, as Studio offers it: the owner it is set to.
-  const [creationScope, offerCreationScope] = useState<DockCreationScope | undefined>();
-  const buildWorkspace = creationScope?.owner === "workspace" ? creationScope : undefined;
-
-  /**
-   * Building with the agent: the dock opens on the page with a new conversation with an agent
-   * that builds assets and this text in its composer, from a kind's brief, the empty list's offer
-   * or "Chat" on a new asset's page. Nothing is created: the agent's first save creates the asset
-   * and takes the person to its page.
-   */
-  function startBuilding(prompt: string) {
-    if (buildingAgentName === undefined) {
-      return;
-    }
-    setNewConversationAgentName(buildingAgentName);
-    const startedFrom = workspaceRoutePath(route);
-    // Studio set to another workspace than the open one builds there: the conversation is made
-    // in it, private, so what its first save creates belongs to that workspace.
-    const elsewhere =
-      buildWorkspace !== undefined && buildWorkspace.workspaceId !== activeCollaborationWorkspaceId
-        ? buildWorkspace.workspaceId
-        : undefined;
-    // Studio set to "Instance": the conversation is made with that target, so its first save
-    // creates an agent, skill or guardrail for the instance, where the person may, and is
-    // refused where not (studio-chat-entry.md, section 4a). The target is set only here.
-    const forInstance = creationScope?.owner === "instance";
-    if (!ownConversations || elsewhere !== undefined || forInstance) {
-      // The members would read a new conversation here: the build starts in a private one.
-      startPrivateConversationWith(prompt, true, {
-        ...(elsewhere === undefined ? {} : { workspaceId: elsewhere }),
-        ...(forInstance ? { creationTarget: "instance" as const } : {})
-      })
-        .then((conversationId) => agentOpens.startedFrom(conversationId, startedFrom))
-        .catch(() =>
-          setNotice(createTranslationContext(activeLocale).t("conversationPrivateStartFailed"))
-        );
-      return;
-    }
-    draftController.setDraft({ conversationId: undefined }, prompt);
-    newStartedFrom.current = startedFrom;
-    dock.show(undefined);
-    setNotice(undefined);
-    chrome.requestComposerFocus();
-  }
-  const buildWithAgent = buildingAgentName === undefined ? undefined : startBuilding;
-  const editWithAgent = editWithBuildingAgent(
-    buildingAgentName,
+  const dockChat = useChatDock({
+    route,
+    docked,
+    dock,
+    chrome,
+    draftController,
+    config,
+    activeAgentName,
+    openWorkspace: collaborationWorkspace.activeCollaborationWorkspace,
+    collaborationWorkspaceId: activeCollaborationWorkspaceId,
+    platformContext,
+    user: meQuery.data,
+    locale: activeLocale,
+    running: selectedConversationRunning,
+    setNotice,
     setNewConversationAgentName,
-    (subject, workspaceId, options) =>
-      startConversationAbout(subject, undefined, workspaceId, options)
-  );
-  // The kind a new conversation in the dock builds, and where what it creates will belong: the
-  // workspace Studio is set to, else the open one.
-  const dockKind = docked
-    ? dockBuildKind(
-        route,
-        config?.agents.find((agent) => agent.name === activeAgentName)?.buildsAssets === true
-      )
-    : undefined;
-  const dockTarget =
-    dockKind === undefined || (openWorkspace === undefined && buildWorkspace === undefined)
-      ? undefined
-      : dockCreationTarget({
-          kind: dockKind,
-          owners: platformContextQuery.data?.kinds.find((kind) => kind.kind === dockKind)?.owners,
-          ...(creationScope?.owner === "instance"
-            ? { instance: { mayCreate: creationScope.mayCreate } }
-            : {}),
-          workspaceName:
-            buildWorkspace?.workspaceName ??
-            (openWorkspace === undefined
-              ? undefined
-              : collaborationWorkspaceDisplayName(
-                  openWorkspace,
-                  meQuery.data?.displayLabel || meQuery.data?.email || undefined,
-                  createTranslationContext(activeLocale).t
-                ))
-        });
-  // What the page on screen offers the chat: a conversation about its asset, or one that builds
-  // a new one. The page head's "Chat" and the dock's "New chat" ask it first.
-  const [pageChat, offerPageChat] = useState<DockPageChat | undefined>();
-  /** An empty dock with the agent that builds, where one is offered, else the chosen agent. */
-  function openFreshDock() {
-    if (buildingAgentName !== undefined) {
-      startBuilding("");
-      return;
-    }
-    dock.show(undefined);
-    setNotice(undefined);
-    chrome.requestComposerFocus();
-  }
-  /**
-   * The page head's "Chat": a conversation whose answer still runs comes back first; then the
-   * page's own conversation, about its asset; then the dock's last one; else an empty dock.
-   */
-  function openChat() {
-    if (dock.open) return;
-    if (dock.conversationId !== undefined && selectedConversationRunning) {
-      dock.reopen();
-    } else if (pageChat !== undefined) {
-      pageChat
-        .start({ fresh: false })
-        .then((started) => {
-          if (started === false) openLastDock();
-        })
-        .catch(() => undefined);
-    } else {
-      openLastDock();
-    }
-  }
-  function openLastDock() {
-    if (dock.last !== undefined) {
-      dock.reopen();
-    } else {
-      openFreshDock();
-    }
-  }
-  /** The dock's "New chat": a new conversation for the page, never the one it holds. */
-  function newChat() {
-    if (pageChat !== undefined) {
-      pageChat.start({ fresh: true }).catch(() => undefined);
-    } else {
-      openFreshDock();
-    }
-  }
+    startPrivateConversationWith,
+    startConversationAbout,
+    startedFrom: (conversationId, from) => agentOpens.startedFrom(conversationId, from)
+  });
+  const { buildingAgentName, buildWithAgent, editWithAgent, dockKind, dockTarget } = dockChat;
   const displayPanelOpen = Boolean(displayPanel.entry && displayPanel.open);
 
   // The shell forgets everything else of the person, as it starts a new session.
@@ -778,53 +470,15 @@ export function useWorkspaceChatModel({
     enabled: isAuthenticated
   });
   const inbox = inboxRailEntry(approvalPendingCountQuery.data);
-  const appRights = useMemo(
-    () =>
-      appsEnabled
-        ? resolveAppRights(platformContextQuery.data, activeCollaborationWorkspaceId)
-        : NO_APP_RIGHTS,
-    [appsEnabled, platformContextQuery.data, activeCollaborationWorkspaceId]
-  );
-  // Where "Teilen…" of an App or a Workflow may lead: the workspaces the reader knows, as
-  // Studio names them.
-  const sharePlaces = useMemo(
-    () => resolveBuildRights(undefined, platformContextQuery.data).workspaces,
-    [platformContextQuery.data]
-  );
-  const workflowsOpen = workflowsAccess({
-    modules: instanceModules,
-    workspaces: collaborationWorkspacesAvailable,
-    context: platformContextQuery.data
-  });
-  const instanceTimeZone = instanceTimeZoneOf(platformContextQuery.data);
-  const workflowRights = useMemo(
-    () =>
-      resolveWorkflowRights(
-        workflowsOpen === "open" ? platformContextQuery.data : undefined,
-        activeCollaborationWorkspaceId
-      ),
-    [workflowsOpen, platformContextQuery.data, activeCollaborationWorkspaceId]
-  );
-  // With its module off, an address of the Apps or the Workflows area leads to the chat; so does
-  // an address of the Workflows for a person who may read none.
-  const areaClosed =
-    (view === "apps" && instanceModules !== undefined && !appsEnabled) ||
-    (view === "projects" && instanceModules !== undefined && !projectsEnabled) ||
-    (view === "workflows" && workflowsOpen === "closed");
-  const { goToDefaultChat } = routeState;
-  useEffect(() => {
-    if (areaClosed) {
-      goToDefaultChat(activeCollaborationWorkspaceId, { replace: true });
+  const { appRights, sharePlaces, workflowsOpen, instanceTimeZone, workflowRights } = useAreaRights(
+    {
+      areas,
+      collaborationWorkspacesAvailable,
+      collaborationWorkspaceId: activeCollaborationWorkspaceId,
+      view,
+      goToDefaultChat: routeState.goToDefaultChat
     }
-  }, [activeCollaborationWorkspaceId, areaClosed, goToDefaultChat]);
-  // Try on an agent's page sends to the agent under construction, whatever was picked elsewhere.
-  const tryAgentName = docked && dock.tab === "try" ? dock.tryAgent : undefined;
-  const activeAgent = composerAgentFor(config?.agents, {
-    tryAgent: tryAgentName,
-    activeAgentName
-  });
-  const selectedThread =
-    threadQuery.data?.conversation.id === selectedConversationId ? threadQuery.data : undefined;
+  );
   // What an outside reader's composer says of their agent (CHAT-SHARE-6): the agent their turns
   // use where the chat's own is not open to them, or that none is, and Send waits.
   const readerNote = outsideReaderNote({
@@ -834,15 +488,6 @@ export function useWorkspaceChatModel({
     creator: selectedThread?.conversation.createdByDisplayLabel,
     t: createTranslationContext(activeLocale).t
   });
-  // A run the model provider stopped for too many requests offers its conversation's owner to go
-  // on once the wait is over (T6), beside the notice of that run only.
-  const noticeContinue =
-    notice === undefined &&
-    visibleNotice !== undefined &&
-    meQuery.data?.id !== undefined &&
-    selectedThread?.conversation.createdByUserId === meQuery.data.id
-      ? rateLimitContinueOffer(controller.error, controller.activeRun?.run)
-      : undefined;
   // The agent's proposal of a new Connection opens its dialog beside the conversation, for a
   // person who may create Connections (CHAT-CONN-1).
   const { openPage: openDockedPage } = dock;
@@ -880,53 +525,6 @@ export function useWorkspaceChatModel({
     ...(controlPlane.mayWriteConnections ? { openProposal } : {}),
     openOwnServerProposal
   });
-  const modelPicks = conversationModelPicks({
-    agent: activeAgent,
-    changed: selectedConversationId
-      ? changedConversationModelPicks[selectedConversationId]
-      : undefined,
-    latestRun: selectedThread?.modelSelection,
-    userDefault: changedUserModelPicks ?? modelPreferenceQuery.data ?? NO_MODEL_PICKS
-  });
-  // MODEL-REGION-3: the conversation holds data from personal connections, as its thread says.
-  const conversationPersonalData = selectedThread?.personalData === true;
-  // T30: the agent of each run, the one underway too before the thread is read again.
-  const threadRunAgents = selectedThread?.runAgents;
-  const activeRunInput = controller.activeRun?.run.inputMessageId;
-  const activeRunAgent = controller.activeRun?.run.agentName;
-  const runAgents = useMemo(
-    () => withRunUnderway(threadRunAgents ?? [], activeRunInput, activeRunAgent),
-    [activeRunAgent, activeRunInput, threadRunAgents]
-  );
-  const activeRunOwner = controller.activeRun?.run.ownerUserId;
-  const runSenders = useMemo(
-    () => turnSenders(threadRunAgents ?? [], activeRunInput, activeRunOwner),
-    [activeRunInput, activeRunOwner, threadRunAgents]
-  );
-  const { selectableModels, selectedModel, noModelAllowed } = agentModelSelection(
-    activeAgent,
-    modelPicks.modelBindingId,
-    conversationPersonalData
-  );
-  // A change applies to the conversation on screen and becomes the default for new ones.
-  const changeModelPicks = (picks: ModelPicks) => {
-    if (selectedConversationId) {
-      setChangedConversationModelPicks((changed) => ({
-        ...changed,
-        [selectedConversationId]: picks
-      }));
-    }
-    setChangedUserModelPicks(picks);
-    void client.me.model_preference.set({ body: picks }).catch(() => undefined);
-  };
-  const selectedModelBindingId = selectedModel?.bindingId;
-  const reasoningEffortSelection = modelReasoningEffortSelection(
-    selectedModel,
-    modelPicks.reasoningEfforts
-  );
-  const configuredCompactThresholdTokens =
-    selectedModel?.compactThresholdTokens ?? activeAgent?.compactThresholdTokens;
-
   // A layout effect: it runs before the effects of the thread, so what the next conversation
   // opens opens after this close and not before it. A conversation that goes into the dock
   // leaves what stood beside it too: the page takes that room.
@@ -934,36 +532,12 @@ export function useWorkspaceChatModel({
     displayPanel.close();
   }, [displayPanel.close, selectedConversationId, docked]);
 
-  const documentTitle = config?.ui.title
-    ? createEnvironmentDocumentTitle(config.ui.title, config.clientInstance.environment)
-    : undefined;
+  useDocumentBranding(config, manageDocumentTitle);
 
-  useEffect(() => {
-    if (!manageDocumentTitle || !documentTitle) {
-      return undefined;
-    }
-    const previousTitle = document.title;
-    document.title = documentTitle;
-    return () => {
-      if (document.title === documentTitle) {
-        document.title = previousTitle;
-      }
-    };
-  }, [documentTitle, manageDocumentTitle]);
-
-  useEffect(() => {
-    if (!manageDocumentTitle) {
-      return;
-    }
-    if (config?.ui.faviconUrl) {
-      applyFavicon(config.ui.faviconUrl);
-    }
-  }, [config?.ui.faviconUrl, manageDocumentTitle]);
-
-  const deleteConversationMutation = useDeleteConversationMutation({
+  const conversationChanges = useChatConversationChanges({
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     selectedConversationId,
-    clearConversationUploads: draftAttachmentController.clearConversationUploads,
+    clearConversationUploads: attachments.clearConversationUploads,
     onDeletedActiveConversation: (nextSelectedConversationId) => {
       if (docked) {
         // The dock does not take another conversation in the place of one that is gone.
@@ -978,122 +552,42 @@ export function useWorkspaceChatModel({
       }
       goToActiveCollaborationWorkspaceChat({ replace: true });
     },
-    onDeletedConversation: () => setNotice(undefined),
-    onErrorMessage: setNotice
-  });
-  const renameConversationMutation = useRenameConversationMutation({
-    collaborationWorkspaceId: activeCollaborationWorkspaceId,
-    onErrorMessage: setNotice
+    setNotice
   });
   const signOutMutation = useWorkspaceSignOutMutation({
     apiBaseUrl,
     onSignedOut: leaveSignedOutSession
   });
-  const cancelRunMutation = useCancelRunMutation({
-    collaborationWorkspaceId: activeCollaborationWorkspaceId,
-    onErrorMessage: setNotice
+
+  const send = createChatSend({
+    client,
+    locale: activeLocale,
+    onNewConversationRoute: route.kind === "new-conversation",
+    selectedConversationId,
+    clearActiveDraft: activeDraft.clearDraft,
+    clearDraft: (conversationId) => draftController.clearDraft({ conversationId }),
+    clearConversationUploads: attachments.clearConversationUploads,
+    workspaceCache,
+    conversationListRefresh,
+    agentOpens,
+    takeNewStartedFrom: dockChat.takeNewStartedFrom,
+    showConversation: showConversationInActiveCollaborationWorkspace,
+    showCreatedConversation,
+    onSent: () => {
+      setNotice(undefined);
+      setPrivateStartIn(undefined);
+    }
   });
-
-  function cancelSelectedRun() {
-    if (
-      !selectedConversationId ||
-      !controller.activeRun ||
-      !isLiveRunStatus(controller.activeRun.run.status)
-    ) {
-      return;
-    }
-    cancelRunMutation.mutate({
-      conversationId: selectedConversationId,
-      runId: controller.activeRun.run.id
-    });
-  }
-
-  function conversationStarted(conversationId: string) {
-    showConversationInActiveCollaborationWorkspace(conversationId, {
-      replace: route.kind === "new-conversation"
-    });
-    setNotice(undefined);
-    setPrivateStartIn(undefined);
-    workspaceCache.invalidateConversationStarted(conversationId);
-  }
-
-  function messageSubmitted(conversationId: string) {
-    activeDraft.clearDraft();
-    draftController.clearDraft({ conversationId });
-    workspaceCache.clearDraftAttachments(conversationId);
-    draftAttachmentController.clearConversationUploads(conversationId);
-    workspaceCache.invalidateConversationResources(conversationId);
-  }
-
-  function runStarted(response: StartConversationRunResponse) {
-    agentOpens.sent(response.run.id);
-    // The first message of a dock a New button opened: the list stays where its opens move on.
-    const startedFrom = newStartedFrom.current;
-    if (startedFrom !== undefined && selectedConversationId === undefined) {
-      agentOpens.startedFrom(response.conversation.id, startedFrom);
-    }
-    newStartedFrom.current = undefined;
-    // A Try run stays out of Recent and the address, whatever the dock shows by now.
-    acceptStartedRun(response, {
-      cache: (listed) => workspaceCache.cacheRunStarted(response, { listed }),
-      show: () =>
-        showCreatedConversation(response.conversation, {
-          replace: route.kind === "new-conversation"
-        }),
-      list: () => conversationListRefresh.runAccepted(response)
-    });
-    setNotice(undefined);
-    setPrivateStartIn(undefined);
-  }
-
-  /**
-   * Sends a message as the person to a conversation they are in, with its agent, queued behind
-   * a run that goes: the New connection dialog's word that the Connection the agent proposed is
-   * connected (CHAT-CONN-1). Its run is this tab's, so its opens move the person on.
-   */
-  async function tellConversation(
+  // Declared as a function: the control plane takes it before the send is made.
+  function tellConversation(
     to: { conversationId: string; agentName?: string },
     text: string
   ): Promise<void> {
-    const response = await sendProductConversationMessage({
-      conversationId: to.conversationId,
-      client,
-      idempotencyKey: createRunIdempotencyKey(),
-      locale: activeLocale,
-      text,
-      ...(to.agentName === undefined ? {} : { agentName: to.agentName })
-    });
-    if ("followUp" in response) {
-      await workspaceCache.refreshThreadSnapshot(response.followUp.conversationId);
-      return;
-    }
-    agentOpens.sent(response.run.id);
-    workspaceCache.cacheRunStarted(response);
-    conversationListRefresh.runAccepted(response);
-  }
-
-  function streamError(conversationId: string, message: string, viewed: boolean) {
-    const visible = viewed || routeState.isConversationVisible(conversationId);
-    if (visible) {
-      setNotice(message);
-    }
-    workspaceCache.invalidateStreamError(conversationId);
+    return send.tell(to, text);
   }
 
   return {
-    dockChat: {
-      open: openChat,
-      newChat,
-      builds: buildingAgentName !== undefined,
-      startPageChat:
-        pageChat === undefined
-          ? undefined
-          : () => {
-              pageChat.start({ fresh: true }).catch(() => undefined);
-            },
-      offerPageChat,
-      offerCreationScope
-    },
+    dockChat: dockChat.dockChat,
     auth: {
       apiBaseUrl,
       user: meQuery.data,
@@ -1121,15 +615,12 @@ export function useWorkspaceChatModel({
       theme,
       activeAgentName,
       ownAgentsElsewhere,
-      activeAgentLoading:
-        selectedConversationId !== undefined &&
-        conversationAgentPicks[selectedConversationId] === undefined &&
-        selectedThread === undefined,
-      selectAgentName,
+      activeAgentLoading: picks.activeAgentLoading,
+      selectAgentName: picks.selectAgentName,
       selectLocale,
       toggleTheme,
-      attachmentsEnabled,
-      attachmentAccept
+      attachmentsEnabled: attachments.enabled,
+      attachmentAccept: attachments.accept
     },
     route: {
       route,
@@ -1151,39 +642,28 @@ export function useWorkspaceChatModel({
     conversationRail: {
       conversations,
       openConversation,
-      hasMoreConversations: railConversations.hasMore,
-      loadingMoreConversations: railConversations.loadingMore,
-      loadMoreConversationsFailed: railConversations.loadMoreFailed,
-      loadMoreConversations: railConversations.loadMore,
-      conversationsStatus:
-        conversationsQuery.data !== undefined
-          ? "ready"
-          : conversationsQuery.isError
-            ? "failed"
-            : // A query that waits for its workspace is not loading yet, and shows as loading.
-              "loading",
-      // A reload that fails again shows in the state of the query.
-      reloadConversations: () => {
-        conversationsQuery.refetch().catch(() => undefined);
-      },
+      hasMoreConversations: list.hasMore,
+      loadingMoreConversations: list.loadingMore,
+      loadMoreConversationsFailed: list.loadMoreFailed,
+      loadMoreConversations: list.loadMore,
+      conversationsStatus: list.status,
+      reloadConversations: list.reload,
       // The rail marks the conversation of the chat route; beside a page, the page's row is the
       // current one, and the dock's conversation is only in the dock.
       selectedConversationId: docked ? undefined : selectedConversationId,
       inbox,
       agents: agentsRowShown(collaborationWorkspacesAvailable, workspaceAgentsQuery.data),
       apps: appsRowShown(appsEnabled, workspaceAgentsQuery.data),
-      workflows: workflowsRowShown(workflowsOpen, platformContextQuery.data),
+      workflows: workflowsRowShown(workflowsOpen, platformContext),
       scheduled: collaborationWorkspacesAvailable,
       projects: projectsEnabled,
       view,
       creatingConversation: false,
-      deletingConversation: deleteConversationMutation.isPending,
+      deletingConversation: conversationChanges.deleting,
       canMoveConversation: collaborationWorkspace.canMoveConversation,
       startNewConversation,
       selectConversation,
-      renameConversation: async (conversationId, title) => {
-        await renameConversationMutation.mutateAsync({ conversationId, title });
-      },
+      renameConversation: conversationChanges.rename,
       moveConversation: (conversationId) => {
         const conversation = [...conversations, openConversation].find(
           (candidate) => candidate?.id === conversationId
@@ -1192,7 +672,7 @@ export function useWorkspaceChatModel({
           collaborationWorkspace.openMoveConversationDialog(conversation);
         }
       },
-      deleteConversation: (conversationId) => deleteConversationMutation.mutate(conversationId),
+      deleteConversation: conversationChanges.remove,
       selectWorkspaceView: (nextView) => {
         // The agents, the Apps, the Workflows and the scheduled prompts of the open workspace:
         // the row has no address without one.
@@ -1315,53 +795,37 @@ export function useWorkspaceChatModel({
       completedRunProjections: controller.completedRunProjections,
       messagesLoaded,
       snapshotStatus: selectedConversationId ? controller.snapshotStatus : "ready",
-      notice: visibleNotice,
-      ...(noticeReport ? { noticeReport } : {}),
-      ...(noticeContinue ? { noticeContinue } : {}),
+      notice: runNotice.notice,
+      ...(runNotice.report ? { noticeReport: runNotice.report } : {}),
+      ...(runNotice.continueOffer ? { noticeContinue: runNotice.continueOffer } : {}),
       draft: activeDraft.draft,
       composerFocusRequestId: chrome.composerFocusRequestId,
       locale: activeLocale,
       selectedAgentName: tryAgentName ?? activeAgentName,
-      selectableModels,
-      personalData: conversationPersonalData,
-      noModelForPersonalData: noModelAllowed,
-      selectedModelBindingId,
-      selectedReasoningEffort: reasoningEffortSelection.reasoningEffort,
-      requestedReasoningEffort: reasoningEffortSelection.requested,
+      selectableModels: picks.selectableModels,
+      personalData: picks.personalData,
+      noModelForPersonalData: picks.noModelAllowed,
+      selectedModelBindingId: picks.selectedModelBindingId,
+      selectedReasoningEffort: picks.selectedReasoningEffort,
+      requestedReasoningEffort: picks.requestedReasoningEffort,
       showContextIndicator: preferences.showContextIndicator,
       contextSnapshot: resolveContextUsage(
         messages,
-        configuredCompactThresholdTokens,
+        picks.compactThresholdTokens,
         controller.activeRun?.projection
       ),
-      selectAgentName,
-      // Picking the agent's own model is not a pick: the next agent then uses its own model too.
-      selectModelBindingId: (modelBindingId) => {
-        if (modelBindingId !== selectedModelBindingId) {
-          setNotice(undefined);
-          setAnsweredRunId(endedRunId);
-        }
-        changeModelPicks({
-          ...(modelBindingId && modelBindingId !== selectableModels[0]?.bindingId
-            ? { modelBindingId }
-            : {}),
-          reasoningEfforts: modelPicks.reasoningEfforts
-        });
-      },
-      selectReasoningEffort: (modelBindingId, effort) =>
-        changeModelPicks({
-          ...modelPicks,
-          reasoningEfforts: { ...modelPicks.reasoningEfforts, [modelBindingId]: effort }
-        }),
-      draftAttachments: draftAttachmentController.draftAttachments,
-      localUploadingAttachments: draftAttachmentController.visibleUploadingAttachments,
+      selectAgentName: picks.selectAgentName,
+      selectModelBindingId: picks.selectModelBindingId,
+      selectReasoningEffort: picks.selectReasoningEffort,
+      draftAttachments: attachments.draftAttachments,
+      localUploadingAttachments: attachments.uploading,
       conversationRunning: selectedConversationRunning,
       activeRun: controller.activeRun,
-      runAgents,
-      runSenders,
-      followUpSource,
+      runAgents: stream.runAgents,
+      runSenders: stream.runSenders,
+      followUpSource: stream.followUpSource,
       sendBlock: workspaceSendBlock({
-        attachmentBlockedReason: draftAttachmentController.sendBlockedReason,
+        attachmentBlockedReason: attachments.sendBlockedReason,
         selectedConversationId,
         collaborationWorkspacesAvailable,
         activeCollaborationWorkspaceId,
@@ -1370,21 +834,21 @@ export function useWorkspaceChatModel({
         workspacesListed: collaborationWorkspace.collaborationWorkspaces.length > 0,
         locale: activeLocale,
         usageLimitReason,
-        noModelForPersonalData: noModelAllowed
+        noModelForPersonalData: picks.noModelAllowed
       }),
-      attachmentsEnabled,
-      attachmentAccept,
-      fileDropzone,
+      attachmentsEnabled: attachments.enabled,
+      attachmentAccept: attachments.accept,
+      fileDropzone: attachments.fileDropzone,
       changeDraft: activeDraft.setDraft,
-      selectFiles: draftAttachmentController.onFilesSelected,
-      sendStagedFiles: draftAttachmentController.sendStagedFiles,
-      removeDraftAttachment: draftAttachmentController.onRemoveDraftAttachment,
-      retryDraftAttachment: draftAttachmentController.onRetryDraftAttachment,
-      conversationStarted,
-      messageSubmitted,
-      runStarted,
-      streamError,
-      cancelSelectedRun,
+      selectFiles: attachments.select,
+      sendStagedFiles: attachments.sendStaged,
+      removeDraftAttachment: attachments.remove,
+      retryDraftAttachment: attachments.retry,
+      conversationStarted: send.conversationStarted,
+      messageSubmitted: send.messageSubmitted,
+      runStarted: send.runStarted,
+      streamError: stream.streamError,
+      cancelSelectedRun: stream.cancelSelectedRun,
       continuePrivately: async (prompt: string) => {
         try {
           continuePrivatelyWith(prompt);
@@ -1440,7 +904,7 @@ export function useWorkspaceChatModel({
       openRoute: (route) => routeState.showRoute(route),
       resultFeedback: configQuery.data?.modules.feedback?.enabled === true,
       places: inboxPlaces({
-        context: platformContextQuery.data,
+        context: platformContext,
         workspaces: collaborationWorkspace.collaborationWorkspaces,
         ownerLabel: meQuery.data && (meQuery.data.displayLabel || meQuery.data.email),
         appsOpen: appsEnabled,
@@ -1450,16 +914,4 @@ export function useWorkspaceChatModel({
   };
 }
 
-const NO_CONVERSATIONS: readonly ConversationListItem[] = [];
 const NO_RUN_PROJECTIONS: Readonly<Record<string, AgentRunProjection>> = {};
-
-const NO_CONTEXT_WORKSPACES: Pick<PlatformContext, "workspaces"> = { workspaces: [] };
-
-/** The Shared Workspaces of the context the person is no member of; undefined until read. */
-function buildingWorkspacesOf(
-  context: Pick<PlatformContext, "workspaces"> | undefined
-): BuildingWorkspace[] | undefined {
-  return context?.workspaces.filter(
-    (workspace) => workspace.kind === "shared" && !workspace.member
-  );
-}
