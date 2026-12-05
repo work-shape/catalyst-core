@@ -3,7 +3,6 @@ import {
   WORKSPACE_BUNDLES,
   asCollaborationWorkspaceId,
   asUserId,
-  auditActorFromUser,
   createAuthorizer,
   type ApprovalRequestContext,
   type ApprovalRequestHandler,
@@ -192,15 +191,12 @@ export function createGrantRequestHandler(
         scopeId: workspaceId,
         grantedBy: asUserId(approver.id)
       });
-      await stores.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "permission.granted",
-        status: "success",
-        actor: auditActorFromUser(approver),
-        subject: grant.id,
-        correlationId: context.correlationId,
-        metadata: { ...grantAuditMetadata(grant), requestId: context.requestId }
-      });
+      await stores.audit
+        .recorder({ clientInstanceId, actor: approver, correlationId: context.correlationId })
+        .record("permission.granted", {
+          subject: grant.id,
+          payload: { ...grantAuditMetadata(grant), requestId: context.requestId }
+        });
       return { status: "granted", grantId: grant.id };
     }
   };

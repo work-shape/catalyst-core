@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { AdoptAssetRepositoryResponse } from "@work-shape/catalyst-api-contract";
 import {
   AppError,
-  auditActorFromIdentity,
   isAppError,
   isOperationRunId,
   type AuditActor,
@@ -111,13 +110,9 @@ export async function adoptAssetRepositories(
       answer.adopted += 1;
       answer.adoptedAssetIds.push(asset.id);
       const all = await revisionsOf(options, kind, asset);
-      await call.audit.record({
-        type: "asset.repository_adopted",
-        status: "success",
-        actor: auditActorFromIdentity(call.actor),
+      await call.audit.record("asset.repository_adopted", {
         subject: asset.id,
-        correlationId: call.correlationId,
-        metadata: {
+        payload: {
           assetId: asset.id,
           revisions: all.length,
           commits: all.filter((revision) => revision.config !== null).length

@@ -1,5 +1,4 @@
 import {
-  auditActorFromUser,
   type AuthenticatedUser,
   type Conversation,
   type ConversationId
@@ -30,13 +29,9 @@ export async function renameChatConversation(
   if (unchanged) {
     return updated;
   }
-  await options.auditRecorder.record({
-    type: "conversation.renamed",
-    status: "success",
-    actor: auditActorFromUser(user),
+  await options.auditRecorder.bind({ actor: user, correlationId }).record("conversation.renamed", {
     subject: conversationId,
-    correlationId,
-    metadata: {
+    payload: {
       previousTitleLength: conversation.title.length,
       titleLength: title.length
     }

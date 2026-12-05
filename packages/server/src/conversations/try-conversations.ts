@@ -85,18 +85,16 @@ export class TryConversations {
       ).toISOString()
     });
     if (created) {
-      await this.options.auditRecorder.record({
-        type: "conversation.created",
-        status: "success",
-        actor: auditActorFromIdentity(actor),
-        subject: conversation.id,
-        correlationId: call.correlationId,
-        metadata: {
-          retainedUntil: conversation.retainedUntil,
-          preview: true,
-          agentId: agent.id
-        }
-      });
+      await this.options.auditRecorder
+        .bind({ actor, correlationId: call.correlationId })
+        .record("conversation.created", {
+          subject: conversation.id,
+          payload: {
+            retainedUntil: conversation.retainedUntil,
+            preview: true,
+            agentId: agent.id
+          }
+        });
     }
     return conversation;
   }

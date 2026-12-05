@@ -19,7 +19,7 @@ import {
 } from "./support/access-instance";
 import { testServerOptions } from "./support/test-instance";
 import { withTestSql } from "./support/test-sql";
-import { createTestToolRunner, recordedAuditEvent } from "./support/tool-runner";
+import { answeringAuditRecorder, createTestToolRunner } from "./support/tool-runner";
 
 // RECALL-2: from a chat in a project, the agent searches and reads the project's other chats,
 // those the person reads, and nothing else: no chat of another project, of no project or of
@@ -199,12 +199,7 @@ describe("the agent's search and read of its project's other chats", () => {
     run = createTestToolRunner({
       registry: new ToolRegistry({ tools }),
       getAgentToolNames: () => tools.map((definition) => definition.name),
-      auditRecorder: {
-        record: (input) => {
-          audit.push(input);
-          return Promise.resolve(recordedAuditEvent(clientInstanceId, input));
-        }
-      },
+      auditRecorder: answeringAuditRecorder(clientInstanceId, (row) => audit.push(row)),
       logger: {
         debug: (...line: unknown[]) => logged.push(line),
         info: (...line: unknown[]) => logged.push(line),

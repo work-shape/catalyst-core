@@ -1,7 +1,7 @@
 import {
   isAppError,
   type AppError,
-  type AuditActor,
+  type AuditCall,
   type ClientInstanceId,
   type PlatformStores,
   type WorkflowRun,
@@ -37,7 +37,8 @@ export type RunOrigin = Pick<WorkflowRun, "trigger" | "startedBy" | "correlation
     | "labels"
     | "continuation"
   > & {
-    actor: AuditActor;
+    /** Who starts the run, as its start is audited. */
+    audit: Pick<AuditCall, "actor" | "recordedActor">;
     /** The bounds of the parent of a child run: the child counts against its root's slots. */
     parentLimits?: WorkflowRunBounds;
   };
@@ -93,7 +94,7 @@ export function createScheduledStart(options: ScheduledStartOptions) {
           scheduledFor: due,
           // Nobody is present at a due time: the run is started as its own principal.
           startedBy: { kind: "service_principal", id: principal.id, label: principal.displayLabel },
-          actor: principalActor({ principal }),
+          audit: { recordedActor: principalActor({ principal }) },
           correlationId
         });
         return run ? { outcome: "started" as const } : { outcome: "fired" as const };

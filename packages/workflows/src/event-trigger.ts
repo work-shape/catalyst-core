@@ -135,18 +135,19 @@ export function createEventTrigger(options: EventTriggerOptions): RegisteredJobH
     slots: 1,
     async run(job, control) {
       const { payload } = job;
+      const audit = stores.audit.recorder({
+        clientInstanceId,
+        recordedActor: { displayLabel: "platform event", roles: [] },
+        correlationId: job.correlationId
+      });
       if (!isWorkflowTriggerEventName(payload.name)) return;
       // An event that waited too long, such as while its job stood, is history: it starts no run.
       const age = now().getTime() - Date.parse(payload.occurredAt);
       if (!(age <= WORKFLOW_TRIGGER_EVENT_MAX_AGE_MS)) {
-        await stores.audit.appendAuditEvent({
-          clientInstanceId,
-          type: "workflow.event_dropped",
+        await audit.record("workflow.event_dropped", {
           status: "failed",
-          actor: { displayLabel: "platform event", roles: [] },
           subject: payload.sourceId,
-          correlationId: job.correlationId,
-          metadata: { event: payload.name, eventId: payload.eventId, reason: "event_expired" }
+          payload: { event: payload.name, eventId: payload.eventId, reason: "event_expired" }
         });
         return;
       }
@@ -161,14 +162,10 @@ export function createEventTrigger(options: EventTriggerOptions): RegisteredJobH
         data: payload.data
       };
       const dropped = (asset: string, reason: string) =>
-        stores.audit.appendAuditEvent({
-          clientInstanceId,
-          type: "workflow.event_dropped",
+        audit.record("workflow.event_dropped", {
           status: "failed",
-          actor: { displayLabel: "platform event", roles: [] },
           subject: asset,
-          correlationId: job.correlationId,
-          metadata: { event: event.name, eventId: event.id, reason }
+          payload: { event: event.name, eventId: event.id, reason }
         });
       for await (const page of workflowDefinitionPages(definitions)) {
         for (const summary of page) {
@@ -213,7 +210,7 @@ export function createEventTrigger(options: EventTriggerOptions): RegisteredJobH
                 id: principal.id,
                 label: principal.displayLabel
               },
-              actor: principalActor({ principal }),
+              audit: { recordedActor: principalActor({ principal }) },
               correlationId: job.correlationId
             })
           );

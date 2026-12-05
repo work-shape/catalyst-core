@@ -7,7 +7,6 @@ import {
   asToolCallId,
   createOperationRegistry,
   createPlatformId,
-  NoopAuditRecorder,
   type ActorAccess,
   type AuthenticatedUser,
   type ConfigAssetRecord,
@@ -24,6 +23,7 @@ import { registerModuleOperations } from "@work-shape/catalyst-server";
 import { WORKFLOW_TEST_TOOL_NAMES } from "@work-shape/catalyst-tool-execution";
 import type { WorkflowCapabilities } from "@work-shape/catalyst-workflows";
 import { connection, fixtureConnectorType } from "./support/connections";
+import { withNoopAudit } from "./support/access";
 
 // Acceptance check 150 (WF-FIT): `workflows.capabilities` lists the image's packages, every
 // ceiling with its key, per Connection the operations a Workflow reaches, and what is not
@@ -151,22 +151,22 @@ async function capabilitiesOperation() {
   ]);
   const binding = await registry.resolve("workflows.capabilities");
   if (!binding) throw new Error("workflows.capabilities is not registered");
-  const contextOf = (access: ActorAccess): OperationExecutionContext => ({
-    actor: user,
-    origin: {
-      kind: "agent",
-      agentName: "builder",
-      agentRunId: asAgentRunId("agent-run"),
-      conversationId: createPlatformId<"ConversationId">("conversation"),
-      toolCallId: asToolCallId("tool-call"),
-      toolName: "workflows.capabilities"
-    },
-    runId: createPlatformId<"OperationRunId">("oprun"),
-    correlationId: "correlation",
-    runtime: {},
-    access,
-    audit: new NoopAuditRecorder()
-  });
+  const contextOf = (access: ActorAccess): OperationExecutionContext =>
+    withNoopAudit({
+      actor: user,
+      origin: {
+        kind: "agent",
+        agentName: "builder",
+        agentRunId: asAgentRunId("agent-run"),
+        conversationId: createPlatformId<"ConversationId">("conversation"),
+        toolCallId: asToolCallId("tool-call"),
+        toolName: "workflows.capabilities"
+      },
+      runId: createPlatformId<"OperationRunId">("oprun"),
+      correlationId: "correlation",
+      runtime: {},
+      access
+    });
   return {
     authorize: (access: ActorAccess) =>
       binding.authorize?.({}, { ...contextOf(access), resource: undefined }),

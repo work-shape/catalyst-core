@@ -3,7 +3,6 @@ import {
   BUILT_IN_ROLES,
   asCollaborationWorkspaceId,
   asUserId,
-  auditActorFromIdentity,
   createPlatformId,
   isAuthenticatedServicePrincipal,
   isBuiltInRole,
@@ -14,6 +13,7 @@ import {
   isSuperadmin,
   isSuperadminGrantedAction,
   type ActorAccess,
+  type AuditEventName,
   type AuthenticatedIdentity,
   type AuthenticatedUser,
   type BuiltInRole,
@@ -313,13 +313,9 @@ export class RoleWorkflow {
         })
       };
     });
-    await context.audit.record({
-      type: "role.pending_decided",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
+    await context.audit.record("role.pending_decided", {
       subject: roleId,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         roleId,
         action: decided.action,
         change: decided.change,
@@ -448,26 +444,19 @@ export class RoleWorkflow {
   /** The actor, the role, and the grants removed and added with action and scope. */
   private async record(
     context: RoleWriteContext,
-    type: string,
+    type: AuditEventName,
     role: RoleRecord,
     removed: readonly RoleGrant[],
     added: readonly RoleGrant[]
   ): Promise<void> {
-    const metadata: JsonObject = {
+    const payload: JsonObject = {
       roleId: role.id,
       name: role.name,
       builtIn: role.builtIn,
       added: added.map(grantMetadata),
       removed: removed.map(grantMetadata)
     };
-    await context.audit.record({
-      type,
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
-      subject: role.id,
-      correlationId: context.correlationId,
-      metadata
-    });
+    await context.audit.record(type, { subject: role.id, payload });
   }
 }
 

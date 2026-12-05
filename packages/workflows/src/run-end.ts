@@ -3,7 +3,7 @@ import {
   WORKFLOW_ENDED_STATUSES,
   workflowStepsDeep,
   isWorkflowRunEnded,
-  type AuditActor,
+  type CallAudit,
   type ClientInstanceId,
   type JsonValue,
   type PlatformStores,
@@ -36,7 +36,7 @@ export function createRunEnd(options: {
       error?: WorkflowRunError;
       cancelledBy?: WorkflowRun["cancelledBy"];
     },
-    audit: { actor: AuditActor; correlationId: string }
+    audit: CallAudit
   ): Promise<boolean> {
     const finishedAt = now().toISOString();
     const ended = await tx.workflowRuns.endRun({
@@ -73,14 +73,9 @@ export function createRunEnd(options: {
         ))
       )
         continue;
-      await tx.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "workflow_run.cancelled",
-        status: "success",
-        actor: audit.actor,
+      await audit.record("workflow_run.cancelled", {
         subject: locked.id,
-        correlationId: audit.correlationId,
-        metadata: {
+        payload: {
           workflow: locked.workflow,
           definitionRevisionId: locked.definitionRevisionId,
           stepRunCount: locked.stepRunCount,

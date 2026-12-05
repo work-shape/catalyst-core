@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  NoopAuditRecorder,
   createPlatformId,
   asUserId,
   type AuthenticatedUser,
   type JsonObject
 } from "@work-shape/catalyst-core";
-import { accessOf } from "./support/access";
+import { accessOf, withNoopAudit } from "./support/access";
 import { required } from "./support/assertions";
 import { dataFlowManifest } from "./support/workflow-data-flows";
 import { useDataStoreWorld } from "./support/data-store-world";
@@ -73,7 +72,7 @@ describe("data flow provenance", () => {
     );
     return operation.execute(
       {},
-      {
+      withNoopAudit({
         runId: createPlatformId<"OperationRunId">("opr"),
         actor: user,
         origin: { kind: "user" },
@@ -96,9 +95,8 @@ describe("data flow provenance", () => {
               ]
             : []
         }),
-        audit: new NoopAuditRecorder(),
         runtime: {}
-      }
+      })
     );
   }
   it("derives published data writers at every depth, without following a later draft", async () => {

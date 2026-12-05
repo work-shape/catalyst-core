@@ -3,7 +3,6 @@ import {
   AppError,
   CREDENTIAL_REFUSALS,
   SHARED_CREDENTIAL_SUBJECT,
-  StoreBackedAuditRecorder,
   connectionCallError,
   connectionOAuthReasonOf,
   raceSignal,
@@ -184,7 +183,6 @@ export function createSignInTokens(deps: SignInTokensDeps): SignInTokens {
   const waitMs = deps.waitMs ?? SIGN_IN_REFRESH_WAIT_MS;
   /** The lease owner of this process. */
   const owner = `refresh_${randomUUID()}`;
-  const audit = new StoreBackedAuditRecorder({ clientInstanceId, store: stores.audit });
   /** The refresh under way per binding in this process, which the calls that need it share. */
   const running = new Map<string, Promise<string>>();
   /** The day each binding's use was last noted by this process. */
@@ -224,19 +222,22 @@ export function createSignInTokens(deps: SignInTokensDeps): SignInTokens {
   async function told(refusal: SignInRefusal): Promise<void> {
     const { connection, reason } = refusal;
     try {
-      await audit.record({
-        type: "connection.binding_needs_reconnect",
-        status: "failed",
-        actor: SYSTEM_ACTOR,
-        subject: connection.config.name,
-        reason,
-        correlationId: `sign_in_${randomUUID()}`,
-        metadata: {
-          connectionName: connection.config.name,
-          connectionRevision: connection.revision,
-          ...bindingAuditSubject(refusal.subject ?? SHARED_CREDENTIAL_SUBJECT)
-        }
-      });
+      await stores.audit
+        .recorder({
+          clientInstanceId,
+          recordedActor: SYSTEM_ACTOR,
+          correlationId: `sign_in_${randomUUID()}`
+        })
+        .record("connection.binding_needs_reconnect", {
+          status: "failed",
+          subject: connection.config.name,
+          reason,
+          payload: {
+            connectionName: connection.config.name,
+            connectionRevision: connection.revision,
+            ...bindingAuditSubject(refusal.subject ?? SHARED_CREDENTIAL_SUBJECT)
+          }
+        });
       if (!refusal.subject?.startsWith("user:")) await deps.onRefused?.(refusal);
     } catch {
       deps.logger.warn(

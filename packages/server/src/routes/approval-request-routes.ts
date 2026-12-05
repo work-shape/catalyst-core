@@ -133,12 +133,10 @@ export function registerApprovalRequestRoutes(
           value: "always_allow"
         });
         if (changed) {
-          await recordOperationSettingChanged(options.auditRecorder, {
-            actor: user,
-            correlationId: context.correlationId,
-            operation,
-            value: "always_allow"
-          });
+          await recordOperationSettingChanged(
+            options.auditRecorder.bind({ actor: user, correlationId: context.correlationId }),
+            { actor: user, operation, value: "always_allow" }
+          );
         }
       }
       return view;

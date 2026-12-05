@@ -1,5 +1,6 @@
 import { createAuditingEventEmitter } from "@work-shape/catalyst-server";
 import {
+  bindAudit,
   createAuthorizer,
   createOperationRegistry,
   createPlatformId,
@@ -49,7 +50,7 @@ const silentLogger: Logger = {
 };
 
 /** Records nothing and answers the event a store would have written. */
-export function recordedAuditEvent(
+function recordedAuditEvent(
   clientInstanceId: ClientInstanceId,
   input: Omit<AuditEventInput, "clientInstanceId">
 ): AuditEvent {
@@ -58,6 +59,26 @@ export function recordedAuditEvent(
     id: createPlatformId<"AuditEventId">("audit"),
     clientInstanceId,
     createdAt: new Date().toISOString()
+  };
+}
+
+/**
+ * An instance audit that keeps nothing: each row is handed to `onRow`, as the store would get
+ * it, and answered as the store would have answered it.
+ */
+export function answeringAuditRecorder(
+  clientInstanceId: ClientInstanceId,
+  onRow?: (row: AuditEventInput) => void
+): AuditRecorder {
+  return {
+    bind: (call) =>
+      bindAudit(
+        (row) => {
+          onRow?.(row);
+          return Promise.resolve(recordedAuditEvent(clientInstanceId, row));
+        },
+        { ...call, clientInstanceId }
+      )
   };
 }
 
@@ -75,9 +96,7 @@ export function createTestToolRunner(
   const runnerOf = (clientInstanceId: ClientInstanceId): ToolOperationRunner => {
     const known = runners.get(clientInstanceId);
     if (known) return known;
-    const audit: AuditRecorder = options.auditRecorder ?? {
-      record: (input) => Promise.resolve(recordedAuditEvent(clientInstanceId, input))
-    };
+    const audit: AuditRecorder = options.auditRecorder ?? answeringAuditRecorder(clientInstanceId);
     const registry = createOperationRegistry();
     registerToolOperations(registry, options.registry.list(), {
       clientInstanceId,

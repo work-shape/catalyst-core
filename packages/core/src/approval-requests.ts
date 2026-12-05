@@ -51,7 +51,7 @@ export interface ApprovalTransactionStores {
   /** A shared skill change is saved atomically with its approval decision. */
   agentProposals?: import("./agent-proposals").AgentProposalStore;
   /** What a move writes beside the owner: its audit record and the grants that go with it. */
-  audit?: Pick<AuditEventStore, "appendAuditEvent">;
+  audit?: Pick<AuditEventStore, "recorder">;
   access?: Pick<
     AccessAdministrationStore,
     | "listGrants"

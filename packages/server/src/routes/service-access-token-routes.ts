@@ -1,11 +1,6 @@
 import { apiOperations } from "@work-shape/catalyst-api-contract";
 import { extractApiKey } from "@work-shape/catalyst-auth";
-import {
-  AppError,
-  auditActorFromServicePrincipal,
-  auditActorFromUser,
-  isAuthenticatedServicePrincipal
-} from "@work-shape/catalyst-core";
+import { AppError, isAuthenticatedServicePrincipal } from "@work-shape/catalyst-core";
 import type { Route } from "../http/route";
 import type { ChatServerOptions } from "../types";
 
@@ -25,38 +20,31 @@ export function registerServiceAccessTokenRoutes(route: Route, options: ChatServ
     try {
       issued = await options.serviceAccessToken.exchange.exchange(apiKey);
     } catch (error) {
-      await options.auditRecorder.record({
-        type: "auth.service_access_token_issued",
-        status: "denied",
-        reason: error instanceof AppError ? error.code : "INTERNAL",
-        correlationId
-      });
+      await options.auditRecorder
+        .bind({ correlationId })
+        .record("auth.service_access_token_issued", {
+          status: "denied",
+          reason: error instanceof AppError ? error.code : "INTERNAL"
+        });
       throw error;
     }
     const { identity } = issued;
-    await options.auditRecorder.record(
-      isAuthenticatedServicePrincipal(identity)
-        ? {
-            type: "auth.service_access_token_issued",
-            status: "success",
-            actor: auditActorFromServicePrincipal(identity),
-            subject: identity.credentialId,
-            correlationId,
-            metadata: {
-              servicePrincipalId: identity.id,
-              credentialId: identity.credentialId,
-              scopes: identity.scopes
-            }
-          }
-        : {
-            type: "auth.personal_access_token_issued",
-            status: "success",
-            actor: auditActorFromUser(identity),
-            subject: identity.delegatedActor?.id,
-            correlationId,
-            metadata: { scopes: identity.keyScopes ? [...identity.keyScopes] : [] }
-          }
-    );
+    const audit = options.auditRecorder.bind({ actor: identity, correlationId });
+    if (isAuthenticatedServicePrincipal(identity)) {
+      await audit.record("auth.service_access_token_issued", {
+        subject: identity.credentialId,
+        payload: {
+          servicePrincipalId: identity.id,
+          credentialId: identity.credentialId,
+          scopes: identity.scopes
+        }
+      });
+    } else {
+      await audit.record("auth.personal_access_token_issued", {
+        subject: identity.delegatedActor?.id,
+        payload: { scopes: identity.keyScopes ? [...identity.keyScopes] : [] }
+      });
+    }
     return {
       accessToken: issued.accessToken,
       expiresAt: issued.expiresAt

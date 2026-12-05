@@ -148,12 +148,9 @@ describe("the jobs of the API process", () => {
     const auditDays = createTestConfig().retention.auditDays;
     const otherInstance = asClientInstanceId("another-instance");
     const append = (instance: typeof clientInstanceId, correlationId: string) =>
-      app.stores.audit.appendAuditEvent({
-        clientInstanceId: instance,
-        type: "auth.login_succeeded",
-        status: "success",
-        correlationId
-      });
+      app.stores.audit
+        .recorder({ clientInstanceId: instance, correlationId })
+        .record("auth.session_token_issued");
     await append(clientInstanceId, "expired-1");
     await append(clientInstanceId, "expired-2");
     await append(clientInstanceId, "inside-retention");
@@ -171,7 +168,7 @@ describe("the jobs of the API process", () => {
     await jobs.runDue();
 
     const kept = await app.stores.audit.listAuditEvents({ clientInstanceId, limit: 100 });
-    const seeded = kept.filter((event) => event.type === "auth.login_succeeded");
+    const seeded = kept.filter((event) => event.type === "auth.session_token_issued");
     expect(seeded.map((event) => event.correlationId).sort()).toEqual([
       "inside-retention",
       "recent"

@@ -23,7 +23,6 @@ import {
   type RunContext,
   type RunOperationDeps
 } from "./operation-execution";
-import { auditForRun } from "./operation-run-recording";
 
 // Calls made by a draft (ADR-0031). Where a call goes is decided here, from the call's draft
 // context and from the called asset, and by no caller, so an App draft, a Workflow test run
@@ -287,7 +286,8 @@ export async function simulationOf(context: RunContext): Promise<unknown> {
     ...(call.workspaceId === undefined ? {} : { workspaceId: call.workspaceId }),
     correlationId: call.correlationId,
     runtime: context.runtime,
-    audit: auditForRun(deps.audit, run.id, call.correlationId),
+    // The rows written inside a call name its actor and its run and share its correlation id.
+    audit: deps.audit.bind({ actor: call.actor, correlationId: call.correlationId, runId: run.id }),
     target: run.target
   });
 }

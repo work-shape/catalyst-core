@@ -9,7 +9,6 @@ import {
   INSTANCE_ASSET_SCOPE,
   asCollaborationWorkspaceId,
   asUserId,
-  auditActorFromIdentity,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   isFileSetId,
@@ -310,12 +309,8 @@ export async function moveDraftHosts(
         fileSetNumber: copy.number,
         allowedAt: new Date().toISOString()
       });
-      await call.audit.record({
-        type: "app.draft_host_allowed",
-        status: "success",
-        actor: auditActorFromIdentity(call.actor),
-        correlationId: call.correlationId,
-        metadata: {
+      await call.audit.record("app.draft_host_allowed", {
+        payload: {
           host,
           kind: APP_ASSET_KIND,
           name: input.app.name,
@@ -467,12 +462,8 @@ export class DraftHosts {
         : {})
     });
     if (!stored) throw notAvailable();
-    await context.audit.record({
-      type: asset ? "app.draft_host_allowed" : "app.page_draft_host_allowed",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
-      correlationId: context.correlationId,
-      metadata: {
+    await context.audit.record(asset ? "app.draft_host_allowed" : "app.page_draft_host_allowed", {
+      payload: {
         host: input.host,
         ...(fileSet.asset
           ? {

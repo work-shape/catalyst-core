@@ -5,7 +5,6 @@ import {
 } from "@work-shape/catalyst-postgres-connector";
 import {
   AppError,
-  auditActorFromIdentity,
   DATA_STORE_LOAD_CHANGE_RIGHT,
   DATA_STORE_LOAD_DEFAULT_LIMITS,
   dataStoreLoadInputSchema,
@@ -359,13 +358,9 @@ export const load: StoreVerb = {
         }
       );
       if (context?.origin.kind === "workflow")
-        await context.audit.record({
-          type: "workflow_run.dataset_loaded",
-          actor: auditActorFromIdentity(context.actor),
-          status: "success",
+        await context.audit.record("workflow_run.dataset_loaded", {
           subject: input.dataset.$dataset,
-          correlationId: context.correlationId,
-          metadata: {
+          payload: {
             ...(stepId ? { stepRunId: stepId } : {}),
             ...(context.origin.kind === "workflow" ? { runId: context.origin.workflowRunId } : {}),
             datasetId: input.dataset.$dataset,

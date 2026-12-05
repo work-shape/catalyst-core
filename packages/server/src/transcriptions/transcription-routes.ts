@@ -3,7 +3,6 @@ import {
   AppError,
   asCollaborationWorkspaceId,
   asConversationId,
-  auditActorFromUser,
   getSubjectUserId,
   requireAuthScope,
   type AuthenticatedUser
@@ -114,14 +113,12 @@ export function registerTranscriptionRoutes(route: Route, options: ChatServerOpt
         correlationId: context.correlationId,
         deadline: new Date(Date.now() + TRANSCRIPTION_DEADLINE_MS)
       });
-      await options.auditRecorder.record({
-        type: "transcription.completed",
-        status: "success",
-        actor: auditActorFromUser(user),
-        subject: binding.id,
-        correlationId: context.correlationId,
-        metadata: { bindingId: binding.id, durationSeconds: result.durationSeconds }
-      });
+      await options.auditRecorder
+        .bind({ actor: user, correlationId: context.correlationId })
+        .record("transcription.completed", {
+          subject: binding.id,
+          payload: { bindingId: binding.id, durationSeconds: result.durationSeconds }
+        });
       return result;
     }
   );

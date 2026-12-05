@@ -110,12 +110,9 @@ describe("named store keyset paging", () => {
     const clientInstanceId = suite.clientInstance("events");
     additionalCleanup.push(clientInstanceId);
     for (let index = 0; index < 3; index++) {
-      await suite.store.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "test",
-        status: "success",
-        correlationId: String(index)
-      });
+      await suite.store.audit
+        .recorder({ clientInstanceId, correlationId: String(index) })
+        .record("user.updated");
       await suite.store.usage.appendModelUsageEvent({
         clientInstanceId,
         conversationId: asConversationId("test"),

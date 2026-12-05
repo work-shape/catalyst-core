@@ -31,15 +31,16 @@ export function createRunFinisher(options: {
         }
       }
     }
-    const audit = { actor: principalActor(run), correlationId: run.correlationId };
-    if (!(await endRun(tx, run, end, audit))) return;
-    await tx.audit.appendAuditEvent({
+    const audit = tx.audit.recorder({
       clientInstanceId,
-      type: "workflow_run.ended",
+      recordedActor: principalActor(run),
+      correlationId: run.correlationId
+    });
+    if (!(await endRun(tx, run, end, audit))) return;
+    await audit.record("workflow_run.ended", {
       status: end.status === "done" || end.status === "continued" ? "success" : "failed",
-      ...audit,
       subject: run.id,
-      metadata: {
+      payload: {
         workflow: run.workflow,
         definitionRevisionId: run.definitionRevisionId,
         status: end.status,

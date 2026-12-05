@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { connectionConfigSchema } from "@work-shape/catalyst-config-schema";
 import {
-  StoreBackedAuditRecorder,
   egressRuleOf,
   endConnectionSignIn,
   type AuditActor,
@@ -75,7 +74,6 @@ interface Revocable {
 export function createSignInEnding(deps: SignInEndingDeps): ConnectionSignInEnding {
   const { clientInstanceId, keyring } = deps;
   const port = deps.oauth ?? createSdkOAuthPort();
-  const auditRecorder = new StoreBackedAuditRecorder({ clientInstanceId, store: deps.audit });
 
   return {
     async end(stores, input) {
@@ -238,20 +236,22 @@ export function createSignInEnding(deps: SignInEndingDeps): ConnectionSignInEndi
     async function revokeAtProvider(): Promise<ConnectionProviderRevocation> {
       const providerRevocation = await ask();
       try {
-        await auditRecorder.record({
-          type: "connection.binding_revoked",
-          status: "success",
-          actor: input.actor ?? SYSTEM_ACTOR,
-          subject: input.connectionName,
-          reason: input.reason,
-          correlationId: input.correlationId ?? `sign_in_${randomUUID()}`,
-          metadata: {
-            connectionName: input.connectionName,
-            connectionRevision: input.connectionRevision,
-            ...bindingAuditSubject(subject),
-            providerRevocation
-          }
-        });
+        await deps.audit
+          .recorder({
+            clientInstanceId,
+            recordedActor: input.actor ?? SYSTEM_ACTOR,
+            correlationId: input.correlationId ?? `sign_in_${randomUUID()}`
+          })
+          .record("connection.binding_revoked", {
+            subject: input.connectionName,
+            reason: input.reason,
+            payload: {
+              connectionName: input.connectionName,
+              connectionRevision: input.connectionRevision,
+              ...bindingAuditSubject(subject),
+              providerRevocation
+            }
+          });
       } catch {
         deps.logger.warn(
           { module: "connections", connection: input.connectionName },

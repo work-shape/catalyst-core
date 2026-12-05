@@ -6,7 +6,6 @@ import {
 } from "../access/grant-holder-rules";
 import { requireAuthorized, withRightsHeld } from "../access/rights-held";
 import {
-  auditActorFromUser,
   asUserId,
   isSuperadmin,
   resolveDataScope,
@@ -167,13 +166,9 @@ export function registerAccessRoutes(route: Route, options: ChatServerOptions): 
           });
         }
       );
-      await context.audit.record({
-        type: "scope_assignment.changed",
-        actor: auditActorFromUser(actor),
-        status: "success",
+      await context.audit.record("scope_assignment.changed", {
         subject: input.holderId,
-        correlationId: context.correlationId,
-        metadata: {
+        payload: {
           dimension: input.dimension,
           holderKind: input.holderKind,
           effect: input.effect,

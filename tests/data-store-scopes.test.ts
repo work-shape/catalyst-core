@@ -3,7 +3,6 @@ import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { beforeAllWithPostgres as beforeAll } from "./support/postgres-hooks";
 import {
-  NoopAuditRecorder,
   asClientInstanceId,
   createPlatformId,
   createAuthorizer,
@@ -15,7 +14,7 @@ import {
   type ScopeAssignmentInput
 } from "@work-shape/catalyst-core";
 import { useDataStoreWorld, manifest, refusal } from "./support/data-store-world";
-import { accessOf } from "./support/access";
+import { accessOf, withNoopAudit } from "./support/access";
 import { eventually, required } from "./support/assertions";
 
 const dimension = { mandant: { label: "Mandant", valueType: "text" as const } };
@@ -73,16 +72,18 @@ describe("scoped Data Store rows", () => {
     const operation = required(
       await world.dataStores.operationSource.resolve(`data_store.findings.${part}`)
     );
-    return operation.execute(operation.inputSchema.parse(input), {
-      runId: createPlatformId("opr"),
-      actor: person,
-      access: viewer,
-      origin: { kind: "user" },
-      runtime: {},
-      correlationId: "scopes",
-      audit: new NoopAuditRecorder(),
-      ...extra
-    });
+    return operation.execute(
+      operation.inputSchema.parse(input),
+      withNoopAudit({
+        runId: createPlatformId("opr"),
+        actor: person,
+        access: viewer,
+        origin: { kind: "user" },
+        runtime: {},
+        correlationId: "scopes",
+        ...extra
+      })
+    );
   }
   it("refuses missing scope values, out-of-scope writes and cross-scope value cursors, and publishing an invalid scope column or an undeclared relative (M1)", async () => {
     const w = await world();
@@ -540,15 +541,17 @@ insert into findings values (1, '101', 'A'), (3, '103', 'C');`
           await kb.operationSource(undefined).resolve("knowledge.scoped-kb.query")
         );
         const run = (input: unknown, viewer = access(["101"])) =>
-          operation.execute(operation.inputSchema.parse(input), {
-            runId: createPlatformId("opr"),
-            actor: person,
-            access: viewer,
-            origin: { kind: "user" },
-            runtime: {},
-            correlationId: "named-query",
-            audit: new NoopAuditRecorder()
-          });
+          operation.execute(
+            operation.inputSchema.parse(input),
+            withNoopAudit({
+              runId: createPlatformId("opr"),
+              actor: person,
+              access: viewer,
+              origin: { kind: "user" },
+              runtime: {},
+              correlationId: "named-query"
+            })
+          );
         expect(await run({ query: "findings" })).toMatchObject({ rows: [{ mandant_nr: "101" }] });
         expect(await run({ query: "findings" }, access("all"))).toMatchObject({
           rows: [expect.anything(), expect.anything(), expect.anything()]

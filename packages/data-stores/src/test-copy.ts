@@ -4,9 +4,8 @@ import {
   DATA_STORE_ACTIONS,
   DATA_STORE_ASSET_KIND,
   DATA_STORE_OPERATION_PREFIX,
-  auditActorFromIdentity,
-  type AuditActor,
-  type AuditRecorder,
+  type AuthenticatedIdentity,
+  type CallAudit,
   type DataStoreAppliedMigration,
   type DataStoreRecord,
   type DataStoreTestCopy,
@@ -455,20 +454,16 @@ function buildRefusal(store: PublishedStore, failure: TestCopyFailure): AppError
 }
 
 async function auditOutcome(
-  audit: Pick<AuditRecorder, "record">,
-  actor: AuditActor,
+  audit: CallAudit,
   store: PublishedStore,
-  reached: Reached,
-  correlationId: string
+  reached: Reached
 ): Promise<void> {
-  const base = { actor, subject: store.record.id, correlationId };
   if (reached.failed) {
-    await audit.record({
-      ...base,
-      type: "data_store.test_copy_failed",
+    await audit.record("data_store.test_copy_failed", {
+      subject: store.record.id,
       status: "failed",
       reason: reached.failed.code,
-      metadata: {
+      payload: {
         name: store.record.name,
         code: reached.failed.code,
         ...(reached.failed.file ? { file: reached.failed.file } : {}),
@@ -476,11 +471,9 @@ async function auditOutcome(
       }
     });
   } else if (reached.built) {
-    await audit.record({
-      ...base,
-      type: "data_store.test_copy_built",
-      status: "success",
-      metadata: {
+    await audit.record("data_store.test_copy_built", {
+      subject: store.record.id,
+      payload: {
         name: store.record.name,
         reason: reached.built.reason,
         level: reached.built.copy.migrations.at(-1)?.number ?? 0,
@@ -493,9 +486,7 @@ async function auditOutcome(
 /** Who acts on a copy, for its audit events and its record. */
 interface CopyActor {
   id: string;
-  audit: AuditActor;
-  recorder: Pick<AuditRecorder, "record">;
-  correlationId: string;
+  audit: CallAudit;
 }
 
 /**
@@ -508,7 +499,7 @@ export async function reachTestCopy(
   actor: CopyActor
 ): Promise<PublishedStore> {
   const reached = await bringToDraft(runtime, store, actor.id, false);
-  await auditOutcome(actor.recorder, actor.audit, store, reached, actor.correlationId);
+  await auditOutcome(actor.audit, store, reached);
   if (reached.failed) throw buildRefusal(store, reached.failed);
   return reached.store;
 }
@@ -520,7 +511,7 @@ export async function resetTestCopy(
   actor: CopyActor
 ): Promise<DataStoreTestCopy> {
   const reached = await bringToDraft(runtime, store, actor.id, true);
-  await auditOutcome(actor.recorder, actor.audit, store, reached, actor.correlationId);
+  await auditOutcome(actor.audit, store, reached);
   if (reached.failed) throw buildRefusal(store, reached.failed);
   const copy = reached.built?.copy;
   if (!copy) throw new AppError("INTERNAL", "The test copy was not built");
@@ -534,7 +525,7 @@ export async function resetTestCopy(
 export async function deleteTestCopy(
   runtime: DataStoreRuntime,
   store: Pick<DataStoreRecord, "id" | "name" | "location">,
-  actor: Partial<CopyActor> & Pick<CopyActor, "recorder" | "correlationId">,
+  audit: CallAudit,
   reason: "deleted" | "store_deleted",
   signal?: AbortSignal
 ): Promise<boolean> {
@@ -551,13 +542,9 @@ export async function deleteTestCopy(
     return copy !== undefined;
   });
   if (had) {
-    await actor.recorder.record({
-      type: "data_store.test_copy_deleted",
-      status: "success",
+    await audit.record("data_store.test_copy_deleted", {
       subject: store.id,
-      ...(actor.audit ? { actor: actor.audit } : {}),
-      correlationId: actor.correlationId,
-      metadata: { name: store.name, reason }
+      payload: { name: store.name, reason }
     });
   }
   return had;
@@ -590,16 +577,10 @@ export function testCopyStateOf(
 
 /** Who acts on a copy in the call of an operation. */
 export function copyActorOf(context: {
-  actor: Parameters<typeof auditActorFromIdentity>[0];
-  audit: Pick<AuditRecorder, "record">;
-  correlationId: string;
+  actor: AuthenticatedIdentity;
+  audit: CallAudit;
 }): CopyActor {
-  return {
-    id: context.actor.id,
-    audit: auditActorFromIdentity(context.actor),
-    recorder: context.audit,
-    correlationId: context.correlationId
-  };
+  return { id: context.actor.id, audit: context.audit };
 }
 
 /** The parts of the operations that reset and delete a store's copy, `data_store.<id>.<part>`. */
@@ -633,7 +614,7 @@ export function testCopyOperation(
     async execute(_input, context) {
       const actor = copyActorOf(context);
       if (part === "test_copy.delete") {
-        await deleteTestCopy(runtime, store.record, actor, "deleted", context.runtime.signal);
+        await deleteTestCopy(runtime, store.record, actor.audit, "deleted", context.runtime.signal);
         return { testCopy: null };
       }
       const copy = await resetTestCopy(runtime, store, actor);

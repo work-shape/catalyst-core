@@ -16,6 +16,7 @@ import {
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import {
+  bindAudit,
   createPlatformId,
   isWorkflowRunEnded,
   workflowStepJobKind,
@@ -449,9 +450,15 @@ export async function memoryWorkflowEngine(
       }
     }),
     audit: port<AuditEventStore>(unusedAuditEventStore, {
-      async appendAuditEvent(input) {
-        return { ...input, id: createPlatformId<"AuditEventId">("audit"), createdAt: stamp };
-      }
+      recorder: (call) =>
+        bindAudit(
+          async (input) => ({
+            ...input,
+            id: createPlatformId<"AuditEventId">("audit"),
+            createdAt: stamp
+          }),
+          call
+        )
     }),
     async transaction(fn) {
       return fn(stores);

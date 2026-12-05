@@ -18,7 +18,7 @@ import {
   connectionOAuthReasonOf,
   signInSecretSubject,
   type AuditActor,
-  type AuditRecorder,
+  type CallAudit,
   type ConnectionSetupSessionRecord,
   type ConnectorOAuthEndpoints,
   type ConnectorSignIn,
@@ -80,11 +80,10 @@ function verifierAssociatedData(session: {
   ].join("|");
 }
 
-/** The audit of a step: the run's recorder, the person and the call's correlation. */
+/** The audit of a step: the run's recorder and the person who acts. */
 export interface SignInAudit {
-  auditRecorder: AuditRecorder;
+  audit: CallAudit;
   actor: AuditActor;
-  correlationId: string;
 }
 
 /** Who starts a sign-in: a person, with their signed-in session or the key they called with. */
@@ -273,29 +272,26 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
   }
 
   async function refused(
-    audit: SignInAudit,
+    audit: CallAudit,
     stage: "start" | "callback",
     error: unknown,
-    connection?: StoredConnection,
-    ownerUserId?: string
+    connection: StoredConnection | undefined,
+    userId: string | undefined
   ): Promise<void> {
     const reason =
       connectionOAuthReasonOf(error) ??
       connectionCallReasonOf(error) ??
       (error instanceof AppError && error.code === "FORBIDDEN" ? "forbidden" : undefined);
     if (reason === undefined) return;
-    await audit.auditRecorder.record({
-      type: "connection.oauth_refused",
+    await audit.record("connection.oauth_refused", {
       status: "denied",
-      actor: audit.actor,
       reason,
       ...(connection === undefined ? {} : { subject: connection.config.name }),
-      correlationId: audit.correlationId,
-      metadata: {
+      payload: {
         stage,
         ...bindingAuditSubject(
-          connection?.config.credentialMode === "user" && (ownerUserId ?? audit.actor.userId)
-            ? `user:${ownerUserId ?? audit.actor.userId}`
+          connection?.config.credentialMode === "user" && userId
+            ? `user:${userId}`
             : SHARED_CREDENTIAL_SUBJECT
         ),
         ...(connection === undefined
@@ -373,12 +369,13 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
       target: EgressGrant;
       redirect: string;
       publicUrl: string;
-      audit: SignInAudit;
+      audit: CallAudit;
+      userId: string | undefined;
       signal: AbortSignal;
     }
   ): Promise<Found> {
     const { connection, keyring, origin, resourceUrl, fetch } = starting;
-    const { signIn, settings, target, redirect, publicUrl, audit, signal } = input;
+    const { signIn, settings, target, redirect, publicUrl, audit, userId, signal } = input;
     const chosen = signIn.oauthSettings(settings);
     const challenge = await signIn.challenge({ target, settings, signal });
     const connectionOrigin = new URL(resourceUrl).origin;
@@ -430,7 +427,8 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
       preregisteredId: chosen.clientId,
       scope,
       fetch,
-      audit
+      audit,
+      userId
     });
     return { server, scopes, client, resource: resource.resource, sendsResource: true };
   }
@@ -438,7 +436,8 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
   async function start(
     connection: StoredConnection,
     starter: SignInStarter,
-    audit: SignInAudit,
+    audit: CallAudit,
+    userId: string | undefined,
     signal: AbortSignal
   ): Promise<OAuthStartAnswer> {
     const { keyring, publicUrl } = required();
@@ -471,6 +470,7 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
             redirect,
             publicUrl,
             audit,
+            userId,
             signal
           })
         : await namedServer(starting, endpoints);
@@ -558,7 +558,7 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
     session: ConnectionSetupSessionRecord,
     connection: StoredConnection,
     query: OAuthCallbackQuery,
-    audit: SignInAudit,
+    audit: CallAudit,
     signal: AbortSignal
   ): Promise<void> {
     const { keyring } = required();
@@ -714,13 +714,9 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
       health: "unknown",
       lastErrorCode: null
     });
-    await audit.auditRecorder.record({
-      type: "connection.binding_connected",
-      status: "success",
-      actor: audit.actor,
+    await audit.record("connection.binding_connected", {
       subject: connection.config.name,
-      correlationId: audit.correlationId,
-      metadata: {
+      payload: {
         connectionName: connection.config.name,
         connectionRevision: connection.revision,
         ...bindingAuditSubject(session.subject),
@@ -737,7 +733,8 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
   return {
     redirectUri,
 
-    async start(name, { starter, audit, signal }) {
+    async start(name, { starter, audit: step, signal }) {
+      const { audit } = step;
       const connection = await readConnection(deps, name);
       if (!connection) throw new AppError("NOT_FOUND", `Connection '${name}' does not exist`);
       try {
@@ -748,9 +745,9 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
           throw personalConnectionBrowserError();
         }
         requireOwnServersOn(connection.config, deps.ownServers);
-        return await start(connection, starter, audit, deadline(signal));
+        return await start(connection, starter, audit, step.actor.userId, deadline(signal));
       } catch (error) {
-        await refused(audit, "start", error, connection);
+        await refused(audit, "start", error, connection, step.actor.userId);
         throw error;
       }
     },
@@ -765,7 +762,8 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
       return session?.actorUserId === userId && session.connectionAssetId === connection.assetId;
     },
 
-    async complete({ connectionName, query, completer, mayWrite, mayUse, audit, signal }) {
+    async complete({ connectionName, query, completer, mayWrite, mayUse, audit: step, signal }) {
+      const { audit } = step;
       let connection: StoredConnection | undefined;
       let ownerUserId: string | undefined;
       try {
@@ -831,7 +829,7 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
         );
         return { location, connectionName: connection.config.name };
       } catch (error) {
-        await refused(audit, "callback", error, connection, ownerUserId);
+        await refused(audit, "callback", error, connection, ownerUserId ?? step.actor.userId);
         throw connection === undefined ? error : withConnection(error, connection.config.name);
       }
     }

@@ -5,7 +5,6 @@ import {
   DATA_STORE_LOAD_DEFAULT_LIMITS,
   DATA_STORE_RECORD_OPERATIONS,
   KNOWLEDGE_BASE_ACTIONS,
-  auditActorFromIdentity,
   dataStoreRecordsDecideInputSchema,
   isAuthenticatedServicePrincipal,
   recordColumnTakes,
@@ -314,18 +313,13 @@ export const recordsDecide: StoreVerb = {
       throw error instanceof AnsweredBefore ? error : (refused ?? error);
     });
     await context.audit
-      .record({
-        type: "data_store.record_decided",
-        actor: auditActorFromIdentity(context.actor),
-        status: "success",
+      .record("data_store.record_decided", {
         subject: store.record.id,
-        correlationId: context.correlationId,
-        metadata: {
+        payload: {
           store: store.record.name,
           table: input.table,
           field: input.field,
-          action: input.action,
-          operationRunId: context.runId
+          action: input.action
         }
       })
       .catch(() => {

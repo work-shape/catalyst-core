@@ -120,19 +120,20 @@ export async function noticeReachedInstanceLimit(
     }
   });
   if (recipients.length > 0) {
-    await options.auditRecorder.record({
-      type: "notice.sent",
-      status: "success",
-      correlationId: createPlatformId("corr"),
-      metadata: {
-        channels: options.mail ? ["inbox", "mail"] : ["inbox"],
-        addressees: recipients.length,
-        inactive: 0,
-        mailsSent: 0,
-        mailsQueued,
-        mailsUnsent: options.mail ? recipients.filter((user) => !user.email).length * due.length : 0
-      }
-    });
+    await options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("notice.sent", {
+        payload: {
+          channels: options.mail ? ["inbox", "mail"] : ["inbox"],
+          addressees: recipients.length,
+          inactive: 0,
+          mailsSent: 0,
+          mailsQueued,
+          mailsUnsent: options.mail
+            ? recipients.filter((user) => !user.email).length * due.length
+            : 0
+        }
+      });
   }
   return due.map(({ period }) => period);
 }

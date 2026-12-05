@@ -36,7 +36,7 @@ import {
   type StoredAssets
 } from "./asset-write-rules";
 import { initialAgentPlacement, type AvailableIn } from "./asset-placement";
-import { recordAssetEvent, recordCommitted, type AssetTarget } from "./asset-target";
+import { recordCommitted, type AssetTarget } from "./asset-target";
 import type { AssetCall } from "./asset-access";
 import type { AssetWorkflowOptions } from "../types";
 
@@ -278,17 +278,19 @@ export async function upsertAsset(
     throw new AppError("INTERNAL", "The asset writer allocated no revision");
   await recordCommitted(options, call, [
     () =>
-      recordAssetEvent(call, write.audit, {
-        kind: kind.kind,
-        name,
-        revision,
-        version: result.version,
-        // A revision that copies a Page names it: the trail says where the content came from.
-        ...(write.origin?.kind === "page" ? { pageId: write.origin.pageId } : {}),
-        ...(pageLinked ? { pageLinked: true } : {}),
-        ...(write.auditFiles ? { files: write.auditFiles.map((file) => ({ ...file })) } : {}),
-        // The names of the tools a give added, never what they do.
-        ...(write.agentToolsGiven ? { givenTools: [...write.agentToolsGiven] } : {})
+      call.audit.record(write.audit, {
+        payload: {
+          kind: kind.kind,
+          name,
+          revision,
+          version: result.version,
+          // A revision that copies a Page names it: the trail says where the content came from.
+          ...(write.origin?.kind === "page" ? { pageId: write.origin.pageId } : {}),
+          ...(pageLinked ? { pageLinked: true } : {}),
+          ...(write.auditFiles ? { files: write.auditFiles.map((file) => ({ ...file })) } : {}),
+          // The names of the tools a give added, never what they do.
+          ...(write.agentToolsGiven ? { givenTools: [...write.agentToolsGiven] } : {})
+        }
       })
   ]);
   await afterWrite(options, call, target, { previous: current, config: toJsonObject(next) });

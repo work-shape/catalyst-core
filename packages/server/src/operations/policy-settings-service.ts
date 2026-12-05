@@ -15,14 +15,12 @@ import {
   KNOWLEDGE_OPERATION_PREFIX,
   PAGE_ACTION_OPERATION_PREFIX,
   WORKFLOW_OPERATION_PREFIX,
-  auditActorFromIdentity,
   dataToolPrefixOf,
   mayAlwaysAllow,
   namesKnownOperations,
   namesOperation,
   resolvePolicy,
-  type AuditRecorder,
-  type AuthenticatedIdentity,
+  type CallAudit,
   type CentralPolicySetting,
   type OperationDefinition,
   type PolicyValue
@@ -312,22 +310,16 @@ function refuseFull(what: "settings" | "locks"): never {
 
 /** The audit event of a changed setting: the entry, its narrowing and the two values. */
 export async function recordPolicySettingChanged(
-  audit: AuditRecorder,
+  audit: CallAudit,
   input: {
-    actor: AuthenticatedIdentity;
-    correlationId: string;
     request: SetPolicySettingRequest;
     previous: PolicyValue | undefined;
   }
 ): Promise<void> {
   const { request } = input;
-  await audit.record({
-    type: "governance.policy_setting_changed",
-    status: "success",
-    actor: auditActorFromIdentity(input.actor),
-    correlationId: input.correlationId,
+  await audit.record("governance.policy_setting_changed", {
     subject: request.operation,
-    metadata: {
+    payload: {
       operation: request.operation,
       ...(request.workspaceId === undefined ? {} : { workspaceId: request.workspaceId }),
       ...(request.assetKind === undefined ? {} : { assetKind: request.assetKind }),
@@ -339,20 +331,11 @@ export async function recordPolicySettingChanged(
 
 /** The audit event of a lock set or lifted: the entry and whether it is locked now. */
 export async function recordAlwaysAllowLockChanged(
-  audit: AuditRecorder,
-  input: {
-    actor: AuthenticatedIdentity;
-    correlationId: string;
-    operation: string;
-    locked: boolean;
-  }
+  audit: CallAudit,
+  input: { operation: string; locked: boolean }
 ): Promise<void> {
-  await audit.record({
-    type: "governance.always_allow_lock_changed",
-    status: "success",
-    actor: auditActorFromIdentity(input.actor),
-    correlationId: input.correlationId,
+  await audit.record("governance.always_allow_lock_changed", {
     subject: input.operation,
-    metadata: { operation: input.operation, locked: input.locked }
+    payload: { operation: input.operation, locked: input.locked }
   });
 }

@@ -32,11 +32,7 @@ export async function authorizeAssetPublish(
 ): Promise<OperationAuthorization> {
   const { access, origin } = caller;
   if (address.kind === "app") requireAppAudience(access, address.audience);
-  if (address.kind === "agent")
-    return scope.agentDrafts.authorizePublish(
-      { ...caller, audit: scope.options.auditRecorder, correlationId: "" },
-      address
-    );
+  if (address.kind === "agent") return scope.agentDrafts.authorizePublish(caller, address);
   if (address.kind === "skill") return scope.skillDrafts.authorizePublish(caller, address);
   requireAssetManagementOn(scope.options, access, "put");
   const target = await scope.target(address);

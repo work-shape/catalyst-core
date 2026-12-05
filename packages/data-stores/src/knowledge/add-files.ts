@@ -3,7 +3,6 @@ import { extname } from "node:path";
 import { z } from "zod";
 import {
   AppError,
-  auditActorFromIdentity,
   createPlatformId,
   enqueueKnowledgeIndex,
   getSubjectUserId,
@@ -365,13 +364,9 @@ async function addFiles(
     await queueIndexJobs(runtime, knowledgeBase.assetId, documents, context.runId);
   }
   const fileIds = copies.map((copy) => copy.id);
-  await context.audit.record({
-    type: "knowledge_base.files_added",
-    status: "success",
-    actor: auditActorFromIdentity(context.actor),
+  await context.audit.record("knowledge_base.files_added", {
     subject: knowledgeBase.assetId,
-    correlationId: context.correlationId,
-    metadata: {
+    payload: {
       knowledgeBase: knowledgeBase.name,
       fileIds,
       count: fileIds.length,

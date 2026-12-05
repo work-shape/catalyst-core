@@ -30,8 +30,8 @@ import {
 } from "../packages/tool-execution/src/spreadsheet-preview-selectors";
 import { createMemoryOperationRunStore } from "./support/memory-operation-runs";
 import {
+  answeringAuditRecorder,
   createTestToolRunner,
-  recordedAuditEvent,
   type TestToolRunnerOptions
 } from "./support/tool-runner";
 
@@ -108,12 +108,9 @@ function setup(options: Partial<TestToolRunnerOptions> = {}) {
   executed.length = 0;
   seenRuns.length = 0;
   const auditEvents: Omit<AuditEventInput, "clientInstanceId">[] = [];
-  const auditRecorder: AuditRecorder = {
-    record(input) {
-      auditEvents.push(input);
-      return Promise.resolve(recordedAuditEvent(clientInstanceId, input));
-    }
-  };
+  const auditRecorder: AuditRecorder = answeringAuditRecorder(clientInstanceId, (row) =>
+    auditEvents.push(row)
+  );
   const runs = createMemoryOperationRunStore();
   const runTool = createTestToolRunner({
     registry: new ToolRegistry({ tools: [echo, denied] }),

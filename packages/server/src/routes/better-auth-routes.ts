@@ -129,17 +129,16 @@ async function recordTwoFactorEvent(
           subjectUserId: user.id
         }
       : { externalUserId: event.authUserId, displayLabel: event.authUserId, roles: [] };
-    await options.auditRecorder.record({
-      type: twoFactorAuditType(event.type),
-      status: event.type === "locked" ? "denied" : "success",
-      actor,
-      ...(user ? { subject: user.id } : {}),
-      correlationId,
-      metadata: {
-        authSource: STANDALONE_AUTH_SOURCE,
-        ...(event.backupCodesLeft === undefined ? {} : { backupCodesLeft: event.backupCodesLeft })
-      }
-    });
+    await options.auditRecorder
+      .bind({ recordedActor: actor, correlationId })
+      .record(twoFactorAuditType(event.type), {
+        status: event.type === "locked" ? "denied" : "success",
+        ...(user ? { subject: user.id } : {}),
+        payload: {
+          authSource: STANDALONE_AUTH_SOURCE,
+          ...(event.backupCodesLeft === undefined ? {} : { backupCodesLeft: event.backupCodesLeft })
+        }
+      });
   } catch (error) {
     options.logger.error(
       { eventType: event.type, error: error instanceof Error ? error.message : String(error) },

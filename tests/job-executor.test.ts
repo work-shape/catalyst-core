@@ -197,13 +197,9 @@ describe("job executor", () => {
       async onExhausted(job, stores) {
         // Written in the transaction that marks the job dead; another connection still sees
         // the job running.
-        await stores.audit.appendAuditEvent({
-          clientInstanceId,
-          type: "test.exhausted",
-          status: "failed",
-          subject: job.id,
-          correlationId: job.correlationId
-        });
+        await stores.audit
+          .recorder({ clientInstanceId, correlationId: job.correlationId })
+          .record("job.retried", { subject: job.id, status: "failed" });
         const [outside] = await db.sql<{ status: string }[]>`
           select status from platform_jobs where id = ${job.id}
         `;
@@ -257,7 +253,7 @@ describe("job executor", () => {
     expect(exhausted).toEqual([{ jobId: job.id, statusSeenFromOutside: "running" }]);
     const events = await db.store.audit.listAuditEvents({
       clientInstanceId,
-      type: "test.exhausted"
+      type: "job.retried"
     });
     expect(events.map((event) => event.subject)).toEqual([job.id]);
   });
@@ -280,13 +276,9 @@ describe("job executor", () => {
             ? {
                 async onExhausted(job: Job<Numbered>, stores: PlatformStores) {
                   called.push(job.kind);
-                  await stores.audit.appendAuditEvent({
-                    clientInstanceId,
-                    type: "test.given_up",
-                    status: "failed",
-                    subject: job.id,
-                    correlationId: job.correlationId
-                  });
+                  await stores.audit
+                    .recorder({ clientInstanceId, correlationId: job.correlationId })
+                    .record("job.retried", { subject: job.id, status: "failed" });
                 }
               }
             : {})
@@ -303,7 +295,7 @@ describe("job executor", () => {
       { status: "failed", attempts: 1 }
     ]);
     expect(
-      await db.store.audit.listAuditEvents({ clientInstanceId, type: "test.given_up" })
+      await db.store.audit.listAuditEvents({ clientInstanceId, type: "job.retried" })
     ).toHaveLength(1);
   });
 
@@ -320,13 +312,9 @@ describe("job executor", () => {
             throw nonRetryable ? new NonRetryableJobError("always") : new Error("always");
           },
           async onExhausted(job, stores) {
-            await stores.audit.appendAuditEvent({
-              clientInstanceId,
-              type: "test.exhausted",
-              status: "failed",
-              subject: job.id,
-              correlationId: job.correlationId
-            });
+            await stores.audit
+              .recorder({ clientInstanceId, correlationId: job.correlationId })
+              .record("job.retried", { subject: job.id, status: "failed" });
             throw new Error("cannot bury");
           }
         })
@@ -340,7 +328,7 @@ describe("job executor", () => {
         error_code: "EXHAUSTED_HANDLER_FAILED"
       });
       expect(
-        await db.store.audit.listAuditEvents({ clientInstanceId, type: "test.exhausted" })
+        await db.store.audit.listAuditEvents({ clientInstanceId, type: "job.retried" })
       ).toEqual([]);
     }
   );

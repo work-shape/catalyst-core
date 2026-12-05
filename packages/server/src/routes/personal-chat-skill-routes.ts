@@ -1,10 +1,5 @@
 import { apiOperations } from "@work-shape/catalyst-api-contract";
-import {
-  AppError,
-  auditActorFromIdentity,
-  getSubjectUserId,
-  isPersonInOwnSession
-} from "@work-shape/catalyst-core";
+import { AppError, getSubjectUserId, isPersonInOwnSession } from "@work-shape/catalyst-core";
 import type { Route } from "../http/route";
 import type { ResolvedChatServerOptions } from "../types";
 
@@ -60,13 +55,9 @@ export function registerPersonalChatSkillRoutes(
         inMyChats
       });
       // Who switched which of their skills on or off, nothing of its content.
-      await context.audit.record({
-        type: "user.chat_skill_changed",
-        status: "success",
-        actor: auditActorFromIdentity(context.actor),
-        correlationId: context.correlationId,
+      await context.audit.record("user.chat_skill_changed", {
         subject: userId,
-        metadata: { skill: skill.name, inMyChats: skill.inMyChats }
+        payload: { skill: skill.name, inMyChats: skill.inMyChats }
       });
       return skill;
     }

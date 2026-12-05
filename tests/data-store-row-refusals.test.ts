@@ -10,7 +10,7 @@ import {
   type JsonObject
 } from "@work-shape/catalyst-core";
 import { runOperation } from "@work-shape/catalyst-tool-execution";
-import { accessOf } from "./support/access";
+import { accessOf, withNoopAudit } from "./support/access";
 import { manifest, refusal, useDataStoreWorld } from "./support/data-store-world";
 
 // A connection lost while a write was being kept: the next change commits, then fails.
@@ -269,15 +269,14 @@ describe("ACCEPT-FIX-13 E-1: localized database refusals after confirmation", ()
         table: "outages",
         rows: [{ id: 2, state: "P0001", pause: 5 }]
       }),
-      {
+      withNoopAudit({
         runId: createPlatformId<"OperationRunId">("opr"),
         actor,
         origin: { kind: "user" },
         correlationId: "row-refusals-cancel",
         runtime: { locale: "de", signal: controller.signal },
-        access: accessOf(actor),
-        audit: new NoopAuditRecorder()
-      }
+        access: accessOf(actor)
+      })
     );
     setTimeout(() => controller.abort(), 300);
     expect(await refusal(running)).toMatchObject({

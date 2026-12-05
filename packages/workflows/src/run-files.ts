@@ -148,15 +148,16 @@ export function createWorkflowRunFiles(options: {
         objectKey
       });
       // Size, digest and type only: a file's name never goes into the audit.
-      await stores.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "workflow_run.file_kept",
-        status: "success",
-        actor: principalActor(run),
-        subject: run.id,
-        correlationId: run.correlationId,
-        metadata: { runId: run.id, fileId: file.id, bytes: content.byteLength, sha256, mimeType }
-      });
+      await stores.audit
+        .recorder({
+          clientInstanceId,
+          recordedActor: principalActor(run),
+          correlationId: run.correlationId
+        })
+        .record("workflow_run.file_kept", {
+          subject: run.id,
+          payload: { runId: run.id, fileId: file.id, bytes: content.byteLength, sha256, mimeType }
+        });
       return { $file: file.id, name: filename, mimeType, bytes: content.byteLength };
     },
 

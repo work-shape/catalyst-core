@@ -3,7 +3,7 @@ import {
   isKnowledgeAddFilesOperation
 } from "./knowledge-add-files-tool";
 import { recordedResult } from "./operation-recorded-result";
-import { auditForRun, retainedOutput } from "./operation-run-recording";
+import { retainedOutput } from "./operation-run-recording";
 import {
   AGENT_TOOL_ACTION_PREFIX,
   AppError,
@@ -670,7 +670,12 @@ export async function executeAdmitted(
       ...(run.idempotencyKey === undefined ? {} : { idempotencyKey: run.idempotencyKey }),
       runtime: context.runtime,
       access,
-      audit: auditForRun(deps.audit, run.id, call.correlationId),
+      // The rows written inside a call name its actor and its run and share its correlation id.
+      audit: deps.audit.bind({
+        actor: call.actor,
+        correlationId: call.correlationId,
+        runId: run.id
+      }),
       target: run.target,
       ...(context.beforeEvents ? { beforeEvents: context.beforeEvents } : {})
     };

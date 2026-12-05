@@ -2,7 +2,6 @@ import {
   AppError,
   asCollaborationWorkspaceId,
   assetScopesEqual,
-  auditActorFromUser,
   isPlatformAction,
   localeCodes,
   type ApprovalRequestContext,
@@ -195,7 +194,7 @@ function handlerFor(
       const planned = await plan(payload);
       const stores = moveStoresOf(context);
       await writeAssetMove(stores, options.clientInstanceId, planned, {
-        actor: auditActorFromUser(approver),
+        actor: approver,
         correlationId: context.correlationId,
         requestId: context.requestId,
         ...(payload.handover?.length ? { handover: payload.handover } : {})

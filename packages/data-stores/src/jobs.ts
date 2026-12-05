@@ -132,13 +132,11 @@ async function failAttempt(
         Promise.resolve({ ...current, failure: { code, message } })
       );
   if (record) {
-    await runtime.auditRecorder.record({
-      type: event,
+    await runtime.auditRecorder.bind({ correlationId: job.correlationId }).record(event, {
       status: "failed",
       subject: record.id,
       reason: code,
-      correlationId: job.correlationId,
-      metadata: {
+      payload: {
         name: record.name,
         level: record.level,
         ...(failure.sqlState === undefined ? {} : { sqlState: failure.sqlState })
@@ -311,13 +309,12 @@ async function provision(
       );
     }
     await measureNow(runtime, control, ready);
-    await runtime.auditRecorder.record({
-      type: "data_store.provisioned",
-      status: "success",
-      subject: ready.id,
-      correlationId: job.correlationId,
-      metadata: { name: ready.name, conditions: ready.conditions }
-    });
+    await runtime.auditRecorder
+      .bind({ correlationId: job.correlationId })
+      .record("data_store.provisioned", {
+        subject: ready.id,
+        payload: { name: ready.name, conditions: ready.conditions }
+      });
   }
 }
 
@@ -594,13 +591,12 @@ async function migrate(
     return next;
   });
   if (done && pending.length > 0) {
-    await runtime.auditRecorder.record({
-      type: "data_store.migrated",
-      status: "success",
-      subject: done.id,
-      correlationId: job.correlationId,
-      metadata: { name: done.name, level: done.level, appliedCount: pending.length }
-    });
+    await runtime.auditRecorder
+      .bind({ correlationId: job.correlationId })
+      .record("data_store.migrated", {
+        subject: done.id,
+        payload: { name: done.name, level: done.level, appliedCount: pending.length }
+      });
   }
 }
 
@@ -660,16 +656,15 @@ async function migrateOwnedStore(
   const done = await writeOutcome(runtime, control, record.id, (current) =>
     Promise.resolve({ ...current, level, migrations: applied })
   );
-  if (done)
+  if (done) {
+    const audit = runtime.auditRecorder.bind({ correlationId: job.correlationId });
     for (const migrationNumber of appliedNumbers) {
-      await runtime.auditRecorder.record({
-        type: "data_store.migrated",
-        status: "success",
+      await audit.record("data_store.migrated", {
         subject: done.id,
-        correlationId: job.correlationId,
-        metadata: { name: done.name, level, appliedCount, migrationNumber }
+        payload: { name: done.name, level, appliedCount, migrationNumber }
       });
     }
+  }
   if (done) await queueKeywordLanguages(runtime, control, record, owner);
 }
 
@@ -729,7 +724,7 @@ async function dropRetiredTestCopy(
     await deleteTestCopy(
       runtime,
       record,
-      { recorder: runtime.auditRecorder, correlationId: job.correlationId },
+      runtime.auditRecorder.bind({ correlationId: job.correlationId }),
       "store_deleted",
       control.signal
     );

@@ -650,18 +650,14 @@ export function createWorkflowAssetKind(
             scope: asset.scope
           }))
         });
+        const audit = tx.audit.recorder({ clientInstanceId, recordedActor: actor, correlationId });
         for (const asset of current) {
           await retirePrincipal(tx, asset.id);
           await endKnowledgeSources(tx, asset.name, asset.revision, correlationId);
           await releaseDatasets(tx, asset.name);
           await reschedule(tx, asset.publishedConfig, undefined);
-          await tx.audit.appendAuditEvent({
-            clientInstanceId,
-            type: "config_asset.deleted",
-            status: "success",
-            actor,
-            correlationId,
-            metadata: {
+          await audit.record("config_asset.deleted", {
+            payload: {
               kind: WORKFLOW_ASSET_KIND,
               name: asset.name,
               revision: asset.revision,

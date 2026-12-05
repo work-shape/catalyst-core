@@ -1,7 +1,6 @@
 import {
   AppError,
   asCollaborationWorkspaceId,
-  auditActorFromIdentity,
   type AgentAvailability,
   type AgentProposal
 } from "@work-shape/catalyst-core";
@@ -32,13 +31,7 @@ export async function publishAgentDraft(
   write: (options: AssetWorkflowOptions, call: AssetCall) => Promise<{ revision: number }>
 ): Promise<{ revision: number }> {
   const publish = async (within: AssetWorkflowOptions, called: AssetCall) => {
-    await authorizeInteractiveWrite(
-      within,
-      called.actor,
-      called,
-      called.audit,
-      draft.author.release
-    );
+    await authorizeInteractiveWrite(within, called.audit, draft.author.release);
     return write(within, called);
   };
   const offers = await firstOffering(options, target.asset);
@@ -157,12 +150,8 @@ async function offerInOwnWorkspace(
       collaborationWorkspaceIds: [asCollaborationWorkspaceId(workspaceId)]
     }
   });
-  await call.audit.record({
-    type: "config_asset.availability_set",
-    status: "success",
-    actor: auditActorFromIdentity(call.actor),
-    correlationId: call.correlationId,
-    metadata: {
+  await call.audit.record("config_asset.availability_set", {
+    payload: {
       kind: "agent",
       name: target.name,
       mode: availability.mode,

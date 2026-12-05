@@ -216,20 +216,21 @@ export function createChatServerJobs(
               await retain({ days: options.config.retention.auditDays, stores })
             );
           }
-          await stores.audit.appendAuditEvent({
-            clientInstanceId: options.clientInstanceId,
-            type: "audit.pruned",
-            status: "success",
-            correlationId: job.correlationId,
-            // A capability's count never stands in for one of the platform's own.
-            metadata: {
-              ...capabilityCounts,
-              deletedCount,
-              createdBefore,
-              auditDays: options.config.retention.auditDays,
-              operationRunsDeletedCount
-            }
-          });
+          await stores.audit
+            .recorder({
+              clientInstanceId: options.clientInstanceId,
+              correlationId: job.correlationId
+            })
+            .record("audit.pruned", {
+              // A capability's count never stands in for one of the platform's own.
+              payload: {
+                ...capabilityCounts,
+                deletedCount,
+                createdBefore,
+                auditDays: options.config.retention.auditDays,
+                operationRunsDeletedCount
+              }
+            });
         });
       }
     }),

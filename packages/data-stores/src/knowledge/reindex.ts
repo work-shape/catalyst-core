@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   AppError,
-  auditActorFromIdentity,
   createPlatformId,
   defineJobHandler,
   isAuthenticatedServicePrincipal,
@@ -489,15 +488,16 @@ export async function startPublishedReindex(
     id: runId,
     end: { status: "done", finishedAt: runtime.now().toISOString() }
   });
-  await stores.audit.appendAuditEvent({
-    clientInstanceId: runtime.clientInstanceId,
-    type: "knowledge_base.reindex_started",
-    status: "success",
-    actor: auditActorFromIdentity(input.actor),
-    subject: input.assetId,
-    correlationId: runId,
-    metadata: reindexMetadata(input.name, input.statement)
-  });
+  await stores.audit
+    .recorder({
+      clientInstanceId: runtime.clientInstanceId,
+      actor: input.actor,
+      correlationId: runId
+    })
+    .record("knowledge_base.reindex_started", {
+      subject: input.assetId,
+      payload: reindexMetadata(input.name, input.statement)
+    });
 }
 
 function reindexMetadata(name: string, statement: KnowledgeReindexStatement) {
@@ -635,13 +635,9 @@ export function reindexOperation(
         bindingId: target.bindingId,
         operationRunId: context.runId
       });
-      await context.audit.record({
-        type: "knowledge_base.reindex_started",
-        status: "success",
-        actor: auditActorFromIdentity(context.actor),
+      await context.audit.record("knowledge_base.reindex_started", {
         subject: knowledgeBase.assetId,
-        correlationId: context.correlationId,
-        metadata: {
+        payload: {
           ...reindexMetadata(knowledgeBase.name, statement),
           generation: generation.generation
         }
@@ -675,13 +671,11 @@ export function createKnowledgeReindexHandler(
     correlationId: string,
     outcome: { status: "success" | "failed"; metadata: Record<string, string | number> }
   ) {
-    await auditRecorder.record({
-      type: "knowledge_base.reindex_finished",
+    await auditRecorder.bind({ correlationId }).record("knowledge_base.reindex_finished", {
       status: outcome.status,
       subject: payload.knowledgeBaseId,
-      correlationId,
       ...(outcome.status === "failed" ? { reason: "knowledge_reindex_failed" } : {}),
-      metadata: { binding: payload.bindingId, ...outcome.metadata }
+      payload: { binding: payload.bindingId, ...outcome.metadata }
     });
   }
 

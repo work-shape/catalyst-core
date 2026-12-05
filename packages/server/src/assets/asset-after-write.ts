@@ -1,6 +1,6 @@
 import type { JsonObject } from "@work-shape/catalyst-core";
 import type { AssetCall } from "./asset-access";
-import { recordAssetEvent, type AssetTarget } from "./asset-target";
+import type { AssetTarget } from "./asset-target";
 import type { AssetWorkflowOptions } from "../types";
 
 // What a kind does beside a committed write or delete of a config revision. The write stands
@@ -78,13 +78,15 @@ export async function clearLiveOnceSwitches(
       assetId
     });
     for (const stale of cleared) {
-      await recordAssetEvent(call, "live_once.cleared", {
-        kind: kind.kind,
-        name,
-        revisionId: stale.revisionId,
-        part: stale.part,
-        switchedBy: stale.switchedBy.id,
-        reason: "draft_changed"
+      await call.audit.record("live_once.cleared", {
+        payload: {
+          kind: kind.kind,
+          name,
+          revisionId: stale.revisionId,
+          part: stale.part,
+          switchedBy: stale.switchedBy.id,
+          reason: "draft_changed"
+        }
       });
     }
   } catch (error) {

@@ -71,12 +71,9 @@ describe("named Postgres stores", () => {
         await stores.users.createUser({ ...scope, displayLabel: "outer" });
         await stores.transaction(async (nested) => {
           await nested.users.createUser({ ...scope, displayLabel: "inner" });
-          await nested.audit.appendAuditEvent({
-            ...scope,
-            type: "inner",
-            status: "success",
-            correlationId: "outer_rollback"
-          });
+          await nested.audit
+            .recorder({ ...scope, correlationId: "outer_rollback" })
+            .record("user.created");
         });
         expect(await stores.users.listUsers(scope)).toHaveLength(2);
         throw new Error("outer rollback");
@@ -93,12 +90,9 @@ describe("named Postgres stores", () => {
     await db.store.transaction(async (stores) => {
       await expect(
         stores.transaction(async (nested) => {
-          await nested.audit.appendAuditEvent({
-            ...scope,
-            type: "partial",
-            status: "success",
-            correlationId: "sql_error"
-          });
+          await nested.audit
+            .recorder({ ...scope, correlationId: "sql_error" })
+            .record("user.created");
           // The real foreign key fails this SQL statement after the audit write succeeded.
           await nested.structuredData.publishStructuredDataResource({
             ...scope,
@@ -125,12 +119,7 @@ describe("named Postgres stores", () => {
       await expect(
         stores.transaction(async (nested) => {
           await nested.users.createUser({ ...scope, displayLabel: "inner" });
-          await nested.audit.appendAuditEvent({
-            ...scope,
-            type: "inner",
-            status: "success",
-            correlationId: "nested"
-          });
+          await nested.audit.recorder({ ...scope, correlationId: "nested" }).record("user.created");
           throw new Error("nested rollback");
         })
       ).rejects.toThrow("nested rollback");
@@ -138,12 +127,7 @@ describe("named Postgres stores", () => {
         "outer"
       ]);
       expect(await stores.audit.listAuditEvents(scope)).toEqual([]);
-      await stores.audit.appendAuditEvent({
-        ...scope,
-        type: "outer",
-        status: "success",
-        correlationId: "nested"
-      });
+      await stores.audit.recorder({ ...scope, correlationId: "nested" }).record("user.updated");
       // A successful inner savepoint is still part of the outer transaction.
       await stores.transaction(async (nested) => {
         await nested.users.createUser({ ...scope, displayLabel: "inner committed" });
@@ -151,7 +135,9 @@ describe("named Postgres stores", () => {
       expect(await db.secondStore.users.listUsers(scope)).toEqual([]);
     });
     expect(await db.secondStore.users.listUsers(scope)).toHaveLength(2);
-    expect(await db.secondStore.audit.listAuditEvents(scope)).toMatchObject([{ type: "outer" }]);
+    expect(await db.secondStore.audit.listAuditEvents(scope)).toMatchObject([
+      { type: "user.updated" }
+    ]);
   });
 });
 
@@ -220,12 +206,7 @@ async function writeEveryDomain(stores: PlatformStores, clientInstanceId: Client
     checksum: "transaction",
     objectKey: "transaction"
   });
-  await stores.audit.appendAuditEvent({
-    ...scope,
-    type: "transaction",
-    status: "success",
-    correlationId: "transaction"
-  });
+  await stores.audit.recorder({ ...scope, correlationId: "transaction" }).record("user.created");
   await stores.usage.appendModelUsageEvent({
     ...scope,
     conversationId: conversation.id,

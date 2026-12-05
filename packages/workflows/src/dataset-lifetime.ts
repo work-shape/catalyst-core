@@ -97,21 +97,22 @@ export function createDatasetLifetime(options: {
             at: now().toISOString()
           });
           const run = await tx.workflowRuns.readRun({ clientInstanceId, id: row.runId });
-          await tx.audit.appendAuditEvent({
-            clientInstanceId,
-            type: "workflow_run.dataset_deleted",
-            status: "success",
-            subject: row.id,
-            correlationId: run?.correlationId ?? row.runId,
-            ...(run ? { actor: principalActor(run) } : {}),
-            metadata: {
-              runId: row.runId,
-              stepRunId: row.stepRunId,
-              datasetId: row.id,
-              rowCount: row.rowCount,
-              bytes: row.bytes
-            }
-          });
+          await tx.audit
+            .recorder({
+              clientInstanceId,
+              ...(run ? { recordedActor: principalActor(run) } : {}),
+              correlationId: run?.correlationId ?? row.runId
+            })
+            .record("workflow_run.dataset_deleted", {
+              subject: row.id,
+              payload: {
+                runId: row.runId,
+                stepRunId: row.stepRunId,
+                datasetId: row.id,
+                rowCount: row.rowCount,
+                bytes: row.bytes
+              }
+            });
         });
       }
     }

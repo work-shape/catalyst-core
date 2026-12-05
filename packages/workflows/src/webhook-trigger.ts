@@ -191,15 +191,17 @@ export function createWebhookTrigger(options: WebhookTriggerOptions): WorkflowWe
     reason: WorkflowWebhookRefusal,
     correlationId: string
   ): Promise<never> {
-    await stores.audit.appendAuditEvent({
-      clientInstanceId,
-      type: "workflow.webhook_refused",
-      status: "failed",
-      actor: { displayLabel: "webhook", roles: [] },
-      subject: asset.id,
-      correlationId,
-      metadata: { workflow: asset.name, reason }
-    });
+    await stores.audit
+      .recorder({
+        clientInstanceId,
+        recordedActor: { displayLabel: "webhook", roles: [] },
+        correlationId
+      })
+      .record("workflow.webhook_refused", {
+        status: "failed",
+        subject: asset.id,
+        payload: { workflow: asset.name, reason }
+      });
     throw workflowWebhookRefusal(reason);
   }
 
@@ -228,15 +230,12 @@ export function createWebhookTrigger(options: WebhookTriggerOptions): WorkflowWe
           value: secret,
           source: "runtime"
         });
-        await tx.audit.appendAuditEvent({
-          clientInstanceId,
-          type: "workflow.webhook_secret_rotated",
-          status: "success",
-          actor,
-          subject: asset.id,
-          correlationId,
-          metadata: { workflow, version: written.version }
-        });
+        await tx.audit
+          .recorder({ clientInstanceId, recordedActor: actor, correlationId })
+          .record("workflow.webhook_secret_rotated", {
+            subject: asset.id,
+            payload: { workflow, version: written.version }
+          });
         return written;
       });
       return { secret, version };
@@ -300,7 +299,7 @@ export function createWebhookTrigger(options: WebhookTriggerOptions): WorkflowWe
           trigger: "webhook",
           // Nobody is present behind a webhook: the run is started as its own principal.
           startedBy: { kind: "service_principal", id: principal.id, label: principal.displayLabel },
-          actor: principalActor({ principal }),
+          audit: { recordedActor: principalActor({ principal }) },
           correlationId
         });
         if (!run) throw new AppError("INTERNAL", "The Workflow Run was not written");

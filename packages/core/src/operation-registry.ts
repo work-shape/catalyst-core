@@ -3,7 +3,7 @@ import type { OPERATION_CHANGE_CLASSES } from "@work-shape/catalyst-asset-schema
 import type { ConfigAssetStore } from "./config-assets";
 import type { ConnectionsStore } from "./connections";
 import type { OperationDenial } from "./operation-denial";
-import type { AuditRecorder } from "./audit";
+import type { CallAudit } from "./audit";
 import { PAGE_ACTION_OPERATION_PREFIX } from "./app-actions";
 import { DATA_STORE_OPERATION_PREFIX, type DataStoreRecordsStore } from "./data-stores";
 import { KNOWLEDGE_OPERATION_PREFIX } from "./knowledge";
@@ -108,7 +108,7 @@ export interface OperationExecutionContext {
   /** The actor's rights, for an operation whose rule is more than one action. */
   access: ActorAccess;
   /** Writes audit rows that carry the run's id and correlation id. */
-  audit: AuditRecorder;
+  audit: CallAudit;
   /**
    * Where the call goes, as its run says (ADR-0031). `test` is a call of a draft sent to the
    * operation's own test target: the test copy of a Data Store or the test credential of a

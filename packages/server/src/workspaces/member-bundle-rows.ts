@@ -1,6 +1,5 @@
 import {
   WORKSPACE_BUNDLES,
-  auditActorFromUser,
   type ClientInstanceId,
   type PermissionGrant,
   type PlatformStores,
@@ -55,17 +54,13 @@ export async function endMemberBundles(
 
 /** Audits the rows a membership's end took with it, as any revoke: minimized, one per row. */
 export async function recordBundlesEnded(
-  call: Pick<WorkspaceChangeCall, "audit" | "user" | "correlationId">,
+  call: Pick<WorkspaceChangeCall, "audit">,
   grants: readonly PermissionGrant[]
 ): Promise<void> {
   for (const grant of grants) {
-    await call.audit.record({
-      type: "permission.revoked",
-      status: "success",
-      actor: auditActorFromUser(call.user),
+    await call.audit.record("permission.revoked", {
       subject: grant.id,
-      correlationId: call.correlationId,
-      metadata: { ...grantAuditMetadata(grant), reason: "membership_ended" }
+      payload: { ...grantAuditMetadata(grant), reason: "membership_ended" }
     });
   }
 }

@@ -1,4 +1,11 @@
+import type { JsonObject } from "../json";
 import { LEGACY_AUDIT, type PlatformEventDefinition } from "./definition";
+
+/** Whose binding an event is about: the shared one, or a person's own, by their id. */
+const BINDING_SUBJECT: Record<string, JsonObject> = {
+  subjectKind: { type: "string", enum: ["shared", "user"] },
+  userId: { type: "string" }
+};
 
 export const connectionEvents = {
   // A sign-in at the outside system was completed for a Connection (CS-4b). The subject is the
@@ -12,13 +19,18 @@ export const connectionEvents = {
     payload: {
       type: "object",
       additionalProperties: false,
-      required: ["connectionName", "connectionRevision", "subjectKind", "scopes"],
+      // A person's own binding names no scopes; one set with their own token says so.
+      required: ["connectionName", "connectionRevision", "subjectKind"],
       properties: {
         connectionName: { type: "string" },
         connectionRevision: { type: "integer" },
-        subjectKind: { type: "string", enum: ["shared"] },
+        ...BINDING_SUBJECT,
         scopes: { type: "array", items: { type: "string" } },
         accountChanged: { type: "boolean" },
+        personal: { type: "boolean" },
+        scheme: { type: "string" },
+        version: { type: "integer", minimum: 1 },
+        rotated: { type: "boolean" },
         operationRunId: { type: "string" }
       }
     }
@@ -40,7 +52,10 @@ export const connectionEvents = {
       properties: {
         connectionName: { type: "string" },
         connectionRevision: { type: "integer" },
-        subjectKind: { type: "string", enum: ["shared"] },
+        ...BINDING_SUBJECT,
+        // A person's own token the server refused.
+        personal: { type: "boolean" },
+        scheme: { type: "string", enum: ["static"] },
         /** The scopes a call lacked, with `insufficient_scope`. Names, never a token. */
         missingScopes: { type: "array", items: { type: "string" } },
         operationRunId: { type: "string" }
@@ -59,11 +74,15 @@ export const connectionEvents = {
     payload: {
       type: "object",
       additionalProperties: false,
-      required: ["connectionName", "connectionRevision", "subjectKind", "providerRevocation"],
+      // A person's own token ends with no word of the provider, and one ended with its
+      // person's deactivation may outlive its Connection.
+      required: ["subjectKind"],
       properties: {
         connectionName: { type: "string" },
         connectionRevision: { type: "integer" },
-        subjectKind: { type: "string", enum: ["shared"] },
+        ...BINDING_SUBJECT,
+        personal: { type: "boolean" },
+        scheme: { type: "string", enum: ["static"] },
         providerRevocation: { type: "string", enum: ["confirmed", "failed", "not_offered"] },
         operationRunId: { type: "string" }
       }
@@ -180,6 +199,7 @@ export const connectionEvents = {
         connectionRevision: { type: "integer" },
         issuerHost: { type: "string" },
         method: { type: "string", enum: ["dcr"] },
+        ...BINDING_SUBJECT,
         operationRunId: { type: "string" }
       }
     }
@@ -200,7 +220,7 @@ export const connectionEvents = {
         connectionName: { type: "string" },
         connectionRevision: { type: "integer" },
         stage: { type: "string", enum: ["start", "callback"] },
-        subjectKind: { type: "string", enum: ["shared"] },
+        ...BINDING_SUBJECT,
         operationRunId: { type: "string" }
       }
     }

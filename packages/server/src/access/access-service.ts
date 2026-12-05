@@ -2,7 +2,6 @@ import {
   AppError,
   asUserId,
   evaluateAccess,
-  auditActorFromUser,
   isAuthenticatedServicePrincipal,
   isGrantableAction,
   isGrantableAt,
@@ -202,7 +201,9 @@ export class AccessWorkflow {
         ? held.grantToPrincipal(now.actor, now, command)
         : held.grantToUser(now.actor, now, command);
     });
-    await this.record(actor, context, "permission.granted", grant.id, grantAuditMetadata(grant));
+    await this.options.auditRecorder
+      .bind({ actor, correlationId: context.correlationId })
+      .record("permission.granted", { subject: grant.id, payload: grantAuditMetadata(grant) });
     return grant;
   }
 
@@ -311,13 +312,9 @@ export class AccessWorkflow {
       );
       return held.revokeNow(now.actor, now, grantId);
     });
-    await this.record(
-      actor,
-      context,
-      "permission.revoked",
-      revoked.id,
-      grantAuditMetadata(revoked)
-    );
+    await this.options.auditRecorder
+      .bind({ actor, correlationId: context.correlationId })
+      .record("permission.revoked", { subject: revoked.id, payload: grantAuditMetadata(revoked) });
     return revoked;
   }
 
@@ -623,11 +620,16 @@ export class AccessWorkflow {
       collaborationWorkspaceId: command.collaborationWorkspaceId,
       ...lists
     });
-    await this.record(actor, context, "collaboration_workspace.updated", workspace.id, {
-      changedFields: Object.keys(lists),
-      restrictsTools: workspace.allowedToolNames !== undefined,
-      restrictsModels: workspace.allowedModelBindingIds !== undefined
-    });
+    await this.options.auditRecorder
+      .bind({ actor, correlationId: context.correlationId })
+      .record("collaboration_workspace.updated", {
+        subject: workspace.id,
+        payload: {
+          changedFields: Object.keys(lists),
+          restrictsTools: workspace.allowedToolNames !== undefined,
+          restrictsModels: workspace.allowedModelBindingIds !== undefined
+        }
+      });
     return workspace;
   }
 
@@ -791,23 +793,6 @@ export class AccessWorkflow {
       clientInstanceId: this.options.clientInstanceId
     });
     return users.find((candidate) => candidate.id === userId);
-  }
-
-  private async record(
-    actor: AuthenticatedUser,
-    context: AccessCallContext,
-    type: string,
-    subject: string,
-    metadata: JsonObject
-  ): Promise<void> {
-    await this.options.auditRecorder.record({
-      type,
-      status: "success",
-      actor: auditActorFromUser(actor),
-      subject,
-      correlationId: context.correlationId,
-      metadata
-    });
   }
 }
 

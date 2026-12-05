@@ -5,8 +5,9 @@ import {
   createPlatformId,
   dataStoreOperationName,
   dataStoreRecordsFlaggedOutputSchema,
+  bindAudit,
   type AuditEvent,
-  type AuditRecorder,
+  type AuditEventInput,
   type ActorAccess,
   type AuthenticatedUser,
   type DataStoreOperationVerb,
@@ -59,24 +60,30 @@ describe("REC-2 records review through the public operation source", () => {
     origin: OperationOrigin = { kind: "user" },
     access: ActorAccess = accessOf(actor)
   ) {
-    const events: Parameters<AuditRecorder["record"]>[0][] = [];
-    const audit: AuditRecorder = {
-      record: (event) => {
+    const events: AuditEventInput[] = [];
+    const runId = createPlatformId<"OperationRunId">("opr");
+    const audit = bindAudit(
+      (event) => {
         events.push(event);
         const recorded: AuditEvent = {
           ...event,
           id: createPlatformId<"AuditEventId">("aud"),
-          clientInstanceId: asClientInstanceId(w.clientInstanceId),
           createdAt: new Date().toISOString()
         };
         return Promise.resolve(recorded);
+      },
+      {
+        actor,
+        correlationId: "records-review",
+        runId,
+        clientInstanceId: asClientInstanceId(w.clientInstanceId)
       }
-    };
+    );
     const operation = required(
       await w.dataStores.operationSource.resolve(dataStoreOperationName("findings", verb))
     );
     const output = await operation.execute(operation.inputSchema.parse(input), {
-      runId: createPlatformId("opr"),
+      runId,
       actor,
       origin,
       correlationId: "records-review",

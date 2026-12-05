@@ -15,7 +15,6 @@ import {
   assetMoveView,
   executeAssetMove,
   holdsMoveTarget,
-  moveActor,
   moveTargetResource,
   planAssetMove,
   requireBreaksAccepted,
@@ -105,7 +104,7 @@ export async function moveAsset(
   requireBreaksAccepted(plan, input.acceptBreaks, locale);
   if (holdsMoveTarget(call.access, plan)) {
     await executeAssetMove(options, plan, {
-      actor: moveActor(call.actor),
+      actor: call.actor,
       correlationId: call.correlationId,
       ...(call.runId ? { runId: call.runId } : {}),
       ...(call.handover?.length ? { handover: call.handover } : {})

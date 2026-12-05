@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   KNOWLEDGE_JOB_KINDS,
   AppError,
-  auditActorFromIdentity,
   defineJobHandler,
   defineJobKind,
   KNOWLEDGE_BASE_ACTIONS,
@@ -114,13 +113,9 @@ export function removeDocumentsOperation(
         context.runtime.signal
       );
       // Workflow-fed items now held out of later passes, by source and count; never a name.
-      await context.audit.record({
-        type: "knowledge_base.documents_removed",
-        status: "success",
-        actor: auditActorFromIdentity(context.actor),
+      await context.audit.record("knowledge_base.documents_removed", {
         subject: target.assetId,
-        correlationId: context.correlationId,
-        metadata: { documentIds, documents: removed, ...(held.length ? { held } : {}) }
+        payload: { documentIds, documents: removed, ...(held.length ? { held } : {}) }
       });
       return { removed };
     }
@@ -350,14 +345,9 @@ export function createKnowledgeRemovalJobs(
             failure = error;
           }
           const type = retiring ? "knowledge_base.deleted" : "knowledge_base.documents_purged";
+          const jobAudit = audit.bind({ correlationId: job.correlationId });
           if (failure === undefined && kept === 0) {
-            await audit.record({
-              type,
-              status: "success",
-              subject: record.id,
-              correlationId: job.correlationId,
-              metadata: { ...counts }
-            });
+            await jobAudit.record(type, { subject: record.id, payload: { ...counts } });
             if (retiring) await control.transaction((stores) => enqueueStoreDrop(stores, record));
             return;
           }
@@ -382,13 +372,11 @@ export function createKnowledgeRemovalJobs(
             });
           }
           // What this attempt deleted is audited, so the events of all attempts add up.
-          await audit.record({
-            type,
+          await jobAudit.record(type, {
             status: "failed",
             reason: PURGE_INCOMPLETE,
             subject: record.id,
-            correlationId: job.correlationId,
-            metadata: { ...counts }
+            payload: { ...counts }
           });
           if (failure !== undefined) throw failure;
           throw new AppError("CONFLICT", message, { reason: PURGE_INCOMPLETE });

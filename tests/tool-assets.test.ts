@@ -7,7 +7,6 @@ import {
   createActorAccess,
   createPlatformId,
   dataToolPrefixOf,
-  NoopAuditRecorder,
   TOOL_CODE_HTML_MAX_CHARS,
   TOOL_CODE_OUTPUT_MAX_BYTES,
   TOOL_FILE_MAX_BYTES,
@@ -32,6 +31,7 @@ import {
   createToolOperationSource,
   toolCodeCallAnswer
 } from "@work-shape/catalyst-client-assembly";
+import { withNoopAudit } from "./support/access";
 
 // Tools an instance adds without a release (TOOL-1): the definition, the operation a published
 // tool contributes, and the write check of its input schema. No database: the store is a map.
@@ -120,15 +120,14 @@ const actor: AuthenticatedUser = {
   permissionRefs: []
 };
 function contextOf(origin: OperationOrigin): OperationExecutionContext {
-  return {
+  return withNoopAudit({
     runId: createPlatformId("opr"),
     actor,
     access: createActorAccess({ ...actor, kind: "user" }, { holderActive: true, grants: [] }),
-    audit: new NoopAuditRecorder(),
     correlationId: "tool-assets",
     origin,
     runtime: {}
-  };
+  });
 }
 
 describe("a tool's definition", () => {

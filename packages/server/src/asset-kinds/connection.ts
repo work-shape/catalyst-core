@@ -718,19 +718,20 @@ export function createConnectionAssetKind(options: ConnectionAssetKindOptions): 
           await stores.access.deleteGrant({ clientInstanceId, grantId: row.id });
         }
         if (rows.length > 0) {
-          await stores.audit.appendAuditEvent({
-            clientInstanceId,
-            type: "connection.access_reset",
-            status: "success",
-            actor: input.actor,
-            subject: input.name,
-            correlationId: input.correlationId,
-            metadata: {
-              connectionName: input.name,
-              connectionId: input.createdAgainId,
-              removedRows: rows.length
-            }
-          });
+          await stores.audit
+            .recorder({
+              clientInstanceId,
+              recordedActor: input.actor,
+              correlationId: input.correlationId
+            })
+            .record("connection.access_reset", {
+              subject: input.name,
+              payload: {
+                connectionName: input.name,
+                connectionId: input.createdAgainId,
+                removedRows: rows.length
+              }
+            });
         }
       }
       if (assetId === undefined || previous === undefined) return undefined;
@@ -968,7 +969,7 @@ function documentSourceAttributes(source: DocumentSourceCapability | undefined):
  * secret, each audited as a revoked personal binding of scheme `static`. Never the token.
  */
 async function endOwnSecrets(
-  stores: { connections: ConnectionsStore; audit: Pick<AuditEventStore, "appendAuditEvent"> },
+  stores: { connections: ConnectionsStore; audit: Pick<AuditEventStore, "recorder"> },
   input: {
     clientInstanceId: ClientInstanceId;
     connectionAssetId: string;
@@ -979,16 +980,16 @@ async function endOwnSecrets(
   }
 ): Promise<void> {
   const ended = await endConnectionOwnSecrets(stores.connections, input);
+  const audit = stores.audit.recorder({
+    clientInstanceId: input.clientInstanceId,
+    recordedActor: input.actor,
+    correlationId: input.correlationId
+  });
   for (const binding of ended) {
-    await stores.audit.appendAuditEvent({
-      clientInstanceId: input.clientInstanceId,
-      type: "connection.binding_revoked",
-      status: "success",
-      actor: input.actor,
+    await audit.record("connection.binding_revoked", {
       subject: input.connectionName,
       reason: input.reason,
-      correlationId: input.correlationId,
-      metadata: {
+      payload: {
         connectionName: input.connectionName,
         personal: true,
         scheme: "static",

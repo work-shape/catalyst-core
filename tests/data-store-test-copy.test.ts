@@ -4,8 +4,10 @@ import {
   dataStoreOperationName,
   draftCallTarget,
   NoopAuditRecorder,
+  type AuditEntry,
   type AuditEvent,
-  type AuditEventInput,
+  type AuditEventName,
+  type CallAudit,
   type DataStoreOperationVerb
 } from "@work-shape/catalyst-core";
 import { splitSeedStatements } from "@work-shape/catalyst-data-stores";
@@ -79,12 +81,17 @@ describe("the test copy of a Data Store", () => {
     return w;
   }
 
-  /** The audit rows a call writes, as its recorder is handed them. */
-  class RecordingAudit extends NoopAuditRecorder {
-    readonly rows: Omit<AuditEventInput, "clientInstanceId">[] = [];
-    override record(input: Omit<AuditEventInput, "clientInstanceId">): Promise<AuditEvent> {
-      this.rows.push(input);
-      return super.record(input);
+  /** The audit rows a call writes, as its audit is handed them. */
+  class RecordingAudit implements CallAudit {
+    readonly rows: AuditEvent[] = [];
+    private readonly audit = new NoopAuditRecorder().bind({
+      actor: callContext.actor,
+      correlationId: callContext.correlationId
+    });
+    async record(name: AuditEventName, entry?: AuditEntry): Promise<AuditEvent> {
+      const row = await this.audit.record(name, entry);
+      this.rows.push(row);
+      return row;
     }
   }
   const recorder = () => new RecordingAudit();

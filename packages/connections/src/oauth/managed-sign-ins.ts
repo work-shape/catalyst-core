@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  StoreBackedAuditRecorder,
   signInSecretSubject,
   type AuditActor,
   type ClientInstanceId,
@@ -38,7 +37,6 @@ export async function endStaleManagedSignIns(deps: {
   logger: Pick<Logger, "info" | "warn">;
 }): Promise<{ ended: number }> {
   const { clientInstanceId, stores } = deps;
-  const audit = new StoreBackedAuditRecorder({ clientInstanceId, store: stores.audit });
   let ended = 0;
   for (const connection of await readConnections(deps)) {
     const managed = managedClientOfSettings(connection.config.settings);
@@ -73,19 +71,22 @@ export async function endStaleManagedSignIns(deps: {
       });
       if (!changed) continue;
       ended += 1;
-      await audit.record({
-        type: "connection.binding_needs_reconnect",
-        status: "failed",
-        actor: SYSTEM_ACTOR,
-        subject: connection.config.name,
-        reason: MANAGED_CLIENT_CHANGED_REASON,
-        correlationId: `managed_client_${randomUUID()}`,
-        metadata: {
-          connectionName: connection.config.name,
-          connectionRevision: connection.revision,
-          ...bindingAuditSubject(binding.subject)
-        }
-      });
+      await stores.audit
+        .recorder({
+          clientInstanceId,
+          recordedActor: SYSTEM_ACTOR,
+          correlationId: `managed_client_${randomUUID()}`
+        })
+        .record("connection.binding_needs_reconnect", {
+          status: "failed",
+          subject: connection.config.name,
+          reason: MANAGED_CLIENT_CHANGED_REASON,
+          payload: {
+            connectionName: connection.config.name,
+            connectionRevision: connection.revision,
+            ...bindingAuditSubject(binding.subject)
+          }
+        });
     }
   }
   if (ended > 0) {

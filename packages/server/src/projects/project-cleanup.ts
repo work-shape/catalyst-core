@@ -94,16 +94,16 @@ export async function attemptClaimedProjectCleanup(
     return { cleanup: "complete", objects };
   } catch (error) {
     // The error's code only: never a path or a title.
-    await options.auditRecorder.record({
-      type: "project.cleanup_failed",
-      status: "failed",
-      subject: projectId,
-      correlationId: createPlatformId("corr"),
-      metadata: {
-        errorCode: isAppError(error) ? error.code : "INTERNAL",
-        errorCategory: "project_cleanup"
-      }
-    });
+    await options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("project.cleanup_failed", {
+        status: "failed",
+        subject: projectId,
+        payload: {
+          errorCode: isAppError(error) ? error.code : "INTERNAL",
+          errorCategory: "project_cleanup"
+        }
+      });
     return { cleanup: "pending" };
   }
 }
@@ -127,13 +127,12 @@ export async function retryDeletedProjectCleanup(
       summary.cleanupPendingCount += 1;
       continue;
     }
-    await options.auditRecorder.record({
-      type: "project.cleanup_completed",
-      status: "success",
-      subject: projectId,
-      correlationId: createPlatformId("corr"),
-      metadata: { objects: outcome.objects }
-    });
+    await options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("project.cleanup_completed", {
+        subject: projectId,
+        payload: { objects: outcome.objects }
+      });
     summary.completedCount += 1;
   }
   return summary;

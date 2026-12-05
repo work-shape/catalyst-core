@@ -4,7 +4,7 @@ import type { JsonObject } from "../json";
 const WORKFLOW_DATASET_AUDIT = {
   subject: "workflow_run",
   legacy: false,
-  audited: true,
+  audited: true as const,
   phases: ["after"] as const,
   payload: {
     type: "object",

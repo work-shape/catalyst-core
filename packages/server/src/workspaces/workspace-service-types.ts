@@ -2,12 +2,13 @@ import {
   WORKSPACE_ACCESS_STATES,
   WORKSPACE_MEMBERSHIP_ROLES,
   type ActorAccess,
-  type AuditRecorder,
+  type CallAudit,
   type AuthenticatedUser,
   type CollaborationWorkspaceId,
   type CollaborationWorkspaceWithRole,
   type ConversationVisibility,
   type ISODateString,
+  type OperationRunId,
   type UserRecord,
   type WorkspaceAccentColor,
   type WorkspaceMembershipRole,
@@ -25,8 +26,10 @@ export interface WorkspaceChangeCall {
   /** The caller's rights as the call was admitted; a change of members reads them anew. */
   access: ActorAccess;
   /** Writes audit rows that name the run. */
-  audit: AuditRecorder;
+  audit: CallAudit;
   correlationId: string;
+  /** The run, for rows written in another actor's name. */
+  runId: OperationRunId;
 }
 
 export interface WorkspaceListItem extends CollaborationWorkspaceWithRole {

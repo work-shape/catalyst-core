@@ -6,10 +6,10 @@ import {
   isSuperadmin,
   asUserId,
   unknownLegacyEntries,
-  auditActorFromIdentity,
   auditActorFromUser,
   isAuthenticatedServicePrincipal,
   isBuiltInRole,
+  type AuditEventName,
   type AuthenticatedIdentity,
   type OperationExecutionContext,
   type AuthenticatedUser,
@@ -274,14 +274,9 @@ export class UserAdministrationWorkflow {
         emailVerified: command.emailVerified
       });
     });
-    const { audit: auditRecorder } = context;
-    await auditRecorder.record({
-      type: "user.identity_upserted",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
+    await context.audit.record("user.identity_upserted", {
       subject: updated.id,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         authSource: command.authSource,
         externalUserId: command.externalUserId,
         emailVerified: command.emailVerified ?? false
@@ -306,14 +301,9 @@ export class UserAdministrationWorkflow {
         externalUserId: command.externalUserId
       });
     });
-    const { audit: auditRecorder } = context;
-    await auditRecorder.record({
-      type: "user.identity_deleted",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
+    await context.audit.record("user.identity_deleted", {
       subject: updated.id,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         authSource: command.authSource,
         externalUserId: command.externalUserId
       }
@@ -420,13 +410,9 @@ export class UserAdministrationWorkflow {
         return { user: current, hadFactor: result.hadFactor };
       }
     );
-    await context.audit.record({
-      type: "user.two_factor_reset",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
+    await context.audit.record("user.two_factor_reset", {
       subject: user.id,
-      correlationId: context.correlationId,
-      metadata: { authSource: STANDALONE_AUTH_SOURCE, hadFactor }
+      payload: { authSource: STANDALONE_AUTH_SOURCE, hadFactor }
     });
     return { ok: true, hadFactor };
   }
@@ -495,14 +481,10 @@ export class UserAdministrationWorkflow {
         inviterLabel: actor.displayLabel
       }
     });
-    const { audit: auditRecorder } = context;
-    await auditRecorder.record({
-      type: "user.invitation_sent",
+    await context.audit.record("user.invitation_sent", {
       status: result.ok ? "success" : "failed",
-      actor: auditActorFromIdentity(context.actor),
       subject: user.id,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         template: "platform-invitation",
         ...(result.ok ? {} : { reason: result.reason })
       }
@@ -566,13 +548,9 @@ export class UserAdministrationWorkflow {
     user: UserRecord,
     type: "user.password_sign_in_created" | "user.password_reset"
   ): Promise<void> {
-    await context.audit.record({
-      type,
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
+    await context.audit.record(type, {
       subject: user.id,
-      correlationId: context.correlationId,
-      metadata: { authSource: STANDALONE_AUTH_SOURCE }
+      payload: { authSource: STANDALONE_AUTH_SOURCE }
     });
   }
 
@@ -720,7 +698,7 @@ export class UserAdministrationWorkflow {
   private async recordAccess(
     user: AuthenticatedUser,
     context: RuntimeCallContext,
-    auditType: string
+    auditType: AuditEventName
   ): Promise<void> {
     await recordGovernanceAccess({ options: this.options, user, context, auditType });
   }
@@ -738,36 +716,27 @@ export class UserAdministrationWorkflow {
     const changes = [
       ...user.roles
         .filter((role) => !before.includes(role))
-        .map((roleId) => ({ type: "user.role_assigned", roleId })),
+        .map((roleId) => ({ type: "user.role_assigned" as const, roleId })),
       ...before
         .filter((role) => !user.roles.includes(role))
-        .map((roleId) => ({ type: "user.role_removed", roleId }))
+        .map((roleId) => ({ type: "user.role_removed" as const, roleId }))
     ].filter((change) => !isBuiltInRole(change.roleId));
     for (const change of changes) {
-      await context.audit.record({
-        type: change.type,
-        status: "success",
-        actor: auditActorFromIdentity(context.actor),
+      await context.audit.record(change.type, {
         subject: user.id,
-        correlationId: context.correlationId,
-        metadata: { roleId: change.roleId }
+        payload: { roleId: change.roleId }
       });
     }
   }
 
   private async recordUserMutation(
     context: ChangeContext,
-    type: string,
+    type: AuditEventName,
     user: UserRecord
   ): Promise<void> {
-    const { audit: auditRecorder } = context;
-    await auditRecorder.record({
-      type,
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
+    await context.audit.record(type, {
       subject: user.id,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         status: user.status,
         roles: user.roles,
         permissionRefs: user.permissionRefs,

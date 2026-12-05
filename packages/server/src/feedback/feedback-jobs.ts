@@ -49,12 +49,11 @@ export function createFeedbackJobs(
         async run(job, control) {
           const count = await pruneFeedback(options, now(), () => control.signal.aborted);
           if (count === 0) return;
-          await options.auditRecorder.record({
-            type: "feedback.pruned",
-            status: "success",
-            correlationId: job.correlationId,
-            metadata: { count, retentionDays: options.config.retention.feedbackDays }
-          });
+          await options.auditRecorder
+            .bind({ correlationId: job.correlationId })
+            .record("feedback.pruned", {
+              payload: { count, retentionDays: options.config.retention.feedbackDays }
+            });
         }
       })
     ],

@@ -57,7 +57,6 @@ export function registerOperationSettingRoutes(
       if (changed) {
         await recordOperationSettingChanged(context.audit, {
           actor: context.actor,
-          correlationId: context.correlationId,
           operation,
           value
         });

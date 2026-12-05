@@ -15,7 +15,7 @@ import type {
   AuthenticatedIdentity,
   ConnectionPersonContextSubject,
   AuditActor,
-  AuditRecorder,
+  CallAudit,
   ConnectionProviderRevocation,
   ConnectionCredentialMode,
   DocumentSourceFolderPage,
@@ -23,13 +23,6 @@ import type {
   OperationResource,
   PlatformStores
 } from "@work-shape/catalyst-core";
-
-/** What a step of a sign-in records its audit events with. */
-interface ConnectionSignInAudit {
-  auditRecorder: AuditRecorder;
-  actor: AuditActor;
-  correlationId: string;
-}
 
 /**
  * How one discovery of a Connection ended. `skipped` is a Connection that has nothing to
@@ -233,7 +226,7 @@ export interface ConnectionManagementPort {
     name: string,
     input: {
       starter: { userId: string; authSessionId: string };
-      audit: ConnectionSignInAudit;
+      audit: { audit: CallAudit; actor: AuditActor };
       signal?: AbortSignal;
     }
   ): Promise<ConnectionOAuthStart>;
@@ -252,7 +245,7 @@ export interface ConnectionManagementPort {
     completer: { userId: string; firstPartySessionId: string | undefined } | undefined;
     mayWrite(resource: OperationResource): boolean;
     mayUse?(resource: OperationResource): boolean;
-    audit: ConnectionSignInAudit;
+    audit: { audit: CallAudit; actor: AuditActor };
     signal?: AbortSignal;
   }): Promise<{ location: string; connectionName: string }>;
   /**

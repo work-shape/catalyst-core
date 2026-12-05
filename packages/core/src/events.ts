@@ -85,7 +85,10 @@ export const EVENTS = joinEvents(
 );
 
 export type PlatformEventName = keyof typeof EVENTS;
-export type AuditEventName = PlatformEventName;
+/** The events an audit row is written for: those the registry declares audited. */
+export type AuditEventName = {
+  [Name in PlatformEventName]: (typeof EVENTS)[Name]["audited"] extends true ? Name : never;
+}[PlatformEventName];
 
 export interface PlatformEventContext extends Pick<
   OperationCall,

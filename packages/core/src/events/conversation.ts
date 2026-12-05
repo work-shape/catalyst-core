@@ -81,6 +81,8 @@ export const conversationEvents = {
       properties: {
         workspaceId: { type: "string" },
         personId: { type: "string" },
+        /** The person is outside the chat's workspace (CHAT-SHARE-6). */
+        outside: { type: "boolean" },
         reason: { type: "string", enum: [...CONVERSATION_SHARE_REFUSALS] }
       }
     }

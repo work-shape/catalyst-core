@@ -1,13 +1,12 @@
 import {
   asCollaborationWorkspaceId,
-  auditActorFromIdentity,
   INSTANCE_ASSET_SCOPE,
   liveRevisionId,
   type AccessResource,
   type AppError,
   type ActorAccess,
   type AssetScope,
-  type AuditRecorder,
+  type CallAudit,
   type AuditEventStore,
   type ClientInstanceId,
   type AuthenticatedIdentity,
@@ -30,8 +29,8 @@ export interface AssetCall {
   actor: AuthenticatedIdentity;
   buildConversationId?: ConversationId;
   access: ActorAccess;
-  /** Writes audit rows that carry the run's id. */
-  audit: AuditRecorder;
+  /** Writes the call's audit rows: its actor, its correlation id and its run's id. */
+  audit: CallAudit;
   correlationId: string;
   /**
    * The Operation Run of the call. A save to a repository is keyed by it, so a call that has
@@ -69,13 +68,7 @@ export interface AssetCall {
  */
 export async function recordHandover(called: AssetCall): Promise<void> {
   for (const metadata of called.handover ?? [])
-    await called.audit.record({
-      type: "data_store.handover_confirmed",
-      status: "success",
-      actor: auditActorFromIdentity(called.actor),
-      correlationId: called.correlationId,
-      metadata
-    });
+    await called.audit.record("data_store.handover_confirmed", { payload: metadata });
 }
 
 /** The call without the hand-overs it confirmed: for a write that is not the change itself. */
@@ -88,18 +81,16 @@ export function withoutHandover(call: AssetCall): AssetCall {
 export function transactionalAssetCall(
   call: AssetCall,
   clientInstanceId: ClientInstanceId,
-  audit: AuditEventStore
+  audit: Pick<AuditEventStore, "recorder">
 ): AssetCall {
   return {
     ...call,
-    audit: {
-      record: (input) =>
-        audit.appendAuditEvent({
-          ...input,
-          clientInstanceId,
-          metadata: { ...input.metadata, ...(call.runId ? { operationRunId: call.runId } : {}) }
-        })
-    }
+    audit: audit.recorder({
+      clientInstanceId,
+      actor: call.actor,
+      correlationId: call.correlationId,
+      ...(call.runId ? { runId: call.runId } : {})
+    })
   };
 }
 

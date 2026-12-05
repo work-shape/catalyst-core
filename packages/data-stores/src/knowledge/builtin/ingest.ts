@@ -1401,14 +1401,15 @@ async function settleIngest(
       output: { value: output }
     }
   });
-  await stores.audit.appendAuditEvent({
-    clientInstanceId: runtime.data.clientInstanceId,
-    type: "knowledge_base.sync_finished",
-    status: "success",
-    subject: payload.knowledgeBaseId,
-    correlationId: payload.operationRunId,
-    metadata: { ...result }
-  });
+  await stores.audit
+    .recorder({
+      clientInstanceId: runtime.data.clientInstanceId,
+      correlationId: payload.operationRunId
+    })
+    .record("knowledge_base.sync_finished", {
+      subject: payload.knowledgeBaseId,
+      payload: { ...result }
+    });
 }
 
 async function setPass(

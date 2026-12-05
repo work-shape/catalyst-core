@@ -340,22 +340,23 @@ export function createPersonalConnectionManagement(
           userId
         });
         if (ended === undefined && tokens.length === 0) return;
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: deps.clientInstanceId,
-          type: "connection.binding_revoked",
-          status: "success",
-          actor: audit.actor,
-          subject: name,
-          reason: "admin_revoked",
-          correlationId: audit.correlationId,
-          metadata: {
-            connectionName: name,
-            connectionRevision: connection.revision,
-            ...(tokens.length > 0 ? { personal: true, scheme: "static" } : {}),
-            subjectKind: "user",
-            userId
-          }
-        });
+        await stores.audit
+          .recorder({
+            clientInstanceId: deps.clientInstanceId,
+            recordedActor: audit.actor,
+            correlationId: audit.correlationId
+          })
+          .record("connection.binding_revoked", {
+            subject: name,
+            reason: "admin_revoked",
+            payload: {
+              connectionName: name,
+              connectionRevision: connection.revision,
+              ...(tokens.length > 0 ? { personal: true, scheme: "static" } : {}),
+              subjectKind: "user",
+              userId
+            }
+          });
       });
       return { state: "revoked" as const };
     }

@@ -7,6 +7,7 @@ import {
   type ModelUsageEvent,
   type ModelUsageEventStore,
   AppError,
+  bindAudit,
   createPlatformId,
   workflowEventJobKey,
   workflowEventJobKind,
@@ -296,21 +297,22 @@ export async function backfillModelUsageAttribution(
  * module `workflows` is off, no such job is queued.
  */
 export function auditOperations(enqueued?: () => void) {
+  async function append(db: PostgresConnection, input: AuditEventInput): Promise<AuditEvent> {
+    const event = await appendAuditEvent(db, input);
+    const payload = enqueued ? workflowEventJobOf(input, event) : undefined;
+    if (payload) {
+      await enqueueJob(db, workflowEventJobKind, payload, {
+        clientInstanceId: input.clientInstanceId,
+        subject: payload.sourceId,
+        dedupeKey: workflowEventJobKey(event.id),
+        correlationId: input.correlationId
+      });
+      enqueued?.();
+    }
+    return event;
+  }
   return {
-    async appendAuditEvent(db, input) {
-      const event = await appendAuditEvent(db, input);
-      const payload = enqueued ? workflowEventJobOf(input, event) : undefined;
-      if (payload) {
-        await enqueueJob(db, workflowEventJobKind, payload, {
-          clientInstanceId: input.clientInstanceId,
-          subject: payload.sourceId,
-          dedupeKey: workflowEventJobKey(event.id),
-          correlationId: input.correlationId
-        });
-        enqueued?.();
-      }
-      return event;
-    },
+    recorder: (db, call) => bindAudit((input) => append(db, input), call),
     listAuditEvents,
     deleteAuditEventsOlderThan
   } satisfies StoreOperations<AuditEventStore>;

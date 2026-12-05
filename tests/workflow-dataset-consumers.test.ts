@@ -2,16 +2,12 @@ import { createFilesystemObjectStorage } from "@work-shape/catalyst-object-stora
 import { apiOperations } from "@work-shape/catalyst-api-contract";
 import postgres from "postgres";
 import { describe, expect, it } from "vitest";
-import {
-  createAuthorizer,
-  NoopAuditRecorder,
-  createPlatformId,
-  asUserId
-} from "@work-shape/catalyst-core";
+import { createAuthorizer, createPlatformId, asUserId } from "@work-shape/catalyst-core";
 import { eventually } from "./support/assertions";
 import { clientInstanceId, useDataStoreInstance } from "./support/data-store-instance";
 import { getTestJobs, listenTestInstance } from "./support/test-instance";
 import { fileTestDatabaseUrl } from "./support/test-database";
+import { withNoopAudit } from "./support/access";
 
 // An actual assembled instance: HTTP start -> cursor -> dataset -> load -> download.
 describe("Workflow dataset consumers", () => {
@@ -166,16 +162,18 @@ describe("Workflow dataset consumers", () => {
     );
     if (!operation) throw new Error("Missing load operation");
     const access = await createAuthorizer(world.stores.access).forActor(owner);
-    const replay = await operation.execute(operation.inputSchema.parse(input), {
-      runId: createPlatformId<"OperationRunId">("oprun"),
-      actor: owner,
-      access,
-      origin: { kind: "workflow", workflowRunId: run.id, stepRunId: step.id },
-      correlationId: "retry",
-      idempotencyKey: "a-new-attempt-key",
-      runtime: {},
-      audit: new NoopAuditRecorder()
-    });
+    const replay = await operation.execute(
+      operation.inputSchema.parse(input),
+      withNoopAudit({
+        runId: createPlatformId<"OperationRunId">("oprun"),
+        actor: owner,
+        access,
+        origin: { kind: "workflow", workflowRunId: run.id, stepRunId: step.id },
+        correlationId: "retry",
+        idempotencyKey: "a-new-attempt-key",
+        runtime: {}
+      })
+    );
     expect(replay).toMatchObject({ inserted: 300, deleted: 0 });
     const database = new URL(await fileTestDatabaseUrl(import.meta.url));
     database.pathname = `/${record.location.database}`;

@@ -7,7 +7,6 @@ import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import {
   AppError,
-  auditActorFromIdentity,
   createPlatformId,
   defineJobHandler,
   defineJobKind,
@@ -19,8 +18,7 @@ import {
   knowledgePageCachePrefix,
   ObjectNotFound,
   subjectDedupeKey,
-  type AuditRecorder,
-  type AuthenticatedIdentity,
+  type CallAudit,
   type BuiltinKnowledgeTarget,
   type KnowledgeDocumentStore,
   type KnowledgeFiles,
@@ -47,12 +45,8 @@ const PAGE_FETCH_TIMEOUT_MS = 60_000;
 /** How many expired entries one round of the expiry job deletes. */
 const EXPIRE_BATCH = 200;
 
-/** Who opens the page, for the audit event of a fetch. */
-export interface KnowledgePageReader {
-  actor: AuthenticatedIdentity;
-  audit: AuditRecorder;
-  correlationId: string;
-}
+/** The audit of whoever opens the page, bound to them and their call, for the event of a fetch. */
+export type KnowledgePageReader = CallAudit;
 
 const expireJob = defineJobKind({
   kind: KNOWLEDGE_JOB_KINDS.expirePageCache,
@@ -165,14 +159,11 @@ export async function cachePageOriginal(
   const started = Date.now();
   const audit = async (outcome: { bytes?: number; failure?: string }) => {
     if (!input.reader) return;
-    await input.reader.audit.record({
-      type: "knowledge_base.page_fetched",
+    await input.reader.record("knowledge_base.page_fetched", {
       status: outcome.failure === undefined ? "success" : "failed",
       ...(outcome.failure === undefined ? {} : { reason: outcome.failure }),
-      actor: auditActorFromIdentity(input.reader.actor),
       subject: input.knowledgeBaseId,
-      correlationId: input.reader.correlationId,
-      metadata: {
+      payload: {
         knowledgeBase: input.knowledgeBase,
         documentId,
         source: source.id,

@@ -122,7 +122,7 @@ export class AgentDraftWorkflow {
   }
 
   async authorizePublish(
-    call: AssetCall,
+    call: Pick<AssetCall, "actor" | "access">,
     input: AssetAddress & { makeDependenciesAvailable?: boolean }
   ): Promise<OperationAuthorization> {
     const target = await this.host.target(input);

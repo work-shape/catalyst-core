@@ -1,8 +1,7 @@
 import type { Logger } from "@work-shape/catalyst-core";
 import {
-  auditActorFromUser,
   type ActiveWorkspaceCommandCounts,
-  type AuditActor,
+  type AuditEventName,
   type AuditEventStatus,
   type AuditRecorder,
   type AuthenticatedUser,
@@ -89,22 +88,22 @@ export async function emitWorkspaceCommandTelemetry(
 
 export async function recordWorkspaceCommandLifecycleAudit(input: {
   auditRecorder?: AuditRecorder;
-  type: string;
-  status: AuditEventStatus;
+  type: AuditEventName;
+  status?: AuditEventStatus;
   command: WorkspaceCommand;
-  actor?: AuditActor;
   user?: AuthenticatedUser;
   correlationId?: string;
   metadata?: JsonObject;
 }): Promise<void> {
   try {
-    await input.auditRecorder?.record({
-      type: input.type,
-      status: input.status,
-      actor: input.actor ?? (input.user ? auditActorFromUser(input.user) : undefined),
+    const audit = input.auditRecorder?.bind({
+      ...(input.user ? { actor: input.user } : {}),
+      correlationId: input.correlationId ?? input.command.id
+    });
+    await audit?.record(input.type, {
+      ...(input.status ? { status: input.status } : {}),
       subject: input.command.id,
-      correlationId: input.correlationId ?? input.command.id,
-      metadata: {
+      payload: {
         workspaceId: input.command.workspaceId,
         conversationId: input.command.conversationId,
         ownerUserId: input.command.ownerUserId,
@@ -121,7 +120,7 @@ export async function recordWorkspaceCommandLifecycleAudit(input: {
 }
 
 export function terminalWorkspaceCommandAuditType(command: WorkspaceCommand): {
-  type: string;
+  type: AuditEventName;
   status: AuditEventStatus;
   telemetryType: WorkspaceCommandTelemetryEventType;
 } {

@@ -48,7 +48,6 @@ import {
   type ProjectInstructions,
   type ProjectSkillsPort,
   type AuditRecorder,
-  auditActorFromUser,
   PROJECT_INSTRUCTIONS_PATH,
   projectFolderManifest,
   projectInstructionsText,
@@ -738,14 +737,12 @@ async function projectInstructionsOf(
     }
     if (version !== undefined && request.user) {
       // The project and the version: never the path or the text.
-      await input.audit?.record({
-        type: "project.instructions_read",
-        status: "success",
-        actor: auditActorFromUser(request.user),
-        subject: folder.projectId,
-        correlationId: run?.correlationId ?? request.runId,
-        metadata: { version, runId: request.runId }
-      });
+      await input.audit
+        ?.bind({ actor: request.user, correlationId: run?.correlationId ?? request.runId })
+        .record("project.instructions_read", {
+          subject: folder.projectId,
+          payload: { version, runId: request.runId }
+        });
     }
   }
   if (version === undefined || !bytes) return undefined;

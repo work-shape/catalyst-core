@@ -309,7 +309,7 @@ export const unusedConfigAssetStore: ConfigAssetStore = {
   moveConfigAssets: unsupported
 };
 export const unusedAuditEventStore: AuditEventStore = {
-  appendAuditEvent: unsupported,
+  recorder: unsupported,
   listAuditEvents: unsupported,
   deleteAuditEventsOlderThan: unsupported
 };

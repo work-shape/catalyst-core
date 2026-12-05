@@ -4,8 +4,7 @@ import {
   SHARED_CREDENTIAL_SUBJECT,
   connectionCallReasonOf,
   connectionOAuthError,
-  type AuditActor,
-  type AuditRecorder,
+  type CallAudit,
   type ClientInstanceId,
   type ConnectionCredentialResolver,
   type ConnectionsStore,
@@ -155,7 +154,9 @@ export async function clientForSignIn(
     preregisteredId: string | undefined;
     scope: string | undefined;
     fetch: OAuthFetch;
-    audit: { auditRecorder: AuditRecorder; actor: AuditActor; correlationId: string };
+    audit: CallAudit;
+    /** The person who signs in, where a person does. */
+    userId: string | undefined;
   }
 ): Promise<OAuthClient> {
   const { connection, server, origin, redirectUri } = input;
@@ -239,18 +240,14 @@ export async function clientForSignIn(
     connectionAssetId: connection.assetId,
     oauthClient: state
   });
-  await input.audit.auditRecorder.record({
-    type: "connection.oauth_client_registered",
-    status: "success",
-    actor: input.audit.actor,
+  await input.audit.record("connection.oauth_client_registered", {
     subject: connection.config.name,
-    correlationId: input.audit.correlationId,
-    metadata: {
+    payload: {
       connectionName: connection.config.name,
       connectionRevision: connection.revision,
       ...bindingAuditSubject(
-        connection.config.credentialMode === "user" && input.audit.actor.userId
-          ? `user:${input.audit.actor.userId}`
+        connection.config.credentialMode === "user" && input.userId
+          ? `user:${input.userId}`
           : SHARED_CREDENTIAL_SUBJECT
       ),
       issuerHost: new URL(server.issuer).host,

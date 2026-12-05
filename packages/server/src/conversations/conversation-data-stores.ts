@@ -3,13 +3,12 @@ import {
   DATA_STORE_ACTIONS,
   DATA_STORE_ASSET_KIND,
   asCollaborationWorkspaceId,
-  auditActorFromIdentity,
   dataStoreOperationName,
   getSubjectUserId,
   isPersonInOwnSession,
   ownerReachRefusal,
   type ActorAccess,
-  type AuditRecorder,
+  type CallAudit,
   type AuthenticatedUser,
   type Conversation,
   type RuntimeCallContext,
@@ -96,7 +95,7 @@ export async function useDataStoreInConversation(
     name: string;
     confirmed: boolean;
     context: Pick<RuntimeCallContext, "correlationId" | "locale">;
-    audit?: AuditRecorder;
+    audit?: CallAudit;
     /** The agent's call the person confirmed, when the card carried it. */
     toolCallId?: string;
   }
@@ -194,14 +193,12 @@ export async function useDataStoreInConversation(
     if (current) await requireOwnConversation(options, current);
     throw new AppError("NOT_FOUND", "Conversation is not available");
   }
-  const audit = input.audit ?? options.auditRecorder;
-  await audit.record({
-    type: "conversation.data_store_added",
-    status: "success",
-    actor: auditActorFromIdentity(actor),
+  const audit =
+    input.audit ??
+    options.auditRecorder.bind({ actor, correlationId: input.context.correlationId });
+  await audit.record("conversation.data_store_added", {
     subject: conversation.id,
-    correlationId: input.context.correlationId,
-    metadata: {
+    payload: {
       storeAssetId: row.id,
       by: input.confirmed ? "card" : "own_store",
       ...(input.toolCallId === undefined ? {} : { confirmsToolCallId: input.toolCallId })

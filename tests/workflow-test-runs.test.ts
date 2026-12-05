@@ -15,6 +15,7 @@ import { identityOf, operationOf } from "./support/connection-operations";
 import { fileTestDatabaseUrl } from "./support/test-database";
 import { runSchema, type WorkflowFixture } from "./support/workflow-instance";
 import { NOTE, notifyClients, readyWorkflows, stepRunsOf } from "./support/workflow-runs";
+import { withCallAudit } from "./support/access";
 
 // The test run of a Workflow draft (EW-5t, ADR-0031) over HTTP, on Postgres and the engine's
 // jobs: `workflows.test` runs the saved draft as the person who starts it, bounded by the
@@ -297,7 +298,7 @@ describe("a test run of a Workflow draft", () => {
       const binding = await t.operationCalls.registry.resolve(operation);
       if (!binding || binding.action !== null) throw new Error("Workflow start check missing");
       const actor = identityOf(t.kai);
-      const context: OperationExecutionContext = {
+      const context: OperationExecutionContext = withCallAudit(t.operationCalls.deps.audit, {
         actor,
         origin:
           kind === "agent"
@@ -319,9 +320,8 @@ describe("a test run of a Workflow draft", () => {
         runId: createPlatformId<"OperationRunId">("oprun"),
         correlationId: "start-check",
         runtime: {},
-        access: await t.operationCalls.deps.authorizer.forActor(actor),
-        audit: t.operationCalls.deps.audit
-      };
+        access: await t.operationCalls.deps.authorizer.forActor(actor)
+      });
       const authorize = () =>
         binding.authorize(
           { note: NOTE },

@@ -1,10 +1,9 @@
 import {
   AppError,
   asConversationId,
-  auditActorFromUser,
   getSubjectUserId,
   isAppError,
-  type AuditRecorder,
+  type CallAudit,
   type AuthenticatedUser,
   type CollaborationWorkspace,
   type CollaborationWorkspaceId,
@@ -21,7 +20,7 @@ import { requireWorkspaceAccess } from "../workspaces/workspace-access";
 import { projectNotAvailable, requireProjectAccess } from "./project-access";
 import { attemptClaimedProjectCleanup } from "./project-cleanup";
 
-type Context = { correlationId: string; audit: AuditRecorder };
+type Context = { correlationId: string; audit: CallAudit };
 
 /**
  * A whole project (PRJ-6): who reads it, which workspace holds it, and its deletion. Every call
@@ -72,13 +71,9 @@ export class ProjectLifecycleWorkflow {
     });
     if (command.audience !== command.expectedAudience) {
       // Ids, audiences and counts: never the title.
-      await context.audit.record({
-        type: "project.audience_changed",
-        status: "success",
-        actor: auditActorFromUser(user),
+      await context.audit.record("project.audience_changed", {
         subject: project.id,
-        correlationId: context.correlationId,
-        metadata: {
+        payload: {
           workspaceId: project.collaborationWorkspaceId,
           previousAudience: command.expectedAudience,
           audience: command.audience,
@@ -144,13 +139,9 @@ export class ProjectLifecycleWorkflow {
       movedAt: new Date().toISOString()
     });
     // A change of who may reach the project: both workspaces, audiences and counts.
-    await context.audit.record({
-      type: "project.moved",
-      status: "success",
-      actor: auditActorFromUser(user),
+    await context.audit.record("project.moved", {
       subject: project.id,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         fromWorkspaceId: from,
         toWorkspaceId: to,
         previousAudience: project.audience,
@@ -202,25 +193,17 @@ export class ProjectLifecycleWorkflow {
         asConversationId(id),
         deletedAt
       );
-      await context.audit.record({
-        type: "conversation.deleted",
-        status: "success",
-        actor: auditActorFromUser(user),
+      await context.audit.record("conversation.deleted", {
         subject: id,
-        correlationId: context.correlationId,
-        metadata: { requestedBy: "project_deleted", projectId: project.id, ...cleanup }
+        payload: { requestedBy: "project_deleted", projectId: project.id, ...cleanup }
       });
     }
     const deleted = claim.deletedConversationIds;
     const kept = claim.conversationIds.length;
     const cleanup = await attemptClaimedProjectCleanup(this.options, project.id);
-    await context.audit.record({
-      type: "project.deleted",
-      status: "success",
-      actor: auditActorFromUser(user),
+    await context.audit.record("project.deleted", {
       subject: project.id,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         workspaceId: project.collaborationWorkspaceId,
         audience: project.audience,
         conversations: command.conversations,

@@ -1,11 +1,15 @@
 import {
   LEGACY_LIST_GRANTOR,
+  NoopAuditRecorder,
   accessHolderFromIdentity,
   asUserId,
   createActorAccess,
   legacyGrantRows,
   type ActorAccess,
+  type AuditRecorder,
   type AuthenticatedIdentity,
+  type CallAudit,
+  type OperationExecutionContext,
   type PermissionGrant,
   type PersistedAccess
 } from "@work-shape/catalyst-core";
@@ -41,4 +45,26 @@ export function accessOf(
 /** A caller built in place, as the two leading arguments of a workflow call. */
 export function callerOf<Actor extends AuthenticatedIdentity>(actor: Actor): [Actor, ActorAccess] {
   return [actor, accessOf(actor)];
+}
+
+/** A call's context with the instance's audit bound to its actor, correlation id and run. */
+export function withCallAudit<Context extends Omit<OperationExecutionContext, "audit">>(
+  audit: AuditRecorder,
+  context: Context
+): Context & { audit: CallAudit } {
+  return {
+    ...context,
+    audit: audit.bind({
+      actor: context.actor,
+      correlationId: context.correlationId,
+      runId: context.runId
+    })
+  };
+}
+
+/** A call's context with an audit that keeps nothing and still checks each payload. */
+export function withNoopAudit<Context extends Omit<OperationExecutionContext, "audit">>(
+  context: Context
+): Context & { audit: CallAudit } {
+  return withCallAudit(new NoopAuditRecorder(), context);
 }

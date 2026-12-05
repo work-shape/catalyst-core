@@ -24,7 +24,6 @@ import { enqueueSourceSync, initialSyncIds } from "./builtin/source-lifecycle";
 import {
   AppError,
   ASSET_OWNER_KINDS,
-  auditActorFromIdentity,
   defineAssetKind,
   KNOWLEDGE_BASE_ACTIONS,
   KNOWLEDGE_FILE_MAX_BYTES,
@@ -412,32 +411,32 @@ export function createKnowledgeBases(input: {
           },
           { clientInstanceId: input.clientInstanceId, subject: assetId, concurrencyKey: assetId }
         );
+        const changes = stores.audit.recorder({
+          clientInstanceId: input.clientInstanceId,
+          correlationId: `${assetId}:${revision}`
+        });
         for (const old of changedSources)
-          await stores.audit.appendAuditEvent({
-            clientInstanceId: input.clientInstanceId,
-            type: definition.sources?.some((source) => source.id === old.id)
+          await changes.record(
+            definition.sources?.some((source) => source.id === old.id)
               ? "knowledge_base.source_narrowed"
               : "knowledge_base.source_removed",
-            status: "success",
-            subject: assetId,
-            correlationId: `${assetId}:${revision}`,
-            metadata: { source: old.id }
-          });
+            { subject: assetId, payload: { source: old.id } }
+          );
       }
       // A source kept with another schedule (SRC-SYNC). The tick reads it from the definition.
+      const audit = stores.audit.recorder({
+        clientInstanceId: input.clientInstanceId,
+        actor,
+        correlationId: `${assetId}:${revision}`
+      });
       for (const source of definition.sources ?? []) {
         const old = before.success
           ? before.data.sources?.find((candidate) => candidate.id === source.id)
           : undefined;
         if (!old || sameSchedule(old.schedule, source.schedule)) continue;
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: input.clientInstanceId,
-          type: "knowledge_base.source_schedule_changed",
-          status: "success",
-          actor: auditActorFromIdentity(actor),
+        await audit.record("knowledge_base.source_schedule_changed", {
           subject: assetId,
-          correlationId: `${assetId}:${revision}`,
-          metadata: {
+          payload: {
             source: source.id,
             ...(source.schedule?.changes === undefined ? {} : { changes: source.schedule.changes }),
             ...(source.schedule?.full === undefined ? {} : { full: source.schedule.full })
@@ -461,14 +460,15 @@ export function createKnowledgeBases(input: {
             startedAt: runtime.now().toISOString()
           });
           await enqueueSourceSync(stores, runtime, payload);
-          await stores.audit.appendAuditEvent({
-            clientInstanceId: input.clientInstanceId,
-            type: "knowledge_base.source_added",
-            status: "success",
-            subject: assetId,
-            correlationId: payload.operationRunId,
-            metadata: { source: source.id, connection: source.connection }
-          });
+          await stores.audit
+            .recorder({
+              clientInstanceId: input.clientInstanceId,
+              correlationId: payload.operationRunId
+            })
+            .record("knowledge_base.source_added", {
+              subject: assetId,
+              payload: { source: source.id, connection: source.connection }
+            });
         }
     },
     async retire(stores, assetId, published) {

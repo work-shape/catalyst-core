@@ -2,12 +2,12 @@ import {
   AUDIT_EVENT_STATUSES,
   EVENTS,
   PLATFORM_EVENT_ALLOW,
-  auditActorFromIdentity,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   isGuardrailEvent,
   strictestOutcome,
   NO_BEFORE_ACTION_CHECK,
+  type AuditEventName,
   type AuditEventStatus,
   type AuditRecorder,
   type BeforeActionCallContext,
@@ -15,7 +15,8 @@ import {
   type BeforeActionMatch,
   type JsonObject,
   type PlatformEventContext,
-  type PlatformEventEmitter
+  type PlatformEventEmitter,
+  type PlatformEventName
 } from "@work-shape/catalyst-core";
 
 const AUDIT_STATUSES: readonly AuditEventStatus[] = [...AUDIT_EVENT_STATUSES];
@@ -52,27 +53,30 @@ export function createAuditingEventEmitter(
           guardrails: answers
         };
       }
-      if (!EVENTS[name].audited) {
+      if (!audited(name)) {
         return PLATFORM_EVENT_ALLOW;
       }
       const { status, reason, ...metadata } = payload;
-      await audit.record({
-        type: name,
-        status: AUDIT_STATUSES.find((candidate) => candidate === status) ?? "success",
-        actor: auditActorFromIdentity(context.actor),
-        subject: context.subject.id,
-        ...(typeof reason === "string" ? { reason } : {}),
-        correlationId: context.correlationId,
-        metadata: withoutUndefined({
-          ...metadata,
-          subjectKind: context.subject.kind,
-          origin: context.origin.kind,
-          workspaceId: context.workspaceId
-        })
-      });
+      await audit
+        .bind({ actor: context.actor, correlationId: context.correlationId })
+        .record(name, {
+          status: AUDIT_STATUSES.find((candidate) => candidate === status) ?? "success",
+          ...(context.subject.id === undefined ? {} : { subject: context.subject.id }),
+          ...(typeof reason === "string" ? { reason } : {}),
+          payload: withoutUndefined({
+            ...metadata,
+            subjectKind: context.subject.kind,
+            origin: context.origin.kind,
+            workspaceId: context.workspaceId
+          })
+        });
       return PLATFORM_EVENT_ALLOW;
     }
   };
+}
+
+function audited(name: PlatformEventName): name is AuditEventName {
+  return EVENTS[name].audited === true;
 }
 
 /** Whom a check's model call is counted for: the person, the workspace, the conversation, the run. */

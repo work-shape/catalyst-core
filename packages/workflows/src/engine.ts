@@ -19,13 +19,13 @@ import {
   WORKFLOW_ACTIONS,
   appWorkflowRefusalError,
   asUserId,
-  auditActorFromIdentity,
   defineJobHandler,
   isAuthenticatedServicePrincipal,
   isWorkflowRunEnded,
   operationTimeoutKey,
   subjectDedupeKey,
   type AuditActor,
+  type AuditCall,
   type AuthenticatedIdentity,
   type ClientInstanceId,
   type JobSchedule,
@@ -341,7 +341,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
    */
   async function cancelRun(
     runId: string,
-    by: { actor: AuditActor; correlationId: string; cancelledBy?: UserId }
+    by: Pick<AuditCall, "actor" | "recordedActor" | "correlationId"> & { cancelledBy?: UserId }
   ): Promise<WorkflowRunId | undefined> {
     return stores.transaction(async (tx) => {
       const known = await tx.workflowRuns.readRun({ clientInstanceId, id: runId });
@@ -359,7 +359,12 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         if (!successor) return undefined;
         run = successor;
       }
-      const audit = { actor: by.actor, correlationId: by.correlationId };
+      const audit = tx.audit.recorder({
+        clientInstanceId,
+        actor: by.actor,
+        recordedActor: by.recordedActor,
+        correlationId: by.correlationId
+      });
       const ended = await endRun(
         tx,
         run,
@@ -370,13 +375,9 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         audit
       );
       if (!ended) return run.id;
-      await tx.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "workflow_run.cancelled",
-        status: "success",
-        ...audit,
+      await audit.record("workflow_run.cancelled", {
         subject: run.id,
-        metadata: {
+        payload: {
           workflow: run.workflow,
           definitionRevisionId: run.definitionRevisionId,
           stepRunCount: run.stepRunCount
@@ -508,18 +509,18 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
   });
 
   async function completeDatasets(tx: PlatformStores, run: WorkflowRun, stepRun: WorkflowStepRun) {
+    const audit = tx.audit.recorder({
+      clientInstanceId,
+      recordedActor: principalActor(run),
+      correlationId: run.correlationId
+    });
     for (const row of await tx.workflowRunDatasets.completeStep({
       clientInstanceId,
       stepRunId: stepRun.id
     })) {
-      await tx.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "workflow_run.dataset_created",
-        status: "success",
-        actor: principalActor(run),
+      await audit.record("workflow_run.dataset_created", {
         subject: row.id,
-        correlationId: run.correlationId,
-        metadata: {
+        payload: {
           runId: run.id,
           stepRunId: stepRun.id,
           datasetId: row.id,
@@ -1033,7 +1034,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     async cancel(input) {
       const { cancelledBy } = input;
       const cancelled = await cancelRun(input.runId, {
-        actor: auditActorFromIdentity(cancelledBy),
+        actor: cancelledBy,
         correlationId: input.correlationId,
         // The contract names a person here. A service principal that cancels is in the audit.
         ...(isAuthenticatedServicePrincipal(cancelledBy)
@@ -1056,7 +1057,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         if (open.length === 0) return ended;
         for (const runId of open) {
           await cancelRun(runId, {
-            actor,
+            recordedActor: actor,
             correlationId,
             ...(actor.userId === undefined ? {} : { cancelledBy: asUserId(actor.userId) })
           });

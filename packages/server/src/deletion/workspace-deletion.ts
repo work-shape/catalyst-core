@@ -58,14 +58,15 @@ export async function requestWorkspaceDeletion(
         collaborationWorkspaceId: input.collaborationWorkspaceId
       });
       if (marked) {
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: options.clientInstanceId,
-          type: "collaboration_workspace.deletion_requested",
-          status: "success",
-          actor: input.actor,
-          subject: input.collaborationWorkspaceId,
-          correlationId: input.correlationId
-        });
+        await stores.audit
+          .recorder({
+            clientInstanceId: options.clientInstanceId,
+            recordedActor: input.actor,
+            correlationId: input.correlationId
+          })
+          .record("collaboration_workspace.deletion_requested", {
+            subject: input.collaborationWorkspaceId
+          });
       }
       return marked;
     },
@@ -100,6 +101,10 @@ export async function completeWorkspaceDeletion(
   });
   let conversationCount = 0;
   let fileCount = 0;
+  const audit = options.auditRecorder.bind({
+    recordedActor: input.actor,
+    correlationId: input.correlationId
+  });
   for (const conversation of conversations) {
     const current = await options.stores.conversations.getConversation(
       options.clientInstanceId,
@@ -124,13 +129,9 @@ export async function completeWorkspaceDeletion(
     if (deletion.cleanup === "complete") {
       fileCount += deletion.fileCount + deletion.artifactCount + deletion.workspaceFileCount;
     }
-    await options.auditRecorder.record({
-      type: "conversation.deleted",
-      status: "success",
-      actor: input.actor,
+    await audit.record("conversation.deleted", {
       subject: conversation.id,
-      correlationId: input.correlationId,
-      metadata: { requestedBy: "workspace_deletion", ...deletion }
+      payload: { requestedBy: "workspace_deletion", ...deletion }
     });
   }
 
@@ -153,20 +154,21 @@ export async function completeWorkspaceDeletion(
   return transaction(async (stores) => {
     // The store refuses while data of a deleted Conversation is still being removed.
     await stores.workspaces.deleteWorkspace(scope);
-    await stores.audit.appendAuditEvent({
-      clientInstanceId: options.clientInstanceId,
-      type: "collaboration_workspace.deleted",
-      status: "success",
-      actor: input.actor,
-      subject: collaborationWorkspaceId,
-      correlationId: input.correlationId,
-      // The counts are those of the pass that finished the deletion.
-      metadata: {
-        conversationCount: result.conversationCount,
-        fileCount: result.fileCount,
-        memberCount: result.memberCount
-      }
-    });
+    await stores.audit
+      .recorder({
+        clientInstanceId: options.clientInstanceId,
+        recordedActor: input.actor,
+        correlationId: input.correlationId
+      })
+      .record("collaboration_workspace.deleted", {
+        subject: collaborationWorkspaceId,
+        // The counts are those of the pass that finished the deletion.
+        payload: {
+          conversationCount: result.conversationCount,
+          fileCount: result.fileCount,
+          memberCount: result.memberCount
+        }
+      });
     await stores.jobs.withdraw(deleteWorkspaceJob, {
       clientInstanceId: options.clientInstanceId,
       dedupeKey: deletionDedupeKey(deleteWorkspaceJob, collaborationWorkspaceId)
@@ -184,16 +186,15 @@ export async function recordWorkspaceDeletionStalled(
   options: Pick<ChatServerOptions, "clientInstanceId">,
   input: { collaborationWorkspaceId: CollaborationWorkspaceId; correlationId: string }
 ): Promise<void> {
-  await stores.audit.appendAuditEvent({
-    clientInstanceId: options.clientInstanceId,
-    type: "collaboration_workspace.deletion_stalled",
-    status: "failed",
-    subject: input.collaborationWorkspaceId,
-    correlationId: input.correlationId,
-    metadata: {
-      pendingCleanupCount: await countPendingCleanup(stores, options, {
-        collaborationWorkspaceId: input.collaborationWorkspaceId
-      })
-    }
-  });
+  await stores.audit
+    .recorder({ clientInstanceId: options.clientInstanceId, correlationId: input.correlationId })
+    .record("collaboration_workspace.deletion_stalled", {
+      status: "failed",
+      subject: input.collaborationWorkspaceId,
+      payload: {
+        pendingCleanupCount: await countPendingCleanup(stores, options, {
+          collaborationWorkspaceId: input.collaborationWorkspaceId
+        })
+      }
+    });
 }

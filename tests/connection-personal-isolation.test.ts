@@ -28,6 +28,7 @@ import { createPersonalOAuthProvider } from "./support/personal-oauth-provider";
 import { getTestExecution, getTestJobs } from "./support/test-instance";
 import { applyAtCurrentRevisions } from "./support/asset-revisions";
 import { withTestSql } from "./support/test-sql";
+import { withCallAudit } from "./support/access";
 
 // Real OAuth, encrypted bindings, persisted run provenance, and a fake API that records requests.
 const clientInstanceId = asClientInstanceId("demo-local");
@@ -367,15 +368,14 @@ describe("personal Connection context isolation", () => {
     await expect(
       definition.execute(
         { query: mail.query },
-        {
+        withCallAudit(calls.deps.audit, {
           runId: createPlatformId<"OperationRunId">("oprun"),
           actor: a,
           origin: origin(p.run),
           correlationId: randomUUID(),
           runtime: { modelRoutes: [{ id: "global", region: "global" }] },
-          access: await calls.deps.authorizer.forActor(a),
-          audit: calls.deps.audit
-        }
+          access: await calls.deps.authorizer.forActor(a)
+        })
       )
     ).rejects.toMatchObject({ details: { reason: "personal_connection_region" } });
     expect(spy).not.toHaveBeenCalled();
@@ -461,16 +461,15 @@ describe("personal Connection context isolation", () => {
       await expect(
         definition.execute(
           { query: mail.query },
-          {
+          withCallAudit(calls.deps.audit, {
             runId: createPlatformId<"OperationRunId">("oprun"),
             actor: a,
             origin: origin(p.run),
             byAppAction: true,
             correlationId: randomUUID(),
             runtime: {},
-            access: await calls.deps.authorizer.forActor(a),
-            audit: calls.deps.audit
-          }
+            access: await calls.deps.authorizer.forActor(a)
+          })
         )
       ).rejects.toMatchObject({ details: { reason: "personal_connection_context" } });
       const probe = await world.test("mailbox", alice);

@@ -323,7 +323,6 @@ async function recordQueuedCommand(
   await recordWorkspaceCommandLifecycleAudit({
     auditRecorder: deps.auditRecorder,
     type: "workspace_command.queued",
-    status: "success",
     command,
     user: context.user,
     correlationId: context.correlationId,

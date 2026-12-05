@@ -212,26 +212,23 @@ export class ConversationRetentionWorkflow {
         }
       }
     } catch (error) {
-      await this.options.auditRecorder.record({
-        type: "storage.orphaned_file_cleanup_failed",
-        status: "failed",
-        correlationId: createPlatformId("corr"),
-        metadata: {
-          ...summary,
-          errorCode: isAppError(error) ? error.code : "INTERNAL",
-          errorCategory: "orphaned_file_cleanup",
-          errorMessage: "Orphaned file cleanup failed"
-        }
-      });
+      await this.options.auditRecorder
+        .bind({ correlationId: createPlatformId("corr") })
+        .record("storage.orphaned_file_cleanup_failed", {
+          status: "failed",
+          payload: {
+            ...summary,
+            errorCode: isAppError(error) ? error.code : "INTERNAL",
+            errorCategory: "orphaned_file_cleanup",
+            errorMessage: "Orphaned file cleanup failed"
+          }
+        });
       throw error;
     }
     if (summary.fileCount > 0) {
-      await this.options.auditRecorder.record({
-        type: "storage.orphaned_files_deleted",
-        status: "success",
-        correlationId: createPlatformId("corr"),
-        metadata: { ...summary }
-      });
+      await this.options.auditRecorder
+        .bind({ correlationId: createPlatformId("corr") })
+        .record("storage.orphaned_files_deleted", { payload: { ...summary } });
     }
     return summary;
   }
@@ -266,32 +263,31 @@ export class ConversationRetentionWorkflow {
       result.conversation.id,
       expiredAt
     );
-    await this.options.auditRecorder.record({
-      type: "conversation.retention_expired",
-      status: "success",
-      subject: result.conversation.id,
-      correlationId: createPlatformId("corr"),
-      metadata: {
-        retainedUntil: result.conversation.retainedUntil,
-        expiredAt,
-        reason: result.reason,
-        ...cleanup
-      }
-    });
+    await this.options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("conversation.retention_expired", {
+        subject: result.conversation.id,
+        payload: {
+          retainedUntil: result.conversation.retainedUntil,
+          expiredAt,
+          reason: result.reason,
+          ...cleanup
+        }
+      });
     return cleanup.cleanup === "pending" ? "cleanup_pending" : "expired";
   }
 
   private async recordRetentionFailure(conversation: Conversation, error: unknown): Promise<void> {
-    await this.options.auditRecorder.record({
-      type: "conversation.retention_expiration_failed",
-      status: "failed",
-      subject: conversation.id,
-      correlationId: createPlatformId("corr"),
-      metadata: {
-        retainedUntil: conversation.retainedUntil,
-        ...toAuditErrorMetadata(error)
-      }
-    });
+    await this.options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("conversation.retention_expiration_failed", {
+        status: "failed",
+        subject: conversation.id,
+        payload: {
+          retainedUntil: conversation.retainedUntil,
+          ...toAuditErrorMetadata(error)
+        }
+      });
   }
 }
 

@@ -63,6 +63,21 @@ export default [
     }
   },
   {
+    // An audit row is written through a recorder bound to its call, which fills in the actor,
+    // the correlation id and the run, and checks the payload. Only the store writes rows.
+    ignores: ["packages/postgres-store/src/**"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        {
+          property: "appendAuditEvent",
+          message:
+            "Write audit rows through a bound recorder: auditRecorder.bind(call).record(name, entry), or stores.audit.recorder(call) inside a transaction."
+        }
+      ]
+    }
+  },
+  {
     // Release tooling reuses the kit in this checkout before its package is published.
     files: ["scripts/release/check-fresh-resolution.mjs"],
     rules: { "import-x/no-relative-packages": "off" }

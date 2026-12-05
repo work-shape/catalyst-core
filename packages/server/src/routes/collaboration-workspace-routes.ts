@@ -518,7 +518,8 @@ function changeCall(operationId: string, context: OperationExecutionContext): Wo
     user: personOf(context.actor),
     access: context.access,
     audit: context.audit,
-    correlationId: context.correlationId
+    correlationId: context.correlationId,
+    runId: context.runId
   };
 }
 

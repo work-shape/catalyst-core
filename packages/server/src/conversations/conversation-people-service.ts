@@ -9,7 +9,6 @@ import {
   SHARE_SEARCHES_PER_MINUTE,
   SHARE_SEARCH_INSTANCE_MIN_CHARS,
   asUserId,
-  auditActorFromUser,
   conversationShareRefusal,
   getSubjectUserId,
   isAppError,
@@ -18,6 +17,7 @@ import {
   shareFirstPartyOnlyError,
   type AuditActor,
   type AuditRecorder,
+  type CallAudit,
   type AuthenticatedUser,
   type CollaborationWorkspace,
   type CollaborationWorkspaceId,
@@ -70,18 +70,19 @@ export class ConversationPeopleWorkflow {
     command: { userId: string }
   ): Promise<Conversation> {
     const conversation = await requireChatConversationAccess(this.options, conversationId, user);
+    const call = this.options.auditRecorder.bind({
+      actor: user,
+      correlationId: context.correlationId
+    });
     const audit = (
       status: "success" | "denied",
       reason?: ConversationShareRefusal,
       outside?: boolean
     ) =>
-      this.options.auditRecorder.record({
-        type: "conversation.person_added",
+      call.record("conversation.person_added", {
         status,
-        actor: auditActorFromUser(user),
         subject: conversationId,
-        correlationId: context.correlationId,
-        metadata: {
+        payload: {
           workspaceId: conversation.collaborationWorkspaceId,
           personId: command.userId,
           ...(outside ? { outside: true } : {}),
@@ -160,13 +161,10 @@ export class ConversationPeopleWorkflow {
       return done;
     });
     if (removed) {
-      await recordPersonRemoved(this.options.auditRecorder, {
-        actor: auditActorFromUser(user),
-        conversationId,
-        personId,
-        reason,
-        correlationId: context.correlationId
-      });
+      await recordPersonRemoved(
+        this.options.auditRecorder.bind({ actor: user, correlationId: context.correlationId }),
+        { conversationId, personId, reason }
+      );
     }
     return { conversationId, userId: personId, removed };
   }
@@ -361,39 +359,44 @@ export async function removePersonFromWorkspaceChats(
   return lost;
 }
 
-/** Audits, by the system, that a person lost the chats their membership ended. */
+/**
+ * Audits, by the system, that a person lost the chats their membership ended. `runId` is the
+ * run of the call that ended it, where there is one.
+ */
 export async function recordMembershipEndedChats(
   audit: AuditRecorder,
-  input: { personId: string; conversationIds: readonly ConversationId[]; correlationId: string }
+  input: {
+    personId: string;
+    conversationIds: readonly ConversationId[];
+    correlationId: string;
+    runId?: string;
+  }
 ): Promise<void> {
+  const call = audit.bind({
+    recordedActor: SYSTEM_ACTOR,
+    correlationId: input.correlationId,
+    ...(input.runId === undefined ? {} : { runId: input.runId })
+  });
   for (const conversationId of input.conversationIds) {
-    await recordPersonRemoved(audit, {
-      actor: SYSTEM_ACTOR,
+    await recordPersonRemoved(call, {
       conversationId,
       personId: input.personId,
-      reason: "membership_ended",
-      correlationId: input.correlationId
+      reason: "membership_ended"
     });
   }
 }
 
 export async function recordPersonRemoved(
-  audit: AuditRecorder,
+  audit: CallAudit,
   input: {
-    actor: AuditActor;
     conversationId: ConversationId;
     personId: string;
     reason: ConversationPersonRemovedReason;
-    correlationId: string;
   }
 ): Promise<void> {
-  await audit.record({
-    type: "conversation.person_removed",
-    status: "success",
-    actor: input.actor,
+  await audit.record("conversation.person_removed", {
     subject: input.conversationId,
-    correlationId: input.correlationId,
-    metadata: { personId: input.personId, reason: input.reason }
+    payload: { personId: input.personId, reason: input.reason }
   });
 }
 

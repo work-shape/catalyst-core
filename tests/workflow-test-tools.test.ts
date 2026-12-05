@@ -33,6 +33,7 @@ import {
 } from "@work-shape/catalyst-tool-execution";
 import { createMemoryOperationRunStore } from "./support/memory-operation-runs";
 import { silentTestLogger } from "./support/model-gateway";
+import { withNoopAudit } from "./support/access";
 
 const clientInstanceId = asClientInstanceId("workflow-test-tools");
 const user: AuthenticatedUser = {
@@ -98,7 +99,7 @@ async function fixture() {
   ]);
   const binding = await registry.resolve("workflows.test");
   if (!binding) throw new Error("The Workflow test operation is missing");
-  const context: OperationExecutionContext & { actor: AuthenticatedUser } = {
+  const context: OperationExecutionContext & { actor: AuthenticatedUser } = withNoopAudit({
     actor: user,
     origin: {
       kind: "agent",
@@ -118,9 +119,9 @@ async function fixture() {
       require: () => undefined,
       holdsGrantAt: () => true,
       denials: () => []
-    },
-    audit: new NoopAuditRecorder()
-  };
+    }
+  });
+  const audit = new NoopAuditRecorder();
   const runTool = createToolOperationRunner(
     {
       clientInstanceId,
@@ -128,8 +129,8 @@ async function fixture() {
       resolveResource: (resource) => Promise.resolve({ resource }),
       runs: createMemoryOperationRunStore(),
       authorizer: { forActor: () => Promise.resolve(context.access) },
-      events: createAuditingEventEmitter(context.audit),
-      audit: context.audit,
+      events: createAuditingEventEmitter(audit),
+      audit,
       policy: {
         instanceDefaults: { reading: "allow", changing: "confirm" },
         centralSettings: () => []

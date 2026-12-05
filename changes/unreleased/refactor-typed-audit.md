@@ -1,0 +1,6 @@
+---
+section: Changed
+---
+
+- **Audit:** every audit row is written through a recorder bound to its call. `AuditRecorder.bind({ actor, correlationId, runId })` gives a `CallAudit` whose `record(name, { subject, status, reason, payload })` fills in the actor, the correlation id and the run, and writes `success` unless told otherwise. The name is typed from the event registry and only audited events are accepted; outside production a payload that breaks its event's schema throws before anything is written. `AuditEventStore.appendAuditEvent` is gone: a store or a transaction gives `stores.audit.recorder(call)`, and a lint rule refuses `appendAuditEvent` outside the Postgres store. An operation's `context.audit` is now a `CallAudit`. The rows written are unchanged.
+- **Event registry:** the payload schemas of `connection.binding_connected`, `connection.binding_needs_reconnect`, `connection.binding_revoked`, `connection.oauth_refused`, `connection.oauth_client_registered`, `conversation.person_added`, `data_store.handover_confirmed` and `knowledge_base.content_indexed` now describe the fields those rows already carry, such as a person's own binding (`subjectKind: "user"`, `userId`) and their own token (`personal`, `scheme`).

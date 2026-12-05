@@ -29,17 +29,15 @@ import {
   type AgentAvailability,
   type AgentConfig,
   type AssetScope,
-  type AuditRecorder,
   type AuthenticatedIdentity,
+  type CallAudit,
   type CollaborationWorkspace,
   type ConfigAssetKind,
   type ConfigAssetRecord,
   type InitialAgentAvailability,
   type JsonObject,
-  type OperationAuthorization,
-  type RuntimeCallContext
+  type OperationAuthorization
 } from "@work-shape/catalyst-core";
-import { recordGovernanceAccess } from "../access/governance-actions";
 import {
   findAgentToolValidation,
   type AgentToolValidationTargets,
@@ -370,19 +368,12 @@ export function requireAssetManagementOn(
 /** Records the write and refuses it where the instance has interactive editing off. */
 export async function authorizeInteractiveWrite(
   options: AssetWorkflowOptions,
-  user: AuthenticatedIdentity,
-  context: Pick<RuntimeCallContext, "correlationId">,
-  /** The recorder of the Operation Run, where the write is one. */
-  audit: AuditRecorder = options.auditRecorder,
+  /** The audit of the call: of its Operation Run, where the write is one. */
+  audit: CallAudit,
   /** The answer of `isReleaseSync`. A caller that passes none is bound. */
   releaseSync = false
 ): Promise<void> {
-  await recordGovernanceAccess({
-    options: { auditRecorder: audit },
-    user,
-    context,
-    auditType: "governance.config_assets_write_authorized"
-  });
+  await audit.record("governance.config_assets_write_authorized");
   requireInteractiveEditingOn(options, releaseSync);
 }
 

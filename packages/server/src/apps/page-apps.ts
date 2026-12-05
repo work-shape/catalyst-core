@@ -14,7 +14,7 @@ import {
 import type { AssetCall } from "../assets/asset-access";
 import type { PageRevisionOrigin } from "../assets/asset-draft-service";
 import { fileSetWriteEvent } from "../guardrails/asset-guardrail-events";
-import { recordAssetEvent, scopeOf } from "../assets/asset-target";
+import { scopeOf } from "../assets/asset-target";
 import { AssetWorkflow } from "../assets/asset-service";
 import type { AssetWorkflowOptions } from "../types";
 import { appConfigOf } from "./app-kind";
@@ -78,13 +78,15 @@ export class PageApps {
       }
     );
     // The App's own event: the asset, its revision and the commit it names. No content.
-    await recordAssetEvent(call, "app.created", {
-      kind: APP_ASSET_KIND,
-      name: input.name,
-      assetId: created.id,
-      workspaceId: input.workspaceId,
-      revision: created.revision,
-      ...(created.commit === undefined ? {} : { commit: created.commit })
+    await call.audit.record("app.created", {
+      payload: {
+        kind: APP_ASSET_KIND,
+        name: input.name,
+        assetId: created.id,
+        workspaceId: input.workspaceId,
+        revision: created.revision,
+        ...(created.commit === undefined ? {} : { commit: created.commit })
+      }
     });
     await moveDraftHosts(this.options, call, {
       page,

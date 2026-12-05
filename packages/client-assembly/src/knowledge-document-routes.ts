@@ -73,7 +73,7 @@ export function knowledgeDocumentRoutes(input: {
           knowledgeBase,
           documentId,
           context.runtime.signal,
-          { actor: context.actor, audit: context.audit, correlationId: context.correlationId }
+          context.audit
         )
     });
     // KBW-2c: the delete question of a Workflow names what its delete ends. Only who may

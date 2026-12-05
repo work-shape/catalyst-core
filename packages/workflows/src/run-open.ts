@@ -6,7 +6,6 @@ import {
   AppError,
   WORKFLOW_OUTSIDE_TRIGGER,
   WORKFLOW_RUN_KEY_MAX_LENGTH,
-  auditActorFromIdentity,
   createPlatformId,
   isAuthenticatedServicePrincipal,
   workflowRunKeySchema,
@@ -156,7 +155,7 @@ export function createRunOpening(options: {
     datasetAccess?: { access?: ActorAccess; sourceRunId?: WorkflowRunId; outside?: boolean }
   ): Promise<WorkflowRun | undefined> {
     const { published, trigger, input, principal } = prepared;
-    const { actor, parentLimits, ...origin } = started;
+    const { audit, parentLimits, ...origin } = started;
     const createdAt = now();
     const bounds = workflowRunBounds(published.manifest, {
       ...limits,
@@ -277,30 +276,27 @@ export function createRunOpening(options: {
         correlationId: run.correlationId
       }
     );
-    await tx.audit.appendAuditEvent({
-      clientInstanceId,
-      type: "workflow_run.started",
-      status: "success",
-      actor,
-      subject: run.id,
-      correlationId: run.correlationId,
-      metadata: {
-        workflow: run.workflow,
-        definitionRevisionId: run.definitionRevisionId,
-        trigger: run.trigger,
-        mode: run.mode,
-        principalId: run.principal.id,
-        ...(run.scheduledFor === undefined ? {} : { scheduledFor: run.scheduledFor }),
-        // The event that started it, by name and id: what it carries stays in the run.
-        ...(run.triggerEvent === undefined
-          ? {}
-          : { event: run.triggerEvent.name, eventId: run.triggerEvent.id }),
-        // A re-run names the run it re-runs and the step it starts again from (EW-11).
-        ...(run.rerunOf === undefined
-          ? {}
-          : { rerunOf: run.rerunOf.runId, rerunFromStep: run.rerunOf.fromStep })
-      }
-    });
+    await tx.audit
+      .recorder({ clientInstanceId, ...audit, correlationId: run.correlationId })
+      .record("workflow_run.started", {
+        subject: run.id,
+        payload: {
+          workflow: run.workflow,
+          definitionRevisionId: run.definitionRevisionId,
+          trigger: run.trigger,
+          mode: run.mode,
+          principalId: run.principal.id,
+          ...(run.scheduledFor === undefined ? {} : { scheduledFor: run.scheduledFor }),
+          // The event that started it, by name and id: what it carries stays in the run.
+          ...(run.triggerEvent === undefined
+            ? {}
+            : { event: run.triggerEvent.name, eventId: run.triggerEvent.id }),
+          // A re-run names the run it re-runs and the step it starts again from (EW-11).
+          ...(run.rerunOf === undefined
+            ? {}
+            : { rerunOf: run.rerunOf.runId, rerunFromStep: run.rerunOf.fromStep })
+        }
+      });
     return run;
   }
 
@@ -374,7 +370,7 @@ export function createRunOpening(options: {
               ? { pinnedSteps: input.pinnedSteps }
               : {}),
             ...(input.rerunOf ? { rerunOf: input.rerunOf } : {}),
-            actor: auditActorFromIdentity(startedBy),
+            audit: { actor: startedBy },
             correlationId: input.correlationId
           },
           mode,

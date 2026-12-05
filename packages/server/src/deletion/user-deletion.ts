@@ -155,6 +155,10 @@ export async function cleanupProductUserData(input: {
     correlationId: input.correlationId
   });
 
+  const audit = options.auditRecorder.bind({
+    recordedActor: input.actor,
+    correlationId: input.correlationId
+  });
   for (const conversation of conversations) {
     const deletedAt = new Date().toISOString();
     // A Try conversation listed after its Build conversation went with it.
@@ -177,16 +181,9 @@ export async function cleanupProductUserData(input: {
       totals.workspaceObjectCount += deletion.workspaceObjectCount;
     }
 
-    await options.auditRecorder.record({
-      type: "conversation.deleted",
-      status: "success",
-      actor: input.actor,
+    await audit.record("conversation.deleted", {
       subject: conversation.id,
-      correlationId: input.correlationId,
-      metadata: {
-        requestedBy: "account_deletion",
-        ...deletion
-      }
+      payload: { requestedBy: "account_deletion", ...deletion }
     });
   }
 

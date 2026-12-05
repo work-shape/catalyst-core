@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   AppError,
-  auditActorFromIdentity,
   CONNECTION_EXPOSURE_ACTION_PREFIX,
   isOutsideCall,
   KNOWLEDGE_BASE_ACTIONS,
@@ -246,13 +245,9 @@ async function confirmFirstPass(
     );
   }
   if (waiting.confirmedNow)
-    await context.audit.record({
-      type: "knowledge_base.first_pass_confirmed",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
+    await context.audit.record("knowledge_base.first_pass_confirmed", {
       subject: target.assetId,
-      correlationId: context.correlationId,
-      metadata: firstPassAuditMetadata(source, estimate(waiting))
+      payload: firstPassAuditMetadata(source, estimate(waiting))
     });
   if (!workflow && isOperationRunId(waiting.operationRunId))
     context.joinAsyncRun?.(waiting.operationRunId);

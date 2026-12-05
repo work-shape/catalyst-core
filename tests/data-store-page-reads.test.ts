@@ -1,7 +1,6 @@
 import { describe, expect, it, vi, afterAll, beforeAll } from "vitest";
 import { z } from "zod";
 import {
-  NoopAuditRecorder,
   asClientInstanceId,
   asUserId,
   createPlatformId,
@@ -11,7 +10,7 @@ import {
   type PermissionGrant,
   DATA_STORE_ACTIONS
 } from "@work-shape/catalyst-core";
-import { accessOf } from "./support/access";
+import { accessOf, withNoopAudit } from "./support/access";
 import { eventually, required } from "./support/assertions";
 import {
   finding,
@@ -69,15 +68,17 @@ describe("the reads of a Data Store's page", () => {
     const operation = required(
       await world.dataStores.operationSource.resolve(`data_store.findings.${part}`)
     );
-    return operation.execute(operation.inputSchema.parse(input), {
-      runId: createPlatformId<"OperationRunId">("opr"),
-      actor: admin,
-      origin: { kind: "user" },
-      correlationId: "data-store-page",
-      runtime: {},
-      access,
-      audit: new NoopAuditRecorder()
-    });
+    return operation.execute(
+      operation.inputSchema.parse(input),
+      withNoopAudit({
+        runId: createPlatformId<"OperationRunId">("opr"),
+        actor: admin,
+        origin: { kind: "user" },
+        correlationId: "data-store-page",
+        runtime: {},
+        access
+      })
+    );
   }
 
   /** Writes an asset and publishes it, as its kind's own workflow would. */

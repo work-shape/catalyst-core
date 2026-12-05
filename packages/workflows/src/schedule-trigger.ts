@@ -229,19 +229,21 @@ export function createScheduleTrigger(options: ScheduleTriggerOptions): Schedule
               ? { outcome: "skipped", reason: prepared.refused }
               : await prepared.start(tx, due, job.correlationId);
           if (started.outcome === "skipped") {
-            await tx.audit.appendAuditEvent({
-              clientInstanceId,
-              type: "workflow_run.tick_skipped",
-              status: "failed",
-              actor: { displayLabel: "schedule", roles: [] },
-              subject: workflow,
-              correlationId: job.correlationId,
-              metadata: {
-                workflow,
-                scheduledFor: due.toISOString(),
-                reason: started.reason
-              }
-            });
+            await tx.audit
+              .recorder({
+                clientInstanceId,
+                recordedActor: { displayLabel: "schedule", roles: [] },
+                correlationId: job.correlationId
+              })
+              .record("workflow_run.tick_skipped", {
+                status: "failed",
+                subject: workflow,
+                payload: {
+                  workflow,
+                  scheduledFor: due.toISOString(),
+                  reason: started.reason
+                }
+              });
           }
         }
         if (next) await queue(tx, workflow, next);

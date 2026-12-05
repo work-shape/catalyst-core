@@ -5,7 +5,6 @@ import {
   asCollaborationWorkspaceId,
   assetNameIssue,
   assetScopesEqual,
-  auditActorFromIdentity,
   type AccessResource,
   type ActorAccess,
   type AssetScope,
@@ -247,23 +246,6 @@ export function assertStoredWritable(target: AssetTarget, access: ActorAccess | 
   }
 }
 
-/** One audit row of a write to an asset, through the recorder of the call's Operation Run. */
-export async function recordAssetEvent(
-  call: AssetCall,
-  type: string,
-  metadata: JsonObject
-): Promise<void> {
-  // The recorder of the Operation Run: the row names the run that wrote it.
-  const auditRecorder = call.audit;
-  await auditRecorder.record({
-    type,
-    status: "success",
-    actor: auditActorFromIdentity(call.actor),
-    correlationId: call.correlationId,
-    metadata
-  });
-}
-
 /**
  * Records what a committed write of assets is recorded with. From the commit on the write has
  * happened: a row that cannot be written is logged and the others are still tried, and the
@@ -273,7 +255,7 @@ export async function recordAssetEvent(
 export async function recordCommitted(
   options: Pick<AssetWorkflowOptions, "logger">,
   call: AssetCall,
-  records: readonly (() => Promise<void>)[]
+  records: readonly (() => Promise<unknown>)[]
 ): Promise<void> {
   for (const record of records) {
     try {

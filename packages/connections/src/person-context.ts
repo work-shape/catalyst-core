@@ -113,19 +113,21 @@ export function createConnectionPersonContextManagement(deps: Deps) {
         });
         if (!written)
           throw new AppError("CONFLICT", "The person context changed; read it again before saving");
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: deps.clientInstanceId,
-          type: "connection.person_context_set",
-          status: "success",
-          ...audit,
-          subject: connection.assetId,
-          metadata: {
-            connectionName: name,
-            subjectKind: input.subjectKind,
-            subjectId: input.subjectId,
-            mapped: input.value !== null
-          }
-        });
+        await stores.audit
+          .recorder({
+            clientInstanceId: deps.clientInstanceId,
+            recordedActor: audit.actor,
+            correlationId: audit.correlationId
+          })
+          .record("connection.person_context_set", {
+            subject: connection.assetId,
+            payload: {
+              connectionName: name,
+              subjectKind: input.subjectKind,
+              subjectId: input.subjectId,
+              mapped: input.value !== null
+            }
+          });
         return createConnectionPersonContextManagement(tx).getPersonContext(name, input);
       });
     }

@@ -89,17 +89,15 @@ export class PasswordSetupWorkflow {
     const completed = await standaloneAuth.completePasswordSetup(command);
     const user = await this.findUserByPasswordSignIn(completed.externalUserId);
     if (user) {
-      await this.options.auditRecorder.record({
-        type: "user.password_reset",
-        status: "success",
-        actor: selfActor(user),
-        subject: user.id,
-        correlationId: context.correlationId,
-        metadata: {
-          authSource: STANDALONE_AUTH_SOURCE,
-          via: "emailed_link"
-        }
-      });
+      await this.options.auditRecorder
+        .bind({ recordedActor: selfActor(user), correlationId: context.correlationId })
+        .record("user.password_reset", {
+          subject: user.id,
+          payload: {
+            authSource: STANDALONE_AUTH_SOURCE,
+            via: "emailed_link"
+          }
+        });
     }
     return { ok: true };
   }
@@ -131,17 +129,17 @@ export class PasswordSetupWorkflow {
         validMinutes: PASSWORD_RESET_VALID_MINUTES
       }
     });
-    await this.options.auditRecorder.record({
-      type: "user.password_reset_requested",
-      status: result.ok ? "success" : "failed",
-      // Requested anonymously: no actor, so the event is not attributed to the affected user.
-      subject: user.id,
-      correlationId: context.correlationId,
-      metadata: {
-        template: "password-reset",
-        ...(result.ok ? {} : { reason: result.reason })
-      }
-    });
+    // Requested anonymously: no actor, so the event is not attributed to the affected user.
+    await this.options.auditRecorder
+      .bind({ correlationId: context.correlationId })
+      .record("user.password_reset_requested", {
+        status: result.ok ? "success" : "failed",
+        subject: user.id,
+        payload: {
+          template: "password-reset",
+          ...(result.ok ? {} : { reason: result.reason })
+        }
+      });
   }
 
   private async findUserByPasswordSignIn(externalUserId: string): Promise<UserRecord | undefined> {

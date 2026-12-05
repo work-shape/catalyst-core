@@ -121,7 +121,6 @@ export function registerOperationDecisionRoutes(
         if (changed) {
           await recordOperationSettingChanged(context.audit, {
             actor,
-            correlationId: context.correlationId,
             operation: alwaysAllowed,
             value: "always_allow"
           });

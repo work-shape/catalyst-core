@@ -87,13 +87,12 @@ export async function cleanupExecutionWorkspaceForConversation(
     deletedAt: input.deletedAt
   });
   if (deleted.workspaceCount > 0 || deleted.fileCount > 0 || deleted.commandCount > 0) {
-    await options.auditRecorder.record({
-      type: "execution_workspace.cleaned_up",
-      status: "success",
-      subject: input.conversationId,
-      correlationId: createPlatformId("corr"),
-      metadata: executionWorkspaceCleanupAuditMetadata(deleted)
-    });
+    await options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("execution_workspace.cleaned_up", {
+        subject: input.conversationId,
+        payload: executionWorkspaceCleanupAuditMetadata(deleted)
+      });
   }
   return deleted;
 }
@@ -114,13 +113,13 @@ async function recordWorkspaceCleanupFailure(
   conversationId: ConversationId,
   error: unknown
 ): Promise<void> {
-  await options.auditRecorder.record({
-    type: "execution_workspace.cleanup_failed",
-    status: "failed",
-    subject: conversationId,
-    correlationId: createPlatformId("corr"),
-    metadata: workspaceCleanupFailureAuditMetadata(error)
-  });
+  await options.auditRecorder
+    .bind({ correlationId: createPlatformId("corr") })
+    .record("execution_workspace.cleanup_failed", {
+      status: "failed",
+      subject: conversationId,
+      payload: workspaceCleanupFailureAuditMetadata(error)
+    });
 }
 
 function workspaceCleanupFailureAuditMetadata(error: unknown): JsonObject {

@@ -143,10 +143,16 @@ export const dataStoreEvents = {
       required: ["store", "connection", "people", "kind", "name"],
       properties: {
         store: { type: "string" },
+        storeKind: { type: "string" },
         connection: { type: "string" },
         people: { type: "integer" },
         kind: { type: "string" },
-        name: { type: "string" }
+        name: { type: "string" },
+        change: { type: "string" },
+        confirmedBy: { type: "string", enum: ["caller", "approver"] },
+        approverId: { type: "string" },
+        truncated: { type: "boolean" },
+        operationRunId: { type: "string" }
       }
     }
   },

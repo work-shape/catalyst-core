@@ -4,7 +4,6 @@ import {
   asUserId,
   createOperationRegistry,
   createPlatformId,
-  NoopAuditRecorder,
   type AuthenticatedUser,
   type OperationExecutionContext,
   type PlatformStores,
@@ -16,6 +15,7 @@ import {
   registerModuleOperations,
   type WorkflowRunsPort
 } from "@work-shape/catalyst-server";
+import { withNoopAudit } from "./support/access";
 
 // ERASE-ACTOR-IDS: a Workflow Run names who started it as the account is now. The name stored
 // with the run is a copy: a renamed person reads by their new name, and a person whose account
@@ -106,7 +106,7 @@ async function readRun(stored: WorkflowRunView, users: readonly UserRecord[]) {
   ]);
   const binding = await registry.resolve("workflows.get_run");
   if (!binding) throw new Error("The Workflow run read is missing");
-  const context: OperationExecutionContext = {
+  const context: OperationExecutionContext = withNoopAudit({
     actor: viewer,
     origin: { kind: "user" },
     runId: createPlatformId<"OperationRunId">("oprun"),
@@ -119,9 +119,8 @@ async function readRun(stored: WorkflowRunView, users: readonly UserRecord[]) {
       require: () => undefined,
       holdsGrantAt: () => true,
       denials: () => []
-    },
-    audit: new NoopAuditRecorder()
-  };
+    }
+  });
   const read: unknown = await binding.execute({ runId: stored.id }, context);
   return typeof read === "object" && read !== null && "startedBy" in read
     ? read.startedBy
