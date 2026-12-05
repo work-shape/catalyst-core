@@ -157,7 +157,57 @@ export const extraLintFiles: Record<string, string> = {
   "packages/core/package.json": JSON.stringify({ name: "@fixture/core" }),
   "packages/core/src/a.ts": "export const a = 1;\n",
   "packages/core/src/b.ts": "export const b = 2;\n",
-  "packages/core/src/index.ts": 'export * from "./b";\nexport * from "./a";\n'
+  "packages/core/src/index.ts": 'export * from "./b";\nexport * from "./a";\n',
+  // Each rule of one place: the way around it, a bypass, and what it leaves alone.
+  [`${source}/caller-presence.ts`]: `interface AuthenticatedUser {
+  keyScopes?: readonly string[];
+  delegatedActor?: { kind: string; id: string };
+}
+declare const user: AuthenticatedUser;
+export const unscoped = user.keyScopes === undefined;
+export const keyed = user.delegatedActor?.kind === "api_key";
+export const copied = user.delegatedActor ? { delegatedActor: user.delegatedActor } : {};
+export const scopes = user.keyScopes ?? [];
+`,
+  [`${source}/caller-presence-destructured.ts`]: `interface AuthenticatedUser {
+  delegatedActor?: { kind: string; id: string };
+}
+declare const user: AuthenticatedUser;
+const { delegatedActor } = user;
+export const own = !delegatedActor;
+`,
+  [`${source}/file-type-map.ts`]:
+    'export const types = { pdf: "application/pdf", tool: "text/plain" };\n',
+  [`${source}/file-type-pairs.ts`]: 'export const types = new Map([[".png", "image/png"]]);\n',
+  [`${source}/file-type-check.ts`]:
+    'export const isPdf = (name: string) => name.endsWith(".pdf") && !name.endsWith(".read");\n',
+  "packages/connections/package.json": JSON.stringify({ name: "@fixture/connections" }),
+  "packages/connections/src/document-source/answer.ts": `declare const response: { json(): Promise<unknown> };
+declare const z: { json(): string };
+export const body = response.json();
+export const schema = z.json();
+`,
+  "packages/postgres-store/src/thing-operations.ts": `declare function readThing(db: string, input: string): string;
+export function createThingStore(db: string) {
+  return {
+    read: (input: string) => readThing(db, input),
+    async list(input: string) {
+      return readThing(db, input);
+    },
+    trimmed: (input: string) => readThing(db, input.trim())
+  };
+}
+`,
+  "packages/chat-ui/src/refusal.ts": `declare class ApiError extends Error {
+  payload: unknown;
+  reason?: string;
+}
+declare const error: ApiError;
+export const envelope = error.payload;
+const { payload } = error;
+export const reason = error.reason;
+export { payload };
+`
 };
 expected.push(
   `catalyst/run-operation-boundary ${source}/run-operation.ts`,
@@ -165,7 +215,18 @@ expected.push(
   "catalyst/asset-head-description packages/chat-ui/src/header.tsx",
   "catalyst/workspace-handle-boundary packages/tool-execution/src/workspace-tools/handle.ts",
   `catalyst/retired-terms ${source}/retired-probe.ts`,
-  "catalyst/sorted-barrel packages/core/src/index.ts"
+  "catalyst/sorted-barrel packages/core/src/index.ts",
+  `catalyst/caller-presence ${source}/caller-presence.ts`,
+  `catalyst/caller-presence ${source}/caller-presence.ts`,
+  `catalyst/caller-presence ${source}/caller-presence-destructured.ts`,
+  `catalyst/file-type-table ${source}/file-type-map.ts`,
+  `catalyst/file-type-table ${source}/file-type-pairs.ts`,
+  `catalyst/file-type-table ${source}/file-type-check.ts`,
+  "catalyst/source-json packages/connections/src/document-source/answer.ts",
+  "catalyst/store-binding packages/postgres-store/src/thing-operations.ts",
+  "catalyst/store-binding packages/postgres-store/src/thing-operations.ts",
+  "catalyst/api-error-details packages/chat-ui/src/refusal.ts",
+  "catalyst/api-error-details packages/chat-ui/src/refusal.ts"
 );
 
 const byRule = new Map<string, string[]>();

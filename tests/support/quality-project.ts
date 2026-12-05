@@ -22,7 +22,8 @@ export const project: Record<string, string> = {
     workspaces: ["packages/*", "clients/*"]
   }),
   "eslint.config.mjs": `import config from "@work-shape/catalyst-quality-config";
-export default [...config, { rules: { "catalyst/retired-terms": "error" } }, { files: ["**/warned.ts"], rules: { "no-debugger": "warn" } }];
+const onePlace = ["caller-presence", "file-type-table", "source-json", "store-binding", "api-error-details"];
+export default [...config, { rules: { "catalyst/retired-terms": "error", ...Object.fromEntries(onePlace.map((name) => ["catalyst/" + name, "error"])) } }, { files: ["**/warned.ts"], rules: { "no-debugger": "warn" } }];
 `,
   "knip.json": JSON.stringify({
     workspaces: {
