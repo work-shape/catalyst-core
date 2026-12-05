@@ -4,7 +4,9 @@ import {
   ownMailboxCandidates,
   ownMailboxConfig,
   ownMailboxIssues,
+  ownMailboxPlaces,
   ownMailboxSaveRefusal,
+  ownMailboxServerDraft,
   ownMailboxShownHost,
   ownMailboxStart,
   ownMailboxTestStep,
@@ -205,6 +207,44 @@ describe("where a refusal is told", () => {
     expect(ownMailboxTestStep("token_required")).toBe("password");
     expect(ownMailboxTestStep("network_denied")).toBe("egress");
     expect(ownMailboxTestStep("unavailable")).toBe("unreachable");
+  });
+});
+
+describe("a mail server the operator named", () => {
+  const company = {
+    id: "company",
+    label: "Firmenpostfach",
+    host: "imap.example.test",
+    port: 993,
+    usernameHint: "example.test",
+    username: "me@example.test"
+  };
+
+  it("is offered before any other server, which is offered only where allowed", () => {
+    const servers = [company];
+    expect(ownMailboxPlaces({ mayAdd: true, servers, otherServers: true })).toEqual([
+      { server: company },
+      { server: undefined }
+    ]);
+    expect(ownMailboxPlaces({ mayAdd: true, servers, otherServers: false })).toEqual([
+      { server: company }
+    ]);
+    expect(ownMailboxPlaces({ mayAdd: true })).toEqual([{ server: undefined }]);
+    expect(ownMailboxPlaces({ mayAdd: false, servers })).toEqual([]);
+  });
+
+  it("starts the add on its host and port with the person's user name", () => {
+    expect(ownMailboxServerDraft(company)).toEqual({
+      host: "imap.example.test",
+      port: "993",
+      username: "me@example.test"
+    });
+    const unnamed = { id: "other", label: "Other", host: "imap.other.test", port: 995 };
+    expect(ownMailboxServerDraft(unnamed)).toEqual({
+      host: "imap.other.test",
+      port: "995",
+      username: ""
+    });
   });
 });
 

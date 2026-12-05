@@ -64,7 +64,9 @@ import {
 } from "@work-shape/catalyst-server";
 import { createImapConnectorType } from "@work-shape/catalyst-imap-connector";
 import {
+  getOwnMailboxEgressPatterns,
   getOwnMailboxHosts,
+  getOwnMailboxServers,
   getOwnServers,
   getPersonalModelRegions,
   type ClientInstanceConfig
@@ -310,6 +312,8 @@ async function buildInstanceConnections(
   // The hosts of an offered entry join the operator's list; an entry only names them.
   const allow = [...config.egress.allow, ...catalogue.egress];
   const ownMailboxHosts = getOwnMailboxHosts(config);
+  // A named mail server is admitted as its exact pattern would be, to public addresses only.
+  const ownMailboxServers = getOwnMailboxServers(config);
   const egress = createEgressChecker({
     allow,
     allowPublicHttps: config.egress.allowPublicHttps === true,
@@ -318,7 +322,7 @@ async function buildInstanceConnections(
     // A server a person adds for themselves never reaches the instance itself (PMCP-3).
     ownServersPublicHttps: ownServers.publicHttps,
     // The mail servers a person's own mailbox may be on (MBX-P).
-    ownMailboxHosts,
+    ownMailboxHosts: getOwnMailboxEgressPatterns(config),
     ...(ownServersByOperatorList ? { ownServersByOperatorListForTests: true } : {}),
     ...(config.instance.publicUrl === undefined ? {} : { instanceUrl: config.instance.publicUrl })
   });
@@ -368,10 +372,16 @@ async function buildInstanceConnections(
     personalModelRegions: getPersonalModelRegions(config),
     managedClients,
     ownServers,
-    // A person may add their own mailbox where the operator named a mail server for it.
-    ownMailboxesOffered:
-      ownMailboxHosts.length > 0 ||
-      allow.some((entry) => entry.protocol === "imaps" && entry.network === "public"),
+    // A person may add their own mailbox where the operator named a mail server for it. Where
+    // servers are named, only a pattern opens any other server: an `imaps` entry of
+    // `egress.allow` is then most likely a shared mailbox's.
+    ownMailboxes: {
+      servers: ownMailboxServers,
+      otherServers:
+        ownMailboxHosts.length > 0 ||
+        (ownMailboxServers.length === 0 &&
+          allow.some((entry) => entry.protocol === "imaps" && entry.network === "public"))
+    },
     conversationFiles: {
       open: (actor, ref) => boundFiles?.open(actor, ref) ?? Promise.resolve(undefined)
     } satisfies ConnectionConversationFiles,

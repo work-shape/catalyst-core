@@ -8,6 +8,7 @@ import {
   asToolCallId,
   asUserId,
   createUserPrincipal,
+  ownMailboxUsernameFor,
   type AuthenticatedUser,
   type JsonObject
 } from "@work-shape/catalyst-core";
@@ -70,7 +71,19 @@ beforeAll(async () => {
     plainPeople: true,
     imapsPort: server.port,
     ownServers: { enabled: true, perPerson: 10 },
-    ownMailboxes: { hosts: ["*.mail.example.test:993"] }
+    ownMailboxes: {
+      hosts: ["*.mail.example.test:993"],
+      // The test mailbox's own server, named: a mailbox on it is marked as on it.
+      servers: [
+        {
+          id: "company",
+          label: "Company mailbox",
+          host: HOST,
+          port: server.port,
+          usernameHint: "example.test"
+        }
+      ]
+    }
   });
   alice = await world.signIn("alice");
   carol = await world.signIn("carol");
@@ -234,6 +247,35 @@ describe("a person's own mailbox (MBX-P1)", () => {
     });
   });
 
+  it("names the operator's mail servers, the user name starting as the person's address of its domain", async () => {
+    const answer = await api("connections.mine", carol);
+    expect(JSON.parse(answer.text)).toMatchObject({
+      ownMailboxes: {
+        servers: [
+          {
+            id: "company",
+            label: "Company mailbox",
+            host: HOST,
+            port: server.port,
+            username: USERNAME
+          }
+        ],
+        // A pattern still lets a person type any other server of it.
+        otherServers: true
+      }
+    });
+    // A mailbox on it is marked as on it.
+    expect((await put("carol-company", own(), carol)).status).toBe(200);
+    expect(JSON.parse((await api("connections.mine", carol)).text)).toMatchObject({
+      connections: expect.arrayContaining([
+        expect.objectContaining({
+          name: "carol-company",
+          ownServer: expect.objectContaining({ server: "company" })
+        })
+      ])
+    });
+  });
+
   it("is refused in the mode user unless a person adds it for themselves", async () => {
     const shared = await put("personal-mailbox", own({ ownerOnly: undefined }), alice);
     expect(shared.status, shared.text).toBe(422);
@@ -310,5 +352,16 @@ describe("a person's own mailbox (MBX-P1)", () => {
       status: "done",
       output: { items: [{ subject: "Archived invoice" }] }
     });
+  });
+});
+
+describe("the user name on a named mail server", () => {
+  it("starts as the person's address where its domain is the hint, or always without one", () => {
+    const hinted = { usernameHint: "example.test" };
+    expect(ownMailboxUsernameFor(hinted, "Carol@Example.TEST")).toBe("Carol@Example.TEST");
+    expect(ownMailboxUsernameFor(hinted, "carol@elsewhere.test")).toBeUndefined();
+    expect(ownMailboxUsernameFor(hinted, "carol@sub.example.test")).toBeUndefined();
+    expect(ownMailboxUsernameFor({}, "carol@elsewhere.test")).toBe("carol@elsewhere.test");
+    expect(ownMailboxUsernameFor({}, undefined)).toBeUndefined();
   });
 });

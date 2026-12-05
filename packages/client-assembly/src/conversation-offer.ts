@@ -78,6 +78,7 @@ import {
   createConnectionOfferTool,
   CONNECTION_CONNECT_MINE_TOOL_NAME,
   OWN_MAILBOX_CONNECTABLE_ID,
+  ownMailboxServerConnectableId,
   OWN_SERVER_ENTRY_CONNECTABLE_PREFIX,
   type Connectable,
   createConnectionProposeTool,
@@ -901,19 +902,28 @@ async function connectablesOf(
     (resource) => access.authorize(CONNECTION_ACTIONS.use, resource).allowed,
     access.authorize(CONNECTION_ACTIONS.addOwn).allowed
   );
+  // The mail servers the operator named (MBX-P): each is a row of its own under its label, the
+  // person's mailbox on it where they added one.
+  const servers = mine.ownMailboxes?.mayAdd === true ? (mine.ownMailboxes.servers ?? []) : [];
+  const serverOf = (row: PersonalConnections["connections"][number]) =>
+    servers.find((server) => server.id === row.ownServer?.server);
   // A person's own server or mailbox is named after what they typed, often its host: listed only
-  // in a chat no one else reads, where its tools work, and only while it is on.
+  // in a chat no one else reads, where its tools work, and only while it is on. A mailbox on a
+  // named server is listed under the operator's label, so in any chat.
   const shown = mine.connections.filter(
-    (row) => row.ownServer === undefined || (row.ownServer.enabled && run.privateChat)
+    (row) =>
+      row.ownServer === undefined ||
+      (row.ownServer.enabled && (run.privateChat || serverOf(row) !== undefined))
   );
-  const added = new Set(
+  const added = new Set(shown.flatMap((row) => serverOf(row)?.id ?? []));
+  const addedEntries = new Set(
     mine.connections.flatMap((row) => (row.catalogue ? [row.catalogue.entry] : []))
   );
   const connectables: Connectable[] = [
     ...shown.map((row): Connectable => ({
       kind: "connection",
       id: row.name,
-      title: row.title,
+      title: serverOf(row)?.label ?? row.title,
       ...(row.service === undefined ? {} : { service: row.service }),
       state:
         row.state === "connected" || row.state === "needs_reconnect" ? row.state : "not_connected",
@@ -925,7 +935,7 @@ async function connectablesOf(
           : { signIn: "token" as const })
     })),
     ...(mine.ownServers?.entries ?? [])
-      .filter((entry) => !added.has(entry.id))
+      .filter((entry) => !addedEntries.has(entry.id))
       .map((entry): Connectable => ({
         kind: "own_server_entry",
         id: `${OWN_SERVER_ENTRY_CONNECTABLE_PREFIX}${entry.id}`,
@@ -933,12 +943,21 @@ async function connectablesOf(
         title: textIn(entry.title, entry.id),
         url: entry.url
       })),
-    ...(mine.ownMailboxes?.mayAdd === true
+    ...servers
+      .filter((server) => !added.has(server.id))
+      .map((server): Connectable => ({
+        kind: "own_mailbox",
+        id: ownMailboxServerConnectableId(server.id),
+        title: server.label,
+        server: server.id
+      })),
+    // A mailbox on a server the person types, where the operator allows any other.
+    ...(mine.ownMailboxes?.mayAdd === true && mine.ownMailboxes.otherServers !== false
       ? [
           {
             kind: "own_mailbox" as const,
             id: OWN_MAILBOX_CONNECTABLE_ID,
-            title: "Own mailbox (IMAP)"
+            title: servers.length === 0 ? "Own mailbox (IMAP)" : "Mailbox on another server (IMAP)"
           }
         ]
       : [])

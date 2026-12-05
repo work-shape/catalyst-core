@@ -263,6 +263,36 @@ export function ownMailboxAllOperations(
   return selectedCandidates(candidates, start.selected, start.effects);
 }
 
+/** A mail server the operator set mailboxes up for, as the person's list names it. */
+export type OwnMailboxServer = NonNullable<
+  NonNullable<PersonalConnections["ownMailboxes"]>["servers"]
+>[number];
+
+/** What an add on a named server starts with: its host and port, fixed, and the user name. */
+export function ownMailboxServerDraft(
+  server: OwnMailboxServer
+): Pick<OwnMailboxDraft, "host" | "username" | "port"> {
+  return { host: server.host, port: String(server.port), username: server.username ?? "" };
+}
+
+/** Where a mailbox is added: a named server by its id, or a server the person types. */
+export type OwnMailboxPlace = { server: OwnMailboxServer } | { server: undefined };
+
+/**
+ * The places the add dialog offers, in order: each named server, then any other server where
+ * the operator allows one. Nothing where the person may add no mailbox.
+ */
+export function ownMailboxPlaces(
+  mailboxes: PersonalConnections["ownMailboxes"]
+): OwnMailboxPlace[] {
+  if (mailboxes?.mayAdd !== true) return [];
+  const servers = mailboxes.servers ?? [];
+  return [
+    ...servers.map((server) => ({ server })),
+    ...(mailboxes.otherServers !== false ? [{ server: undefined }] : [])
+  ];
+}
+
 /** A row of the person's list that is their own mailbox. */
 export function isOwnMailbox(row: OwnServerRow): boolean {
   return row.ownServer.mailbox === true;

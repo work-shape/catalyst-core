@@ -143,7 +143,9 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
               ? {}
               : { personalConnections: agent.personalConnections })
           })
-        )
+        ),
+        // A named mail server's user name starts as the person's own address.
+        isAuthenticatedServicePrincipal(context.actor) ? undefined : context.actor.email
       )
   });
   route.operation(apiOperations["connections.people"], {

@@ -49,6 +49,7 @@ export {
   OWN_MAILBOX_CONNECTABLE_ID,
   OWN_SERVER_ENTRY_CONNECTABLE_PREFIX,
   createConnectionConnectMineTool,
+  ownMailboxServerConnectableId,
   type Connectable,
   type ConnectableSignIn,
   type ConnectableSource

@@ -5,6 +5,8 @@ import {
   endConnectionSignIn,
   isOwnServerOwner,
   OWN_MAILBOX_CONNECTOR_TYPE,
+  OWN_MAILBOX_DEFAULT_PORT,
+  ownMailboxUsernameFor,
   ownServersOn,
   ownerOnlyOwnerOf,
   parseConnectionOperationName,
@@ -12,6 +14,7 @@ import {
   type AuditActor,
   type ConnectionBindingRecord,
   type OperationResource,
+  type OwnMailboxServer,
   type PersonalConnectionsSetting
 } from "@work-shape/catalyst-core";
 import {
@@ -62,24 +65,37 @@ export function atCurrentOrigin<Binding extends Pick<ConnectionBindingRecord, "o
  * What the owner's list shows of their own server: the host it is at, whether it is on, which
  * the operator's switch off also ends, and how many tools they accepted. Nothing for any other.
  */
-function ownServerOf(connection: StoredConnection, switchOn: boolean) {
+function ownServerOf(
+  connection: StoredConnection,
+  switchOn: boolean,
+  servers: readonly OwnMailboxServer[]
+) {
   if (ownerOnlyOwnerOf(connection.config) === undefined) return undefined;
   const origin = connection.type
     ? connectionTargetOriginOf(connection.type, connection.config)
     : undefined;
-  let host = "";
+  let url: URL | undefined;
   try {
-    host = origin === undefined ? "" : new URL(origin).host;
+    url = origin === undefined ? undefined : new URL(origin);
   } catch {
-    host = "";
+    url = undefined;
   }
+  const mailbox = connection.config.connectorType === OWN_MAILBOX_CONNECTOR_TYPE;
+  // The named mail server a mailbox is on, by its host and port.
+  const server =
+    mailbox && url !== undefined
+      ? servers.find(
+          (candidate) =>
+            candidate.host === url.hostname &&
+            candidate.port === Number(url.port === "" ? OWN_MAILBOX_DEFAULT_PORT : url.port)
+        )
+      : undefined;
   return {
-    host,
+    host: url?.host ?? "",
     enabled: switchOn && connection.config.enabled,
     tools: connection.config.operations.length,
-    ...(connection.config.connectorType === OWN_MAILBOX_CONNECTOR_TYPE
-      ? { mailbox: true as const }
-      : {})
+    ...(mailbox ? { mailbox: true as const } : {}),
+    ...(server === undefined ? {} : { server: server.id })
   };
 }
 
@@ -113,12 +129,14 @@ export function createPersonalConnectionManagement(
      * operator's switch is read here. `agents` are the agents the caller may read: each
      * Connection names those that carry one of its tools or let it in. `inMyChats` on each is
      * the person's own switch "Use in my chats" (PCONN-FOLLOW), on unless they turned it off.
+     * `email` is the person's address: a named mail server's user name starts as it.
      */
     async myConnections(
       userId: string,
       usable: (resource: OperationResource) => boolean,
       mayAddOwn = false,
-      agents: readonly ListedAgent[] = []
+      agents: readonly ListedAgent[] = [],
+      email?: string
     ) {
       const [connections, bindings, ownSecrets, optOuts] = await Promise.all([
         readConnections(deps),
@@ -147,7 +165,9 @@ export function createPersonalConnectionManagement(
           .map((binding) => [binding.connectionAssetId, binding])
       );
       const switchOn = ownServersOn(deps.ownServers);
-      const mayAddMailbox = mayAddOwn && switchOn && deps.ownMailboxesOffered === true;
+      const mailServers = deps.ownMailboxes?.servers ?? [];
+      const otherMailServers = deps.ownMailboxes?.otherServers === true;
+      const mayAddMailbox = mayAddOwn && switchOn && (mailServers.length > 0 || otherMailServers);
       return {
         connections: connections
           .filter((connection) => {
@@ -159,7 +179,7 @@ export function createPersonalConnectionManagement(
             return connection.config.enabled && usable(connectionResourceOf(connection));
           })
           .map((connection) => {
-            const ownServer = ownServerOf(connection, switchOn);
+            const ownServer = ownServerOf(connection, switchOn, mailServers);
             const entry = entries.find(
               (candidate) => candidate.id === connection.config.catalogue?.entry
             );
@@ -214,6 +234,15 @@ export function createPersonalConnectionManagement(
         ownMailboxes: mayAddMailbox
           ? {
               mayAdd: true,
+              // The servers a mailbox is set up for: the person types user name and password.
+              servers: mailServers.map((server) => {
+                const username = ownMailboxUsernameFor(server, email);
+                return {
+                  ...structuredClone(server),
+                  ...(username === undefined ? {} : { username })
+                };
+              }),
+              otherServers: otherMailServers,
               // What the add dialog's approval list shows: the type's own catalog.
               operations: (deps.connectorTypes.get(OWN_MAILBOX_CONNECTOR_TYPE)?.catalog ?? []).map(
                 (operation) => ({

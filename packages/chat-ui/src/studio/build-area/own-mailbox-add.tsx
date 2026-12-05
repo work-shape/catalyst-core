@@ -16,11 +16,13 @@ import {
   OWN_MAILBOX_PORT,
   ownMailboxHostOf,
   ownMailboxIssues,
+  ownMailboxShownHost,
   sendOwnMailbox,
   type OwnMailboxDraft,
   type OwnMailboxField,
   type OwnMailboxIssue,
   type OwnMailboxSaved,
+  type OwnMailboxServer,
   type OwnMailboxTestStep
 } from "./own-mailbox-model";
 import { ownServerName, ownServerSuffix } from "./own-server-model";
@@ -67,6 +69,8 @@ export interface OwnMailboxAdd {
   /** The host as it is sent and named. */
   host: string;
   change(field: OwnMailboxField, value: string): void;
+  /** Starts the fields anew on another server: its host, port and user name, no problems. */
+  startWith(fields: Pick<OwnMailboxDraft, "host" | "username" | "port">): void;
   /**
    * Verbinden: saves the mailbox, sets the password and logs in once. A mailbox the instance
    * or the mail server turns away is deleted again, so a second try starts afresh, with the
@@ -133,6 +137,12 @@ export function useOwnMailboxAdd(
   const change = (field: OwnMailboxField, value: string) => {
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
+  };
+
+  const startWith: OwnMailboxAdd["startWith"] = (fields) => {
+    setDraft((current) => ({ ...current, ...fields }));
+    setErrors({});
+    setProblem(undefined);
   };
 
   const connect = async (): Promise<boolean> => {
@@ -236,11 +246,21 @@ export function useOwnMailboxAdd(
     return current.name;
   };
 
-  return { draft, errors, problem, busy, host, change, connect, finish, discard };
+  return { draft, errors, problem, busy, host, change, startWith, connect, finish, discard };
 }
 
-/** The fields of an add: server, user name and password, the port under "Technical details". */
-export function OwnMailboxFields({ add }: { add: OwnMailboxAdd }) {
+/**
+ * The fields of an add: server, user name and password, the port under "Technical details".
+ * On a mail server the operator named (`server`) the server is shown, not typed, and has no
+ * port to change: the person enters user name and password.
+ */
+export function OwnMailboxFields({
+  add,
+  server
+}: {
+  add: OwnMailboxAdd;
+  server?: OwnMailboxServer | undefined;
+}) {
   const { t } = useTranslation();
   const { draft, errors, busy, host } = add;
   const field = (
@@ -263,32 +283,54 @@ export function OwnMailboxFields({ add }: { add: OwnMailboxAdd }) {
   );
   return (
     <>
-      {field("host", "ownMailbox.hostLabel", "ownMailbox.hostHint", {
-        className: "font-mono",
-        inputMode: "url",
-        placeholder: t("ownMailbox.hostPlaceholder")
+      {server === undefined ? (
+        field("host", "ownMailbox.hostLabel", "ownMailbox.hostHint", {
+          className: "font-mono",
+          inputMode: "url",
+          placeholder: t("ownMailbox.hostPlaceholder")
+        })
+      ) : (
+        <Field
+          label={t("ownMailbox.serverLabel")}
+          hint={t("ownMailbox.serverHint", { label: server.label })}
+          error={errors.host}
+        >
+          <Input
+            className="font-mono"
+            readOnly
+            tabIndex={-1}
+            value={ownMailboxShownHost(`${server.host}:${server.port}`)}
+            data-own-mailbox-server={server.id}
+          />
+        </Field>
+      )}
+      {field("username", "ownMailbox.usernameLabel", "ownMailbox.usernameHint", {
+        ...(server?.usernameHint === undefined
+          ? {}
+          : { placeholder: t("ownMailbox.usernamePlaceholder", { domain: server.usernameHint }) })
       })}
-      {field("username", "ownMailbox.usernameLabel", "ownMailbox.usernameHint", {})}
       {field("password", "ownMailbox.passwordLabel", "ownMailbox.passwordHint", {
         className: "font-mono",
         type: "password",
         autoComplete: "new-password"
       })}
-      <Disclosure
-        defaultOpen={errors.port !== undefined}
-        key={errors.port === undefined ? "closed" : "port"}
-        data-own-mailbox-details=""
-      >
-        <DisclosureTrigger data-own-mailbox-details-open="">
-          {t("ownMailbox.details")}
-        </DisclosureTrigger>
-        <DisclosureContent>
-          {field("port", "ownMailbox.portLabel", "ownMailbox.portHint", {
-            className: "font-mono",
-            inputMode: "numeric"
-          })}
-        </DisclosureContent>
-      </Disclosure>
+      {server === undefined ? (
+        <Disclosure
+          defaultOpen={errors.port !== undefined}
+          key={errors.port === undefined ? "closed" : "port"}
+          data-own-mailbox-details=""
+        >
+          <DisclosureTrigger data-own-mailbox-details-open="">
+            {t("ownMailbox.details")}
+          </DisclosureTrigger>
+          <DisclosureContent>
+            {field("port", "ownMailbox.portLabel", "ownMailbox.portHint", {
+              className: "font-mono",
+              inputMode: "numeric"
+            })}
+          </DisclosureContent>
+        </Disclosure>
+      ) : null}
       {busy ? (
         <p
           className="flex items-center gap-2 text-body text-muted-foreground"

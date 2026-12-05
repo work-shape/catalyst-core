@@ -21,6 +21,14 @@ export const CONNECTION_CONNECT_MINE_TOOL_NAME = "platform.connections.connect_m
 /** The id of the own mailbox (MBX-P) on the list: one new mailbox, however many they have. */
 export const OWN_MAILBOX_CONNECTABLE_ID = "own_mailbox";
 
+/**
+ * The id of a mailbox on a mail server the operator named, not yet added:
+ * `own_mailbox:<server id>`.
+ */
+export function ownMailboxServerConnectableId(server: string): string {
+  return `${OWN_MAILBOX_CONNECTABLE_ID}:${server}`;
+}
+
 /** The prefix of an own-server entry's id (PMCP-CAT) not yet added, beside Connection names. */
 export const OWN_SERVER_ENTRY_CONNECTABLE_PREFIX = "entry:";
 
@@ -38,8 +46,11 @@ export type Connectable =
     }
   /** An own-server entry they have not added: its card opens the add screen beside the chat. */
   | { kind: "own_server_entry"; id: string; entry: string; title: string; url: string }
-  /** A mailbox of their own over IMAP: the card holds its form. */
-  | { kind: "own_mailbox"; id: string; title: string };
+  /**
+   * A mailbox of their own over IMAP: the card holds its form. With `server`, on the mail
+   * server the operator named, titled by its label: the form asks only user name and password.
+   */
+  | { kind: "own_mailbox"; id: string; title: string; server?: string };
 
 export { CONNECTABLE_SIGN_INS, type ConnectableSignIn };
 
@@ -89,7 +100,7 @@ const cardSchema = z.discriminatedUnion("kind", [
     title: z.string(),
     url: z.string()
   }),
-  z.object({ kind: z.literal("own_mailbox"), title: z.string() })
+  z.object({ kind: z.literal("own_mailbox"), title: z.string(), server: z.string().optional() })
 ]);
 
 const outputSchema = z.object({
@@ -124,7 +135,7 @@ export function createConnectionConnectMineTool(input: {
     icon: "connection",
     effect: "reading",
     description: [
-      "When the person asks to connect their own account, mailbox or service (such as 'verknüpf mein Postfach', 'connect my Dropbox'), call this tool and show its card: it is the only way. Call it without connect to read what they may connect, each with an id, a name and whether it is connected; then call it again with connect set to the id they mean, which shows the Connect card in the chat. Ask which one only where the list leaves it open.",
+      "When the person asks to connect their own account, mailbox or service (such as 'verknüpf mein Postfach', 'connect my Dropbox'), call this tool and show its card: it is the only way. Call it without connect to read what they may connect, each with an id, a name and whether it is connected; then call it again with connect set to the id they mean, which shows the Connect card in the chat. Ask which one only where the list leaves it open. A mailbox the administration set up is listed under its own name (kind 'own_mailbox' with an id 'own_mailbox:<server>'): for 'my mailbox' take that one, whose card asks only user name and password.",
       "Never ask for a password, key, token or server in chat, and never tell them to go to Settings: the card signs them in or holds the form, and their word that it is connected comes as their next message.",
       `Something not on the list: a remote MCP server of their own goes through ${CONNECTION_PROPOSE_TOOL_NAME} in mode 'own_server' where you have it; anything else an administrator sets up for everyone, so say that in one sentence.`
     ].join(" "),
@@ -196,6 +207,10 @@ function cardOf(item: Connectable): z.infer<typeof cardSchema> {
     case "own_server_entry":
       return { kind: "own_server_entry", entry: item.entry, title: item.title, url: item.url };
     case "own_mailbox":
-      return { kind: "own_mailbox", title: item.title };
+      return {
+        kind: "own_mailbox",
+        title: item.title,
+        ...(item.server === undefined ? {} : { server: item.server })
+      };
   }
 }

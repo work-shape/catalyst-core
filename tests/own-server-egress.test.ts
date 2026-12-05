@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { connectionConfigSchema, modulesConfigSchema } from "@work-shape/catalyst-config-schema";
+import {
+  connectionConfigSchema,
+  getOwnMailboxEgressPatterns,
+  modulesConfigSchema
+} from "@work-shape/catalyst-config-schema";
 import {
   createMcpConnectorType,
   egressOfConnection,
@@ -247,6 +251,59 @@ describe("the egress rule of a self-added server (check 79)", () => {
     expect(parse(Array.from({ length: 51 }, (_, index) => `m${index}.example.test:993`))).toBe(
       false
     );
+  });
+
+  it("reaches a mail server the operator named as its exact host and port, public only", async () => {
+    const imaps = (host: string, port = 993) => ({ protocol: "imaps" as const, host, port });
+    const modules = modulesConfigSchema.parse({
+      connections: {
+        enabled: true,
+        ownMailboxes: {
+          servers: [
+            { id: "company", label: "Company mailbox", host: "imap.company.example.test" },
+            { id: "inside", label: "Inside", host: "imap.inside.example.test", port: 995 }
+          ]
+        }
+      }
+    });
+    const { checker } = checkerOf(
+      [],
+      { "imap.company.example.test": [PUBLIC], "imap.inside.example.test": ["10.0.0.9"] },
+      { ownMailboxHosts: [...getOwnMailboxEgressPatterns({ modules })] }
+    );
+    expect(await checker.check(imaps("imap.company.example.test"), "own_server")).toMatchObject({
+      address: PUBLIC
+    });
+    // The named host on its port and nothing else: no other port, no neighbour.
+    for (const target of [
+      imaps("imap.company.example.test", 995),
+      imaps("w01.company.example.test"),
+      imaps("imap.inside.example.test")
+    ]) {
+      expect(checker.admits(target, "own_server"), `${target.host}:${target.port}`).toBe(false);
+    }
+    // Every answer public.
+    await denied(checker.check(imaps("imap.inside.example.test", 995), "own_server"));
+    expect(checker.admits(imaps("imap.company.example.test"))).toBe(false);
+  });
+
+  it("refuses a named mail server that is not one host, or an id named twice, at startup", () => {
+    const parse = (servers: unknown[]) =>
+      modulesConfigSchema.safeParse({ connections: { enabled: true, ownMailboxes: { servers } } })
+        .success;
+    const server = { id: "company", label: "Company mailbox", host: "imap.example.test" };
+    expect(parse([server, { ...server, id: "other", usernameHint: "example.test" }])).toBe(true);
+    for (const wrong of [
+      { host: "*.example.test" },
+      { host: "Imap.example.test" },
+      { port: 143 },
+      { id: "Company" },
+      { label: "" },
+      { usernameHint: "@example.test" }
+    ]) {
+      expect(parse([{ ...server, ...wrong }]), JSON.stringify(wrong)).toBe(false);
+    }
+    expect(parse([server, server])).toBe(false);
   });
 
   it("reaches another port only through a public entry that names it exactly", async () => {

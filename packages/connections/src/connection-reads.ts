@@ -15,6 +15,7 @@ import {
   type EgressChecker,
   type Logger,
   ownerOnlyResource,
+  type OwnMailboxServer,
   type OwnServersSettings,
   type OperationResource,
   type OperationResolutionStores,
@@ -57,11 +58,13 @@ export interface ConnectionOperationSourceDeps {
    */
   ownServers?: Pick<OwnServersSettings, "enabled">;
   /**
-   * Whether the operator named a mail server a person's own mailbox may be on (MBX-P): a
-   * pattern of `modules.connections.ownMailboxes.hosts` or a `public` `imaps` entry of
-   * `egress.allow`. Left out, none: nobody is offered to add one.
+   * Where a person's own mailbox may be (MBX-P): `servers`, the mail servers the operator
+   * named (`modules.connections.ownMailboxes.servers`), and `otherServers`, whether a mailbox
+   * on any other server is offered too, by a pattern of `ownMailboxes.hosts` or, where no
+   * server is named, a `public` `imaps` entry of `egress.allow`. Left out, none: nobody is
+   * offered to add one.
    */
-  ownMailboxesOffered?: boolean;
+  ownMailboxes?: { servers: readonly OwnMailboxServer[]; otherServers: boolean };
   /** Opens a conversation's file for an operation that takes one. Left out, none is opened. */
   conversationFiles?: ConnectionConversationFiles;
   /**
