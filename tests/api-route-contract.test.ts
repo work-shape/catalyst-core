@@ -581,12 +581,9 @@ describe("list and timestamp conventions", () => {
     onTestFinished(() => void vi.useRealTimers());
     for (let index = 0; index < 700; index++) {
       vi.advanceTimersByTime(1000);
-      await server.stores.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "user.updated",
-        status: "success",
-        correlationId: `seed-${String(index).padStart(4, "0")}`
-      });
+      await server.stores.audit
+        .recorder({ clientInstanceId, correlationId: `seed-${String(index).padStart(4, "0")}` })
+        .record("user.updated");
     }
     const list = vi.spyOn(server.stores.audit, "listAuditEvents");
     const admin = asCaller({ permissions: ["audit.view"] });

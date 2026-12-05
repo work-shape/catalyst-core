@@ -220,14 +220,13 @@ describe("deleting an account empties the stored copies of the person (ERASE-ACT
           'crm-account-team', 'team@crm.example.test', '{}', 'secret_y', 1, ${at}, ${at},
           'chat', 1)`;
     // What audit recorded of the person.
-    await db.store.audit.appendAuditEvent({
-      clientInstanceId,
-      type: "config_asset.updated",
-      status: "success",
-      actor: { userId: uid, externalUserId: IDP, displayLabel: NAME, roles: ["user"] },
-      subject: "invoices",
-      correlationId: "corr_audit"
-    });
+    await db.store.audit
+      .recorder({
+        clientInstanceId,
+        recordedActor: { userId: uid, externalUserId: IDP, displayLabel: NAME, roles: ["user"] },
+        correlationId: "corr_audit"
+      })
+      .record("config_asset.updated", { subject: "invoices" });
     return { ...ids, messageId: message.id };
   }
 

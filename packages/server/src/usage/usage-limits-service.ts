@@ -11,11 +11,10 @@ import {
   AppError,
   asCollaborationWorkspaceId,
   asUserId,
-  auditActorFromIdentity,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   type ActorAccess,
-  type AuditRecorder,
+  type CallAudit,
   type AuthenticatedIdentity,
   type AuthenticatedUser,
   type ClientInstanceId,
@@ -159,8 +158,7 @@ export async function setUsageLimit(
   deps: UsageLimitsDeps,
   input: SetUsageSpendLimitRequest & {
     actor: AuthenticatedIdentity;
-    audit: AuditRecorder;
-    correlationId: string;
+    audit: CallAudit;
   }
 ): Promise<{
   level: SetUsageSpendLimitRequest["level"];
@@ -219,13 +217,9 @@ export async function setUsageLimit(
   const before = previous ? amountsOut(previous) : null;
   const after = limits ? amountsOut(limits) : null;
   if (JSON.stringify(before) !== JSON.stringify(after)) {
-    await input.audit.record({
-      type: "governance.usage_limit_changed",
-      status: "success",
-      actor: auditActorFromIdentity(input.actor),
-      correlationId: input.correlationId,
+    await input.audit.record("governance.usage_limit_changed", {
       subject: clientInstanceId,
-      metadata: {
+      payload: {
         level: input.level,
         ...(input.target === undefined ? {} : { target: input.target }),
         previous: before,

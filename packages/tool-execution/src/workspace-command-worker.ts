@@ -346,7 +346,6 @@ class WorkspaceCommandJobRun {
     await recordWorkspaceCommandLifecycleAudit({
       auditRecorder: this.auditRecorder,
       type: "workspace_command.running",
-      status: "success",
       command,
       metadata: {
         workerId: this.workerId,

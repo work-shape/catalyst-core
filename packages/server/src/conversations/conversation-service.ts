@@ -1,6 +1,5 @@
-import type { AuditRecorder, StorePage } from "@work-shape/catalyst-core";
+import type { CallAudit, StorePage } from "@work-shape/catalyst-core";
 import {
-  auditActorFromUser,
   conversationHasPeopleError,
   conversationShareRefusal,
   dataStoreConversationPrivateError,
@@ -200,21 +199,19 @@ export class ConversationWorkflow {
       ...(project ? { projectId: project.id } : {})
     });
 
-    await this.options.auditRecorder.record({
-      type: "conversation.created",
-      status: "success",
-      actor: auditActorFromUser(user),
-      subject: conversation.id,
-      correlationId: context.correlationId,
-      metadata: {
-        retainedUntil: conversation.retainedUntil,
-        ...(conversation.subject
-          ? { subjectKind: conversation.subject.kind, subjectName: conversation.subject.name }
-          : {}),
-        ...(conversation.creationTarget ? { creationTarget: conversation.creationTarget } : {}),
-        ...(conversation.projectId ? { projectId: conversation.projectId } : {})
-      }
-    });
+    await this.options.auditRecorder
+      .bind({ actor: user, correlationId: context.correlationId })
+      .record("conversation.created", {
+        subject: conversation.id,
+        payload: {
+          retainedUntil: conversation.retainedUntil,
+          ...(conversation.subject
+            ? { subjectKind: conversation.subject.kind, subjectName: conversation.subject.name }
+            : {}),
+          ...(conversation.creationTarget ? { creationTarget: conversation.creationTarget } : {}),
+          ...(conversation.projectId ? { projectId: conversation.projectId } : {})
+        }
+      });
     return conversation;
   }
 
@@ -254,7 +251,7 @@ export class ConversationWorkflow {
   async setConversationProject(
     conversationId: ConversationId,
     user: AuthenticatedUser,
-    context: { correlationId: string; audit: AuditRecorder },
+    context: { correlationId: string; audit: CallAudit },
     projectId: string | null,
     consent: { hideFromOthers?: boolean } = {}
   ): Promise<Conversation> {
@@ -325,13 +322,9 @@ export class ConversationWorkflow {
       projectId,
       visibility
     });
-    await context.audit.record({
-      type: "conversation.project_set",
-      status: "success",
-      actor: auditActorFromUser(user),
+    await context.audit.record("conversation.project_set", {
       subject: conversationId,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         ...(current === null ? {} : { fromProjectId: current }),
         ...(projectId === null ? {} : { toProjectId: projectId }),
         previousVisibility: conversation.visibility,
@@ -396,7 +389,7 @@ export class ConversationWorkflow {
   async openSubject(
     conversationId: ConversationId,
     user: AuthenticatedUser,
-    context: { correlationId: string; audit: AuditRecorder },
+    context: { correlationId: string; audit: CallAudit },
     command: ConversationSubject & { toolCallId?: string }
   ): Promise<Conversation> {
     const conversation = await this.requireChatConversationAccess(conversationId, user);
@@ -420,13 +413,9 @@ export class ConversationWorkflow {
     });
     // Deleted meanwhile.
     if (!updated) throw new AppError("NOT_FOUND", "Conversation is not available");
-    await context.audit.record({
-      type: "conversation.subject_opened",
-      status: "success",
-      actor: auditActorFromUser(user),
+    await context.audit.record("conversation.subject_opened", {
       subject: conversationId,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         subjectKind: subject.kind,
         subjectName: subject.name,
         ...(command.toolCallId === undefined ? {} : { confirmsToolCallId: command.toolCallId })
@@ -444,7 +433,7 @@ export class ConversationWorkflow {
   async addDataStore(
     conversationId: ConversationId,
     user: AuthenticatedUser,
-    context: { correlationId: string; audit: AuditRecorder; locale?: LocaleCode },
+    context: { correlationId: string; audit: CallAudit; locale?: LocaleCode },
     command: { store: string; toolCallId: string }
   ) {
     const conversation = await this.requireChatConversationAccess(conversationId, user);
@@ -635,26 +624,20 @@ export class ConversationWorkflow {
       toCollaborationWorkspaceId: command.collaborationWorkspaceId,
       visibility
     });
-    await this.options.auditRecorder.record({
-      type: "conversation.moved",
-      status: "success",
-      actor: auditActorFromUser(user),
+    const audit = this.options.auditRecorder.bind({
+      actor: user,
+      correlationId: context.correlationId
+    });
+    await audit.record("conversation.moved", {
       subject: conversationId,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         fromCollaborationWorkspaceId: conversation.collaborationWorkspaceId,
         toCollaborationWorkspaceId: command.collaborationWorkspaceId
       }
     });
     // The people named read it in its old workspace only: they lost it with the move.
     for (const personId of peopleRemoved) {
-      await recordPersonRemoved(this.options.auditRecorder, {
-        actor: auditActorFromUser(user),
-        conversationId,
-        personId,
-        reason: "moved",
-        correlationId: context.correlationId
-      });
+      await recordPersonRemoved(audit, { conversationId, personId, reason: "moved" });
     }
     return moved;
   }
@@ -710,6 +693,10 @@ export class ConversationWorkflow {
     const modelName: Record<string, string> = modelSelection.binding
       ? { modelBindingId: modelSelection.binding.id }
       : { model: modelSelection.model };
+    const audit = this.options.auditRecorder.bind({
+      actor: user,
+      correlationId: input.correlationId
+    });
 
     try {
       const completion = await this.options.modelGateway.complete({
@@ -755,13 +742,9 @@ export class ConversationWorkflow {
       if (!updated) {
         return;
       }
-      await this.options.auditRecorder.record({
-        type: "conversation.title_generated",
-        status: "success",
-        actor: auditActorFromUser(user),
+      await audit.record("conversation.title_generated", {
         subject: conversationId,
-        correlationId: input.correlationId,
-        metadata: {
+        payload: {
           providerId: modelSelection.provider.id,
           ...modelName,
           previousTitleLength: conversation.title.length,
@@ -773,13 +756,10 @@ export class ConversationWorkflow {
       if (error instanceof JobLeaseLostError) {
         throw error;
       }
-      await this.options.auditRecorder.record({
-        type: "conversation.title_generation_failed",
+      await audit.record("conversation.title_generation_failed", {
         status: "failed",
-        actor: auditActorFromUser(user),
         subject: conversationId,
-        correlationId: input.correlationId,
-        metadata: {
+        payload: {
           providerId: modelSelection.provider.id,
           ...modelName,
           ...toAuditErrorMetadata(error)
@@ -841,14 +821,9 @@ export class ConversationWorkflow {
     // The Conversation is gone for the user from here on. A cleanup that fails is retried by
     // the retention job and does not fail the request.
     const cleanup = await attemptConversationDataCleanup(this.options, deleted.id, deletedAt);
-    await this.options.auditRecorder.record({
-      type: "conversation.deleted",
-      status: "success",
-      actor: auditActorFromUser(user),
-      subject: deleted.id,
-      correlationId: context.correlationId,
-      metadata: { ...cleanup }
-    });
+    await this.options.auditRecorder
+      .bind({ actor: user, correlationId: context.correlationId })
+      .record("conversation.deleted", { subject: deleted.id, payload: { ...cleanup } });
     return deleted;
   }
 

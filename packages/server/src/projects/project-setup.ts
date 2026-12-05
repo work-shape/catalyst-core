@@ -24,7 +24,7 @@ import {
   type AgentConfig,
   type AssetScope,
   type ConfigAssetRecord,
-  type AuditRecorder,
+  type CallAudit,
   type AuthenticatedUser,
   type CollaborationWorkspace,
   type LocaleCode,
@@ -471,7 +471,7 @@ export class ProjectSetupService implements ProjectSkillsPort {
    */
   async set(
     user: AuthenticatedUser,
-    context: { correlationId: string; audit: AuditRecorder; locale?: LocaleCode },
+    context: { correlationId: string; audit: CallAudit; locale?: LocaleCode },
     projectId: string,
     input: {
       defaultAgent?: string | null;
@@ -580,13 +580,9 @@ export class ProjectSetupService implements ProjectSkillsPort {
     });
     const updated = await requireProjectReadable(options, user, after);
     // Ids and counts only: an agent's, a skill's or a Knowledge Base's name can be a person's own.
-    await context.audit.record({
-      type: "project.setup_changed",
-      status: "success",
-      actor: auditActorFromUser(user),
+    await context.audit.record("project.setup_changed", {
       subject: project.id,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         defaultAgentChanged: (project.defaultAgent ?? null) !== (updated.defaultAgent ?? null),
         skillsAdded: nextSkills.filter((name) => !stored.has(name)).length,
         skillsRemoved: [...stored].filter((name) => !nextSkills.includes(name)).length,

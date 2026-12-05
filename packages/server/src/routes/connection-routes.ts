@@ -396,13 +396,9 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
       const userId = getSubjectUserId(context.actor);
       const switched = await required().setInMyChats(input.name, userId, input.inMyChats);
       // Who switched which Connection on or off for their chats, nothing else.
-      await context.audit.record({
-        type: "user.connection_in_my_chats_changed",
-        status: "success",
-        actor: auditActorFromIdentity(context.actor),
-        correlationId: context.correlationId,
+      await context.audit.record("user.connection_in_my_chats_changed", {
         subject: userId,
-        metadata: { connectionName: switched.name, inMyChats: switched.inMyChats }
+        payload: { connectionName: switched.name, inMyChats: switched.inMyChats }
       });
       return switched;
     }
@@ -457,6 +453,11 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
       });
     }
   });
+
+  /** The audit of a sign-in's step: the run's recorder and the person. */
+  function signInAudit(context: OperationExecutionContext) {
+    return { audit: context.audit, actor: auditActorFromIdentity(context.actor) };
+  }
 
   route.operation(apiOperations["connections.oauth_sign_in"], {
     authorize: (input, { access }) => authorizeSignIn(access, input.name),
@@ -593,14 +594,6 @@ function signInStarter(actor: AuthenticatedIdentity): { userId: string; authSess
     }
   }
   throw connectionOAuthError("oauth_requires_person");
-}
-
-function signInAudit(context: OperationExecutionContext) {
-  return {
-    auditRecorder: context.audit,
-    actor: auditActorFromIdentity(context.actor),
-    correlationId: context.correlationId
-  };
 }
 
 /**

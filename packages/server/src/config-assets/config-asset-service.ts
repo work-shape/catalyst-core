@@ -1,6 +1,5 @@
 import type { AuthenticatedIdentity, RuntimeCallContext } from "@work-shape/catalyst-core";
 import type { WorkflowAssetKind } from "../asset-kinds/shared";
-import { recordGovernanceAccess } from "../access/governance-actions";
 import type { ChatServerOptions } from "../types";
 
 type ConfigAssetCallContext = Pick<RuntimeCallContext, "correlationId">;
@@ -18,7 +17,9 @@ export class ConfigAssetWorkflow {
   }
 
   async getOverview(user: AuthenticatedIdentity, context: ConfigAssetCallContext) {
-    await this.recordAccess(user, context, "governance.config_assets_viewed");
+    await this.options.auditRecorder
+      .bind({ actor: user, correlationId: context.correlationId })
+      .record("governance.config_assets_viewed");
     const [state, assets, availability] = await Promise.all([
       this.options.configAssets.store.getConfigAssetState({
         clientInstanceId: this.options.clientInstanceId
@@ -84,14 +85,6 @@ export class ConfigAssetWorkflow {
 
   private kind(kind: string): WorkflowAssetKind {
     return this.kinds.require(kind);
-  }
-
-  private recordAccess(
-    user: AuthenticatedIdentity,
-    context: ConfigAssetCallContext,
-    auditType: string
-  ): Promise<void> {
-    return recordGovernanceAccess({ options: this.options, user, context, auditType });
   }
 }
 

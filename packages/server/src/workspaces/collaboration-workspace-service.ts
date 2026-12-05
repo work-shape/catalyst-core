@@ -31,7 +31,6 @@ import {
 import type { ChatServerOptions } from "../types";
 import { getWorkspaceAssetSnapshot } from "./agent-availability";
 import { endMemberBundles, recordBundlesEnded } from "./member-bundle-rows";
-import { recordWorkspaceChange } from "./workspace-service-audit";
 import {
   actsAsWorkspaceSuperadmin,
   effectiveWorkspaceRole,
@@ -182,7 +181,7 @@ export class CollaborationWorkspaceWorkflow {
       accentColor: validateAccentColor(command.accentColor),
       creatorUserId: asUserId(getSubjectUserId(user))
     });
-    await this.record(call, workspace.id, "collaboration_workspace.created");
+    await call.audit.record("collaboration_workspace.created", { subject: workspace.id });
     return { ...workspace, role: "owner", membershipRole: "owner", pendingAccessRequestCount: 0 };
   }
 
@@ -320,8 +319,11 @@ export class CollaborationWorkspaceWorkflow {
       return this.getWorkspace(user, collaborationWorkspaceId);
     }
     const updated = await this.options.stores.workspaces.updateWorkspace(update);
-    await this.record(call, collaborationWorkspaceId, "collaboration_workspace.updated", {
-      changedFields
+    await call.audit.record("collaboration_workspace.updated", {
+      subject: collaborationWorkspaceId,
+      payload: {
+        changedFields
+      }
     });
     return this.toListItem(updated, access);
   }
@@ -437,8 +439,11 @@ export class CollaborationWorkspaceWorkflow {
         userId: target.id
       });
     }
-    await this.record(call, collaborationWorkspaceId, "collaboration_workspace.member_added", {
-      targetUserId: target.id
+    await call.audit.record("collaboration_workspace.member_added", {
+      subject: collaborationWorkspaceId,
+      payload: {
+        targetUserId: target.id
+      }
     });
     return {
       userId: target.id,
@@ -480,12 +485,10 @@ export class CollaborationWorkspaceWorkflow {
         role
       })
     );
-    await this.record(
-      call,
-      collaborationWorkspaceId,
-      "collaboration_workspace.member_role_changed",
-      { targetUserId, oldRole: target.role, newRole: role }
-    );
+    await call.audit.record("collaboration_workspace.member_role_changed", {
+      subject: collaborationWorkspaceId,
+      payload: { targetUserId, oldRole: target.role, newRole: role }
+    });
     return updated;
   }
 
@@ -515,14 +518,18 @@ export class CollaborationWorkspaceWorkflow {
       target,
       (stores) => this.endMembership(stores, collaborationWorkspaceId, targetUserId)
     );
-    await this.record(call, collaborationWorkspaceId, "collaboration_workspace.member_removed", {
-      targetUserId
+    await call.audit.record("collaboration_workspace.member_removed", {
+      subject: collaborationWorkspaceId,
+      payload: {
+        targetUserId
+      }
     });
     await recordBundlesEnded(call, bundles);
-    await recordMembershipEndedChats(call.audit, {
+    await recordMembershipEndedChats(this.options.auditRecorder, {
       personId: targetUserId,
       conversationIds: chatsLost,
-      correlationId: call.correlationId
+      correlationId: call.correlationId,
+      runId: call.runId
     });
     return removed;
   }
@@ -550,14 +557,18 @@ export class CollaborationWorkspaceWorkflow {
       { userId: access.userId },
       (stores) => this.endMembership(stores, collaborationWorkspaceId, access.userId)
     );
-    await this.record(call, collaborationWorkspaceId, "collaboration_workspace.member_left", {
-      targetUserId: access.userId
+    await call.audit.record("collaboration_workspace.member_left", {
+      subject: collaborationWorkspaceId,
+      payload: {
+        targetUserId: access.userId
+      }
     });
     await recordBundlesEnded(call, bundles);
-    await recordMembershipEndedChats(call.audit, {
+    await recordMembershipEndedChats(this.options.auditRecorder, {
       personId: access.userId,
       conversationIds: chatsLost,
-      correlationId: call.correlationId
+      correlationId: call.correlationId,
+      runId: call.runId
     });
     return removed;
   }
@@ -809,15 +820,6 @@ export class CollaborationWorkspaceWorkflow {
       }
       return change(stores);
     });
-  }
-
-  private async record(
-    call: WorkspaceChangeCall,
-    collaborationWorkspaceId: CollaborationWorkspaceId,
-    type: string,
-    metadata?: Record<string, string | string[]>
-  ): Promise<void> {
-    return recordWorkspaceChange(call, collaborationWorkspaceId, type, metadata);
   }
 }
 export {

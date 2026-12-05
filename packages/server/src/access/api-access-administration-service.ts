@@ -8,11 +8,11 @@ import {
   asApiCredentialId,
   asServicePrincipalId,
   asUserId,
-  auditActorFromIdentity,
   isAuthenticatedServicePrincipal,
   isPermission,
   SERVICE_PRINCIPAL_PERMISSIONS,
   type ApiCredentialRecord,
+  type AuditEventName,
   type AuthenticatedUser,
   type HeldRight,
   type OperationAuthorization,
@@ -257,7 +257,6 @@ export class ApiAccessAdministrationWorkflow {
   ): Promise<{ credential: ApiCredentialRecord; secret: string }> {
     this.requireCredentialScopes(command.scopes);
     this.requireFutureExpiry(command.expiresAt);
-    const { audit: auditRecorder } = context;
     const created = await this.whileRightsHeld(context, async (held, caller) => {
       requireAuthorized(await held.authorizeCreateCredential(operationId, caller, command));
       return held.options.stores.apiAccess.createApiCredential({
@@ -268,13 +267,9 @@ export class ApiAccessAdministrationWorkflow {
         expiresAt: command.expiresAt
       });
     });
-    await auditRecorder.record({
-      type: "api_access.credential_created",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
-      correlationId: context.correlationId,
+    await context.audit.record("api_access.credential_created", {
       subject: created.credential.id,
-      metadata: {
+      payload: {
         servicePrincipalId: created.credential.servicePrincipalId,
         credentialId: created.credential.id,
         keyPrefix: created.credential.keyPrefix,
@@ -289,18 +284,13 @@ export class ApiAccessAdministrationWorkflow {
     context: ChangeContext,
     credentialId: string
   ): Promise<ApiCredentialRecord> {
-    const { audit: auditRecorder } = context;
     const credential = await this.options.stores.apiAccess.revokeApiCredential({
       clientInstanceId: this.options.clientInstanceId,
       credentialId: asApiCredentialId(credentialId)
     });
-    await auditRecorder.record({
-      type: "api_access.credential_revoked",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
-      correlationId: context.correlationId,
+    await context.audit.record("api_access.credential_revoked", {
       subject: credential.id,
-      metadata: {
+      payload: {
         servicePrincipalId: credential.servicePrincipalId,
         credentialId: credential.id,
         keyPrefix: credential.keyPrefix
@@ -380,17 +370,12 @@ export class ApiAccessAdministrationWorkflow {
 
   private async recordPrincipalMutation(
     context: ChangeContext,
-    type: string,
+    type: AuditEventName,
     principal: ServicePrincipalRecord
   ): Promise<void> {
-    const { audit: auditRecorder } = context;
-    await auditRecorder.record({
-      type,
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
-      correlationId: context.correlationId,
+    await context.audit.record(type, {
       subject: principal.id,
-      metadata: {
+      payload: {
         servicePrincipalId: principal.id,
         status: principal.status,
         permissions: principal.permissions

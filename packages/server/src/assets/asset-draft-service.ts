@@ -40,7 +40,6 @@ import { commitAssetFileSet, reasonOf } from "./asset-repo-save";
 import { requirePrecondition, revisionConflictOf } from "./asset-revision";
 import { validateAssetSet, withDefinition, withoutDefinition } from "./asset-set";
 import {
-  recordAssetEvent,
   requireActive,
   requireExpectedRevision,
   requireFreeName,
@@ -720,13 +719,15 @@ export class AssetDraftWorkflow {
     // An App's and a Guardrail's publication are named as their own: what reads the trail
     // looks for them there. A guardrail's names its scope, which is where it enforces.
     await (kind.kind === "app"
-      ? recordAssetEvent(call, "app.published", metadata)
+      ? call.audit.record("app.published", { payload: metadata })
       : kind.kind === GUARDRAIL_ASSET_KIND
-        ? recordAssetEvent(call, "guardrail.published", {
-            ...metadata,
-            ...scopeMetadata(asset.scope)
+        ? call.audit.record("guardrail.published", {
+            payload: {
+              ...metadata,
+              ...scopeMetadata(asset.scope)
+            }
           })
-        : recordAssetEvent(call, "config_asset.published", metadata));
+        : call.audit.record("config_asset.published", { payload: metadata }));
     return {
       draftRevision: asset.revision,
       publishedRevision: published.revision,
@@ -783,14 +784,15 @@ export class AssetDraftWorkflow {
       });
       return moved;
     });
-    await recordAssetEvent(
-      call,
+    await call.audit.record(
       kind.kind === GUARDRAIL_ASSET_KIND ? "guardrail.unpublished" : "workflow.unpublished",
       {
-        kind: kind.kind,
-        name,
-        revision: unpublished.revision,
-        ...scopeMetadata(asset.scope)
+        payload: {
+          kind: kind.kind,
+          name,
+          revision: unpublished.revision,
+          ...scopeMetadata(asset.scope)
+        }
       }
     );
     return {
@@ -837,11 +839,13 @@ export class AssetDraftWorkflow {
         ? await revisionConflictOf(this.options, call.access, await this.host.target(input))
         : error;
     }
-    await recordAssetEvent(call, "config_asset.draft_discarded", {
-      kind: kind.kind,
-      name,
-      revision: discarded.revision,
-      discardedRevision: expectedRevision
+    await call.audit.record("config_asset.draft_discarded", {
+      payload: {
+        kind: kind.kind,
+        name,
+        revision: discarded.revision,
+        discardedRevision: expectedRevision
+      }
     });
     // The switches set for the discarded draft are cleared now, in the name of who discarded it.
     await clearLiveOnceSwitches(this.options, call, kind, name, asset.id);
@@ -893,23 +897,27 @@ export class AssetDraftWorkflow {
       }
     });
     for (const stale of cleared) {
-      await recordAssetEvent(call, "live_once.cleared", {
-        kind: kind.kind,
-        name,
-        revisionId: stale.revisionId,
-        part: stale.part,
-        switchedBy: stale.switchedBy.id,
-        reason: "draft_changed"
+      await call.audit.record("live_once.cleared", {
+        payload: {
+          kind: kind.kind,
+          name,
+          revisionId: stale.revisionId,
+          part: stale.part,
+          switchedBy: stale.switchedBy.id,
+          reason: "draft_changed"
+        }
       });
     }
     // The switch is its owner's: only a call or a test run of theirs uses it.
-    await recordAssetEvent(call, "live_once.switched_on", {
-      kind: kind.kind,
-      name,
-      revision: asset.revision,
-      revisionId: asset.activeRevisionId,
-      part: input.part,
-      switchedBy: call.actor.id
+    await call.audit.record("live_once.switched_on", {
+      payload: {
+        kind: kind.kind,
+        name,
+        revision: asset.revision,
+        revisionId: asset.activeRevisionId,
+        part: input.part,
+        switchedBy: call.actor.id
+      }
     });
     return { draftRevision: asset.revision, part: input.part };
   }
@@ -988,12 +996,14 @@ export class AssetDraftWorkflow {
           )
         : error;
     }
-    await recordAssetEvent(call, "config_asset.deleted", {
-      kind: kind.kind,
-      name,
-      revision: expectedRevision,
-      version: state.version,
-      fileSets: removed.fileSetCount
+    await call.audit.record("config_asset.deleted", {
+      payload: {
+        kind: kind.kind,
+        name,
+        revision: expectedRevision,
+        version: state.version,
+        fileSets: removed.fileSetCount
+      }
     });
     // The rows are gone, so nothing serves these objects any more. A failure here leaves bytes
     // nothing reads; the call is answered as failed and repeating it finds no asset.

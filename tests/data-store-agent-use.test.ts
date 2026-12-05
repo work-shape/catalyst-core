@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  NoopAuditRecorder,
   asClientInstanceId,
   asUserId,
   createPlatformId,
   type AuthenticatedUser,
   type JsonObject
 } from "@work-shape/catalyst-core";
-import { accessOf } from "./support/access";
+import { accessOf, withNoopAudit } from "./support/access";
 import { required } from "./support/assertions";
 import { useDataStoreWorld } from "./support/data-store-world";
 
@@ -118,15 +117,14 @@ describe("agents carrying a Data Store's row tools", () => {
       answerSchema.parse(
         await operation.execute(
           {},
-          {
+          withNoopAudit({
             runId: createPlatformId<"OperationRunId">("opr"),
             actor,
             origin: { kind: "user" },
             correlationId: "store-agent-use",
             runtime: {},
-            access: accessOf(actor),
-            audit: new NoopAuditRecorder()
-          }
+            access: accessOf(actor)
+          })
         )
       );
     expect((await read(admin)).agents).toEqual([

@@ -1,13 +1,12 @@
 import {
   AppError,
-  auditActorFromIdentity,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   isFirstPartyPerson as isSignedInFirstParty,
   isPersonInOwnSession,
   mayAlwaysAllow,
   resolvePolicy,
-  type AuditRecorder,
+  type CallAudit,
   type AuthenticatedIdentity,
   type ClientInstanceId,
   type OperationDefinition,
@@ -264,22 +263,20 @@ export async function setOwnOperationSetting(
   return { view, changed: previous !== (input.value ?? undefined) };
 }
 
-/** The audit event of a changed setting: who, which operation and which value, nothing else. */
+/**
+ * The audit event of a changed setting: who, which operation and which value, nothing else.
+ * `audit` is bound to `actor`, whose setting it is.
+ */
 export async function recordOperationSettingChanged(
-  audit: AuditRecorder,
+  audit: CallAudit,
   input: {
     actor: AuthenticatedIdentity;
-    correlationId: string;
     operation: string;
     value: PersonPolicySetting | null;
   }
 ): Promise<void> {
-  await audit.record({
-    type: "user.operation_setting_changed",
-    status: "success",
-    actor: auditActorFromIdentity(input.actor),
-    correlationId: input.correlationId,
+  await audit.record("user.operation_setting_changed", {
     subject: settingOwner(input.actor),
-    metadata: { operation: input.operation, value: input.value ?? "default" }
+    payload: { operation: input.operation, value: input.value ?? "default" }
   });
 }

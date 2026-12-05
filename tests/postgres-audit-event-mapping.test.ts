@@ -6,12 +6,9 @@ describe("audit events on Postgres", () => {
 
   it("omits actor, subject and reason when the event has none", async () => {
     const clientInstanceId = suite.clientInstance("absent");
-    const appended = await suite.store.audit.appendAuditEvent({
-      clientInstanceId,
-      type: "test.event",
-      status: "success",
-      correlationId: "c"
-    });
+    const appended = await suite.store.audit
+      .recorder({ clientInstanceId, correlationId: "c" })
+      .record("user.updated");
     const [listed] = await suite.store.audit.listAuditEvents({ clientInstanceId });
 
     for (const event of [appended, listed]) {
@@ -31,15 +28,13 @@ describe("audit events on Postgres", () => {
 
   it("returns actor, subject and reason when the event has them", async () => {
     const clientInstanceId = suite.clientInstance("present");
-    const appended = await suite.store.audit.appendAuditEvent({
-      clientInstanceId,
-      type: "test.event",
-      status: "denied",
-      actor: { displayLabel: "Worker", roles: [] },
-      subject: "thing",
-      reason: "because",
-      correlationId: "c"
-    });
+    const appended = await suite.store.audit
+      .recorder({
+        clientInstanceId,
+        recordedActor: { displayLabel: "Worker", roles: [] },
+        correlationId: "c"
+      })
+      .record("user.updated", { status: "denied", subject: "thing", reason: "because" });
     expect(appended).toMatchObject({
       actor: { displayLabel: "Worker", roles: [] },
       subject: "thing",

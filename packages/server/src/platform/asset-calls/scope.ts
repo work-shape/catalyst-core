@@ -1,7 +1,6 @@
 import {
   AppError,
   operationDenialError,
-  type AuditRecorder,
   type Conversation,
   type ConversationSubject,
   type OperationAuthorization,
@@ -96,14 +95,11 @@ export function createAssetCallScope(options: AssetWorkflowOptions) {
   async function callOf(context: ToolExecutionContext): Promise<AssetCall> {
     const runId = context.operationRun?.id;
     // The audit rows of the call carry its run, as those of a call of the API do.
-    const audit: AuditRecorder = {
-      record: (input) =>
-        options.auditRecorder.record({
-          ...input,
-          correlationId: context.correlationId,
-          metadata: { ...input.metadata, ...(runId ? { operationRunId: runId } : {}) }
-        })
-    };
+    const audit = options.auditRecorder.bind({
+      actor: context.user,
+      correlationId: context.correlationId,
+      ...(runId ? { runId } : {})
+    });
     return {
       actor: context.user,
       access: await accessOf(options, context.user),

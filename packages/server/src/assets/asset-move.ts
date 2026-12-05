@@ -7,7 +7,6 @@ import {
   assetMoveLadderRefusal,
   assetOwnerRung,
   assetScopesEqual,
-  auditActorFromIdentity,
   authenticatedUserFromRecord,
   createAuthorizer,
   isAuthenticatedServicePrincipal,
@@ -23,7 +22,6 @@ import {
   type AssetOwnerRung,
   type ApiAccessStore,
   type AssetScope,
-  type AuditActor,
   type AuditEventStore,
   type AuthenticatedIdentity,
   type Authorizer,
@@ -469,7 +467,7 @@ export async function requesterRefusal(
 /** The stores a move writes through, in one transaction: the request's decision or its own. */
 export interface AssetMoveWriteStores {
   configAssets: Pick<ConfigAssetStore, "moveConfigAssets" | "listActiveConfigAssets">;
-  audit: Pick<AuditEventStore, "appendAuditEvent">;
+  audit: Pick<AuditEventStore, "recorder">;
   access: Pick<AccessAdministrationStore, "listGrants" | "deleteGrant">;
   apiAccess: Pick<ApiAccessStore, "findServicePrincipalByOwner">;
   workspaces: Pick<CollaborationWorkspaceStore, "getMembership">;
@@ -609,7 +607,7 @@ export async function executeAssetMove(
 }
 
 export interface AssetMoveWriteCall {
-  actor: AuditActor;
+  actor: AuthenticatedIdentity;
   correlationId: string;
   runId?: string;
   requestId?: string;
@@ -642,43 +640,29 @@ export async function writeAssetMove(
   const dropped = [...leaving.onAssets, ...leaving.runAccounts];
   for (const grant of dropped)
     await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
-  await stores.audit.appendAuditEvent({
+  const audit = stores.audit.recorder({
     clientInstanceId,
-    type: "asset.moved",
-    status: "success",
     actor: call.actor,
-    subject: plan.root.record.id,
     correlationId: call.correlationId,
-    metadata: {
+    ...(call.runId ? { runId: call.runId } : {})
+  });
+  await audit.record("asset.moved", {
+    subject: plan.root.record.id,
+    payload: {
       assetId: plan.root.record.id,
       kind: plan.root.kind.kind,
       from: ownerIds(plan.from),
       to: ownerIds(plan.to),
       moved: plan.members.map(({ kind, record }) => ({ assetId: record.id, kind: kind.kind })),
       ...(dropped.length > 0 ? { droppedGrantIds: dropped.map((grant) => grant.id) } : {}),
-      ...(call.requestId ? { requestId: call.requestId } : {}),
-      ...(call.runId ? { operationRunId: call.runId } : {})
+      ...(call.requestId ? { requestId: call.requestId } : {})
     }
   });
   for (const metadata of call.handover ?? [])
-    await stores.audit.appendAuditEvent({
-      clientInstanceId,
-      type: "data_store.handover_confirmed",
-      status: "success",
-      actor: call.actor,
-      correlationId: call.correlationId,
-      metadata: {
-        ...metadata,
-        ...(call.requestId ? { requestId: call.requestId } : {}),
-        ...(call.runId ? { operationRunId: call.runId } : {})
-      }
+    await audit.record("data_store.handover_confirmed", {
+      payload: { ...metadata, ...(call.requestId ? { requestId: call.requestId } : {}) }
     });
   return result;
-}
-
-/** The actor a move made by a person or a principal is recorded under. */
-export function moveActor(actor: AuthenticatedIdentity): AuditActor {
-  return auditActorFromIdentity(actor);
 }
 
 type MoveOwner = { kind: "instance" } | { kind: "workspace"; workspaceId: string };

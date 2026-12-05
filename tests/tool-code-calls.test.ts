@@ -42,6 +42,7 @@ import {
   type WorkspaceCommandProcessInput
 } from "@work-shape/catalyst-tool-execution";
 import { clientInstanceId, setupAccessInstance } from "./support/access-instance";
+import { withNoopAudit } from "./support/access";
 
 // A code tool's call (TOOL-2b, check 80): the operation writes the call and its job, the
 // command worker runs the handler in the sandbox of code steps and the operation answers with
@@ -272,15 +273,14 @@ async function call(
     toolCallId: asToolCallId("call-1"),
     toolName: toolCallOperationName(tool)
   };
-  const context: OperationExecutionContext = {
+  const context: OperationExecutionContext = withNoopAudit({
     runId: createPlatformId("opr"),
     actor,
     access: createActorAccess({ ...actor, kind: "user" }, { holderActive: true, grants: [] }),
-    audit: new NoopAuditRecorder(),
     correlationId: "tool-code-calls",
     origin,
     runtime: options.deadline ? { deadline: options.deadline } : {}
-  };
+  });
   const answer = await operation.execute(given, context);
   if (!isToolOperationAnswer(answer)) throw new Error("The tool did not answer as a tool");
   return answer.result;
@@ -307,11 +307,10 @@ describe("a code tool's handler", () => {
     expect(operation.timeoutMs).toBeGreaterThan(30_000);
     const answer = await operation.execute(
       { numbers: [1] },
-      {
+      withNoopAudit({
         runId: createPlatformId("opr"),
         actor,
         access: createActorAccess({ ...actor, kind: "user" }, { holderActive: true, grants: [] }),
-        audit: new NoopAuditRecorder(),
         correlationId: "tool-code-calls",
         origin: {
           kind: "agent",
@@ -322,7 +321,7 @@ describe("a code tool's handler", () => {
           toolName: toolCallOperationName("sum_py")
         },
         runtime: {}
-      }
+      })
     );
     expect(isToolOperationAnswer(answer) ? answer.result : answer).toMatchObject({
       status: "failed",

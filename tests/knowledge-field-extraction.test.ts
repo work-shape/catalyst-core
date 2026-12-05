@@ -4,7 +4,6 @@ import { z } from "zod";
 import {
   createActorAccess,
   createPlatformId,
-  NoopAuditRecorder,
   type AuthenticatedUser,
   type OperationExecutionContext,
   type KnowledgeFieldExtractor
@@ -13,6 +12,7 @@ import { eventually, required } from "./support/assertions";
 import { clientInstanceId } from "./support/data-store-instance";
 import { fileTestDatabaseUrl } from "./support/test-database";
 import { useKnowledgeSync } from "./support/knowledge-sync";
+import { withNoopAudit } from "./support/access";
 
 const marker = "private-evidence-83";
 const sources = [{ id: "source", connection: "fixture", folders: ["folder"] }];
@@ -297,11 +297,10 @@ describe("PROC-2 extraction through the public Knowledge Base operation", () => 
             expect(result.droppedFields).toBe(1);
             expect(result.failedFields, test.quote).toBe(test.passes ? 0 : 1);
             expect(result.fields[name]).toEqual({ value: test.value, page: 1, quote: test.quote });
-            const context: OperationExecutionContext = {
+            const context: OperationExecutionContext = withNoopAudit({
               runId: createPlatformId("opr"),
               actor,
               access,
-              audit: new NoopAuditRecorder(),
               correlationId: "adversarial",
               origin: {
                 kind: "workflow",
@@ -309,7 +308,7 @@ describe("PROC-2 extraction through the public Knowledge Base operation", () => 
                 stepRunId: createPlatformId("step")
               },
               runtime: callerLocale ? { locale: callerLocale } : {}
-            };
+            });
             const proposed = await propose.execute(
               {
                 table: "readings",

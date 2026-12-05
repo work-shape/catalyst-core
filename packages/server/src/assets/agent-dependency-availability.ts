@@ -8,7 +8,6 @@ import {
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   operationDenialError,
-  auditActorFromIdentity,
   parseConnectionOperationName,
   type AgentAvailability,
   type DataHandoverPublish,
@@ -226,14 +225,8 @@ export async function makeAgentDependenciesAvailable(
       expectedAvailability: current ?? null,
       availability: availabilityUnion(current, wanted)
     });
-    await options.stores.audit.appendAuditEvent({
-      clientInstanceId: options.clientInstanceId,
-      actor: auditActorFromIdentity(call.actor),
-      type: "config_asset.availability_set",
-      status: "success",
-      correlationId: call.correlationId,
-      metadata: {
-        ...(call.runId ? { operationRunId: call.runId } : {}),
+    await call.audit.record("config_asset.availability_set", {
+      payload: {
         kind: asset.kind,
         name: asset.name,
         mode: availability.mode,

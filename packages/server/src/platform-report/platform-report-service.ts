@@ -5,7 +5,6 @@ import {
   asAgentRunId,
   asConversationId,
   asUserId,
-  auditActorFromUser,
   createPlatformReportId,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
@@ -209,13 +208,10 @@ export class PlatformReportWorkflow {
     // A sender answers a transport's failure as its result; one that throws failed before the
     // transport, so nothing left and the person may send it again.
     const result = await send().catch(() => ({ ok: false as const, failure: "unsent" as const }));
-    await context.audit.record({
-      type: "agent_run.platform_reported",
+    await context.audit.record("agent_run.platform_reported", {
       status: result.ok ? "success" : "failed",
-      actor: auditActorFromUser(user),
       subject: run.id,
-      correlationId: context.correlationId,
-      metadata: { reportId: report.id, errorCode: failure.errorCode }
+      payload: { reportId: report.id, errorCode: failure.errorCode }
     });
     if (!result.ok) {
       // A mail that may have left counts as sent; one that surely did not may be sent again.

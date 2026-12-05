@@ -6,7 +6,7 @@ import type { PlatformEventDefinition } from "./definition";
 const OUTSIDE_FORM_AUDIT = {
   subject: "operation",
   legacy: false,
-  audited: true,
+  audited: true as const,
   phases: ["after"] as const,
   payload: {
     type: "object",

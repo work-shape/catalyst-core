@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  NoopAuditRecorder,
   asClientInstanceId,
   createPlatformId,
   asUserId,
@@ -9,7 +8,7 @@ import {
   type AuthenticatedUser,
   type PermissionGrant
 } from "@work-shape/catalyst-core";
-import { accessOf } from "./support/access";
+import { accessOf, withNoopAudit } from "./support/access";
 import { eventually, required } from "./support/assertions";
 import { init, manifest, useDataStoreWorld } from "./support/data-store-world";
 
@@ -64,15 +63,17 @@ describe("the state of a Data Store", () => {
     actor: AuthenticatedUser = reader
   ) {
     const operation = await operationOf(world);
-    return operation.execute(operation.inputSchema.parse({}), {
-      runId: createPlatformId<"OperationRunId">("opr"),
-      actor,
-      origin: { kind: "user" },
-      correlationId: "data-store-state",
-      runtime: {},
-      access,
-      audit: new NoopAuditRecorder()
-    });
+    return operation.execute(
+      operation.inputSchema.parse({}),
+      withNoopAudit({
+        runId: createPlatformId<"OperationRunId">("opr"),
+        actor,
+        origin: { kind: "user" },
+        correlationId: "data-store-state",
+        runtime: {},
+        access
+      })
+    );
   }
 
   it("answers the level, the size against the limit, the conditions for their audience and the last migration in one read, also without the store's database", async () => {

@@ -66,14 +66,14 @@ export async function dropOwnedStore(
       { storeId, reason: foreign.reason },
       "The database of a Data Store was not dropped: its names are not its own"
     );
-    await runtime.auditRecorder.record({
-      type: "data_store.dropped",
-      status: "failed",
-      subject: storeId,
-      reason: foreign.reason,
-      correlationId: job.correlationId,
-      metadata: { name: record?.name ?? storeId }
-    });
+    await runtime.auditRecorder
+      .bind({ correlationId: job.correlationId })
+      .record("data_store.dropped", {
+        status: "failed",
+        subject: storeId,
+        reason: foreign.reason,
+        payload: { name: record?.name ?? storeId }
+      });
     throw new NonRetryableJobError(foreign.message, { reason: foreign.reason });
   }
   try {
@@ -121,11 +121,10 @@ export async function drop(
       id: storeId
     });
   });
-  await runtime.auditRecorder.record({
-    type: "data_store.dropped",
-    status: "success",
-    subject: record.id,
-    correlationId: job.correlationId,
-    metadata: { name: record.name }
-  });
+  await runtime.auditRecorder
+    .bind({ correlationId: job.correlationId })
+    .record("data_store.dropped", {
+      subject: record.id,
+      payload: { name: record.name }
+    });
 }

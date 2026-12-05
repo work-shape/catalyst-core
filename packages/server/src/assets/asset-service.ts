@@ -82,7 +82,7 @@ export class AssetWorkflow {
         publishFirstVersion(options, call, target, revision),
       giveTools: async (call, target, config, write) => {
         // A person's change of the live agent: the editing switch and its record, as a publish.
-        await authorizeInteractiveWrite(options, call.actor, call, call.audit);
+        await authorizeInteractiveWrite(options, call.audit);
         const give = (workflow: AssetWorkflow, called: AssetCall) =>
           workflow.upsert(called, target, config, {
             expectedRevision: write.expectedRevision,
@@ -99,13 +99,7 @@ export class AssetWorkflow {
       target: (address) => this.target(address),
       publish: async (call, target, draft) => {
         // A person's change of the live skill: the editing switch and its record, as a save.
-        await authorizeInteractiveWrite(
-          options,
-          call.actor,
-          call,
-          call.audit,
-          draft.author.release
-        );
+        await authorizeInteractiveWrite(options, call.audit, draft.author.release);
         return this.upsert(call, target, draft.config, {
           expectedRevision: draft.baseRevision,
           agentPublish: draft.revision,
@@ -290,7 +284,7 @@ export class AssetWorkflow {
   /** The editing switch of the instance, asked for the surface the write arrives through. */
   private authorizeEditing(call: AssetCall, surface: EditingSurface) {
     const releaseSync = isReleaseSync(call.access, surface);
-    return authorizeInteractiveWrite(this.options, call.actor, call, call.audit, releaseSync);
+    return authorizeInteractiveWrite(this.options, call.audit, releaseSync);
   }
 
   /** A kind of a module that is off does not exist here, whatever the store still holds. */

@@ -25,6 +25,7 @@ import {
 import { getTestExecution, getTestJobs } from "./support/test-instance";
 import { createOAuthWorld, landingOf, type OAuthWorld } from "./support/oauth-sign-in-world";
 import { withTestSql } from "./support/test-sql";
+import { withCallAudit } from "./support/access";
 
 // CS-4b3, checks 54 to 56 of connections-and-secrets.md: what happens to a shared OAuth
 // sign-in after it was made. A refresh under the binding's lease, one retry of a reading call
@@ -234,16 +235,15 @@ describe("a shared OAuth sign-in over its life", () => {
     const execute = async () =>
       definition.execute(
         {},
-        {
+        withCallAudit(calls.deps.audit, {
           // A run of its own that waited for no decision.
           runId: createPlatformId<"OperationRunId">("oprun"),
           actor,
           origin: { kind: "cli" },
           correlationId: "corr_changing",
           runtime: {},
-          access: await calls.deps.authorizer.forActor(actor),
-          audit: calls.deps.audit
-        }
+          access: await calls.deps.authorizer.forActor(actor)
+        })
       );
     const before = world.oauth.counts();
     world.oauth.expireAccessTokens();
@@ -500,15 +500,14 @@ describe("a shared OAuth sign-in over its life", () => {
     await expect(
       definition.execute(
         {},
-        {
+        withCallAudit(calls.deps.audit, {
           runId,
           actor,
           origin: { kind: "cli" },
           correlationId: "corr_held",
           runtime: {},
-          access: await calls.deps.authorizer.forActor(actor),
-          audit: calls.deps.audit
-        }
+          access: await calls.deps.authorizer.forActor(actor)
+        })
       )
     ).rejects.toMatchObject({ details: { reason: "approval_stale" } });
   });

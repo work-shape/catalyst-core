@@ -3,7 +3,7 @@ import type { JsonObject } from "../json";
 import { LIVE_ONCE_AUDIT, type PlatformEventDefinition } from "./definition";
 
 // Counts of the physical cleanup, shared by document removal and Knowledge Base deletion.
-const KNOWLEDGE_PURGE_AUDIT: Omit<PlatformEventDefinition, "name"> = {
+const KNOWLEDGE_PURGE_AUDIT = {
   subject: "config_asset",
   legacy: false,
   audited: true,
@@ -23,7 +23,7 @@ const KNOWLEDGE_PURGE_AUDIT: Omit<PlatformEventDefinition, "name"> = {
       cachedPages: { type: "integer", minimum: 0 }
     }
   }
-};
+} as const satisfies Omit<PlatformEventDefinition, "name">;
 
 // Items of one Workflow-fed source a removal by hand holds out of later passes, or releases.
 const HELD_ITEMS: JsonObject = {
@@ -150,7 +150,9 @@ export const knowledgeBaseEvents = {
         knowledgeBase: { type: "string" },
         fileId: { type: "string" },
         chunks: { type: "integer", minimum: 1 },
-        pages: { type: "integer", minimum: 1 }
+        pages: { type: "integer", minimum: 1 },
+        /** The vectors this job embedded. */
+        embedded: { type: "integer", minimum: 0 }
       }
     }
   },

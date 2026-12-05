@@ -14,7 +14,7 @@ import {
   issueSessionTokenResponseSchema
 } from "@work-shape/catalyst-api-contract";
 import { createInProcessRateLimiter } from "@work-shape/catalyst-server";
-import { asClientInstanceId } from "@work-shape/catalyst-core";
+import { asClientInstanceId, NoopAuditRecorder } from "@work-shape/catalyst-core";
 import { createTestConfig } from "./support/fixtures";
 
 import {
@@ -301,7 +301,7 @@ describe("standalone auth email routes", () => {
       standaloneAuth: auth,
       rateLimiter: createInProcessRateLimiter(),
       config: createTestConfig(),
-      auditRecorder: { record: vi.fn() },
+      auditRecorder: new NoopAuditRecorder(),
       stores,
       clientInstanceId: asClientInstanceId(createTestConfig().clientInstance.id),
       logger: silentLogger

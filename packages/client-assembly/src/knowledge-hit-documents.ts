@@ -47,7 +47,7 @@ export function createKnowledgeHitDocuments(input: {
       return {
         ...found.document,
         openOriginal: ({ correlationId, signal: readSignal }) =>
-          found.openOriginal({ actor: user, audit: input.audit, correlationId }, readSignal)
+          found.openOriginal(input.audit.bind({ actor: user, correlationId }), readSignal)
       };
     }
   };

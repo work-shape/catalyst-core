@@ -86,14 +86,19 @@ beforeAll(async () => {
     server: (stores) => {
       const recorder = new StoreBackedAuditRecorder({ clientInstanceId, store: stores.audit });
       const failing: AuditRecorder = {
-        record(input) {
-          if (input.type === "config_asset.updated") {
-            audit.updates += 1;
-            if (audit.updates === audit.failOn) {
-              return Promise.reject(new Error("the audit store is down"));
+        bind(call) {
+          const bound = recorder.bind(call);
+          return {
+            record(name, entry) {
+              if (name === "config_asset.updated") {
+                audit.updates += 1;
+                if (audit.updates === audit.failOn) {
+                  return Promise.reject(new Error("the audit store is down"));
+                }
+              }
+              return bound.record(name, entry);
             }
-          }
-          return recorder.record(input);
+          };
         }
       };
       return { auditRecorder: failing };

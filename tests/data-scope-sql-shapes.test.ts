@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  NoopAuditRecorder,
   asClientInstanceId,
   createPlatformId,
   isAppError,
@@ -11,7 +10,7 @@ import {
   type ScopeAssignmentInput
 } from "@work-shape/catalyst-core";
 import { useDataStoreWorld, manifest, refusal } from "./support/data-store-world";
-import { accessOf } from "./support/access";
+import { accessOf, withNoopAudit } from "./support/access";
 import { required } from "./support/assertions";
 
 /**
@@ -368,15 +367,17 @@ describe("SQL shapes on a scoped table (SCOPE-1)", () => {
     const operation = required(
       await w.dataStores.operationSource.resolve("data_store.findings.query")
     );
-    return operation.execute(operation.inputSchema.parse(input), {
-      runId: createPlatformId("opr"),
-      actor: person,
-      access: viewer,
-      origin: { kind: "user" },
-      runtime: {},
-      correlationId: "scope-shapes",
-      audit: new NoopAuditRecorder()
-    });
+    return operation.execute(
+      operation.inputSchema.parse(input),
+      withNoopAudit({
+        runId: createPlatformId("opr"),
+        actor: person,
+        access: viewer,
+        origin: { kind: "user" },
+        runtime: {},
+        correlationId: "scope-shapes"
+      })
+    );
   };
   const resultSchema = z.object({ rows: z.array(z.object({ m: z.string().nullable() })) });
   const read = async (w: World, shape: Shape, viewer: ActorAccess) => {

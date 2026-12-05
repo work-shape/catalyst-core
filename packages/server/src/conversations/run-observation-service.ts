@@ -2,7 +2,6 @@ import {
   ACTIVE_AGENT_RUN_STATUSES,
   AppError,
   approvalDecisionNote,
-  auditActorFromUser,
   createPersonLabelLookup,
   getSubjectUserId,
   isJsonObject,
@@ -367,13 +366,9 @@ export class RunObservationWorkflow {
     runId: AgentRunId,
     assistantMessageCount: number
   ): Promise<void> {
-    await this.options.auditRecorder.record({
-      type: "message.completed",
-      status: "success",
-      actor: auditActorFromUser(user),
+    await this.audit(user, context).record("message.completed", {
       subject: conversationId,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         assistantMessageCount,
         runId
       }
@@ -388,13 +383,10 @@ export class RunObservationWorkflow {
     assistantMessageCount: number,
     event: Extract<AgentRuntimeEvent, { type: "run_failed" }>
   ): Promise<void> {
-    await this.options.auditRecorder.record({
-      type: "message.failed",
+    await this.audit(user, context).record("message.failed", {
       status: "failed",
-      actor: auditActorFromUser(user),
       subject: conversationId,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         assistantMessageCount,
         errorCategory: event.error.category,
         errorCode: event.error.code,
@@ -411,18 +403,18 @@ export class RunObservationWorkflow {
     assistantMessageCount: number,
     event: Extract<AgentRuntimeEvent, { type: "run_cancelled" }>
   ): Promise<void> {
-    await this.options.auditRecorder.record({
-      type: "message.cancelled",
-      status: "success",
-      actor: auditActorFromUser(user),
+    await this.audit(user, context).record("message.cancelled", {
       subject: conversationId,
-      correlationId: context.correlationId,
-      metadata: {
+      payload: {
         assistantMessageCount,
         runId,
         ...(event.reason ? { reason: event.reason } : {})
       }
     });
+  }
+
+  private audit(user: AuthenticatedUser, context: RuntimeCallContext) {
+    return this.options.auditRecorder.bind({ actor: user, correlationId: context.correlationId });
   }
 }
 

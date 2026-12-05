@@ -284,13 +284,11 @@ export function createKnowledgeIndexJobHandler(
     const found = await indexTargetOf(runtime, payload.knowledgeBaseId);
     if ((await found?.store.readContent(payload.contentSha256))?.synced) return;
     const failed = "code" in outcome;
-    await auditRecorder.record({
-      type: "knowledge_base.content_indexed",
+    await auditRecorder.bind({ correlationId }).record("knowledge_base.content_indexed", {
       status: failed ? "failed" : "success",
       subject: payload.knowledgeBaseId,
-      correlationId,
       ...(failed ? { reason: outcome.code } : {}),
-      metadata: { knowledgeBase: target.name, fileId: payload.fileId, ...(failed ? {} : outcome) }
+      payload: { knowledgeBase: target.name, fileId: payload.fileId, ...(failed ? {} : outcome) }
     });
   }
 

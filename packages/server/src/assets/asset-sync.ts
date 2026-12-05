@@ -174,7 +174,7 @@ async function checkBatch(
   await requireOwnerWorkspace(options, input.workspaceId);
   const releaseSync = isReleaseSync(call.access, "sync");
   if (purpose === "apply") {
-    await authorizeInteractiveWrite(options, call.actor, call, call.audit, releaseSync);
+    await authorizeInteractiveWrite(options, call.audit, releaseSync);
   } else {
     requireInteractiveEditingOn(options, releaseSync);
   }
@@ -567,10 +567,8 @@ async function applyBatch(options: AssetWorkflowOptions, call: AssetCall, checke
 
   for (const followUp of followUps) await followUp.committed();
 
-  // The recorder of the Operation Run: each row names the run that wrote it.
-  const auditRecorder = call.audit;
   const items = [];
-  const records: (() => Promise<void>)[] = [];
+  const records: (() => Promise<unknown>)[] = [];
   for (const entry of ready) {
     // The revision the store gave the asset in this transaction. A delete of an asset that
     // was not there wrote nothing and has none.
@@ -614,15 +612,12 @@ async function applyBatch(options: AssetWorkflowOptions, call: AssetCall, checke
       });
       continue;
     }
-    records.push(async () => {
-      await auditRecorder.record({
-        type: entry.item.type === "delete" ? "config_asset.deleted" : "config_asset.updated",
-        status: "success",
-        actor: auditActorFromIdentity(call.actor),
-        correlationId: call.correlationId,
-        metadata: { kind: entry.kind.kind, name: entry.name, revision, version: result.version }
-      });
-    });
+    records.push(() =>
+      call.audit.record(
+        entry.item.type === "delete" ? "config_asset.deleted" : "config_asset.updated",
+        { payload: { kind: entry.kind.kind, name: entry.name, revision, version: result.version } }
+      )
+    );
     items.push({
       type: entry.item.type,
       kind: entry.kind.kind,

@@ -9,7 +9,6 @@ import {
   GUARDRAIL_ACTIONS,
   GUARDRAIL_ASSET_KIND,
   SHIPPED_GUARDRAILS,
-  auditActorFromIdentity,
   isAuthenticatedServicePrincipal,
   shippedGuardrail,
   shippedGuardrailOn,
@@ -205,12 +204,8 @@ export function registerGuardrailRoutes(route: Route, options: ChatServerOptions
         switchedBy: { id: context.actor.id, label: context.actor.displayLabel },
         switchedAt: (options.operations?.now?.() ?? new Date()).toISOString()
       });
-      await context.audit.record({
-        type: "guardrail.shipped_switched",
-        status: "success",
-        actor: auditActorFromIdentity(context.actor),
-        correlationId: context.correlationId,
-        metadata: {
+      await context.audit.record("guardrail.shipped_switched", {
+        payload: {
           kind: GUARDRAIL_ASSET_KIND,
           name: guardrail.name,
           ...changed

@@ -1,7 +1,6 @@
 import {
   AppError,
   FEEDBACK_ASSET_KINDS,
-  auditActorFromUser,
   FEEDBACK_REVIEW_ACTION,
   FEEDBACK_REVIEW_KIND,
   isAppError,
@@ -10,8 +9,8 @@ import {
   type ApprovalRequestHandler,
   type ApprovalRequestStore,
   type ApprovalStaleness,
-  type AuditActor,
   type AuditRecorder,
+  type CallAudit,
   type ClientInstanceId,
   type ConfigAssetRecord,
   type ConfigAssetStore,
@@ -316,7 +315,10 @@ export function createFeedbackReviewHandler(
         ...(note ? { note } : {})
       });
       if (!handled) throw new AppError("CONFLICT", "The feedback was handled or withdrawn");
-      await recordHandled(deps, handled, auditActorFromUser(approver), context.correlationId);
+      await recordHandled(
+        deps.auditRecorder.bind({ actor: approver, correlationId: context.correlationId }),
+        handled
+      );
       return { handled: true };
     },
     // Answered otherwise than "mark handled", the comment is handled as well: there is
@@ -334,29 +336,25 @@ export function createFeedbackReviewHandler(
       });
       if (handled) {
         await recordHandled(
-          deps,
-          handled,
-          { userId: decision.decidedBy, displayLabel: decision.decidedByLabel, roles: [] },
-          context.correlationId
+          deps.auditRecorder.bind({
+            recordedActor: {
+              userId: decision.decidedBy,
+              displayLabel: decision.decidedByLabel,
+              roles: []
+            },
+            correlationId: context.correlationId
+          }),
+          handled
         );
       }
     }
   };
 }
 
-async function recordHandled(
-  deps: Pick<FeedbackReviewDeps, "auditRecorder">,
-  record: FeedbackRecord,
-  actor: AuditActor,
-  correlationId: string
-): Promise<void> {
-  await deps.auditRecorder.record({
-    type: "feedback.handled",
-    status: "success",
-    actor,
+async function recordHandled(audit: CallAudit, record: FeedbackRecord): Promise<void> {
+  await audit.record("feedback.handled", {
     subject: record.id,
-    correlationId,
-    metadata: feedbackEventIds(record)
+    payload: feedbackEventIds(record)
   });
 }
 

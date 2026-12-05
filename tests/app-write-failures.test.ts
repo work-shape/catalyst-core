@@ -51,10 +51,15 @@ describe("a write of an App that fails after its revision was committed", () => 
         const recorder = new StoreBackedAuditRecorder({ clientInstanceId, store: stores.audit });
         return {
           auditRecorder: {
-            record: (event) =>
-              failing && event.type === "config_asset.updated"
-                ? Promise.reject(new Error("The audit store is away"))
-                : recorder.record(event)
+            bind: (call) => {
+              const audit = recorder.bind(call);
+              return {
+                record: (name, entry) =>
+                  failing && name === "config_asset.updated"
+                    ? Promise.reject(new Error("The audit store is away"))
+                    : audit.record(name, entry)
+              };
+            }
           }
         };
       }

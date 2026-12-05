@@ -164,16 +164,16 @@ export async function attemptConversationDataCleanup(
       ...(await cleanUpConversationData(options, conversationId, deletedAt))
     };
   } catch (error) {
-    await options.auditRecorder.record({
-      type: "conversation.cleanup_failed",
-      status: "failed",
-      subject: conversationId,
-      correlationId: createPlatformId("corr"),
-      metadata: {
-        errorCode: isAppError(error) ? error.code : "INTERNAL",
-        errorCategory: "conversation_cleanup"
-      }
-    });
+    await options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("conversation.cleanup_failed", {
+        status: "failed",
+        subject: conversationId,
+        payload: {
+          errorCode: isAppError(error) ? error.code : "INTERNAL",
+          errorCategory: "conversation_cleanup"
+        }
+      });
     return { cleanup: "pending" };
   }
 }
@@ -215,14 +215,15 @@ export async function deleteTryConversations(
       deletion.deletedAt
     );
     if (!claimed) continue;
-    await options.auditRecorder.record({
-      type: "conversation.deleted",
-      status: "success",
-      ...(deletion.actor ? { actor: deletion.actor } : {}),
-      subject: conversationId,
-      correlationId: deletion.correlationId,
-      metadata: { requestedBy: deletion.requestedBy, ...cleanup }
-    });
+    await options.auditRecorder
+      .bind({
+        ...(deletion.actor ? { recordedActor: deletion.actor } : {}),
+        correlationId: deletion.correlationId
+      })
+      .record("conversation.deleted", {
+        subject: conversationId,
+        payload: { requestedBy: deletion.requestedBy, ...cleanup }
+      });
   }
 }
 
@@ -265,13 +266,9 @@ export async function retryPendingConversationCleanup(
       summary.cleanupPendingCount += 1;
       continue;
     }
-    await options.auditRecorder.record({
-      type: "conversation.cleanup_completed",
-      status: "success",
-      subject: conversationId,
-      correlationId: createPlatformId("corr"),
-      metadata: counts
-    });
+    await options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("conversation.cleanup_completed", { subject: conversationId, payload: counts });
     summary.completedCount += 1;
   }
   return summary;

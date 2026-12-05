@@ -7,7 +7,7 @@ import {
   PROJECT_ASSET_KIND,
   projectAudienceFor,
   projectNameFor,
-  type AuditRecorder,
+  type CallAudit,
   type AuthenticatedUser,
   type CollaborationWorkspaceId,
   type Project,
@@ -77,7 +77,7 @@ export class ProjectWorkflow {
 
   async create(
     user: AuthenticatedUser,
-    context: { correlationId: string; audit: AuditRecorder },
+    context: { correlationId: string; audit: CallAudit },
     command: CreateProjectCommand
   ): Promise<Project> {
     const { clientInstanceId } = this.options;
@@ -137,13 +137,9 @@ export class ProjectWorkflow {
         });
         if (!project) throw projectNotAvailable();
         // Ids and the audience only: the title stays out of the audit.
-        await context.audit.record({
-          type: "project.created",
-          status: "success",
-          actor,
+        await context.audit.record("project.created", {
           subject: project.id,
-          correlationId: context.correlationId,
-          metadata: { workspaceId: workspace.id, audience }
+          payload: { workspaceId: workspace.id, audience }
         });
         return project;
       } catch (error) {

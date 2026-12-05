@@ -3,7 +3,6 @@ import {
   DATA_STORE_ASSET_KIND,
   chatReadOnlyBy,
   INSTANCE_TARGET_KINDS,
-  auditActorFromIdentity,
   WORKFLOW_ASSET_KIND,
   createAuthorizer,
   type ActorAccess,
@@ -209,14 +208,13 @@ export async function requireInstanceCreate(
     "write"
   );
   if (decision.allowed) return;
-  await options.auditRecorder.record({
-    type: "conversation.instance_create_refused",
-    status: "denied",
-    actor: auditActorFromIdentity(input.actor),
-    subject: input.conversation.id,
-    correlationId: input.correlationId,
-    metadata: { kind: input.kind.kind }
-  });
+  await options.auditRecorder
+    .bind({ actor: input.actor, correlationId: input.correlationId })
+    .record("conversation.instance_create_refused", {
+      status: "denied",
+      subject: input.conversation.id,
+      payload: { kind: input.kind.kind }
+    });
   throw instanceCreateRefused(input.kind.kind);
 }
 

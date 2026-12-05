@@ -17,9 +17,9 @@ import {
 type Callable = ts.FunctionDeclaration | ts.MethodDeclaration;
 type EventArgument = { index: number; path: string[] };
 
-// Follow only AuditRecorder.record / AuditEventStore.appendAuditEvent inputs and the event a
-// GuardrailRunner.check answers before an action.
-// Discover wrappers from parameter forwarding, including forwarding through wrappers.
+// The types refuse a name the registry lacks; what they cannot see is a registered name nothing
+// emits. So this follows the name a `CallAudit.record(name, …)` writes and the event a
+// GuardrailRunner.check answers before an action, through wrappers that forward a parameter.
 function emittedNames(sources: readonly string[]): Set<string> {
   const files = sources.map((source, index) =>
     ts.createSourceFile(`source-${index}.ts`, source, ts.ScriptTarget.Latest, true)
@@ -145,19 +145,15 @@ function emittedNames(sources: readonly string[]): Set<string> {
         : ts.isPropertyAccessExpression(receiver)
           ? receiver.name.text
           : undefined;
-      // `auditRecorder.record`, or `context.audit.record` inside an operation's run.
-      if (
-        callee.name.text === "record" &&
-        (receiverName === "auditRecorder" || receiverName === "audit")
-      )
-        return [{ index: 0, path: ["type"] }];
-      if (callee.name.text === "appendAuditEvent") return [{ index: 0, path: ["type"] }];
+      // `audit.record("name", …)` on any bound recorder; a `record` that takes an object first
+      // is someone else's.
+      const [first] = call.arguments;
+      if (callee.name.text === "record" && first && !ts.isObjectLiteralExpression(first))
+        return [{ index: 0, path: [] }];
       if (callee.name.text === "check" && receiverName === "guardrails")
         return [{ index: 0, path: ["event"] }];
       if (callee.name.text === "emit" && receiverName === "events") return [{ index: 0, path: [] }];
     }
-    if (ts.isIdentifier(callee) && callee.text === "appendAuditEvent")
-      return [{ index: 0, path: ["type"] }];
     const key = callKey(call);
     return key ? (wrappers.get(key) ?? []) : [];
   }
@@ -238,11 +234,8 @@ function emitterNames(sources: readonly string[]): Set<string> {
   );
 }
 
-function registryDifferences(emitted: ReadonlySet<string>, registered: readonly string[]) {
-  return {
-    missing: [...emitted].filter((name) => !registered.includes(name)).sort(),
-    unused: registered.filter((name) => !emitted.has(name)).sort()
-  };
+function unusedNames(emitted: ReadonlySet<string>, registered: readonly string[]): string[] {
+  return registered.filter((name) => !emitted.has(name)).sort();
 }
 
 function sourceFiles(directory: string): string[] {
@@ -276,91 +269,18 @@ describe("event registry", () => {
     });
   }
 
-  it("registers every emitted platform audit name", () => {
-    const names = emittedNames(packageSources(platformPackages));
-    expect(registryDifferences(names, Object.keys(EVENTS)).missing).toEqual([]);
-  });
-
   it.skipIf(!hasCapabilities)(
     hasCapabilities
-      ? "registers exactly the audit names emitted across platform and capabilities"
+      ? "emits every registered name across platform and capabilities"
       : "capabilities completeness skipped: sibling capabilities/packages repository is absent",
     () => {
       const sources = [...packageSources(platformPackages), ...packageSources(capabilityPackages)];
       const names = new Set([...emittedNames(sources), ...emitterNames(sources)]);
-      expect(registryDifferences(names, Object.keys(EVENTS))).toEqual({ missing: [], unused: [] });
+      expect(unusedNames(names, Object.keys(EVENTS))).toEqual([]);
     }
   );
 
-  const wrapperFixture = `
-    function authorizeGovernanceAction(input) {
-      return input.options.auditRecorder.record({ type: input.auditType });
-    }
-    class Workflow {
-      recordMutation(user, context, type) {
-        return this.options.auditRecorder.record({ type });
-      }
-      authorize(user, context, auditType) {
-        return authorizeGovernanceAction({ auditType });
-      }
-      run() {
-        this.recordMutation(user, context, "subject.updated");
-        this.authorize(user, context, "subject.authorized");
-        this.options.auditRecorder?.record({ type: "subject.created", metadata: { type: "console.nested" } });
-      }
-    }
-  `;
-
-  it("follows recorder, store, and wrapper arguments while excluding console and unrelated types", () => {
-    const names = emittedNames([
-      wrapperFixture,
-      `
-      store.appendAuditEvent({ type: "subject.stored" });
-      appendAuditEvent({ type: "subject.appended" });
-      authorizeGovernanceAction({ auditType: "subject.viewed" });
-      console.warn({ type: "model_context_projection.file_unavailable" });
-      console.warn({ type: "model_context_projection.artifact_unavailable" });
-      console.warn({ type: "model_context_projection.bounded_tool_output" });
-      console.warn({ type: "document_preprocessing.memory_worker_failure" });
-      const payload = { type: "agent_runtime.run_failed" };
-      console.error(JSON.stringify(payload));
-      telemetry.record({ type: "subject.telemetry" });
-      recorder.record({ type: "subject.unrelated" });
-      const unrelated = { auditType: "subject.unused", type: "subject.unused" };
-      class Other { run() { this.recordMutation(user, context, "subject.unrelated_wrapper"); } }
-    `
-    ]);
-    expect([...names].sort()).toEqual([
-      "subject.appended",
-      "subject.authorized",
-      "subject.created",
-      "subject.stored",
-      "subject.updated",
-      "subject.viewed"
-    ]);
-  });
-
-  it("detects an emitted audit name missing from the registry without a sibling repo", () => {
-    const names = emittedNames([wrapperFixture]);
-    expect(registryDifferences(names, ["subject.created", "subject.updated"]).missing).toEqual([
-      "subject.authorized"
-    ]);
-  });
-
-  it("detects a registered legacy name emitted nowhere, including console-only names", () => {
-    const names = emittedNames([
-      `
-      auditRecorder.record({ type: "subject.created" });
-      console.warn({ type: "subject.console_only" });
-    `
-    ]);
-    expect(
-      registryDifferences(names, ["subject.created", "subject.unused", "subject.console_only"])
-        .unused
-    ).toEqual(["subject.console_only", "subject.unused"]);
-  });
-
-  it("follows computed alternatives and helper results only when passed to audit", () => {
+  it("follows a recorded name through constants, alternatives, helpers and wrappers", () => {
     const names = emittedNames([
       `
       function terminalType(command) {
@@ -368,43 +288,36 @@ describe("event registry", () => {
         return { type: "subject.failed" };
       }
       function recordLifecycle(input) {
-        return input.auditRecorder?.record({ type: input.type });
+        return input.audit?.record(input.type, { subject: input.id });
       }
-      function run(command) {
-        const terminal = terminalType(command);
-        const type = command.started ? "subject.started" : "subject.queued";
-        recordLifecycle({ type });
-        recordLifecycle({ type: terminal.type });
+      class Workflow {
+        recordMutation(call, type) { return call.audit.record(type, {}); }
+        run(command) {
+          const terminal = terminalType(command);
+          const type = command.started ? "subject.started" : "subject.queued";
+          recordLifecycle({ type });
+          recordLifecycle({ type: terminal.type });
+          this.recordMutation(call, "subject.updated");
+          stores.audit.recorder(binding).record("subject.created", { payload: { type: "x.nested" } });
+        }
       }
-      function consoleType() { return { type: "subject.console_only" }; }
-      console.warn(consoleType());
+      console.warn({ type: "subject.console_only" });
+      telemetry.record({ type: "subject.telemetry" });
+      const unrelated = { type: "subject.unused" };
+      class Other { run() { this.recordMutation(call, "subject.unrelated_wrapper"); } }
     `
     ]);
     expect([...names].sort()).toEqual([
       "subject.completed",
+      "subject.created",
       "subject.failed",
       "subject.queued",
-      "subject.started"
+      "subject.started",
+      "subject.updated"
     ]);
-  });
-
-  it("follows field forwarding through an asset-style method and function", () => {
-    const names = emittedNames([
-      `
-      function recordAssetEvent(call, type) { call.audit.record({ type }); }
-      function upsertAsset(options, call, target, config, write) {
-        recordAssetEvent(call, write.audit);
-      }
-      class AssetWorkflow {
-        upsert(call, target, config, write) {
-          return upsertAsset(this.options, call, target, config, write);
-        }
-        revert() { this.upsert(call, target, config, { audit: "config_asset.reverted" }); }
-      }
-      const unrelated = { audit: "subject.not_emitted" };
-    `
+    expect(unusedNames(names, ["subject.created", "subject.console_only"])).toEqual([
+      "subject.console_only"
     ]);
-    expect([...names]).toEqual(["config_asset.reverted"]);
   });
 
   it("requires the writing Operation Run in row-write event payloads", () => {
@@ -452,7 +365,13 @@ describe("event registry", () => {
         .join("\n") + "\n"
     ).toMatchFileSnapshot("./__snapshots__/events.txt");
     expectTypeOf<(typeof EVENTS)[PlatformEventName]>().toExtend<PlatformEventDefinition>();
-    expectTypeOf<AuditEventName>().toEqualTypeOf<PlatformEventName>();
+    // An audit row is written only for an audited event, and every event says which it is.
+    expectTypeOf<AuditEventName>().toExtend<PlatformEventName>();
+    expectTypeOf<"agent.before_publish">().not.toExtend<AuditEventName>();
+    type Undecided = {
+      [Name in PlatformEventName]: boolean extends (typeof EVENTS)[Name]["audited"] ? Name : never;
+    }[PlatformEventName];
+    expectTypeOf<Undecided>().toEqualTypeOf<never>();
     // A guardrail binds only to a registered before-event.
     expectTypeOf<GuardrailEvent>().toExtend<PlatformEventName>();
     for (const event of GUARDRAIL_EVENTS) {

@@ -44,7 +44,7 @@ describe("release docs (ADISC-1 check 69)", () => {
           const skill = docs(text);
           await seedShippedSkills({ clientInstanceId, stores: instance.stores, skills: [skill] });
           const runs = vi.spyOn(instance.stores.operationRuns, "create");
-          const audit = vi.spyOn(instance.stores.audit, "appendAuditEvent");
+          const audited = await instance.stores.audit.listAuditEvents({ clientInstanceId });
           const transport = vi.fn(createTestFetch(instance));
           const response = await transport(
             new Request(`https://instance.test${testOperations["platform.docs.get"].path}`)
@@ -70,9 +70,10 @@ describe("release docs (ADISC-1 check 69)", () => {
           });
           expect(read.headers.get("operation-run-id")).toBeNull();
           expect(runs).not.toHaveBeenCalled();
-          expect(audit).not.toHaveBeenCalled();
+          expect(await instance.stores.audit.listAuditEvents({ clientInstanceId })).toEqual(
+            audited
+          );
           runs.mockRestore();
-          audit.mockRestore();
           for (const page of [
             "unknown",
             "../x",

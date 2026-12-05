@@ -196,13 +196,14 @@ async function recordRecovery(
   },
   error: AgentRunError
 ): Promise<void> {
-  await stores.audit.appendAuditEvent({
+  const audit = stores.audit.recorder({
     clientInstanceId: run.clientInstanceId,
-    type: "agent_run.recovered",
+    correlationId: run.correlationId
+  });
+  await audit.record("agent_run.recovered", {
     status: "failed",
     subject: run.id,
-    correlationId: run.correlationId,
-    metadata: {
+    payload: {
       conversationId: run.conversationId,
       errorCategory: error.category,
       errorCode: error.code

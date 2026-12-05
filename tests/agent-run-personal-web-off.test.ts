@@ -34,7 +34,7 @@ import {
 import { usePostgresSuite } from "./support/postgres-suite";
 import { createStaticConfigAssetSource } from "./support/static-config-asset-source";
 import { createSubagentFixture } from "./support/subagent-runs";
-import { createTestToolRunner, recordedAuditEvent } from "./support/tool-runner";
+import { answeringAuditRecorder, createTestToolRunner } from "./support/tool-runner";
 
 const PERSONAL = "connection.personal.read";
 const SHARED = "connection.shared.read";
@@ -125,10 +125,7 @@ describe("CS-9c personal data switches web tools off", () => {
     let markPersonal = true;
     let pauseShared = false;
     let pauseFetch = false;
-    const audit = {
-      record: async (input: Parameters<typeof recordedAuditEvent>[1]) =>
-        recordedAuditEvent(f.clientInstanceId, input)
-    };
+    const audit = answeringAuditRecorder(f.clientInstanceId);
     const decided = createDecidedToolCallRunner({
       clientInstanceId: f.clientInstanceId,
       registry: operations,

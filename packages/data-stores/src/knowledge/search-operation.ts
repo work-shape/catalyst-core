@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
 import {
-  auditActorFromIdentity,
   isAuthenticatedServicePrincipal,
   KNOWLEDGE_BASE_ACTIONS,
   KNOWLEDGE_SEARCH_LIMIT_DEFAULT,
@@ -154,13 +153,9 @@ export function searchOperation(
         },
         context.runtime.signal
       );
-      await context.audit.record({
-        type: "knowledge_base.searched",
-        status: "success",
-        actor: auditActorFromIdentity(context.actor),
+      await context.audit.record("knowledge_base.searched", {
         subject: knowledgeBase.assetId,
-        correlationId: context.correlationId,
-        metadata: {
+        payload: {
           knowledgeBase: knowledgeBase.name,
           queryHash: createHash("sha256").update(query).digest("hex"),
           results: answer.hits.length,

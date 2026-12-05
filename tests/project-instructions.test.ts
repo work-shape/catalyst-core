@@ -44,7 +44,7 @@ import { MemoryObjectStorage } from "./support/memory-object-storage";
 import { withTestModelGateway, type FakeModelProvider } from "./support/model-gateway";
 import { createStaticConfigAssetSource } from "./support/static-config-asset-source";
 import { createTestInstance } from "./support/test-instance";
-import { createTestToolRunner, recordedAuditEvent } from "./support/tool-runner";
+import { answeringAuditRecorder, createTestToolRunner } from "./support/tool-runner";
 
 // PRJ-3: a project's instructions, the file AGENTS.md at the root of its folder. A run in the
 // project takes them as layer 4 of its system message, records the version it took, and keeps
@@ -202,12 +202,7 @@ describe("a project's instructions", () => {
       stores: t.stores,
       modules,
       projectFolder: () => service,
-      audit: {
-        record: (input) => {
-          audited.push(input);
-          return Promise.resolve(recordedAuditEvent(clientInstanceId, input));
-        }
-      }
+      audit: answeringAuditRecorder(clientInstanceId, (row) => audited.push(row))
     });
     instructionsOf = (user, conversationId, runId) => {
       const read = platform.conversationOffer.projectInstructionsOf;

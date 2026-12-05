@@ -1,6 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { previewForTurn } from "./agent-preview";
-import { auditActorFromUser } from "@work-shape/catalyst-core";
 import {
   AppError,
   type ActorAccess,
@@ -604,14 +603,14 @@ export class RunStartWorkflow {
         throw new AppError("INTERNAL", "Prepared agent run id was not started");
       }
 
+      const audit = this.options.auditRecorder.bind({
+        actor: user,
+        correlationId: context.correlationId
+      });
       for (const accepted of prepared.acceptedMessages) {
-        await this.options.auditRecorder.record({
-          type: "message.created",
-          status: "success",
-          actor: auditActorFromUser(user),
+        await audit.record("message.created", {
           subject: accepted.message.id,
-          correlationId: context.correlationId,
-          metadata: {
+          payload: {
             conversationId,
             attachmentCount: accepted.attachmentManifest.attachments.length,
             ...(command.dispatchFollowUpId ? { delivery: "queued" } : {})

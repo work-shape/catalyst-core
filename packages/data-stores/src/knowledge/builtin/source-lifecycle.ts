@@ -30,18 +30,24 @@ export async function sourceSyncStarted(
   runtime: Pick<DataStoreRuntime, "clientInstanceId">,
   payload: KnowledgeSyncJobPayload
 ) {
-  await stores.audit.appendAuditEvent({
-    clientInstanceId: runtime.clientInstanceId,
-    type: "knowledge_base.sync_started",
-    status: "success",
-    subject: payload.knowledgeBaseId,
-    correlationId: payload.operationRunId,
-    metadata: {
-      source: payload.sourceId,
-      syncRunId: payload.syncRunId,
-      counts: { discovered: 0, added: 0, changed: 0, moved: 0, withdrawn: 0, failed: 0, skipped: 0 }
-    }
-  });
+  await stores.audit
+    .recorder({ clientInstanceId: runtime.clientInstanceId, correlationId: payload.operationRunId })
+    .record("knowledge_base.sync_started", {
+      subject: payload.knowledgeBaseId,
+      payload: {
+        source: payload.sourceId,
+        syncRunId: payload.syncRunId,
+        counts: {
+          discovered: 0,
+          added: 0,
+          changed: 0,
+          moved: 0,
+          withdrawn: 0,
+          failed: 0,
+          skipped: 0
+        }
+      }
+    });
 }
 
 /** Finishing the Operation Run is the once-only gate for the minimized completion event. */
@@ -80,14 +86,16 @@ export async function settleSourceSync(
     result.state === "done" &&
     Object.values(result.counts).every((count) => count === 0);
   if (finished && !idlePoll)
-    await stores.audit.appendAuditEvent({
-      clientInstanceId: runtime.clientInstanceId,
-      type: "knowledge_base.sync_finished",
-      status: result.state === "failed" ? "failed" : "success",
-      subject: payload.knowledgeBaseId,
-      correlationId: payload.operationRunId,
-      metadata: { ...result }
-    });
+    await stores.audit
+      .recorder({
+        clientInstanceId: runtime.clientInstanceId,
+        correlationId: payload.operationRunId
+      })
+      .record("knowledge_base.sync_finished", {
+        status: result.state === "failed" ? "failed" : "success",
+        subject: payload.knowledgeBaseId,
+        payload: { ...result }
+      });
 }
 
 export function initialSyncIds(knowledgeBaseId: string, sourceId: string) {

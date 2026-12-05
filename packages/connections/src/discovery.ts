@@ -563,6 +563,7 @@ async function removeAlwaysAllows(
   }
 ): Promise<void> {
   const { clientInstanceId, userId } = input;
+  const audit = tx.audit.recorder({ clientInstanceId, correlationId: input.correlationId });
   for (const operation of input.operations) {
     const value = await tx.userOperationSettings.get({ clientInstanceId, userId, operation });
     if (value !== "always_allow") continue;
@@ -573,14 +574,10 @@ async function removeAlwaysAllows(
       value: null,
       at: input.at
     });
-    await tx.audit.appendAuditEvent({
-      clientInstanceId,
-      type: "user.operation_setting_changed",
-      status: "success",
+    await audit.record("user.operation_setting_changed", {
       subject: userId,
       reason: "tool_changed",
-      correlationId: input.correlationId,
-      metadata: { operation, value: "default" }
+      payload: { operation, value: "default" }
     });
   }
 }

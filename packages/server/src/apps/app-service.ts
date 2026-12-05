@@ -27,7 +27,7 @@ import {
 import type { WorkflowAssetKind } from "../asset-kinds/shared";
 import { requireAssetKindModuleOn } from "../assets/asset-write-rules";
 import { AssetWorkflow } from "../assets/asset-service";
-import { recordAssetEvent, requireActive, resolveAssetTarget } from "../assets/asset-target";
+import { requireActive, resolveAssetTarget } from "../assets/asset-target";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import type { ChatServerOptions } from "../types";
 import { APP_ACTIONS } from "./app-kind";
@@ -185,11 +185,13 @@ export class AppWorkflow {
       title,
       updatedAt: new Date().toISOString()
     });
-    await recordAssetEvent(call, "app.renamed", {
-      kind: APP_ASSET_KIND,
-      name: asset.name,
-      assetId: asset.id,
-      workspaceId: input.workspaceId
+    await call.audit.record("app.renamed", {
+      payload: {
+        kind: APP_ASSET_KIND,
+        name: asset.name,
+        assetId: asset.id,
+        workspaceId: input.workspaceId
+      }
     });
     return { name: asset.name, title };
   }

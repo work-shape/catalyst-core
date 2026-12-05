@@ -19,7 +19,6 @@ import {
 } from "../asset-write-rules";
 import {
   assertStoredWritable,
-  recordAssetEvent,
   recordCommitted,
   requireDeletable,
   type AssetAddress
@@ -101,11 +100,13 @@ export async function deleteAsset(
 
   await recordCommitted(scope.options, call, [
     () =>
-      recordAssetEvent(call, "config_asset.deleted", {
-        kind: kind.kind,
-        name,
-        revision,
-        version: result.version
+      call.audit.record("config_asset.deleted", {
+        payload: {
+          kind: kind.kind,
+          name,
+          revision,
+          version: result.version
+        }
       })
   ]);
   if (kind.kind === "agent" && target.asset) {

@@ -1,7 +1,7 @@
-import {
-  auditActorFromIdentity,
-  type AuthenticatedIdentity,
-  type RuntimeCallContext
+import type {
+  AuditEventName,
+  AuthenticatedIdentity,
+  RuntimeCallContext
 } from "@work-shape/catalyst-core";
 import type { ChatServerOptions } from "../types";
 
@@ -14,12 +14,9 @@ export async function recordGovernanceAccess(input: {
   options: Pick<ChatServerOptions, "auditRecorder">;
   user: AuthenticatedIdentity;
   context: Pick<RuntimeCallContext, "correlationId">;
-  auditType: string;
+  auditType: AuditEventName;
 }): Promise<void> {
-  await input.options.auditRecorder.record({
-    type: input.auditType,
-    status: "success",
-    actor: auditActorFromIdentity(input.user),
-    correlationId: input.context.correlationId
-  });
+  await input.options.auditRecorder
+    .bind({ actor: input.user, correlationId: input.context.correlationId })
+    .record(input.auditType);
 }

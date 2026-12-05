@@ -5,7 +5,6 @@ import {
   asApiCredentialId,
   asCollaborationWorkspaceId,
   asUserId,
-  auditActorFromIdentity,
   createConnectCodePair,
   getSubjectUserId,
   hashConnectCode,
@@ -17,6 +16,7 @@ import {
   requirePersonalApiKeyExpiry,
   requirePersonalApiKeyScopes,
   type ActorAccess,
+  type AuditEventName,
   type AuthenticatedIdentity,
   type AuthenticatedUser,
   type ConnectCodeRecord,
@@ -229,13 +229,9 @@ export class PersonalApiKeysWorkflow {
       };
     });
     if (!code) throw connectCodeNotFound();
-    await context.audit.record({
-      type: "api_access.connect_code_confirmed",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
-      correlationId: context.correlationId,
+    await context.audit.record("api_access.connect_code_confirmed", {
       subject: code.id,
-      metadata: {
+      payload: {
         name: checked.name,
         scopes: checked.scopes,
         expiresAt: checked.expiresAt ?? null,
@@ -266,22 +262,20 @@ export class PersonalApiKeysWorkflow {
       clientInstanceId: this.options.clientInstanceId,
       userId: key.ownerUserId
     });
-    await this.options.auditRecorder.record({
-      type: "api_access.personal_key_created",
-      status: "success",
-      // The owner confirmed the code, and the key's first act is its own collection.
-      actor: {
-        userId: key.ownerUserId,
-        subjectUserId: key.ownerUserId,
-        displayLabel: owner?.displayLabel ?? key.ownerUserId,
-        roles: owner?.roles ?? [],
-        principalKind: "user",
-        credentialId: key.id
-      },
-      correlationId,
-      subject: key.id,
-      metadata: keyMetadata(key)
-    });
+    await this.options.auditRecorder
+      .bind({
+        // The owner confirmed the code, and the key's first act is its own collection.
+        recordedActor: {
+          userId: key.ownerUserId,
+          subjectUserId: key.ownerUserId,
+          displayLabel: owner?.displayLabel ?? key.ownerUserId,
+          roles: owner?.roles ?? [],
+          principalKind: "user",
+          credentialId: key.id
+        },
+        correlationId
+      })
+      .record("api_access.personal_key_created", { subject: key.id, payload: keyMetadata(key) });
     return { status: "issued" as const, key, secret };
   }
 
@@ -406,17 +400,10 @@ export class PersonalApiKeysWorkflow {
 
   private async recordKeyChange(
     context: ChangeContext,
-    type: string,
+    type: AuditEventName,
     key: PersonalApiKeyRecord
   ): Promise<void> {
-    await context.audit.record({
-      type,
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
-      correlationId: context.correlationId,
-      subject: key.id,
-      metadata: keyMetadata(key)
-    });
+    await context.audit.record(type, { subject: key.id, payload: keyMetadata(key) });
   }
 }
 

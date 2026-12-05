@@ -183,9 +183,11 @@ async function direct(execute: OperationDefinition["execute"], timeoutMs = 300_0
     resolveResource: (resource) => Promise.resolve({ resource }),
     events: { emit: async () => ({ outcome: "allow", guardrails: [] }) },
     audit: {
-      record: async () => {
-        throw new Error("Unexpected implementation audit");
-      }
+      bind: () => ({
+        record: async () => {
+          throw new Error("Unexpected implementation audit");
+        }
+      })
     },
     policy: {
       instanceDefaults: { reading: "allow", changing: "allow" },

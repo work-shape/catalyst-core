@@ -73,14 +73,20 @@ const user: AuthenticatedUser = {
   authSource: "test"
 };
 
+const callRunId = createPlatformId<"OperationRunId">("opr");
+
 export const callContext: OperationExecutionContext = {
-  runId: createPlatformId<"OperationRunId">("opr"),
+  runId: callRunId,
   actor: user,
   origin: { kind: "user" },
   correlationId: "data-store-test",
   runtime: {},
   access: accessOf(user),
-  audit: new NoopAuditRecorder()
+  audit: new NoopAuditRecorder().bind({
+    actor: user,
+    correlationId: "data-store-test",
+    runId: callRunId
+  })
 };
 
 /** The SQLSTATE a statement of the test's own connection failed with. */

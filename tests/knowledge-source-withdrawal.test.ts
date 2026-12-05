@@ -14,6 +14,7 @@ import { clientInstanceId } from "./support/data-store-instance";
 import { useKnowledgeSync } from "./support/knowledge-sync";
 import { eventually, required, deferred } from "./support/assertions";
 import { readJobDiagnostics } from "./support/job-diagnostics";
+import { withCallAudit } from "./support/access";
 
 // KB 79: the Box staging test is deferred until CS-6 and Felix's developer account are available.
 const KB = "sync-test";
@@ -718,28 +719,30 @@ describe("held withdrawal confirmations", () => {
     const joinAsyncRun = vi.fn();
     await operation.execute(
       { source: SOURCE, mode },
-      {
-        actor,
-        origin,
-        runId: createPlatformId<"OperationRunId">("oprun"),
-        correlationId: "probe",
-        runtime: {},
-        joinAsyncRun,
-        access: createActorAccess(
-          {
-            clientInstanceId,
-            kind: "user",
-            id: actor.id,
-            roles: ["superadmin"],
-            permissionRefs: []
-          },
-          { holderActive: true, grants: [] }
-        ),
-        audit: new StoreBackedAuditRecorder({
+      withCallAudit(
+        new StoreBackedAuditRecorder({
           clientInstanceId,
           store: world.instance.stores.audit
-        })
-      }
+        }),
+        {
+          actor,
+          origin,
+          runId: createPlatformId<"OperationRunId">("oprun"),
+          correlationId: "probe",
+          runtime: {},
+          joinAsyncRun,
+          access: createActorAccess(
+            {
+              clientInstanceId,
+              kind: "user",
+              id: actor.id,
+              roles: ["superadmin"],
+              permissionRefs: []
+            },
+            { holderActive: true, grants: [] }
+          )
+        }
+      )
     );
     expect(joinAsyncRun).toHaveBeenCalledWith(world.held.operation_run_id);
     expect(await world.sql`select id from catalyst_kb.sync_runs where state='running'`).toEqual([

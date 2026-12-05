@@ -53,18 +53,16 @@ export class UserAccountWorkflow {
       ...(command.followUpMode === undefined ? {} : { followUpMode: command.followUpMode })
     });
 
-    await this.options.auditRecorder.record({
-      type: "user.profile_updated",
-      status: "success",
-      actor: auditActorFromUser(actor),
-      subject: updated.id,
-      correlationId: context.correlationId,
-      metadata: {
-        fields: (["displayLabel", "locale", "followUpMode"] as const).filter(
-          (field) => command[field] !== undefined
-        )
-      }
-    });
+    await this.options.auditRecorder
+      .bind({ actor, correlationId: context.correlationId })
+      .record("user.profile_updated", {
+        subject: updated.id,
+        payload: {
+          fields: (["displayLabel", "locale", "followUpMode"] as const).filter(
+            (field) => command[field] !== undefined
+          )
+        }
+      });
 
     return {
       ...authenticatedUserFromRecord({
@@ -105,16 +103,12 @@ export class UserAccountWorkflow {
       currentPassword: command.currentPassword,
       newPassword: command.newPassword
     });
-    await this.options.auditRecorder.record({
-      type: "user.password_changed",
-      status: "success",
-      actor: auditActorFromUser(actor),
-      subject: actor.id,
-      correlationId: context.correlationId,
-      metadata: {
-        authSource: actor.authSource
-      }
-    });
+    await this.options.auditRecorder
+      .bind({ actor, correlationId: context.correlationId })
+      .record("user.password_changed", {
+        subject: actor.id,
+        payload: { authSource: actor.authSource }
+      });
 
     return { ok: true };
   }

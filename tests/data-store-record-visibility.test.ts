@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   createActorAccess,
   createPlatformId,
-  NoopAuditRecorder,
   type OperationExecutionContext
 } from "@work-shape/catalyst-core";
 import { useKnowledgeSync } from "./support/knowledge-sync";
 import { clientInstanceId } from "./support/data-store-instance";
 import { fileTestDatabaseUrl } from "./support/test-database";
 import { eventually, required } from "./support/assertions";
+import { withNoopAudit } from "./support/access";
 
 describe("REC-ELIG source visibility at proposal admission", () => {
   const { setup } = useKnowledgeSync({ withDataStoreJobs: true });
@@ -99,19 +99,19 @@ describe("REC-ELIG source visibility at proposal admission", () => {
     const propose = required(
       await world.dataStores.operationSource.resolve("data_store.review.records.propose")
     );
-    const context = (): OperationExecutionContext => ({
-      runId: createPlatformId("opr"),
-      actor,
-      origin: {
-        kind: "workflow",
-        workflowRunId: "visibility",
-        stepRunId: createPlatformId("step")
-      },
-      correlationId: "visibility",
-      runtime: { locale: "en" },
-      access,
-      audit: new NoopAuditRecorder()
-    });
+    const context = (): OperationExecutionContext =>
+      withNoopAudit({
+        runId: createPlatformId("opr"),
+        actor,
+        origin: {
+          kind: "workflow",
+          workflowRunId: "visibility",
+          stepRunId: createPlatformId("step")
+        },
+        correlationId: "visibility",
+        runtime: { locale: "en" },
+        access
+      });
     await world.publishSources([
       { id: "source", connection: "fixture", folders: ["folder"], exclude: ["hidden*"] }
     ]);

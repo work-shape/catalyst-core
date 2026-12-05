@@ -82,17 +82,16 @@ export async function runProjectRetention(
     if (claim.status === "not_claimed") continue;
     const cleanup = await attemptClaimedProjectCleanup(options, projectId);
     if (cleanup.cleanup === "pending") summary.cleanupPendingCount += 1;
-    await options.auditRecorder.record({
-      type: "project.retention_deleted",
-      status: "success",
-      subject: projectId,
-      correlationId: createPlatformId("corr"),
-      metadata: {
-        idleDays,
-        conversationsKept: claim.conversationIds.length,
-        cleanup: cleanup.cleanup
-      }
-    });
+    await options.auditRecorder
+      .bind({ correlationId: createPlatformId("corr") })
+      .record("project.retention_deleted", {
+        subject: projectId,
+        payload: {
+          idleDays,
+          conversationsKept: claim.conversationIds.length,
+          cleanup: cleanup.cleanup
+        }
+      });
     summary.deletedCount += 1;
   }
 
@@ -171,13 +170,12 @@ async function noticeIdleProject(
     return true;
   });
   if (!noticed) return false;
-  await options.auditRecorder.record({
-    type: "project.idle_noticed",
-    status: "success",
-    subject: project.id,
-    correlationId: createPlatformId("corr"),
-    metadata: { idleDays: input.idleDays, recipients: recipients.length, mailsQueued }
-  });
+  await options.auditRecorder
+    .bind({ correlationId: createPlatformId("corr") })
+    .record("project.idle_noticed", {
+      subject: project.id,
+      payload: { idleDays: input.idleDays, recipients: recipients.length, mailsQueued }
+    });
   return true;
 }
 

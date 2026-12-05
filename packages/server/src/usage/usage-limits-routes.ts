@@ -33,8 +33,7 @@ export function registerUsageLimitRoutes(route: Route, options: ChatServerOption
         ...(input.target === undefined ? {} : { target: input.target }),
         limits: input.limits,
         actor: context.actor,
-        audit: context.audit,
-        correlationId: context.correlationId
+        audit: context.audit
       })
   });
 

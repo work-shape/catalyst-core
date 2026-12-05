@@ -20,7 +20,6 @@ import {
   GRANT_SCOPE_KINDS,
   asAgentRunId,
   asConversationId,
-  auditActorFromUser,
   createFeedbackId,
   getSubjectUserId,
   isAppError,
@@ -360,14 +359,9 @@ export class FeedbackWorkflow {
       });
       throw error;
     }
-    await this.options.auditRecorder.record({
-      type: "feedback.received",
-      status: "success",
-      actor: auditActorFromUser(user),
-      subject: record.id,
-      correlationId: context.correlationId,
-      metadata: feedbackEventIds(record)
-    });
+    await this.options.auditRecorder
+      .bind({ actor: user, correlationId: context.correlationId })
+      .record("feedback.received", { subject: record.id, payload: feedbackEventIds(record) });
     return ownFeedbackView({ ...record, approvalRequestId: requestId });
   }
 
@@ -519,14 +513,9 @@ export class FeedbackWorkflow {
       ...(trimmed ? { note: trimmed } : {})
     });
     if (!handled) throw handledAlready();
-    await this.options.auditRecorder.record({
-      type: "feedback.handled",
-      status: "success",
-      actor: auditActorFromUser(user),
-      subject: handled.id,
-      correlationId: context.correlationId,
-      metadata: feedbackEventIds(handled)
-    });
+    await this.options.auditRecorder
+      .bind({ actor: user, correlationId: context.correlationId })
+      .record("feedback.handled", { subject: handled.id, payload: feedbackEventIds(handled) });
     return feedbackView(handled);
   }
 

@@ -114,14 +114,9 @@ async function knowledgeBase(
 
 /** What the end of a sync of the Knowledge Base writes: its record, which queues the job. */
 async function syncFinished(t: WorkflowFixture, knowledgeBaseId: string) {
-  return t.stores.audit.appendAuditEvent({
-    clientInstanceId,
-    type: "knowledge_base.sync_finished",
-    status: "success",
-    subject: knowledgeBaseId,
-    correlationId: "sync-correlation",
-    metadata: SYNC
-  });
+  return t.stores.audit
+    .recorder({ clientInstanceId, correlationId: "sync-correlation" })
+    .record("knowledge_base.sync_finished", { subject: knowledgeBaseId, payload: SYNC });
 }
 
 const runsSchema = z.object({
@@ -204,14 +199,9 @@ describe("a platform event trigger", () => {
     // The stores of a process whose instance has the module `workflows` off.
     const off = await storesWithWorkflowsOff();
     try {
-      await off.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "knowledge_base.sync_finished",
-        status: "success",
-        subject: contracts,
-        correlationId: "sync-correlation",
-        metadata: SYNC
-      });
+      await off.audit
+        .recorder({ clientInstanceId, correlationId: "sync-correlation" })
+        .record("knowledge_base.sync_finished", { subject: contracts, payload: SYNC });
     } finally {
       await off.close();
     }

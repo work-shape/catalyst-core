@@ -263,41 +263,40 @@ export function createConnectionDiscoveryJobs(options: ConnectionDiscoveryJobOpt
       // which the timeline shows it. One left out for its schema gives the code of that.
       const rejected = (outcome.rejectedCount ?? 0) > 0;
       const reason = rejected ? "output_rejected" : outcome.schemaRefusal;
-      await options.auditRecorder.record({
-        type: "connection.discovered",
-        status: "success",
-        ...(reason === undefined ? {} : { reason }),
-        subject: connectionName,
-        correlationId: job.correlationId,
-        metadata: {
-          connectionName,
-          operationCount: outcome.operationCount ?? 0,
-          leftOutCount: outcome.leftOutCount ?? 0,
-          rejectedCount: outcome.rejectedCount ?? 0,
-          schemaRefusedCount: outcome.schemaRefusedCount ?? 0,
-          // Read with the owner's own sign-in (CS-9b exception). Who it was is the
-          // request's audit; the event names no person.
-          ...(personalOwner === undefined ? {} : { personal: true })
-        }
-      });
+      await options.auditRecorder
+        .bind({ correlationId: job.correlationId })
+        .record("connection.discovered", {
+          ...(reason === undefined ? {} : { reason }),
+          subject: connectionName,
+          payload: {
+            connectionName,
+            operationCount: outcome.operationCount ?? 0,
+            leftOutCount: outcome.leftOutCount ?? 0,
+            rejectedCount: outcome.rejectedCount ?? 0,
+            schemaRefusedCount: outcome.schemaRefusedCount ?? 0,
+            // Read with the owner's own sign-in (CS-9b exception). Who it was is the
+            // request's audit; the event names no person.
+            ...(personalOwner === undefined ? {} : { personal: true })
+          }
+        });
       return;
     }
     const reason = outcome.reason ?? "discovery_failed";
     const retried =
       !FAILURES_NOT_RETRIED.has(reason) && control.attempt < CONNECTION_DISCOVERY_MAX_ATTEMPTS;
     if (!retried) {
-      await options.auditRecorder.record({
-        type: "connection.discovery_failed",
-        status: "failed",
-        subject: connectionName,
-        reason,
-        correlationId: job.correlationId,
-        metadata: {
-          connectionName,
-          attempts: control.attempt,
-          ...(personalOwner === undefined ? {} : { personal: true })
-        }
-      });
+      await options.auditRecorder
+        .bind({ correlationId: job.correlationId })
+        .record("connection.discovery_failed", {
+          status: "failed",
+          subject: connectionName,
+          reason,
+          payload: {
+            connectionName,
+            attempts: control.attempt,
+            ...(personalOwner === undefined ? {} : { personal: true })
+          }
+        });
     }
     // The reason is a code of this product. The job row holds nothing else of the failure.
     const message = `The discovery of a Connection failed: ${reason}`;

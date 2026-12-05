@@ -4,7 +4,6 @@ import {
   AppError,
   GRANT_SCOPE_KINDS,
   asPersonWithoutKey,
-  auditActorFromUser,
   callerPresence,
   confirmsAsPerson,
   createPersonLabelLookup,
@@ -27,6 +26,7 @@ import {
   type ApprovalRequestStatus,
   type ApprovalRequestStore,
   type ApprovalSubjectKind,
+  type AuditEventName,
   type AuditRecorder,
   type AuthenticatedUser,
   type Authorizer,
@@ -832,15 +832,15 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
   private async record(
     user: AuthenticatedUser,
     context: CallContext,
-    type: string,
+    type: AuditEventName,
     request: ApprovalRequest
   ): Promise<void> {
-    await this.options.auditRecorder.record({
-      type,
-      status: "success",
-      actor: auditActorFromUser(user),
-      correlationId: context.correlationId,
-      metadata: {
+    const audit = this.options.auditRecorder.bind({
+      actor: user,
+      correlationId: context.correlationId
+    });
+    await audit.record(type, {
+      payload: {
         requestId: request.id,
         kind: request.kind,
         status: request.status,

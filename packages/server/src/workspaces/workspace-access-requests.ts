@@ -1,4 +1,3 @@
-import { recordWorkspaceChange } from "./workspace-service-audit";
 import {
   AppError,
   asUserId,
@@ -84,14 +83,12 @@ export async function requestAccess(
     collaborationWorkspaceId,
     userId: subjectUserId
   });
-  await recordWorkspaceChange(
-    call,
-    collaborationWorkspaceId,
-    "collaboration_workspace.access_requested",
-    {
+  await call.audit.record("collaboration_workspace.access_requested", {
+    subject: collaborationWorkspaceId,
+    payload: {
       targetUserId: subjectUserId
     }
-  );
+  });
   return request;
 }
 
@@ -156,12 +153,10 @@ export async function approveAccessRequestNow(
     collaborationWorkspaceId,
     userId: targetUserId
   });
-  await recordWorkspaceChange(
-    call,
-    collaborationWorkspaceId,
-    "collaboration_workspace.access_request_approved",
-    { targetUserId }
-  );
+  await call.audit.record("collaboration_workspace.access_request_approved", {
+    subject: collaborationWorkspaceId,
+    payload: { targetUserId }
+  });
   return added;
 }
 
@@ -177,12 +172,10 @@ export async function declineAccessRequest(
     collaborationWorkspaceId,
     userId: targetUserId
   });
-  await recordWorkspaceChange(
-    call,
-    collaborationWorkspaceId,
-    "collaboration_workspace.access_request_declined",
-    { targetUserId }
-  );
+  await call.audit.record("collaboration_workspace.access_request_declined", {
+    subject: collaborationWorkspaceId,
+    payload: { targetUserId }
+  });
   return request;
 }
 

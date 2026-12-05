@@ -14,7 +14,6 @@ import {
   WORKFLOW_AGENT_NAME_PREFIX,
   WORKFLOW_ASSET_KIND,
   asCollaborationWorkspaceId,
-  auditActorFromIdentity,
   getSubjectUserId,
   type ActorAccess,
   type AuditRecorder,
@@ -349,17 +348,15 @@ async function recordUsersViewed(
     workspaceId?: CollaborationWorkspaceId;
   }
 ): Promise<void> {
-  await deps.auditRecorder.record({
-    type: "governance.usage_users_viewed",
-    status: "success",
-    actor: auditActorFromIdentity(input.actor),
-    correlationId: input.correlationId,
-    metadata: {
-      view: input.workspaceId === undefined ? "instance" : "workspace",
-      month: input.month,
-      ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId })
-    }
-  });
+  await deps.auditRecorder
+    .bind({ actor: input.actor, correlationId: input.correlationId })
+    .record("governance.usage_users_viewed", {
+      payload: {
+        view: input.workspaceId === undefined ? "instance" : "workspace",
+        month: input.month,
+        ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId })
+      }
+    });
 }
 
 /**

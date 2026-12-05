@@ -26,8 +26,6 @@ export function registerPolicyRoutes(route: Route, options: ResolvedChatServerOp
       const changed = await setPolicySetting(options, input);
       if (changed.previous !== (input.value ?? undefined)) {
         await recordPolicySettingChanged(context.audit, {
-          actor: context.actor,
-          correlationId: context.correlationId,
           request: input,
           previous: changed.previous
         });
@@ -42,8 +40,6 @@ export function registerPolicyRoutes(route: Route, options: ResolvedChatServerOp
       const changed = await setAlwaysAllowLock(options, input);
       if (changed.wasLocked !== changed.locked) {
         await recordAlwaysAllowLockChanged(context.audit, {
-          actor: context.actor,
-          correlationId: context.correlationId,
           operation: input.operation,
           locked: input.locked
         });

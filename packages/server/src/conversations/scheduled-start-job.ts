@@ -253,14 +253,15 @@ export function createScheduledPromptHandler(options: ChatServerOptions, now: ()
               history.conversationId = conversation.id;
               history.agentRunId = prepared.run.id;
               history.status = "queued";
-              await tx.audit.appendAuditEvent({
-                clientInstanceId: options.clientInstanceId,
-                type: "scheduled_start.fired",
-                status: "success",
-                subject: start.id,
-                correlationId: job.correlationId,
-                metadata: { conversationId: conversation.id, agentRunId: prepared.run.id }
-              });
+              await tx.audit
+                .recorder({
+                  clientInstanceId: options.clientInstanceId,
+                  correlationId: job.correlationId
+                })
+                .record("scheduled_start.fired", {
+                  subject: start.id,
+                  payload: { conversationId: conversation.id, agentRunId: prepared.run.id }
+                });
             }
           }
           if (history.reason) history.status = "failed";

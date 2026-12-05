@@ -88,13 +88,15 @@ export function createNoticeMailJobs(
         control.signal.throwIfAborted();
         if (delivered) await control.transaction((tx) => tx.noticeMail.removePending(scope));
         else await defer();
-        await options.auditRecorder.record({
-          type: "notice.mail_delivery",
-          status: delivered ? "success" : "failed",
-          actor: { displayLabel: "Notice mail", roles: [] },
-          correlationId: _job.correlationId,
-          metadata: { notices: count, delivered: delivered ? 1 : 0 }
-        });
+        await options.auditRecorder
+          .bind({
+            recordedActor: { displayLabel: "Notice mail", roles: [] },
+            correlationId: _job.correlationId
+          })
+          .record("notice.mail_delivery", {
+            status: delivered ? "success" : "failed",
+            payload: { notices: count, delivered: delivered ? 1 : 0 }
+          });
       }
     }
   });

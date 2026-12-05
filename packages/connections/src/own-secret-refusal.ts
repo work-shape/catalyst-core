@@ -63,24 +63,26 @@ export async function refuseOwnToken(
       connectionAssetId: input.connectionAssetId,
       subject: ownSecretSubject(input.subject)
     });
-    await tx.audit.appendAuditEvent({
-      clientInstanceId,
-      type: "connection.binding_needs_reconnect",
-      status: "failed",
-      // As a refused sign-in's refresh records it: the server refused, nobody acted.
-      actor: { displayLabel: "System", roles: [] },
-      subject: input.connectionName,
-      reason: OWN_TOKEN_REFUSED_REASON,
-      correlationId: input.correlationId,
-      metadata: {
-        connectionName: input.connectionName,
-        connectionRevision: input.connectionRevision,
-        personal: true,
-        scheme: "static",
-        subjectKind: "user",
-        userId: held.userId
-      }
-    });
+    await tx.audit
+      .recorder({
+        clientInstanceId,
+        // As a refused sign-in's refresh records it: the server refused, nobody acted.
+        recordedActor: { displayLabel: "System", roles: [] },
+        correlationId: input.correlationId
+      })
+      .record("connection.binding_needs_reconnect", {
+        status: "failed",
+        subject: input.connectionName,
+        reason: OWN_TOKEN_REFUSED_REASON,
+        payload: {
+          connectionName: input.connectionName,
+          connectionRevision: input.connectionRevision,
+          personal: true,
+          scheme: "static",
+          subjectKind: "user",
+          userId: held.userId
+        }
+      });
     return true;
   });
 }

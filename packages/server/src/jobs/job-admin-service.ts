@@ -1,6 +1,5 @@
 import {
   AppError,
-  auditActorFromIdentity,
   type JobKindSummary,
   type JobListFilters,
   type JobOverview,
@@ -63,11 +62,7 @@ export class JobAdminWorkflow {
    */
   async retry(
     jobId: string,
-    {
-      actor,
-      correlationId,
-      audit: auditRecorder
-    }: Pick<OperationExecutionContext, "actor" | "correlationId" | "audit">
+    { audit }: Pick<OperationExecutionContext, "audit">
   ): Promise<ListedJob> {
     const { clientInstanceId, stores } = this.options;
     const job = await stores.transaction(async (tx) => {
@@ -89,14 +84,7 @@ export class JobAdminWorkflow {
         });
       return result.job;
     });
-    await auditRecorder.record({
-      type: "job.retried",
-      status: "success",
-      actor: auditActorFromIdentity(actor),
-      subject: job.id,
-      correlationId,
-      metadata: { kind: job.kind }
-    });
+    await audit.record("job.retried", { subject: job.id, payload: { kind: job.kind } });
     return this.listed(job);
   }
 }

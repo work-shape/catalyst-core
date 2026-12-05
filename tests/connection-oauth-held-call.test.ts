@@ -13,6 +13,7 @@ import { createOAuthWorld, landingOf, type OAuthWorld } from "./support/oauth-si
 import { getTestExecution } from "./support/test-instance";
 import { withTestSql } from "./support/test-sql";
 import { z } from "zod";
+import { withCallAudit } from "./support/access";
 
 const clientInstanceId = asClientInstanceId("demo-local");
 const startAnswer = z.object({ authorizationUrl: z.string().url() });
@@ -110,15 +111,14 @@ describe("an approved OAuth call whose sign-in changes while it waits", () => {
       const pending = definition
         .execute(
           {},
-          {
+          withCallAudit(calls.deps.audit, {
             runId: made.run.id,
             actor,
             origin: { kind: "cli" },
             correlationId: "corr_held_wait",
             runtime: {},
-            access: await calls.deps.authorizer.forActor(actor),
-            audit: calls.deps.audit
-          }
+            access: await calls.deps.authorizer.forActor(actor)
+          })
         )
         .then(
           () => undefined,

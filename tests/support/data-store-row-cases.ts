@@ -2,10 +2,11 @@ import postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 import { runOperation } from "@work-shape/catalyst-tool-execution";
 import {
+  bindAudit,
   createPlatformId,
-  NoopAuditRecorder,
   type JsonObject,
-  type AuditEvent
+  type AuditEvent,
+  type AuditEventInput
 } from "@work-shape/catalyst-core";
 import { clientInstanceId, useDataStoreInstance } from "./data-store-instance";
 import { fileTestDatabaseUrl } from "./test-database";
@@ -505,10 +506,9 @@ export function testDataStoreRowWrites(options: { resetStateOnCleanup?: true } =
       }
     });
 
-    it("the row writer sets its Operation Run id even with a plain audit recorder", async () => {
+    it("the row writer's audit row names its Operation Run", async () => {
       const { instance, actor, sql } = await setup();
-      const audit = new NoopAuditRecorder();
-      vi.spyOn(audit, "record");
+      const rows: AuditEventInput[] = [];
       try {
         for (const [verb, input] of [
           ["insert", { table: "holidays", rows: [alex] }],
@@ -521,6 +521,17 @@ export function testDataStoreRowWrites(options: { resetStateOnCleanup?: true } =
             )
           );
           const runId = createPlatformId<"OperationRunId">("oprun");
+          const audit = bindAudit(
+            (row) => {
+              rows.push(row);
+              return Promise.resolve({
+                ...row,
+                id: createPlatformId<"AuditEventId">("audit"),
+                createdAt: new Date().toISOString()
+              });
+            },
+            { actor, correlationId: "raw-row-writer", runId, clientInstanceId }
+          );
           await operation.execute(operation.inputSchema.parse(input), {
             runId,
             actor,
@@ -530,7 +541,7 @@ export function testDataStoreRowWrites(options: { resetStateOnCleanup?: true } =
             access: accessOf(actor),
             audit
           });
-          expect(audit.record).toHaveBeenLastCalledWith(
+          expect(rows.at(-1)).toEqual(
             expect.objectContaining({
               type: "data_store.rows_written",
               metadata: expect.objectContaining({ table: "holidays", operationRunId: runId })

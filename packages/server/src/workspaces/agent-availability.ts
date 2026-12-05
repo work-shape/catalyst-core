@@ -5,7 +5,6 @@ import {
   agentBuildsAssets,
   agentUseRefusalOf,
   BUILDER_BUNDLE,
-  auditActorFromIdentity,
   getSubjectUserId,
   isPersonInOwnSession,
   createAuthorizer,
@@ -275,22 +274,24 @@ export async function recordAgentUseRefusal(
   refusal: AgentUseRefusal,
   agentId: string | undefined
 ): Promise<void> {
-  await options.stores.audit.appendAuditEvent({
-    clientInstanceId: options.clientInstanceId,
-    type: "agent.use_refused",
-    status: "denied",
-    actor: auditActorFromIdentity(input.actor),
-    ...(agentId === undefined ? {} : { subject: agentId }),
-    reason: refusal,
-    correlationId: input.correlationId,
-    metadata: {
-      agentName: input.agentName,
-      ...(agentId === undefined ? {} : { agentId }),
-      ...(input.workspace.id === undefined ? {} : { workspaceId: input.workspace.id }),
-      workspaceKind: input.workspace.kind,
-      entry: input.entry
-    }
-  });
+  await options.stores.audit
+    .recorder({
+      clientInstanceId: options.clientInstanceId,
+      actor: input.actor,
+      correlationId: input.correlationId
+    })
+    .record("agent.use_refused", {
+      status: "denied",
+      ...(agentId === undefined ? {} : { subject: agentId }),
+      reason: refusal,
+      payload: {
+        agentName: input.agentName,
+        ...(agentId === undefined ? {} : { agentId }),
+        ...(input.workspace.id === undefined ? {} : { workspaceId: input.workspace.id }),
+        workspaceKind: input.workspace.kind,
+        entry: input.entry
+      }
+    });
 }
 
 /**

@@ -58,11 +58,13 @@ async function synced(world: World, files: Record<string, string>) {
 }
 
 function reader(world: World) {
-  return {
+  return new StoreBackedAuditRecorder({
+    clientInstanceId,
+    store: world.instance.stores.audit
+  }).bind({
     actor: knowledgePublisher,
-    audit: new StoreBackedAuditRecorder({ clientInstanceId, store: world.instance.stores.audit }),
     correlationId: "corr_page"
-  };
+  });
 }
 
 async function open(world: World, documentId: string) {

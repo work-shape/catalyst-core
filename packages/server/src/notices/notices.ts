@@ -6,7 +6,6 @@ import {
   NOTICE_RECIPIENTS_MAX,
   asCollaborationWorkspaceId,
   asUserId,
-  auditActorFromIdentity,
   type AuditRecorder,
   type ClientInstanceId,
   type NoticeSendInput,
@@ -228,13 +227,9 @@ export function createNotices(options: NoticesOptions): Notices {
         mailsQueued,
         mailsUnsent
       };
-      await options.auditRecorder.record({
-        type: "notice.sent",
-        status: "success",
-        actor: auditActorFromIdentity(input.from),
-        correlationId: context.correlationId,
-        metadata: { channels, ...result }
-      });
+      await options.auditRecorder
+        .bind({ actor: input.from, correlationId: context.correlationId })
+        .record("notice.sent", { payload: { channels, ...result } });
       return result;
     }
   };

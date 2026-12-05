@@ -4,7 +4,6 @@ import {
   createPlatformId,
   createOperationRegistry,
   StoreBackedAuditRecorder,
-  NoopAuditRecorder,
   type JsonObject,
   type JobControl,
   RECORDS_PROPOSE_MAX_ITEMS_PER_CALL,
@@ -27,7 +26,7 @@ import {
   recordsActorOf,
   recordsWorlds
 } from "./support/records-world";
-import { accessOf } from "./support/access";
+import { accessOf, withNoopAudit } from "./support/access";
 import { eventually, required } from "./support/assertions";
 
 const schema = objektSchema;
@@ -352,15 +351,14 @@ describe("REC-1a records projection through the public operation source", () => 
       using.outputSchema.safeParse(
         await using.execute(
           {},
-          {
+          withNoopAudit({
             runId: createPlatformId("opr"),
             actor: actorOf(w.clientInstanceId),
             origin: { kind: "user" },
             correlationId: "records",
             runtime: {},
-            access: accessOf(actorOf(w.clientInstanceId)),
-            audit: new NoopAuditRecorder()
-          }
+            access: accessOf(actorOf(w.clientInstanceId))
+          })
         )
       ).data
     ).toMatchObject({
@@ -591,7 +589,7 @@ describe("REC-1a records projection through the public operation source", () => 
     const operation = required(
       await w.dataStores.operationSource.resolve("data_store.findings.records.propose")
     );
-    const context = {
+    const context = withNoopAudit({
       runId: createPlatformId<"OperationRunId">("opr"),
       actor: actorOf(w.clientInstanceId),
       origin: {
@@ -601,9 +599,8 @@ describe("REC-1a records projection through the public operation source", () => 
       } as const,
       correlationId: "replay",
       runtime: {},
-      access: accessOf(actorOf(w.clientInstanceId)),
-      audit: new NoopAuditRecorder()
-    };
+      access: accessOf(actorOf(w.clientInstanceId))
+    });
     const first = await operation.execute({ table: "objekt", items: [item] }, context);
     await w.target`update objekt set kaufpreis=999`;
     expect(await operation.execute({ table: "objekt", items: [item] }, context)).toEqual(first);

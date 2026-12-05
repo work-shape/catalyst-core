@@ -7,7 +7,6 @@ import { fileReviewNotice } from "./records/review-notice";
 import { query, rowsSchema } from "./query";
 import {
   AppError,
-  auditActorFromIdentity,
   DATA_STORE_ACTIONS,
   DATA_STORE_DESCRIPTION_TOOL_NAME,
   DATA_STORE_ASSET_KIND,
@@ -286,13 +285,9 @@ async function runVerb(
     if (["insert", "update", "delete_rows"].includes(verb.verb)) {
       const result = jsonObjectSchema.parse(output);
       await context.audit
-        .record({
-          type: "data_store.rows_written",
-          actor: auditActorFromIdentity(context.actor),
-          status: "success",
+        .record("data_store.rows_written", {
           subject: record.id,
-          correlationId: context.correlationId,
-          metadata: { store: record.name, ...result, operationRunId: context.runId }
+          payload: { store: record.name, ...result }
         })
         .catch(() => {
           // The rows committed already: an audit outage cannot be reported as a refused write.

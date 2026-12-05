@@ -3,7 +3,6 @@ import type { KnowledgeBaseDefinition } from "./definition";
 import { z } from "zod";
 import {
   AppError,
-  auditActorFromIdentity,
   MANAGED_FILE_STATUSES,
   enqueueKnowledgeIndex,
   KNOWLEDGE_BASE_ACTIONS,
@@ -301,13 +300,9 @@ async function releaseRemoved(
     context.runtime.signal ?? new AbortController().signal
   );
   if (released > 0)
-    await context.audit.record({
-      type: "knowledge_base.removal_hold_lifted",
-      status: "success",
-      actor: auditActorFromIdentity(context.actor),
+    await context.audit.record("knowledge_base.removal_hold_lifted", {
       subject: knowledgeBase.assetId,
-      correlationId: context.correlationId,
-      metadata: { source: input.source, count: released }
+      payload: { source: input.source, count: released }
     });
   return { queued: 0, released };
 }

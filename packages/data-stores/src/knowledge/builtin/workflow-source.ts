@@ -237,14 +237,12 @@ async function endInStore(
       if (withdrawn === 0) break;
     }
     await control.transaction((stores) =>
-      stores.audit.appendAuditEvent({
-        clientInstanceId: runtime.data.clientInstanceId,
-        type: "knowledge_base.workflow_source_ended",
-        status: "success",
-        subject: knowledgeBaseId,
-        correlationId,
-        metadata: { source: sourceId, items }
-      })
+      stores.audit
+        .recorder({ clientInstanceId: runtime.data.clientInstanceId, correlationId })
+        .record("knowledge_base.workflow_source_ended", {
+          subject: knowledgeBaseId,
+          payload: { source: sourceId, items }
+        })
     );
   }
 }

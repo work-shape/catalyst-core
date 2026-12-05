@@ -802,7 +802,7 @@ export type ConnectionCallContext = Pick<OperationExecutionContext, "runtime" | 
   Partial<
     Pick<
       OperationExecutionContext,
-      "runId" | "audit" | "actor" | "origin" | "byAppAction" | "target"
+      "runId" | "correlationId" | "audit" | "actor" | "origin" | "byAppAction" | "target"
     >
   >;
 
@@ -1162,6 +1162,7 @@ async function call(
     if (reason === "connection_needs_reconnect" && lacksScope(caught)) {
       error = await withoutGrantedScopes(deps, first.connection, context, caught);
       await recordMissingScope(
+        deps,
         first.connection,
         context,
         missingScopesOf(errorDetails(error), secret)
@@ -1291,25 +1292,30 @@ async function withoutGrantedScopes(
  * health as it is: the Connection works for what it was granted. A failure is not the call's.
  */
 async function recordMissingScope(
+  deps: ConnectionOperationSourceDeps,
   connection: StoredConnection,
   context: ConnectionCallContext,
   scopes: string | undefined
 ): Promise<void> {
-  await context.audit
-    ?.record({
-      type: "connection.binding_needs_reconnect",
+  // A call outside a run, as a test makes one, is not audited.
+  if (context.audit === undefined) return;
+  await deps.stores.audit
+    .recorder({
+      clientInstanceId: deps.clientInstanceId,
+      correlationId: context.correlationId ?? context.runId ?? "connection_call",
+      runId: context.runId
+    })
+    .record("connection.binding_needs_reconnect", {
       status: "failed",
       subject: connection.config.name,
       reason: "insufficient_scope",
-      correlationId: context.runId ?? "connection_call",
-      metadata: {
+      payload: {
         connectionName: connection.config.name,
         connectionRevision: connection.revision,
         ...bindingAuditSubject(credentialSubject(connection.config, context.actor)),
         ...(scopes === undefined || connection.config.credentialMode === "user"
           ? {}
-          : { missingScopes: scopes.split(" ") }),
-        ...(context.runId === undefined ? {} : { operationRunId: context.runId })
+          : { missingScopes: scopes.split(" ") })
       }
     })
     .catch(() => undefined);

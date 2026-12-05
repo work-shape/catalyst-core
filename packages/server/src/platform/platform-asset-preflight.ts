@@ -32,7 +32,10 @@ export async function authorizePlatformAssetPut(
       {
         actor: context.actor,
         access: context.access,
-        audit: options.auditRecorder,
+        audit: options.auditRecorder.bind({
+          actor: context.actor,
+          correlationId: context.correlationId
+        }),
         correlationId: context.correlationId
       },
       { ...target, config: input.config }

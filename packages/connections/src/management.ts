@@ -975,21 +975,23 @@ export function createConnectionManagement(
             { reason: SECRET_WRITE_CONFLICT }
           );
         }
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: deps.clientInstanceId,
-          type: "connection.test_credential_set",
-          status: "success",
-          ...audit,
-          subject: connection.assetId,
-          metadata: {
-            connectionName: config.name,
-            connectionRevision: connection.revision,
-            subjectKind: TEST_CREDENTIAL_SUBJECT,
-            version: written.version,
-            rotated: stored !== undefined,
-            ...(endpoint === undefined ? {} : { endpointHost: target.host })
-          }
-        });
+        await stores.audit
+          .recorder({
+            clientInstanceId: deps.clientInstanceId,
+            recordedActor: audit.actor,
+            correlationId: audit.correlationId
+          })
+          .record("connection.test_credential_set", {
+            subject: connection.assetId,
+            payload: {
+              connectionName: config.name,
+              connectionRevision: connection.revision,
+              subjectKind: TEST_CREDENTIAL_SUBJECT,
+              version: written.version,
+              rotated: stored !== undefined,
+              ...(endpoint === undefined ? {} : { endpointHost: target.host })
+            }
+          });
         return { state: "set" as const, version: written.version };
       });
     },
@@ -1079,23 +1081,25 @@ export function createConnectionManagement(
             { reason: SECRET_WRITE_CONFLICT }
           );
         }
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: deps.clientInstanceId,
-          type: "connection.binding_connected",
-          status: "success",
-          ...audit,
-          subject: config.name,
-          metadata: {
-            connectionName: config.name,
-            connectionRevision: connection.revision,
-            personal: true,
-            scheme: "static",
-            subjectKind: "user",
-            userId,
-            version: written.version,
-            rotated: stored !== undefined
-          }
-        });
+        await stores.audit
+          .recorder({
+            clientInstanceId: deps.clientInstanceId,
+            recordedActor: audit.actor,
+            correlationId: audit.correlationId
+          })
+          .record("connection.binding_connected", {
+            subject: config.name,
+            payload: {
+              connectionName: config.name,
+              connectionRevision: connection.revision,
+              personal: true,
+              scheme: "static",
+              subjectKind: "user",
+              userId,
+              version: written.version,
+              rotated: stored !== undefined
+            }
+          });
         return { state: "set" as const, version: written.version };
       });
     },
@@ -1117,18 +1121,20 @@ export function createConnectionManagement(
             { reason: CONNECTION_REFUSALS.testCredentialNotSet }
           );
         }
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: deps.clientInstanceId,
-          type: "connection.test_credential_removed",
-          status: "success",
-          ...audit,
-          subject: connection.assetId,
-          metadata: {
-            connectionName: connection.config.name,
-            connectionRevision: connection.revision,
-            subjectKind: TEST_CREDENTIAL_SUBJECT
-          }
-        });
+        await stores.audit
+          .recorder({
+            clientInstanceId: deps.clientInstanceId,
+            recordedActor: audit.actor,
+            correlationId: audit.correlationId
+          })
+          .record("connection.test_credential_removed", {
+            subject: connection.assetId,
+            payload: {
+              connectionName: connection.config.name,
+              connectionRevision: connection.revision,
+              subjectKind: TEST_CREDENTIAL_SUBJECT
+            }
+          });
         return { state: "not_set" as const };
       });
     },
@@ -1154,22 +1160,24 @@ export function createConnectionManagement(
             { reason: CREDENTIAL_REFUSALS.notConnected }
           );
         }
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: deps.clientInstanceId,
-          type: "connection.binding_revoked",
-          status: "success",
-          ...audit,
-          subject: connection.config.name,
-          reason: "disconnect",
-          metadata: {
-            connectionName: connection.config.name,
-            connectionRevision: connection.revision,
-            personal: true,
-            scheme: "static",
-            subjectKind: "user",
-            userId
-          }
-        });
+        await stores.audit
+          .recorder({
+            clientInstanceId: deps.clientInstanceId,
+            recordedActor: audit.actor,
+            correlationId: audit.correlationId
+          })
+          .record("connection.binding_revoked", {
+            subject: connection.config.name,
+            reason: "disconnect",
+            payload: {
+              connectionName: connection.config.name,
+              connectionRevision: connection.revision,
+              personal: true,
+              scheme: "static",
+              subjectKind: "user",
+              userId
+            }
+          });
         return { state: "revoked" as const, providerRevocation: "not_offered" as const };
       });
       if (ownToken !== undefined) return ownToken;

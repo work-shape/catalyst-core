@@ -15,7 +15,6 @@ import {
   WORKFLOW_ASSET_KIND,
   asCollaborationWorkspaceId,
   asUserId,
-  auditActorFromIdentity,
   authenticatedUserFromRecord,
   createAuthorizer,
   getSubjectUserId,
@@ -477,23 +476,16 @@ export function mailSendOperation(
   }
 
   async function recordRefusal(
-    context: Pick<
-      OperationSimulationContext,
-      "audit" | "actor" | "correlationId" | "origin" | "runId"
-    >,
+    context: Pick<OperationSimulationContext, "audit" | "origin">,
     input: MailSendInput,
     target: OperationTarget,
     refusal: MailRefusal
   ): Promise<void> {
-    await context.audit.record({
-      type: "mail.refused",
+    await context.audit.record("mail.refused", {
       status: "failed",
-      actor: auditActorFromIdentity(context.actor),
-      correlationId: context.correlationId,
       subject: input.sender,
       reason: refusal.reason,
-      metadata: {
-        operationRunId: context.runId,
+      payload: {
         origin: originOf(context.origin),
         sender: input.sender,
         target,
@@ -625,14 +617,10 @@ export function mailSendOperation(
         )
       )
     ].sort();
-    await context.audit.record({
-      type: "mail.sent",
+    await context.audit.record("mail.sent", {
       status: accepted ? "success" : "failed",
-      actor: auditActorFromIdentity(context.actor),
-      correlationId: context.correlationId,
       subject: input.sender,
-      metadata: {
-        operationRunId: context.runId,
+      payload: {
         origin,
         sender: input.sender,
         target,

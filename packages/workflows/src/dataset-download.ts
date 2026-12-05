@@ -1,7 +1,6 @@
 import {
   AppError,
   isAuthenticatedServicePrincipal,
-  auditActorFromIdentity,
   type WorkflowDatasetDownloadFormat,
   type ActorAccess,
   type AuthenticatedIdentity,
@@ -125,15 +124,12 @@ export function createDatasetDownload(options: WorkflowDatasetsOptions) {
           yield columns.map((column) => csvCell(csvValue(row[column]))).join(",") + "\r\n";
         }
       }
-      await stores.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "workflow_run.dataset_downloaded",
-        status: "success",
-        actor: auditActorFromIdentity(input.actor),
-        subject: input.datasetId,
-        correlationId: input.correlationId,
-        metadata: { ...metadata, rowCount, bytes }
-      });
+      await stores.audit
+        .recorder({ clientInstanceId, actor: input.actor, correlationId: input.correlationId })
+        .record("workflow_run.dataset_downloaded", {
+          subject: input.datasetId,
+          payload: { ...metadata, rowCount, bytes }
+        });
     }
     return {
       filename: `${input.datasetId}.${input.format}`,

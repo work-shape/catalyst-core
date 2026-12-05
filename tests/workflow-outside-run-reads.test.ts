@@ -4,7 +4,6 @@ import {
   asClientInstanceId,
   createOperationRegistry,
   createPlatformId,
-  NoopAuditRecorder,
   type AuthenticatedUser,
   type OperationExecutionContext,
   type WorkflowRunView,
@@ -15,6 +14,7 @@ import {
   registerModuleOperations,
   type WorkflowRunsPort
 } from "@work-shape/catalyst-server";
+import { withNoopAudit } from "./support/access";
 
 const clientInstanceId = asClientInstanceId("outside-run-reads");
 const stamp = "2026-10-27T00:00:00.000Z";
@@ -112,13 +112,12 @@ function setup(rootTrigger: WorkflowRunView["trigger"] = "outside") {
       }
     })
   ]);
-  const context: OperationExecutionContext = {
+  const context: OperationExecutionContext = withNoopAudit({
     actor: viewer,
     origin: { kind: "cli" },
     runId: createPlatformId<"OperationRunId">("oprun"),
     correlationId: "correlation",
     runtime: {},
-    audit: new NoopAuditRecorder(),
     access: {
       scopeOf: () => "all",
       authorize: () => ({ allowed: true, source: "grant" }),
@@ -127,7 +126,7 @@ function setup(rootTrigger: WorkflowRunView["trigger"] = "outside") {
       holdsGrantAt: () => true,
       denials: () => []
     }
-  };
+  });
   async function call(name: string, input: unknown) {
     const binding = await registry.resolve(name);
     if (!binding) throw new Error(`Missing ${name}`);

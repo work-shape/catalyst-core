@@ -226,7 +226,7 @@ export function createContinuation(options: {
       ...(run.startedFrom === undefined ? {} : { startedFrom: run.startedFrom }),
       labels: run.labels ?? {},
       continuation,
-      actor: principalActor(run),
+      audit: { recordedActor: principalActor(run) },
       ...(run.parentRunId
         ? {
             parentRunId: run.parentRunId,

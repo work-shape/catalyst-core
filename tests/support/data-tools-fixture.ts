@@ -26,7 +26,7 @@ import {
 } from "@work-shape/catalyst-tool-execution";
 import { createMemoryOperationRunStore } from "./memory-operation-runs";
 import { silentTestLogger } from "./model-gateway";
-import { recordedAuditEvent } from "./tool-runner";
+import { answeringAuditRecorder } from "./tool-runner";
 
 // The fakes stand for what the Connections of an instance bring (C1 slice B): an
 // `OperationSource` with the operations and a `DataToolSource` that describes them as tools.
@@ -135,9 +135,7 @@ export function createCallPath(input: {
   const registry = createOperationRegistry();
   registerToolOperations(registry, toolRegistry.list(), { clientInstanceId });
   if (input.connection) registry.addSource(input.connection.operationSource);
-  const audit: AuditRecorder = {
-    record: (event) => Promise.resolve(recordedAuditEvent(clientInstanceId, event))
-  };
+  const audit: AuditRecorder = answeringAuditRecorder(clientInstanceId);
   const deps: RunOperationDeps = {
     clientInstanceId,
     registry,

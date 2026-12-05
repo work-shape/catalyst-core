@@ -200,20 +200,17 @@ async function reconcile(input: SeedShippedSkillsInput): Promise<ShippedSkillSee
     // One correlation for the start that wrote them; names only, never an agent's content.
     const correlationId = createPlatformId("seed");
     for (const { agentName, skillName } of result.unlisted) {
-      await input.stores.audit.appendAuditEvent({
-        clientInstanceId,
-        type: "config_asset.shipped_skill_unlisted",
-        status: "success",
-        actor: SYSTEM_ACTOR,
-        correlationId,
-        metadata: {
-          kind: AGENT_KIND,
-          name: agentName,
-          skillName,
-          revision: written.revisions[`${AGENT_KIND}:${agentName}`] ?? null,
-          version: written.version
-        }
-      });
+      await input.stores.audit
+        .recorder({ clientInstanceId, recordedActor: SYSTEM_ACTOR, correlationId })
+        .record("config_asset.shipped_skill_unlisted", {
+          payload: {
+            kind: AGENT_KIND,
+            name: agentName,
+            skillName,
+            revision: written.revisions[`${AGENT_KIND}:${agentName}`] ?? null,
+            version: written.version
+          }
+        });
     }
   }
   return result;

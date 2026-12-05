@@ -79,15 +79,16 @@ export async function requestAccountDeletion(
         userId: input.userId
       });
       if (marked) {
-        await stores.audit.appendAuditEvent({
-          clientInstanceId: options.clientInstanceId,
-          type: "user.deletion_requested",
-          status: "success",
-          actor: input.actor,
-          subject: input.userId,
-          correlationId: input.correlationId,
-          metadata: { requestedBy: input.requestedBy }
-        });
+        await stores.audit
+          .recorder({
+            clientInstanceId: options.clientInstanceId,
+            recordedActor: input.actor,
+            correlationId: input.correlationId
+          })
+          .record("user.deletion_requested", {
+            subject: input.userId,
+            payload: { requestedBy: input.requestedBy }
+          });
       }
       return marked;
     },
@@ -159,22 +160,23 @@ export async function completeAccountDeletion(
       clientInstanceId: options.clientInstanceId,
       userId: user.id
     });
-    await stores.audit.appendAuditEvent({
-      clientInstanceId: options.clientInstanceId,
-      type: "user.deleted",
-      status: "success",
-      actor: input.actor,
-      subject: deleted.id,
-      correlationId: input.correlationId,
-      // The counts are those of the pass that finished the deletion.
-      metadata: {
-        requestedBy: input.requestedBy,
-        roles: deleted.roles,
-        permissionRefs: deleted.permissionRefs,
-        permissions: deleted.permissions,
-        ...totals
-      }
-    });
+    await stores.audit
+      .recorder({
+        clientInstanceId: options.clientInstanceId,
+        recordedActor: input.actor,
+        correlationId: input.correlationId
+      })
+      .record("user.deleted", {
+        subject: deleted.id,
+        // The counts are those of the pass that finished the deletion.
+        payload: {
+          requestedBy: input.requestedBy,
+          roles: deleted.roles,
+          permissionRefs: deleted.permissionRefs,
+          permissions: deleted.permissions,
+          ...totals
+        }
+      });
     await stores.jobs.withdraw(deleteAccountJob, {
       clientInstanceId: options.clientInstanceId,
       dedupeKey: deletionDedupeKey(deleteAccountJob, user.id)
@@ -192,19 +194,18 @@ export async function recordAccountDeletionStalled(
   options: Pick<ChatServerOptions, "clientInstanceId">,
   input: { userId: UserId; requestedBy: AccountDeletionRequester; correlationId: string }
 ): Promise<void> {
-  await stores.audit.appendAuditEvent({
-    clientInstanceId: options.clientInstanceId,
-    type: "user.deletion_stalled",
-    status: "failed",
-    subject: input.userId,
-    correlationId: input.correlationId,
-    metadata: {
-      requestedBy: input.requestedBy,
-      pendingCleanupCount: await countPendingCleanup(stores, options, {
-        createdByUserId: input.userId
-      })
-    }
-  });
+  await stores.audit
+    .recorder({ clientInstanceId: options.clientInstanceId, correlationId: input.correlationId })
+    .record("user.deletion_stalled", {
+      status: "failed",
+      subject: input.userId,
+      payload: {
+        requestedBy: input.requestedBy,
+        pendingCleanupCount: await countPendingCleanup(stores, options, {
+          createdByUserId: input.userId
+        })
+      }
+    });
 }
 
 async function findUser(

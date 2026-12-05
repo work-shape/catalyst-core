@@ -2,7 +2,6 @@ import { apiOperations } from "@work-shape/catalyst-api-contract";
 import {
   AppError,
   asCollaborationWorkspaceId,
-  auditActorFromUser,
   isAuthenticatedServicePrincipal,
   type AuthenticatedIdentity,
   type AuthenticatedUser,
@@ -237,13 +236,9 @@ export function registerProjectRoutes(route: Route, options: ChatServerOptions):
     execute: async ({ projectId, path }, context) => {
       const purged = await files.purge(personOf(context.actor), projectId, path);
       // Ids and a count: never the path, which can name a client.
-      await context.audit.record({
-        type: "project.file_purged",
-        status: "success",
-        actor: auditActorFromUser(personOf(context.actor)),
+      await context.audit.record("project.file_purged", {
         subject: projectId,
-        correlationId: context.correlationId,
-        metadata: { versions: purged.versions }
+        payload: { versions: purged.versions }
       });
       return purged;
     }

@@ -1,7 +1,6 @@
 import {
   AppError,
   asUserId,
-  auditActorFromUser,
   authenticatedUserFromRecord,
   bundleCarries,
   createAuthorizer,
@@ -425,13 +424,9 @@ export async function revokeMemberBundle(
     }
   );
   for (const grant of revoked.deleted) {
-    await call.audit.record({
-      type: "permission.revoked",
-      status: "success",
-      actor: auditActorFromUser(call.user),
+    await call.audit.record("permission.revoked", {
       subject: grant.id,
-      correlationId: call.correlationId,
-      metadata: grantAuditMetadata(grant)
+      payload: grantAuditMetadata(grant)
     });
   }
   const member = revoked.holder;

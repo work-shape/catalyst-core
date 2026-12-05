@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   AppError,
-  auditActorFromIdentity,
   KNOWLEDGE_BASE_ACTIONS,
   KNOWLEDGE_OPERATION_PREFIX,
   KNOWLEDGE_ORIGIN_LINK_CHANGES,
@@ -76,13 +75,9 @@ export function setOriginLinkOperation(knowledgeBase: {
         );
       }
       const change = originLink === null ? "cleared" : "set";
-      await context.audit.record({
-        type: "knowledge_base.origin_link_changed",
-        status: "success",
-        actor: auditActorFromIdentity(context.actor),
+      await context.audit.record("knowledge_base.origin_link_changed", {
         subject: knowledgeBase.assetId,
-        correlationId: context.correlationId,
-        metadata: {
+        payload: {
           knowledgeBase: knowledgeBase.name,
           documentId,
           change

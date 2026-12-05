@@ -16,7 +16,6 @@ import {
   type AuthenticatedIdentity,
   type CollaborationWorkspace,
   type InitialAgentAvailability,
-  type JsonObject,
   type OperationAuthorization,
   resolveInitialAgentAvailability
 } from "@work-shape/catalyst-core";
@@ -112,7 +111,7 @@ export async function setAssetDefault(
   if (!kind.holdsInstanceDefault) {
     throw new AppError("VALIDATION_FAILED", `Asset kind '${kind.kind}' keeps no default`);
   }
-  await authorizeInteractiveWrite(options, call.actor, call, call.audit);
+  await authorizeInteractiveWrite(options, call.audit);
   if (!options.config.administration.agentConfiguration.allowDefaultAgentChange) {
     throw new AppError("FORBIDDEN", "Interactive default-agent changes are disabled");
   }
@@ -131,9 +130,11 @@ export async function setAssetDefault(
     baseRevisions: {},
     mutations: [{ type: "setDefaultAgent", agentName: name }]
   });
-  await recordPlacement(call, "config_asset.default_agent_set", {
-    agentName: input.name,
-    version: result.version
+  await call.audit.record("config_asset.default_agent_set", {
+    payload: {
+      agentName: input.name,
+      version: result.version
+    }
   });
   return { version: result.version };
 }
@@ -163,7 +164,7 @@ async function setWorkspaceDefault(
   ) {
     call.access.require(kind.actions.write);
   }
-  await authorizeInteractiveWrite(options, call.actor, call, call.audit);
+  await authorizeInteractiveWrite(options, call.audit);
   await requireExpectedAsset(options, kind, input);
   const collaborationWorkspaceId = asCollaborationWorkspaceId(input.workspaceId);
   const result = await options.configAssets.store.setWorkspaceDefaultAgent({
@@ -172,13 +173,9 @@ async function setWorkspaceDefault(
     agentName: input.name
   });
   // Ids only: the workspace and the agent, never a name a person typed.
-  await call.audit.record({
-    type: "config_asset.workspace_default_agent_set",
-    status: "success",
-    actor: auditActorFromIdentity(call.actor),
-    correlationId: call.correlationId,
+  await call.audit.record("config_asset.workspace_default_agent_set", {
     ...(result.agentId === undefined ? {} : { subject: result.agentId }),
-    metadata: {
+    payload: {
       workspaceId: collaborationWorkspaceId,
       agentId: result.agentId ?? null,
       version: result.version
@@ -221,7 +218,7 @@ export async function setAssetAvailability(
       `Asset kind '${kind.kind}' is not offered per workspace`
     );
   }
-  await authorizeInteractiveWrite(options, call.actor, call, call.audit);
+  await authorizeInteractiveWrite(options, call.audit);
   const wanted = normalizeAvailability({
     mode: input.mode,
     personalWorkspaces: input.personalWorkspaces,
@@ -249,12 +246,9 @@ export async function setAssetAvailability(
         kind: "agent",
         name: input.name
       });
-      await makeAgentDependenciesAvailable(within, call, asset?.config, wanted);
-      return setAssetAvailability(
-        within,
-        transactionalAssetCall(call, options.clientInstanceId, stores.audit),
-        { ...input, makeDependenciesAvailable: false }
-      );
+      const called = transactionalAssetCall(call, options.clientInstanceId, stores.audit);
+      await makeAgentDependenciesAvailable(within, called, asset?.config, wanted);
+      return setAssetAvailability(within, called, { ...input, makeDependenciesAvailable: false });
     });
   }
   for (const collaborationWorkspaceId of collaborationWorkspaceIds) {
@@ -291,12 +285,14 @@ export async function setAssetAvailability(
                 }
         })
   });
-  await recordPlacement(call, "config_asset.availability_set", {
-    kind: kind.kind,
-    name: input.name,
-    mode: availability.mode,
-    personalWorkspaces: availability.personalWorkspaces,
-    collaborationWorkspaceIds: availability.collaborationWorkspaceIds
+  await call.audit.record("config_asset.availability_set", {
+    payload: {
+      kind: kind.kind,
+      name: input.name,
+      mode: availability.mode,
+      personalWorkspaces: availability.personalWorkspaces,
+      collaborationWorkspaceIds: availability.collaborationWorkspaceIds
+    }
   });
   return availability;
 }
@@ -311,7 +307,7 @@ export async function setAgentUse(
   input: { name: string; use: AgentUse; expectedAssetId?: string }
 ): Promise<{ use: AgentUse }> {
   await requirePlacementRight(options, call, { kind: "agent", name: input.name });
-  await authorizeInteractiveWrite(options, call.actor, call, call.audit);
+  await authorizeInteractiveWrite(options, call.audit);
   const [before, asset] = await Promise.all([
     options.configAssets.store.listAgentUseLimits({
       clientInstanceId: options.clientInstanceId,
@@ -329,12 +325,14 @@ export async function setAgentUse(
     use: input.use,
     ...(input.expectedAssetId === undefined ? {} : { expectedAssetId: input.expectedAssetId })
   });
-  await recordPlacement(call, "config_asset.use_set", {
-    kind: "agent",
-    name: input.name,
-    ...(asset ? { agentId: asset.id } : {}),
-    before: before.has(input.name) ? "granted" : "everyone",
-    use
+  await call.audit.record("config_asset.use_set", {
+    payload: {
+      kind: "agent",
+      name: input.name,
+      ...(asset ? { agentId: asset.id } : {}),
+      before: before.has(input.name) ? "granted" : "everyone",
+      use
+    }
   });
   return { use };
 }
@@ -609,17 +607,4 @@ async function namedResource(
     ...accessResource(kind.kind, name, row?.scope ?? INSTANCE_ASSET_SCOPE, row?.id),
     ...ownerOnlyResource(row?.config)
   };
-}
-
-async function recordPlacement(call: AssetCall, type: string, metadata: JsonObject): Promise<void> {
-  // The recorder of the Operation Run: the row names the run that wrote it. It is named as
-  // the event registry's test finds a recorder, so the two names count as emitted.
-  const auditRecorder = call.audit;
-  await auditRecorder.record({
-    type,
-    status: "success",
-    actor: auditActorFromIdentity(call.actor),
-    correlationId: call.correlationId,
-    metadata
-  });
 }

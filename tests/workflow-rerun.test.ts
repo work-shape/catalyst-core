@@ -14,6 +14,7 @@ import { clientInstanceId, errorSchema } from "./support/access-instance";
 import { identityOf } from "./support/connection-operations";
 import { runSchema, type WorkflowFixture } from "./support/workflow-instance";
 import { CLIENTS, NOTE, notifyClients, readyWorkflows, stepRunsOf } from "./support/workflow-runs";
+import { withCallAudit } from "./support/access";
 
 // Re-running an ended run from a chosen step (EW-11) over HTTP, on Postgres and the engine's
 // jobs: the steps before the chosen one end with the original's outputs and call nothing, the
@@ -246,7 +247,7 @@ describe("a re-run from a chosen step", () => {
     const binding = await t.operationCalls.registry.resolve("workflows.rerun");
     if (!binding) throw new Error("The re-run operation is missing");
     const actor = identityOf(t.kai);
-    const context: OperationExecutionContext = {
+    const context: OperationExecutionContext = withCallAudit(t.operationCalls.deps.audit, {
       actor,
       origin: {
         kind: "agent",
@@ -259,9 +260,8 @@ describe("a re-run from a chosen step", () => {
       runId: createPlatformId<"OperationRunId">("oprun"),
       correlationId: "rerun-check",
       runtime: {},
-      access: await t.operationCalls.deps.authorizer.forActor(actor),
-      audit: t.operationCalls.deps.audit
-    };
+      access: await t.operationCalls.deps.authorizer.forActor(actor)
+    });
     const input = { runId: first.run.id, fromStep: "result" };
     await t.stores.conversations.markPersonalData({
       clientInstanceId,
