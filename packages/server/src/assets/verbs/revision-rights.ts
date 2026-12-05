@@ -3,7 +3,6 @@ import {
   type AgentAvailability,
   AppError,
   asCollaborationWorkspaceId,
-  operationDenialError,
   type ActorAccess,
   type OperationAuthorization
 } from "@work-shape/catalyst-core";
@@ -124,15 +123,6 @@ function writeDecisionOn(
   return decided ?? decide(access, target.kind.actions.write, target.resource);
 }
 
-/** Throws the refusal of `writeDecisionOn`, as the operation layer answers a missing right. */
-export function requireWriteOn(access: ActorAccess, target: AssetTarget, next: unknown): void {
-  const decision = writeDecisionOn(access, target, next);
-  if (!decision.allowed) {
-    const { allowed: _allowed, ...denial } = decision;
-    throw operationDenialError({ kind: "forbidden", ...denial });
-  }
-}
-
 /**
  * The rights a write of one asset needs beside the one on the asset: what the kind asks for
  * a put of this definition, such as the right to manage model settings, and the write right
@@ -191,23 +181,4 @@ export function revisionOf(scope: AssetVerbScope, target: AssetTarget, revision:
     name: target.name,
     revision
   });
-}
-
-/** Throws the refusal of `furtherRight`, as the operation layer answers a missing right. */
-export async function requireFurtherRight(
-  scope: AssetVerbScope,
-  access: ActorAccess,
-  target: AssetTarget,
-  right: AssetRight,
-  config?: Record<string, unknown>
-): Promise<void> {
-  const further = await furtherRight(scope, access, target, right, config);
-  if (!further.allowed) {
-    throw operationDenialError({
-      kind: "forbidden",
-      action: further.action,
-      reason: further.reason,
-      ...(further.message === undefined ? {} : { message: further.message })
-    });
-  }
 }

@@ -15,6 +15,7 @@ import { PageApps } from "../../apps/page-apps";
 import type { AssetCall } from "../../assets/asset-access";
 import { readDefinitionName } from "../../asset-kinds/shared";
 import { AssetWorkflow } from "../../assets/asset-service";
+import { ASSET_RULES } from "../../assets/asset-rule";
 import { assetTitle } from "../../assets/asset-reference-labels";
 import { createPlatformAssetPolicy } from "../platform-asset-policy";
 import {
@@ -221,7 +222,10 @@ export function createAssetCallScope(options: AssetWorkflowOptions) {
         assetId: read.id,
         ...(address.workspaceId ? { workspaceId: address.workspaceId } : {})
       }).allowed
-        ? await workflow.agentDrafts.get(call, address)
+        ? await workflow.agentDrafts.get(
+            call,
+            await workflow.resolve(call, address, ASSET_RULES.readHeldDraft)
+          )
         : undefined;
     const published =
       asset.kind === "agent"

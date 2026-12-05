@@ -8,24 +8,25 @@ import {
   assertStoredWritable,
   requireExpectedRevision,
   requireOwnScope,
-  type AssetAddress
+  type AssetAddress,
+  type AssetTarget
 } from "../asset-target";
 import type { AvailableIn } from "../asset-placement";
 import { requirePrecondition } from "../asset-revision";
 import type { AssetWorkflowOptions } from "../../types";
 import { writeAssetConfig } from "./apply";
 import type { AssetVerbScope } from "./scope";
-import { requireFurtherRight, requireWriteOn } from "./revision-rights";
 
 /**
  * Creates the asset, or replaces it at the revision the caller read. `null` as the expected
  * revision creates it and is refused where the name is taken or was deleted: a deleted
  * asset is created again by naming the revision of its delete. A call that names no
- * revision is refused.
+ * revision is refused. Its rights are the operation's (`ASSET_RULES.put`), asked before.
  */
 export async function putAsset(
   scope: AssetVerbScope,
   call: AssetCall,
+  target: AssetTarget,
   input: AssetAddress & {
     config?: Record<string, unknown>;
     files?: readonly AssetFileInput[];
@@ -38,9 +39,7 @@ export async function putAsset(
     };
   }
 ) {
-  const target = await scope.target(input);
   const { kind } = target;
-  requireWriteOn(call.access, target, input.config);
   if (input.config !== undefined) {
     kind.assertPutBy?.({
       actor: call.actor,
@@ -48,9 +47,7 @@ export async function putAsset(
       next: input.config
     });
   }
-  await requireFurtherRight(scope, call.access, target, "write", input.config);
   const expectedRevision = requirePrecondition(input, input.expectedRevision);
-  await scope.authorizeEditing(call, "put");
   assertStoredWritable(target, call.access);
   if (kind.representation === "files") {
     return scope.drafts.putFiles(call, target, { ...input, expectedRevision });

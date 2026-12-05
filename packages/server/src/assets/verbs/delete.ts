@@ -1,5 +1,5 @@
 import { deleteTryConversations } from "../../deletion/conversation-cleanup";
-import { AppError, auditActorFromIdentity, operationDenialError } from "@work-shape/catalyst-core";
+import { AppError, auditActorFromIdentity } from "@work-shape/catalyst-core";
 import { afterRemove } from "../asset-after-write";
 import {
   validateAssetSet,
@@ -7,7 +7,7 @@ import {
   withoutDefinition,
   type AssetSet
 } from "../asset-set";
-import { accessResource, deleteDecision, type AssetCall } from "../asset-access";
+import { accessResource, type AssetCall } from "../asset-access";
 import {
   assertDeleteWithinLimits,
   assetKey,
@@ -21,28 +21,21 @@ import {
   assertStoredWritable,
   recordCommitted,
   requireDeletable,
-  type AssetAddress
+  type AssetAddress,
+  type AssetTarget
 } from "../asset-target";
 import { requirePrecondition } from "../asset-revision";
 import type { AssetVerbScope } from "./scope";
 import { applyAssetWrite, requireTellableChange } from "./apply";
-import { requireFurtherRight } from "./revision-rights";
 
 export async function deleteAsset(
   scope: AssetVerbScope,
   call: AssetCall,
+  target: AssetTarget,
   input: AssetAddress & { expectedRevision?: number }
 ) {
-  const target = await scope.target(input);
   const { kind, name } = target;
-  const right = deleteDecision(call.access, target);
-  if (!right.allowed) {
-    if (right.action === undefined) throw operationDenialError({ kind: "forbidden", ...right });
-    call.access.require(right.action, target.resource);
-  }
-  await requireFurtherRight(scope, call.access, target, "delete");
   const expectedRevision = requirePrecondition(input, input.expectedRevision);
-  await scope.authorizeEditing(call, "delete");
   assertStoredWritable(target, call.access);
   assertDeleteWithinLimits(
     call.access,

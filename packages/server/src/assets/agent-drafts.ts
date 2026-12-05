@@ -1,6 +1,5 @@
 import {
   AppError,
-  moduleOffError,
   asUserId,
   asCollaborationWorkspaceId,
   getSubjectUserId,
@@ -18,7 +17,9 @@ import {
   authorizeAgentDependencies
 } from "./agent-dependency-availability";
 import { decide, type AssetCall } from "./asset-access";
-import { requireActive, type AssetAddress, type AssetTarget } from "./asset-target";
+import { ASSET_RULES, ruleAction, type StoredTarget } from "./asset-rule";
+import type { AssetAddress, AssetTarget } from "./asset-target";
+import { requireInteractiveEditingOn } from "./asset-write-rules";
 
 /** Attribution survives deletion of the person and Build conversation. */
 export function agentDraftAuthor(call: AssetCall, release = false): AgentDraftAuthor {
@@ -58,28 +59,19 @@ interface DraftHost {
   ): Promise<{ revision: number } | undefined>;
 }
 
-/** Reads and decisions of the one draft per agent. Writes use the ordinary asset validator. */
+/**
+ * Reads and decisions of the one draft per agent. Writes use the ordinary asset validator. A
+ * call is handed the agent its rule resolved (`ASSET_RULES`), whose right was asked before.
+ */
 export class AgentDraftWorkflow {
   constructor(
     private readonly options: AssetWorkflowOptions,
     private readonly host: DraftHost
   ) {}
 
-  async authorize(
-    access: AssetCall["access"],
-    input: { name: string; workspaceId?: string }
-  ): Promise<OperationAuthorization> {
-    const target = await this.host.target({ ...input, kind: "agent" });
-    // Hide the draft, including its existence, from anyone without its write right.
-    if (!access.authorize("agent.write", target.resource).allowed)
-      throw new AppError("NOT_FOUND", "The agent draft is not available");
-    return { allowed: true };
-  }
-
-  async get(call: AssetCall, input: { name: string; workspaceId?: string }) {
-    await this.authorize(call.access, input);
-    const target = await this.host.target({ ...input, kind: "agent" });
-    const live = requireActive(target);
+  /** The draft of a caller who holds the agent's write right (`ASSET_RULES.readHeldDraft`). */
+  async get(call: AssetCall, target: StoredTarget) {
+    const live = target.stored;
     const draft = await this.pending(live.id);
     return draft
       ? {
@@ -128,12 +120,15 @@ export class AgentDraftWorkflow {
     const target = await this.host.target(input);
     if (isAuthenticatedServicePrincipal(call.actor))
       return { allowed: false, action: "agent.publish", reason: "user_only" };
-    const decision = decide(call.access, "agent.publish", target.resource);
+    const decision = decide(
+      call.access,
+      ruleAction(target, ASSET_RULES.publishDraft),
+      target.resource
+    );
     if (!decision.allowed) return decision;
     // Only an authorized publisher may learn whether release provenance opens this path.
     const draft = target.asset ? await this.pending(target.asset.id) : undefined;
-    if (!this.options.modules.isEnabled("assetManagement") && !draft?.author.release)
-      throw moduleOffError("assetManagement");
+    requireInteractiveEditingOn(this.options, draft?.author.release === true);
     if (input.makeDependenciesAvailable && draft) {
       const availability = await this.options.configAssets.store.listAgentAvailability({
         clientInstanceId: this.options.clientInstanceId,
@@ -166,6 +161,7 @@ export class AgentDraftWorkflow {
 
   async publish(
     call: AssetCall,
+    target: StoredTarget,
     input: AssetAddress & {
       revision: number;
       makeDependenciesAvailable?: boolean;
@@ -177,11 +173,7 @@ export class AgentDraftWorkflow {
     },
     checked?: AgentPublishChecked
   ) {
-    const target = await this.host.target(input);
-    if (isAuthenticatedServicePrincipal(call.actor))
-      throw new AppError("FORBIDDEN", "A service principal cannot publish an agent");
-    call.access.require("agent.publish", target.resource);
-    const live = requireActive(target);
+    const live = target.stored;
     const draft = await this.pending(live.id);
     // What its guardrails read is what goes live: the draft revision, which names one content
     // only, or the first version as it is stored. A call they were not asked about publishes
@@ -249,6 +241,7 @@ export class AgentDraftWorkflow {
 
   async giveTools(
     call: AssetCall,
+    target: StoredTarget,
     input: {
       name: string;
       agentId: string;
@@ -257,12 +250,7 @@ export class AgentDraftWorkflow {
     },
     checked?: AgentGiveChecked
   ) {
-    if (isAuthenticatedServicePrincipal(call.actor))
-      throw new AppError("FORBIDDEN", "A service principal cannot give tools to an agent");
-    const target = await this.host.target({ kind: "agent", name: input.name });
-    call.access.require("agent.write", target.resource);
-    call.access.require("agent.publish", target.resource);
-    const live = requireActive(target);
+    const live = target.stored;
     if (live.id !== input.agentId)
       throw new AppError("CONFLICT", `Another agent carries the name '${input.name}' now`, {
         kind: "agent",
@@ -290,13 +278,9 @@ export class AgentDraftWorkflow {
     };
   }
 
-  async discard(
-    call: AssetCall,
-    input: { name: string; workspaceId?: string; expectedRevision: number }
-  ) {
-    await this.authorize(call.access, input);
-    const target = await this.host.target({ ...input, kind: "agent" });
-    const live = requireActive(target);
+  /** The call's rule is `ASSET_RULES.discardHeldDraft`. */
+  async discard(target: StoredTarget, input: { expectedRevision: number }) {
+    const live = target.stored;
     if (
       !(await this.options.stores.agentProposals.remove({
         clientInstanceId: this.options.clientInstanceId,

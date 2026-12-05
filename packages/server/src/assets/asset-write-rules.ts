@@ -360,9 +360,7 @@ export function requireAssetManagementOn(
   access: ActorAccess,
   surface: AssetWriteSurface
 ): void {
-  if (!options.modules.isEnabled(ASSET_MANAGEMENT_MODULE) && !isReleaseSync(access, surface)) {
-    throw moduleOffError(ASSET_MANAGEMENT_MODULE);
-  }
+  requireInteractiveEditingOn(options, isReleaseSync(access, surface));
 }
 
 /** Records the write and refuses it where the instance has interactive editing off. */
@@ -370,20 +368,27 @@ export async function authorizeInteractiveWrite(
   options: AssetWorkflowOptions,
   /** The audit of the call: of its Operation Run, where the write is one. */
   audit: CallAudit,
-  /** The answer of `isReleaseSync`. A caller that passes none is bound. */
+  /**
+   * Whether a release makes the write: the answer of `isReleaseSync`, or a release's draft that
+   * a publish makes live. A caller that passes none is bound.
+   */
   releaseSync = false
 ): Promise<void> {
   await audit.record("governance.config_assets_write_authorized");
   requireInteractiveEditingOn(options, releaseSync);
 }
 
-/** Refuses everyone but a release where the instance has interactive editing off. */
+/**
+ * The editing switch: refuses everyone but a release where the instance has interactive
+ * editing off, as the module that is off. The one place the switch is decided: an operation's
+ * check, a write as it executes and a publish of a release's draft all ask it here.
+ */
 export function requireInteractiveEditingOn(
   options: Pick<AssetWorkflowOptions, "modules">,
-  releaseSync: boolean
+  release: boolean
 ): void {
-  if (!releaseSync && !options.modules.isEnabled(ASSET_MANAGEMENT_MODULE)) {
-    throw new AppError("FORBIDDEN", "Interactive agent configuration is disabled");
+  if (!release && !options.modules.isEnabled(ASSET_MANAGEMENT_MODULE)) {
+    throw moduleOffError(ASSET_MANAGEMENT_MODULE);
   }
 }
 

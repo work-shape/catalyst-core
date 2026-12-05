@@ -21,6 +21,7 @@ import {
   subjectUnavailable
 } from "../../conversations/platform-asset-subject";
 import { kindPreviewOf } from "../../pages/asset-preview";
+import { ASSET_RULES } from "../../assets/asset-rule";
 import { type AssetCallScope, namedBy, ASSET_WRITE_OPERATION } from "./scope";
 
 /** The kind a save proposes a change of, instead of writing a draft. */
@@ -110,8 +111,9 @@ export function putCalls(
     };
     let revision: number;
     try {
-      allowed(await workflow.authorizeRevisionWrite(call.access, write, "write"));
-      revision = (await workflow.put(call, write)).revision;
+      allowed(await workflow.authorizeRule(call.access, write, ASSET_RULES.put));
+      const target = await workflow.resolve(call, write, ASSET_RULES.put);
+      revision = (await workflow.put(call, target, write)).revision;
     } catch (error) {
       const refused = platformAssetWriteRefusal(error);
       if (refused) return refused;
@@ -210,10 +212,12 @@ export function putCalls(
         expectedDraftRevision: input.expectedDraftRevision ?? null
       };
       try {
-        allowed(await workflow.authorizeRevisionWrite(call.access, write, "write"));
+        allowed(await workflow.authorizeRule(call.access, write, ASSET_RULES.put));
 
+        const built = { ...call, buildConversationId: conversation.id };
         const written = await workflow.put(
-          { ...call, buildConversationId: conversation.id },
+          built,
+          await workflow.resolve(built, write, ASSET_RULES.put),
           write
         );
         const publishedRevision =
