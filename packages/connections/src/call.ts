@@ -41,10 +41,7 @@ import {
   type ConnectionOperationSourceDeps,
   type StoredConnection
 } from "./connection-reads";
-import {
-  takesOwnSecret,
-  type OpenConnectorContextInput
-} from "./connector-context";
+import { takesOwnSecret, type OpenConnectorContextInput } from "./connector-context";
 import { connectorTimeLimitMs, invokeConnector, lacksScope } from "./invoke";
 import { ownTokenRefusedError, refuseOwnToken } from "./own-secret-refusal";
 import { compileJsonSchema } from "./json-schema";
