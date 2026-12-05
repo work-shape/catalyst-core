@@ -1,47 +1,12 @@
-import {
-  connectionCallError,
-  type ConnectorContext,
-  type ConnectorTypeDefinition,
-  type ConnectorTypeForm,
-  type JsonValue
-} from "@work-shape/catalyst-core";
-import { openMailboxSession, type MailboxSession } from "./mailbox";
-import {
-  checkCreateFolder,
-  createDraft,
-  createDraftInputSchema,
-  createFolder,
-  createFolderInputSchema,
-  flagInputSchema,
-  getInputSchema,
-  getMessage,
-  IMAP_OPERATIONS,
-  imapOperationRefusal,
-  listFolders,
-  listFoldersInputSchema,
-  markReadInputSchema,
-  moveInputSchema,
-  moveMessage,
-  readDraftFiles,
-  readDraftInput,
-  readMessageId,
-  readMessageIds,
-  readMoveInput,
-  readSearchInput,
-  saveAttachments,
-  saveAttachmentsInputSchema,
-  searchInputSchema,
-  searchMessages,
-  setMessagesFlag
-} from "./operations";
+import type { ConnectorTypeDefinition, ConnectorTypeForm } from "@work-shape/catalyst-core";
+import { IMAP_OPERATIONS, imapOperationRefusal, withSession } from "./operations";
 import {
   IMAP_FOLDERS_MAX,
   IMAPS_PORT,
   imapCredentialAccount,
   imapSettingsOf,
   imapSettingsSchema,
-  imapTarget,
-  type ImapSettings
+  imapTarget
 } from "./settings";
 
 /** The id a Connection names as its `connectorType`. */
@@ -52,29 +17,6 @@ export const IMAP_CALL_TIMEOUT_MS = 20_000;
 export const IMAP_RESULT_MAX_BYTES = 512 * 1024;
 /** Sessions one Connection opens side by side. A mail server limits them per account. */
 export const IMAP_MAX_PARALLEL_CALLS = 2;
-
-async function withSession<T>(
-  context: ConnectorContext,
-  settings: ImapSettings,
-  work: (session: MailboxSession) => Promise<T>
-): Promise<T> {
-  const session = await openMailboxSession(context, settings);
-  try {
-    return await work(session);
-  } finally {
-    await session.close();
-  }
-}
-
-function inputOf<T>(
-  schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } },
-  input: JsonValue
-): T {
-  const read = schema.safeParse(input);
-  // The input is the model's; the refusal names no value of it.
-  if (!read.success) throw connectionCallError("input_invalid");
-  return read.data;
-}
 
 /**
  * The card "Mailbox (IMAP)" in the New connection dialog and its form: server, user name,
@@ -171,7 +113,7 @@ export function createImapConnectorType(): ConnectorTypeDefinition {
     target: imapTarget,
     credentialAccount: imapCredentialAccount,
     privateResults: true,
-    catalog: IMAP_OPERATIONS,
+    catalog: IMAP_OPERATIONS.descriptors,
     operationRefusal: (operation, settings) => imapOperationRefusal(operation, settings),
     form: IMAP_FORM,
     limits: {
@@ -185,7 +127,7 @@ export function createImapConnectorType(): ConnectorTypeDefinition {
     // the Connection's health records; what the server answers is not kept.
     async test(context) {
       const settings = imapSettingsOf(context.connection.settings);
-      await withSession(context, settings, async (session) => {
+      await withSession({ context, settings }, async (session) => {
         for (const folder of settings.folders) await session.examine(folder);
         if (
           settings.draftsFolder !== undefined &&
@@ -196,66 +138,10 @@ export function createImapConnectorType(): ConnectorTypeDefinition {
       return { status: "ready" };
     },
 
-    async execute(operation, input, context) {
-      const settings = imapSettingsOf(context.connection.settings);
-      if (operation === "search_messages") {
-        const read = inputOf(searchInputSchema, input);
-        // Folder and cursor are checked before the server is contacted.
-        readSearchInput(settings, read);
-        return withSession(context, settings, (session) => searchMessages(session, settings, read));
-      }
-      if (operation === "list_folders") {
-        inputOf(listFoldersInputSchema, input);
-        return withSession(context, settings, (session) => listFolders(session, settings));
-      }
-      if (operation === "create_draft") {
-        const read = inputOf(createDraftInputSchema, input);
-        readDraftInput(settings, read);
-        const files = readDraftFiles(read, context.inputFileLists);
-        return withSession(context, settings, (session) =>
-          createDraft(session, settings, read, files)
-        );
-      }
-      if (operation === "save_attachments") {
-        const read = inputOf(saveAttachmentsInputSchema, input);
-        readMessageId(settings, read.id);
-        const files = context.conversationFiles;
-        // The call path offers it to an agent's call in a conversation only.
-        if (files === undefined) throw connectionCallError("output_file_unavailable");
-        return withSession(context, settings, (session) =>
-          saveAttachments(session, settings, read, files)
-        );
-      }
-      if (operation === "get_message") {
-        const { id } = inputOf(getInputSchema, input);
-        readMessageId(settings, id);
-        return withSession(context, settings, (session) => getMessage(session, settings, id));
-      }
-      if (operation === "move_message") {
-        const read = inputOf(moveInputSchema, input);
-        readMoveInput(settings, read);
-        return withSession(context, settings, (session) => moveMessage(session, settings, read));
-      }
-      if (operation === "mark_read") {
-        const { ids, read } = inputOf(markReadInputSchema, input);
-        readMessageIds(settings, ids);
-        return withSession(context, settings, (session) =>
-          setMessagesFlag(session, settings, ids, "seen", read)
-        );
-      }
-      if (operation === "flag_messages") {
-        const { ids, flagged } = inputOf(flagInputSchema, input);
-        readMessageIds(settings, ids);
-        return withSession(context, settings, (session) =>
-          setMessagesFlag(session, settings, ids, "flagged", flagged)
-        );
-      }
-      if (operation === "create_folder") {
-        const read = inputOf(createFolderInputSchema, input);
-        checkCreateFolder(settings);
-        return withSession(context, settings, (session) => createFolder(session, settings, read));
-      }
-      throw connectionCallError("operation_unknown");
-    }
+    execute: (operation, input, context) =>
+      IMAP_OPERATIONS.invoke(operation, input, {
+        context,
+        settings: imapSettingsOf(context.connection.settings)
+      })
   };
 }
