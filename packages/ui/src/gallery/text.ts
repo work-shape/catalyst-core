@@ -131,6 +131,7 @@ export interface GalleryText
   confirmPublishTitle: string;
   confirmPublishBody: string;
   confirmWhileRunning: string;
+  confirmFails: string;
   confirmNotYet: string;
   confirmNotYetBody: string;
   openPopover: string;
@@ -403,6 +404,7 @@ export const galleryText: Record<GalleryLanguage, GalleryText> = {
     confirmPublishTitle: "Publish Support assistant?",
     confirmPublishBody: "Everyone in this workspace gets the new version at once.",
     confirmWhileRunning: "While it runs",
+    confirmFails: "When it fails",
     confirmNotYet: "Not yet answerable",
     confirmNotYetBody: "What this publish makes live is still being read.",
     openPopover: "Open popover",
@@ -713,6 +715,7 @@ export const galleryText: Record<GalleryLanguage, GalleryText> = {
     confirmPublishTitle: "Support-Assistent veröffentlichen?",
     confirmPublishBody: "Alle in diesem Workspace erhalten sofort die neue Version.",
     confirmWhileRunning: "Während es läuft",
+    confirmFails: "Wenn es fehlschlägt",
     confirmNotYet: "Noch nicht beantwortbar",
     confirmNotYetBody: "Was diese Veröffentlichung live schaltet, wird noch gelesen.",
     openPopover: "Popover öffnen",

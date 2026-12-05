@@ -6,7 +6,9 @@ export {
 } from "./command-palette";
 export { ConfirmDialog, type ConfirmDialogProps, type ConfirmDialogTone } from "./confirm-dialog";
 export { Dialog, type DialogProps, type DialogSize } from "./dialog";
+export type { DialogActionResult } from "./dialog-action";
 export { Drawer, type DrawerProps, type DrawerSide } from "./drawer";
+export { FormDialog, type FormDialogProps } from "./form-dialog";
 export {
   DropdownMenu,
   DropdownMenuCheckboxItem,

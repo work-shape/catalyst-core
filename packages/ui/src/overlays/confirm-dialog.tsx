@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { Button } from "../actions/button";
+import { InlineError } from "../feedback/inline-error";
 import { useUiLabels } from "../ui-root";
 import { Dialog } from "./dialog";
+import { useDialogAction, type DialogActionResult } from "./dialog-action";
 
 /** `danger` is for an action that removes or revokes something. */
 export type ConfirmDialogTone = "danger" | "primary";
@@ -15,11 +17,17 @@ export interface ConfirmDialogProps {
   /** The action in one or two words. It is the confirm button's text. */
   confirmLabel: ReactNode;
   tone?: ConfirmDialogTone;
-  /** The action is running: the confirm button shows a spinner and both buttons are held. */
-  loading?: boolean;
+  /** The other answer, where "Cancel" would read as the action itself: "Keep running". */
+  cancelLabel?: ReactNode;
   /** The action cannot be taken yet, as while what the dialog asks about is still read. */
   confirmDisabled?: boolean;
-  onConfirm(): void;
+  /**
+   * The action. Where it answers a promise, the dialog waits for it with a spinner on the
+   * confirm button and both buttons held, closes when the promise answers nothing, and stays
+   * open with the sentence it answers as the error. An action that answers nothing at once is
+   * closed by its caller.
+   */
+  onConfirm(): DialogActionResult;
   /** Called by Cancel, Escape, the close button and a click beside the dialog. */
   onClose(): void;
 }
@@ -31,12 +39,13 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   tone = "danger",
-  loading = false,
+  cancelLabel,
   confirmDisabled = false,
   onConfirm,
   onClose
 }: ConfirmDialogProps) {
   const labels = useUiLabels("ConfirmDialog");
+  const action = useDialogAction(open, onClose);
   return (
     <Dialog
       open={open}
@@ -44,15 +53,15 @@ export function ConfirmDialog({
       title={title}
       footer={
         <>
-          <Button type="button" variant="outline" disabled={loading} onClick={onClose}>
-            {labels.cancel}
+          <Button type="button" variant="outline" disabled={action.busy} onClick={onClose}>
+            {cancelLabel ?? labels.cancel}
           </Button>
           <Button
             type="button"
             variant={tone}
-            loading={loading}
+            loading={action.busy}
             disabled={confirmDisabled}
-            onClick={onConfirm}
+            onClick={() => action.start(onConfirm)}
           >
             {confirmLabel}
           </Button>
@@ -61,6 +70,9 @@ export function ConfirmDialog({
       onClose={onClose}
     >
       <div className="text-body text-muted-foreground">{children}</div>
+      {action.error === undefined ? null : (
+        <InlineError className="mt-3">{action.error}</InlineError>
+      )}
     </Dialog>
   );
 }
