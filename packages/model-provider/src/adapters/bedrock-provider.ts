@@ -456,21 +456,21 @@ function bedrockErrorKindForStatus(status: number): ModelProviderErrorKind {
 /**
  * The failures a stream reports, by Bedrock's exception type and by the model's error type, in
  * lower case, with the kind and the status the same failure has as an HTTP answer. Throttling,
- * a timeout, an overloaded or failing model are sent again; a refused key, permission, bill or
- * request never is.
+ * an overloaded or unavailable service, a timeout and a failing model are sent again, the busy
+ * ones like a rate limit; a refused key, permission, bill or request never is.
  */
 const STREAM_ERRORS: Record<string, [ModelProviderErrorKind, number]> = {
   throttlingexception: ["rate_limit", 429],
   modelnotreadyexception: ["rate_limit", 429],
   rate_limit_error: ["rate_limit", 429],
+  serviceunavailableexception: ["rate_limit", 503],
+  overloaded_error: ["rate_limit", 529],
   modeltimeoutexception: ["timeout", 408],
   timeout_error: ["timeout", 408],
   modelstreamerrorexception: ["server_error", 424],
   modelerrorexception: ["server_error", 424],
   internalserverexception: ["server_error", 500],
   api_error: ["server_error", 500],
-  serviceunavailableexception: ["server_error", 503],
-  overloaded_error: ["server_error", 529],
   validationexception: ["invalid_request", 400],
   servicequotaexceededexception: ["invalid_request", 400],
   invalid_request_error: ["invalid_request", 400],

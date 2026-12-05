@@ -124,12 +124,37 @@ export function isModelRouteFailure(error: unknown): error is ModelProviderError
   return error instanceof ModelProviderError && RETRYABLE_KINDS.has(error.kind);
 }
 
-/** Which kind an HTTP status of a provider means. */
+/**
+ * Which kind an HTTP status of a provider means. A provider out of capacity answers 503 or 529
+ * as often as 429: all three are a busy model, waited out like a rate limit.
+ */
 export function modelProviderErrorKindForStatus(status: number): ModelProviderErrorKind {
-  if (status === 429) return "rate_limit";
+  if (status === 429 || status === 503 || status === 529) return "rate_limit";
   if (status === 408) return "timeout";
   if (status >= 500) return "server_error";
   return "invalid_request";
+}
+
+// The types and codes, in lower case, with which providers say they are busy: over the caller's
+// rate or out of capacity. Some send them in a stream that began with 200 or with a status that
+// does not say so, as Azure OpenAI does with `too_many_requests` and `no_capacity`.
+const BUSY_PROVIDER_IDENTIFIERS: ReadonlySet<string> = new Set([
+  "too_many_requests",
+  "no_capacity",
+  "rate_limit_exceeded",
+  "rate_limit_error",
+  "overloaded",
+  "overloaded_error",
+  "server_overloaded",
+  "service_unavailable",
+  "resource_exhausted"
+]);
+
+/** Whether a type or code a provider named says it is busy: over a rate limit or out of capacity. */
+export function isBusyProviderIdentifier(...identifiers: unknown[]): boolean {
+  return identifiers.some(
+    (value) => typeof value === "string" && BUSY_PROVIDER_IDENTIFIERS.has(value.toLowerCase())
+  );
 }
 
 /**

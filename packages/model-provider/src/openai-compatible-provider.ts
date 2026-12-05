@@ -23,6 +23,7 @@ import {
   type ModelTransportContext
 } from "./types";
 import {
+  isBusyProviderIdentifier,
   ModelProviderError,
   modelProviderErrorKindForStatus,
   toModelTransportFailure
@@ -489,7 +490,9 @@ export class OpenAiCompatibleChatProvider {
       ...typed,
       kind: continuationRejected
         ? "continuation_rejected"
-        : modelProviderErrorKindForStatus(response.status),
+        : isBusyProviderIdentifier(metadata.providerErrorCode, metadata.providerErrorType)
+          ? "rate_limit"
+          : modelProviderErrorKindForStatus(response.status),
       message: "Model provider request failed",
       details: {
         providerId: this.id,

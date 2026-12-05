@@ -17,12 +17,12 @@
         }
       },
       "response": {
-        "status": 503,
+        "status": 500,
         "body": {
           "error": {
-            "code": 503,
-            "message": "PLANTED-PROVIDER-TEXT: the model is overloaded",
-            "status": "UNAVAILABLE"
+            "code": 500,
+            "message": "PLANTED-PROVIDER-TEXT: the model failed",
+            "status": "INTERNAL"
           }
         }
       }

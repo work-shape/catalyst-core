@@ -141,6 +141,22 @@ describe("chat UI conversation controller", () => {
       }
     });
 
+    it("tells the person a busy model can be waited out or replaced by another model", () => {
+      // A provider out of capacity fails the run like a rate limit (`model-provider/src/retry.ts`).
+      const busy = {
+        code: "RATE_LIMITED",
+        message: "The model is receiving too many requests. Try again in a minute.",
+        category: "app_error"
+      };
+      for (const state of failedStates(busy)) {
+        const notice = notices(state);
+        expect(notice.en).toContain("The model is busy right now");
+        expect(notice.en).toContain("choose another model in the model picker");
+        expect(notice.de).toContain("Das Modell ist gerade ausgelastet");
+        expect(notice.de).toContain("wähle in der Modellauswahl ein anderes Modell");
+      }
+    });
+
     describe("a reached usage limit", () => {
       const serverText = "Daily model token safeguard has been reached <b>raw</b>";
       const refusal = (usageLimit?: unknown) => ({

@@ -1504,6 +1504,57 @@ describe("OpenAI-compatible model provider", () => {
     });
   });
 
+  it("reports a provider out of capacity inside a Responses stream as a retryable rate limit", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            createSseStream(
+              [
+                {
+                  type: "error",
+                  error: {
+                    type: "too_many_requests",
+                    code: "no_capacity",
+                    message: "The system is currently experiencing high demand"
+                  }
+                }
+              ],
+              false
+            ),
+            { status: 200, headers: { "content-type": "text/event-stream" } }
+          )
+      )
+    );
+    const provider = new OpenAiCompatibleChatProvider({
+      id: "openai",
+      api: "responses",
+      model: "gpt-5.5",
+      baseUrl: "https://example.test/v1",
+      apiKey: "test"
+    });
+
+    const stream = provider
+      .stream(
+        {
+          providerId: "openai",
+          model: "gpt-5.5",
+          messages: [{ role: "user", content: "hello" }],
+          tools: []
+        },
+        createModelProviderTestContext()
+      )
+      [Symbol.asyncIterator]();
+
+    await expect(stream.next()).rejects.toMatchObject({
+      kind: "rate_limit",
+      retryable: true,
+      status: 429,
+      providerCode: "no_capacity"
+    });
+  });
+
   it("gives up a Responses stream that goes silent as a retryable timeout", async () => {
     vi.useFakeTimers();
     try {

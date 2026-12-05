@@ -532,7 +532,7 @@ describe.each(conformanceAdapters)("model adapter conformance: $type", (adapter)
     expect(failure).toBeInstanceOf(ModelProviderError);
     expect(failure).toMatchObject({
       kind: "server_error",
-      status: 503,
+      status: 500,
       retryable: true,
       message: "Model provider request failed"
     });
@@ -555,7 +555,7 @@ describe("model adapter recordings", () => {
       for (const file of readdirSync(resolve(directory, adapter.type))) {
         const text = readFileSync(resolve(directory, adapter.type, file), "utf8");
         expect(text, file).not.toMatch(/authorization|bearer|api-key|private_key|access_token/iu);
-        if (/"status": (?:429|503)/u.test(text)) {
+        if (/"status": (?:429|5\d\d)/u.test(text)) {
           expect(text, file).toContain(PLANTED_PROVIDER_TEXT);
         }
       }
