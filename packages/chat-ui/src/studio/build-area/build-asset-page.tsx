@@ -65,6 +65,7 @@ import {
   useKnownWorkspaces
 } from "./asset-place";
 import { deleteBlockedReason } from "./delete-blocked";
+import { useOptionalInstance } from "../../shared/api/instance";
 
 /**
  * Whether a publish was refused because what it processes or embeds again changed after the
@@ -122,6 +123,7 @@ export function NewAssetPage({
   // name: the save bar says so before the create, as it does on an existing asset's page. A
   // page opened empty asks about the id the typed name makes, once the reader paused.
   const owner = scope?.kind === "workspace" ? scope.workspaceId : "";
+  const { keys } = useOptionalInstance();
   const [typedTitle, setTypedTitle] = useState("");
   const [typedName, setTypedName] = useState("");
   useEffect(() => {
@@ -134,7 +136,7 @@ export function NewAssetPage({
   }, [start.name, typedTitle, entry.kind]);
   const checkedName = start.name || typedName;
   const check = useQuery({
-    queryKey: ["asset-create-approval", entry.kind, owner, checkedName],
+    queryKey: keys.assetCreateApproval(entry.kind, owner, checkedName),
     queryFn: () => source.checkName(entry.kind, checkedName),
     enabled: checkedName !== "",
     gcTime: 0,

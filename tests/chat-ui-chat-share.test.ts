@@ -30,7 +30,8 @@ import {
   shareRefusal,
   turnSenders,
   useChatShare,
-  withoutMentions
+  withoutMentions,
+  InstanceProvider
 } from "./support/chat-ui";
 import { TranslationProvider } from "./chat-ui-render-harness";
 import { CONDITION_WAIT_MS, required } from "./support/assertions";
@@ -311,18 +312,20 @@ function mount(input: {
           createElement(
             QueryClientProvider,
             { client: queryClient },
-            createElement(ChatShareProvider, {
-              client: input.client,
-              apiBaseUrl: "http://api.test",
-              authScope: "workspace",
-              viewer: input.viewer ?? creator,
-              workspaceName: "Team",
-              ...(input.outside ? { outside: true } : {}),
-              conversation: input.conversation,
-              onLeft: input.onLeft ?? (() => undefined),
-              ...(input.runSenders ? { runSenders: input.runSenders } : {}),
-              children: input.children
-            })
+            createElement(
+              InstanceProvider,
+              { apiBaseUrl: "http://api.test", client: input.client },
+              createElement(ChatShareProvider, {
+                client: input.client,
+                viewer: input.viewer ?? creator,
+                workspaceName: "Team",
+                ...(input.outside ? { outside: true } : {}),
+                conversation: input.conversation,
+                onLeft: input.onLeft ?? (() => undefined),
+                ...(input.runSenders ? { runSenders: input.runSenders } : {}),
+                children: input.children
+              })
+            )
           )
         )
       )

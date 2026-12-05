@@ -1,23 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  completedOutput,
-  type ApiClient,
-  type SetPolicySettingRequest
-} from "@work-shape/catalyst-api-client";
-import { workspaceQueryKeys } from "./workspace-query-keys";
+import { completedOutput, type SetPolicySettingRequest } from "@work-shape/catalyst-api-client";
 import { retryUnlessRefused } from "./workspace-queries";
-
-interface PoliciesInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
+import { useInstance } from "./instance";
+import type { QueryKeys } from "./query-keys";
 
 /** Settings > Instance > Policies: every operation's policy and the admin's settings (OP-2). */
-export function usePoliciesQuery(input: PoliciesInput) {
+export function usePoliciesQuery() {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.policies(input.apiBaseUrl, input.authScope),
-    queryFn: () => input.client.policies.get(),
+    queryKey: keys.policies(),
+    queryFn: () => client.policies.get(),
     retry: retryUnlessRefused
   });
 }
@@ -26,38 +18,37 @@ export function usePoliciesQuery(input: PoliciesInput) {
  * Sets or removes one central setting. The policy is read again afterwards, and so are the
  * person's own confirmations, which show what the admin permits.
  */
-export function useSetPolicySettingMutation(input: PoliciesInput & { heldMessage: string }) {
+export function useSetPolicySettingMutation(input: { heldMessage: string }) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: SetPolicySettingRequest) =>
-      completedOutput(await input.client.policies.set({ body }), input.heldMessage),
-    onSuccess: () => invalidate(queryClient, input)
+      completedOutput(await client.policies.set({ body }), input.heldMessage),
+    onSuccess: () => invalidate(queryClient, keys)
   });
 }
 
 /** Locks or unlocks "Always allow" for one operation or pattern. */
-export function useSetAlwaysAllowLockMutation(input: PoliciesInput & { heldMessage: string }) {
+export function useSetAlwaysAllowLockMutation(input: { heldMessage: string }) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: { operation: string; locked: boolean }) =>
-      completedOutput(
-        await input.client.policies.set_always_allow_lock({ body }),
-        input.heldMessage
-      ),
-    onSuccess: () => invalidate(queryClient, input)
+      completedOutput(await client.policies.set_always_allow_lock({ body }), input.heldMessage),
+    onSuccess: () => invalidate(queryClient, keys)
   });
 }
 
 function invalidate(
   queryClient: ReturnType<typeof useQueryClient>,
-  input: PoliciesInput
+  keys: QueryKeys
 ): Promise<unknown> {
   return Promise.all([
     queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.policies(input.apiBaseUrl, input.authScope)
+      queryKey: keys.policies()
     }),
     queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.ownOperationSettings(input.apiBaseUrl, input.authScope)
+      queryKey: keys.ownOperationSettings()
     })
   ]);
 }

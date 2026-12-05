@@ -79,6 +79,7 @@ import {
   type OwnTokenDraft,
   type OwnTokenIssues
 } from "./own-token";
+import { useInstance } from "../../shared/api/instance";
 
 // A person's own MCP server (PMCP-5, connections-and-secrets.md, point 6): the section on You >
 // Connections with one card per server, the add dialog and the tools dialog. The person adds
@@ -153,9 +154,9 @@ export function OwnServerCard({
   entry: OwnServerEntry | undefined;
   browser?: SignInBrowser;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client } = useSettingsPage();
   const { locale, t } = useTranslation();
-  const invalidate = useInvalidatePersonalConnections({ apiBaseUrl, authScope, client });
+  const invalidate = useInvalidatePersonalConnections();
   const [changing, setChanging] = useState(false);
   const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -387,9 +388,9 @@ export function OwnServerAddDialog({
   entries?: readonly OwnServerEntry[];
   browser?: SignInBrowser;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client } = useSettingsPage();
   const { locale, t } = useTranslation();
-  const invalidate = useInvalidatePersonalConnections({ apiBaseUrl, authScope, client });
+  const invalidate = useInvalidatePersonalConnections();
   const [stage, setStage] = useState<AddStage>({ step: "address" });
   const initialEntry = entries.find((candidate) => candidate.id === initial?.entry);
   // A tile chosen: its address is the entry's and cannot be typed over.
@@ -1023,21 +1024,18 @@ function OwnServerToolsDialog({
   title: string;
   onClose(): void;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const invalidate = useInvalidatePersonalConnections({ apiBaseUrl, authScope, client });
-  const detailKey = ["own-server-detail", apiBaseUrl, authScope, name];
+  const invalidate = useInvalidatePersonalConnections();
+  const detailKey = keys.ownServerDetail(name);
   const detail = useQuery({
     queryKey: detailKey,
     queryFn: ({ signal }) => client.connections.get({ params: { name }, signal }),
     retry: false
   });
-  const settings = useOwnOperationSettingsQuery({ apiBaseUrl, authScope, client });
+  const settings = useOwnOperationSettingsQuery();
   const setSetting = useSetOwnOperationSettingMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("ownServers.saveFailed")
   });
   const approval = useApprovalChoice([]);

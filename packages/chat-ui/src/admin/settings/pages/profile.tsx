@@ -21,17 +21,11 @@ import { useSettingsPage } from "../../../shared/settings-page-context";
 /** You > Profile: the person's name and email, and the way to delete the account. */
 export function ProfilePage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client, user, onAccountDeleted } = useSettingsPage();
+  const { user, onAccountDeleted } = useSettingsPage();
   const updateProfile = useUpdateCurrentUserMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     userId: user.id
   });
   const deleteAccount = useDeleteCurrentUserMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     onDeleted: onAccountDeleted
   });
   const state = useSavedForm(

@@ -15,7 +15,7 @@ import {
 import { useTranslation } from "../../../shared/i18n";
 import { moduleTexts } from "../../../shared/module-texts";
 import { OperatorManaged } from "../operator-managed";
-import { useSettingsPage } from "../../../shared/settings-page-context";
+import { useInstance } from "../../../shared/api/instance";
 
 /**
  * Instance > Modules: which optional features this instance runs. The switch of a module is
@@ -23,9 +23,9 @@ import { useSettingsPage } from "../../../shared/settings-page-context";
  */
 export function ModulesPage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const modulesQuery = useQuery({
-    queryKey: ["instance-modules", apiBaseUrl, authScope],
+    queryKey: keys.instanceModules(),
     queryFn: async () => (await client.instance.modules.list()).items
   });
   const modules = modulesQuery.data;

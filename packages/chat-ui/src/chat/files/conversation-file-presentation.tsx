@@ -17,8 +17,7 @@ import {
   type ReactNode
 } from "react";
 import { Button, cn, Spinner } from "@work-shape/catalyst-ui";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useInstance } from "../../shared/api/instance";
 import {
   conversationFileContentUrl,
   loadConversationFileBlob,
@@ -38,8 +37,6 @@ import {
   getArtifactPreviewKind,
   type ToolArtifactDownloadRef
 } from "../tools/tool-artifacts";
-
-const SOURCE_FILE_AUTH_SCOPE = "standalone";
 
 const ArtifactPreview = lazy(() =>
   import("./artifact-preview").then((module) => ({ default: module.ArtifactPreview }))
@@ -178,7 +175,7 @@ export function findSourceFileResourceByAttachmentId(
 export function useOpenConversationFile(): (input: OpenConversationFileInput) => Promise<void> {
   const displayPanel = useToolDisplayPanel();
   const queryClient = useQueryClient();
-  const { apiBaseUrl } = useWorkspaceApiClient();
+  const { keys } = useInstance();
   const { t } = useTranslation();
 
   return useCallback(
@@ -191,11 +188,7 @@ export function useOpenConversationFile(): (input: OpenConversationFileInput) =>
       );
       try {
         const response = await queryClient.fetchQuery({
-          queryKey: workspaceQueryKeys.conversationResources(
-            apiBaseUrl,
-            SOURCE_FILE_AUTH_SCOPE,
-            conversationId
-          ),
+          queryKey: keys.conversationResources(conversationId),
           queryFn: () =>
             listAll((paging) =>
               client.conversations.resources.list({ params: { conversationId }, query: paging })
@@ -225,7 +218,7 @@ export function useOpenConversationFile(): (input: OpenConversationFileInput) =>
         );
       }
     },
-    [apiBaseUrl, displayPanel, queryClient, t]
+    [displayPanel, keys, queryClient, t]
   );
 }
 

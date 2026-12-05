@@ -14,27 +14,21 @@ import { UserRolesCard } from "../../access/user-roles-card";
 /** Instance > Users: the accounts of this instance, with its own data. */
 export function UsersPage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client, user, config } = useSettingsPage();
-  const usersQuery = useWorkspaceUsersQuery({ apiBaseUrl, authScope, client, enabled: true });
+  const { user, config } = useSettingsPage();
+  const usersQuery = useWorkspaceUsersQuery({ enabled: true });
   // Deleting an account is the right `users.delete`, read from the viewer's own rights as the
   // Access page reads them. The server asks it again, with the rule on the account deleted.
   const ownRights = useEffectivePermissionsQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     holderId: user.id
   });
   const canDeleteUsers =
     ownRights.error === null && giverAccess(ownRights.data).authorize("users.delete").allowed;
-  const rolesQuery = useRolesQuery({ apiBaseUrl, authScope, client });
+  const rolesQuery = useRolesQuery();
   const customRoleNames = new Map(
     (rolesQuery.data ?? []).filter((role) => !role.builtIn).map((role) => [role.id, role.name])
   );
   const viewerIsSuperadmin = user.roles.includes("superadmin");
   const userMutations = useSuperadminUserMutations({
-    apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("settings.userChangeWaitsForApproval")
   });
 

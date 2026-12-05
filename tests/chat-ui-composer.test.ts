@@ -41,7 +41,8 @@ import {
   visibleSendRefusal,
   type ConversationStart,
   type QueuedSendState,
-  type SendBlock
+  type SendBlock,
+  InstanceProvider
 } from "./support/chat-ui";
 import { createTranslationContext } from "./support/chat-ui/shared";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
@@ -1016,9 +1017,6 @@ describe("a .zip in the composer", () => {
     function Probe() {
       controller = useDraftAttachmentController({
         enabled: true,
-        apiBaseUrl: "https://chat.example.com",
-        authScope: "composer-zip-test",
-        client,
         selectedConversationId: "conv_1",
         ...(chat.projectId ? { projectId: chat.projectId } : {}),
         collaborationWorkspaceId: "cw_1",
@@ -1034,7 +1032,11 @@ describe("a .zip in the composer", () => {
         createElement(
           QueryClientProvider,
           { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
-          createElement(TranslationProvider, { locale: "de", children: createElement(Probe) })
+          createElement(
+            InstanceProvider,
+            { apiBaseUrl: "https://chat.example.com", client },
+            createElement(TranslationProvider, { locale: "de", children: createElement(Probe) })
+          )
         )
       );
     });

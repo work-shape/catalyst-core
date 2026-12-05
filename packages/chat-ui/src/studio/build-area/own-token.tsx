@@ -176,9 +176,9 @@ export function OwnTokenDialog({
   onClose(): void;
   onSaved?(): void;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client } = useSettingsPage();
   const { t } = useTranslation();
-  const invalidate = useInvalidatePersonalConnections({ apiBaseUrl, authScope, client });
+  const invalidate = useInvalidatePersonalConnections();
   const [draft, setDraft] = useState<OwnTokenDraft>({ token: "", header: initialHeader });
   const [issues, setIssues] = useState<OwnTokenIssues>({});
   const [problem, setProblem] = useState<string>();

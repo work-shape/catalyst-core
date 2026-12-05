@@ -1,12 +1,10 @@
 import { KNOWLEDGE_OPERATION_PREFIX } from "@work-shape/catalyst-core";
 import type { Message } from "@work-shape/catalyst-api-client";
 import { Chip, KeyValue, KeyValueList } from "@work-shape/catalyst-ui";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { useWorkspaceThreadQuery } from "../../shared/api/workspace-queries";
 import { useTranslation } from "../../shared/i18n";
 import type { AppPublishConfirmationAsk } from "../../studio/apps/app-publish-confirmation";
 import { readCompatibleUserAttachmentRefs } from "../assistant/assistant-message-compat";
-import { WORKSPACE_AUTH_SCOPE } from "../workspace/workspace-chat-state";
 
 // ACCEPT-FIX-11 C1: the confirmation of `knowledge.<id>.add_files` names the Knowledge Base by
 // its title and each file by the name its person gave it, as their message of the conversation
@@ -75,11 +73,7 @@ export function useKnowledgeAddFilesAsk(
   files: readonly AddedFile[],
   knowledgeBase: string | undefined
 ): AppPublishConfirmationAsk {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
   const thread = useWorkspaceThreadQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     conversationId: files[0]?.conversationId,
     enabled: true
   });

@@ -19,8 +19,8 @@ import {
   type ConfigAssetRevision,
   type OperationOutcome
 } from "@work-shape/catalyst-api-client";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useInstance } from "../../shared/api/instance";
+import { createQueryKeys } from "../../shared/api/query-keys";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import {
   narrativeReadOf,
@@ -36,9 +36,6 @@ import {
 } from "../build-area/data-store-provenance-model";
 import { keepPageAddress, retryUnlessGone, type PageAddressState } from "../pages/page-address";
 import { appPreviewProblem, appReadsStoredData, type AppPreviewProblem } from "./app-model";
-
-/** The session the Apps are read with: the one the workspace shell holds. */
-const APP_AUTH_SCOPE = "standalone";
 
 /**
  * How many Apps one read of the list asks for. The instance cuts the list, so the browser
@@ -61,13 +58,8 @@ export interface AppList {
 }
 
 /** Under the key of every asset read, so a write from Build drops these too. */
-function appKeys(apiBaseUrl: string) {
-  return [...workspaceQueryKeys.assets(apiBaseUrl, APP_AUTH_SCOPE), APP_ASSET_KIND] as const;
-}
-
 function useAppKeys() {
-  const { apiBaseUrl } = useWorkspaceApiClient();
-  return useMemo(() => appKeys(apiBaseUrl), [apiBaseUrl]);
+  return useInstance().keys.apps;
 }
 
 /**
@@ -75,10 +67,10 @@ function useAppKeys() {
  * "Show more". The instance lists the Apps the reader may read.
  */
 export function useAppList(workspaceId: string | undefined): AppList {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const keys = useAppKeys();
   const query = useInfiniteQuery({
-    queryKey: [...keys, "list", workspaceId ?? ""],
+    queryKey: keys.list(workspaceId ?? ""),
     queryFn: ({ pageParam, signal }) =>
       client.assets.list({
         params: { kind: APP_ASSET_KIND },
@@ -116,10 +108,10 @@ export interface AppRead {
  * the published revision without a `draftRevision` for everybody else who may open the App.
  */
 export function useApp(workspaceId: string, app: string, enabled: boolean): AppRead {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const keys = useAppKeys();
   const query = useQuery({
-    queryKey: [...keys, "app", workspaceId, app],
+    queryKey: keys.app(workspaceId, app),
     queryFn: ({ signal }) =>
       client.assets.get({
         params: { kind: APP_ASSET_KIND, name: app },
@@ -151,10 +143,10 @@ export type AppActionsRead =
  * request when the screen that shows them opens, and one after each write to an App.
  */
 export function useAppActions(app: string, enabled: boolean): AppActionsRead {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const keys = useAppKeys();
   const query = useQuery({
-    queryKey: [...keys, "actions", app],
+    queryKey: keys.actions(app),
     queryFn: ({ signal }) => client.apps.actions.list({ query: { app }, signal }),
     enabled,
     retry: retryUnlessGone
@@ -180,11 +172,11 @@ export function useAppActions(app: string, enabled: boolean): AppActionsRead {
  * until the answer arrived, and nothing for an App with no published revision.
  */
 export function useAppDataSources(app: string, enabled = true): readonly string[] | undefined {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const keys = useAppKeys();
   const { locale, t } = useTranslation();
   const read = useQuery({
-    queryKey: [...keys, "data-sources", app],
+    queryKey: keys.dataSources(app),
     queryFn: ({ signal }) => client.data_stores.app_sources({ query: { app }, signal }),
     enabled: enabled && app !== "",
     retry: false
@@ -228,10 +220,10 @@ export function useAppPublishData(
   /** False where the revision reads no stored data: nothing is asked. */
   enabled = true
 ): AppPublishDataRead {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const { locale, t } = useTranslation();
   const query = useQuery({
-    queryKey: appPublishDataKey(apiBaseUrl, app, revision),
+    queryKey: keys.apps.publishData(app, revision),
     queryFn: ({ signal }) => client.data_stores.app_sources({ query: { app, revision }, signal }),
     enabled,
     retry: retryUnlessGone
@@ -285,9 +277,9 @@ export function useAppPublishTogether(
   revision: number,
   enabled = true
 ): AppPublishTogetherRead {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const query = useQuery({
-    queryKey: [...appKeys(apiBaseUrl), "publish-review", app] as const,
+    queryKey: keys.apps.publishReview(app),
     queryFn: async ({ signal }) => {
       try {
         return await client.apps.publish_review({ params: { app }, signal });
@@ -402,19 +394,16 @@ export function useAppPublishNarrative(
   revision: number,
   audience: AppAudience | undefined
 ): AppPublishQuestionRead {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const { locale } = useTranslation();
   const query = useQuery({
-    queryKey: [
-      "publish-narrative",
+    queryKey: keys.apps.publishNarrative(
       locale,
-      apiBaseUrl,
-      APP_ASSET_KIND,
       workspaceId,
       app,
       revision,
       audience ?? "proposed"
-    ],
+    ),
     queryFn: async ({ signal }) => {
       const asset = await client.assets.get({
         params: { kind: APP_ASSET_KIND, name: app },
@@ -464,7 +453,7 @@ export function useAppPublishNarrative(
 
 /** The key the answer for one revision is held under, below the key of every App read. */
 export function appPublishDataKey(apiBaseUrl: string, app: string, revision: number) {
-  return [...appKeys(apiBaseUrl), "publish-data", app, revision] as const;
+  return createQueryKeys(apiBaseUrl).apps.publishData(app, revision);
 }
 
 /**
@@ -476,9 +465,7 @@ export function useAppActionsReload(app: string): () => void {
   const keys = useAppKeys();
   return useCallback(
     () =>
-      void queryClient
-        .invalidateQueries({ queryKey: [...keys, "actions", app] })
-        .catch(() => undefined),
+      void queryClient.invalidateQueries({ queryKey: keys.actions(app) }).catch(() => undefined),
     [app, keys, queryClient]
   );
 }
@@ -511,10 +498,10 @@ export function useAppFromPage(
   pageId: string,
   enabled: boolean
 ): AppFromPageRead {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const keys = useAppKeys();
   const query = useQuery({
-    queryKey: [...keys, "from-page", conversationId, pageId],
+    queryKey: keys.fromPage(conversationId, pageId),
     queryFn: ({ signal }) =>
       client.apps.get_from_page({ params: { conversationId, pageId }, signal }),
     enabled,
@@ -545,10 +532,10 @@ export function useAppFiles(
   app: string,
   revision: number | undefined
 ): AppFilesRead {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const keys = useAppKeys();
   const query = useQuery({
-    queryKey: [...keys, "files", workspaceId, app, revision ?? 0],
+    queryKey: keys.files(workspaceId, app, revision ?? 0),
     queryFn: ({ signal }) =>
       client.assets.get({
         params: { kind: APP_ASSET_KIND, name: app },
@@ -647,11 +634,11 @@ export interface AppWrites {
 }
 
 export function useAppWrites(workspaceId: string | undefined): AppWrites {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const queryClient = useQueryClient();
   const keys = useAppKeys();
   return useMemo(() => {
-    const changed = () => queryClient.invalidateQueries({ queryKey: keys });
+    const changed = () => queryClient.invalidateQueries({ queryKey: keys.all() });
     const params = (app: string) => ({ kind: APP_ASSET_KIND, name: app });
     return {
       saveFromPage: ({ conversationId, pageId, id, name }) => {
@@ -752,7 +739,7 @@ export interface AppAddress extends PageAddressState<AppPreviewResponse> {
  * `turn` asks anew: a publish or a discard changes what an address stands for.
  */
 export function useAppAddress(app: string, mode: AppMode, turn = 0): AppAddress {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const [state, setState] = useState<PageAddressState<AppPreviewResponse>>({
     gone: false,
     failed: false

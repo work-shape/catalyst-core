@@ -72,7 +72,6 @@ describe("the card", () => {
         fetchImpl: () => Promise.reject(new Error("The card calls no API"))
       }),
       apiBaseUrl: "http://api.test",
-      authScope: "workspace",
       mayWriteConnections: false,
       showRoute: (route) => shown.push(route),
       ownsConversation: owns,

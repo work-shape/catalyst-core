@@ -1,9 +1,8 @@
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AdministeredUser,
   AdministeredUserIdentity,
-  ApiClient,
   ApiUser,
   ChangeCurrentUserPasswordRequest,
   ConversationListItem,
@@ -19,20 +18,14 @@ import type {
 import { completedOutput, signOut } from "@work-shape/catalyst-api-client";
 import { apiErrorMessage } from "../workspace-utils";
 import { updateRailConversations } from "./rail-conversations";
-import { workspaceQueryKeys } from "./workspace-query-keys";
 import { useWorkspaceApiClient } from "./workspace-api-client";
 import {
   createApiAccessRevealController,
   type RevealedApiCredential
 } from "./api-access-reveal-controller";
+import { useInstance, type Instance } from "./instance";
 
-interface WorkspaceMutationInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
-
-interface CollaborationWorkspaceScopedMutationInput extends WorkspaceMutationInput {
+interface CollaborationWorkspaceScopedMutationInput {
   collaborationWorkspaceId: string | undefined;
 }
 
@@ -41,9 +34,13 @@ interface CollaborationWorkspaceScopedMutationInput extends WorkspaceMutationInp
  * A change that waits for somebody else's approval changed nothing, and is reported to the
  * screen as a failure with `heldMessage`.
  */
-export function useApiAccessMutations(
-  input: WorkspaceMutationInput & { authorityKey: string | undefined; heldMessage: string }
-) {
+export function useApiAccessMutations(input: {
+  /** Where the instance answers, as the revealed credential names it. */
+  apiBaseUrl: string;
+  authorityKey: string | undefined;
+  heldMessage: string;
+}) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const [credentialCreationPending, setCredentialCreationPending] = useState(false);
   const [revealedCredential, setRevealedCredential] = useState<RevealedApiCredential>();
@@ -59,17 +56,17 @@ export function useApiAccessMutations(
 
   const invalidateApiAccess = () => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.servicePrincipals(input.apiBaseUrl, input.authScope)
+      queryKey: keys.servicePrincipals()
     });
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
+      queryKey: keys.auditEvents()
     });
   };
 
   const createPrincipal = useMutation({
     mutationFn: async (mutationInput: CreateServicePrincipalRequest) =>
       completedOutput(
-        await input.client.service_principals.create({ body: mutationInput }),
+        await client.service_principals.create({ body: mutationInput }),
         input.heldMessage
       ),
     onSuccess: invalidateApiAccess
@@ -80,7 +77,7 @@ export function useApiAccessMutations(
       update: UpdateServicePrincipalRequest;
     }) =>
       completedOutput(
-        await input.client.service_principals.update({
+        await client.service_principals.update({
           params: { servicePrincipalId: mutationInput.principalId },
           body: mutationInput.update
         }),
@@ -97,7 +94,7 @@ export function useApiAccessMutations(
       setCredentialCreationPending(true);
       try {
         // This call is never held for an approval: its answer is the key, shown once.
-        const response = await input.client.api_credentials.create({
+        const response = await client.api_credentials.create({
           params: { servicePrincipalId: mutationInput.principalId },
           body: mutationInput.credential
         });
@@ -119,7 +116,7 @@ export function useApiAccessMutations(
   const revokeCredential = useMutation({
     mutationFn: async (credentialId: string) =>
       completedOutput(
-        await input.client.api_credentials.revoke({ params: { credentialId } }),
+        await client.api_credentials.revoke({ params: { credentialId } }),
         input.heldMessage
       ),
     onSuccess: invalidateApiAccess
@@ -150,21 +147,18 @@ export function useDeleteConversationMutation(
     onErrorMessage(message: string | undefined): void;
   }
 ) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (conversationId: string) =>
-      input.client.conversations.delete({ params: { conversationId } }),
+      client.conversations.delete({ params: { conversationId } }),
     onSuccess: (deletedConversation) => {
       let nextSelectedConversationId: string | undefined;
       const deletedActiveConversation = input.selectedConversationId === deletedConversation.id;
       updateRailConversations(
         queryClient,
-        workspaceQueryKeys.conversations(
-          input.apiBaseUrl,
-          input.authScope,
-          input.collaborationWorkspaceId
-        ),
+        keys.conversations(input.collaborationWorkspaceId),
         (currentConversations) => {
           const remainingConversations = currentConversations.filter(
             (conversation) => conversation.id !== deletedConversation.id
@@ -177,18 +171,10 @@ export function useDeleteConversationMutation(
         }
       );
       queryClient.removeQueries({
-        queryKey: workspaceQueryKeys.thread(
-          input.apiBaseUrl,
-          input.authScope,
-          deletedConversation.id
-        )
+        queryKey: keys.thread(deletedConversation.id)
       });
       queryClient.removeQueries({
-        queryKey: workspaceQueryKeys.draftAttachments(
-          input.apiBaseUrl,
-          input.authScope,
-          deletedConversation.id
-        )
+        queryKey: keys.draftAttachments(deletedConversation.id)
       });
       input.clearConversationUploads(deletedConversation.id);
       if (deletedActiveConversation) {
@@ -196,11 +182,7 @@ export function useDeleteConversationMutation(
       }
       input.onDeletedConversation();
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.conversations(
-          input.apiBaseUrl,
-          input.authScope,
-          input.collaborationWorkspaceId
-        )
+        queryKey: keys.conversations(input.collaborationWorkspaceId)
       });
     },
     onError: (error) => {
@@ -214,19 +196,16 @@ export function useRenameConversationMutation(
     onErrorMessage(message: string | undefined): void;
   }
 ) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({ conversationId, title }: { conversationId: string; title: string }) =>
-      input.client.conversations.rename({ params: { conversationId }, body: { title } }),
+      client.conversations.rename({ params: { conversationId }, body: { title } }),
     onSuccess: (updatedConversation) => {
       updateRailConversations(
         queryClient,
-        workspaceQueryKeys.conversations(
-          input.apiBaseUrl,
-          input.authScope,
-          input.collaborationWorkspaceId
-        ),
+        keys.conversations(input.collaborationWorkspaceId),
         (currentConversations) =>
           currentConversations.map((conversation) =>
             conversation.id === updatedConversation.id
@@ -235,7 +214,7 @@ export function useRenameConversationMutation(
           )
       );
       queryClient.setQueryData<ConversationThreadSnapshot>(
-        workspaceQueryKeys.thread(input.apiBaseUrl, input.authScope, updatedConversation.id),
+        keys.thread(updatedConversation.id),
         (current) =>
           current
             ? {
@@ -246,14 +225,10 @@ export function useRenameConversationMutation(
       );
       input.onErrorMessage(undefined);
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.conversations(
-          input.apiBaseUrl,
-          input.authScope,
-          input.collaborationWorkspaceId
-        )
+        queryKey: keys.conversations(input.collaborationWorkspaceId)
       });
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
+        queryKey: keys.auditEvents()
       });
     },
     onError: (error) => {
@@ -262,14 +237,13 @@ export function useRenameConversationMutation(
   });
 }
 
-export function useMoveConversationMutation(
-  input: WorkspaceMutationInput & {
-    sourceCollaborationWorkspaceId: string | undefined;
-  }
-) {
+export function useMoveConversationMutation(input: {
+  sourceCollaborationWorkspaceId: string | undefined;
+}) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const conversationsKey = (collaborationWorkspaceId: string | undefined) =>
-    workspaceQueryKeys.conversations(input.apiBaseUrl, input.authScope, collaborationWorkspaceId);
+    keys.conversations(collaborationWorkspaceId);
 
   return useMutation({
     mutationFn: (mutationInput: {
@@ -277,7 +251,7 @@ export function useMoveConversationMutation(
       collaborationWorkspaceId: string;
       visibility?: ConversationListItem["visibility"];
     }) =>
-      input.client.conversations.move({
+      client.conversations.move({
         params: { conversationId: mutationInput.conversationId },
         body: {
           collaborationWorkspaceId: mutationInput.collaborationWorkspaceId,
@@ -303,16 +277,17 @@ export function useMoveConversationMutation(
         });
       }
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.thread(input.apiBaseUrl, input.authScope, movedConversation.id)
+        queryKey: keys.thread(movedConversation.id)
       });
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
+        queryKey: keys.auditEvents()
       });
     }
   });
 }
 
 export function useWorkspaceSignOutMutation(input: { apiBaseUrl: string; onSignedOut(): void }) {
+  const { keys } = useInstance();
   const queryClient = useQueryClient();
   const { cancelRequests } = useWorkspaceApiClient();
 
@@ -327,7 +302,7 @@ export function useWorkspaceSignOutMutation(input: { apiBaseUrl: string; onSigne
     onSuccess: () => {
       // Let the shell unmount the old observers before it clears their cache. Clearing it
       // here lets those observers recreate queries with the previous person's workspace.
-      queryClient.setQueryData(workspaceQueryKeys.me(input.apiBaseUrl), null);
+      queryClient.setQueryData(keys.me(), null);
       input.onSignedOut();
     },
     onError: async (_error, _variables, resumeRequests) => {
@@ -342,30 +317,26 @@ export function useCancelRunMutation(
     onErrorMessage(message: string | undefined): void;
   }
 ) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (params: { conversationId: string; runId: string }) =>
-      input.client.conversations.runs.cancel({ params, body: { reason: "user_requested" } }),
+      client.conversations.runs.cancel({ params, body: { reason: "user_requested" } }),
     onMutate: ({ conversationId, runId }) => {
-      queryClient.setQueryData<ConversationThreadSnapshot>(
-        workspaceQueryKeys.thread(input.apiBaseUrl, input.authScope, conversationId),
-        (current) => markThreadRunCancelling(current, runId)
+      queryClient.setQueryData<ConversationThreadSnapshot>(keys.thread(conversationId), (current) =>
+        markThreadRunCancelling(current, runId)
       );
     },
     onSuccess: (_response, { conversationId }) => {
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.thread(input.apiBaseUrl, input.authScope, conversationId)
+        queryKey: keys.thread(conversationId)
       });
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.conversations(
-          input.apiBaseUrl,
-          input.authScope,
-          input.collaborationWorkspaceId
-        )
+        queryKey: keys.conversations(input.collaborationWorkspaceId)
       });
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
+        queryKey: keys.auditEvents()
       });
     },
     onError: (error) => {
@@ -380,13 +351,14 @@ export function useCancelRunMutation(
  * signed-in one leaves the record of the next one alone.
  */
 export function currentUserUpdateOptions(
-  input: WorkspaceMutationInput & { userId: string },
+  input: Instance & { userId: string },
   queryClient: QueryClient
 ) {
-  const meKey = workspaceQueryKeys.me(input.apiBaseUrl);
+  const { keys } = input;
+  const meKey = keys.me();
   return {
-    mutationKey: workspaceQueryKeys.meUpdate(input.apiBaseUrl, input.userId),
-    scope: { id: `me-update:${input.apiBaseUrl}:${input.userId}` },
+    mutationKey: keys.meUpdate(input.userId),
+    scope: { id: hashKey(keys.meUpdate(input.userId)) },
     mutationFn: (mutationInput: UpdateCurrentUserRequest) => {
       // A save waits for the earlier ones of its account. Whoever signed in meanwhile holds the
       // session now, so a save of the account before is never sent: it would change theirs.
@@ -401,66 +373,64 @@ export function currentUserUpdateOptions(
         current?.id === updatedUser.id ? updatedUser : current
       );
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
+        queryKey: keys.auditEvents()
       });
     }
   };
 }
 
-export function useUpdateCurrentUserMutation(input: WorkspaceMutationInput & { userId: string }) {
-  return useMutation(currentUserUpdateOptions(input, useQueryClient()));
+export function useUpdateCurrentUserMutation(input: { userId: string }) {
+  const instance = useInstance();
+  return useMutation(currentUserUpdateOptions({ ...instance, ...input }, useQueryClient()));
 }
 
-export function useChangeCurrentUserPasswordMutation(input: WorkspaceMutationInput) {
+export function useChangeCurrentUserPasswordMutation() {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (mutationInput: ChangeCurrentUserPasswordRequest) =>
-      input.client.me.password.change({ body: mutationInput }),
+      client.me.password.change({ body: mutationInput }),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
+        queryKey: keys.auditEvents()
       });
     }
   });
 }
 
-export function useDeleteCurrentUserMutation(
-  input: WorkspaceMutationInput & {
-    onDeleted(): void;
-  }
-) {
+export function useDeleteCurrentUserMutation(input: { onDeleted(): void }) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => input.client.me.delete(),
+    mutationFn: () => client.me.delete(),
     onSuccess: () => {
       input.onDeleted();
       queryClient.clear();
-      void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.me(input.apiBaseUrl) });
+      void queryClient.invalidateQueries({ queryKey: keys.me() });
     }
   });
 }
 
-export function useSuperadminUserMutations(
-  input: WorkspaceMutationInput & { heldMessage: string }
-) {
+export function useSuperadminUserMutations(input: { heldMessage: string }) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
 
   const invalidateSuperadminUsers = () => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.superadminUsers(input.apiBaseUrl, input.authScope)
+      queryKey: keys.superadminUsers()
     });
   };
   const invalidateAuditEvents = () => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
+      queryKey: keys.auditEvents()
     });
   };
 
   const createUser = useMutation({
     mutationFn: async (mutationInput: CreateAdministeredUserRequest) =>
-      completedOutput(await input.client.users.create({ body: mutationInput }), input.heldMessage),
+      completedOutput(await client.users.create({ body: mutationInput }), input.heldMessage),
     onSuccess: () => {
       invalidateSuperadminUsers();
       invalidateAuditEvents();
@@ -469,7 +439,7 @@ export function useSuperadminUserMutations(
   const updateUser = useMutation({
     mutationFn: async (mutationInput: { userId: string; update: UpdateAdministeredUserRequest }) =>
       completedOutput(
-        await input.client.users.update({
+        await client.users.update({
           params: { userId: mutationInput.userId },
           body: mutationInput.update
         }),
@@ -479,20 +449,17 @@ export function useSuperadminUserMutations(
       invalidateSuperadminUsers();
       invalidateAuditEvents();
       // A person's roles and rights are what the rights screens read: read them again too.
-      queryClient
-        .invalidateQueries({ queryKey: ["access", input.apiBaseUrl, input.authScope] })
-        .catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: keys.access.all() }).catch(() => undefined);
     }
   });
   const deleteUser = useMutation({
     mutationFn: async (userId: string) =>
-      completedOutput(await input.client.users.delete({ params: { userId } }), input.heldMessage),
+      completedOutput(await client.users.delete({ params: { userId } }), input.heldMessage),
     onSuccess: (answer, userId) => {
       // A deleted account leaves the cache; a deleting account stays until the list refreshes.
       if (answer.state === "deleted") {
-        queryClient.setQueryData<AdministeredUser[]>(
-          workspaceQueryKeys.superadminUsers(input.apiBaseUrl, input.authScope),
-          (currentUsers = []) => currentUsers.filter((user) => user.id !== userId)
+        queryClient.setQueryData<AdministeredUser[]>(keys.superadminUsers(), (currentUsers = []) =>
+          currentUsers.filter((user) => user.id !== userId)
         );
       }
       invalidateSuperadminUsers();
@@ -505,7 +472,7 @@ export function useSuperadminUserMutations(
       identity: UpsertAdministeredUserIdentityRequest;
     }) =>
       completedOutput(
-        await input.client.users.identities.upsert({
+        await client.users.identities.upsert({
           params: { userId: mutationInput.userId },
           body: mutationInput.identity
         }),
@@ -519,7 +486,7 @@ export function useSuperadminUserMutations(
   const deleteUserIdentity = useMutation({
     mutationFn: async (mutationInput: { userId: string; identity: AdministeredUserIdentity }) =>
       completedOutput(
-        await input.client.users.identities.delete({
+        await client.users.identities.delete({
           params: {
             userId: mutationInput.userId,
             authSource: mutationInput.identity.authSource,
@@ -536,7 +503,7 @@ export function useSuperadminUserMutations(
   const resetUserPassword = useMutation({
     // This call is never held for an approval: it sets a password and keeps no answer.
     mutationFn: (mutationInput: { userId: string; password: string }) =>
-      input.client.users.password.reset({
+      client.users.password.reset({
         params: { userId: mutationInput.userId },
         body: { password: mutationInput.password }
       }),
@@ -549,7 +516,7 @@ export function useSuperadminUserMutations(
   const resetUserTwoFactor = useMutation({
     mutationFn: async (userId: string) =>
       completedOutput(
-        await input.client.users.two_factor.reset({ params: { userId } }),
+        await client.users.two_factor.reset({ params: { userId } }),
         input.heldMessage
       ),
     onSuccess: () => {
@@ -560,7 +527,7 @@ export function useSuperadminUserMutations(
   const sendUserInvitation = useMutation({
     mutationFn: async (userId: string) =>
       completedOutput(
-        await input.client.users.invitation.send({ params: { userId } }),
+        await client.users.invitation.send({ params: { userId } }),
         input.heldMessage
       ),
     onSuccess: () => {

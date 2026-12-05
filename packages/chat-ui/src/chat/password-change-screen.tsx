@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ApiError, type ApiClient } from "@work-shape/catalyst-api-client";
+import { ApiError } from "@work-shape/catalyst-api-client";
 import {
   Button,
   Card,
@@ -21,24 +21,18 @@ const MIN_PASSWORD_LENGTH_CHARS = 8;
  * until they have set their own. Signing out is the other way off it.
  */
 export function PasswordChangeScreen({
-  apiBaseUrl,
-  authScope,
-  client,
   accountName,
   signingOut,
   onDone,
   onSignOut
 }: {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   accountName: string;
   signingOut: boolean;
   onDone(): void;
   onSignOut(): void;
 }) {
   const { t } = useTranslation();
-  const changePassword = useChangeCurrentUserPasswordMutation({ apiBaseUrl, authScope, client });
+  const changePassword = useChangeCurrentUserPasswordMutation();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");

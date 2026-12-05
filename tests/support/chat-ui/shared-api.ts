@@ -34,5 +34,6 @@ export {
   useWorkspaceCacheActions,
   workspaceConfigQueryOptions
 } from "../../../packages/chat-ui/src/shared/api/workspace-queries";
-export { workspaceQueryKeys } from "../../../packages/chat-ui/src/shared/api/workspace-query-keys";
+export { createQueryKeys } from "../../../packages/chat-ui/src/shared/api/query-keys";
+export { InstanceProvider } from "../../../packages/chat-ui/src/shared/api/instance";
 export { useSharedFromOutsideQuery } from "../../../packages/chat-ui/src/shared/api/shared-from-outside";

@@ -19,6 +19,7 @@ import {
 } from "@work-shape/catalyst-chat-ui/access";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
+import { createQueryKeys, InstanceProvider } from "./support/chat-ui";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -97,7 +98,8 @@ describe("the effective rights of a person", () => {
   });
 });
 
-const scopesApi = { apiBaseUrl: "http://localhost", authScope: "test" };
+const scopesApi = { apiBaseUrl: "http://localhost" };
+const scopesKeys = createQueryKeys(scopesApi.apiBaseUrl);
 const row = (
   holderKind: "user" | "group" | "service_principal",
   holderId: string,
@@ -128,21 +130,22 @@ const overview: ScopeAssignmentsOverview = {
 
 function scopesTree(client: ApiClient) {
   const query = new QueryClient();
-  query.setQueryData(["data-scope-overview", scopesApi.apiBaseUrl, scopesApi.authScope], overview);
-  query.setQueryData(
-    ["service-principals", scopesApi.apiBaseUrl, scopesApi.authScope],
-    [
-      {
-        principal: { id: "sp-1", displayLabel: "Nightly import", status: "active" },
-        credentials: []
-      }
-    ]
-  );
+  query.setQueryData(scopesKeys.dataScopeOverview(), overview);
+  query.setQueryData(scopesKeys.servicePrincipals(), [
+    {
+      principal: { id: "sp-1", displayLabel: "Nightly import", status: "active" },
+      credentials: []
+    }
+  ]);
   return createElement(QueryClientProvider, {
     client: query,
-    children: createElement(TranslationProvider, {
-      locale: "en",
-      children: createElement(DataScopes, { api: { ...scopesApi, client }, userId: "admin" })
+    children: createElement(InstanceProvider, {
+      apiBaseUrl: scopesApi.apiBaseUrl,
+      client,
+      children: createElement(TranslationProvider, {
+        locale: "en",
+        children: createElement(DataScopes, { userId: "admin" })
+      })
     })
   });
 }

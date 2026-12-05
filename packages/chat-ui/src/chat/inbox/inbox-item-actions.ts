@@ -1,9 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { ApprovalRequestView, DraftAttachment } from "@work-shape/catalyst-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
+import { useInstance } from "../../shared/api/instance";
 import {
-  APPROVAL_AUTH_SCOPE,
   useApprovalRequestActions,
   type ApprovalActionFailure,
   type ApprovalDecisionInput
@@ -42,7 +40,7 @@ export function useInboxItemActions(
   item: ApprovalRequestView | undefined
 ): InboxItemActions {
   const { t } = useTranslation();
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { keys } = useInstance();
   const originConversationId = item?.origin?.conversationId;
   const openConversationId = useAttachmentContentContext()?.selectedConversationId;
   // Absent while the open conversation cannot take a message, a running run included.
@@ -50,7 +48,6 @@ export function useInboxItemActions(
   const revisionHost = useApprovalRevisionHost();
   const queryClient = useQueryClient();
   const composerDraftText = useWorkspaceDraftController().draftFor({
-    authScope: APPROVAL_AUTH_SCOPE,
     conversationId: openConversationId
   });
   const revisionPlan = item
@@ -62,9 +59,6 @@ export function useInboxItemActions(
       })
     : undefined;
   const actions = useApprovalRequestActions({
-    apiBaseUrl,
-    authScope: APPROVAL_AUTH_SCOPE,
-    client,
     requestId: itemId,
     originConversationId,
     onDecided(decision) {
@@ -101,9 +95,8 @@ export function useInboxItemActions(
         // The composer's own list, in every state. A file still uploading is
         // not in it yet, but blocks sending and so leaves `sendMessage` absent.
         draftAttachmentCount:
-          queryClient.getQueryData<DraftAttachment[]>(
-            workspaceQueryKeys.draftAttachments(apiBaseUrl, APPROVAL_AUTH_SCOPE, openConversationId)
-          )?.length ?? 0
+          queryClient.getQueryData<DraftAttachment[]>(keys.draftAttachments(openConversationId))
+            ?.length ?? 0
       });
       if (followUp) {
         // The comment is in the decision the agent reads; this only starts the run.

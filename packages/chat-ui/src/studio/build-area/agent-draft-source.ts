@@ -7,7 +7,6 @@ import type {
   SkillDraft
 } from "@work-shape/catalyst-api-client";
 import { invalidateOfferedAgents } from "../../shared/api/agent-placement-mutations";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import type { SharedDraftKind } from "../../shared/build-rights";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import { useSettingsPage } from "../../shared/settings-page-context";
@@ -16,6 +15,7 @@ import { readDraftRefusal, type AgentDraftRefusal } from "./agent-draft-model";
 import type { AgentAvailabilityForm } from "./asset-form-model";
 import type { DraftDecision } from "./build-data";
 import { instanceSentence } from "./build-refusals";
+import { useInstance } from "../../shared/api/instance";
 
 type Translate = TranslationContextValue["t"];
 
@@ -152,23 +152,20 @@ export function useAgentDraft(input: {
   /** Reads the agent again after a Publish or a Discard. */
   reload(): Promise<unknown>;
 }): AgentDraftSource {
-  const { apiBaseUrl, authScope, client, user } = useSettingsPage();
+  const { client, user } = useSettingsPage();
+  const { keys } = useInstance();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<DraftDecision>();
   const [answered, setAnswered] = useState<AnsweredRevision>();
   const { kind: assetKind = "agent", agent, workspaceId, enabled, reload } = input;
   const scope = workspaceId === undefined ? {} : { workspaceId };
-  const queryKey = (
-    assetKind === "skill" ? workspaceQueryKeys.skillDraft : workspaceQueryKeys.agentDraft
-  )(apiBaseUrl, authScope, agent ?? "", workspaceId);
-  const reads = enabled && agent !== undefined;
-  const offerKey = workspaceQueryKeys.agentUnsetOffer(
-    apiBaseUrl,
-    authScope,
+  const queryKey = (assetKind === "skill" ? keys.skillDraft : keys.agentDraft)(
     agent ?? "",
     workspaceId
   );
+  const reads = enabled && agent !== undefined;
+  const offerKey = keys.agentUnsetOffer(agent ?? "", workspaceId);
   const [unsetOffer, setUnsetOffer] = useState(() =>
     queryClient.getQueryData<UnsetOffer>(offerKey)
   );
@@ -240,7 +237,7 @@ export function useAgentDraft(input: {
         // The published draft is the live agent, which the lists of offered agents also show.
         // The page does not wait for them, as a save in Build does not.
         if (kind === "publish" && assetKind !== "skill") {
-          invalidateOfferedAgents(queryClient, apiBaseUrl, authScope).catch(() => undefined);
+          invalidateOfferedAgents(queryClient, keys).catch(() => undefined);
         }
         await reload();
       },

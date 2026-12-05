@@ -76,7 +76,6 @@ async function mountDraft(input: { reload?: () => Promise<unknown> } = {}) {
   const config = createTestConfig();
   const settings: SettingsPageContextValue = {
     apiBaseUrl: URL_OF_INSTANCE,
-    authScope: "draft-test",
     client: createApiClient({ baseUrl: URL_OF_INSTANCE, fetchImpl }),
     user: settingsUser(),
     config: safeConfigSchema.parse(

@@ -1,8 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { OperationInput } from "@work-shape/catalyst-api-client";
+import { useInstance } from "../../shared/api/instance";
 import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { useEmbeddedSession } from "../../shared/embedded-session";
-import { APPROVAL_AUTH_SCOPE } from "../../shared/api/approval-request-api";
 import { toolDecisionFailure } from "./tool-decision-model";
 
 export type ToolDecisionInput = OperationInput<"operations.decide">["body"];
@@ -37,10 +37,10 @@ export function useWaitingOperationRunQuery(operationRunId: string): {
   /** The run's answer is still awaited: the card holds its buttons until it knows. */
   held: boolean;
 } {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const embedded = useEmbeddedSession();
   const run = useQuery({
-    queryKey: ["operation-runs", apiBaseUrl, APPROVAL_AUTH_SCOPE, operationRunId] as const,
+    queryKey: keys.operationRun(operationRunId),
     queryFn: () => client.operations.get_run({ params: { runId: operationRunId } }),
     enabled: !embedded,
     retry: 1

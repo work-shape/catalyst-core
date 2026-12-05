@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ApiClient, SharedFromOutsideListItem } from "@work-shape/catalyst-api-client";
 import { retryUnlessRefused } from "./workspace-queries";
-import { workspaceQueryKeys } from "./workspace-query-keys";
+import { useInstance } from "./instance";
 
 /**
  * How many chats shared from outside the rail and the palette show: the first page, latest
@@ -11,9 +11,6 @@ import { workspaceQueryKeys } from "./workspace-query-keys";
 const SHARED_FROM_OUTSIDE_LIMIT = 20;
 
 interface SharedFromOutsideInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   /** The session has workspaces: an embedded one reads no list of chats shared with it. */
   enabled: boolean;
 }
@@ -46,9 +43,10 @@ export function useSharedFromOutsideQuery(
     openOutsideConversationId?: string | undefined;
   }
 ) {
-  const { client, openOutsideConversationId } = input;
+  const { client, keys } = useInstance();
+  const { openOutsideConversationId } = input;
   const query = useQuery({
-    queryKey: workspaceQueryKeys.sharedFromOutside(input.apiBaseUrl, input.authScope, ""),
+    queryKey: keys.sharedFromOutside(""),
     queryFn: ({ signal }) => readSharedFromOutside(client, "", signal),
     enabled: input.enabled,
     retry: retryUnlessRefused
@@ -79,9 +77,10 @@ export function useSharedFromOutsideQuery(
 export function useSharedFromOutsideSearchQuery(
   input: SharedFromOutsideInput & { titleQuery: string }
 ) {
-  const { client, titleQuery } = input;
+  const { client, keys } = useInstance();
+  const { titleQuery } = input;
   return useQuery({
-    queryKey: workspaceQueryKeys.sharedFromOutside(input.apiBaseUrl, input.authScope, titleQuery),
+    queryKey: keys.sharedFromOutside(titleQuery),
     queryFn: ({ signal }) => readSharedFromOutside(client, titleQuery, signal),
     enabled: input.enabled && titleQuery !== "",
     placeholderData: keepPreviousData,

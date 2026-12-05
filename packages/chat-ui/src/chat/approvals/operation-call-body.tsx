@@ -15,8 +15,8 @@ import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { operationOriginLabelKeys } from "../../shared/operations-model";
 import { formatApprovalDate } from "./approval-request-model";
 import { ConfirmationLead } from "./confirmation-lead";
+import { useInstance } from "../../shared/api/instance";
 import { useOptionalWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import {
   currentRow,
   dataStoreRowChange,
@@ -502,15 +502,10 @@ function ReadRowChange({
   query: NonNullable<ReturnType<typeof keyedRowsQuery>>;
   api: NonNullable<ReturnType<typeof useOptionalWorkspaceApiClient>>;
 }) {
+  const { keys } = useInstance();
   const read = useQuery({
     // Under the Data Store reads, so a write of the store reads the rows again.
-    queryKey: [
-      ...workspaceQueryKeys.dataStores(api.apiBaseUrl),
-      "keyed-rows",
-      change.store,
-      query.sql,
-      query.parameters
-    ],
+    queryKey: keys.dataStoreKeyedRows(change.store, query.sql, query.parameters),
     queryFn: ({ signal }) =>
       api.client.data_stores.query({ params: { store: change.store }, body: query, signal }),
     retry: false

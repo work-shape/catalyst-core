@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ConversationCost } from "@work-shape/catalyst-api-client";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useInstance } from "../../shared/api/instance";
 import { retryUnlessRefused } from "../../shared/api/workspace-queries";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
-import { WORKSPACE_AUTH_SCOPE } from "../workspace/workspace-chat-state";
 
 /**
  * The line "Cost so far" of the context indicator (LU-7). It mounts with the open hover card and
@@ -13,9 +11,9 @@ import { WORKSPACE_AUTH_SCOPE } from "../workspace/workspace-chat-state";
  */
 export function ConversationCostLine({ conversationId }: { conversationId: string }) {
   const i18n = useTranslation();
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const query = useQuery({
-    queryKey: workspaceQueryKeys.conversationCost(apiBaseUrl, WORKSPACE_AUTH_SCOPE, conversationId),
+    queryKey: keys.conversationCost(conversationId),
     queryFn: () => client.conversations.cost.get({ params: { conversationId } }),
     retry: retryUnlessRefused
   });

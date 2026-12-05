@@ -84,7 +84,6 @@ export function buildPageSettings(
   );
   return {
     apiBaseUrl: URL_OF_INSTANCE,
-    authScope: "build-page",
     client: createApiClient({ baseUrl: URL_OF_INSTANCE, fetchImpl }),
     user: user ?? settingsUser(),
     config: {

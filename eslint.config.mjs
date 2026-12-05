@@ -30,6 +30,27 @@ export default [
     files: ["tests/support/chat-ui/**"],
     rules: { "import-x/no-relative-packages": "off" }
   },
+  {
+    // One registry writes every chat-ui query key, so an invalidation names an entry instead of
+    // repeating a prefix that has to match a key written elsewhere.
+    files: ["packages/chat-ui/src/**/*.{ts,tsx}"],
+    ignores: ["packages/chat-ui/src/shared/api/query-keys.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...[
+          "Property[key.name=/^(queryKey|mutationKey)$/] ArrayExpression",
+          "CallExpression[callee.property.name=/^(invalidateQueries|refetchQueries|removeQueries|cancelQueries|resetQueries|fetchQuery|prefetchQuery|ensureQueryData|getQueryData|setQueryData|getQueriesData|setQueriesData|getQueryState)$/] > ArrayExpression.arguments:first-child",
+          "VariableDeclarator[id.name=/(^k|K)ey$|^scope$/] > ArrayExpression",
+          "VariableDeclarator[id.name=/(^k|K)ey$|^scope$/] > TSAsExpression > ArrayExpression"
+        ].map((selector) => ({
+          selector,
+          message:
+            "Write query keys in packages/chat-ui/src/shared/api/query-keys.ts and use them through useInstance().keys."
+        }))
+      ]
+    }
+  },
   { rules: { "catalyst/retired-terms": "error" } },
   {
     // Release tooling reuses the kit in this checkout before its package is published.

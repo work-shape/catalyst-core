@@ -16,7 +16,7 @@ import {
   routeConversationId,
   subagentState,
   takeToolCallReveal,
-  workspaceQueryKeys,
+  createQueryKeys,
   WorkspaceUiStateProvider,
   workspaceRouteFromPath,
   workspaceRoutePath,
@@ -101,7 +101,7 @@ describe("the card of a run_agent call", () => {
   ): string {
     const queryClient = new QueryClient();
     queryClient.setQueryData(
-      workspaceQueryKeys.conversationSubagents(API_BASE_URL, "standalone", "conv_1"),
+      createQueryKeys(API_BASE_URL).conversationSubagents("conv_1"),
       subagents
     );
     return inGerman(

@@ -20,10 +20,9 @@ import {
   ApprovalRevisionHostProvider,
   createTranslationContext,
   FrameApprovalWait,
-  inboxListQueryKey,
   LivePagePreview,
   tellRefusal,
-  workspaceQueryKeys
+  createQueryKeys
 } from "./support/chat-ui";
 import {
   callResultMessage,
@@ -1095,7 +1094,7 @@ describe("the notice over a frame whose call waits", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity, retry: false } }
     });
-    client.setQueryData(inboxListQueryKey(API, "standalone", "mine"), requests);
+    client.setQueryData(createQueryKeys(API).approvalRequests.inbox("mine"), requests);
     const onEnd = vi.fn();
     const openRoute = vi.fn();
     await act(async () =>
@@ -1141,7 +1140,9 @@ describe("the notice over a frame whose call waits", () => {
     const decided = await show([held("pending")]);
     expect(overlay()).not.toBeNull();
     await act(async () => {
-      decided.client.setQueryData(inboxListQueryKey(API, "standalone", "mine"), [held("rejected")]);
+      decided.client.setQueryData(createQueryKeys(API).approvalRequests.inbox("mine"), [
+        held("rejected")
+      ]);
       // The query tells its readers on the next tick.
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
@@ -1157,7 +1158,7 @@ describe("the notice over a frame whose call waits", () => {
     const queries = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity, retry: false } }
     });
-    queries.setQueryData(inboxListQueryKey(API, "standalone", "mine"), []);
+    queries.setQueryData(createQueryKeys(API).approvalRequests.inbox("mine"), []);
     // The signed-in person is cached, so the only call the page makes is its action.
     const anna: ApiUser = {
       id: "anna",
@@ -1169,7 +1170,7 @@ describe("the notice over a frame whose call waits", () => {
       clientInstanceId: "client_1",
       authSource: "test"
     };
-    queries.setQueryData(workspaceQueryKeys.me(API), anna);
+    queries.setQueryData(createQueryKeys(API).me(), anna);
     await act(async () =>
       root.render(
         shell(

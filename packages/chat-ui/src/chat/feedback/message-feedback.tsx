@@ -4,7 +4,7 @@ import { ApiError, type OwnFeedback, type SafeConfig } from "@work-shape/catalys
 import { FEEDBACK_TEXT_MAX_LENGTH } from "@work-shape/catalyst-core";
 import { Button, Checkbox, Field, InlineError, Textarea } from "@work-shape/catalyst-ui";
 import { useOwnFeedbackMutations, useOwnFeedbackQuery } from "../../shared/api/feedback";
-import { useOptionalWorkspaceApiClient } from "../../shared/api/workspace-api-client";
+import { useOptionalInstance } from "../../shared/api/instance";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
 
 // Feedback under an agent's answer (LU-4): a "Feedback" action beside copy opens a field and a
@@ -52,10 +52,7 @@ export function useMessageFeedback(
 
 /** The person's comment on the answer, once the list of the conversation has arrived. */
 function useOwnFeedback(state: MessageFeedbackState) {
-  const api = useOptionalWorkspaceApiClient();
   const query = useOwnFeedbackQuery({
-    apiBaseUrl: api?.apiBaseUrl ?? "",
-    client: api?.client,
     conversationId: state.setup.conversationId,
     enabled: true
   });
@@ -224,14 +221,12 @@ function FeedbackForm({ state, editing }: { state: MessageFeedbackState; editing
 
 function useMutationsOf(state: MessageFeedbackState) {
   const { t } = useTranslation();
-  const api = useOptionalWorkspaceApiClient();
+  const { client } = useOptionalInstance();
   const mutations = useOwnFeedbackMutations({
-    apiBaseUrl: api?.apiBaseUrl ?? "",
-    client: api?.client,
     conversationId: state.setup.conversationId,
     heldMessage: t("feedback.waitsForApproval")
   });
-  return api ? mutations : undefined;
+  return client ? mutations : undefined;
 }
 
 /** What a failed change says: a handled comment stays as it is, anything else failed. */

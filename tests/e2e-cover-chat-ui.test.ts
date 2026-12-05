@@ -23,7 +23,8 @@ import {
   useConversationListRefresh,
   useUnreadableDockConversation,
   useWorkspaceDock,
-  workspaceQueryKeys
+  createQueryKeys,
+  InstanceProvider
 } from "./support/chat-ui";
 import { TranslationProvider } from "./support/chat-ui/shared";
 import { platformContext } from "./chat-ui-build-fixtures";
@@ -448,10 +449,7 @@ it("opens the gallery route for an administrator and redirects a plain member wi
   const queryClient = new QueryClient();
   const { client } = recordedApiClient(() => platformContext());
   const apiBaseUrl = "https://chat.example";
-  queryClient.setQueryData(
-    workspaceQueryKeys.platformContext(apiBaseUrl, "workspace"),
-    platformContext()
-  );
+  queryClient.setQueryData(createQueryKeys(apiBaseUrl).platformContext(), platformContext());
   const goToDefaultChat = vi.fn();
   const noop = () => undefined;
   const user: ApiUser = {
@@ -467,7 +465,6 @@ it("opens the gallery route for an administrator and redirects a plain member wi
   function Route({ viewer }: { viewer: ApiUser }) {
     const model = useControlPlaneModel({
       apiBaseUrl,
-      authScope: "workspace",
       client,
       user: viewer,
       config: undefined,
@@ -501,7 +498,7 @@ it("opens the gallery route for an administrator and redirects a plain member wi
         createElement(
           QueryClientProvider,
           { client: queryClient },
-          createElement(Route, { viewer })
+          createElement(InstanceProvider, { apiBaseUrl, client }, createElement(Route, { viewer }))
         )
       );
     });

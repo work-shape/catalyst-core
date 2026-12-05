@@ -398,7 +398,7 @@ describe("saving where an agent is available", () => {
       saved: { mode: "selected", personalWorkspaces: false, collaborationWorkspaceIds: [] },
       workspaces,
       dependencies: {
-        key: ["test-dependencies"],
+        key: () => ["test-dependencies"],
         read: async (form) => {
           previews.push(form);
           return { missing, administrators: ["Ana Admin"] };
@@ -559,7 +559,6 @@ describe("what the page asks of the instance", () => {
     const testConfig = createTestConfig();
     const settings: SettingsPageContextValue = {
       apiBaseUrl: URL_OF_INSTANCE,
-      authScope: "avail-test",
       client: createApiClient({ baseUrl: URL_OF_INSTANCE, fetchImpl }),
       user: settingsUser(),
       config: safeConfigSchema.parse(

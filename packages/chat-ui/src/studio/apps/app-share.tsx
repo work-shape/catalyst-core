@@ -1,8 +1,7 @@
 import { useContext, useMemo } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { APP_ASSET_KIND, type Asset } from "@work-shape/catalyst-api-client";
-import { useOptionalWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useOptionalInstance } from "../../shared/api/instance";
 import { useAssetShare, type AssetShare } from "../build-area/asset-share";
 import { createAssetShareSource } from "../build-area/asset-share-model";
 import { appRightsOn } from "./app-model";
@@ -16,22 +15,22 @@ import { useAppsHost } from "./apps-host";
 export function useAppShare(app: string, record: Asset | undefined, title: string): AssetShare {
   const host = useAppsHost();
   // Outside a signed-in shell, as over samples, nothing moves: there is no "Teilen…".
-  const api = useOptionalWorkspaceApiClient();
+  const { client, keys } = useOptionalInstance();
   const queryClient = useContext(QueryClientContext);
   const source = useMemo(
     () =>
-      api &&
+      client &&
       queryClient &&
-      createAssetShareSource(api.client, () => {
+      createAssetShareSource(client, () => {
         queryClient
           .invalidateQueries({
-            queryKey: workspaceQueryKeys.assets(api.apiBaseUrl, "standalone"),
+            queryKey: keys.assets(),
             // onMoved opens the destination. The still-mounted old address is gone.
             refetchType: "none"
           })
           .catch(() => undefined);
       }),
-    [api, queryClient]
+    [client, keys, queryClient]
   );
   return useAssetShare({
     source,

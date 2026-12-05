@@ -20,7 +20,7 @@ import {
   UiRoot
 } from "@work-shape/catalyst-ui";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { workspaceQueryKeys } from "../shared/api/workspace-query-keys";
+import { createQueryKeys } from "../shared/api/query-keys";
 import { useTranslation, type TranslationContextValue } from "../shared/i18n";
 import {
   readSystemThemeMode,
@@ -81,8 +81,10 @@ export function LoginPanel({
   const [trustBrowser, setTrustBrowser] = useState(false);
   const [systemThemeMode, setSystemThemeMode] = useState(() => readSystemThemeMode());
   const client = useMemo(() => createApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  // Before sign-in no instance is provided: the panel reads with a client of its own.
+  const keys = useMemo(() => createQueryKeys(apiBaseUrl), [apiBaseUrl]);
   const brandingQuery = useQuery({
-    queryKey: workspaceQueryKeys.branding(apiBaseUrl, localePreference),
+    queryKey: keys.branding(localePreference),
     queryFn: () => client.branding.get({ query: { locale: localePreference } }),
     retry: false
   });

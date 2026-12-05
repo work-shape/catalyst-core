@@ -80,16 +80,12 @@ interface KeyOffer {
  * code the CLI shows. The CLI sends the person here as `?code=ABCD-EFGH`.
  */
 export function ApiKeysPage() {
-  const { apiBaseUrl, authScope, client, user } = useSettingsPage();
+  const { apiBaseUrl, user } = useSettingsPage();
   const { t } = useTranslation();
   const keyProblem = useKeyProblem();
-  const api = { apiBaseUrl, authScope, client };
-  const keysQuery = useOwnApiKeysQuery({ ...api, enabled: true });
-  const contextQuery = usePlatformContextQuery({ ...api, enabled: true });
-  const mutations = useOwnApiKeyMutations({
-    ...api,
-    heldMessage: t("apiAccessWaitsForApproval")
-  });
+  const keysQuery = useOwnApiKeysQuery({ enabled: true });
+  const contextQuery = usePlatformContextQuery({ enabled: true });
+  const mutations = useOwnApiKeyMutations({ heldMessage: t("apiAccessWaitsForApproval") });
   const context = contextQuery.data;
   const offer: KeyOffer = {
     everywhere: {
@@ -254,7 +250,6 @@ function ConnectCli({
     body: ConfirmConnectCodeRequest
   ): Promise<{ leftOutScopes?: readonly string[] }>;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
   const keyProblem = useKeyProblem();
   const [code, setCode] = useState(initialCode);
@@ -263,9 +258,6 @@ function ConnectCli({
   const [leftOut, setLeftOut] = useState<readonly string[]>([]);
   const complete = isCompleteConnectCode(code);
   const lookup = useConnectCodeQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     userCode: complete ? code : ""
   });
 

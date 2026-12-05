@@ -1,5 +1,4 @@
 import type {
-  ApiClient,
   CollaborationWorkspaceWithRole,
   ConversationListItem
 } from "@work-shape/catalyst-api-client";
@@ -15,16 +14,7 @@ import {
 } from "./create-collaboration-workspace-dialog";
 import { MoveConversationDialog } from "./move-conversation-dialog";
 
-interface CollaborationWorkspaceSurfaceInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
-
 export function CollaborationWorkspacePanel({
-  apiBaseUrl,
-  authScope,
-  client,
   userLabel,
   collaborationWorkspaces,
   activeCollaborationWorkspaceId,
@@ -32,7 +22,7 @@ export function CollaborationWorkspacePanel({
   onClose,
   onCollaborationWorkspaceCreated,
   onConversationMoved
-}: CollaborationWorkspaceSurfaceInput & {
+}: {
   userLabel: string;
   collaborationWorkspaces: CollaborationWorkspaceWithRole[];
   activeCollaborationWorkspaceId: string | undefined;
@@ -45,9 +35,6 @@ export function CollaborationWorkspacePanel({
     <>
       {dialog.kind === "move-conversation" ? (
         <MoveConversationSurface
-          apiBaseUrl={apiBaseUrl}
-          authScope={authScope}
-          client={client}
           collaborationWorkspaces={collaborationWorkspaces}
           activeCollaborationWorkspaceId={activeCollaborationWorkspaceId}
           userLabel={userLabel}
@@ -61,29 +48,16 @@ export function CollaborationWorkspacePanel({
       ) : null}
       {dialog.kind === "create" ? (
         <CreateCollaborationWorkspaceSurface
-          apiBaseUrl={apiBaseUrl}
-          authScope={authScope}
-          client={client}
           onClose={onClose}
           onCreated={onCollaborationWorkspaceCreated}
         />
       ) : null}
-      {dialog.kind === "browse" ? (
-        <BrowseCollaborationWorkspacesSurface
-          apiBaseUrl={apiBaseUrl}
-          authScope={authScope}
-          client={client}
-          onClose={onClose}
-        />
-      ) : null}
+      {dialog.kind === "browse" ? <BrowseCollaborationWorkspacesSurface onClose={onClose} /> : null}
     </>
   );
 }
 
 function MoveConversationSurface({
-  apiBaseUrl,
-  authScope,
-  client,
   collaborationWorkspaces,
   activeCollaborationWorkspaceId,
   userLabel,
@@ -93,7 +67,7 @@ function MoveConversationSurface({
   movedByCreator,
   onClose,
   onMoved
-}: CollaborationWorkspaceSurfaceInput & {
+}: {
   collaborationWorkspaces: CollaborationWorkspaceWithRole[];
   activeCollaborationWorkspaceId: string | undefined;
   userLabel: string;
@@ -105,9 +79,6 @@ function MoveConversationSurface({
   onMoved(conversationId: string, destinationCollaborationWorkspaceId: string): void;
 }) {
   const moveConversation = useMoveConversationMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     sourceCollaborationWorkspaceId: activeCollaborationWorkspaceId
   });
   const { errorMessage, clearError, reportError } = useCollaborationWorkspaceActionError();
@@ -143,20 +114,13 @@ function MoveConversationSurface({
 }
 
 function CreateCollaborationWorkspaceSurface({
-  apiBaseUrl,
-  authScope,
-  client,
   onClose,
   onCreated
-}: CollaborationWorkspaceSurfaceInput & {
+}: {
   onClose(): void;
   onCreated(collaborationWorkspaceId: string): void;
 }) {
-  const { createCollaborationWorkspace } = useCollaborationWorkspaceMutations({
-    apiBaseUrl,
-    authScope,
-    client
-  });
+  const { createCollaborationWorkspace } = useCollaborationWorkspaceMutations();
   const { errorMessage, clearError, reportError } = useCollaborationWorkspaceActionError();
 
   function create(values: CreateCollaborationWorkspaceValues) {
@@ -191,23 +155,11 @@ function CreateCollaborationWorkspaceSurface({
   );
 }
 
-function BrowseCollaborationWorkspacesSurface({
-  apiBaseUrl,
-  authScope,
-  client,
-  onClose
-}: CollaborationWorkspaceSurfaceInput & { onClose(): void }) {
+function BrowseCollaborationWorkspacesSurface({ onClose }: { onClose(): void }) {
   const directoryQuery = useCollaborationWorkspaceDirectoryQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     enabled: true
   });
-  const { requestCollaborationWorkspaceAccess } = useCollaborationWorkspaceMutations({
-    apiBaseUrl,
-    authScope,
-    client
-  });
+  const { requestCollaborationWorkspaceAccess } = useCollaborationWorkspaceMutations();
   const { errorMessage, clearError, reportError } = useCollaborationWorkspaceActionError();
 
   return (

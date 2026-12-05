@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { listAll } from "@work-shape/catalyst-api-client";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
+import { useInstance } from "../../shared/api/instance";
+import type { QueryKeys } from "../../shared/api/query-keys";
 import {
   runGoing,
   type ScheduledRun,
@@ -37,11 +38,14 @@ export function runsRefreshMs(
   return awaiting || runs.some(runGoing) ? RUNS_REFRESH_MS : IDLE_REFRESH_MS;
 }
 
-function useScheduledSource(): { source: ScheduledStartsSource; key: readonly string[] } {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+function useScheduledSource(): {
+  source: ScheduledStartsSource;
+  key: QueryKeys["scheduledStarts"];
+} {
+  const { client, keys } = useInstance();
   return useMemo(
-    () => ({ source: createScheduledStartsSource(client), key: ["scheduled-starts", apiBaseUrl] }),
-    [apiBaseUrl, client]
+    () => ({ source: createScheduledStartsSource(client), key: keys.scheduledStarts }),
+    [client, keys]
   );
 }
 
@@ -59,7 +63,7 @@ export interface ScheduledList {
 export function useScheduledList(workspaceId: string): ScheduledList {
   const { source, key } = useScheduledSource();
   const query = useInfiniteQuery({
-    queryKey: [...key, "list", workspaceId],
+    queryKey: key.list(workspaceId),
     queryFn: ({ pageParam, signal }) =>
       source.list(
         workspaceId,
@@ -98,7 +102,7 @@ export function useScheduledRuns(
 ): ScheduledRuns {
   const { source, key } = useScheduledSource();
   const query = useQuery({
-    queryKey: [...key, "runs", scheduledStartId],
+    queryKey: key.runs(scheduledStartId),
     queryFn: ({ signal }) => source.runs(scheduledStartId, { limit: RECENT_RUNS }, signal),
     refetchInterval: (current) => runsRefreshMs(current.state.data?.items ?? [], awaitingAfter)
   });
@@ -120,7 +124,7 @@ export function useOwnScheduledStart(scheduledStartId: string): {
 } {
   const { source, key } = useScheduledSource();
   const query = useQuery({
-    queryKey: [...key, "own", scheduledStartId],
+    queryKey: key.own(scheduledStartId),
     queryFn: async ({ signal }) => {
       const starts = await listAll((paging) => source.list(undefined, paging, signal));
       return starts.find((start) => start.id === scheduledStartId) ?? null;
@@ -136,11 +140,11 @@ export function useScheduledWrites(workspaceId: string) {
   // A change shows on the page and in every confirmation that names a saved one.
   const refreshList = () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: [...key, "list"] }),
-      queryClient.invalidateQueries({ queryKey: [...key, "own"] })
+      queryClient.invalidateQueries({ queryKey: key.listScope() }),
+      queryClient.invalidateQueries({ queryKey: key.ownScope() })
     ]);
   const refreshRuns = (scheduledStartId: string) =>
-    queryClient.invalidateQueries({ queryKey: [...key, "runs", scheduledStartId] });
+    queryClient.invalidateQueries({ queryKey: key.runs(scheduledStartId) });
   return {
     save: useMutation({
       mutationFn: (input: { scheduledStartId?: string; values: ScheduledStartInput }) =>

@@ -23,7 +23,6 @@ import {
   useProjectQuery,
   useProjectSetupQuery
 } from "../../shared/api/projects";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { useWorkspaceMeQuery } from "../../shared/api/workspace-queries";
 import type { BuildWorkspace } from "../../shared/build-rights";
 import { conversationTitle } from "../../shared/conversation-title";
@@ -499,7 +498,7 @@ function ProjectStartMenu({
   onDrawer(drawer: ProjectDrawer): void;
 }) {
   const { t } = useTranslation();
-  const me = useWorkspaceMeQuery(useWorkspaceApiClient());
+  const me = useWorkspaceMeQuery();
   const setup = useProjectSetupQuery(project.id).data;
   return (
     <DropdownMenu>

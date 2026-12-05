@@ -4,9 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
 import { ArrowLeft } from "lucide-react";
 import { Button, NotFound, Spinner } from "@work-shape/catalyst-ui";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
+import { useInstance } from "../../shared/api/instance";
 import { useWorkspaceThreadQuery } from "../../shared/api/workspace-queries";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { useTranslation } from "../../shared/i18n";
 import type { WorkspaceRoute } from "../../shared/routes";
 import { apiErrorStatus } from "../../shared/workspace-utils";
@@ -21,7 +20,6 @@ import {
 } from "../assistant/assistant-ui-adapter";
 import { isLiveRunStatus } from "../conversation/conversation-controller-state";
 import { useConversationController } from "../conversation/use-conversation-controller";
-import { WORKSPACE_AUTH_SCOPE } from "../workspace/workspace-chat-state";
 import { useWorkspaceRouteState } from "../workspace/workspace-ui-state";
 import { SubagentLine } from "./subagent-card";
 import { requestToolCallReveal, subagentState } from "./subagent-model";
@@ -36,15 +34,12 @@ type SubagentThreadRoute = Extract<WorkspaceRoute, { kind: "subagent-thread" }>;
  */
 export function SubagentThreadView({ route }: { route: SubagentThreadRoute }) {
   const { t } = useTranslation();
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const { showConversation } = useWorkspaceRouteState();
   const refreshSubagents = useRefreshSubagents();
   const { collaborationWorkspaceId, conversationId, threadId } = route;
   const threadQuery = useWorkspaceThreadQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     conversationId: threadId,
     enabled: true
   });
@@ -52,11 +47,8 @@ export function SubagentThreadView({ route }: { route: SubagentThreadRoute }) {
     (item) => item.threadId === threadId
   );
   const refreshSnapshot = useCallback(
-    (id: string) =>
-      queryClient.refetchQueries({
-        queryKey: workspaceQueryKeys.thread(apiBaseUrl, WORKSPACE_AUTH_SCOPE, id)
-      }),
-    [apiBaseUrl, queryClient]
+    (id: string) => queryClient.refetchQueries({ queryKey: keys.thread(id) }),
+    [keys, queryClient]
   );
   const onTerminalObservation = useCallback(
     () => refreshSubagents(conversationId),

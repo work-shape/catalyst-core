@@ -91,12 +91,12 @@ export interface OwnMailboxAdd {
  * whose save was still on its way when it went.
  */
 export function useOwnMailboxAdd(
-  api: { apiBaseUrl: string; authScope: string; client: ApiClient },
+  api: { apiBaseUrl: string; client: ApiClient },
   initial: Partial<Pick<OwnMailboxDraft, "host" | "username" | "port">> = {}
 ): OwnMailboxAdd {
   const { client } = api;
   const { t } = useTranslation();
-  const invalidate = useInvalidatePersonalConnections(api);
+  const invalidate = useInvalidatePersonalConnections();
   const [draft, setDraft] = useState<OwnMailboxDraft>({
     host: initial.host ?? "",
     username: initial.username ?? "",

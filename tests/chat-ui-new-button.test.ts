@@ -63,9 +63,7 @@ describe("building from a workspace whose conversations are shared", () => {
       { locale: "de", collaborationWorkspaceId: "cw_kanzlei", visibility: "private" }
     ]);
     expect(made).toEqual({ id: "conv_private", collaborationWorkspaceId: "cw_kanzlei" });
-    expect(fake.drafts).toEqual([
-      { target: { authScope: "standalone", conversationId: "conv_private" }, text: request }
-    ]);
+    expect(fake.drafts).toEqual([{ target: { conversationId: "conv_private" }, text: request }]);
   });
 
   // A message names no author: the run that answers it does, by its owner and its input.

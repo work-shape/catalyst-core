@@ -11,7 +11,6 @@ import {
   TooltipContent,
   TooltipTrigger
 } from "@work-shape/catalyst-ui";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { useTranslation } from "../../shared/i18n";
 import { approverNamesOf } from "../../studio/build-area/build-refusals";
 import { useInboxItemActions, type InboxItemActions } from "../inbox/inbox-item-actions";
@@ -19,7 +18,6 @@ import { useInboxItemKindLookup } from "../inbox/inbox-item-kinds";
 import { inboxItemSurface } from "../inbox/inbox-item-surface";
 import { useToolDisplayPanel } from "../tools/tool-display-panel";
 import {
-  APPROVAL_AUTH_SCOPE,
   approvalRequestState,
   useApprovalRequestQuery,
   type ApprovalRequestState
@@ -38,11 +36,7 @@ import { isInboxConfirmation } from "./operation-call-preview";
  */
 export function ApprovalRequestCard({ requestId }: { requestId: string }) {
   const { t } = useTranslation();
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
   const query = useApprovalRequestQuery({
-    apiBaseUrl,
-    authScope: APPROVAL_AUTH_SCOPE,
-    client,
     requestId
   });
   const actions = useInboxItemActions(requestId, query.data);

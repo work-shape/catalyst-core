@@ -4,7 +4,7 @@ import {
   type WorkspaceRouteChangeOptions
 } from "./workspace-route";
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
-import { workspaceQueryKeys } from "./api/workspace-query-keys";
+import type { QueryKeys } from "./api/query-keys";
 import { apiErrorStatus } from "./workspace-utils";
 
 /**
@@ -28,8 +28,8 @@ export interface ShellSession {
  * sign-out in another tab, an expired session) names nobody, though the cache keeps the answer
  * before; any other failure, such as no network or a 5xx, keeps the person.
  */
-export function personIdIn(queryClient: QueryClient, apiBaseUrl: string): string | undefined {
-  const state = queryClient.getQueryState(workspaceQueryKeys.me(apiBaseUrl));
+export function personIdIn(queryClient: QueryClient, keys: QueryKeys): string | undefined {
+  const state = queryClient.getQueryState(keys.me());
   if (apiErrorStatus(state?.error) === 401) return undefined;
   const data: unknown = state?.data;
   return typeof data === "object" && data !== null && "id" in data && typeof data.id === "string"
@@ -55,7 +55,7 @@ export function subscribeToShellCache(queryClient: QueryClient, listener: () => 
 export function shellSessionFor(
   session: ShellSession,
   personId: string | undefined,
-  apiBaseUrl: string,
+  keys: QueryKeys,
   startCache: () => QueryClient
 ): ShellSession {
   if (personId === session.personId) return session;
@@ -64,7 +64,7 @@ export function shellSessionFor(
   }
   const queryClient = startCache();
   if (personId !== undefined) {
-    const meKey = workspaceQueryKeys.me(apiBaseUrl);
+    const meKey = keys.me();
     queryClient.setQueryData(meKey, session.queryClient.getQueryState(meKey)?.data);
   }
   return {

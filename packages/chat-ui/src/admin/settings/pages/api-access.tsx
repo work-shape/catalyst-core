@@ -28,7 +28,6 @@ import {
   useServicePrincipalsQuery,
   useWorkspaceUsersQuery
 } from "../../../shared/api/workspace-queries";
-import { workspaceQueryKeys } from "../../../shared/api/workspace-query-keys";
 import { ApiAccessPanel } from "../../control-plane/api-access-panel";
 import { createApiAccessAuthorityKey } from "../../../shared/api/api-access-reveal-controller";
 import {
@@ -40,6 +39,7 @@ import { PersonalApiKeysTable } from "../../control-plane/personal-api-keys-list
 import { useTranslation } from "../../../shared/i18n";
 import { apiErrorMessage } from "../../../shared/workspace-utils";
 import { useSettingsPage } from "../../../shared/settings-page-context";
+import { useInstance } from "../../../shared/api/instance";
 
 /**
  * Instance > API access: the service principals and their keys, with its own data, and every
@@ -48,23 +48,16 @@ import { useSettingsPage } from "../../../shared/settings-page-context";
  * `api_access.manage`.
  */
 export function ApiAccessPage() {
-  const { apiBaseUrl, authScope, client, config, user } = useSettingsPage();
+  const { apiBaseUrl, config, user } = useSettingsPage();
   const { t } = useTranslation();
-  const contextQuery = usePlatformContextQuery({ apiBaseUrl, authScope, client, enabled: true });
+  const contextQuery = usePlatformContextQuery({ enabled: true });
   const may = {
     principals: canManageServicePrincipals(contextQuery.data),
     keys: canManageApiAccess(user)
   };
-  const servicePrincipalsQuery = useServicePrincipalsQuery({
-    apiBaseUrl,
-    authScope,
-    client,
-    enabled: may.principals
-  });
+  const servicePrincipalsQuery = useServicePrincipalsQuery({ enabled: may.principals });
   const apiAccessMutations = useApiAccessMutations({
     apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("apiAccessWaitsForApproval"),
     authorityKey: createApiAccessAuthorityKey({
       apiBaseUrl,
@@ -128,12 +121,9 @@ export function ApiAccessPage() {
 
 /** Every person's own API keys, revoked here by a holder of `api_access.manage`. */
 function PersonalKeysOnInstance() {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
-  const api = { apiBaseUrl, authScope, client };
-  const keysQuery = useInstancePersonalApiKeysQuery({ ...api, enabled: true });
+  const keysQuery = useInstancePersonalApiKeysQuery({ enabled: true });
   const revoke = useRevokePersonalApiKeyMutation({
-    ...api,
     heldMessage: t("apiAccessWaitsForApproval")
   });
 
@@ -173,16 +163,16 @@ function PrincipalRightsOnInstance({
   canMutate: boolean;
 }) {
   const { locale } = useTranslation();
-  const { apiBaseUrl, authScope, client, user } = useSettingsPage();
-  const api = { apiBaseUrl, authScope, client };
+  const { client, keys } = useInstance();
+  const { user } = useSettingsPage();
   const { principal } = detail;
-  const grantsQuery = usePrincipalGrantsQuery({ ...api, principalId: principal.id });
-  const contextQuery = usePlatformContextQuery({ ...api, enabled: true });
+  const grantsQuery = usePrincipalGrantsQuery({ principalId: principal.id });
+  const contextQuery = usePlatformContextQuery({ enabled: true });
   const kinds = principalGrantKinds(contextQuery.data);
   // One list per kind, shared with the Access page: the names of the rows and the dialog's choices.
   const resourceQueries = useQueries({
     queries: kinds.map(({ kind }) => ({
-      queryKey: [...workspaceQueryKeys.assets(apiBaseUrl, authScope), "choice", kind, locale],
+      queryKey: keys.assetChoices(kind, locale),
       queryFn: () =>
         listGrantChoiceAssets(client, { kind, owners: ["instance"], workspaceIds: [], locale }),
       retry: false
@@ -190,17 +180,14 @@ function PrincipalRightsOnInstance({
   });
   const resourcesLoaded = resourceQueries.every((query) => query.data !== undefined);
   const resources = resourceQueries.flatMap((query) => query.data ?? []);
-  const workspacesQuery = useAdministeredCollaborationWorkspacesQuery({ ...api, enabled: true });
+  const workspacesQuery = useAdministeredCollaborationWorkspacesQuery({ enabled: true });
   const workspaces = workspacesQuery.data ?? [];
   // Who gave a right is named only for a reader who may read users. Everyone may read
   // their own entries, so the dialog offers only what they hold.
   const readsUsers = canManageUsers(user);
-  const usersQuery = useWorkspaceUsersQuery({ ...api, enabled: readsUsers });
-  const ownRightsQuery = useEffectivePermissionsQuery({
-    ...api,
-    holderId: user.id
-  });
-  const mutations = usePrincipalGrantMutations({ ...api, principalId: principal.id });
+  const usersQuery = useWorkspaceUsersQuery({ enabled: readsUsers });
+  const ownRightsQuery = useEffectivePermissionsQuery({ holderId: user.id });
+  const mutations = usePrincipalGrantMutations({ principalId: principal.id });
   const failure = loadFailure(grantsQuery.error);
 
   return (

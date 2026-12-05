@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { refusalAskingInstanceAdmin } from "../../admin/settings/ask-instance-admin";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { useWorkspaceMeQuery } from "../../shared/api/workspace-queries";
 import { useTranslation } from "../../shared/i18n";
 import { tellRefusal } from "../../shared/i18n/refusals";
@@ -14,8 +13,7 @@ import type { FrameCallTexts } from "./frame-calls";
  */
 export function useFrameCallTexts(): FrameCallTexts {
   const { t } = useTranslation();
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
-  const instanceAdminName = useWorkspaceMeQuery({ apiBaseUrl, client }).data?.instanceAdminName;
+  const instanceAdminName = useWorkspaceMeQuery().data?.instanceAdminName;
   return useMemo(
     () => ({
       connectionUseDenied: (name, frame) =>

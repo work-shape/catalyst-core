@@ -7,7 +7,8 @@ import {
   type QueryClient
 } from "@tanstack/react-query";
 import type { ApiClient, ConversationListItem } from "@work-shape/catalyst-api-client";
-import { PERSONAL_DEFAULT_CONVERSATION_LIST, workspaceQueryKeys } from "./workspace-query-keys";
+import { useInstance, type Instance } from "./instance";
+import { PERSONAL_DEFAULT_CONVERSATION_LIST, type QueryKeys } from "./query-keys";
 
 /**
  * How many conversations the rail asks for at once: its first rows, and each further page a
@@ -31,12 +32,9 @@ export interface RailConversations {
 }
 
 type ConversationPage = Awaited<ReturnType<ApiClient["conversations"]["list"]>>;
-type RailConversationsKey = ReturnType<typeof workspaceQueryKeys.conversations>;
+type RailConversationsKey = ReturnType<QueryKeys["conversations"]>;
 
-interface RailConversationsInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
+interface RailConversationsInput extends Instance {
   collaborationWorkspaceId: string | undefined;
   collaborationWorkspacesAvailable: boolean;
   enabled: boolean;
@@ -105,14 +103,15 @@ export function withOlderPage(
   };
 }
 
+/** The workspace whose list the rail shows, or the one list of a session without workspaces. */
+function listOf(input: RailConversationsInput): string | undefined {
+  return input.collaborationWorkspacesAvailable
+    ? input.collaborationWorkspaceId
+    : PERSONAL_DEFAULT_CONVERSATION_LIST;
+}
+
 export function railConversationsQueryOptions(input: RailConversationsInput) {
-  const queryKey = workspaceQueryKeys.conversations(
-    input.apiBaseUrl,
-    input.authScope,
-    input.collaborationWorkspacesAvailable
-      ? input.collaborationWorkspaceId
-      : PERSONAL_DEFAULT_CONVERSATION_LIST
-  );
+  const queryKey = input.keys.conversations(listOf(input));
   return {
     queryKey,
     queryFn: async ({ client }: { client: QueryClient }) =>
@@ -163,40 +162,20 @@ export function updateRailConversations(
 }
 
 /** The rail's conversations of a workspace, and the way to the older ones. */
-export function useRailConversations(input: RailConversationsInput) {
+export function useRailConversations(input: Omit<RailConversationsInput, keyof Instance>) {
   const queryClient = useQueryClient();
-  const {
-    apiBaseUrl,
-    authScope,
-    client,
-    collaborationWorkspaceId,
-    collaborationWorkspacesAvailable,
-    enabled
-  } = input;
+  const { client, keys } = useInstance();
+  const { collaborationWorkspaceId, collaborationWorkspacesAvailable, enabled } = input;
   const source = useMemo(
-    () => ({
-      apiBaseUrl,
-      authScope,
-      client,
-      collaborationWorkspaceId,
-      collaborationWorkspacesAvailable,
-      enabled
-    }),
-    [
-      apiBaseUrl,
-      authScope,
-      client,
-      collaborationWorkspaceId,
-      collaborationWorkspacesAvailable,
-      enabled
-    ]
+    () => ({ client, keys, collaborationWorkspaceId, collaborationWorkspacesAvailable, enabled }),
+    [client, keys, collaborationWorkspaceId, collaborationWorkspacesAvailable, enabled]
   );
   const options = useMemo(() => railConversationsQueryOptions(source), [source]);
   const { queryKey } = options;
   const query = useQuery(options);
   const older = useMutation({
     // Another workspace starts without the state of this one's last request.
-    mutationKey: [...queryKey, "older"],
+    mutationKey: keys.olderConversations(listOf(source)),
     mutationFn: () => loadOlderRailConversations(queryClient, source)
   });
   // The row that loads a page asks when it scrolls into view and when it is pressed, which

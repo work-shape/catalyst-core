@@ -6,7 +6,7 @@ import {
   currentUserUpdateOptions,
   latestSavingLocale,
   savingLocaleFilters,
-  workspaceQueryKeys
+  createQueryKeys
 } from "./support/chat-ui";
 
 // REH-900: the language a person picks is kept with their account, so the instance writes to
@@ -60,10 +60,7 @@ function saves(
 ) {
   return new MutationObserver(
     queryClient,
-    currentUserUpdateOptions(
-      { apiBaseUrl: BASE, authScope: "workspace", client, userId: id },
-      queryClient
-    )
+    currentUserUpdateOptions({ keys: createQueryKeys(BASE), client, userId: id }, queryClient)
   );
 }
 
@@ -87,7 +84,7 @@ describe("saving the language to the account", () => {
   it("saves quick choices one after the other, so the last choice is the one kept", async () => {
     const queryClient = new QueryClient();
     const server = instance("usr_a");
-    queryClient.setQueryData(workspaceQueryKeys.me(BASE), user("usr_a"));
+    queryClient.setQueryData(createQueryKeys(BASE).me(), user("usr_a"));
     const first = saves(queryClient, server.client, "usr_a").mutate({ locale: "en" });
     const second = saves(queryClient, server.client, "usr_a").mutate({ locale: "de" });
     await settle();
@@ -96,7 +93,7 @@ describe("saving the language to the account", () => {
     // While both wait, the one shown is the last choice.
     const pending = queryClient
       .getMutationCache()
-      .findAll(savingLocaleFilters(BASE, "usr_a"))
+      .findAll(savingLocaleFilters(createQueryKeys(BASE), "usr_a"))
       .map((mutation) => mutation.state.variables);
     expect(latestSavingLocale(pending)).toBe("de");
     server.answer(0);
@@ -105,42 +102,42 @@ describe("saving the language to the account", () => {
     expect(server.sent).toEqual(["en", "de"]);
     server.answer(1);
     await second;
-    expect(queryClient.getQueryData<ApiUser>(workspaceQueryKeys.me(BASE))?.locale).toBe("de");
+    expect(queryClient.getQueryData<ApiUser>(createQueryKeys(BASE).me())?.locale).toBe("de");
   });
 
   it("never sends a save of an account that is no longer signed in, though it was queued", async () => {
     const queryClient = new QueryClient();
     const server = instance("usr_a");
-    queryClient.setQueryData(workspaceQueryKeys.me(BASE), user("usr_a"));
+    queryClient.setQueryData(createQueryKeys(BASE).me(), user("usr_a"));
     const first = saves(queryClient, server.client, "usr_a").mutate({ locale: "en" });
     const queued = saves(queryClient, server.client, "usr_a").mutate({ locale: "de" });
     await settle();
     expect(server.sent).toEqual(["en"]);
     // Another person signs in on this browser while the second save waits for the first.
-    queryClient.setQueryData(workspaceQueryKeys.me(BASE), user("usr_b"));
+    queryClient.setQueryData(createQueryKeys(BASE).me(), user("usr_b"));
     server.answer(0);
     await first;
     await expect(queued).rejects.toThrow();
     expect(server.sent).toEqual(["en"]);
-    expect(queryClient.getQueryData<ApiUser>(workspaceQueryKeys.me(BASE))).toEqual(user("usr_b"));
+    expect(queryClient.getQueryData<ApiUser>(createQueryKeys(BASE).me())).toEqual(user("usr_b"));
   });
 
   it("leaves the next account's record and choice alone when an earlier one's save answers", async () => {
     const queryClient = new QueryClient();
     const server = instance("usr_a");
-    queryClient.setQueryData(workspaceQueryKeys.me(BASE), user("usr_a"));
+    queryClient.setQueryData(createQueryKeys(BASE).me(), user("usr_a"));
     const save = saves(queryClient, server.client, "usr_a").mutate({ locale: "de" });
     await settle();
     // Another person signs in on this browser while the save is under way.
-    queryClient.setQueryData(workspaceQueryKeys.me(BASE), user("usr_b", "en"));
+    queryClient.setQueryData(createQueryKeys(BASE).me(), user("usr_b", "en"));
     const pendingOfB = queryClient
       .getMutationCache()
-      .findAll(savingLocaleFilters(BASE, "usr_b"))
+      .findAll(savingLocaleFilters(createQueryKeys(BASE), "usr_b"))
       .map((mutation) => mutation.state.variables);
     expect(latestSavingLocale(pendingOfB)).toBe(undefined);
     server.answer(0);
     await save;
-    expect(queryClient.getQueryData<ApiUser>(workspaceQueryKeys.me(BASE))).toEqual(
+    expect(queryClient.getQueryData<ApiUser>(createQueryKeys(BASE).me())).toEqual(
       user("usr_b", "en")
     );
   });

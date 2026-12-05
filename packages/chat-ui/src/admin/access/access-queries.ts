@@ -5,34 +5,9 @@ import {
   type CreatePermissionGrantRequest,
   type UpdateWorkspaceBuildLimitsRequest
 } from "@work-shape/catalyst-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { accessWriteFailure, GrantWriteError, type GrantWriteResult } from "./access-model";
 import { PrincipalGrantHeldError, principalGrantRequest } from "./principal-grants-model";
-
-interface AccessApiInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
-
-const accessQueryKeys = {
-  all: (apiBaseUrl: string, authScope: string) => ["access", apiBaseUrl, authScope] as const,
-  grants: (apiBaseUrl: string, authScope: string) =>
-    ["access", apiBaseUrl, authScope, "grants"] as const,
-  effective: (apiBaseUrl: string, authScope: string, holderId: string | undefined) =>
-    ["access", apiBaseUrl, authScope, "effective", holderId] as const,
-  rights: (apiBaseUrl: string, authScope: string, holderId: string) =>
-    ["access", apiBaseUrl, authScope, "rights", holderId] as const,
-  check: (
-    apiBaseUrl: string,
-    authScope: string,
-    holderId: string | undefined,
-    kind: string,
-    assetId: string | undefined
-  ) => ["access", apiBaseUrl, authScope, "check", holderId, kind, assetId] as const,
-  workspaceLimits: (apiBaseUrl: string, authScope: string) =>
-    ["access", apiBaseUrl, authScope, "workspaces"] as const
-};
+import { useInstance } from "../../shared/api/instance";
 
 /**
  * The assets of one kind a grant can name, with titles in the reader's language as Studio
@@ -68,10 +43,11 @@ export async function listGrantChoiceAssets(
 }
 
 /** The Shared Workspaces with their build limits, as Instance > Workspaces lists them. */
-export function useWorkspaceLimitsQuery(input: AccessApiInput) {
+export function useWorkspaceLimitsQuery() {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: accessQueryKeys.workspaceLimits(input.apiBaseUrl, input.authScope),
-    queryFn: () => listAll((paging) => input.client.workspaces.limits.list({ query: paging }))
+    queryKey: keys.access.workspaceLimits(),
+    queryFn: () => listAll((paging) => client.workspaces.limits.list({ query: paging }))
   });
 }
 
@@ -79,24 +55,24 @@ export function useWorkspaceLimitsQuery(input: AccessApiInput) {
  * The rows users hold. A service principal's rows are listed for a caller who may see service
  * principals; this page names its holders from the user list and shows none of them.
  */
-export function usePermissionGrantsQuery(input: AccessApiInput) {
+export function usePermissionGrantsQuery() {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: accessQueryKeys.grants(input.apiBaseUrl, input.authScope),
+    queryKey: keys.access.grants(),
     queryFn: () =>
-      listAll((paging) =>
-        input.client.permissions.list({ query: { ...paging, holderKind: "user" } })
-      )
+      listAll((paging) => client.permissions.list({ query: { ...paging, holderKind: "user" } }))
   });
 }
 
 /** The rows one service principal holds. Read by who is shown service principals. */
-export function usePrincipalGrantsQuery(input: AccessApiInput & { principalId: string }) {
+export function usePrincipalGrantsQuery(input: { principalId: string }) {
+  const { client, keys } = useInstance();
   const { principalId } = input;
   return useQuery({
-    queryKey: [...accessQueryKeys.grants(input.apiBaseUrl, input.authScope), "of", principalId],
+    queryKey: keys.access.grantsOf(principalId),
     queryFn: () =>
       listAll((paging) =>
-        input.client.permissions.list({
+        client.permissions.list({
           query: { ...paging, holderKind: "service_principal", holderId: principalId }
         })
       ),
@@ -108,15 +84,14 @@ export function usePrincipalGrantsQuery(input: AccessApiInput & { principalId: s
  * The rows that name one asset: who holds a right on it. A service principal's rows are among
  * them for a reader who is shown service principals, and left out without a word for anyone else.
  */
-export function useAssetGrantsQuery(
-  input: AccessApiInput & { assetId: string; action: string; enabled: boolean }
-) {
+export function useAssetGrantsQuery(input: { assetId: string; action: string; enabled: boolean }) {
+  const { client, keys } = useInstance();
   const { assetId, action } = input;
   return useQuery({
-    queryKey: [...accessQueryKeys.grants(input.apiBaseUrl, input.authScope), "on", assetId, action],
+    queryKey: keys.access.grantsOn(assetId, action),
     queryFn: () =>
       listAll((paging) =>
-        input.client.permissions.list({
+        client.permissions.list({
           query: { ...paging, scopeKind: "asset", scopeId: assetId, action }
         })
       ),
@@ -126,12 +101,13 @@ export function useAssetGrantsQuery(
 }
 
 /** Everything that allows or denies one user something. Asked once a user is chosen. */
-export function useEffectivePermissionsQuery(input: AccessApiInput & { holderId?: string }) {
+export function useEffectivePermissionsQuery(input: { holderId?: string }) {
+  const { client, keys } = useInstance();
   const { holderId } = input;
   return useQuery({
-    queryKey: accessQueryKeys.effective(input.apiBaseUrl, input.authScope, holderId),
+    queryKey: keys.access.effective(holderId),
     queryFn: () =>
-      input.client.permissions.effective({
+      client.permissions.effective({
         query: { holderKind: "user", holderId: holderId ?? "" }
       }),
     enabled: holderId !== undefined,
@@ -143,11 +119,12 @@ export function useEffectivePermissionsQuery(input: AccessApiInput & { holderId?
  * What one person holds and is refused, each right decided by the server with where it comes
  * from. Read by the person themselves or by who administers people.
  */
-export function useHolderRightsQuery(input: AccessApiInput & { holderId: string }) {
+export function useHolderRightsQuery(input: { holderId: string }) {
+  const { client, keys } = useInstance();
   const { holderId } = input;
   return useQuery({
-    queryKey: accessQueryKeys.rights(input.apiBaseUrl, input.authScope, holderId),
-    queryFn: () => input.client.permissions.rights({ query: { holderKind: "user", holderId } }),
+    queryKey: keys.access.rights(holderId),
+    queryFn: () => client.permissions.rights({ query: { holderKind: "user", holderId } }),
     retry: false
   });
 }
@@ -156,19 +133,18 @@ export function useHolderRightsQuery(input: AccessApiInput & { holderId: string 
  * What one person may do with one asset of a kind, decided by the server with the entry that
  * decides each right. Without an asset id, what holds on every asset of the kind decides.
  */
-export function useAssetCheckQuery(
-  input: AccessApiInput & {
-    holderId: string | undefined;
-    kind: string;
-    assetId: string | undefined;
-    enabled: boolean;
-  }
-) {
+export function useAssetCheckQuery(input: {
+  holderId: string | undefined;
+  kind: string;
+  assetId: string | undefined;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
   const { holderId, kind, assetId } = input;
   return useQuery({
-    queryKey: accessQueryKeys.check(input.apiBaseUrl, input.authScope, holderId, kind, assetId),
+    queryKey: keys.access.check(holderId, kind, assetId),
     queryFn: () =>
-      input.client.permissions.check({
+      client.permissions.check({
         query: {
           holderKind: "user",
           holderId: holderId ?? "",
@@ -182,14 +158,12 @@ export function useAssetCheckQuery(
 }
 
 /** The writes of the page. Each one reads the lists again, whether it succeeded or not. */
-export function useAccessMutations(input: AccessApiInput) {
+export function useAccessMutations() {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const refresh = () => {
     // A list that cannot be read again shows its own error; the write itself is done.
-    const read = [
-      accessQueryKeys.all(input.apiBaseUrl, input.authScope),
-      workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
-    ];
+    const read = [keys.access.all(), keys.auditEvents()];
     for (const queryKey of read) {
       queryClient.invalidateQueries({ queryKey }).catch(() => undefined);
     }
@@ -208,7 +182,7 @@ export function useAccessMutations(input: AccessApiInput) {
       let existing = 0;
       for (const request of requests) {
         try {
-          await input.client.permissions.grant({ body: request });
+          await client.permissions.grant({ body: request });
           added += 1;
         } catch (error) {
           if (accessWriteFailure(error) !== "duplicateGrant") {
@@ -222,12 +196,12 @@ export function useAccessMutations(input: AccessApiInput) {
     onSettled: refresh
   });
   const revoke = useMutation({
-    mutationFn: (grantId: string) => input.client.permissions.revoke({ params: { grantId } }),
+    mutationFn: (grantId: string) => client.permissions.revoke({ params: { grantId } }),
     onSettled: refresh
   });
   const updateWorkspaceLimits = useMutation({
     mutationFn: (update: { workspaceId: string; body: UpdateWorkspaceBuildLimitsRequest }) =>
-      input.client.workspaces.limits.update({
+      client.workspaces.limits.update({
         params: { collaborationWorkspaceId: update.workspaceId },
         body: update.body
       }),
@@ -241,19 +215,17 @@ export function useAccessMutations(input: AccessApiInput) {
  * Giving a service principal a right on one resource, and removing one. A write that waits for
  * somebody else's approval changed nothing, and says so. Each one reads the rows again.
  */
-export function usePrincipalGrantMutations(input: AccessApiInput & { principalId: string }) {
+export function usePrincipalGrantMutations(input: { principalId: string }) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const refresh = () => {
-    for (const queryKey of [
-      accessQueryKeys.all(input.apiBaseUrl, input.authScope),
-      workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
-    ]) {
+    for (const queryKey of [keys.access.all(), keys.auditEvents()]) {
       queryClient.invalidateQueries({ queryKey }).catch(() => undefined);
     }
   };
   const give = useMutation({
     mutationFn: async (right: { action: string; assetId: string }) => {
-      const outcome = await input.client.permissions.grant({
+      const outcome = await client.permissions.grant({
         body: principalGrantRequest({ principalId: input.principalId, ...right })
       });
       if (outcome.status !== "done") {
@@ -264,7 +236,7 @@ export function usePrincipalGrantMutations(input: AccessApiInput & { principalId
   });
   const remove = useMutation({
     mutationFn: async (grantId: string) => {
-      const outcome = await input.client.permissions.revoke({ params: { grantId } });
+      const outcome = await client.permissions.revoke({ params: { grantId } });
       if (outcome.status !== "done") {
         throw new PrincipalGrantHeldError();
       }

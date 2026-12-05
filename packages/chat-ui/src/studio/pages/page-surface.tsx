@@ -43,6 +43,7 @@ import { PageFiles } from "./page-files";
 import { usePageConversationId, usePageHost } from "./page-host";
 import { buildErrorCountLabel, buildErrorPlace } from "./page-save";
 import { PreviewPane, type PreviewState } from "./preview-pane";
+import { useInstance } from "../../shared/api/instance";
 
 /** The two views of a Page: what it looks like, and the files it is made of. */
 type PageView = "preview" | "files";
@@ -206,10 +207,11 @@ function PageSurface({
 }) {
   const { t } = useTranslation();
   const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { keys } = useInstance();
   const [view] = usePageView(pageId);
   const params = { conversationId, pageId };
   const detail = useQuery({
-    queryKey: ["pages", apiBaseUrl, conversationId, pageId, "detail"],
+    queryKey: keys.pageDetail(conversationId, pageId),
     queryFn: () => client.pages.get({ params }),
     refetchInterval: PAGE_ACCESS_CHECK_MS,
     retry: retryUnlessGone

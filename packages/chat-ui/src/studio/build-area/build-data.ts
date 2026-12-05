@@ -17,7 +17,6 @@ import {
   type NameCheckAnswer
 } from "../../shared/api/asset-writes";
 import { usePlatformContextQuery } from "../../shared/api/workspace-queries";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { useTranslation } from "../../shared/i18n";
 import { useSettingsPage } from "../../shared/settings-page-context";
 import { apiErrorCode } from "../../shared/workspace-utils";
@@ -40,6 +39,7 @@ import {
   type BuildRights,
   type BuildScope
 } from "../../shared/build-rights";
+import { useInstance } from "../../shared/api/instance";
 
 /**
  * How many assets one read of a list asks for. The instance searches, filters and cuts the
@@ -248,23 +248,15 @@ export interface BuildSource {
  * asset. Nothing here reads the whole set of assets.
  */
 export function useBuildSource(): BuildSource {
-  const {
-    apiBaseUrl,
-    authScope,
-    client,
-    user,
-    config,
-    activeWorkspace,
-    buildWithAgent,
-    editWithAgent
-  } = useSettingsPage();
+  const { keys } = useInstance();
+  const { client, user, config, activeWorkspace, buildWithAgent, editWithAgent } =
+    useSettingsPage();
   const { locale, t } = useTranslation();
   const queryClient = useQueryClient();
-  const contextQuery = usePlatformContextQuery({ apiBaseUrl, authScope, client, enabled: true });
+  const contextQuery = usePlatformContextQuery({ enabled: true });
   const context = contextQuery.data;
   const rights = useMemo(() => resolveBuildRights(user, context), [context, user]);
   const management = config.features.configAssets;
-  const assetsKey = workspaceQueryKeys.assets(apiBaseUrl, authScope);
   const chosenScope = useSyncExternalStore(
     subscribeBuildScope,
     readLastBuildScope,
@@ -330,21 +322,18 @@ export function useBuildSource(): BuildSource {
   // `gone` names an agent that was deleted: its draft is not read again, the instance has none.
   const changed = (kind: string, gone?: string) => () => {
     if (kind === AGENT_ASSET_KIND) {
-      invalidateOfferedAgents(queryClient, apiBaseUrl, authScope).catch(() => undefined);
+      invalidateOfferedAgents(queryClient, keys).catch(() => undefined);
     }
     // A publish of a Data Store applies its migrations, and a delete retires it: its state, the
     // list, its tables and its rows are read again, and the state is polled while it migrates.
     if (kind === DATA_STORE_ASSET_KIND) {
-      queryClient
-        .invalidateQueries({ queryKey: workspaceQueryKeys.dataStores(apiBaseUrl) })
-        .catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: keys.dataStores() }).catch(() => undefined);
     }
-    const goneDraft =
-      gone === undefined ? undefined : workspaceQueryKeys.agentDraft(apiBaseUrl, authScope, gone);
+    const goneDraft = gone === undefined ? undefined : keys.agentDraftsOf(gone);
     return queryClient.invalidateQueries({
-      queryKey: assetsKey,
+      queryKey: keys.assets(),
       predicate: ({ queryKey }) =>
-        goneDraft === undefined || !goneDraft.slice(0, 5).every((part, at) => queryKey[at] === part)
+        goneDraft === undefined || !goneDraft.every((part, at) => queryKey[at] === part)
     });
   };
   return {
@@ -379,14 +368,12 @@ export function useBuildSource(): BuildSource {
           : undefined;
       const owner: { workspaceId?: string; owners?: string } = every ?? inScope(kind);
       const query = useInfiniteQuery({
-        queryKey: [
-          ...assetsKey,
-          "list",
+        queryKey: keys.assetList(
           kind,
           owner.owners === undefined ? (owner.workspaceId ?? "") : `every:${owner.owners}`,
           text,
           locale
-        ],
+        ),
         queryFn: ({ pageParam, signal }) =>
           client.assets.list({
             params: { kind },
@@ -420,7 +407,7 @@ export function useBuildSource(): BuildSource {
       // page's back.
       const owner = inScope(kind);
       const query = useQuery({
-        queryKey: ["asset", apiBaseUrl, authScope, kind, owner.workspaceId ?? "", name],
+        queryKey: keys.asset(kind, owner.workspaceId ?? "", name),
         queryFn: ({ signal }) =>
           client.assets.get({ params: { kind, name }, query: owner, signal }),
         gcTime: 0,
@@ -438,7 +425,7 @@ export function useBuildSource(): BuildSource {
       const others = otherScopes();
       const searched = missingHere && scopedKinds.has(kind) && others.length > 0;
       const elsewhere = useQuery({
-        queryKey: ["asset-owner", apiBaseUrl, authScope, kind, buildScopeValue(scope), name],
+        queryKey: keys.assetOwner(kind, buildScopeValue(scope), name),
         enabled: searched,
         queryFn: async ({ signal }) => {
           const found = await Promise.all(

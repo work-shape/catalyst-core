@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useOptionalInstance } from "../../shared/api/instance";
 import { Braces, Plug } from "lucide-react";
 import { useState } from "react";
 import type { ApiClient, AssetSummary } from "@work-shape/catalyst-api-client";
 import { Button, Card, FormNotice, IconTile } from "@work-shape/catalyst-ui";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { useTranslation } from "../../shared/i18n";
 import type { WorkspaceRoute } from "../../shared/routes";
 import { apiErrorCode } from "../../shared/workspace-utils";
@@ -91,7 +91,6 @@ export function openConnectionDraftIn(
 export function connectionDraftHost(input: {
   client: ApiClient;
   apiBaseUrl: string;
-  authScope: string;
   mayWriteConnections: boolean;
   /** Goes to a page, with the open conversation docked beside it where there is one. */
   showRoute(route: WorkspaceRoute): void;
@@ -113,7 +112,6 @@ export function connectionDraftHost(input: {
   const { from, tellConversation } = input;
   const host: ConnectionDraftHost = {
     apiBaseUrl: input.apiBaseUrl,
-    authScope: input.authScope,
     client: input.client,
     ownsConversation: input.ownsConversation ?? false,
     ...(input.ownsCall ? { ownsCall: input.ownsCall } : {}),
@@ -169,19 +167,19 @@ function ConnectionDraftTargetCard({
 }) {
   const { name } = draft.connection;
   const queryClient = useQueryClient();
-  const assetsKey = workspaceQueryKeys.assets(host?.apiBaseUrl ?? "", host?.authScope ?? "");
+  const { keys } = useOptionalInstance();
   // Studio's cached list is already scoped to this API and reader. A list title remains
   // useful even when the reader cannot fetch the Connection's full configuration.
   const listed = host
     ? queryClient
         .getQueriesData<InfiniteData<{ items: AssetSummary[] }>>({
-          queryKey: [...assetsKey, "list", "connection"]
+          queryKey: keys.assetLists("connection")
         })
         .flatMap(([, data]) => data?.pages.flatMap((page) => page.items) ?? [])
         .find((row) => row.name === name)
     : undefined;
   const existing = useQuery({
-    queryKey: [...assetsKey, "connection-draft-target", name],
+    queryKey: keys.connectionDraftTarget(name),
     // A query answers no `undefined`: no accessible Connection of the id is `null`.
     queryFn: async () => (host ? ((await host.connectionOf(name)) ?? null) : null),
     enabled: host !== undefined,

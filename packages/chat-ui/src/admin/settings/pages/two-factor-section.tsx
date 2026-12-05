@@ -14,8 +14,8 @@ import {
   type FormNoticeTone
 } from "@work-shape/catalyst-ui";
 import { useState } from "react";
-import { workspaceQueryKeys } from "../../../shared/api/workspace-query-keys";
 import { useTranslation } from "../../../shared/i18n";
+import { useInstance } from "../../../shared/api/instance";
 import { useSettingsPage } from "../../../shared/settings-page-context";
 import {
   BackupCodes,
@@ -32,6 +32,7 @@ type Notice = { tone: FormNoticeTone; text: string };
  */
 export function TwoFactorSection() {
   const { t } = useTranslation();
+  const { keys } = useInstance();
   const { apiBaseUrl, user } = useSettingsPage();
   const queryClient = useQueryClient();
   const [settingUp, setSettingUp] = useState(false);
@@ -46,9 +47,7 @@ export function TwoFactorSection() {
   const accountName = user.email ?? user.displayLabel;
 
   function refreshAccount() {
-    queryClient
-      .invalidateQueries({ queryKey: workspaceQueryKeys.me(apiBaseUrl) })
-      .catch(() => undefined);
+    queryClient.invalidateQueries({ queryKey: keys.me() }).catch(() => undefined);
   }
 
   /** Runs one change; a call that does not reach the instance says to try again. */

@@ -13,7 +13,6 @@ import {
   SkeletonList
 } from "@work-shape/catalyst-ui";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
-import { useSettingsPage } from "../../shared/settings-page-context";
 import { useHolderRightsQuery } from "./access-queries";
 import {
   effectiveRightAreas,
@@ -133,8 +132,7 @@ function areaName(area: ReturnType<typeof effectiveRightAreas>[number], t: Trans
  */
 export function UserEffectiveRightsCard({ holderId }: { holderId: string }) {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const query = useHolderRightsQuery({ apiBaseUrl, authScope, client, holderId });
+  const query = useHolderRightsQuery({ holderId });
   return (
     <Card>
       <CardHeader className="p-4 pb-2">

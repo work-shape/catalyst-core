@@ -14,7 +14,7 @@ import {
   TextDiff,
   type ChangeKind
 } from "@work-shape/catalyst-ui";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
+import { useInstance } from "../../shared/api/instance";
 import { useTranslation } from "../../shared/i18n";
 import { StoredFileView } from "../../shared/stored-file-view";
 
@@ -73,19 +73,18 @@ export function PageFiles({
   /** Whether it is known yet that there is a revision before this one. */
   historyKnown: boolean;
 }) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const [chosen, setChosen] = useState<string | undefined>();
   const [listShown, setListShown] = useState(false);
-  const base = ["pages", apiBaseUrl, conversationId, pageId, "files"] as const;
   // A revision never changes, so its files are asked for once.
   const kept = { staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false };
   const list = useQuery({
-    queryKey: [...base, fileSetId],
+    queryKey: keys.pageFiles(conversationId, pageId, fileSetId),
     queryFn: () => client.pages.files.list({ params: { conversationId, pageId, fileSetId } }),
     ...kept
   });
   const previous = useQuery({
-    queryKey: [...base, previousFileSetId],
+    queryKey: keys.pageFiles(conversationId, pageId, previousFileSetId),
     queryFn: () =>
       client.pages.files.list({
         params: { conversationId, pageId, fileSetId: previousFileSetId ?? "" }
@@ -98,7 +97,7 @@ export function PageFiles({
   const changed = changedSourcePaths(files ?? [], previous.data?.files);
   const open = chosen ?? (comparing || !files ? undefined : defaultOpenPath(files, changed));
   const file = useQuery({
-    queryKey: [...base, fileSetId, "file", open],
+    queryKey: keys.pageFile(conversationId, pageId, fileSetId, open),
     queryFn: () =>
       client.pages.files.get({
         params: { conversationId, pageId, fileSetId },

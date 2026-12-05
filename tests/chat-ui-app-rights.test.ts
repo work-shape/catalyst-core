@@ -24,7 +24,7 @@ import { WorkspaceApiClientProvider } from "@work-shape/catalyst-chat-ui/workspa
 import { UiRoot, uiLabelsEn } from "@work-shape/catalyst-ui";
 import { appsContext as contextWith } from "./chat-ui-build-fixtures";
 import { CONDITION_WAIT_MS } from "./support/assertions";
-import { workspaceQueryKeys } from "./support/chat-ui";
+import { createQueryKeys } from "./support/chat-ui";
 
 // UI-FIX-1: what the Apps area offers follows the rights the instance names. An App belongs to
 // a workspace, so Build, New and Save as app follow what the reader holds in the open
@@ -164,7 +164,7 @@ async function mount(
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (instance.cachedSources === true) {
     queryClient.setQueryData(
-      [...workspaceQueryKeys.assets(API, "standalone"), "app", "data-sources", "fees"],
+      [...createQueryKeys(API).assets(), "app", "data-sources", "fees"],
       SOURCES
     );
   }

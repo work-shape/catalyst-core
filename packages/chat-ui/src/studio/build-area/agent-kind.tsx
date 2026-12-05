@@ -5,7 +5,6 @@ import { Badge, Page, SkeletonPage } from "@work-shape/catalyst-ui";
 import { useAgentPlacementMutations } from "../../shared/api/agent-placement-mutations";
 import { usePersonalConnectionsQuery } from "../../shared/api/personal-connections";
 import { usePlatformContextQuery } from "../../shared/api/workspace-queries";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { canManageAgentModels } from "../../shared/governance";
 import { useTranslation } from "../../shared/i18n";
 import { useAppToolsRead } from "../apps/app-tools-group";
@@ -41,6 +40,7 @@ import {
 } from "./asset-share-model";
 import type { DataStoreChoice } from "./agent-data-stores";
 import { unusableDataStoreReason } from "./agent-data-stores-model";
+import { useInstance } from "../../shared/api/instance";
 
 /** How many skills of each owner one page of an agent's chooser asks the instance for. */
 const SKILL_CHOICE_PAGE_SIZE = 50;
@@ -97,26 +97,25 @@ export const agentKind: BuildAssetKind = {
 
 /** The agent form on the asset page, with what it reads beside the agent and the changes it can make. */
 function AgentAssetEditor(frame: BuildAssetEditorProps) {
-  const { apiBaseUrl, authScope, client, user, config } = useSettingsPage();
+  const { client, user, config } = useSettingsPage();
+  const { keys } = useInstance();
   const { locale, t } = useTranslation();
   const { asset, start, instanceWrite, owner } = frame;
   const management = config.features.configAssets;
-  const api = { apiBaseUrl, authScope, client };
   const placement = useAgentPlacementMutations({
-    ...api,
     heldMessage: t("configChangeWaitsForApproval")
   });
   // What an agent may refer to. A reader the instance does not tell sees the agent's own
   // tools and models and nothing to add.
   const referencesQuery = useQuery({
-    queryKey: workspaceQueryKeys.platformReferences(apiBaseUrl, authScope),
+    queryKey: keys.platformReferences(),
     queryFn: ({ signal }) => client.platform.references.get({ signal }),
     retry: false
   });
   const connectionTools = useConnectionToolChoice();
   // The reader's own MCP servers are theirs alone and follow `ownServers`: the setting
   // "Persönliche Verbindungen" offers the instance's personal Connections without them.
-  const mine = usePersonalConnectionsQuery(api);
+  const mine = usePersonalConnectionsQuery({});
   const personalConnections = offeredPersonalConnections(
     connectionTools.read,
     new Set(splitOwnServers(mine.data?.connections ?? []).own.map((row) => row.name))
@@ -127,13 +126,7 @@ function AgentAssetEditor(frame: BuildAssetEditorProps) {
   // that workspace's skills first, then the instance's own.
   const skills = useOwnedChoices(
     client,
-    [
-      ...workspaceQueryKeys.assets(apiBaseUrl, authScope),
-      "choice",
-      "skill",
-      owner ?? "",
-      skillSearch
-    ],
+    keys.ownedChoices("skill", owner ?? "", skillSearch),
     { kind: "skill", owner, search: skillSearch, limit: SKILL_CHOICE_PAGE_SIZE },
     (skill) => ({ name: skill.name, title: skill.title, ...skillFacts(skill) })
   ).choices;
@@ -159,7 +152,7 @@ function AgentAssetEditor(frame: BuildAssetEditorProps) {
     ...rest
   }));
   // The Knowledge Bases are offered where the instance has the kind: its module is on.
-  const context = usePlatformContextQuery({ ...api, enabled: true }).data;
+  const context = usePlatformContextQuery({ enabled: true }).data;
   const knowledgeOn = context?.kinds.some((kind) => kind.kind === "knowledge_base") ?? false;
   const [knowledgeSearch, setKnowledgeSearch] = useState("");
   // Of its own owner and of the instance, as its skills.
@@ -317,16 +310,14 @@ function useAgentChoiceShare(): {
   start(subject: AssetShareSubject, to: AssetShareTarget): void;
   dialog: ReactNode;
 } {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const source = useMemo(
     () =>
       createAssetShareSource(client, () => {
-        queryClient
-          .invalidateQueries({ queryKey: workspaceQueryKeys.assets(apiBaseUrl, authScope) })
-          .catch(() => undefined);
+        queryClient.invalidateQueries({ queryKey: keys.assets() }).catch(() => undefined);
       }),
-    [apiBaseUrl, authScope, client, queryClient]
+    [client, keys, queryClient]
   );
   const [subject, setSubject] = useState<AssetShareSubject>();
   const share = useAssetShare({
@@ -401,18 +392,12 @@ function useDataStoreChoice(
   owner: string | undefined,
   enabled: boolean
 ): DataStoreChoice | undefined {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const usable = useOwnedChoices(
     client,
-    [
-      ...workspaceQueryKeys.assets(apiBaseUrl, authScope),
-      "choice",
-      DATA_STORE_ASSET_KIND,
-      owner ?? "",
-      search
-    ],
+    keys.ownedChoices(DATA_STORE_ASSET_KIND, owner ?? "", search),
     { kind: DATA_STORE_ASSET_KIND, owner, search, limit: DATA_STORE_CHOICE_PAGE_SIZE },
     (store) => ({
       name: store.name,

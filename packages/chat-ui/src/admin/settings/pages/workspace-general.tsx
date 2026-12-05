@@ -71,29 +71,19 @@ export function WorkspaceGeneralPage() {
 }
 
 function WorkspaceGeneral({ workspace }: { workspace: CollaborationWorkspaceWithRole }) {
-  const { apiBaseUrl, authScope, client, user, locale, onWorkspaceLeft, onWorkspaceDeleted } =
-    useSettingsPage();
+  const { user, locale, onWorkspaceLeft, onWorkspaceDeleted } = useSettingsPage();
   const collaborationWorkspaceId = workspace.id;
   const [deleteOpen, setDeleteOpen] = useState(false);
   const membersQuery = useCollaborationWorkspaceMembersQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId,
     enabled: true
   });
   const deletionImpactQuery = useCollaborationWorkspaceDeletionImpactQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId,
     enabled: deleteOpen
   });
   // The agents a new chat here can start with: the ones available in this workspace.
   const agentsQuery = useCollaborationWorkspaceAgentsQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId,
     localePreference: locale,
     enabled: workspace.kind === "shared"
@@ -103,7 +93,7 @@ function WorkspaceGeneral({ workspace }: { workspace: CollaborationWorkspaceWith
     setCollaborationWorkspaceDefaultAgent,
     deleteCollaborationWorkspace,
     leaveCollaborationWorkspace
-  } = useCollaborationWorkspaceMutations({ apiBaseUrl, authScope, client });
+  } = useCollaborationWorkspaceMutations();
   const { errorMessage, clearError, reportError } = useCollaborationWorkspaceActionError();
   const deletionError = useCollaborationWorkspaceDeletionError();
 

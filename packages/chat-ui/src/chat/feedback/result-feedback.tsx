@@ -4,7 +4,7 @@ import type { ApprovalRequestView } from "@work-shape/catalyst-api-client";
 import { FEEDBACK_TEXT_MAX_LENGTH } from "@work-shape/catalyst-core";
 import { Button, Field, InlineError, Textarea } from "@work-shape/catalyst-ui";
 import { useResultFeedbackQuery, useSendResultFeedback } from "../../shared/api/feedback";
-import { useOptionalWorkspaceApiClient } from "../../shared/api/workspace-api-client";
+import { useOptionalInstance } from "../../shared/api/instance";
 import { useTranslation } from "../../shared/i18n";
 
 // Feedback on the result of a Workflow run (LU-6), in the notice that tells its reader of the
@@ -13,8 +13,8 @@ import { useTranslation } from "../../shared/i18n";
 
 export function ResultFeedback({ item }: { item: ApprovalRequestView }) {
   const { t } = useTranslation();
-  const api = useOptionalWorkspaceApiClient();
-  const input = { apiBaseUrl: api?.apiBaseUrl ?? "", client: api?.client, requestId: item.id };
+  const { client } = useOptionalInstance();
+  const input = { requestId: item.id };
   const own = useResultFeedbackQuery({ ...input, enabled: true });
   const send = useSendResultFeedback({ ...input, heldMessage: t("feedback.waitsForApproval") });
   const [open, setOpen] = useState(false);
@@ -24,7 +24,7 @@ export function ResultFeedback({ item }: { item: ApprovalRequestView }) {
 
   // Until the person's comment has been read nothing offers a second one; a refusal to read
   // it, such as a notice the module no longer serves, offers nothing.
-  if (!api || !own.isSuccess) return null;
+  if (!client || !own.isSuccess) return null;
 
   if (own.data) {
     const handled = own.data.state === "handled";

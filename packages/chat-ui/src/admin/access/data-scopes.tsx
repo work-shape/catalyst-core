@@ -38,14 +38,9 @@ import {
   type ScopeRow,
   type ScopeValues
 } from "./data-scope-model";
+import { useInstance } from "../../shared/api/instance";
 
 type Translate = TranslationContextValue["t"];
-
-interface DataScopeApi {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
 
 const ROW_COLUMNS = "@xl:grid-cols-[minmax(0,4fr)_minmax(0,9fr)_1.75rem]";
 
@@ -53,9 +48,10 @@ const ROW_COLUMNS = "@xl:grid-cols-[minmax(0,4fr)_minmax(0,9fr)_1.75rem]";
  * Every holder's data scope assignments. Instance > Access shows the tab only while it loads
  * with a declared dimension; most instances declare none.
  */
-export function useDataScopeOverview({ apiBaseUrl, authScope, client }: DataScopeApi) {
+export function useDataScopeOverview() {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: ["data-scope-overview", apiBaseUrl, authScope],
+    queryKey: keys.dataScopeOverview(),
     queryFn: () => client.scope_assignments.overview(),
     retry: false
   });
@@ -70,9 +66,10 @@ export function declaresDataScope(overview: ScopeAssignmentsOverview | undefined
  * Instance > Access > Data access: per declared dimension, who sees which values and why, each
  * changed in a dialog.
  */
-export function DataScopes({ api, userId }: { api: DataScopeApi; userId: string }) {
+export function DataScopes({ userId }: { userId: string }) {
   const { t } = useTranslation();
-  const query = useDataScopeOverview(api);
+  const { client, keys } = useInstance();
+  const query = useDataScopeOverview();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<{ dimension: string; holder?: ScopeHolder }>();
   const overview = query.data;
@@ -80,7 +77,6 @@ export function DataScopes({ api, userId }: { api: DataScopeApi; userId: string 
     overview?.assignments.some((row) => row.holderKind === "service_principal") ?? false;
   // The list of principals is read, and recorded as read, only where it names something.
   const principalsQuery = useServicePrincipalsQuery({
-    ...api,
     enabled: holdsPrincipalRows || editing !== undefined
   });
   const principals = principalsQuery.error
@@ -169,7 +165,7 @@ export function DataScopes({ api, userId }: { api: DataScopeApi; userId: string 
       })}
       {editing ? (
         <ScopeDialog
-          client={api.client}
+          client={client}
           overview={overview}
           dimension={editing.dimension}
           holder={editing.holder}
@@ -177,7 +173,7 @@ export function DataScopes({ api, userId }: { api: DataScopeApi; userId: string 
           principals={principals}
           onSaved={() =>
             queryClient.invalidateQueries({
-              queryKey: ["data-scope-overview", api.apiBaseUrl, api.authScope]
+              queryKey: keys.dataScopeOverview()
             })
           }
           onClose={() => setEditing(undefined)}

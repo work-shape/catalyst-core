@@ -7,10 +7,7 @@ import {
 import { usePlatformContextQuery } from "../../shared/api/workspace-queries";
 import { canViewSystem } from "../../shared/governance";
 import { useTranslation } from "../../shared/i18n";
-import {
-  useOptionalSettingsPage,
-  type SettingsPageContextValue
-} from "../../shared/settings-page-context";
+import { useOptionalSettingsPage } from "../../shared/settings-page-context";
 
 /**
  * The instance's own sentence about a refusal, collapsed under Technical details, for who sees
@@ -30,23 +27,12 @@ export function RefusalDetail({
   const page = useOptionalSettingsPage();
   if (detail === undefined) return null;
   if (page === undefined) return untold ? <ReasonWho /> : null;
-  return <SystemRefusalDetail detail={detail} page={page} untold={untold ?? false} />;
+  return <SystemRefusalDetail detail={detail} untold={untold ?? false} />;
 }
 
-function SystemRefusalDetail({
-  detail,
-  page,
-  untold
-}: {
-  detail: string;
-  page: Pick<SettingsPageContextValue, "apiBaseUrl" | "authScope" | "client">;
-  untold: boolean;
-}) {
+function SystemRefusalDetail({ detail, untold }: { detail: string; untold: boolean }) {
   const { t } = useTranslation();
   const platform = usePlatformContextQuery({
-    apiBaseUrl: page.apiBaseUrl,
-    authScope: page.authScope,
-    client: page.client,
     enabled: true
   });
   // Until the instance says who reads, neither the detail nor who reads it shows.

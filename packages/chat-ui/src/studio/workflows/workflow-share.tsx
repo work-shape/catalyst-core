@@ -1,7 +1,6 @@
 import { useContext, useMemo } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import { useOptionalWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useOptionalInstance } from "../../shared/api/instance";
 import { useAssetShare, type AssetShare } from "../build-area/asset-share";
 import { createAssetShareSource } from "../build-area/asset-share-model";
 import { WORKFLOW_ASSET_KIND } from "@work-shape/catalyst-core";
@@ -28,15 +27,15 @@ export function useWorkflowShare({
 }): AssetShare {
   const host = useWorkflowsHost();
   // Outside a signed-in shell, as over samples, nothing moves: there is no "Teilen…".
-  const api = useOptionalWorkspaceApiClient();
+  const { client, keys } = useOptionalInstance();
   const queryClient = useContext(QueryClientContext);
   const source = useMemo(
     () =>
-      api &&
+      client &&
       queryClient &&
       // Refresh after onMoved has replaced the source's cached owner.
-      createAssetShareSource(api.client, () => undefined),
-    [api, queryClient]
+      createAssetShareSource(client, () => undefined),
+    [client, queryClient]
   );
   return useAssetShare({
     source,
@@ -55,15 +54,13 @@ export function useWorkflowShare({
     canShare: host !== undefined && workflowRightsOn(host.rights, workflow).write,
     workspaces: host?.places ?? [],
     onMoved: (owner) => {
-      if (api && queryClient) {
+      if (client && queryClient) {
         rememberWorkflowOwner(
-          api.client,
+          client,
           workflowId,
           owner.kind === "workspace" ? owner.workspaceId : undefined
         );
-        queryClient
-          .invalidateQueries({ queryKey: workspaceQueryKeys.assets(api.apiBaseUrl, "standalone") })
-          .catch(() => undefined);
+        queryClient.invalidateQueries({ queryKey: keys.assets() }).catch(() => undefined);
       }
       if (owner.kind === "workspace" && owner.workspaceId !== workspaceId) {
         onOpenRoute({

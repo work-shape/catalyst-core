@@ -8,7 +8,6 @@ import type {
 } from "@work-shape/catalyst-api-client";
 import { cn, Spinner, IconButton } from "@work-shape/catalyst-ui";
 import { ArtifactFileIcon } from "./artifact-download-card";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import {
   useConversationResourcesQuery,
   useStructuredDataResourceQuery
@@ -39,8 +38,8 @@ import { useSubagentsQuery } from "../subagents/subagent-queries";
 import { useProjectFilesQuery, useSaveToProjectMutation } from "../../shared/api/project-files";
 import { ProjectFilePanel } from "../projects/project-file-panel";
 import { ProjectFileTree } from "../projects/project-file-tree";
+import { useInstance } from "../../shared/api/instance";
 
-const AUTH_SCOPE = "standalone";
 const NO_SUBAGENTS: readonly SubagentSummary[] = [];
 
 export function useResourcesPanelState({
@@ -56,12 +55,9 @@ export function useResourcesPanelState({
   /** Whether the card can stand beside the conversation. Where it cannot, it opens on request only. */
   roomBeside: boolean;
 }) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const { resourcesPanelPreference, setResourcesPanelPreference } = useWorkspacePreferences();
   const query = useConversationResourcesQuery({
-    apiBaseUrl,
-    authScope: AUTH_SCOPE,
-    client,
     conversationId,
     enabled: enabled && Boolean(conversationId)
   });
@@ -432,12 +428,8 @@ function StructuredDataPreview({
   structuredDataResourceId: string;
   onSourceOpen(attachmentId: string): void;
 }) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
   const { t } = useTranslation();
   const query = useStructuredDataResourceQuery({
-    apiBaseUrl,
-    authScope: AUTH_SCOPE,
-    client,
     conversationId,
     structuredDataResourceId
   });
@@ -465,11 +457,7 @@ function StructuredDataHeaderAction({
   structuredDataResourceId: string;
   onSourceOpen(attachmentId: string): void;
 }) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
   const query = useStructuredDataResourceQuery({
-    apiBaseUrl,
-    authScope: AUTH_SCOPE,
-    client,
     conversationId,
     structuredDataResourceId
   });

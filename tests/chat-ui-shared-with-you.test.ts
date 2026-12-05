@@ -14,7 +14,13 @@ import { safeConfigSchema } from "@work-shape/catalyst-api-contract";
 import { resolveInstanceModules } from "@work-shape/catalyst-client-assembly";
 import { createSafeConfigView } from "@work-shape/catalyst-config-schema";
 import { UiRoot, uiLabelsEn, type CommandPaletteProps } from "@work-shape/catalyst-ui";
-import { ConversationPalette, WorkspaceRail, useSharedFromOutsideQuery } from "./support/chat-ui";
+import {
+  ConversationPalette,
+  createQueryKeys,
+  InstanceProvider,
+  WorkspaceRail,
+  useSharedFromOutsideQuery
+} from "./support/chat-ui";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
 import { CONDITION_WAIT_MS, required } from "./support/assertions";
 import { createTestConfig } from "./support/fixtures";
@@ -255,25 +261,26 @@ function mountPalette(input: {
   onSelectSharedConversation?: (chat: SharedFromOutsideListItem) => void;
 }) {
   mount(
-    createElement(ConversationPalette, {
-      open: true,
-      apiBaseUrl: "https://chat.example",
-      authScope: "workspace",
-      client: input.client,
-      collaborationWorkspaceId: "cws_own",
-      collaborationWorkspacesAvailable: true,
-      searchedWorkspaceName: "Own team",
-      recentConversations: [conversation("conv_own", "Own notes")],
-      ...(input.sharedWithYou ? { sharedWithYou: input.sharedWithYou } : {}),
-      goToTargets: [],
-      onNewChat: noop,
-      onSelectConversation: noop,
-      ...(input.onSelectSharedConversation
-        ? { onSelectSharedConversation: input.onSelectSharedConversation }
-        : {}),
-      onGoTo: noop,
-      onClose: noop
-    })
+    createElement(
+      InstanceProvider,
+      { apiBaseUrl: "https://chat.example", client: input.client },
+      createElement(ConversationPalette, {
+        open: true,
+        collaborationWorkspaceId: "cws_own",
+        collaborationWorkspacesAvailable: true,
+        searchedWorkspaceName: "Own team",
+        recentConversations: [conversation("conv_own", "Own notes")],
+        ...(input.sharedWithYou ? { sharedWithYou: input.sharedWithYou } : {}),
+        goToTargets: [],
+        onNewChat: noop,
+        onSelectConversation: noop,
+        ...(input.onSelectSharedConversation
+          ? { onSelectSharedConversation: input.onSelectSharedConversation }
+          : {}),
+        onGoTo: noop,
+        onClose: noop
+      })
+    )
   );
 }
 
@@ -332,10 +339,14 @@ describe("the list of chats shared from outside", () => {
     client: ApiClient;
     openOutsideConversationId?: string;
   }) {
+    return createElement(
+      InstanceProvider,
+      { apiBaseUrl: "https://chat.example", client },
+      createElement(SharedList, { openOutsideConversationId })
+    );
+  }
+  function SharedList({ openOutsideConversationId }: { openOutsideConversationId?: string }) {
     const query = useSharedFromOutsideQuery({
-      apiBaseUrl: "https://chat.example",
-      authScope: "workspace",
-      client,
       enabled: true,
       openOutsideConversationId
     });
@@ -375,7 +386,7 @@ describe("the list of chats shared from outside", () => {
     found = [];
     await act(async () => {
       await queryClient.invalidateQueries({
-        queryKey: ["conversations", "https://chat.example", "workspace"]
+        queryKey: createQueryKeys("https://chat.example").conversationsScope()
       });
     });
     await until(() => shown().length === 0);

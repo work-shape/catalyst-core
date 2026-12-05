@@ -19,32 +19,27 @@ import {
   type RunObservation,
   type StartConversationRunResponse
 } from "@work-shape/catalyst-api-client";
-import { approvalRequestQueryKeys } from "./approval-request-api";
 import { refreshRailConversations, updateRailConversations } from "./rail-conversations";
-import { PERSONAL_DEFAULT_CONVERSATION_LIST, workspaceQueryKeys } from "./workspace-query-keys";
-
-interface WorkspaceQueryInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
+import { PERSONAL_DEFAULT_CONVERSATION_LIST } from "./query-keys";
+import { useInstance } from "./instance";
+import type { QueryKeys } from "./query-keys";
 
 const CURRENT_USER_DEADLINE_MS = 15_000;
 
-export function useWorkspaceMeQuery(input: Pick<WorkspaceQueryInput, "apiBaseUrl" | "client">) {
+export function useWorkspaceMeQuery() {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.me(input.apiBaseUrl),
-    queryFn: ({ signal }) => getCurrentUserWithinDeadline(input.client, signal),
+    queryKey: keys.me(),
+    queryFn: ({ signal }) => getCurrentUserWithinDeadline(client, signal),
     retry: false
   });
 }
 
-export function useWorkspaceModelPreferenceQuery(
-  input: Pick<WorkspaceQueryInput, "apiBaseUrl" | "client"> & { enabled: boolean }
-) {
+export function useWorkspaceModelPreferenceQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.modelPreference(input.apiBaseUrl),
-    queryFn: () => input.client.me.model_preference.get(),
+    queryKey: keys.modelPreference(),
+    queryFn: () => client.me.model_preference.get(),
     enabled: input.enabled,
     staleTime: Infinity
   });
@@ -80,15 +75,14 @@ const CONFIG_LOAD_RETRIES = 3;
  * (no answer, or a 5xx) is tried again a few times before it shows; a refusal or an answer of
  * another shape is not, because asking again changes nothing.
  */
-export function workspaceConfigQueryOptions(
-  input: Pick<WorkspaceQueryInput, "apiBaseUrl" | "authScope"> & {
-    client: { config: Pick<ApiClient["config"], "get"> };
-    localePreference: LocaleCode | undefined;
-    enabled: boolean;
-  }
-) {
+export function workspaceConfigQueryOptions(input: {
+  keys: QueryKeys;
+  client: { config: Pick<ApiClient["config"], "get"> };
+  localePreference: LocaleCode | undefined;
+  enabled: boolean;
+}) {
   return {
-    queryKey: workspaceQueryKeys.config(input.apiBaseUrl, input.authScope, input.localePreference),
+    queryKey: input.keys.config(input.localePreference),
     queryFn: async () => {
       try {
         return await input.client.config.get({ query: { locale: input.localePreference } });
@@ -112,18 +106,19 @@ function isTransientFailure(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 0 || error.status >= 500);
 }
 
-export function useWorkspaceConfigQuery(input: Parameters<typeof workspaceConfigQueryOptions>[0]) {
-  return useQuery(workspaceConfigQueryOptions(input));
+export function useWorkspaceConfigQuery(input: {
+  localePreference: LocaleCode | undefined;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
+  return useQuery(workspaceConfigQueryOptions({ ...input, client, keys }));
 }
 
-export function useCollaborationWorkspacesQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function useCollaborationWorkspacesQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.collaborationWorkspaces(input.apiBaseUrl, input.authScope),
-    queryFn: () => listCollaborationWorkspacesWithPersonal(input.client.workspaces),
+    queryKey: keys.collaborationWorkspaces(),
+    queryFn: () => listCollaborationWorkspacesWithPersonal(client.workspaces),
     enabled: input.enabled
   });
 }
@@ -154,17 +149,14 @@ export async function listCollaborationWorkspacesWithPersonal<
  * `placeholderData` keeps the previous workspace's agents on screen while the
  * next workspace loads, so switching does not blank the picker.
  */
-export function useCollaborationWorkspaceAgentsQuery(
-  input: WorkspaceQueryInput & {
-    collaborationWorkspaceId: string | undefined;
-    localePreference: LocaleCode | undefined;
-    enabled: boolean;
-  }
-) {
+export function useCollaborationWorkspaceAgentsQuery(input: {
+  collaborationWorkspaceId: string | undefined;
+  localePreference: LocaleCode | undefined;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.collaborationWorkspaceAgents(
-      input.apiBaseUrl,
-      input.authScope,
+    queryKey: keys.collaborationWorkspaceAgents(
       input.collaborationWorkspaceId,
       input.localePreference
     ),
@@ -173,7 +165,7 @@ export function useCollaborationWorkspaceAgentsQuery(
       let visibleSections: CollaborationWorkspaceAgents["visibleSections"] = [];
       let ownChatAgents: CollaborationWorkspaceAgents["ownChatAgents"];
       const items = await listAll(async (paging) => {
-        const page = await input.client.workspaces.agents.list({
+        const page = await client.workspaces.agents.list({
           params: { collaborationWorkspaceId: input.collaborationWorkspaceId ?? "" },
           query: { locale: input.localePreference, ...paging }
         });
@@ -194,33 +186,25 @@ export function useCollaborationWorkspaceAgentsQuery(
   });
 }
 
-export function useCollaborationWorkspaceDirectoryQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function useCollaborationWorkspaceDirectoryQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.collaborationWorkspaceDirectory(input.apiBaseUrl, input.authScope),
-    queryFn: () => listAll((paging) => input.client.workspaces.directory.list({ query: paging })),
+    queryKey: keys.collaborationWorkspaceDirectory(),
+    queryFn: () => listAll((paging) => client.workspaces.directory.list({ query: paging })),
     enabled: input.enabled
   });
 }
 
-export function useCollaborationWorkspaceMembersQuery(
-  input: WorkspaceQueryInput & {
-    collaborationWorkspaceId: string;
-    enabled: boolean;
-  }
-) {
+export function useCollaborationWorkspaceMembersQuery(input: {
+  collaborationWorkspaceId: string;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.collaborationWorkspaceMembers(
-      input.apiBaseUrl,
-      input.authScope,
-      input.collaborationWorkspaceId
-    ),
+    queryKey: keys.collaborationWorkspaceMembers(input.collaborationWorkspaceId),
     queryFn: () =>
       listAll((paging) =>
-        input.client.workspaces.members.list({
+        client.workspaces.members.list({
           params: { collaborationWorkspaceId: input.collaborationWorkspaceId },
           query: paging
         })
@@ -234,23 +218,20 @@ export function useCollaborationWorkspaceMembersQuery(
  * previous matches on screen while the next query is in flight, so the dropdown
  * does not blink shut between keystrokes.
  */
-export function useCollaborationWorkspaceMemberCandidatesQuery(
-  input: WorkspaceQueryInput & {
-    collaborationWorkspaceId: string;
-    query: string;
-    enabled: boolean;
-  }
-) {
+export function useCollaborationWorkspaceMemberCandidatesQuery(input: {
+  collaborationWorkspaceId: string;
+  query: string;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.collaborationWorkspaceMemberCandidates(
-      input.apiBaseUrl,
-      input.authScope,
+    queryKey: keys.collaborationWorkspaceMemberCandidates(
       input.collaborationWorkspaceId,
       input.query
     ),
     queryFn: () =>
       listAll((paging) =>
-        input.client.workspaces.member_candidates.list({
+        client.workspaces.member_candidates.list({
           params: { collaborationWorkspaceId: input.collaborationWorkspaceId },
           query: { q: input.query, ...paging }
         })
@@ -260,21 +241,16 @@ export function useCollaborationWorkspaceMemberCandidatesQuery(
   });
 }
 
-export function useCollaborationWorkspaceAccessRequestsQuery(
-  input: WorkspaceQueryInput & {
-    collaborationWorkspaceId: string;
-    enabled: boolean;
-  }
-) {
+export function useCollaborationWorkspaceAccessRequestsQuery(input: {
+  collaborationWorkspaceId: string;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.collaborationWorkspaceAccessRequests(
-      input.apiBaseUrl,
-      input.authScope,
-      input.collaborationWorkspaceId
-    ),
+    queryKey: keys.collaborationWorkspaceAccessRequests(input.collaborationWorkspaceId),
     queryFn: () =>
       listAll((paging) =>
-        input.client.workspaces.access_requests.list({
+        client.workspaces.access_requests.list({
           params: { collaborationWorkspaceId: input.collaborationWorkspaceId },
           query: paging
         })
@@ -283,20 +259,15 @@ export function useCollaborationWorkspaceAccessRequestsQuery(
   });
 }
 
-export function useCollaborationWorkspaceDeletionImpactQuery(
-  input: WorkspaceQueryInput & {
-    collaborationWorkspaceId: string;
-    enabled: boolean;
-  }
-) {
+export function useCollaborationWorkspaceDeletionImpactQuery(input: {
+  collaborationWorkspaceId: string;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.collaborationWorkspaceDeletionImpact(
-      input.apiBaseUrl,
-      input.authScope,
-      input.collaborationWorkspaceId
-    ),
+    queryKey: keys.collaborationWorkspaceDeletionImpact(input.collaborationWorkspaceId),
     queryFn: () =>
-      input.client.workspaces.deletion_impact.get({
+      client.workspaces.deletion_impact.get({
         params: { collaborationWorkspaceId: input.collaborationWorkspaceId }
       }),
     // The counts are only meaningful at the moment the owner reads them.
@@ -306,16 +277,15 @@ export function useCollaborationWorkspaceDeletionImpactQuery(
   });
 }
 
-export function useWorkspaceThreadQuery(
-  input: WorkspaceQueryInput & {
-    conversationId: string | undefined;
-    enabled: boolean;
-  }
-) {
+export function useWorkspaceThreadQuery(input: {
+  conversationId: string | undefined;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.thread(input.apiBaseUrl, input.authScope, input.conversationId),
+    queryKey: keys.thread(input.conversationId),
     queryFn: () =>
-      input.client.conversations.thread.get({
+      client.conversations.thread.get({
         params: { conversationId: input.conversationId ?? "" }
       }),
     // A thread the instance refuses, as one the person may not read, is not asked for again:
@@ -364,21 +334,16 @@ export function threadRetryDelay(failureCount: number, error: unknown): number {
   return Math.min(waitMs, THREAD_RETRY_MAX_WAIT_MS);
 }
 
-export function useConversationResourcesQuery(
-  input: WorkspaceQueryInput & {
-    conversationId: string | undefined;
-    enabled: boolean;
-  }
-) {
+export function useConversationResourcesQuery(input: {
+  conversationId: string | undefined;
+  enabled: boolean;
+}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.conversationResources(
-      input.apiBaseUrl,
-      input.authScope,
-      input.conversationId
-    ),
+    queryKey: keys.conversationResources(input.conversationId),
     queryFn: () =>
       listAll((paging) =>
-        input.client.conversations.resources.list({
+        client.conversations.resources.list({
           params: { conversationId: input.conversationId ?? "" },
           query: paging
         })
@@ -387,21 +352,15 @@ export function useConversationResourcesQuery(
   });
 }
 
-export function useStructuredDataResourceQuery(
-  input: WorkspaceQueryInput & {
-    conversationId: string;
-    structuredDataResourceId: string;
-  }
-) {
+export function useStructuredDataResourceQuery(input: {
+  conversationId: string;
+  structuredDataResourceId: string;
+}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.structuredDataResource(
-      input.apiBaseUrl,
-      input.authScope,
-      input.conversationId,
-      input.structuredDataResourceId
-    ),
+    queryKey: keys.structuredDataResource(input.conversationId, input.structuredDataResourceId),
     queryFn: () =>
-      input.client.conversations.structured_data.get({
+      client.conversations.structured_data.get({
         params: {
           conversationId: input.conversationId,
           structuredDataResourceId: input.structuredDataResourceId
@@ -410,81 +369,60 @@ export function useStructuredDataResourceQuery(
   });
 }
 
-export function useWorkspaceUsageQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function useWorkspaceUsageQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.usage(input.apiBaseUrl, input.authScope),
-    queryFn: () => input.client.usage.get_summary(),
+    queryKey: keys.usage(),
+    queryFn: () => client.usage.get_summary(),
     // A refusal is said at once, naming whom to ask: asking again would be refused again.
     retry: retryUnlessRefused,
     enabled: input.enabled
   });
 }
 
-export function useWorkspaceAuditActivitiesQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function useWorkspaceAuditActivitiesQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
     // `auditEvents` is the historical cache key; it now holds the
     // projected activity timeline served from /api/v1/instance/audit-activities.
-    queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope),
-    queryFn: async () => (await input.client.audit_activities.list()).items,
+    queryKey: keys.auditEvents(),
+    queryFn: async () => (await client.audit_activities.list()).items,
     enabled: input.enabled
   });
 }
 
-export function useWorkspaceUsersQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function useWorkspaceUsersQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.superadminUsers(input.apiBaseUrl, input.authScope),
-    queryFn: () => listAll((paging) => input.client.users.list({ query: paging })),
+    queryKey: keys.superadminUsers(),
+    queryFn: () => listAll((paging) => client.users.list({ query: paging })),
     enabled: input.enabled
   });
 }
 
-export function useServicePrincipalsQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function useServicePrincipalsQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.servicePrincipals(input.apiBaseUrl, input.authScope),
-    queryFn: () => listAll((paging) => input.client.service_principals.list({ query: paging })),
+    queryKey: keys.servicePrincipals(),
+    queryFn: () => listAll((paging) => client.service_principals.list({ query: paging })),
     enabled: input.enabled
   });
 }
 
-export function useConfigAssetsOverviewQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function useConfigAssetsOverviewQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.configAssetsOverview(input.apiBaseUrl, input.authScope),
-    queryFn: () => input.client.config_assets.get_overview(),
+    queryKey: keys.configAssetsOverview(),
+    queryFn: () => client.config_assets.get_overview(),
     enabled: input.enabled
   });
 }
 
-export function useAdministeredCollaborationWorkspacesQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function useAdministeredCollaborationWorkspacesQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.administeredCollaborationWorkspaces(
-      input.apiBaseUrl,
-      input.authScope
-    ),
-    queryFn: () => listAll((paging) => input.client.instance.workspaces.list({ query: paging })),
+    queryKey: keys.administeredCollaborationWorkspaces(),
+    queryFn: () => listAll((paging) => client.instance.workspaces.list({ query: paging })),
     enabled: input.enabled
   });
 }
@@ -496,14 +434,11 @@ const PLATFORM_CONTEXT_STALE_MS = 5 * 60_000;
  * Where the caller is and what it may do there: the instance, its release, the asset kinds
  * and the caller's workspaces. One read serves the rail, the account menu and Build.
  */
-export function usePlatformContextQuery(
-  input: WorkspaceQueryInput & {
-    enabled: boolean;
-  }
-) {
+export function usePlatformContextQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.platformContext(input.apiBaseUrl, input.authScope),
-    queryFn: () => input.client.platform.context.get(),
+    queryKey: keys.platformContext(),
+    queryFn: () => client.platform.context.get(),
     enabled: input.enabled,
     staleTime: PLATFORM_CONTEXT_STALE_MS
   });
@@ -556,14 +491,11 @@ export function cacheStartedRunThread<Thread>(
  * into a list it does not belong to.
  */
 export function conversationListCacheKey(
-  apiBaseUrl: string,
-  authScope: string,
+  keys: QueryKeys,
   conversation: Pick<Conversation, "collaborationWorkspaceId">,
   collaborationWorkspacesAvailable = true
 ) {
-  return workspaceQueryKeys.conversations(
-    apiBaseUrl,
-    authScope,
+  return keys.conversations(
     collaborationWorkspacesAvailable
       ? conversation.collaborationWorkspaceId
       : PERSONAL_DEFAULT_CONVERSATION_LIST
@@ -596,54 +528,46 @@ export interface WorkspaceCacheActions {
   invalidateStreamError(conversationId: string): void;
 }
 
-export function useWorkspaceCacheActions(
-  input: WorkspaceQueryInput & {
-    collaborationWorkspaceId: string | undefined;
-    collaborationWorkspacesAvailable: boolean;
-  }
-): WorkspaceCacheActions {
+export function useWorkspaceCacheActions(input: {
+  collaborationWorkspaceId: string | undefined;
+  collaborationWorkspacesAvailable: boolean;
+}): WorkspaceCacheActions {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const {
-    apiBaseUrl,
-    authScope,
-    client,
-    collaborationWorkspaceId,
-    collaborationWorkspacesAvailable
-  } = input;
+  const { collaborationWorkspaceId, collaborationWorkspacesAvailable } = input;
   const conversationListWorkspaceId = collaborationWorkspacesAvailable
     ? collaborationWorkspaceId
     : PERSONAL_DEFAULT_CONVERSATION_LIST;
 
   const invalidateCurrentUser = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.me(apiBaseUrl) });
-  }, [apiBaseUrl, queryClient]);
+    void queryClient.invalidateQueries({ queryKey: keys.me() });
+  }, [keys, queryClient]);
 
   const invalidateConversations = useCallback(() => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.conversations(apiBaseUrl, authScope, conversationListWorkspaceId)
+      queryKey: keys.conversations(conversationListWorkspaceId)
     });
-  }, [apiBaseUrl, authScope, conversationListWorkspaceId, queryClient]);
+  }, [keys, conversationListWorkspaceId, queryClient]);
 
   const refreshRail = useCallback(() => {
-    refreshRailConversations(
-      queryClient,
-      workspaceQueryKeys.conversations(apiBaseUrl, authScope, conversationListWorkspaceId)
-    ).catch(() => undefined);
-  }, [apiBaseUrl, authScope, conversationListWorkspaceId, queryClient]);
+    refreshRailConversations(queryClient, keys.conversations(conversationListWorkspaceId)).catch(
+      () => undefined
+    );
+  }, [keys, conversationListWorkspaceId, queryClient]);
 
   const removeThreadSnapshot = useCallback(
     (conversationId: string) => {
       queryClient.removeQueries({
-        queryKey: workspaceQueryKeys.thread(apiBaseUrl, authScope, conversationId)
+        queryKey: keys.thread(conversationId)
       });
     },
-    [apiBaseUrl, authScope, queryClient]
+    [keys, queryClient]
   );
 
   const knownThreadAbout = useCallback(
     (conversationId: string) => {
       const conversation = queryClient.getQueryData<ConversationThreadSnapshot>(
-        workspaceQueryKeys.thread(apiBaseUrl, authScope, conversationId)
+        keys.thread(conversationId)
       )?.conversation;
       return conversation === undefined
         ? undefined
@@ -652,60 +576,54 @@ export function useWorkspaceCacheActions(
             collaborationWorkspaceId: conversation.collaborationWorkspaceId
           };
     },
-    [apiBaseUrl, authScope, queryClient]
+    [keys, queryClient]
   );
 
   const invalidateThread = useCallback(
     (conversationId: string) => {
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.thread(apiBaseUrl, authScope, conversationId)
+        queryKey: keys.thread(conversationId)
       });
     },
-    [apiBaseUrl, authScope, queryClient]
+    [keys, queryClient]
   );
 
   const invalidateConversationResources = useCallback(
     (conversationId: string) => {
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.conversationResources(apiBaseUrl, authScope, conversationId)
+        queryKey: keys.conversationResources(conversationId)
       });
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.structuredDataResourcesScope(
-          apiBaseUrl,
-          authScope,
-          conversationId
-        )
+        queryKey: keys.structuredDataResourcesScope(conversationId)
       });
     },
-    [apiBaseUrl, authScope, queryClient]
+    [keys, queryClient]
   );
 
   const invalidateUsage = useCallback(() => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.usage(apiBaseUrl, authScope)
+      queryKey: keys.usage()
     });
-  }, [apiBaseUrl, authScope, queryClient]);
+  }, [keys, queryClient]);
 
   const invalidateAuditEvents = useCallback(() => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.auditEvents(apiBaseUrl, authScope)
+      queryKey: keys.auditEvents()
     });
-  }, [apiBaseUrl, authScope, queryClient]);
+  }, [keys, queryClient]);
 
   const invalidateDraftAttachmentsScope = useCallback(() => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.draftAttachmentsScope(apiBaseUrl, authScope)
+      queryKey: keys.draftAttachmentsScope()
     });
-  }, [apiBaseUrl, authScope, queryClient]);
+  }, [keys, queryClient]);
 
   const refreshThreadSnapshot = useCallback(
     (conversationId: string) =>
-      readThreadAgain(
-        queryClient,
-        workspaceQueryKeys.thread(apiBaseUrl, authScope, conversationId),
-        () => client.conversations.thread.get({ params: { conversationId } })
+      readThreadAgain(queryClient, keys.thread(conversationId), () =>
+        client.conversations.thread.get({ params: { conversationId } })
       ),
-    [apiBaseUrl, authScope, client, queryClient]
+    [keys, client, queryClient]
   );
 
   const invalidateConversationStarted = useCallback(
@@ -729,13 +647,12 @@ export function useWorkspaceCacheActions(
       // A run can submit an Approval Request or supersede an earlier one, which
       // the cards and the pending count only learn from their own queries.
       void queryClient.invalidateQueries({
-        queryKey: approvalRequestQueryKeys.all(apiBaseUrl, authScope)
+        queryKey: keys.approvalRequests.all()
       });
     },
     [
-      apiBaseUrl,
-      authScope,
       invalidateAuditEvents,
+      keys,
       invalidateConversations,
       invalidateConversationResources,
       invalidateDraftAttachmentsScope,
@@ -754,30 +671,18 @@ export function useWorkspaceCacheActions(
 
   const clearDraftAttachments = useCallback(
     (conversationId: string) => {
-      queryClient.setQueryData<DraftAttachment[]>(
-        workspaceQueryKeys.draftAttachments(apiBaseUrl, authScope, conversationId),
-        []
-      );
+      queryClient.setQueryData<DraftAttachment[]>(keys.draftAttachments(conversationId), []);
     },
-    [apiBaseUrl, authScope, queryClient]
+    [keys, queryClient]
   );
 
   const cacheRunStarted = useCallback(
     (response: StartConversationRunResponse, options?: { listed: boolean }) => {
-      cacheStartedRunThread(
-        queryClient,
-        workspaceQueryKeys.thread(apiBaseUrl, authScope, response.conversation.id),
-        response.thread
-      );
+      cacheStartedRunThread(queryClient, keys.thread(response.conversation.id), response.thread);
       if (options?.listed === false) return;
       updateRailConversations(
         queryClient,
-        conversationListCacheKey(
-          apiBaseUrl,
-          authScope,
-          response.conversation,
-          collaborationWorkspacesAvailable
-        ),
+        conversationListCacheKey(keys, response.conversation, collaborationWorkspacesAvailable),
         (conversations) => [
           {
             ...response.conversation,
@@ -788,7 +693,7 @@ export function useWorkspaceCacheActions(
         ]
       );
     },
-    [apiBaseUrl, authScope, collaborationWorkspacesAvailable, queryClient]
+    [keys, collaborationWorkspacesAvailable, queryClient]
   );
 
   const invalidateStreamError = useCallback(

@@ -75,8 +75,9 @@ import { required } from "./support/assertions";
 import {
   createSampleSource,
   readsRecipientPeople,
-  workspaceQueryKeys,
-  WorkflowsHostWithRecipients
+  createQueryKeys,
+  WorkflowsHostWithRecipients,
+  InstanceProvider
 } from "./support/chat-ui";
 import { recordedApiClient } from "./support/recorded-api-client";
 
@@ -2235,23 +2236,24 @@ describe("the recipients of a Notify step (ACCEPT-1c C9)", () => {
     const queryClient = new QueryClient();
     const api = {
       apiBaseUrl: "https://chat.example.com",
-      authScope: "reader",
       client: createApiClient({ baseUrl: "https://chat.example.com" })
     };
-    queryClient.setQueryData(workspaceQueryKeys.superadminUsers(api.apiBaseUrl, api.authScope), [
+    queryClient.setQueryData(createQueryKeys(api.apiBaseUrl).superadminUsers(), [
       { id: "usr_unknown", displayLabel: "Previously readable person" }
     ]);
     const render = (readsPeople: boolean) =>
       english(
         createElement(QueryClientProvider, {
           client: queryClient,
-          children: createElement(WorkflowsHostWithRecipients, {
-            value: host,
-            api,
-            viewer: { id: "usr_mara", name: "Mara Lindqvist" },
-            workspaces: [{ id: "ws_finance", name: "Team Finance" }],
-            readsPeople,
-            children: stepPanel("tell")
+          children: createElement(InstanceProvider, {
+            ...api,
+            children: createElement(WorkflowsHostWithRecipients, {
+              value: host,
+              viewer: { id: "usr_mara", name: "Mara Lindqvist" },
+              workspaces: [{ id: "ws_finance", name: "Team Finance" }],
+              readsPeople,
+              children: stepPanel("tell")
+            })
           })
         })
       );

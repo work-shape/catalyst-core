@@ -1,40 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   completedOutput,
-  type ApiClient,
   type OperationSetting,
   type PersonPolicySettingValue
 } from "@work-shape/catalyst-api-client";
-import { workspaceQueryKeys } from "./workspace-query-keys";
 import { retryUnlessRefused } from "./workspace-queries";
-
-interface OperationSettingsInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
+import { useInstance } from "./instance";
 
 /** The signed-in person's own confirmation settings, with the actions their agents called. */
-export function useOwnOperationSettingsQuery(input: OperationSettingsInput) {
+export function useOwnOperationSettingsQuery() {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.ownOperationSettings(input.apiBaseUrl, input.authScope),
-    queryFn: () => input.client.me.operation_settings.list(),
+    queryKey: keys.ownOperationSettings(),
+    queryFn: () => client.me.operation_settings.list(),
     retry: retryUnlessRefused
   });
 }
 
 /** Sets the person's own value for one action, or `null` for the administrator's setting. */
-export function useSetOwnOperationSettingMutation(
-  input: OperationSettingsInput & { heldMessage: string }
-) {
+export function useSetOwnOperationSettingMutation(input: { heldMessage: string }) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const queryKey = workspaceQueryKeys.ownOperationSettings(input.apiBaseUrl, input.authScope);
+  const queryKey = keys.ownOperationSettings();
   return useMutation({
     mutationFn: async (body: {
       operation: string;
       value: PersonPolicySettingValue | null;
     }): Promise<OperationSetting> =>
-      completedOutput(await input.client.me.operation_settings.set({ body }), input.heldMessage),
+      completedOutput(await client.me.operation_settings.set({ body }), input.heldMessage),
     onSuccess: () => queryClient.invalidateQueries({ queryKey })
   });
 }

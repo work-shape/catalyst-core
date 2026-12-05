@@ -15,10 +15,8 @@ import {
   TabsList,
   TabsTrigger
 } from "@work-shape/catalyst-ui";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
+import { useInstance } from "../../shared/api/instance";
 import {
-  APPROVAL_AUTH_SCOPE,
-  approvalRequestQueryKeys,
   useApprovalPendingCountQuery,
   useApprovalRequestQuery
 } from "../../shared/api/approval-request-api";
@@ -77,11 +75,9 @@ export function InboxArea({
   onCoveringChange(covering: boolean): void;
 }) {
   const { t } = useTranslation();
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
-  const api = { apiBaseUrl, authScope: APPROVAL_AUTH_SCOPE, client };
-  const counts = useApprovalPendingCountQuery({ ...api, enabled: true }).data;
+  const { keys } = useInstance();
+  const counts = useApprovalPendingCountQuery({ enabled: true }).data;
   const itemQuery = useApprovalRequestQuery({
-    ...api,
     requestId: itemId ?? "",
     enabled: itemId !== undefined
   });
@@ -109,7 +105,6 @@ export function InboxArea({
   // The requests others may decide themselves are the reader's to ask for, never a default.
   const [othersOwn, setOthersOwn] = useState(false);
   const listQuery = useInboxListQuery({
-    ...api,
     tab,
     othersOwn,
     enabled: counts !== undefined
@@ -139,11 +134,11 @@ export function InboxArea({
     if (item && listItems && inboxListOutdatesItem(tab, listItems, item)) {
       queryClient
         .invalidateQueries({
-          queryKey: approvalRequestQueryKeys.request(apiBaseUrl, APPROVAL_AUTH_SCOPE, item.id)
+          queryKey: keys.approvalRequests.request(item.id)
         })
         .catch(() => undefined);
     }
-  }, [apiBaseUrl, item, listItems, queryClient, tab]);
+  }, [item, keys, listItems, queryClient, tab]);
 
   // The header's place and the lists' tab order follow the slot only while the Inbox is open.
   useEffect(

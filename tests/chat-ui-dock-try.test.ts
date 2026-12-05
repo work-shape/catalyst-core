@@ -30,8 +30,9 @@ import {
   useUnreadableDockConversation,
   useWorkspaceCacheActions,
   useWorkspaceDock,
-  workspaceQueryKeys,
-  type AgentTryTarget
+  createQueryKeys,
+  type AgentTryTarget,
+  InstanceProvider
 } from "./support/chat-ui";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
 
@@ -363,21 +364,29 @@ describe("Try's conversation outside the lists", () => {
     expect(isTryRun(startedRun("conv_build"))).toBe(false);
 
     const queryClient = new QueryClient();
+    const cacheClient = tryClient([]).client;
     let cache: ReturnType<typeof useWorkspaceCacheActions> | undefined;
     function Cache() {
       cache = useWorkspaceCacheActions({
-        apiBaseUrl: BASE,
-        authScope: "workspace",
-        client: tryClient([]).client,
         collaborationWorkspaceId: "cw_1",
         collaborationWorkspacesAvailable: true
       });
       return null;
     }
     act(() =>
-      root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(Cache)))
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(
+            InstanceProvider,
+            { apiBaseUrl: BASE, client: cacheClient },
+            createElement(Cache)
+          )
+        )
+      )
     );
-    const key = conversationListCacheKey(BASE, "workspace", {
+    const key = conversationListCacheKey(createQueryKeys(BASE), {
       collaborationWorkspaceId: "cw_1"
     });
     act(() => cache?.cacheRunStarted(startedRun("conv_try"), { listed: false }));
@@ -409,9 +418,6 @@ describe("Try's conversation outside the lists", () => {
         seen.dock = dock;
         seen.agentTry = useAgentTry({ client, dock });
         seen.cache = useWorkspaceCacheActions({
-          apiBaseUrl: BASE,
-          authScope: "workspace",
-          client,
           collaborationWorkspaceId: "cw_1",
           collaborationWorkspacesAvailable: true
         });
@@ -430,7 +436,11 @@ describe("Try's conversation outside the lists", () => {
             createElement(
               QueryClientProvider,
               { client: queryClient },
-              createElement(Shell, { route })
+              createElement(
+                InstanceProvider,
+                { apiBaseUrl: BASE, client },
+                createElement(Shell, { route })
+              )
             )
           )
         );
@@ -458,7 +468,7 @@ describe("Try's conversation outside the lists", () => {
         })
       );
 
-      const rail = conversationListCacheKey(BASE, "workspace", {
+      const rail = conversationListCacheKey(createQueryKeys(BASE), {
         collaborationWorkspaceId: "cw_1"
       });
       expect(queryClient.getQueryData(rail)).toBeUndefined();
@@ -466,9 +476,9 @@ describe("Try's conversation outside the lists", () => {
       expect(routeChanges.filter((change) => change.chat === "conv_try")).toEqual([]);
       expect(seen.dock?.conversationId).toBe("conv_build");
       // Its own thread is kept for when Try shows again.
-      expect(
-        queryClient.getQueryData(workspaceQueryKeys.thread(BASE, "workspace", "conv_try"))
-      ).toMatchObject({ conversation: { id: "conv_try" } });
+      expect(queryClient.getQueryData(createQueryKeys(BASE).thread("conv_try"))).toMatchObject({
+        conversation: { id: "conv_try" }
+      });
     }
   );
 
@@ -499,9 +509,6 @@ describe("Try's conversation outside the lists", () => {
       seen.dock = dock;
       seen.agentTry = useAgentTry({ client, dock });
       seen.cache = useWorkspaceCacheActions({
-        apiBaseUrl: BASE,
-        authScope: "workspace",
-        client,
         collaborationWorkspaceId: "cw_1",
         collaborationWorkspacesAvailable: true
       });
@@ -512,7 +519,13 @@ describe("Try's conversation outside the lists", () => {
       );
     }
     act(() =>
-      root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(Shell)))
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(InstanceProvider, { apiBaseUrl: BASE, client }, createElement(Shell))
+        )
+      )
     );
     // The rail as the instance lists it: older pages hold the Build conversation, never Try's.
     const listed = [conversation("conv_other")];
@@ -522,7 +535,7 @@ describe("Try's conversation outside the lists", () => {
         selected === undefined
           ? undefined
           : queryClient.getQueryData<StartConversationRunResponse["thread"]>(
-              workspaceQueryKeys.thread(BASE, "workspace", selected)
+              createQueryKeys(BASE).thread(selected)
             );
       const open = seen.dock && listedOpenThread(thread, selected, seen.dock)?.conversation;
       return recentConversations(listed, open).map(({ id }) => id);
@@ -534,7 +547,7 @@ describe("Try's conversation outside the lists", () => {
 
     // Try's thread before its first turn: only the dock knows it is Try.
     act(() => {
-      queryClient.setQueryData(workspaceQueryKeys.thread(BASE, "workspace", "conv_try"), {
+      queryClient.setQueryData(createQueryKeys(BASE).thread("conv_try"), {
         conversation: conversation("conv_try"),
         messages: []
       });

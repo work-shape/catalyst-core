@@ -23,6 +23,7 @@ import {
   type ConnectionDraft,
   type ConnectionSource
 } from "@work-shape/catalyst-chat-ui/build-area";
+import { createQueryKeys, InstanceProvider } from "./support/chat-ui";
 import { createTranslationContext } from "./support/chat-ui/shared";
 import { connectionAsset, connectionDetail } from "./chat-ui-connection-fixtures";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
@@ -31,7 +32,7 @@ import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harn
 // what the card reads of the tool's answer, who gets its button, the New connection dialog it
 // opens, and the approval list. No draft, card, dialog or message carries a key.
 
-const API_SCOPE = { apiBaseUrl: "https://catalyst.example.test", authScope: "reader-a" };
+const API_SCOPE = { apiBaseUrl: "https://catalyst.example.test" };
 
 /** A text that stands for a key. No draft, card or form below may repeat it. */
 const SECRET = "sk-live-card-7a6b5c4d";
@@ -396,18 +397,22 @@ describe("the card's host", () => {
         QueryClientProvider,
         { client: queryClient },
         createElement(
-          ConnectionDraftHostProvider,
-          { value: host, children: null },
+          InstanceProvider,
+          { apiBaseUrl: host.apiBaseUrl, client: host.client },
           createElement(
-            TranslationProvider,
-            { locale: "en", children: null },
-            createElement(ConnectionDraftCard, { draft: shown })
+            ConnectionDraftHostProvider,
+            { value: host, children: null },
+            createElement(
+              TranslationProvider,
+              { locale: "en", children: null },
+              createElement(ConnectionDraftCard, { draft: shown })
+            )
           )
         )
       )
     );
 
-  it("uses a cached Connection list title only for the current API and identity", () => {
+  it("uses a cached Connection list title only for the current API", () => {
     const queryClient = new QueryClient();
     const host = connectionDraftHost({
       ...API_SCOPE,
@@ -415,25 +420,23 @@ describe("the card's host", () => {
       mayWriteConnections: false,
       showRoute: () => undefined
     });
-    const cacheList = (apiBaseUrl: string, authScope: string, title: string) => {
-      queryClient.setQueryData(
-        ["assets", apiBaseUrl, authScope, "list", "connection", "", "", "", "en"],
-        { pages: [{ items: [{ name: "exampledata", title }] }], pageParams: [undefined] }
-      );
+    const cacheList = (apiBaseUrl: string, title: string) => {
+      queryClient.setQueryData(createQueryKeys(apiBaseUrl).assetList("connection", "", "", "en"), {
+        pages: [{ items: [{ name: "exampledata", title }] }],
+        pageParams: [undefined]
+      });
     };
     try {
       queryClient.setQueryData(
-        ["assets", API_SCOPE.apiBaseUrl, "other-reader", "connection-draft-target", "exampledata"],
-        { title: "Private target title", connectorType: "http_api" }
+        createQueryKeys("https://other.example.test").connectionDraftTarget("exampledata"),
+        { title: "Other target title", connectorType: "http_api" }
       );
-      cacheList(API_SCOPE.apiBaseUrl, "other-reader", "Private title");
-      cacheList("https://other.example.test", API_SCOPE.authScope, "Other instance");
+      cacheList("https://other.example.test", "Other instance");
       let markup = renderCard(queryClient, host);
       expect(markup).toContain("Exampledata");
-      expect(markup).not.toContain("Private title");
-      expect(markup).not.toContain("Private target title");
+      expect(markup).not.toContain("Other target title");
       expect(markup).not.toContain("Other instance");
-      cacheList(API_SCOPE.apiBaseUrl, API_SCOPE.authScope, "Cached Kanzlei-API");
+      cacheList(API_SCOPE.apiBaseUrl, "Cached Kanzlei-API");
       markup = renderCard(queryClient, host);
       expect(markup).toContain("Cached Kanzlei-API");
       expect(markup).not.toContain("data-connection-draft-open");

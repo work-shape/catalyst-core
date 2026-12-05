@@ -26,7 +26,6 @@ import { LimitedList, listSummary } from "../../access/limited-list";
 import { useConfigAssetsOverviewQuery } from "../../../shared/api/workspace-queries";
 import { useTranslation, type TranslationKey } from "../../../shared/i18n";
 import { modelDisplayLabel } from "../../../shared/model-label";
-import { useSettingsPage } from "../../../shared/settings-page-context";
 
 /** What the instance offers a workspace to list. */
 interface LimitReferences {
@@ -40,12 +39,10 @@ interface LimitReferences {
  */
 export function WorkspacesPage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const api = { apiBaseUrl, authScope, client };
-  const workspacesQuery = useWorkspaceLimitsQuery(api);
+  const workspacesQuery = useWorkspaceLimitsQuery();
   // Tools and models come with the agent configuration, which has its own right.
-  const overviewQuery = useConfigAssetsOverviewQuery({ ...api, enabled: true });
-  const mutations = useAccessMutations(api);
+  const overviewQuery = useConfigAssetsOverviewQuery({ enabled: true });
+  const mutations = useAccessMutations();
   const [editing, setEditing] = useState<WorkspaceBuildLimits | undefined>();
   const workspaces = workspacesQuery.data;
   const overview = overviewQuery.data;

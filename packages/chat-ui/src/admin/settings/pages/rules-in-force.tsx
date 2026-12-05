@@ -13,7 +13,6 @@ import {
 } from "@work-shape/catalyst-ui";
 import { useRulesInForceQuery } from "../../../shared/api/rules-in-force";
 import { useTranslation, type TranslationKey } from "../../../shared/i18n";
-import { useSettingsPage } from "../../../shared/settings-page-context";
 import {
   AskAboutRule,
   changedLine,
@@ -23,6 +22,7 @@ import { changersSentence } from "../../../chat/guardrails/guardrail-answer-mode
 import { GUARDRAIL_OUTCOME_VIEWS } from "../../../studio/build-area/guardrail-model";
 import { useGuardrailRunSentence } from "../../../studio/build-area/guardrail-run-line";
 import { SHIPPED_WORDS } from "../../../studio/build-area/shipped-guardrails";
+import { useInstance } from "../../../shared/api/instance";
 
 /**
  * You > Rules in force (GR-3): the guardrails that apply to the person, read-only. The operator's
@@ -32,8 +32,8 @@ import { SHIPPED_WORDS } from "../../../studio/build-area/shipped-guardrails";
  * opens it; every guardrail answer links here.
  */
 export function RulesInForcePage() {
-  const { apiBaseUrl, client } = useSettingsPage();
-  const rules = useRulesInForceQuery({ apiBaseUrl, client });
+  const { client } = useInstance();
+  const rules = useRulesInForceQuery();
   return (
     <RulesInForceList
       rules={rules.data}

@@ -45,11 +45,7 @@ function EntryProposalCard({
   host: ConnectionDraftHost;
   proposal: OwnServerProposal;
 }) {
-  const query = usePersonalConnectionsQuery({
-    apiBaseUrl: host.apiBaseUrl,
-    authScope: host.authScope,
-    client: host.client
-  });
+  const query = usePersonalConnectionsQuery({});
   const entry = query.data?.ownServers?.entries?.find(
     (candidate) => candidate.id === proposal.entry
   );

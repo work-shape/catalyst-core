@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { AgentAvailability, AgentUse, ApiClient } from "@work-shape/catalyst-api-client";
+import type { AgentAvailability, AgentUse } from "@work-shape/catalyst-api-client";
 import { completedOutput } from "@work-shape/catalyst-api-client";
-import { workspaceQueryKeys } from "./workspace-query-keys";
+import { useInstance } from "./instance";
+import type { QueryKeys } from "./query-keys";
 
 /**
  * Asks again for the agents people are offered: the workspaces' lists, which the Agents page
@@ -10,14 +11,13 @@ import { workspaceQueryKeys } from "./workspace-query-keys";
  */
 export function invalidateOfferedAgents(
   queryClient: QueryClient,
-  apiBaseUrl: string,
-  authScope: string
+  keys: QueryKeys
 ): Promise<unknown> {
   return Promise.all([
     queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.collaborationWorkspaceAgentsScope(apiBaseUrl, authScope)
+      queryKey: keys.collaborationWorkspaceAgentsScope()
     }),
-    queryClient.invalidateQueries({ queryKey: ["config", apiBaseUrl, authScope] })
+    queryClient.invalidateQueries({ queryKey: keys.configScope() })
   ]);
 }
 
@@ -26,9 +26,6 @@ export const AVAILABILITY_KINDS = ["agent", "knowledge_base", "connection"] as c
 export type AvailabilityKind = (typeof AVAILABILITY_KINDS)[number];
 
 interface AgentPlacementMutationInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   /** Shown when a change waits for somebody else's approval and has changed nothing yet. */
   heldMessage: string;
 }
@@ -40,18 +37,19 @@ interface AgentPlacementMutationInput {
  * by `createAssetWrites`.
  */
 export function useAgentPlacementMutations(input: AgentPlacementMutationInput) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
 
   const invalidateAssets = () =>
     Promise.all([
       queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.assets(input.apiBaseUrl, input.authScope)
+        queryKey: keys.assets()
       }),
       queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.configAssetsOverview(input.apiBaseUrl, input.authScope)
+        queryKey: keys.configAssetsOverview()
       }),
       queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
+        queryKey: keys.auditEvents()
       })
     ]);
 
@@ -59,17 +57,13 @@ export function useAgentPlacementMutations(input: AgentPlacementMutationInput) {
     // The id says which agent the reader looked at, should another one hold the name later.
     mutationFn: async ({ agentName, assetId }: { agentName: string; assetId: string }) =>
       completedOutput(
-        await input.client.assets.set_default({
+        await client.assets.set_default({
           params: { kind: "agent" },
           body: { name: agentName, expectedAssetId: assetId }
         }),
         input.heldMessage
       ),
-    onSuccess: () =>
-      Promise.all([
-        invalidateAssets(),
-        invalidateOfferedAgents(queryClient, input.apiBaseUrl, input.authScope)
-      ])
+    onSuccess: () => Promise.all([invalidateAssets(), invalidateOfferedAgents(queryClient, keys)])
   });
   const setAvailability = useMutation({
     mutationFn: async (mutationInput: {
@@ -91,7 +85,7 @@ export function useAgentPlacementMutations(input: AgentPlacementMutationInput) {
     }) => {
       const { kind, name, assetId, loaded, ...availability } = mutationInput;
       return completedOutput(
-        await input.client.assets.set_availability({
+        await client.assets.set_availability({
           params: { kind, name },
           body: { ...availability, expectedAssetId: assetId, expectedAvailability: loaded ?? null }
         }),
@@ -99,28 +93,20 @@ export function useAgentPlacementMutations(input: AgentPlacementMutationInput) {
       );
     },
     // The admin's own picker reads the same lists, so it follows the change at once.
-    onSuccess: () =>
-      Promise.all([
-        invalidateAssets(),
-        invalidateOfferedAgents(queryClient, input.apiBaseUrl, input.authScope)
-      ])
+    onSuccess: () => Promise.all([invalidateAssets(), invalidateOfferedAgents(queryClient, keys)])
   });
 
   // Who uses an agent where it is available (AGENT-USE-1). The pickers follow it at once.
   const setUse = useMutation({
     mutationFn: async ({ name, assetId, use }: { name: string; assetId: string; use: AgentUse }) =>
       completedOutput(
-        await input.client.agents.use.set({
+        await client.agents.use.set({
           params: { name },
           body: { use, expectedAssetId: assetId }
         }),
         input.heldMessage
       ),
-    onSuccess: () =>
-      Promise.all([
-        invalidateAssets(),
-        invalidateOfferedAgents(queryClient, input.apiBaseUrl, input.authScope)
-      ])
+    onSuccess: () => Promise.all([invalidateAssets(), invalidateOfferedAgents(queryClient, keys)])
   });
 
   return {

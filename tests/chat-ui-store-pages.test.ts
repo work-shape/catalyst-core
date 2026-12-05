@@ -38,7 +38,7 @@ import { platformContext } from "./chat-ui-build-fixtures";
 import { buildPageSettings, listedKind } from "./chat-ui-build-page-harness";
 import { TranslationProvider } from "./chat-ui-render-harness";
 import { CONDITION_WAIT_MS, required } from "./support/assertions";
-import { workspaceQueryKeys } from "./support/chat-ui";
+import { createQueryKeys } from "./support/chat-ui";
 
 // STORE-PAGES: the pages of a Data Store and of a Knowledge Base in Build. A published store
 // with a later draft publishes it with its SQL shown, Delete sits in the head's menu behind a
@@ -714,7 +714,7 @@ describe("what a Data Store's publish reads again", () => {
   function settledStoreReads(apiBaseUrl: string): QueryClient {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     for (const part of ["state", "list", "schema", "rows"]) {
-      queryClient.setQueryData([...workspaceQueryKeys.dataStores(apiBaseUrl), part, "leads"], {});
+      queryClient.setQueryData([...createQueryKeys(apiBaseUrl).dataStores(), part, "leads"], {});
     }
     return queryClient;
   }
@@ -726,7 +726,7 @@ describe("what a Data Store's publish reads again", () => {
     await publishThrough("data_store", queryClient);
     const stale = queryClient
       .getQueryCache()
-      .findAll({ queryKey: workspaceQueryKeys.dataStores(apiBaseUrl) })
+      .findAll({ queryKey: createQueryKeys(apiBaseUrl).dataStores() })
       .map((query) => query.state.isInvalidated);
     expect(stale).toEqual([true, true, true, true]);
   });
@@ -736,7 +736,7 @@ describe("what a Data Store's publish reads again", () => {
     await publishThrough("skill", queryClient);
     const stale = queryClient
       .getQueryCache()
-      .findAll({ queryKey: workspaceQueryKeys.dataStores(apiBaseUrl) })
+      .findAll({ queryKey: createQueryKeys(apiBaseUrl).dataStores() })
       .some((query) => query.state.isInvalidated);
     expect(stale).toBe(false);
   });

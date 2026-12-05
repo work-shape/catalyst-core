@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
-  ApiClient,
   CollaborationWorkspaceWithRole,
   ConversationListItem,
   LocaleCode
@@ -129,8 +128,6 @@ interface OutsideChat {
 
 export interface CollaborationWorkspaceModelInput {
   apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   isAuthenticated: boolean;
   /**
    * Off for embedded token sessions: their scope is capped below
@@ -165,8 +162,6 @@ export function useCollaborationWorkspaceModel(
 ): CollaborationWorkspaceModel {
   const {
     apiBaseUrl,
-    authScope,
-    client,
     isAuthenticated,
     enabled,
     userId,
@@ -186,9 +181,6 @@ export function useCollaborationWorkspaceModel(
     string | undefined
   >();
   const collaborationWorkspacesQuery = useCollaborationWorkspacesQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     enabled: isAuthenticated && enabled
   });
   // A sign-in as another person elsewhere in this browser can bring that person's list back
@@ -204,9 +196,6 @@ export function useCollaborationWorkspaceModel(
   const listLoading =
     (collaborationWorkspacesQuery.isPending || listedForAnother) && isAuthenticated && enabled;
   const closedLinkAdministrators = useClosedWorkspaceLinkQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId: closedLinkWorkspaceId
   });
   const personalCollaborationWorkspaceId = collaborationWorkspaces.find(
@@ -226,9 +215,6 @@ export function useCollaborationWorkspaceModel(
     routedCollaborationWorkspaceId !== undefined &&
     !collaborationWorkspaces.some((candidate) => candidate.id === routedCollaborationWorkspaceId);
   const readerOfferQuery = useConversationReaderOfferQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     conversationId: routedWorkspaceForeign ? routedChatId : undefined,
     localePreference,
     enabled: isAuthenticated && enabled

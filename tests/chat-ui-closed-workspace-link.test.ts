@@ -12,8 +12,9 @@ import { CONDITION_WAIT_MS } from "./support/assertions";
 import {
   ClosedWorkspaceLinkBanner,
   useCollaborationWorkspaceModel,
-  workspaceQueryKeys,
-  type CollaborationWorkspaceModelInput
+  createQueryKeys,
+  type CollaborationWorkspaceModelInput,
+  InstanceProvider
 } from "./support/chat-ui";
 
 // ACCEPT-FIX-10 C5: Kai, no member of Nordlicht, opened a link to a Nordlicht conversation and
@@ -83,8 +84,6 @@ async function openLink(
   let model: Model | undefined;
   const input: CollaborationWorkspaceModelInput = {
     apiBaseUrl: "https://chat.example.com",
-    authScope: "closed-link-test",
-    client,
     isAuthenticated: true,
     enabled: true,
     userId: "user_1",
@@ -102,14 +101,21 @@ async function openLink(
   const root = createRoot(document.createElement("div"));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
-    root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(Probe)));
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          InstanceProvider,
+          { apiBaseUrl: input.apiBaseUrl, client },
+          createElement(Probe)
+        )
+      )
+    );
   });
   // The memberships have been read, and the model has heard of it: React Query tells its
   // observers on a timer queued when the read settles, so a timer queued after it runs later.
-  const membershipsKey = workspaceQueryKeys.collaborationWorkspaces(
-    input.apiBaseUrl,
-    input.authScope
-  );
+  const membershipsKey = createQueryKeys(input.apiBaseUrl).collaborationWorkspaces();
   await vi.waitFor(
     () => expect(queryClient.getQueryState(membershipsKey)?.status).toBe("success"),
     { timeout: CONDITION_WAIT_MS }

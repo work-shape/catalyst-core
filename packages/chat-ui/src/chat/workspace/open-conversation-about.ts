@@ -1,6 +1,5 @@
 import { assetPageRoute } from "../conversation/subject-run";
 import type { WorkspaceDock } from "./use-workspace-dock";
-import { WORKSPACE_AUTH_SCOPE } from "./workspace-chat-state";
 import type { useWorkspaceDraftController } from "./workspace-drafts";
 import type { useWorkspaceRouteState } from "./workspace-ui-state";
 
@@ -24,10 +23,7 @@ export function openConversationAbout(
   }
 ): void {
   if (prompt !== undefined) {
-    draftController.setDraft(
-      { authScope: WORKSPACE_AUTH_SCOPE, conversationId: conversation.id },
-      prompt
-    );
+    draftController.setDraft({ conversationId: conversation.id }, prompt);
   }
   const page = assetPageRoute(subject, conversation.collaborationWorkspaceId);
   if (page === undefined) {

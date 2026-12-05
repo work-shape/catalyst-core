@@ -49,7 +49,7 @@ function ShippedGuardrailsOf({
   settings,
   ...props
 }: ListLeadProps & { settings: SettingsPageContextValue }) {
-  return <ShippedGuardrailsLead read={useShippedGuardrails(settings)} {...props} />;
+  return <ShippedGuardrailsLead read={useShippedGuardrails()} {...props} />;
 }
 
 /**

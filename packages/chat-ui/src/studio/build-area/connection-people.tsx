@@ -42,6 +42,7 @@ import {
   type SignInBrowser
 } from "./connection-sign-in";
 import { OwnTokenDialog } from "./own-token";
+import { useInstance } from "../../shared/api/instance";
 
 // Personal connections (CS-9a-UI): the person's own sign-in on a personal Connection, as You >
 // Connections and the Connection's page show it, and the People section where who may change
@@ -121,9 +122,9 @@ export function useOwnConnectionControls(
   },
   browser: SignInBrowser = popupSignInBrowser
 ): { buttons: ReactNode; below: ReactNode } {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client } = useSettingsPage();
   const { t } = useTranslation();
-  const invalidate = useInvalidatePersonalConnections({ apiBaseUrl, authScope, client });
+  const invalidate = useInvalidatePersonalConnections();
   const [asking, setAsking] = useState(false);
   const [pasting, setPasting] = useState(false);
   const { token } = connection;
@@ -262,9 +263,8 @@ export function useOwnConnectionControls(
  * like under You > Connections. A viewer who may not use the Connection is told so.
  */
 export function PersonalSignInSection({ name, title }: { name: string; title: string }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
-  const mine = usePersonalConnectionsQuery({ apiBaseUrl, authScope, client });
+  const mine = usePersonalConnectionsQuery({});
   const facts = usePersonalSignInFacts();
   const own = mine.data?.connections.find((connection) => connection.name === name);
   const signIn = own ?? { state: "not_connected" as const };
@@ -296,8 +296,8 @@ export function PersonalSignInSection({ name, title }: { name: string; title: st
 
 /** Who connected their own account to one personal Connection, for who may change it. */
 function useConnectionPeople(name: string) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const key = ["connection-people", apiBaseUrl, authScope, name];
+  const { client, keys } = useInstance();
+  const key = keys.connectionPeople(name);
   const people = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => client.connections.people({ params: { name }, signal }),

@@ -14,9 +14,7 @@ import {
   TooltipContent,
   TooltipTrigger
 } from "@work-shape/catalyst-ui";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import {
-  APPROVAL_AUTH_SCOPE,
   approvalRequestState,
   useApprovalRequestQuery,
   type ApprovalRequestState
@@ -58,11 +56,7 @@ export function InboxItemPanel({ itemId }: { itemId: string }) {
 }
 
 function InboxItemLive({ itemId }: { itemId: string }) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
   const query = useApprovalRequestQuery({
-    apiBaseUrl,
-    authScope: APPROVAL_AUTH_SCOPE,
-    client,
     requestId: itemId,
     // The open item is what a person decides on, so it keeps up like the lists do.
     refetchIntervalMs: INBOX_REFETCH_MS

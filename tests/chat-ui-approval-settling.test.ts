@@ -9,7 +9,8 @@ import { decision, item } from "./chat-ui-inbox-harness";
 import {
   approvalRequestState,
   useApprovalRequestQuery,
-  type ApprovalRequestState
+  type ApprovalRequestState,
+  InstanceProvider
 } from "./support/chat-ui";
 
 // ACCEPT-FIX-9 E5: an approved item read "Approved, running" after its change had run, until a
@@ -62,9 +63,6 @@ async function mountRequest(input: {
   const seen: { execution: unknown; state?: ApprovalRequestState } = { execution: undefined };
   function Probe({ requestId }: { requestId: string }) {
     const query = useApprovalRequestQuery({
-      apiBaseUrl: URL_OF_INSTANCE,
-      authScope: "settling-test",
-      client,
       requestId,
       ...(input.refetchIntervalMs === undefined
         ? {}
@@ -81,7 +79,11 @@ async function mountRequest(input: {
         createElement(
           QueryClientProvider,
           { client: queryClient },
-          createElement(Probe, { requestId })
+          createElement(
+            InstanceProvider,
+            { apiBaseUrl: URL_OF_INSTANCE, client },
+            createElement(Probe, { requestId })
+          )
         )
       );
     });
