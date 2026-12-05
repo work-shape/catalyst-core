@@ -1,7 +1,6 @@
 import {
   AppError,
   isAuthenticatedServicePrincipal,
-  moduleOffError,
   type AgentDraftAuthor,
   type AgentProposal,
   type OperationAuthorization
@@ -9,7 +8,9 @@ import {
 import type { AssetWorkflowOptions } from "../types";
 import { decide, type AssetCall } from "./asset-access";
 import { readRevisionFiles } from "./asset-files";
-import { requireActive, type AssetAddress, type AssetTarget } from "./asset-target";
+import { ASSET_RULES, ruleAction, type StoredTarget } from "./asset-rule";
+import type { AssetAddress, AssetTarget } from "./asset-target";
+import { requireInteractiveEditingOn } from "./asset-write-rules";
 import { skillLiveNeedsPublish } from "./shared-drafts";
 
 interface SkillDraftHost {
@@ -33,21 +34,12 @@ export class SkillDraftWorkflow {
     private readonly host: SkillDraftHost
   ) {}
 
-  /** The draft, and that there is one, is the business of holders of the skill's write right. */
-  async authorize(
-    access: AssetCall["access"],
-    input: { name: string; workspaceId?: string }
-  ): Promise<OperationAuthorization> {
-    const target = await this.host.target({ ...input, kind: "skill" });
-    if (!access.authorize("skill.write", target.resource).allowed)
-      throw new AppError("NOT_FOUND", "The skill draft is not available");
-    return { allowed: true };
-  }
-
-  async get(call: AssetCall, input: { name: string; workspaceId?: string; files?: boolean }) {
-    await this.authorize(call.access, input);
-    const target = await this.host.target({ ...input, kind: "skill" });
-    const live = requireActive(target);
+  /**
+   * The draft, and that there is one, is the business of holders of the skill's write right
+   * (`ASSET_RULES.readHeldDraft`), asked before.
+   */
+  async get(target: StoredTarget, input: { files?: boolean }) {
+    const live = target.stored;
     const draft = await this.pending(live.id);
     if (!draft) return null;
     return {
@@ -91,25 +83,24 @@ export class SkillDraftWorkflow {
     const target = await this.host.target(input);
     if (isAuthenticatedServicePrincipal(call.actor))
       return { allowed: false, action: "skill.publish", reason: "user_only" };
-    const decision = decide(call.access, "skill.publish", target.resource);
+    const decision = decide(
+      call.access,
+      ruleAction(target, ASSET_RULES.publishDraft),
+      target.resource
+    );
     if (!decision.allowed) return decision;
     const draft = target.asset ? await this.pending(target.asset.id) : undefined;
-    if (!this.options.modules.isEnabled("assetManagement") && !draft?.author.release)
-      throw moduleOffError("assetManagement");
+    requireInteractiveEditingOn(this.options, draft?.author.release === true);
     return decision;
   }
 
   /**
    * Makes the draft revision the caller read the skill's live revision. Every agent that uses the
    * skill reads it from then on. A newer draft, or a live revision written after the draft's
-   * base, refuses it.
+   * base, refuses it. The call's rule is `ASSET_RULES.publishDraft`.
    */
-  async publish(call: AssetCall, input: AssetAddress & { revision: number }) {
-    const target = await this.host.target(input);
-    if (isAuthenticatedServicePrincipal(call.actor))
-      throw new AppError("FORBIDDEN", "A service principal cannot publish a skill");
-    call.access.require("skill.publish", target.resource);
-    const live = requireActive(target);
+  async publish(call: AssetCall, target: StoredTarget, input: { revision: number }) {
+    const live = target.stored;
     if (!(await skillLiveNeedsPublish(this.options, target.scope)))
       throw new AppError(
         "VALIDATION_FAILED",
@@ -130,13 +121,9 @@ export class SkillDraftWorkflow {
     };
   }
 
-  async discard(
-    call: AssetCall,
-    input: { name: string; workspaceId?: string; expectedRevision: number }
-  ) {
-    await this.authorize(call.access, input);
-    const target = await this.host.target({ ...input, kind: "skill" });
-    const live = requireActive(target);
+  /** The call's rule is `ASSET_RULES.discardHeldDraft`. */
+  async discard(target: StoredTarget, input: { expectedRevision: number }) {
+    const live = target.stored;
     if (
       !(await this.options.stores.agentProposals.remove({
         clientInstanceId: this.options.clientInstanceId,

@@ -51,6 +51,7 @@ import { liveRevision } from "./asset-live-revision";
 import { loadStoredAssets, requireMatchingConfigName, toJsonObject } from "./asset-write-rules";
 import { assertScopeCanOwn } from "./config-asset-writer";
 import type { AssetWorkflowOptions } from "../types";
+import type { StoredTarget } from "./asset-rule";
 
 /** What the writes below use of the workflow of every asset. */
 export interface AssetWorkflowHost {
@@ -802,15 +803,18 @@ export class AssetDraftWorkflow {
     };
   }
 
-  /** Moves the draft back to the published revision. The revisions in between stay readable. */
-  async discardDraft(call: AssetCall, input: AssetAddress & { expectedRevision?: number }) {
-    const target = await this.host.target(input);
-    const { kind, name } = target;
-    call.access.require(kind.actions.write, target.resource);
+  /**
+   * Moves the draft back to the published revision. The revisions in between stay readable.
+   * The call's rule is `ASSET_RULES.discardDraft`.
+   */
+  async discardDraft(
+    call: AssetCall,
+    target: StoredTarget,
+    input: AssetAddress & { expectedRevision?: number }
+  ) {
+    const { kind, name, stored: asset } = target;
     const expectedRevision = requirePrecondition(input, input.expectedRevision);
     publishAction(kind);
-    await this.host.authorizeEditing(call, "put");
-    const asset = requireActive(target);
     if (asset.revision !== expectedRevision) {
       throw await revisionConflictOf(this.options, call.access, target);
     }
@@ -864,24 +868,23 @@ export class AssetDraftWorkflow {
   /**
    * "Run live once" (ADR-0031): the next call of one action or step of the draft, as the
    * caller sees it, is made live instead of simulated. It asks the write right on the draft,
-   * not the publish right. The switch covers that revision only: a draft saved since is
-   * refused here, and one saved later clears the switch before a call could use it.
+   * not the publish right (`ASSET_RULES.runLiveOnce`). The switch covers that revision only: a
+   * draft saved since is refused here, and one saved later clears the switch before a call
+   * could use it.
    */
   async runLiveOnce(
     call: AssetCall,
-    input: AssetAddress & { part: string; expectedRevision?: number }
+    target: StoredTarget,
+    input: { part: string; expectedRevision?: number }
   ) {
-    const target = await this.host.target(input);
-    const { kind, name } = target;
-    call.access.require(kind.actions.write, target.resource);
-    const expectedRevision = requirePrecondition(input, input.expectedRevision);
+    const { kind, name, stored: asset } = target;
+    const expectedRevision = requirePrecondition(target.address, input.expectedRevision);
     if (!kind.draftCalls) {
       throw new AppError(
         "VALIDATION_FAILED",
         `A draft of the kind '${kind.kind}' makes no calls that could run live`
       );
     }
-    const asset = requireActive(target);
     if (asset.revision !== expectedRevision) {
       throw await revisionConflictOf(this.options, call.access, target);
     }
@@ -926,17 +929,14 @@ export class AssetDraftWorkflow {
    * The caller's own "Run live once" switches on the current draft, with the test run that
    * used each, so a page shows them as they stand after a reload.
    */
-  async listLiveOnce(call: AssetCall, input: AssetAddress) {
-    const target = await this.host.target(input);
-    const { kind } = target;
-    call.access.require(kind.actions.write, target.resource);
+  async listLiveOnce(call: AssetCall, target: StoredTarget) {
+    const { kind, stored: asset } = target;
     if (!kind.draftCalls) {
       throw new AppError(
         "VALIDATION_FAILED",
         `A draft of the kind '${kind.kind}' makes no calls that could run live`
       );
     }
-    const asset = requireActive(target);
     const switches = await this.options.stores.liveOnceSwitches.list({
       clientInstanceId: this.options.clientInstanceId,
       assetId: asset.id,

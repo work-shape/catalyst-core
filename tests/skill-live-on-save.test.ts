@@ -530,10 +530,21 @@ describe("a skill draft from before skills went live on save", () => {
 
   it("can still be discarded, after which no save writes a draft", async () => {
     const { t, inTeam } = await withDraft();
+    const authorized = async () =>
+      (
+        await t.stores.audit.listAuditEvents({
+          clientInstanceId,
+          type: "governance.config_assets_write_authorized",
+          limit: 500
+        })
+      ).length;
+    const before = await authorized();
     await t.expectOk(t.kai.id, "skills.draft.discard", {
       params: { name: "kai-notes" },
       payload: { expectedRevision: 1, ...inTeam }
     });
+    // A discard is an interactive write: the editing switch is asked and the write recorded.
+    expect(await authorized()).toBe(before + 1);
     const saved = await t.expectOk(t.admin.id, "assets.put", {
       params: address,
       payload: { config: skill("kai-notes", "Live."), expectedRevision: 1, ...inTeam }

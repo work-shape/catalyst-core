@@ -1,11 +1,12 @@
 import type { AssetFileInput } from "./asset-files";
 import { validateAssetDefinition } from "./asset-validation";
-import type {
-  AgentAvailability,
-  AuthenticatedIdentity,
-  ActorAccess,
-  OperationAuthorization,
-  PolicyTarget
+import {
+  AppError,
+  type AgentAvailability,
+  type AuthenticatedIdentity,
+  type ActorAccess,
+  type OperationAuthorization,
+  type PolicyTarget
 } from "@work-shape/catalyst-core";
 import type { AssetUpsert } from "./asset-upsert";
 import { publishAgentDraft, publishFirstVersion } from "./agent-publication";
@@ -27,15 +28,17 @@ import {
   isReleaseSync,
   requireAssetKindModuleOn
 } from "./asset-write-rules";
+import { ruleAction, type AssetRule, type EditingSurface, type StoredTarget } from "./asset-rule";
 import {
   nameCheckOf,
+  requireActive,
   resolveAssetTarget,
   type AssetAddress,
   type AssetTarget
 } from "./asset-target";
 import { AssetReadWorkflow } from "./asset-read-service";
 import type { AssetWorkflowOptions, InstanceAssetKind } from "../types";
-import type { AssetVerbScope, EditingSurface } from "./verbs/scope";
+import type { AssetVerbScope } from "./verbs/scope";
 import { writeAssetConfig } from "./verbs/apply";
 import { deleteAsset } from "./verbs/delete";
 import { assetPublishApproval, authorizeAssetPublish } from "./verbs/publish-rights";
@@ -128,9 +131,51 @@ export class AssetWorkflow {
       skillDrafts: this.skillDrafts,
       reads: this.reads,
       target: (address) => this.target(address),
-      within: (within) => new AssetWorkflow(within).scope,
-      authorizeEditing: (call, surface) => this.authorizeEditing(call, surface)
+      within: (within) => new AssetWorkflow(within).scope
     };
+  }
+
+  /**
+   * The right an operation's rule declares (`asset-rule.ts`), as the operation's check asks it:
+   * every right of a write that names its revision, or the kind's right on the asset. A draft's
+   * rule answers a caller without it that there is none.
+   */
+  async authorizeRule(
+    access: ActorAccess,
+    input: Parameters<typeof authorizeRevisionWrite>[2],
+    rule: AssetRule
+  ): Promise<OperationAuthorization> {
+    if (rule.revision) {
+      if (rule.action !== "write" && rule.action !== "delete")
+        throw new AppError("INTERNAL", "Only a write or a delete names its revision");
+      return authorizeRevisionWrite(this.scope, access, input, rule.action);
+    }
+    const target = await this.target(input);
+    const decision = decide(access, ruleAction(target, rule), target.resource);
+    if (rule.hidden && !decision.allowed)
+      throw new AppError("NOT_FOUND", `The ${target.kind.kind} draft is not available`);
+    return decision;
+  }
+
+  /**
+   * The asset a call names, resolved once as the call executes, for the service its operation
+   * hands it to: the editing switch asked where the rule is a change, and the stored asset where
+   * the rule needs one. The right is the operation's check's, and is not asked here.
+   */
+  resolve(
+    call: AssetCall,
+    address: AssetAddress,
+    rule: AssetRule & { active: true }
+  ): Promise<StoredTarget>;
+  resolve(call: AssetCall, address: AssetAddress, rule: AssetRule): Promise<AssetTarget>;
+  async resolve(
+    call: AssetCall,
+    address: AssetAddress,
+    rule: AssetRule
+  ): Promise<AssetTarget | StoredTarget> {
+    const target = await this.target(address);
+    if (rule.surface !== undefined) await this.authorizeEditing(call, rule.surface);
+    return rule.active ? { ...target, stored: requireActive(target) } : target;
   }
 
   async authorizeRead(access: ActorAccess, address: AssetAddress): Promise<OperationAuthorization> {
@@ -254,9 +299,7 @@ export class AssetWorkflow {
    * Whether a create would take the name, asked with the right a create asks, and whether the
    * caller's create would wait for an approval. Writes nothing.
    */
-  async checkName(call: AssetCall, input: AssetAddress) {
-    const target = await this.target(input);
-    call.access.require(target.kind.actions.write, target.resource);
+  async checkName(call: AssetCall, target: AssetTarget) {
     const check = nameCheckOf(target);
     if (!check.available) return check;
     const saveApproval = await this.reads.saveApproval(call, target);

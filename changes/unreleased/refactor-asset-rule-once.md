@@ -1,0 +1,6 @@
+---
+section: Changed
+---
+
+- **Assets:** each operation on one asset declares its rule once in `ASSET_RULES` (`assets/asset-rule.ts`): the right it asks, whether it names its revision, whether a draft is hidden, the surface of a change, and whether it needs the stored asset. The operation's check asks the right. As the call executes, `AssetWorkflow.resolve` resolves the asset once, asks the editing switch for a change and hands the target to the service, which no longer resolves it or asks the right again: put, revert, delete, check name, discard draft, run and list live once, an agent's or skill's draft read, discard and publish, and give tools. A service reached without an operation's check still asks the right itself: an App's publish with its Workflows, Workflow and guardrail unpublish, and a Page's App.
+- **Editing switch:** one check decides it (`requireInteractiveEditingOn`), with one refusal: `module_off` for `assetManagement`. Agents' and skills' publish ask it there with their draft's release provenance instead of inline, and the write refusal `FORBIDDEN "Interactive agent configuration is disabled"` is gone. A discard of an agent's or skill's held draft now asks the switch and records `governance.config_assets_write_authorized`, as every other interactive write does; before, these were the only interactive writes that did not.

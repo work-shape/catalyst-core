@@ -27,6 +27,7 @@ import { publishPolicyFloor } from "../approvals/publish-approval";
 import { settleOvertakenAfterPublish } from "../approvals/overtaken-publish-requests";
 import { refuseAlreadyLive } from "../assets/already-live";
 import { AssetWorkflow } from "../assets/asset-service";
+import { ASSET_RULES } from "../assets/asset-rule";
 import { adoptAssetRepositories } from "../assets/asset-repo-adoption";
 import { checkAssetMove, moveAsset, moveChanges } from "../assets/asset-move-operation";
 import { AppPublishTogether } from "../apps/app-publish-together";
@@ -53,7 +54,9 @@ const ASSET_WRITE_MODULE = "assetManagement";
  * One asset of any registered kind, and the two reads of the instance's agents and skills as
  * a whole, which are plain reads. Each call on an asset is an Operation Run. The right is the kind's
  * own and is decided on the asset the call names, so every operation brings its check: the
- * registry asks it before the policy, and the workflow asks it again on the asset it loaded.
+ * registry asks it before the policy. An operation on one asset declares its rule once
+ * (`ASSET_RULES`): its check asks the rule's right, and as the call executes the asset is
+ * resolved once by the same rule and handed to the workflow, which does not ask again.
  * The policy is asked about the kind and the owner of every asset a call names.
  */
 export function registerAssetRoutes(route: Route, options: ChatServerOptions): void {
@@ -156,10 +159,11 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
   });
 
   route.operation(apiOperations["assets.check_name"], {
-    authorize: (input, { access }) => workflow.authorizeWrite(access, input),
+    authorize: (input, { access }) => workflow.authorizeRule(access, input, ASSET_RULES.checkName),
     resource: assetResource,
     policyTargets: (input) => workflow.policyTargets(input),
-    execute: (input, context) => workflow.checkName(context, input)
+    execute: async (input, context) =>
+      workflow.checkName(context, await workflow.resolve(context, input, ASSET_RULES.checkName))
   });
 
   route.operation(apiOperations["assets.get"], {
@@ -173,7 +177,7 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
 
   const createHandover = new DataHandoverGate(options, createChanges(options));
   route.operation(apiOperations["assets.put"], {
-    authorize: (input, { access }) => workflow.authorizeRevisionWrite(access, input, "write"),
+    authorize: (input, { access }) => workflow.authorizeRule(access, input, ASSET_RULES.put),
     resource: assetResource,
     policyTargets: (input) => workflow.policyTargets(input),
     changeClass: "reversible",
@@ -201,14 +205,12 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
       ),
     execute: async (input, context) => {
       const handover = await createHandover.execute(context, input);
-      return workflow.put(
-        createHandover.confirming(
-          context,
-          { kind: input.kind, name: input.name, change: "create" },
-          handover
-        ),
-        input
+      const called = createHandover.confirming(
+        context,
+        { kind: input.kind, name: input.name, change: "create" },
+        handover
       );
+      return workflow.put(called, await workflow.resolve(called, input, ASSET_RULES.put), input);
     }
   });
 
@@ -250,7 +252,12 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
           : publishPolicyFloor(origin)
       ),
     execute: async (input, context) => {
-      if (input.kind === "skill") return workflow.skillDrafts.publish(context, input);
+      if (input.kind === "skill")
+        return workflow.skillDrafts.publish(
+          context,
+          await workflow.resolve(context, input, ASSET_RULES.publishDraft),
+          input
+        );
       // Asked again as the publish is made: who reads what may have changed since it was held.
       // A hand-over it confirmed is recorded in the transaction that makes it live.
       const confirmed = publishHandover.confirming(
@@ -265,6 +272,7 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
         input.kind === "agent"
           ? await workflow.agentDrafts.publish(
               called,
+              await workflow.resolve(called, input, ASSET_RULES.publishDraft),
               input,
               agentPublishChecked(context.beforeEvents, input)
             )
@@ -287,12 +295,18 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
   });
 
   route.operation(apiOperations["assets.discard_draft"], {
-    authorize: (input, { access }) => workflow.authorizeRevisionWrite(access, input, "write"),
+    authorize: (input, { access }) =>
+      workflow.authorizeRule(access, input, ASSET_RULES.discardDraft),
     resource: assetResource,
     policyTargets: (input) => workflow.policyTargets(input),
     changeClass: "reversible",
     module: ASSET_WRITE_MODULE,
-    execute: (input, context) => workflow.drafts.discardDraft(context, input)
+    execute: async (input, context) =>
+      workflow.drafts.discardDraft(
+        context,
+        await workflow.resolve(context, input, ASSET_RULES.discardDraft),
+        input
+      )
   });
 
   route.operation(apiOperations["assets.run_live_once"], {
@@ -306,30 +320,41 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
           message: "Run live once needs a person signed in to the app; API keys cannot use it"
         };
       }
-      return workflow.authorizeRevisionWrite(access, input, "write");
+      return workflow.authorizeRule(access, input, ASSET_RULES.runLiveOnce);
     },
     resource: assetResource,
     policyTargets: (input) => workflow.policyTargets(input),
     changeClass: "reversible",
     module: ASSET_WRITE_MODULE,
-    execute: (input, context) => workflow.drafts.runLiveOnce(context, input)
+    execute: async (input, context) =>
+      workflow.drafts.runLiveOnce(
+        context,
+        await workflow.resolve(context, input, ASSET_RULES.runLiveOnce),
+        input
+      )
   });
 
   // Reading the caller's own switches still asks for the write right on the draft.
   route.operation(apiOperations["assets.list_live_once"], {
-    authorize: (input, { access }) => workflow.authorizeWrite(access, input),
+    authorize: (input, { access }) =>
+      workflow.authorizeRule(access, input, ASSET_RULES.listLiveOnce),
     resource: assetResource,
     policyTargets: (input) => workflow.policyTargets(input),
-    execute: (input, context) => workflow.drafts.listLiveOnce(context, input)
+    execute: async (input, context) =>
+      workflow.drafts.listLiveOnce(
+        context,
+        await workflow.resolve(context, input, ASSET_RULES.listLiveOnce)
+      )
   });
 
   route.operation(apiOperations["assets.delete"], {
-    authorize: (input, { access }) => workflow.authorizeRevisionWrite(access, input, "delete"),
+    authorize: (input, { access }) => workflow.authorizeRule(access, input, ASSET_RULES.delete),
     resource: assetResource,
     policyTargets: (input) => workflow.policyTargets(input),
     changeClass: "reversible",
     module: ASSET_WRITE_MODULE,
-    execute: (input, context) => workflow.delete(context, input)
+    execute: async (input, context) =>
+      workflow.delete(context, await workflow.resolve(context, input, ASSET_RULES.delete), input)
   });
 
   // A Knowledge Base offered in more workspaces reaches more readers (DS-13c).
@@ -429,51 +454,73 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
   });
 
   route.operation(apiOperations["assets.revert"], {
-    authorize: (input, { access }) => workflow.authorizeRevisionWrite(access, input, "write"),
+    authorize: (input, { access }) => workflow.authorizeRule(access, input, ASSET_RULES.revert),
     resource: assetResource,
     policyTargets: (input) => workflow.policyTargets(input),
     changeClass: "reversible",
     module: ASSET_WRITE_MODULE,
     beforeEvents: async (input, _origin, actor) =>
       withSkillLiveEvent({ options, actor }, input, await revertWriteEvents(options, input)),
-    execute: (input, context) => workflow.revert(context, input)
+    execute: async (input, context) =>
+      workflow.revert(context, await workflow.resolve(context, input, ASSET_RULES.revert), input)
   });
 
   const draftResource = ({ name }: { name: string }) => assetResource({ kind: "agent", name });
+  const agentOf = (input: { name: string; workspaceId?: string }) => heldDraftOf("agent", input);
   route.operation(apiOperations["agents.draft.get"], {
-    authorize: (input, { access }) => workflow.agentDrafts.authorize(access, input),
+    authorize: (input, { access }) =>
+      workflow.authorizeRule(access, agentOf(input), ASSET_RULES.readHeldDraft),
     resource: draftResource,
     policyTargets: (input) => workflow.policyTargets({ ...input, kind: "agent" }),
-    execute: async (input, context) => ({ draft: await workflow.agentDrafts.get(context, input) })
+    execute: async (input, context) => ({
+      draft: await workflow.agentDrafts.get(
+        context,
+        await workflow.resolve(context, agentOf(input), ASSET_RULES.readHeldDraft)
+      )
+    })
   });
   route.operation(apiOperations["agents.draft.discard"], {
-    authorize: (input, { access }) => workflow.agentDrafts.authorize(access, input),
+    authorize: (input, { access }) =>
+      workflow.authorizeRule(access, agentOf(input), ASSET_RULES.discardHeldDraft),
     resource: draftResource,
     policyTargets: (input) => workflow.policyTargets({ ...input, kind: "agent" }),
     changeClass: "reversible",
     module: ASSET_WRITE_MODULE,
     execute: async (input, context) => {
-      const result = await workflow.agentDrafts.discard(context, input);
+      const result = await workflow.agentDrafts.discard(
+        await workflow.resolve(context, agentOf(input), ASSET_RULES.discardHeldDraft),
+        input
+      );
       await tries.settled(context, input, "discarded");
       return result;
     }
   });
   const skillDraftResource = ({ name }: { name: string }) => assetResource({ kind: "skill", name });
+  const skillOf = (input: { name: string; workspaceId?: string }) => heldDraftOf("skill", input);
   route.operation(apiOperations["skills.draft.get"], {
-    authorize: (input, { access }) => workflow.skillDrafts.authorize(access, input),
+    authorize: (input, { access }) =>
+      workflow.authorizeRule(access, skillOf(input), ASSET_RULES.readHeldDraft),
     resource: skillDraftResource,
     policyTargets: (input) => workflow.policyTargets({ ...input, kind: "skill" }),
-    execute: async ({ files, ...input }, context) => ({
-      draft: await workflow.skillDrafts.get(context, { ...input, files: files === "true" })
+    execute: async (input, context) => ({
+      draft: await workflow.skillDrafts.get(
+        await workflow.resolve(context, skillOf(input), ASSET_RULES.readHeldDraft),
+        { files: input.files === "true" }
+      )
     })
   });
   route.operation(apiOperations["skills.draft.discard"], {
-    authorize: (input, { access }) => workflow.skillDrafts.authorize(access, input),
+    authorize: (input, { access }) =>
+      workflow.authorizeRule(access, skillOf(input), ASSET_RULES.discardHeldDraft),
     resource: skillDraftResource,
     policyTargets: (input) => workflow.policyTargets({ ...input, kind: "skill" }),
     changeClass: "reversible",
     module: ASSET_WRITE_MODULE,
-    execute: (input, context) => workflow.skillDrafts.discard(context, input)
+    execute: async (input, context) =>
+      workflow.skillDrafts.discard(
+        await workflow.resolve(context, skillOf(input), ASSET_RULES.discardHeldDraft),
+        input
+      )
   });
   // Tools for the instance's own agent, live at once (T8 ruling, 2026-10-24): the rights of a
   // change and of a publish, the guardrails of both on what goes live, and the policy's wait.
@@ -498,7 +545,12 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
         { kind: "agent", name: input.name, change: "give_tools" },
         await giveHandover.execute(context, input)
       );
-      return workflow.agentDrafts.giveTools(called, input, agentGiveChecked(context.beforeEvents));
+      return workflow.agentDrafts.giveTools(
+        called,
+        await workflow.resolve(called, { kind: "agent", name: input.name }, ASSET_RULES.giveTools),
+        input,
+        agentGiveChecked(context.beforeEvents)
+      );
     }
   });
   route.operation(apiOperations["agents.try.open"], {
@@ -528,6 +580,15 @@ export function registerAssetRoutes(route: Route, options: ChatServerOptions): v
       access.require("agent.write");
     return overview.listAdministeredWorkspaces();
   });
+}
+
+/** The asset whose held draft a call names. */
+function heldDraftOf(kind: "agent" | "skill", input: { name: string; workspaceId?: string }) {
+  return {
+    kind,
+    name: input.name,
+    ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId })
+  };
 }
 
 /** What the call touches, as its run and its events name it. */

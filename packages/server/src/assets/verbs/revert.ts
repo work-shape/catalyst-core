@@ -6,33 +6,30 @@ import {
   notFound,
   readsTarget,
   requireOwnScope,
-  type AssetAddress
+  type AssetAddress,
+  type AssetTarget
 } from "../asset-target";
 import { requirePrecondition, revisionConflictOf } from "../asset-revision";
 import { writeAssetConfig } from "./apply";
 import type { AssetVerbScope } from "./scope";
-import { requireFurtherRight, requireWriteOn, revisionOf } from "./revision-rights";
+import { revisionOf } from "./revision-rights";
 
-/** Makes an earlier revision the content again, as a new revision. A deleted asset returns. */
+/**
+ * Makes an earlier revision the content again, as a new revision. A deleted asset returns. What
+ * it puts back is a write of that config, and its rights are asked as one (`ASSET_RULES.revert`).
+ */
 export async function revertAsset(
   scope: AssetVerbScope,
   call: AssetCall,
+  target: AssetTarget,
   input: AssetAddress & {
     revision: number;
     expectedRevision?: number;
     expectedDraftRevision?: number | null;
   }
 ) {
-  const target = await scope.target(input);
-  call.access.require(target.kind.actions.write, target.resource);
   const restored = await revisionOf(scope, target, input.revision);
-  // What a revert puts back is a write of that config: a kind may decide it on more.
-  requireWriteOn(call.access, target, restored?.config);
-  if (restored?.config) {
-    await requireFurtherRight(scope, call.access, target, "write", restored.config);
-  }
   const expectedRevision = requirePrecondition(input, input.expectedRevision);
-  await scope.authorizeEditing(call, "revert");
   if (target.kind.lifecycle === "draft_published") {
     throw new AppError(
       "VALIDATION_FAILED",
