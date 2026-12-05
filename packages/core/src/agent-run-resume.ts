@@ -11,6 +11,7 @@ import type { JsonValue } from "./json";
 import type { StoredModelFallback } from "./model-fallback";
 import type { StartedSubagent } from "./subagents";
 import type { ISODateString } from "./time";
+import type { Narrowed, WireRunEventPayload } from "./wire";
 
 // A run that pauses on a call that waits for a person's decision, and how it resumes
 // (events F8). The run keeps what it needs to go on in `agent_runs.resume_state`, written in
@@ -47,41 +48,22 @@ export interface ToolDecisionWait {
 }
 
 /** The payload of `tool_decision_requested`, beside the event's run, sequence and time. */
-export interface ToolDecisionRequested {
-  toolCallId: ToolCallId;
-  toolName: string;
-  operationRunId: OperationRunId;
-  operationId: string;
-  /** Human target title supplied by the operation, separate from the executable input. */
-  targetTitle?: string;
-  mode: ToolDecisionMode;
-  /** The frozen input as the person is shown it. */
-  inputPreview: JsonValue;
-  /**
-   * What the operation's own simulation of the call answered, where it has one: `mail.send`
-   * the mail as it would go out, rendered, with its sender and recipients. Shown, never run.
-   */
-  simulation?: JsonValue;
-  /**
-   * The card offers "Always allow": the admin permits it for the operation, and once the
-   * person sets it nothing else holds the call (OP-6).
-   */
-  alwaysAllow?: true;
-  /** The guardrails that warned on the call, or will ask for an approval after it (GR-3). */
-  guardrails?: GuardrailAnswerRef[];
-  expiresAt: ISODateString;
-}
+export type ToolDecisionRequested = Narrowed<
+  WireRunEventPayload<"tool_decision_requested">,
+  {
+    toolCallId: ToolCallId;
+    operationRunId: OperationRunId;
+    inputPreview: JsonValue;
+    simulation?: JsonValue;
+    guardrails?: GuardrailAnswerRef[];
+  }
+>;
 
 /** The payload of `tool_decision_recorded`: every open view closes the call's prompt from it. */
-export interface ToolDecisionRecorded {
-  toolCallId: ToolCallId;
-  operationRunId: OperationRunId;
-  outcome: ToolDecisionOutcome;
-  /** The id of the person who decided, where a person did. */
-  decidedBy?: string;
-  /** The reason a person gave for a decline. */
-  reason?: string;
-}
+export type ToolDecisionRecorded = Narrowed<
+  WireRunEventPayload<"tool_decision_recorded">,
+  { toolCallId: ToolCallId; operationRunId: OperationRunId }
+>;
 
 /** One tool call of the step a run paused in, as the model wrote it. */
 export interface PausedToolCall {

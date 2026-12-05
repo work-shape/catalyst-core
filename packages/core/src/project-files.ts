@@ -1,11 +1,13 @@
+import type {
+  projectFileChangeSchema,
+  projectFileLimitsSchema
+} from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
 import type { AuthenticatedUser } from "./identity";
 import type { AgentRunId, ClientInstanceId, CollaborationWorkspaceId, ConversationId } from "./ids";
 import { mediaTypeOfFileName } from "./file-types";
 import type { ISODateString } from "./time";
-import {
-  type PROJECT_FILE_CHANGES,
-  type PROJECT_FILE_ORIGINS
-} from "@work-shape/catalyst-asset-schemas";
+import { type PROJECT_FILE_ORIGINS } from "@work-shape/catalyst-asset-schemas";
 
 // The files of a project (PRJ-2): one folder that people and agents write in place. Every
 // change is a version; a change to a file that changed since its writer read it is kept beside
@@ -49,15 +51,7 @@ export const PROJECT_FILE_PATH_MAX_LENGTH = 512;
 const PROJECT_FILE_SEGMENT_MAX_LENGTH = 255;
 
 /** The caps of a project's files, set in release config (`projects.files`). */
-export interface ProjectFileLimits {
-  /** Files a project holds at most; a deleted file does not count. */
-  maxFiles: number;
-  maxFileBytes: number;
-  /** Bytes of a project with every kept version counted, each stored object once. */
-  maxProjectBytes: number;
-  /** Versions kept per file; the next one removes the oldest. */
-  versionsPerFile: number;
-}
+export type ProjectFileLimits = z.infer<typeof projectFileLimitsSchema>;
 
 export const DEFAULT_PROJECT_FILE_LIMITS: ProjectFileLimits = {
   maxFiles: 500,
@@ -246,14 +240,7 @@ export interface ConversationProjectFolder {
 }
 
 /** What a change did to a project's folder. */
-export interface ProjectFileChange {
-  path: string;
-  version: number;
-  change: (typeof PROJECT_FILE_CHANGES)[number];
-  previousVersion?: number;
-  /** For a conflict copy: the file that changed in the meantime, and its version. */
-  changed?: { path: string; version: number };
-}
+export type ProjectFileChange = z.infer<typeof projectFileChangeSchema>;
 
 /**
  * The project folder as a chat's agent reaches it through the file tools (PRJ-2). A chat reads

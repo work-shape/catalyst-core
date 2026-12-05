@@ -1,3 +1,5 @@
+import type { guardrailHitCountsSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
 import {
   GUARDRAIL_CHECK_KINDS,
   GUARDRAIL_NAME_MAX_LENGTH,
@@ -285,10 +287,7 @@ export interface GuardrailHit {
 export type GuardrailHitOutcome = Exclude<GuardrailOutcome, "allow">;
 
 /** How often one guardrail warned or blocked in the last 7 and the last 30 days. */
-export interface GuardrailHitCounts {
-  last7Days: number;
-  last30Days: number;
-}
+export type GuardrailHitCounts = z.infer<typeof guardrailHitCountsSchema>;
 
 export type NewGuardrailHit = Omit<GuardrailHit, "id" | "createdAt">;
 

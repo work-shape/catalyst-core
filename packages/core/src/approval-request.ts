@@ -1,8 +1,6 @@
-import {
-  APPROVAL_CHECK_STATUSES,
-  APPROVAL_EXECUTIONS,
-  APPROVAL_REQUEST_STATUSES
-} from "@work-shape/catalyst-asset-schemas";
+import type { approvalCheckResultSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
+import { APPROVAL_EXECUTIONS, APPROVAL_REQUEST_STATUSES } from "@work-shape/catalyst-asset-schemas";
 import { AppError } from "./errors";
 import type { AuthenticatedUser } from "./identity";
 import type { AgentRunId, ClientInstanceId, ConversationId, ToolCallId } from "./ids";
@@ -14,11 +12,7 @@ import type { ISODateString } from "./time";
 
 export type ApprovalRequestStatus = (typeof APPROVAL_REQUEST_STATUSES)[number];
 
-export interface ApprovalCheckResult {
-  id: string;
-  status: (typeof APPROVAL_CHECK_STATUSES)[number];
-  message: string;
-}
+export type ApprovalCheckResult = z.infer<typeof approvalCheckResultSchema>;
 
 /** What a person answered to a request, and when. */
 export interface ApprovalRequestDecision {

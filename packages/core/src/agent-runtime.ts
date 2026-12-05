@@ -1,12 +1,17 @@
+import type {
+  activeRunSummarySchema,
+  agentRunErrorSchema,
+  agentRunProjectionPartSchema,
+  agentRunProjectionSchema,
+  agentRuntimeEventSchema
+} from "@work-shape/catalyst-api-contract";
 import type { AgentPreview } from "./agent-preview";
 import {
   AGENT_RUN_FAILURE_CATEGORIES,
   AGENT_RUN_STATUSES,
-  LIVE_JOB_STATUSES,
-  TOOL_CALL_STATES
+  LIVE_JOB_STATUSES
 } from "@work-shape/catalyst-asset-schemas";
 import type { AuditActor } from "./audit-actor";
-import type { ModelUsageRefusal } from "./errors";
 import type { GuardrailAnswerRef } from "./guardrail-answer-ref";
 import type { ConversationFollowUp, FollowUpMode } from "./follow-ups";
 import type { ReasoningEffortConfig } from "./config";
@@ -25,7 +30,7 @@ import type { JobId } from "./jobs";
 import type { JsonObject } from "./json";
 import type { LocaleCode } from "./localization";
 import type { ISODateString } from "./time";
-import type { ToolConnectionSignInRequest, ToolExecutionResult } from "./tool-execution";
+import type { ToolExecutionResult } from "./tool-execution";
 import type {
   AgentRunResume,
   AgentRunResumeState,
@@ -33,6 +38,8 @@ import type {
   ToolDecisionRequested
 } from "./agent-run-resume";
 import type { SubagentRef, SubagentStarted } from "./subagents";
+import type { z } from "zod";
+import type { Narrowed, NarrowedUnion } from "./wire";
 
 export interface StartAgentRunInput {
   agentName: string;
@@ -90,18 +97,12 @@ export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
 
 export type AgentRunFailureCategory = (typeof AGENT_RUN_FAILURE_CATEGORIES)[number];
 
-export interface AgentRunError {
-  code: string;
-  message: string;
-  category: AgentRunFailureCategory;
-  /**
-   * The tool the run waited on when it was ended for standing still. Its name, never its input
-   * or output.
-   */
-  tool?: string;
-  /** The usage limit that refused the run's model call: which one it was, never its counts. */
-  usageLimit?: ModelUsageRefusal;
-}
+/**
+ * Why a run failed. Its `tool` is the tool the run waited on when it was ended for standing
+ * still, by name, never its input or output; its `usageLimit` the usage limit that refused the
+ * run's model call, which one it was, never its counts.
+ */
+export type AgentRunError = z.infer<typeof agentRunErrorSchema>;
 
 export interface AgentRunAuthorization {
   /** Owner accepted this start in a first-party signed-in session. Never inferred from roles. */
@@ -158,100 +159,60 @@ export interface AgentRunProjectRecord {
   instructionsVersion?: number;
 }
 
-export interface ActiveRunSummary {
-  id: AgentRunId;
-  conversationId: ConversationId;
-  /** Who asked and which request it answers; absent on older snapshots. */
-  ownerUserId?: string;
-  inputMessageId?: MessageId;
-  agentName: string;
-  status: AgentRunStatus;
-  startedAt: ISODateString;
-  updatedAt: ISODateString;
-  lastSequence: number;
-}
+/** A run that goes; `ownerUserId` and `inputMessageId` are absent on older snapshots. */
+export type ActiveRunSummary = Narrowed<
+  z.infer<typeof activeRunSummarySchema>,
+  { id: AgentRunId; conversationId: ConversationId; inputMessageId?: MessageId }
+>;
 
-export type AgentRunProjectionPart =
-  | {
-      type: "text";
-      text: string;
-    }
-  | {
-      type: "reasoning";
-      id: string;
-      text: string;
-      open: boolean;
-    }
-  | {
-      /**
-       * A message the run's person steered into it (FU-2), where the run took it in: after the
-       * results of one step and before the next. It is also a user row of the transcript.
-       */
-      type: "user_message";
-      messageId: MessageId;
-      text: string;
-      createdAt: ISODateString;
-    }
-  | {
-      type: "tool_call";
+type WireAgentRunProjectionPart = z.infer<typeof agentRunProjectionPartSchema>;
+type WireToolCallPart = Extract<WireAgentRunProjectionPart, { type: "tool_call" }>;
+
+/**
+ * A part of a run's reply, in order. A `user_message` is a message the run's person steered
+ * into it (FU-2), where the run took it in: after the results of one step and before the next.
+ * It is also a user row of the transcript. A `tool_call`'s `errorReason` is the fixed recovery
+ * the host offers for an asset in a shared transcript, its `connect` the person's own sign-in
+ * the failed call needs (CHAT-CONN-2b), its `guardrail` the guardrail that refused it (GR-3),
+ * its `decision` what the person is asked to decide while it waits for one, and its `subagent`
+ * the subagent a `run_agent` call started.
+ */
+export type AgentRunProjectionPart = NarrowedUnion<
+  WireAgentRunProjectionPart,
+  Record<never, never>,
+  {
+    user_message: { messageId: MessageId };
+    tool_call: {
       toolCallId: ToolCallId;
-      toolName: string;
-      input?: unknown;
-      state: (typeof TOOL_CALL_STATES)[number];
-      output?: unknown;
-      errorText?: string;
-      /** The fixed recovery the host offers for an asset in a shared transcript. */
-      errorReason?: "subject_conversation_shared";
-      /** The person's own sign-in the failed call needs (CHAT-CONN-2b). */
-      connect?: ToolConnectionSignInRequest;
-      /** The guardrail that refused the call, for its answer on the card (GR-3). */
       guardrail?: GuardrailAnswerRef;
-      /** While the state is `waiting_for_decision`: what the person is asked to decide. */
-      decision?: Omit<ToolDecisionRequested, "toolCallId" | "toolName">;
-      /** On a `run_agent` call that started its subagent: the subagent, for its card. */
+      decision?: AgentRunToolCallDecision;
       subagent?: SubagentRef;
     };
+  }
+>;
 
-export interface AgentRunProjection {
-  runId: AgentRunId;
-  /** Who asked and which request it answers; absent on older snapshots. */
-  ownerUserId?: string;
-  inputMessageId?: MessageId;
-  lastSequence: number;
-  status: AgentRunStatus;
-  durationMs?: number;
-  parts: AgentRunProjectionPart[];
-  text: string;
-  /**
-   * The reply's hold (GR-5, prepared by GR-4): `held` while it waits for its check, `withheld`
-   * with the guardrail and its reason. The text held back never reaches an observation.
-   */
-  hold?: { state: "held" } | { state: "withheld"; guardrailId: string; reason: string };
-  reasoning: Array<{
-    id: string;
-    text: string;
-    open: boolean;
-  }>;
-  preparingTool?: {
-    toolCallId: ToolCallId;
-    toolName: string;
-  };
-  activeToolCalls: Array<{
-    toolCallId: ToolCallId;
-    toolName: string;
-    input?: unknown;
-    state: (typeof TOOL_CALL_STATES)[number];
-    output?: unknown;
-    errorText?: string;
-    /** The fixed recovery the host offers for an asset in a shared transcript. */
-    errorReason?: "subject_conversation_shared";
-    connect?: ToolConnectionSignInRequest;
-    guardrail?: GuardrailAnswerRef;
-    decision?: Omit<ToolDecisionRequested, "toolCallId" | "toolName">;
-    subagent?: SubagentRef;
-  }>;
-  error?: AgentRunError;
-}
+/** What the person is asked to decide while a call waits for a decision. */
+export type AgentRunToolCallDecision = Narrowed<
+  NonNullable<WireToolCallPart["decision"]>,
+  Omit<ToolDecisionRequested, "toolCallId" | "toolName">
+>;
+
+/**
+ * What a run's observations add up to. `ownerUserId` and `inputMessageId` are absent on older
+ * snapshots. The reply's `hold` (GR-5, prepared by GR-4) is `held` while it waits for its
+ * check, and `withheld` with the guardrail and its reason; the text held back never reaches an
+ * observation.
+ */
+export type AgentRunProjection = Narrowed<
+  z.infer<typeof agentRunProjectionSchema>,
+  {
+    runId: AgentRunId;
+    inputMessageId?: MessageId;
+    parts: AgentRunProjectionPart[];
+    preparingTool?: { toolCallId: ToolCallId; toolName: string };
+    activeToolCalls: Omit<Extract<AgentRunProjectionPart, { type: "tool_call" }>, "type">[];
+  }
+>;
 
 export interface RunObservation {
   clientInstanceId: ClientInstanceId;
@@ -297,177 +258,62 @@ export type AgentRuntimeCommand = {
   type: "continue";
 };
 
-export type AgentRuntimeEvent =
-  | {
-      type: "follow_up_changed";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      followUp: ConversationFollowUp;
-    }
-  | {
-      type: "message_delta";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      delta: string;
-    }
-  | {
-      type: "reasoning_delta";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      id: string;
-      delta: string;
-    }
-  | {
-      type: "message_completed";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      message: {
-        id: MessageId;
-        role: "assistant";
-        text: string;
-        metadata?: JsonObject;
-      };
-    }
-  | {
-      /**
-       * The reply is held until a check ends (GR-5 output hold-back, prepared by GR-4): its text
-       * is not shown, and the deltas that follow are neither streamed nor stored until it is
-       * released. A client shows a waiting state.
-       */
-      type: "message_held";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-    }
-  | {
-      /** The held reply passed its check: the deltas held back follow, and it shows as usual. */
-      type: "message_released";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-    }
-  | {
-      /**
-       * The held reply was withheld: its deltas are dropped, never stored as observations or put
-       * into Agent-Visible History, and a client shows the reason in its place.
-       */
-      type: "message_withheld";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      guardrailId: string;
-      reason: string;
-    }
-  | {
-      /**
-       * The run's own person steered it: their message, taken in after all results of a step
-       * and before the next model call, stored as a user row at that moment (FU-2).
-       */
-      type: "user_message_steered";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      followUpId: string;
-      message: {
-        id: MessageId;
-        role: "user";
-        text: string;
-        createdAt: ISODateString;
-        metadata?: JsonObject;
-      };
-    }
-  | {
-      type: "tool_call_preparing";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      toolCallId: ToolCallId;
-      toolName: string;
-    }
-  | {
-      type: "tool_call_preparation_cancelled";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      toolCallId: ToolCallId;
-    }
-  | {
-      type: "tool_call_started";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      toolCallId: ToolCallId;
-      toolName: string;
-      input: unknown;
-    }
-  | ({
-      type: "tool_decision_requested";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-    } & ToolDecisionRequested)
-  | ({
-      type: "tool_decision_recorded";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-    } & ToolDecisionRecorded)
-  | ({
-      type: "subagent_started";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-    } & SubagentStarted)
-  | {
-      type: "tool_call_completed";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      toolCallId: ToolCallId;
-      toolName: string;
-      result: ToolExecutionResult;
-      modelOutput: string;
-      projectionNotice?: JsonObject;
-    }
-  | {
-      type: "tool_call_failed";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      toolCallId: ToolCallId;
-      toolName: string;
-      result: ToolExecutionResult;
-      modelOutput: string;
-      projectionNotice?: JsonObject;
-    }
-  | {
-      type: "run_completed";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-    }
-  | {
-      type: "run_cancelled";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      reason?: string;
-    }
-  | {
-      type: "run_failed";
-      runId: AgentRunId;
-      sequence: number;
-      createdAt: ISODateString;
-      error: {
-        code: string;
-        message: string;
-        category: AgentRunFailureCategory;
-      };
-    };
+type WireAgentRuntimeEvent = z.infer<typeof agentRuntimeEventSchema>;
+type WireRuntimeEventOf<Type extends WireAgentRuntimeEvent["type"]> = Extract<
+  WireAgentRuntimeEvent,
+  { type: Type }
+>;
+
+/**
+ * The fields of a run event the server holds more narrowly than the contract: the ids as their
+ * brands, JSON as JSON and a tool's result as the runner's. Every event's `runId` is its run's.
+ */
+interface AgentRuntimeEventNarrowings {
+  follow_up_changed: { followUp: ConversationFollowUp };
+  message_completed: {
+    message: Narrowed<
+      WireRuntimeEventOf<"message_completed">["message"],
+      { id: MessageId; metadata?: JsonObject }
+    >;
+  };
+  user_message_steered: {
+    message: Narrowed<
+      WireRuntimeEventOf<"user_message_steered">["message"],
+      { id: MessageId; metadata?: JsonObject }
+    >;
+  };
+  tool_call_preparing: { toolCallId: ToolCallId };
+  tool_call_preparation_cancelled: { toolCallId: ToolCallId };
+  tool_call_started: { toolCallId: ToolCallId };
+  tool_decision_requested: ToolDecisionRequested;
+  tool_decision_recorded: ToolDecisionRecorded;
+  subagent_started: SubagentStarted;
+  tool_call_completed: {
+    toolCallId: ToolCallId;
+    result: ToolExecutionResult;
+    projectionNotice?: JsonObject;
+  };
+  tool_call_failed: {
+    toolCallId: ToolCallId;
+    result: ToolExecutionResult;
+    projectionNotice?: JsonObject;
+  };
+}
+
+/**
+ * An event of a run, as the runtime writes and the server stores it. The events and their
+ * fields are the contract's `agentRuntimeEventSchema`; only `AgentRuntimeEventNarrowings`
+ * differ. The reply's hold (GR-5, prepared by GR-4): `message_held` shows a waiting state,
+ * `message_released` lets the deltas held back follow, and `message_withheld` drops them, never
+ * stored or put into Agent-Visible History, and shows the reason in their place. A
+ * `user_message_steered` is the run's own person's message, taken in after all results of a
+ * step and before the next model call (FU-2).
+ */
+export type AgentRuntimeEvent = NarrowedUnion<
+  WireAgentRuntimeEvent,
+  { runId: AgentRunId },
+  AgentRuntimeEventNarrowings
+>;
 
 export interface AgentRuntime {
   start(input: StartAgentRunInput, context: RuntimeCallContext): Promise<AgentRunHandle>;

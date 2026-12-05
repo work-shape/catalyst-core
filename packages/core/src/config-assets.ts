@@ -1,3 +1,9 @@
+import type {
+  agentAvailabilitySchema,
+  personalChatSkillSchema
+} from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
+import type { Narrowed } from "./wire";
 import type { AppAvailability, AppAudience } from "./app-audience";
 import {
   AGENT_AVAILABILITY_MODES,
@@ -36,16 +42,10 @@ export type { AgentUse };
  * Where an asset may be used. The existing agent shape is shared by Connections and Knowledge
  * Bases; without a record, none of them receives workspace availability.
  */
-export interface AgentAvailability {
-  mode: AgentAvailabilityMode;
-  /** With `selected` and `all_except`: whether the agent is available in Personal Workspaces. */
-  personalWorkspaces: boolean;
-  /**
-   * With `selected`: the Shared Workspaces the agent is available in. With `all_except`: the
-   * Shared Workspaces it is not available in; every other one, also one made later, offers it.
-   */
-  collaborationWorkspaceIds: CollaborationWorkspaceId[];
-}
+export type AgentAvailability = Narrowed<
+  z.infer<typeof agentAvailabilitySchema>,
+  { collaborationWorkspaceIds: CollaborationWorkspaceId[] }
+>;
 
 /**
  * Availability given to agents a mutation batch creates or revives: every workspace, none,
@@ -1174,7 +1174,4 @@ export interface ConfigAssetStore {
 }
 
 /** A skill of a person's Personal Workspace, and whether their own chats use it. */
-export interface PersonalChatSkill {
-  name: string;
-  inMyChats: boolean;
-}
+export type PersonalChatSkill = z.infer<typeof personalChatSkillSchema>;

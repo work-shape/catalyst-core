@@ -1,3 +1,5 @@
+import type { storedModelFallbackSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
 import {
   MODEL_FALLBACK_REASONS,
   type ModelFallbackReason
@@ -10,17 +12,7 @@ export function isModelFallbackReason(value: unknown): value is ModelFallbackRea
 }
 
 /** A model binding as the line under an answer names it. */
-export interface StoredModelFallbackBinding {
-  bindingId: string;
-  /** The model id the binding asks for: what the line shows, tidied, where it has no label. */
-  model: string;
-  /** The name release config gives the model. */
-  label?: string;
-}
+export type StoredModelFallbackBinding = StoredModelFallback["from"];
 
 /** The run that wrote the answer switched from `from` to its fallback `to`, which answered. */
-export interface StoredModelFallback {
-  from: StoredModelFallbackBinding;
-  to: StoredModelFallbackBinding;
-  reason: ModelFallbackReason;
-}
+export type StoredModelFallback = z.infer<typeof storedModelFallbackSchema>;

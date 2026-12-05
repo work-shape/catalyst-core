@@ -1,3 +1,4 @@
+import type { projectImpactSchema } from "@work-shape/catalyst-api-contract";
 import { z } from "zod";
 import {
   PROJECT_DESCRIPTION_MAX_LENGTH,
@@ -198,26 +199,7 @@ export interface ProjectListEntry extends Project {
  * What a change to a whole project reaches (PRJ-6): the dialogs of an audience change, a move
  * and a deletion count it before the person confirms.
  */
-export interface ProjectImpact {
-  /** The active chats in the project, drafts included. */
-  conversations: number;
-  /** Of those, the chats someone other than the project's creator started. */
-  conversationsOfOthers: number;
-  /**
-   * Of those, the chats that must stay private: one holding personal data, one that reads a
-   * Data Store a person added, or one about an asset. They keep a project from being shared.
-   */
-  conversationsKeptPrivate: number;
-  /** The files of the project as they are now, deleted ones not counted. */
-  files: number;
-  /** Of those, the files whose current version someone other than the creator made. */
-  filesOfOthers: number;
-  /**
-   * The files with a kept version that a chat which must stay private wrote, or a chat that is
-   * gone. They keep a project from being shared until they or their versions are removed.
-   */
-  filesKeptPrivate: number;
-}
+export type ProjectImpact = z.infer<typeof projectImpactSchema>;
 
 /** What an audience change did to the project's chats. */
 export interface ProjectAudienceChange {

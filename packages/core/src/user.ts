@@ -1,5 +1,6 @@
+import type { userModelPreferenceSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
 import { USER_STATUSES } from "@work-shape/catalyst-asset-schemas";
-import type { ReasoningEffortConfig } from "./config";
 import { AppError } from "./errors";
 import type { AuthenticatedUser, UserRole } from "./identity";
 import type { FollowUpMode } from "./follow-ups";
@@ -130,11 +131,7 @@ export interface DeleteUserInput {
  * The model and the reasoning efforts a user last picked. A new conversation starts from them
  * where its agent offers them; without a pick it follows the configured defaults.
  */
-export interface UserModelPreference {
-  modelBindingId?: string;
-  /** Effort picks by the binding id of the model each was made for. */
-  reasoningEfforts: Record<string, ReasoningEffortConfig>;
-}
+export type UserModelPreference = z.infer<typeof userModelPreferenceSchema>;
 
 export interface UserModelPreferenceInput {
   clientInstanceId: ClientInstanceId;

@@ -1,3 +1,5 @@
+import type { publishNarrativeSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
 import type { AppAudience } from "./app-audience";
 import type { DataHandover } from "./data-handover";
 import type { ActorAccess } from "./permissions";
@@ -11,10 +13,7 @@ import type { ActorAccess } from "./permissions";
  * when, as which account, what it reads, writes and sends and who sees it, and one warning for
  * each step a guardrail in force will or may stop. Names and counts only, never a row value.
  */
-export interface PublishNarrative {
-  summary: string;
-  warnings: string[];
-}
+export type PublishNarrative = z.infer<typeof publishNarrativeSchema>;
 
 /**
  * Who may use an App or a Knowledge Base, counted. Instance admins hold every right by their

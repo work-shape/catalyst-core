@@ -1,3 +1,6 @@
+import type { agentRunProjectionPartSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
+import type { Narrowed, WireRunEventPayload } from "./wire";
 import type { EndedAgentRunStatus } from "@work-shape/catalyst-asset-schemas";
 import type { AgentRunId, ConversationId, OperationRunId, ToolCallId } from "./ids";
 
@@ -106,20 +109,17 @@ export interface RunAgentResult {
 /**
  * The payload of `subagent_started`, beside the event's run, sequence and time: the parent's
  * worker writes it when the call started its subagent, so a card finds its child after a reload.
+ * Its `subagentRunId` is the subagent's run; the event's own `runId` is the parent's.
  */
-export interface SubagentStarted {
-  toolCallId: ToolCallId;
-  /** The subagent's run; the event's own `runId` is the parent's. */
-  subagentRunId: AgentRunId;
-  threadId: ConversationId;
-  agent: string;
-  description: string;
-}
+export type SubagentStarted = Narrowed<
+  WireRunEventPayload<"subagent_started">,
+  { toolCallId: ToolCallId; subagentRunId: AgentRunId; threadId: ConversationId }
+>;
 
 /** The subagent a `run_agent` call started, as the call's card reads it. */
-export interface SubagentRef {
-  runId: AgentRunId;
-  threadId: ConversationId;
-  agent: string;
-  description: string;
-}
+export type SubagentRef = Narrowed<
+  NonNullable<
+    Extract<z.infer<typeof agentRunProjectionPartSchema>, { type: "tool_call" }>["subagent"]
+  >,
+  { runId: AgentRunId; threadId: ConversationId }
+>;

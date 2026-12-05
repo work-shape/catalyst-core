@@ -763,6 +763,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@work-shape/catalyst-api-contract':
+        specifier: workspace:*
+        version: link:../api-contract
       '@work-shape/catalyst-asset-schemas':
         specifier: workspace:*
         version: link:../asset-schemas
