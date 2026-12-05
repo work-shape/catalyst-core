@@ -9,6 +9,7 @@ import {
 } from "./google-vertex-mapping";
 import type { VertexGenerateContentResponse } from "./google-vertex-wire";
 import {
+  isBusyProviderIdentifier,
   ModelProviderError,
   modelProviderErrorKindForStatus,
   toModelTransportFailure
@@ -217,7 +218,9 @@ export class GoogleVertexProvider {
     // Vertex names the failure in `status`, such as RESOURCE_EXHAUSTED; `code` repeats the HTTP status.
     const providerCode = identifier(error.status) ?? metadata.providerErrorCode;
     return new ModelProviderError({
-      kind: modelProviderErrorKindForStatus(response.status),
+      kind: isBusyProviderIdentifier(providerCode)
+        ? "rate_limit"
+        : modelProviderErrorKindForStatus(response.status),
       message: "Model provider request failed",
       status: response.status,
       providerCode,

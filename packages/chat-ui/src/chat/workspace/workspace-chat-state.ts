@@ -236,8 +236,9 @@ const PERSONAL_DATA_MODEL_REGION_CODE = "personal_data_model_region";
 // call (`@work-shape/catalyst-core`).
 const MODEL_USAGE_LIMIT_REACHED_CODE = "MODEL_USAGE_LIMIT_REACHED";
 
-// The code a run is failed with when the model provider kept refusing calls for too many requests
-// after the worker had waited about a minute (`@work-shape/catalyst-model-provider`).
+// The code a run is failed with when the model provider kept refusing calls as busy, for too many
+// requests or for no capacity, after the worker had waited about a minute
+// (`@work-shape/catalyst-model-provider`).
 const MODEL_RATE_LIMITED_CODE = "RATE_LIMITED";
 
 // How long the rate-limit notice tells the person to wait before going on ("in about a minute").

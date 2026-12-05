@@ -394,7 +394,7 @@ describe("Bedrock adapter: failures", () => {
     }
   );
 
-  it("types an overloaded model inside a stream as a server error", async () => {
+  it("types an overloaded model inside a stream as a rate limit", async () => {
     answerWith(() =>
       bedrockEventStream([
         bedrockChunk({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })
@@ -406,17 +406,17 @@ describe("Bedrock adapter: failures", () => {
     ).catch((error: unknown) => error);
 
     expect(failure).toMatchObject({
-      kind: "server_error",
+      kind: "rate_limit",
       retryable: true,
       providerCode: "overloaded_error"
     });
   });
 
-  it.each([503, 529])("reports status %i as a server error", async (status) => {
+  it.each([503, 529])("reports status %i as a busy model, a rate limit", async (status) => {
     answerWith(() => bedrockRefusal(status, "ModelErrorException", "The model failed."));
 
     expect(await complete(await bedrock())).toMatchObject({
-      kind: "server_error",
+      kind: "rate_limit",
       status,
       retryable: true
     });
@@ -1063,12 +1063,10 @@ async function failureOfStream(pieces: Uint8Array[]): Promise<{ sent: number; fa
 
 describe("Bedrock adapter behind the gateway: what is sent again", () => {
   it.each([
-    ["an overloaded model", streamedError("overloaded_error")],
     [
       "a model that failed while it streamed",
       bedrockStreamException("modelStreamErrorException", "x")
-    ],
-    ["an unavailable service", bedrockStreamException("serviceUnavailableException", "x")]
+    ]
   ])("sends a stream that reports %s three times and then fails", async (_name, piece) => {
     const { sent, failure } = await failureOfStream([streamStart, piece]);
 
@@ -1078,14 +1076,14 @@ describe("Bedrock adapter behind the gateway: what is sent again", () => {
   });
 
   it.each([
-    ["a throttled stream", "throttlingException"],
+    ["a throttled stream", bedrockStreamException("throttlingException", "x")],
     // A model that is still loading is ready a moment later: sent again like a throttled call.
-    ["a stream whose model is not ready", "modelNotReadyException"]
-  ])("sends %s again within a minute and then tells the user", async (_name, type) => {
-    const { sent, failure } = await failureOfStream([
-      streamStart,
-      bedrockStreamException(type, "x")
-    ]);
+    ["a stream whose model is not ready", bedrockStreamException("modelNotReadyException", "x")],
+    // An overloaded model or service is busy, not broken: waited out like a throttled call.
+    ["an overloaded model", streamedError("overloaded_error")],
+    ["an unavailable service", bedrockStreamException("serviceUnavailableException", "x")]
+  ])("sends %s again within a minute and then tells the user", async (_name, piece) => {
+    const { sent, failure } = await failureOfStream([streamStart, piece]);
 
     expect(failure).toMatchObject({
       code: "RATE_LIMITED",

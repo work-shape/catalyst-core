@@ -19,6 +19,7 @@ import {
   type ProviderToolNames
 } from "./openai-compatible-mapping";
 import {
+  isBusyProviderIdentifier,
   ModelProviderError,
   modelProviderErrorKindForStatus,
   toModelTransportFailure
@@ -350,13 +351,13 @@ export async function* streamOpenAiResponsesCompletion(
 
     if (payload.type === "response.failed" || payload.type === "error") {
       const metadata = readProviderErrorMetadata(payload.response ?? payload, headers);
-      const { providerErrorCode } = metadata;
+      const { providerErrorCode, providerErrorType } = metadata;
       // The request was accepted with 200, so the failure carries no HTTP status. Map the
       // provider's own transient codes to one, which is what callers retry on.
       const status =
         providerErrorCode === "server_error"
           ? 500
-          : providerErrorCode === "rate_limit_exceeded"
+          : isBusyProviderIdentifier(providerErrorCode, providerErrorType)
             ? 429
             : undefined;
       throw new ModelProviderError({

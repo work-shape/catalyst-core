@@ -20,13 +20,13 @@
         }
       },
       "response": {
-        "status": 503,
+        "status": 500,
         "headers": {
-          "x-amzn-errortype": "ServiceUnavailableException:http://internal.amazon.com/coral/com.amazon.bedrock/",
+          "x-amzn-errortype": "InternalServerException:http://internal.amazon.com/coral/com.amazon.bedrock/",
           "x-amzn-requestid": "recorded-request"
         },
         "body": {
-          "message": "PLANTED-PROVIDER-TEXT: recorded-claude-model is overloaded"
+          "message": "PLANTED-PROVIDER-TEXT: recorded-claude-model failed"
         }
       }
     },
@@ -50,13 +50,13 @@
         }
       },
       "response": {
-        "status": 503,
+        "status": 500,
         "headers": {
-          "x-amzn-errortype": "ServiceUnavailableException:http://internal.amazon.com/coral/com.amazon.bedrock/",
+          "x-amzn-errortype": "InternalServerException:http://internal.amazon.com/coral/com.amazon.bedrock/",
           "x-amzn-requestid": "recorded-request"
         },
         "body": {
-          "message": "PLANTED-PROVIDER-TEXT: recorded-claude-model is overloaded"
+          "message": "PLANTED-PROVIDER-TEXT: recorded-claude-model failed"
         }
       }
     },
@@ -80,13 +80,13 @@
         }
       },
       "response": {
-        "status": 503,
+        "status": 500,
         "headers": {
-          "x-amzn-errortype": "ServiceUnavailableException:http://internal.amazon.com/coral/com.amazon.bedrock/",
+          "x-amzn-errortype": "InternalServerException:http://internal.amazon.com/coral/com.amazon.bedrock/",
           "x-amzn-requestid": "recorded-request"
         },
         "body": {
-          "message": "PLANTED-PROVIDER-TEXT: recorded-claude-model is overloaded"
+          "message": "PLANTED-PROVIDER-TEXT: recorded-claude-model failed"
         }
       }
     }

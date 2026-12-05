@@ -24,7 +24,7 @@ export const workspace = defineTranslations({
     // What the button sends: the word the notice tells the person to write.
     runContinueMessage: "continue",
     runRateLimited:
-      "The model is overloaded right now, so the reply was interrupted. It does not continue on its own. The steps already done are kept: in about a minute, write “continue” and the agent picks up where it left off.",
+      "The model is busy right now, so the reply was interrupted. It does not continue on its own. The steps already done are kept: in about a minute, write “continue” and the agent picks up where it left off. Or choose another model in the model picker and go on now.",
     runPersonalDataModelRegion:
       "This model is not allowed in a conversation with data from personal connections. Choose another model or start a new conversation.",
     runModelNotPriced:
@@ -90,7 +90,7 @@ export const workspace = defineTranslations({
     runContinueIn: "Weitermachen in {seconds} s",
     runContinueMessage: "weiter",
     runRateLimited:
-      "Das Modell ist gerade überlastet, deshalb wurde die Antwort unterbrochen. Sie geht nicht von selbst weiter. Die erledigten Schritte bleiben erhalten: Schreib in etwa einer Minute „weiter“, dann macht der Agent dort weiter, wo er aufgehört hat.",
+      "Das Modell ist gerade ausgelastet, deshalb wurde die Antwort unterbrochen. Sie geht nicht von selbst weiter. Die erledigten Schritte bleiben erhalten: Schreib in etwa einer Minute „weiter“, dann macht der Agent dort weiter, wo er aufgehört hat. Oder wähle in der Modellauswahl ein anderes Modell und mach gleich weiter.",
     runPersonalDataModelRegion:
       "Dieses Modell ist für Unterhaltungen mit Daten aus persönlichen Verbindungen nicht freigegeben. Wähle ein anderes Modell oder beginne eine neue Unterhaltung.",
     runModelNotPriced:

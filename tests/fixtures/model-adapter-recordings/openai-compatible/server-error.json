@@ -15,12 +15,12 @@
         }
       },
       "response": {
-        "status": 503,
+        "status": 500,
         "body": {
           "error": {
-            "message": "PLANTED-PROVIDER-TEXT: the engine is overloaded",
+            "message": "PLANTED-PROVIDER-TEXT: the server had an error",
             "type": "server_error",
-            "code": "server_overloaded"
+            "code": "server_error"
           }
         }
       }
@@ -40,12 +40,12 @@
         }
       },
       "response": {
-        "status": 503,
+        "status": 500,
         "body": {
           "error": {
-            "message": "PLANTED-PROVIDER-TEXT: the engine is overloaded",
+            "message": "PLANTED-PROVIDER-TEXT: the server had an error",
             "type": "server_error",
-            "code": "server_overloaded"
+            "code": "server_error"
           }
         }
       }
@@ -65,12 +65,12 @@
         }
       },
       "response": {
-        "status": 503,
+        "status": 500,
         "body": {
           "error": {
-            "message": "PLANTED-PROVIDER-TEXT: the engine is overloaded",
+            "message": "PLANTED-PROVIDER-TEXT: the server had an error",
             "type": "server_error",
-            "code": "server_overloaded"
+            "code": "server_error"
           }
         }
       }
