@@ -40,6 +40,7 @@ import {
   type BuildScope
 } from "../../shared/build-rights";
 import { useInstance } from "../../shared/api/instance";
+import type { LifecycleReload, LifecycleStep } from "../asset-lifecycle";
 
 /**
  * How many assets one read of a list asks for. The instance searches, filters and cuts the
@@ -81,9 +82,9 @@ export interface BuildList {
  * two the page still holds what it held.
  */
 /** What a person decides on a draft: make it the published revision, or drop it. */
-export type DraftDecision = "publish" | "discard";
+export type DraftDecision = Extract<LifecycleStep, "publish" | "discard">;
 
-export type BuildAssetReload = "loaded" | "missing" | "failed";
+export type BuildAssetReload = LifecycleReload;
 
 /** One asset as its page asked for it. */
 export type BuildAssetRead =

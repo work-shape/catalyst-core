@@ -38,6 +38,9 @@
       "@work-shape/catalyst-chat-ui/admin": ["packages/chat-ui/src/admin.tsx"],
       "@work-shape/catalyst-chat-ui/agents": ["packages/chat-ui/src/seams/agents.ts"],
       "@work-shape/catalyst-chat-ui/apps": ["packages/chat-ui/src/seams/apps.ts"],
+      "@work-shape/catalyst-chat-ui/asset-lifecycle": [
+        "packages/chat-ui/src/seams/asset-lifecycle.ts"
+      ],
       "@work-shape/catalyst-chat-ui/asset-tool-lines": [
         "packages/chat-ui/src/seams/asset-tool-lines.ts"
       ],

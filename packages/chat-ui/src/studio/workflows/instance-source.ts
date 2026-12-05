@@ -2,7 +2,7 @@ import { ApiError, type ApiClient } from "@work-shape/catalyst-api-client";
 import type { Asset } from "@work-shape/catalyst-api-client";
 import { WORKFLOW_ACTIONS, WORKFLOW_ASSET_KIND } from "@work-shape/catalyst-core";
 import { principalGrantRequest } from "../../admin/access/principal-grants-model";
-import { PendingApprovalError } from "../build-area/build-refusals";
+import { made as done } from "../asset-lifecycle";
 import {
   appCallersOf,
   listedOf,
@@ -166,14 +166,6 @@ function runsSource(client: WorkflowsClient): WorkflowRunsSource {
     rerun: async (runId, fromStep) =>
       toWorkflowRun(done(await client.workflows.rerun({ params: { runId }, body: { fromStep } })))
   };
-}
-
-/** What a call answered, or the refusal of a call that is held for an approval. */
-function done<Output>(
-  outcome: { status: "done"; output: Output } | { status: "pending_approval" }
-): Output {
-  if (outcome.status === "done") return outcome.output;
-  throw new PendingApprovalError();
 }
 
 /**

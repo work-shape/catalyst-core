@@ -16,6 +16,7 @@ import { actionLabel, knownActionLabel } from "../../admin/access/right-words";
 import { canManageServicePrincipals } from "../../shared/governance";
 import type { TranslationKey } from "../../shared/i18n";
 import { usageLimitSentence } from "../../shared/i18n/usage-limit-words";
+import { draftIsAhead } from "../asset-lifecycle";
 import { startFormUsable } from "./start-form";
 import type {
   WorkflowFailure,
@@ -218,7 +219,7 @@ export function draftState(
   if (draft.publishedRevision === undefined) {
     return "unpublished";
   }
-  return draft.revision === draft.publishedRevision ? undefined : "ahead";
+  return draftIsAhead(draft.revision, draft.publishedRevision) ? "ahead" : undefined;
 }
 
 /**

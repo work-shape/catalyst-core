@@ -2,6 +2,7 @@ import type { LocaleCode } from "@work-shape/catalyst-api-client";
 import { EGRESS_DENIED } from "@work-shape/catalyst-core";
 import type { TranslationContextValue, TranslationKey } from "../../shared/i18n";
 import { refusalDetailsOf, tellRefusal, type RefusalPlace } from "../../shared/i18n/refusals";
+import { PendingApprovalError, readConflict, type LifecycleConflict } from "../asset-lifecycle";
 import { formatFileBytes } from "./skill-form-model";
 import { apiErrorCode, apiErrorMessage } from "../../shared/workspace-utils";
 
@@ -53,31 +54,9 @@ export type BuildWriteOutcome =
   | { ok: false; conflict: false; refusals: BuildRefusal[] };
 
 /** What the instance told of the revision a refused write met. */
-interface BuildConflict {
-  /**
-   * The agent's draft is not the one the page read: somebody saved a newer draft, or
-   * published or discarded it. The live agent may be as the page read it.
-   */
-  draft?: true;
-  /** The newer revision is the delete of the asset. */
-  deleted?: true;
-  /** The revision the asset is at, told to a reader of its history. */
-  currentRevision?: number;
-  changedBy?: string;
-  changedAt?: string;
-}
+type BuildConflict = LifecycleConflict;
 
-/** A write the instance accepted and did not make: somebody else has to approve it first. */
-export class PendingApprovalError extends Error {
-  /** People who may approve it, by name, as far as the writer may see them. */
-  readonly approverNames: readonly string[];
-
-  constructor(approverNames: readonly string[] = []) {
-    super("The change waits for an approval");
-    this.name = "PendingApprovalError";
-    this.approverNames = approverNames;
-  }
-}
+export { PendingApprovalError };
 
 /** The names the instance gives in the preview of a waiting request of who may approve it. */
 export function approverNamesOf(preview: unknown): string[] {
@@ -247,21 +226,6 @@ export function readRefusalDetails(error: unknown): RefusalDetails {
   };
 }
 
-/** The one asset a refused write of this page names, as far as the reader may know it. */
-function readConflict(error: unknown): BuildConflict {
-  const conflicts = field(field(field(field(error, "payload"), "error"), "details"), "conflicts");
-  const [conflict]: unknown[] = Array.isArray(conflicts) ? conflicts : [];
-  const changedBy = text(conflict, "changedBy");
-  const changedAt = text(conflict, "changedAt");
-  const currentRevision = field(conflict, "currentRevision");
-  return {
-    ...(field(conflict, "deleted") === true ? { deleted: true as const } : {}),
-    ...(typeof currentRevision === "number" ? { currentRevision } : {}),
-    ...(changedBy === undefined ? {} : { changedBy }),
-    ...(changedAt === undefined ? {} : { changedAt })
-  };
-}
-
 /**
  * What the instance said about a call it refused or could not serve, in the reader's language
  * where the refusal table knows its reason (REFUSE-1). A call that never got an answer has no
@@ -304,10 +268,9 @@ export function readBuildRefusal(
   locale: LocaleCode,
   place: RefusalPlace = {}
 ): BuildWriteOutcome {
-  if (apiErrorCode(error) === "REVISION_CONFLICT") {
-    return readRefusalDetails(error).reason === "draft_changed"
-      ? { ok: false, conflict: true, draft: true }
-      : { ok: false, conflict: true, ...readConflict(error) };
+  const conflict = readConflict(error);
+  if (conflict !== undefined) {
+    return { ok: false, conflict: true, ...conflict };
   }
   if (error instanceof PendingApprovalError) {
     const names = new Intl.ListFormat(locale, { type: "disjunction" }).format(error.approverNames);

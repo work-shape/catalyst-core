@@ -27,7 +27,7 @@ import {
   parsePublishNarrative,
   type PublishNarrativeRead
 } from "../../shared/publish-narrative";
-import { PendingApprovalError } from "../build-area/build-refusals";
+import { made as madeOf } from "../asset-lifecycle";
 import {
   appDataLines,
   appPublishData,
@@ -554,15 +554,6 @@ export function useAppFiles(
   };
 }
 
-/** The answer of a write that was made. One that waits for an approval is thrown as such. */
-async function made<Output>(call: Promise<OperationOutcome<Output>>): Promise<Output> {
-  const outcome = await call;
-  if (outcome.status !== "done") {
-    throw new PendingApprovalError();
-  }
-  return outcome.output;
-}
-
 /** One page of an App's history, the newest revision first. */
 export interface AppRevisionPage {
   items: ConfigAssetRevision[];
@@ -639,6 +630,8 @@ export function useAppWrites(workspaceId: string | undefined): AppWrites {
   const keys = useAppKeys();
   return useMemo(() => {
     const changed = () => queryClient.invalidateQueries({ queryKey: keys.all() });
+    /** The answer of a write that was made. One that waits for an approval is thrown as such. */
+    const made = async <Output>(call: Promise<OperationOutcome<Output>>) => madeOf(await call);
     const params = (app: string) => ({ kind: APP_ASSET_KIND, name: app });
     return {
       saveFromPage: ({ conversationId, pageId, id, name }) => {
