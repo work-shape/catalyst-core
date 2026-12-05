@@ -23,6 +23,7 @@ import { useInMyChatsSwitch } from "./in-my-chats-switch";
 import { offerText } from "./connection-typed-model";
 import { markArt, myConnectionCards } from "./my-connections-model";
 import { OwnMailboxAddDialog, OwnMailboxCard } from "./own-mailbox";
+import { ownMailboxPlaces } from "./own-mailbox-model";
 import { ownServerAddedMessage, type OwnServerEntry } from "./own-server-model";
 import {
   takeOwnServerAdd,
@@ -191,6 +192,7 @@ export function MyConnectionsSection({
       {addingMailbox ? (
         <OwnMailboxAddDialog
           operations={query.data?.ownMailboxes?.operations ?? []}
+          places={ownMailboxPlaces(query.data?.ownMailboxes)}
           onClose={() => setAddingMailbox(false)}
         />
       ) : null}

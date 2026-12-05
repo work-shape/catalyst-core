@@ -221,7 +221,10 @@ export async function createOAuthWorld(
     /** `modules.connections.ownServers`: people's own MCP servers (PMCP). */
     ownServers?: { enabled?: boolean; perPerson?: number };
     /** `modules.connections.ownMailboxes`: the mail servers a person's own mailbox is on. */
-    ownMailboxes?: { hosts: string[] };
+    ownMailboxes?: {
+      hosts: string[];
+      servers?: { id: string; label: string; host: string; port?: number; usernameHint?: string }[];
+    };
   } = {}
 ): Promise<OAuthWorld> {
   const secrets: string[] = [];

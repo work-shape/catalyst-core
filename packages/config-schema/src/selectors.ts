@@ -3,6 +3,7 @@ import {
   asClientInstanceId,
   DEFAULT_OWN_SERVERS,
   DEFAULT_PERSONAL_MODEL_REGIONS,
+  type OwnMailboxServer,
   type OwnServersSettings
 } from "@work-shape/catalyst-core";
 import type {
@@ -42,8 +43,39 @@ export function getOwnServers(config: ClientInstanceConfig): OwnServersSettings 
  * The mail server patterns a person's own mailbox may be on:
  * `modules.connections.ownMailboxes.hosts`, empty where release config names none (MBX-P).
  */
-export function getOwnMailboxHosts(config: ClientInstanceConfig): readonly string[] {
+export function getOwnMailboxHosts(
+  config: Pick<ClientInstanceConfig, "modules">
+): readonly string[] {
   return config.modules.connections?.ownMailboxes?.hosts ?? [];
+}
+
+/**
+ * The mail servers the operator named for people's own mailboxes:
+ * `modules.connections.ownMailboxes.servers`, each with its port, empty where none is named.
+ */
+export function getOwnMailboxServers(
+  config: Pick<ClientInstanceConfig, "modules">
+): readonly OwnMailboxServer[] {
+  return (config.modules.connections?.ownMailboxes?.servers ?? []).map((server) => ({
+    id: server.id,
+    label: server.label,
+    host: server.host,
+    port: server.port,
+    ...(server.usernameHint === undefined ? {} : { usernameHint: server.usernameHint })
+  }));
+}
+
+/**
+ * What a person's own mailbox may reach: the patterns of `ownMailboxes.hosts` and each named
+ * server as its exact `host:port`.
+ */
+export function getOwnMailboxEgressPatterns(
+  config: Pick<ClientInstanceConfig, "modules">
+): readonly string[] {
+  return [
+    ...getOwnMailboxHosts(config),
+    ...getOwnMailboxServers(config).map((server) => `${server.host}:${server.port}`)
+  ];
 }
 
 export interface ResolvedModelSelection {

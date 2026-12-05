@@ -144,6 +144,44 @@ export function matchesOwnMailboxHost(
   return MAIL_HOST_LABEL.test(label);
 }
 
+/** The port of a named mail server left out: IMAP over implicit TLS. */
+export const OWN_MAILBOX_DEFAULT_PORT = 993;
+
+/** How many named mail servers `modules.connections.ownMailboxes.servers` holds at most. */
+export const OWN_MAILBOX_SERVERS_MAX = 20;
+
+/**
+ * A mail server the operator named for people's own mailboxes
+ * (`modules.connections.ownMailboxes.servers`): a person adding a mailbox on it types only
+ * their user name and password. It is admitted as egress for own mailboxes as an exact
+ * `host:port` pattern would be.
+ */
+export interface OwnMailboxServer {
+  /** Stable, lower case: what `connect_mine` and the add dialog name it by. */
+  id: string;
+  /** What people see, such as "Firmenpostfach". */
+  label: string;
+  host: string;
+  port: number;
+  /** The domain of the user names on it, such as `example.com`. */
+  usernameHint?: string;
+}
+
+/**
+ * The user name a person's add starts with on a named server: their e-mail address where its
+ * domain is the server's `usernameHint`, or always where the server names none.
+ */
+export function ownMailboxUsernameFor(
+  server: Pick<OwnMailboxServer, "usernameHint">,
+  email: string | undefined
+): string | undefined {
+  const address = email?.trim();
+  if (address === undefined || !address.includes("@")) return undefined;
+  if (server.usernameHint === undefined) return address;
+  const domain = address.slice(address.lastIndexOf("@") + 1).toLowerCase();
+  return domain === server.usernameHint.toLowerCase() ? address : undefined;
+}
+
 /** Whether people's own servers are on: the operator's switch, or the release default. */
 export function ownServersOn(settings: Pick<OwnServersSettings, "enabled"> | undefined): boolean {
   return settings?.enabled ?? DEFAULT_OWN_SERVERS.enabled;

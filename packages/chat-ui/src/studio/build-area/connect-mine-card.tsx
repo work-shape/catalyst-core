@@ -12,8 +12,10 @@ import { useConnectionDraftHost, type ConnectionDraftHost } from "./connection-d
 import { OwnMailboxFields, useOwnMailboxAdd } from "./own-mailbox-add";
 import {
   ownMailboxAllOperations,
+  ownMailboxServerDraft,
   type OwnMailboxDraft,
-  type OwnMailboxOperation
+  type OwnMailboxOperation,
+  type OwnMailboxServer
 } from "./own-mailbox-model";
 import { OwnServerProposalCard } from "./own-server-proposal-card";
 
@@ -58,10 +60,15 @@ export function ConnectMineCardPart({
           text={t("connectionCreate.connectMineReader")}
         />
       ) : mine ? (
-        <OwnMailboxConnectCard host={host} privateChat={card.privateChat} toolCallId={toolCallId} />
+        <OwnMailboxConnectCard
+          host={host}
+          privateChat={card.privateChat}
+          toolCallId={toolCallId}
+          {...(card.server === undefined ? {} : { server: card.server })}
+        />
       ) : (
         <ConnectionConnectCardView
-          title={t("ownMailbox.cardName")}
+          title={card.server?.label ?? t("ownMailbox.cardName")}
           name=""
           state="connect"
           mark={<MailboxMark />}
@@ -154,7 +161,7 @@ function MailboxMark() {
 interface AddedMailbox {
   name: string;
   title: string;
-  account: string;
+  account?: string | undefined;
 }
 
 /**
@@ -180,12 +187,15 @@ const told = new Set<string>();
 function OwnMailboxConnectCard({
   host,
   privateChat,
-  toolCallId
+  toolCallId,
+  server
 }: {
   host: ConnectionDraftHost;
   /** Others read the chat: the mailbox works only in the person's private chats. */
   privateChat: boolean;
   toolCallId: string;
+  /** The mail server the operator named, where the card is for one. */
+  server?: { id: string; label: string };
 }) {
   const { t } = useTranslation();
   const [card, setCard] = useState<KeptCard>(() => kept.get(toolCallId) ?? { open: false });
@@ -198,21 +208,38 @@ function OwnMailboxConnectCard({
     authScope: host.authScope,
     client: host.client
   });
-  if (card.added) {
+  // A mailbox on the named server the person connected since, here or on their page.
+  const onServer =
+    server === undefined
+      ? undefined
+      : query.data?.connections.find(
+          (row) => row.ownServer?.server === server.id && row.state === "connected"
+        );
+  const added =
+    card.added ??
+    (onServer === undefined
+      ? undefined
+      : { name: onServer.name, title: server?.label ?? onServer.title, account: onServer.account });
+  if (added) {
     return (
       <ConnectionConnectCardView
-        title={card.added.title}
-        name={card.added.name}
+        title={added.title}
+        name={added.name}
         state="connected"
-        account={card.added.account}
+        {...(added.account === undefined ? {} : { account: added.account })}
         mark={<MailboxMark />}
       />
     );
   }
   const operations = query.data?.ownMailboxes?.operations;
+  // Where the person's list names the server, its host and port are fixed.
+  const preset =
+    server === undefined
+      ? undefined
+      : query.data?.ownMailboxes?.servers?.find((candidate) => candidate.id === server.id);
   return (
     <ConnectionConnectCardView
-      title={t("ownMailbox.cardName")}
+      title={server?.label ?? t("ownMailbox.cardName")}
       name=""
       state="connect"
       mark={<MailboxMark />}
@@ -227,7 +254,9 @@ function OwnMailboxConnectCard({
     >
       {card.open ? (
         <OwnMailboxCardForm
+          key={preset?.id ?? "any"}
           host={host}
+          server={preset}
           operations={operations}
           initial={card.fields}
           privateChat={privateChat}
@@ -248,9 +277,13 @@ function OwnMailboxConnectCard({
   );
 }
 
-/** The form in the card. It adds the mailbox with every operation, named after its host. */
+/**
+ * The form in the card. It adds the mailbox with every operation, named after its host, or
+ * after the label of the named server it is on.
+ */
 function OwnMailboxCardForm({
   host,
+  server,
   operations,
   initial,
   privateChat,
@@ -259,6 +292,8 @@ function OwnMailboxCardForm({
   onAdded
 }: {
   host: ConnectionDraftHost;
+  /** The named server the mailbox is on: only user name and password are typed. */
+  server: OwnMailboxServer | undefined;
   /** The mailbox's operations, once the person's list is read. */
   operations: readonly OwnMailboxOperation[] | undefined;
   initial: KeptCard["fields"];
@@ -270,7 +305,12 @@ function OwnMailboxCardForm({
   const { t } = useTranslation();
   const add = useOwnMailboxAdd(
     { apiBaseUrl: host.apiBaseUrl, authScope: host.authScope, client: host.client },
-    initial
+    server === undefined
+      ? initial
+      : {
+          ...ownMailboxServerDraft(server),
+          ...(initial?.username ? { username: initial.username } : {})
+        }
   );
   const { username } = add.draft;
   /** The card keeps what is typed that is no secret. */
@@ -285,13 +325,11 @@ function OwnMailboxCardForm({
 
   const connect = async () => {
     if (operations === undefined || !(await add.connect())) return;
-    const name = await add.finish({
-      title: add.host,
-      chosen: ownMailboxAllOperations(operations)
-    });
+    const title = server?.label ?? add.host;
+    const name = await add.finish({ title, chosen: ownMailboxAllOperations(operations) });
     // Logged in but not saved with its tools: it goes again, and the next try starts afresh.
     if (name === undefined) await add.discard();
-    else onAdded({ name, title: add.host, account: username.trim() });
+    else onAdded({ name, title, account: username.trim() });
   };
 
   return (
@@ -303,7 +341,7 @@ function OwnMailboxCardForm({
         connect().catch(() => undefined);
       }}
     >
-      <OwnMailboxFields add={typed} />
+      <OwnMailboxFields add={typed} server={server} />
       {add.problem ? (
         <FormNotice tone="error" data-own-mailbox-problem="">
           {add.problem}

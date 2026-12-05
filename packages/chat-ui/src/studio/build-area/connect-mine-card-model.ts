@@ -21,8 +21,12 @@ export type ConnectMineCard =
   | { kind: "connection"; card: ConnectCard; signIn?: ConnectableSignIn }
   /** An own-server entry not yet added: the card that opens the add screen beside the chat. */
   | { kind: "own_server"; proposal: OwnServerProposal }
-  /** A mailbox of their own: the Connect card that holds its form, under the card's own name. */
-  | { kind: "own_mailbox"; privateChat: boolean };
+  /**
+   * A mailbox of their own: the Connect card that holds its form, under the card's own name.
+   * With `server`, on the mail server the operator named, under its label: the form takes only
+   * user name and password.
+   */
+  | { kind: "own_mailbox"; privateChat: boolean; server?: { id: string; label: string } };
 
 /** The card of a completed call, or nothing where it carries none the conversation knows. */
 export function readConnectMineCard(result: unknown): ConnectMineCard | undefined {
@@ -64,8 +68,14 @@ export function readConnectMineCard(result: unknown): ConnectMineCard | undefine
         proposal: { title, url, entry, ...(privateChat ? {} : { privateChat: false as const }) }
       };
     }
-    case "own_mailbox":
-      return { kind: "own_mailbox", privateChat };
+    case "own_mailbox": {
+      const server = textOf(card.server);
+      return {
+        kind: "own_mailbox",
+        privateChat,
+        ...(server === undefined ? {} : { server: { id: server, label: title } })
+      };
+    }
     default:
       return undefined;
   }

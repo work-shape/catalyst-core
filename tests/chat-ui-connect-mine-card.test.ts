@@ -62,6 +62,16 @@ describe("the card of what a person asked to connect", () => {
     });
   });
 
+  it("is the mailbox card of a named mail server, under its label", () => {
+    expect(
+      readConnectMineCard(answer({ kind: "own_mailbox", title: "Firmenpostfach", server: "co" }))
+    ).toEqual({
+      kind: "own_mailbox",
+      privateChat: true,
+      server: { id: "co", label: "Firmenpostfach" }
+    });
+  });
+
   it("is nothing for a call that only read the list, or a card it does not know", () => {
     expect(readConnectMineCard({ output: { connectable: [], privateChat: true } })).toBeUndefined();
     expect(readConnectMineCard(answer({ kind: "other", title: "Other" }))).toBeUndefined();

@@ -10,6 +10,7 @@ import {
   Field,
   FormNotice,
   Input,
+  RadioGroup,
   ServiceMark
 } from "@work-shape/catalyst-ui";
 import { useInvalidatePersonalConnections } from "../../shared/api/personal-connections";
@@ -20,12 +21,16 @@ import { selectedCandidates, type ApprovalCandidate } from "./connection-approva
 import { useInMyChatsSwitch } from "./in-my-chats-switch";
 import { OwnMailboxFields, useOwnMailboxAdd } from "./own-mailbox-add";
 import {
+  OWN_MAILBOX_PORT,
   ownMailboxCandidates,
+  ownMailboxServerDraft,
   ownMailboxShownHost,
   ownMailboxStart,
   ownMailboxViewOf,
   testOwnMailbox,
-  type OwnMailboxOperation
+  type OwnMailboxOperation,
+  type OwnMailboxPlace,
+  type OwnMailboxServer
 } from "./own-mailbox-model";
 import type { OwnServerRow } from "./own-server-model";
 import { readStored } from "./own-servers";
@@ -39,6 +44,9 @@ import { readStored } from "./own-servers";
 
 type AddStage = { step: "form" } | { step: "tools"; candidates: ApprovalCandidate[] };
 
+/** The choice of a server the person types, beside the named ones. */
+const OTHER_PLACE = "other";
+
 /**
  * Adds a mailbox: server, user name and password, Verbinden, the tools to accept, and Fertig.
  * The form and what it sends are `useOwnMailboxAdd`'s. A dialog closed before Fertig leaves no
@@ -46,25 +54,45 @@ type AddStage = { step: "form" } | { step: "tools"; candidates: ApprovalCandidat
  */
 export function OwnMailboxAddDialog({
   operations,
+  places,
   onClose
 }: {
   /** The mailbox's operations, as the person's list names them. */
   operations: readonly OwnMailboxOperation[];
+  /**
+   * Where the mailbox may be: the mail servers the operator named, then any other server.
+   * Where there are several, the person chooses first.
+   */
+  places: readonly OwnMailboxPlace[];
   onClose(): void;
 }) {
   const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
-  const add = useOwnMailboxAdd({ apiBaseUrl, authScope, client });
+  const [server, setServer] = useState<OwnMailboxServer | undefined>(places[0]?.server);
+  const add = useOwnMailboxAdd(
+    { apiBaseUrl, authScope, client },
+    server === undefined ? {} : ownMailboxServerDraft(server)
+  );
   const [stage, setStage] = useState<AddStage>({ step: "form" });
   const [title, setTitle] = useState("");
   const approval = useApprovalChoice([]);
   const { busy, host, problem } = add;
 
+  const choose = (id: string) => {
+    const next = places.find((place) => (place.server?.id ?? OTHER_PLACE) === id)?.server;
+    setServer(next);
+    add.startWith(
+      next === undefined
+        ? { host: "", port: String(OWN_MAILBOX_PORT), username: add.draft.username }
+        : { ...ownMailboxServerDraft(next), username: next.username ?? add.draft.username }
+    );
+  };
+
   const connect = async () => {
     if (!(await add.connect())) return;
     const candidates = ownMailboxCandidates(operations);
     approval.reset(candidates, ownMailboxStart(candidates));
-    setTitle(host);
+    setTitle(server?.label ?? host);
     setStage({ step: "tools", candidates });
   };
 
@@ -110,7 +138,31 @@ export function OwnMailboxAddDialog({
             }}
           >
             <p className="text-body text-muted-foreground">{t("ownMailbox.intro")}</p>
-            <OwnMailboxFields add={add} />
+            {places.length > 1 ? (
+              <RadioGroup
+                label={t("ownMailbox.placeLabel")}
+                value={server?.id ?? OTHER_PLACE}
+                disabled={busy}
+                onValueChange={choose}
+                data-own-mailbox-places=""
+                options={places.map((place) =>
+                  place.server === undefined
+                    ? {
+                        value: OTHER_PLACE,
+                        label: t("ownMailbox.placeOther"),
+                        description: t("ownMailbox.placeOtherText")
+                      }
+                    : {
+                        value: place.server.id,
+                        label: place.server.label,
+                        description: ownMailboxShownHost(
+                          `${place.server.host}:${place.server.port}`
+                        )
+                      }
+                )}
+              />
+            ) : null}
+            <OwnMailboxFields add={add} server={server} />
           </form>
         ) : (
           <div className="grid min-w-0 gap-4" data-own-mailbox-tools="">

@@ -80,8 +80,8 @@ function entryOf(id: string, title: string) {
   };
 }
 
-/** `team`: the chat is in a workspace others read. */
-async function setup(options: { team?: boolean } = {}) {
+/** `team`: the chat is in a workspace others read. `mine`: the person's list, else `MINE`. */
+async function setup(options: { team?: boolean; mine?: PersonalConnections } = {}) {
   const t = await setupAccessInstance({ modules: { connections: { enabled: true } } });
   const runs = new Map<string, AgentRun>();
   const asked: { userId: string; mayAddOwn: boolean }[] = [];
@@ -98,7 +98,7 @@ async function setup(options: { team?: boolean } = {}) {
       management: {
         myConnections: async (userId, _usable, mayAddOwn) => {
           asked.push({ userId, mayAddOwn });
-          return structuredClone(MINE);
+          return structuredClone(options.mine ?? MINE);
         }
       }
     },
@@ -293,6 +293,54 @@ describe("platform.connections.connect_mine", () => {
       status: "failed",
       error: { code: "validation_failed" }
     });
+  });
+
+  it("lists each named mail server under its label, its mailbox once added, and any other server only where allowed", async () => {
+    const company = { id: "company", label: "Firmenpostfach", host: "imap.example.com", port: 993 };
+    const archive = { ...company, id: "archive", label: "Archiv", host: "archive.example.com" };
+    const mine: PersonalConnections = {
+      connections: [
+        {
+          name: "imap-example-com",
+          title: "As typed",
+          state: "needs_reconnect",
+          inMyChats: true,
+          ownServer: {
+            host: "imap.example.com:993",
+            enabled: true,
+            tools: 3,
+            mailbox: true,
+            server: "company"
+          }
+        }
+      ],
+      ownMailboxes: { mayAdd: true, servers: [company, archive], otherServers: false }
+    };
+    for (const team of [false, true]) {
+      const { t, tool, record } = await setup({ mine, team });
+      const context = callIn(record(), personOf(t.kai));
+      const answer = await tool.execute(tool.inputSchema.parse({}), context);
+      // In a chat others read too: the label is the operator's, not what the person typed.
+      expect(answer, team ? "team" : "private").toMatchObject({
+        status: "success",
+        output: {
+          connectable: [
+            { id: "imap-example-com", title: "Firmenpostfach", state: "needs_reconnect" },
+            { id: "own_mailbox:archive", title: "Archiv", kind: "own_mailbox" }
+          ]
+        }
+      });
+      expect(JSON.stringify(answer)).not.toContain("As typed");
+      const card = await tool.execute(
+        tool.inputSchema.parse({ connect: "own_mailbox:archive" }),
+        context
+      );
+      expect(card.status === "success" ? cardIn(card.output) : card).toEqual({
+        kind: "own_mailbox",
+        title: "Archiv",
+        server: "archive"
+      });
+    }
   });
 
   it("leaves the person's own servers and mailboxes out of a chat others read", async () => {

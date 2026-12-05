@@ -26,7 +26,9 @@ import type {
 import {
   dataScopesSchema,
   AGENT_EDITABLE_FIELDS,
+  OWN_MAILBOX_DEFAULT_PORT,
   OWN_MAILBOX_HOSTS_MAX,
+  OWN_MAILBOX_SERVERS_MAX,
   readOwnMailboxHostPattern
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
@@ -354,6 +356,13 @@ const moduleSwitchSchema = z.object({ enabled: z.boolean() }).strict();
  * `*.domain:port`, lower case, the port required and never 143, `*` one whole label at the
  * left of a domain of at least two labels, at most 50 patterns. Empty by default: no own
  * mailbox can be added until the operator names a provider. It admits no shared Connection.
+ *
+ * `modules.connections.ownMailboxes.servers` names mail servers a person's own mailbox is set
+ * up for: `{ id, label, host, port (default 993), usernameHint? }`. A person adding a mailbox
+ * on one types only their user name and password; the user name starts as their e-mail address
+ * where its domain is `usernameHint`, or always where it names none. Each server is admitted
+ * as an exact `host:port` pattern of `hosts` would be, to public addresses only. Where servers
+ * are named, a mailbox on any other server is offered only while `hosts` holds a pattern.
  */
 const ownMailboxHostPatternSchema = z.string().superRefine((pattern, context) => {
   const read = readOwnMailboxHostPattern(pattern);
@@ -361,6 +370,35 @@ const ownMailboxHostPatternSchema = z.string().superRefine((pattern, context) =>
     context.addIssue({ code: "custom", message: `The pattern '${pattern}' ${read}` });
   }
 });
+
+const ownMailboxServerSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u, {
+      message: "An id is lower-case letters, digits and hyphens, at most 64"
+    }),
+    label: z.string().trim().min(1).max(80),
+    host: z.string(),
+    port: z.number().int().min(1).max(65_535).default(OWN_MAILBOX_DEFAULT_PORT),
+    usernameHint: z
+      .string()
+      .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/u, {
+        message: "The user name hint is a lower-case domain, such as example.com"
+      })
+      .optional()
+  })
+  .strict()
+  .superRefine((server, context) => {
+    const read = readOwnMailboxHostPattern(`${server.host}:${server.port}`);
+    if (typeof read === "string" || !("host" in read)) {
+      context.addIssue({
+        code: "custom",
+        path: ["host"],
+        message: `The mail server '${server.host}:${server.port}' ${
+          typeof read === "string" ? read : "is one host name, without '*'"
+        }`
+      });
+    }
+  });
 
 export const modulesConfigSchema = z
   .object({
@@ -390,6 +428,16 @@ export const modulesConfigSchema = z
               .refine((hosts) => new Set(hosts).size === hosts.length, {
                 message: "A pattern is listed once"
               })
+              .optional(),
+            servers: z
+              .array(ownMailboxServerSchema)
+              .max(OWN_MAILBOX_SERVERS_MAX, {
+                message: `Name at most ${OWN_MAILBOX_SERVERS_MAX} mail servers`
+              })
+              .refine(
+                (servers) => new Set(servers.map((server) => server.id)).size === servers.length,
+                { message: "A mail server's id is named once" }
+              )
               .optional()
           })
           .strict()
