@@ -55,3 +55,5 @@ export {
 
 export type { SettingsViewer } from "../../../packages/chat-ui/src/shared/page-definition";
 export { tellRefusal } from "../../../packages/chat-ui/src/shared/i18n/refusals";
+export { hasLeaveGuard } from "../../../packages/chat-ui/src/shared/leave-guard";
+export { useSavedForm, type SavedForm } from "../../../packages/chat-ui/src/shared/saved-form";

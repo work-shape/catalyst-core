@@ -477,14 +477,6 @@ export function agentMissingTranslations(form: AgentFormState): LocalizedPair<nu
   };
 }
 
-/** How many fields of a form differ from the form it is compared with. */
-export function countChangedFields<Form extends object>(form: Form, baseline: Form): number {
-  const before = new Map(Object.entries(baseline));
-  return Object.entries(form).filter(
-    ([field, value]) => JSON.stringify(value) !== JSON.stringify(before.get(field))
-  ).length;
-}
-
 /**
  * An agent as the dialog that starts one leaves it: its id, and its name and what it does in
  * the reader's language.

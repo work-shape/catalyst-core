@@ -402,11 +402,8 @@ function generalView(
       workspace: collaborationWorkspace,
       otherOwnerExists,
       errorMessage: undefined,
-      savePending: false,
-      saved: false,
       leavePending: false,
-      onEdit: noop,
-      onSave: noop,
+      onSave: async () => undefined,
       onLeave: noop,
       onRequestDelete: noop
     })

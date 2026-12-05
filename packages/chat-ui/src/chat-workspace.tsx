@@ -34,6 +34,7 @@ import {
   useDocumentLanguage,
   useTranslation
 } from "./shared/i18n";
+import { LeaveQuestion } from "./shared/saved-form";
 import { AppsArea, isAppsRoute } from "./studio/apps/apps-area";
 import { AppsHostProvider, type AppsHost } from "./studio/apps/apps-host";
 import { WorkflowsArea, isWorkflowsRoute } from "./studio/workflows/workflows-area";
@@ -836,6 +837,7 @@ function ChatWorkspaceContent({
           <SkipLinkLabel />
         </SkipLink>
         <OutdatedInterfaceNotice />
+        <LeaveQuestion />
         <StagingBanner environment={model.config.config.clientInstance.environment} />
         {model.collaborationWorkspace.closedLink ? (
           <ClosedWorkspaceLinkBanner

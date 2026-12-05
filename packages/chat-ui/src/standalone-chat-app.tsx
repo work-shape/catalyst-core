@@ -1,4 +1,4 @@
-import { StrictMode, useState, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import {
   createRoute,
@@ -18,7 +18,12 @@ import {
   ToolActivityLabelsProvider,
   type ToolActivityLabels
 } from "./chat/assistant/tool-activity";
-import { hasLeaveGuard, mayLeave, subscribeLeaveGuard } from "./shared/leave-guard";
+import {
+  askBeforeLeavingAgain,
+  hasLeaveGuard,
+  mayLeave,
+  subscribeLeaveGuard
+} from "./shared/leave-guard";
 import { installStaleChunkRecovery } from "./shared/stale-chunk-recovery";
 import { applyDocumentThemeMode } from "./shared/theme";
 import {
@@ -120,6 +125,8 @@ function StandaloneChatRouteBridge({ options }: { options: StandaloneChatRouterO
     enableBeforeUnload: false,
     disabled: !guarded
   });
+  // A leave the reader agreed to ends with the page it led to.
+  useEffect(askBeforeLeavingAgain, [location.pathname]);
 
   function onRouteChange(
     nextRoute: WorkspaceRoute,

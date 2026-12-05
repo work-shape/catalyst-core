@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { CollaborationWorkspaceWithRole } from "@work-shape/catalyst-api-client";
 import {
   Banner,
@@ -39,6 +39,7 @@ import { canDeleteCollaborationWorkspace } from "../../../shared/collaboration-w
 import { DeleteCollaborationWorkspaceDialog } from "../../../shared/collaboration-workspace/delete-collaboration-workspace-dialog";
 import { useTranslation } from "../../../shared/i18n";
 import { useSettingsPage } from "../../../shared/settings-page-context";
+import { useSavedForm } from "../../../shared/saved-form";
 
 /** The longest name and description the server stores for a workspace, in characters. */
 const WORKSPACE_NAME_MAX_CHARS = 120;
@@ -73,7 +74,6 @@ function WorkspaceGeneral({ workspace }: { workspace: CollaborationWorkspaceWith
   const { apiBaseUrl, authScope, client, user, locale, onWorkspaceLeft, onWorkspaceDeleted } =
     useSettingsPage();
   const collaborationWorkspaceId = workspace.id;
-  const [saved, setSaved] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const membersQuery = useCollaborationWorkspaceMembersQuery({
     apiBaseUrl,
@@ -119,35 +119,23 @@ function WorkspaceGeneral({ workspace }: { workspace: CollaborationWorkspaceWith
           label: agent.displayName || agent.name
         }))}
         errorMessage={errorMessage}
-        savePending={
-          updateCollaborationWorkspace.isPending || setCollaborationWorkspaceDefaultAgent.isPending
-        }
-        saved={saved}
         leavePending={leaveCollaborationWorkspace.isPending}
-        onEdit={() => setSaved(false)}
-        onSave={({ defaultAgentName, ...update }) => {
+        onSave={async ({ defaultAgentName, ...update }) => {
           clearError();
-          setSaved(false);
-          // The default agent is its own change: it is refused where the agent is not
-          // available here, and the rest of the form is saved before it.
-          const setDefault = () =>
-            setCollaborationWorkspaceDefaultAgent.mutate(
-              { collaborationWorkspaceId, agentName: defaultAgentName },
-              {
-                onSuccess: () => setSaved(true),
-                onError: (error) => reportError("update", error)
-              }
-            );
-          updateCollaborationWorkspace.mutate(
-            { collaborationWorkspaceId, update },
-            {
-              onSuccess: () =>
-                defaultAgentName === (workspace.defaultAgentName ?? null)
-                  ? setSaved(true)
-                  : setDefault(),
-              onError: (error) => reportError("update", error)
+          try {
+            await updateCollaborationWorkspace.mutateAsync({ collaborationWorkspaceId, update });
+            // The default agent is its own change: it is refused where the agent is not
+            // available here, and the rest of the form is saved before it.
+            if (defaultAgentName !== (workspace.defaultAgentName ?? null)) {
+              await setCollaborationWorkspaceDefaultAgent.mutateAsync({
+                collaborationWorkspaceId,
+                agentName: defaultAgentName
+              });
             }
-          );
+          } catch (error) {
+            reportError("update", error);
+            throw error;
+          }
         }}
         onLeave={() => {
           clearError();
@@ -204,6 +192,30 @@ export interface WorkspaceGeneralValues {
   defaultAgentName: string | null;
 }
 
+/** The General form as it is typed: every field a text or a choice. */
+interface WorkspaceGeneralForm {
+  name: string;
+  description: string;
+  emoji: string;
+  visibility: CollaborationWorkspaceVisibility;
+  defaultConversationVisibility: ConversationVisibility;
+  accentColor: CollaborationWorkspaceAccentColor;
+  /** Empty follows the instance default. */
+  defaultAgentName: string;
+}
+
+function storedForm(workspace: CollaborationWorkspaceWithRole): WorkspaceGeneralForm {
+  return {
+    name: workspace.name,
+    description: workspace.description ?? "",
+    emoji: workspace.emoji ?? "",
+    visibility: workspace.visibility,
+    defaultConversationVisibility: workspace.defaultConversationVisibility,
+    accentColor: resolveCollaborationWorkspaceAccentColor(workspace),
+    defaultAgentName: workspace.defaultAgentName ?? ""
+  };
+}
+
 /** An agent a new chat in the workspace can start with. */
 export interface WorkspaceDefaultAgentOption {
   name: string;
@@ -216,10 +228,7 @@ export function WorkspaceGeneralView({
   agents = [],
   otherOwnerExists,
   errorMessage,
-  savePending,
-  saved,
   leavePending,
-  onEdit,
   onSave,
   onLeave,
   onRequestDelete
@@ -230,40 +239,32 @@ export function WorkspaceGeneralView({
   /** Another member is an owner, so this owner may leave. */
   otherOwnerExists: boolean;
   errorMessage: string | undefined;
-  savePending: boolean;
-  /** True after a successful save, until the form changes again. */
-  saved: boolean;
   leavePending: boolean;
-  onEdit(): void;
-  onSave(values: WorkspaceGeneralValues): void;
+  /** Saves the form. A rejection keeps what is typed as not saved. */
+  onSave(values: WorkspaceGeneralValues): Promise<void>;
   onLeave(): void;
   onRequestDelete(): void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState(workspace.name);
-  const [description, setDescription] = useState(workspace.description ?? "");
-  const [emoji, setEmoji] = useState(workspace.emoji ?? "");
-  const [visibility, setVisibility] = useState<CollaborationWorkspaceVisibility>(
-    workspace.visibility
-  );
-  const [defaultConversationVisibility, setDefaultConversationVisibility] =
-    useState<ConversationVisibility>(workspace.defaultConversationVisibility);
-  const [accentColor, setAccentColor] = useState<CollaborationWorkspaceAccentColor>(() =>
-    resolveCollaborationWorkspaceAccentColor(workspace)
-  );
-  const [defaultAgentName, setDefaultAgentName] = useState(workspace.defaultAgentName ?? "");
+  const stored = storedForm(workspace);
+  // The form follows the stored workspace where its values change, not with every read of it.
+  const state = useSavedForm(stored, {
+    version: JSON.stringify(stored),
+    save: (form) =>
+      onSave({
+        name: form.name.trim(),
+        description: form.description.trim() ? form.description.trim() : null,
+        visibility: form.visibility,
+        defaultConversationVisibility: form.defaultConversationVisibility,
+        emoji: form.emoji.trim() ? form.emoji.trim() : null,
+        accentColor: form.accentColor,
+        defaultAgentName: form.defaultAgentName === "" ? null : form.defaultAgentName
+      })
+  });
+  const { name, description, emoji, visibility, defaultConversationVisibility } = state.form;
+  const { accentColor, defaultAgentName } = state.form;
+  const savePending = state.saveBarProps.saving;
   const [leaveOpen, setLeaveOpen] = useState(false);
-
-  // The form follows the stored workspace once a save comes back.
-  useEffect(() => {
-    setName(workspace.name);
-    setDescription(workspace.description ?? "");
-    setEmoji(workspace.emoji ?? "");
-    setVisibility(workspace.visibility);
-    setDefaultConversationVisibility(workspace.defaultConversationVisibility);
-    setAccentColor(resolveCollaborationWorkspaceAccentColor(workspace));
-    setDefaultAgentName(workspace.defaultAgentName ?? "");
-  }, [workspace]);
 
   const trimmedName = name.trim();
   // A superadmin without a membership has nothing to leave.
@@ -271,27 +272,11 @@ export function WorkspaceGeneralView({
   const canLeave = workspace.membershipRole !== "owner" || otherOwnerExists;
   const canDelete = canDeleteCollaborationWorkspace(workspace);
 
-  function edit<Value>(set: (value: Value) => void) {
-    return (value: Value) => {
-      onEdit();
-      set(value);
-    };
+  function edit<Field extends keyof WorkspaceGeneralForm>(field: Field) {
+    return (value: WorkspaceGeneralForm[Field]) =>
+      state.set((form) => ({ ...form, [field]: value }));
   }
 
-  function save() {
-    if (!trimmedName || savePending) {
-      return;
-    }
-    onSave({
-      name: trimmedName,
-      description: description.trim() ? description.trim() : null,
-      visibility,
-      defaultConversationVisibility,
-      emoji: emoji.trim() ? emoji.trim() : null,
-      accentColor,
-      defaultAgentName: defaultAgentName === "" ? null : defaultAgentName
-    });
-  }
   // The stored default stays listed while the agents load, or where the reader may not use it.
   const defaultAgentOptions =
     defaultAgentName === "" || agents.some((agent) => agent.name === defaultAgentName)
@@ -309,7 +294,7 @@ export function WorkspaceGeneralView({
         className="contents"
         onSubmit={(event) => {
           event.preventDefault();
-          save();
+          if (trimmedName) state.save();
         }}
       >
         <Section layout="stacked" title={t("settings.workspaceDetails")}>
@@ -323,7 +308,7 @@ export function WorkspaceGeneralView({
                 value={name}
                 maxLength={WORKSPACE_NAME_MAX_CHARS}
                 disabled={savePending}
-                onChange={(event) => edit(setName)(event.currentTarget.value)}
+                onChange={(event) => edit("name")(event.currentTarget.value)}
               />
             </Field>
             <Field
@@ -334,7 +319,7 @@ export function WorkspaceGeneralView({
                 value={description}
                 maxLength={WORKSPACE_DESCRIPTION_MAX_CHARS}
                 disabled={savePending}
-                onChange={(event) => edit(setDescription)(event.currentTarget.value)}
+                onChange={(event) => edit("description")(event.currentTarget.value)}
               />
             </Field>
           </div>
@@ -344,12 +329,12 @@ export function WorkspaceGeneralView({
             <CollaborationWorkspaceVisibilityField
               value={visibility}
               disabled={savePending}
-              onChange={edit(setVisibility)}
+              onChange={edit("visibility")}
             />
             <CollaborationWorkspaceConversationVisibilityField
               value={defaultConversationVisibility}
               disabled={savePending}
-              onChange={edit(setDefaultConversationVisibility)}
+              onChange={edit("defaultConversationVisibility")}
             />
           </div>
         </Section>
@@ -363,7 +348,7 @@ export function WorkspaceGeneralView({
                 data-workspace-default-agent=""
                 value={defaultAgentName}
                 disabled={savePending}
-                onChange={(event) => edit(setDefaultAgentName)(event.currentTarget.value)}
+                onChange={(event) => edit("defaultAgentName")(event.currentTarget.value)}
               >
                 <option value="">{t("collaborationWorkspaceDefaultAgentInstance")}</option>
                 {defaultAgentOptions.map((agent) => (
@@ -392,20 +377,19 @@ export function WorkspaceGeneralView({
             <CollaborationWorkspaceEmojiField
               value={emoji}
               disabled={savePending}
-              onChange={edit(setEmoji)}
+              onChange={edit("emoji")}
             />
             <CollaborationWorkspaceAccentField
               value={accentColor}
               disabled={savePending}
-              onChange={edit(setAccentColor)}
+              onChange={edit("accentColor")}
             />
           </div>
           <SaveBar
             className="pb-0"
+            {...state.saveBarProps}
             label={t("configSaveChanges")}
-            saving={savePending}
             disabled={!trimmedName}
-            saved={saved}
             savedLabel={t("collaborationWorkspaceSettingsSaved")}
           />
         </Section>

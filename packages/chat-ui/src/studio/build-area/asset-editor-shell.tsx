@@ -86,43 +86,6 @@ export interface AssetFormControl {
   discard(): void;
 }
 
-/** The form state every kind's page keeps the same way: the form, what it started as, and the last answer. */
-export function useAssetForm<Form>(initial: Form): {
-  form: Form;
-  setForm(next: Form | ((form: Form) => Form)): void;
-  /** What the form is compared with: as loaded, or as last saved. */
-  baseline: Form;
-  markSaved(): void;
-  /**
-   * Changes the form and what it is compared with alike, for what the page reads after it
-   * loaded, such as the content of files: it is no change of the reader's.
-   */
-  amend(update: (form: Form) => Form): void;
-  discard(): void;
-  outcome: BuildWriteOutcome | undefined;
-  setOutcome(outcome: BuildWriteOutcome | undefined): void;
-} {
-  const [form, setForm] = useState(initial);
-  const [baseline, setBaseline] = useState(initial);
-  const [outcome, setOutcome] = useState<BuildWriteOutcome>();
-  return {
-    form,
-    setForm,
-    baseline,
-    markSaved: () => setBaseline(form),
-    amend: (update) => {
-      setForm(update);
-      setBaseline(update);
-    },
-    discard: () => {
-      setForm(baseline);
-      setOutcome(undefined);
-    },
-    outcome,
-    setOutcome
-  };
-}
-
 /**
  * Tells the frame that the page shows something new, so the focus can move to its heading.
  * `what` names what shows: the frame hears of every change of it.

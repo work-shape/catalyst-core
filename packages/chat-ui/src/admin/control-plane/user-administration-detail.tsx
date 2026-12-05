@@ -49,6 +49,7 @@ import { Field, FormNotice, StatusBadge, UserAvatar } from "./user-administratio
 import { UserPermissionsCard } from "./user-permissions-card";
 import { formatMomentShort } from "../../shared/locale-format";
 import { useTranslation } from "../../shared/i18n";
+import { useSavedForm, type SavedFormNotice } from "../../shared/saved-form";
 
 export function UserDetail({
   user,
@@ -127,6 +128,8 @@ export function UserDetail({
       <div className="grid grid-cols-1 items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
         <div className="grid min-w-0 grid-cols-1 content-start gap-4">
           <ProfileCard
+            // Another person starts every form of the page again.
+            key={`profile:${user.id}`}
             user={user}
             canManageSuperadminAccess={canManageSuperadminAccess}
             disabledReason={managementDisabledReason}
@@ -144,6 +147,7 @@ export function UserDetail({
           {scheduledStarts}
           {rights}
           <IdentitiesCard
+            key={`identities:${user.id}`}
             user={user}
             disabledReason={managementDisabledReason}
             mutating={mutating}
@@ -181,6 +185,11 @@ export function UserDetail({
   );
 }
 
+/** The form's own word of its save, as the cards of this page show one. */
+function noticeOf(notice: SavedFormNotice | undefined): FormNoticeState {
+  return notice === undefined ? undefined : { kind: notice.tone, text: notice.text };
+}
+
 function ProfileCard({
   user,
   canManageSuperadminAccess,
@@ -195,23 +204,20 @@ function ProfileCard({
   onUpdateUser(userId: string, input: UpdateAdministeredUserRequest): Promise<AdministeredUser>;
 }) {
   const { t } = useTranslation();
-  const [form, setForm] = useState<UserFormState>(() => userToForm(user));
-  const [notice, setNotice] = useState<FormNoticeState>();
+  const stored = userToForm(user);
+  const state = useSavedForm<UserFormState>(stored, {
+    version: JSON.stringify(stored),
+    save: async (sent) => {
+      await onUpdateUser(user.id, formToUpdateInput(sent, user));
+      return t("settings.userChangesSaved");
+    },
+    failed: (error) => errorMessage(error, t("settings.requestFailed"))
+  });
+  const { form } = state;
 
-  useEffect(() => {
-    setForm(userToForm(user));
-    setNotice(undefined);
-  }, [user.id]);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setNotice(undefined);
-    try {
-      await onUpdateUser(user.id, formToUpdateInput(form, user));
-      setNotice({ kind: "success", text: t("settings.userChangesSaved") });
-    } catch (error) {
-      setNotice({ kind: "error", text: errorMessage(error, t("settings.requestFailed")) });
-    }
+    state.save();
   }
 
   return (
@@ -226,7 +232,7 @@ function ProfileCard({
             invited={userDisplayStatus(user) === "invited"}
             canManageSuperadminAccess={canManageSuperadminAccess}
             disabled={Boolean(disabledReason)}
-            onChange={setForm}
+            onChange={state.set}
           />
           {disabledReason ? (
             <p className="text-sm text-muted-foreground">{disabledReason}</p>
@@ -239,7 +245,7 @@ function ProfileCard({
               <Save size={16} aria-hidden="true" />
               {t("settings.userSaveChanges")}
             </Button>
-            <FormNotice notice={notice} />
+            <FormNotice notice={noticeOf(state.notice)} />
           </div>
         </form>
       </CardContent>
@@ -265,28 +271,26 @@ function IdentitiesCard({
 }) {
   const { t } = useTranslation();
   const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState<IdentityFormState>(emptyIdentityForm);
-  const [confirmingKey, setConfirmingKey] = useState<string | undefined>();
-  const [notice, setNotice] = useState<FormNoticeState>();
-
-  useEffect(() => {
-    setFormOpen(false);
-    setForm(emptyIdentityForm);
-    setConfirmingKey(undefined);
-    setNotice(undefined);
-  }, [user.id]);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setNotice(undefined);
-    try {
-      await onUpsertIdentity(user.id, formToIdentityInput(form));
-      setForm(emptyIdentityForm);
+  // What removing a sign-in method said. The form to link one says its own.
+  const [removal, setNotice] = useState<FormNoticeState>();
+  const state = useSavedForm<IdentityFormState>(emptyIdentityForm, {
+    startsAgain: true,
+    save: async (sent) => {
+      setNotice(undefined);
+      await onUpsertIdentity(user.id, formToIdentityInput(sent));
       setFormOpen(false);
-      setNotice({ kind: "success", text: t("settings.userIdentityLinked") });
-    } catch (error) {
-      setNotice({ kind: "error", text: errorMessage(error, t("settings.requestFailed")) });
-    }
+      return t("settings.userIdentityLinked");
+    },
+    failed: (error) => errorMessage(error, t("settings.requestFailed"))
+  });
+  const { form } = state;
+  const setForm = state.set;
+  const [confirmingKey, setConfirmingKey] = useState<string | undefined>();
+  const notice = removal ?? noticeOf(state.notice);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    state.save();
   }
 
   async function deleteIdentity(identity: AdministeredUserIdentity) {
@@ -314,7 +318,11 @@ function IdentitiesCard({
             size="sm"
             variant="outline"
             disabled={Boolean(disabledReason)}
-            onClick={() => setFormOpen((open) => !open)}
+            onClick={() => {
+              // Closed, the form keeps nothing: what is hidden is not left unsaved.
+              if (formOpen) state.discard();
+              setFormOpen(!formOpen);
+            }}
           >
             <Plus size={15} aria-hidden="true" />
             {t("settings.userIdentityLink")}
@@ -439,7 +447,15 @@ function IdentitiesCard({
                 <Link2 size={15} aria-hidden="true" />
                 {t("settings.userIdentitySave")}
               </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setFormOpen(false)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  state.discard();
+                  setFormOpen(false);
+                }}
+              >
                 {t("cancel")}
               </Button>
             </div>

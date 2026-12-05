@@ -21,6 +21,7 @@ export { AssetEditorShell } from "./asset-editor-shell";
 export { PlatformInstructionsBody } from "./platform-instructions";
 export { FieldRefusals } from "./asset-form-fields";
 export * from "./asset-form-model";
+export { countChangedFields } from "../../shared/saved-form";
 export { isEditableKind } from "./build-asset-kind";
 export type {
   BuildAsset,
