@@ -713,19 +713,13 @@ export class UserAdministrationWorkflow {
     user: UserRecord,
     before: readonly UserRole[]
   ): Promise<void> {
-    const changes = [
-      ...user.roles
-        .filter((role) => !before.includes(role))
-        .map((roleId) => ({ type: "user.role_assigned" as const, roleId })),
-      ...before
-        .filter((role) => !user.roles.includes(role))
-        .map((roleId) => ({ type: "user.role_removed" as const, roleId }))
-    ].filter((change) => !isBuiltInRole(change.roleId));
-    for (const change of changes) {
-      await context.audit.record(change.type, {
-        subject: user.id,
-        payload: { roleId: change.roleId }
-      });
+    const custom = (roles: readonly UserRole[], others: readonly UserRole[]) =>
+      roles.filter((role) => !others.includes(role) && !isBuiltInRole(role));
+    for (const roleId of custom(user.roles, before)) {
+      await context.audit.record("user.role_assigned", { subject: user.id, payload: { roleId } });
+    }
+    for (const roleId of custom(before, user.roles)) {
+      await context.audit.record("user.role_removed", { subject: user.id, payload: { roleId } });
     }
   }
 

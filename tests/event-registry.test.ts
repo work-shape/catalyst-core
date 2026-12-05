@@ -146,13 +146,23 @@ function emittedNames(sources: readonly string[]): Set<string> {
           ? receiver.name.text
           : undefined;
       // `audit.record("name", …)` on any bound recorder; a `record` that takes an object first
-      // is someone else's.
+      // is someone else's, and `this.record(…)` is a class's own wrapper, followed below.
       const [first] = call.arguments;
-      if (callee.name.text === "record" && first && !ts.isObjectLiteralExpression(first))
+      if (
+        callee.name.text === "record" &&
+        receiver.kind !== ts.SyntaxKind.ThisKeyword &&
+        first &&
+        !ts.isObjectLiteralExpression(first)
+      )
         return [{ index: 0, path: [] }];
       if (callee.name.text === "check" && receiverName === "guardrails")
         return [{ index: 0, path: ["event"] }];
       if (callee.name.text === "emit" && receiverName === "events") return [{ index: 0, path: [] }];
+    }
+    // The store writes a few rows itself, through its private `appendAuditEvent({ type, … })`.
+    if (ts.isIdentifier(callee) && callee.text === "appendAuditEvent") {
+      const index = call.arguments.findIndex(ts.isObjectLiteralExpression);
+      return index < 0 ? [] : [{ index, path: ["type"] }];
     }
     const key = callKey(call);
     return key ? (wrappers.get(key) ?? []) : [];
@@ -305,15 +315,22 @@ describe("event registry", () => {
       telemetry.record({ type: "subject.telemetry" });
       const unrelated = { type: "subject.unused" };
       class Other { run() { this.recordMutation(call, "subject.unrelated_wrapper"); } }
+      class Roles {
+        record(call, type) { return call.audit.record(type, {}); }
+        run() { this.record(call, "subject.wrapped"); }
+      }
+      appendAuditEvent(db, { type: "subject.appended" });
     `
     ]);
     expect([...names].sort()).toEqual([
+      "subject.appended",
       "subject.completed",
       "subject.created",
       "subject.failed",
       "subject.queued",
       "subject.started",
-      "subject.updated"
+      "subject.updated",
+      "subject.wrapped"
     ]);
     expect(unusedNames(names, ["subject.created", "subject.console_only"])).toEqual([
       "subject.console_only"
