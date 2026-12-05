@@ -1,6 +1,7 @@
 import { STANDALONE_AUTH_SOURCE } from "@work-shape/catalyst-auth";
 import {
   AppError,
+  isPersonInOwnSession,
   asUserId,
   auditActorFromUser,
   authenticatedUserFromRecord,
@@ -126,7 +127,7 @@ export class UserAccountWorkflow {
     actor: AuthenticatedUser,
     context: RuntimeCallContext
   ): Promise<DeletionOutcome<{ ok: true }>> {
-    if (actor.principal?.kind === "service" || actor.delegatedActor) {
+    if (!isPersonInOwnSession(actor)) {
       throw new AppError("FORBIDDEN", "Account deletion must be requested by the signed-in user");
     }
 

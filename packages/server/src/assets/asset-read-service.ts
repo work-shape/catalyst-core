@@ -9,6 +9,7 @@ import {
   createPersonLabelLookup,
   getSubjectUserId,
   isAppError,
+  callerPresence,
   isAuthenticatedServicePrincipal,
   liveRevisionId,
   ownerOnlyResource,
@@ -303,8 +304,7 @@ export class AssetReadWorkflow {
       target.kind.kind === "skill" &&
       !decision.allowed &&
       actor !== undefined &&
-      !isAuthenticatedServicePrincipal(actor) &&
-      actor.keyScopes !== undefined
+      callerPresence(actor) === "personal_key"
     ) {
       throw new AppError("NOT_FOUND", "Skill not found");
     }

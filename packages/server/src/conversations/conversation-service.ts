@@ -3,7 +3,8 @@ import {
   auditActorFromUser,
   conversationHasPeopleError,
   conversationShareRefusal,
-  dataStoreConversationPrivateError
+  dataStoreConversationPrivateError,
+  isPersonInOwnSession
 } from "@work-shape/catalyst-core";
 import {
   AppError,
@@ -447,7 +448,7 @@ export class ConversationWorkflow {
   ) {
     const conversation = await this.requireChatConversationAccess(conversationId, user);
     // A key or a delegated actor is no click of the person's own (as for personal Connections).
-    if (user.keyScopes !== undefined || user.delegatedActor !== undefined) {
+    if (!isPersonInOwnSession(user)) {
       throw new AppError(
         "FORBIDDEN",
         "Only the person adds a Data Store to their conversation, in their own session",

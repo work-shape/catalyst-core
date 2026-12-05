@@ -7,7 +7,7 @@ import {
   BUILDER_BUNDLE,
   auditActorFromIdentity,
   getSubjectUserId,
-  isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   createAuthorizer,
   isAgentAvailableInWorkspace,
   operationDenialError,
@@ -193,13 +193,7 @@ export async function ownAgents(
   agentName?: string
 ): Promise<AgentConfig[]> {
   const { user } = caller;
-  if (
-    isAuthenticatedServicePrincipal(user) ||
-    user.delegatedActor !== undefined ||
-    user.keyScopes !== undefined
-  ) {
-    return [];
-  }
+  if (!isPersonInOwnSession(user)) return [];
   const person = getSubjectUserId(user);
   const [assets, limited] = await Promise.all([
     options.configAssets.source.getSnapshot(),

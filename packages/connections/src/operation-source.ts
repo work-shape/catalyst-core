@@ -2,6 +2,7 @@ import {
   CONNECTION_ACTIONS,
   CONNECTION_EXPOSURE_ACTION_PREFIX,
   answersOutsideClient,
+  callerPresence,
   connectionCallsArePersonal,
   connectionOperationName,
   exposureOfOrigin,
@@ -258,10 +259,11 @@ async function agentCarriesSharedTool(
  * refused. Any other call has no key to ask.
  */
 function keyCoversUse(context: OperationAuthorizeContext, resource: OperationResource): boolean {
-  const { actor, origin } = context;
-  if (isAuthenticatedServicePrincipal(actor) || !isOutsideCall(actor, origin)) return true;
+  const { actor } = context;
   // Made for a key: authenticated by one, or rebuilt with its scopes for a step it started.
-  if (actor.delegatedActor?.kind !== "api_key" && actor.keyScopes === undefined) return true;
+  if (callerPresence(actor) !== "personal_key" || isAuthenticatedServicePrincipal(actor)) {
+    return true;
+  }
   const scopes = actor.keyScopes;
   return (
     scopes !== undefined &&

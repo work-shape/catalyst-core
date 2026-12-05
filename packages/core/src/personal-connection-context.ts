@@ -1,11 +1,7 @@
 import { CONNECTION_CALL_REASONS, connectionCallSentence } from "./connection-operations";
 import { AppError, PersonalDataModelRegionError } from "./errors";
 import { chatReadOnlyBy } from "./own-chat";
-import {
-  getSubjectUserId,
-  isAuthenticatedServicePrincipal,
-  type AuthenticatedIdentity
-} from "./identity";
+import { getSubjectUserId, isPersonInOwnSession, type AuthenticatedIdentity } from "./identity";
 import type { AgentRunId, ClientInstanceId, ConversationId } from "./ids";
 import type { OperationCallRuntime, OperationOrigin } from "./operations";
 import type { PlatformStores } from "./platform-store";
@@ -155,12 +151,7 @@ export async function requirePersonalConnectionContext(input: {
       "only an owner's agent call outside an App or Workflow may use it"
     );
   }
-  if (
-    !actor ||
-    isAuthenticatedServicePrincipal(actor) ||
-    actor.delegatedActor ||
-    actor.keyScopes !== undefined
-  ) {
+  if (!actor || !isPersonInOwnSession(actor)) {
     throw personalConnectionContextError(
       "the actor must be a person without a delegated actor or API key"
     );
@@ -232,13 +223,7 @@ export function requirePersonalDiscoveryContext(input: {
       "only its owner's create or settings path may read its tools, never an agent, App, Workflow or key"
     );
   }
-  if (
-    !actor ||
-    isAuthenticatedServicePrincipal(actor) ||
-    actor.delegatedActor ||
-    actor.keyScopes !== undefined ||
-    actor.authenticationMethod !== "session-cookie"
-  ) {
+  if (!actor || !isPersonInOwnSession(actor) || actor.authenticationMethod !== "session-cookie") {
     throw personalConnectionContextError(
       "the actor must be a person signed in to this instance, without a delegated actor or API key"
     );

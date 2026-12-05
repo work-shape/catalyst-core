@@ -4,6 +4,7 @@ import {
   AppError,
   asUserId,
   getSubjectUserId,
+  isPersonInOwnSession,
   type AuthenticatedUser
 } from "@work-shape/catalyst-core";
 import { visibleApproverNames } from "../approvals/visible-approvers";
@@ -13,7 +14,6 @@ import { requirePathParam } from "./request-context";
 import type { ResolvedChatServerOptions } from "../types";
 import {
   alwaysAllowRefusal,
-  isFirstPartyPerson,
   recordOperationSettingChanged,
   requireOwnServerSetter,
   setOwnOperationSetting
@@ -80,7 +80,7 @@ export function registerApprovalRequestRoutes(
     if (decision !== "approve") {
       throw new AppError("VALIDATION_FAILED", "Always allow comes only with allowing the call");
     }
-    if (!isFirstPartyPerson(user)) {
+    if (!isPersonInOwnSession(user)) {
       throw new AppError("FORBIDDEN", "Only you set Always allow, in the interface", {
         reason: "user_only"
       });

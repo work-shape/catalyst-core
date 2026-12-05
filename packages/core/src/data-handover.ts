@@ -2,7 +2,7 @@ import type { AppAvailability } from "./app-audience";
 import type { ApprovalFurtherRight } from "./approval-requests";
 import type { AgentAvailability } from "./config-assets";
 import { AppError } from "./errors";
-import { isAuthenticatedServicePrincipal, type AuthenticatedIdentity } from "./identity";
+import { isPersonInOwnSession, type AuthenticatedIdentity } from "./identity";
 import { isJsonObject, type JsonObject, type JsonValue } from "./json";
 import type { LocaleCode } from "./localization";
 import type { OperationOrigin } from "./operations";
@@ -128,12 +128,7 @@ export function confirmsAsPerson(
   actor: AuthenticatedIdentity,
   origin: Pick<OperationOrigin, "kind">
 ): boolean {
-  return (
-    origin.kind === "user" &&
-    !isAuthenticatedServicePrincipal(actor) &&
-    actor.delegatedActor === undefined &&
-    actor.keyScopes === undefined
-  );
+  return origin.kind === "user" && isPersonInOwnSession(actor);
 }
 
 /**

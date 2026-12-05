@@ -9,6 +9,7 @@ import {
   createPlatformReportId,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   isPlatformRunFailureCode,
   platformToolFailure,
   readToolResultMetadata,
@@ -20,7 +21,6 @@ import {
   type OperationExecutionContext
 } from "@work-shape/catalyst-core";
 import { requireConversationAccess } from "../conversations/conversation-access";
-import { isFirstPartyPerson } from "../users/operation-settings-service";
 import type { ChatServerOptions } from "../types";
 
 // "Problem an Workshape melden" (PLATFORM-REPORT). A person who reads a conversation reports a
@@ -56,7 +56,7 @@ export function authorizePlatformReport(
   _input: unknown,
   { actor, origin }: { actor: AuthenticatedIdentity; origin: OperationExecutionContext["origin"] }
 ): OperationAuthorization {
-  return isFirstPartyPerson(actor) && origin.kind === "user"
+  return isPersonInOwnSession(actor) && origin.kind === "user"
     ? { allowed: true }
     : {
         allowed: false,

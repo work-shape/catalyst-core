@@ -4,7 +4,7 @@ import {
   DATA_STORE_MIGRATION_OUTCOMES,
   DATA_STORE_OPERATION_PREFIX,
   LISTED_DATA_STORE_STATUSES,
-  isAuthenticatedServicePrincipal,
+  callerPresence,
   type DataStoreCondition,
   type OperationDefinition
 } from "@work-shape/catalyst-core";
@@ -168,8 +168,7 @@ export function stateOperation(
       return {
         ...stateOf(
           store,
-          (isAuthenticatedServicePrincipal(context.actor) ||
-            context.actor.keyScopes === undefined) &&
+          callerPresence(context.actor) !== "personal_key" &&
             context.access.authorize(SEES_SERVER_CONDITIONS).allowed
         ),
         ...(testCopy ? { testCopy } : {})

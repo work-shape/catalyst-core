@@ -23,6 +23,7 @@ import {
   hasAuthScope,
   isAppError,
   type OperationDefinition,
+  callerPresence,
   isAuthenticatedServicePrincipal,
   normalizeAuthenticatedUser,
   requireAuthScope,
@@ -755,9 +756,8 @@ async function requireOperationScope(
  * a browser session as much as a session token an embedding host issued for them.
  */
 function originOf(identity: AuthenticatedIdentity, request: FastifyRequest): OperationOrigin {
-  const cli =
-    isAuthenticatedServicePrincipal(identity) || identity.delegatedActor?.kind === "api_key";
-  if (!cli) return { kind: "user" };
+  const presence = callerPresence(identity);
+  if (presence !== "service" && presence !== "personal_key") return { kind: "user" };
   return readUnattended(request) ? { kind: "cli", unattended: true } : { kind: "cli" };
 }
 

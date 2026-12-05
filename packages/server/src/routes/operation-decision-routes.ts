@@ -3,6 +3,7 @@ import {
   AppError,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   operationDenialError,
   type AuthenticatedIdentity,
   type OperationAuthorization,
@@ -13,7 +14,6 @@ import { toOperationRunResource } from "../operations/operation-run-resource";
 import type { ResolvedChatServerOptions } from "../types";
 import {
   alwaysAllowRefusal,
-  isFirstPartyPerson,
   recordOperationSettingChanged,
   requireOwnServerSetter,
   setOwnOperationSetting
@@ -91,7 +91,7 @@ export function registerOperationDecisionRoutes(
         throw new AppError("VALIDATION_FAILED", "Always allow comes only with allowing the call");
       }
       // Only the person's own click sets it: never a delegated or other caller.
-      if (alwaysAllow && (!isFirstPartyPerson(actor) || context.origin.kind !== "user")) {
+      if (alwaysAllow && (!isPersonInOwnSession(actor) || context.origin.kind !== "user")) {
         throw new AppError("FORBIDDEN", "Only you set Always allow, in the interface", {
           reason: "user_only"
         });

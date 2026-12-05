@@ -6,7 +6,7 @@ import {
   PERSONAL_API_KEY_WORKSPACES_ACTION,
   PERSONAL_API_KEY_WORKFLOW_USE_ACTION,
   hasAuthScope,
-  isAuthenticatedServicePrincipal,
+  callerPresence,
   personalApiKeyLacksAction,
   personalApiKeyRowUseNeeds,
   type AuthenticatedIdentity
@@ -14,7 +14,7 @@ import {
 
 /** The credential scope dispatch checks, including an operation's personal-key scope. */
 export function operationScope(identity: AuthenticatedIdentity, operation: Operation) {
-  return !isAuthenticatedServicePrincipal(identity) && identity.keyScopes !== undefined
+  return callerPresence(identity) === "personal_key"
     ? (operation.personalKeyScope ?? operation.scope)
     : operation.scope;
 }
@@ -83,8 +83,7 @@ export function throwUnlessKeyCarriesUseLevel(
   const needed = useLevelNeed(operation);
   const scope = operation.personalKeyScope;
   if (
-    isAuthenticatedServicePrincipal(identity) ||
-    identity.keyScopes === undefined ||
+    callerPresence(identity) !== "personal_key" ||
     needed === undefined ||
     scope === undefined ||
     hasAuthScope(identity, scope)

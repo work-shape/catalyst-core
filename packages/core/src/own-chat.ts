@@ -1,10 +1,6 @@
 import type { CollaborationWorkspace } from "./collaboration-workspace";
 import type { Conversation } from "./conversation";
-import {
-  getSubjectUserId,
-  isAuthenticatedServicePrincipal,
-  type AuthenticatedIdentity
-} from "./identity";
+import { getSubjectUserId, isPersonInOwnSession, type AuthenticatedIdentity } from "./identity";
 
 // A person's own chat: what is theirs alone, a skill switched on for their chats
 // (SCOPE-MYCHATS) or an agent of their Personal Workspace, is used only there.
@@ -43,11 +39,7 @@ export function actsAsThemselfInChat(
   conversation: Pick<Conversation, "kind" | "status">
 ): boolean {
   return (
-    !isAuthenticatedServicePrincipal(user) &&
-    user.delegatedActor === undefined &&
-    user.keyScopes === undefined &&
-    conversation.kind === "chat" &&
-    conversation.status === "active"
+    isPersonInOwnSession(user) && conversation.kind === "chat" && conversation.status === "active"
   );
 }
 
@@ -61,7 +53,7 @@ export function mayUseOwnInChat(
   conversation: Pick<Conversation, "kind" | "status" | "createdByUserId" | "visibility" | "people">,
   workspace: ChatWorkspace | undefined
 ): boolean {
-  if (isAuthenticatedServicePrincipal(user)) return false;
+  if (!isPersonInOwnSession(user)) return false;
   return (
     actsAsThemselfInChat(user, conversation) &&
     chatReadOnlyBy(conversation, workspace, getSubjectUserId(user))

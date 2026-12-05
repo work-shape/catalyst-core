@@ -1,5 +1,5 @@
 import { AppError } from "./errors";
-import { isAuthenticatedServicePrincipal, type AuthenticatedIdentity } from "./identity";
+import { isPersonInOwnSession, type AuthenticatedIdentity } from "./identity";
 import type { AccessResource } from "./permissions";
 
 // A person's own MCP server (PMCP, connections-and-secrets.md): a Connection of type `mcp` in
@@ -169,9 +169,7 @@ export function requireOwnServersOn(
 export function isFirstPartyPerson(actor: AuthenticatedIdentity | undefined): boolean {
   return (
     actor !== undefined &&
-    !isAuthenticatedServicePrincipal(actor) &&
-    actor.delegatedActor === undefined &&
-    actor.keyScopes === undefined &&
+    isPersonInOwnSession(actor) &&
     actor.authenticationMethod === "session-cookie"
   );
 }

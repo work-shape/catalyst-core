@@ -3,6 +3,7 @@ import {
   AppError,
   WAITING_OPERATION_RUN_STATUSES,
   asCollaborationWorkspaceId,
+  callerPresence,
   isAuthenticatedServicePrincipal,
   personalApiKeyNamesAction,
   type ActorAccess,
@@ -59,11 +60,7 @@ export function registerOperationRunRoutes(route: Route, options: ResolvedChatSe
     if (!isCallerOf(run, identity)) {
       // A personal key follows only its owner's calls, never another person's evidence, unless
       // it names `audit.view` (CLI-PARITY-6a): then the owner's right of the same name decides.
-      if (
-        !isAuthenticatedServicePrincipal(identity) &&
-        identity.keyScopes !== undefined &&
-        !personalApiKeyNamesAction(identity.keyScopes, "audit.view")
-      ) {
+      if (keyWithoutAuditView(identity)) {
         throw new AppError("NOT_FOUND", "Operation run not found");
       }
       if (!(await waitsFor(run, identity, access))) {
@@ -76,10 +73,7 @@ export function registerOperationRunRoutes(route: Route, options: ResolvedChatSe
   // A personal key lists only its owner's runs unless it also names `audit.view`, as `get_run`
   // reads another person's run (CLI-PARITY-6a). A person's own call is not narrowed.
   route(apiOperations["operations.list_runs"], async ({ identity, query, paging }) => {
-    const ownRunsOnly =
-      !isAuthenticatedServicePrincipal(identity) &&
-      identity.keyScopes !== undefined &&
-      !personalApiKeyNamesAction(identity.keyScopes, "audit.view");
+    const ownRunsOnly = keyWithoutAuditView(identity);
     if (ownRunsOnly && query.actor !== undefined && query.actor !== identity.id) return [];
     const listed = await runs.list({
       clientInstanceId,
@@ -100,6 +94,17 @@ export function registerOperationRunRoutes(route: Route, options: ResolvedChatSe
     const madeIn = await readOperationRunApps(apps, listed);
     return listed.map((run) => toOperationRunResource(run, madeIn));
   });
+}
+
+/**
+ * A personal key that does not name `audit.view` (CLI-PARITY-6a): it follows only its owner's
+ * calls. A key whose scopes the call does not carry names nothing.
+ */
+function keyWithoutAuditView(identity: AuthenticatedIdentity): boolean {
+  if (callerPresence(identity) !== "personal_key" || isAuthenticatedServicePrincipal(identity)) {
+    return false;
+  }
+  return !personalApiKeyNamesAction(identity.keyScopes ?? [], "audit.view");
 }
 
 function isCallerOf(run: OperationRun, identity: AuthenticatedIdentity): boolean {

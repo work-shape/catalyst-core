@@ -1,9 +1,4 @@
 import { AppError } from "./errors";
-import {
-  isAuthenticatedServicePrincipal,
-  type AuthenticatedIdentity,
-  type AuthenticatedUser
-} from "./identity";
 
 // Named people on one private chat (CHAT-SHARE, `chat-sharing.md`). The creator of a private
 // chat in a Shared Workspace, outside any project, names active people of the instance; each
@@ -64,21 +59,6 @@ export function conversationShareRefusal(
   code: "VALIDATION_FAILED" | "FORBIDDEN" | "CONFLICT" = "VALIDATION_FAILED"
 ): AppError {
   return new AppError(code, message, { ...details, reason }, { exposeMessage: true });
-}
-
-/**
- * Whether the caller is the person in their own session: neither a service principal, a key, a
- * delegated actor nor an embedding host acting for them. Only such a caller changes who reads
- * a chat, as only such a caller uses what is theirs alone (`mayUseOwnInChat`).
- */
-export function isPersonInOwnSession(
-  identity: AuthenticatedIdentity
-): identity is AuthenticatedUser {
-  return (
-    !isAuthenticatedServicePrincipal(identity) &&
-    identity.delegatedActor === undefined &&
-    identity.keyScopes === undefined
-  );
 }
 
 /** The refusal of a share or removal that is not the person's own step in their own session. */

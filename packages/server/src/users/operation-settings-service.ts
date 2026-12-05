@@ -4,11 +4,11 @@ import {
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   isFirstPartyPerson as isSignedInFirstParty,
+  isPersonInOwnSession,
   mayAlwaysAllow,
   resolvePolicy,
   type AuditRecorder,
   type AuthenticatedIdentity,
-  type AuthenticatedUser,
   type ClientInstanceId,
   type OperationDefinition,
   type OperationRegistry,
@@ -50,22 +50,9 @@ interface OperationSettingView {
   updatedAt?: string;
 }
 
-/**
- * Whether the caller is a person in their own first-party session: never a service principal,
- * a delegated actor or a key (a personal API key, an embedding host's token). As with personal
- * Connections, only such a caller reads or sets their confirmations.
- */
-export function isFirstPartyPerson(actor: AuthenticatedIdentity): actor is AuthenticatedUser {
-  return (
-    !isAuthenticatedServicePrincipal(actor) &&
-    actor.delegatedActor === undefined &&
-    actor.keyScopes === undefined
-  );
-}
-
 /** The person a setting belongs to: a signed-in person in their own session. */
 function settingOwner(actor: AuthenticatedIdentity): string {
-  if (!isFirstPartyPerson(actor)) {
+  if (!isPersonInOwnSession(actor)) {
     throw new AppError("FORBIDDEN", "Only you read and set your confirmations, in the interface", {
       reason: "user_only"
     });

@@ -3,6 +3,7 @@ import { STANDALONE_AUTH_SOURCE } from "@work-shape/catalyst-auth";
 import {
   AppError,
   asUserId,
+  callerPresence,
   isAuthenticatedServicePrincipal,
   type AuthenticatedIdentity,
   type TwoFactorState
@@ -61,7 +62,7 @@ export async function requireSecondFactor(
     throw twoFactorSetupRequired();
   }
   if (
-    identity.delegatedActor?.kind === "api_key" &&
+    callerPresence(identity) === "personal_key" &&
     !(await keyOwnerHasFactor(options, identity.id))
   ) {
     throw twoFactorSetupRequired();

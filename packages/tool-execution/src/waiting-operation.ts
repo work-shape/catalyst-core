@@ -1,4 +1,5 @@
 import {
+  asPersonWithoutKey,
   isAuthenticatedServicePrincipal,
   AGENT_TOOL_ACTION_PREFIX,
   AppError,
@@ -233,9 +234,7 @@ export async function executeInboxConfirmedOperation(
   // file: asked with that person's own rights as they are now, never a key's, and only where
   // that person is the one the call acts for.
   const confirmedByCaller = decision.by === context.call.actor.id && decision.by === run.actor.id;
-  const person: AuthenticatedIdentity = { ...context.call.actor };
-  Reflect.deleteProperty(person, "keyScopes");
-  const access = await deps.authorizer.forActor(person);
+  const access = await deps.authorizer.forActor(asPersonWithoutKey(context.call.actor));
   if (confirmedByCaller && approval && approvedByCaller(context.call, policy, approval, access)) {
     // An approver's own click is the approval, as when they click Publish themselves.
     return executeWaitingCall(

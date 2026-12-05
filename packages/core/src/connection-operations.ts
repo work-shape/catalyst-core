@@ -11,7 +11,7 @@ import {
   type ConnectorOperationDescriptor
 } from "./connections";
 import { AppError, isAppError, type AppErrorCode } from "./errors";
-import { isAuthenticatedServicePrincipal, type AuthenticatedIdentity } from "./identity";
+import { callerPresence, type AuthenticatedIdentity } from "./identity";
 import type { OperationOrigin } from "./operations";
 
 // What an accepted operation of a Connection is called, who may reach it from where, what a
@@ -91,11 +91,7 @@ export function exposureOfOrigin(origin: OperationOrigin): ConnectionExposure | 
  * `outside` (connections-and-secrets.md, Exposure to outside clients).
  */
 export function isOutsideCall(actor: AuthenticatedIdentity, origin: OperationOrigin): boolean {
-  if (exposureOfOrigin(origin) === "outside") return true;
-  if (isAuthenticatedServicePrincipal(actor)) return false;
-  // Only a personal key gives an actor `keyScopes`: an actor rebuilt with them and without the
-  // key, as an agent step's worker may, is made for the key all the same.
-  return actor.delegatedActor?.kind === "api_key" || actor.keyScopes !== undefined;
+  return exposureOfOrigin(origin) === "outside" || callerPresence(actor) === "personal_key";
 }
 
 /**
