@@ -13,6 +13,7 @@ import {
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   isFileSetId,
+  isPersonInOwnSession,
   resolvePolicy,
   type ActorAccess,
   type AuthenticatedIdentity,
@@ -133,11 +134,7 @@ function allowableDraftHost(host: string): boolean {
  * key, no embedding host's token and nobody acting for them. Only such a call allows a host.
  */
 function clickedByPerson(actor: AuthenticatedIdentity): actor is AuthenticatedUser {
-  return (
-    !isAuthenticatedServicePrincipal(actor) &&
-    actor.authenticationMethod === "session-cookie" &&
-    actor.delegatedActor === undefined
-  );
+  return isPersonInOwnSession(actor) && actor.authenticationMethod === "session-cookie";
 }
 
 /** Whose allowances a view of a served file set reads. */

@@ -9,6 +9,7 @@ import {
   type ClientInstanceId,
   type FileSetId
 } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection, type PostgresTransaction } from "./postgres-database";
 import { agentProposalRevisions, agentProposals } from "./schema/agentProposals";
 import { productUsers } from "./schema/users";
@@ -218,60 +219,58 @@ export async function removeAgentProposals(
   );
 }
 
-export function createPostgresAgentProposalStore(db: PostgresConnection): AgentProposalStore {
-  return {
-    async summaries(input) {
-      if (!input.agentIds.length) return new Map();
-      const rows = await db
-        .select({ proposal: agentProposals, authorLabel: productUsers.displayLabel })
-        .from(agentProposals)
-        .innerJoin(
-          agentProposalRevisions,
-          and(
-            eq(agentProposalRevisions.proposalId, agentProposals.id),
-            eq(agentProposalRevisions.revision, agentProposals.revision)
-          )
+export const agentProposalOperations = {
+  async summaries(db: PostgresConnection, input: Input<"summaries">) {
+    if (!input.agentIds.length) return new Map();
+    const rows = await db
+      .select({ proposal: agentProposals, authorLabel: productUsers.displayLabel })
+      .from(agentProposals)
+      .innerJoin(
+        agentProposalRevisions,
+        and(
+          eq(agentProposalRevisions.proposalId, agentProposals.id),
+          eq(agentProposalRevisions.revision, agentProposals.revision)
         )
-        .leftJoin(productUsers, authorJoin)
-        .where(
-          and(
-            eq(agentProposals.clientInstanceId, input.clientInstanceId),
-            inArray(agentProposals.agentId, [...input.agentIds])
-          )
-        );
-      return new Map(
-        rows.map(({ proposal, authorLabel }) => {
-          const { revision, baseRevision, author, updatedAt } = mapProposal(
-            proposal,
-            {},
-            authorLabel
-          );
-          return [proposal.agentId, { revision, baseRevision, author, updatedAt }];
-        })
+      )
+      .leftJoin(productUsers, authorJoin)
+      .where(
+        and(
+          eq(agentProposals.clientInstanceId, input.clientInstanceId),
+          inArray(agentProposals.agentId, [...input.agentIds])
+        )
       );
-    },
-    get: (input) => getAgentProposal(db, input),
-    async getRevision(input) {
-      const [found] = await db
-        .select({
-          config: agentProposalRevisions.config,
-          fileSetId: agentProposalRevisions.fileSetId
-        })
-        .from(agentProposals)
-        .innerJoin(
-          agentProposalRevisions,
-          and(
-            eq(agentProposalRevisions.proposalId, agentProposals.id),
-            eq(agentProposalRevisions.revision, input.revision)
-          )
+    return new Map(
+      rows.map(({ proposal, authorLabel }) => {
+        const { revision, baseRevision, author, updatedAt } = mapProposal(
+          proposal,
+          {},
+          authorLabel
+        );
+        return [proposal.agentId, { revision, baseRevision, author, updatedAt }];
+      })
+    );
+  },
+  get: getAgentProposal,
+  async getRevision(db: PostgresConnection, input: Input<"getRevision">) {
+    const [found] = await db
+      .select({
+        config: agentProposalRevisions.config,
+        fileSetId: agentProposalRevisions.fileSetId
+      })
+      .from(agentProposals)
+      .innerJoin(
+        agentProposalRevisions,
+        and(
+          eq(agentProposalRevisions.proposalId, agentProposals.id),
+          eq(agentProposalRevisions.revision, input.revision)
         )
-        .where(ofAgent(input))
-        .limit(1);
-      return found
-        ? { config: found.config, ...(found.fileSetId ? { fileSetId: found.fileSetId } : {}) }
-        : undefined;
-    },
-    save: (input) => saveAgentProposal(db, input),
-    remove: (input) => removeAgentProposal(db, input)
-  };
-}
+      )
+      .where(ofAgent(input))
+      .limit(1);
+    return found
+      ? { config: found.config, ...(found.fileSetId ? { fileSetId: found.fileSetId } : {}) }
+      : undefined;
+  },
+  save: saveAgentProposal,
+  remove: removeAgentProposal
+} satisfies StoreOperations<AgentProposalStore>;

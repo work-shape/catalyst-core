@@ -6,6 +6,7 @@ import type {
   UsageSpendLimitRecord,
   UsageSpendLimitStore
 } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { THIS_MONTH, TODAY } from "./postgres-usage-counters";
 import { modelUsageCounters, usageSpendLimits } from "./schema";
@@ -205,11 +206,9 @@ async function readSpendCounters(
   }));
 }
 
-export function createPostgresSpendLimitStore(db: PostgresConnection): UsageSpendLimitStore {
-  return {
-    readSpendLimits: (input) => readSpendLimits(db, input),
-    listSpendLimits: (input) => listSpendLimits(db, input),
-    setSpendLimit: (input) => setSpendLimit(db, input),
-    readSpendCounters: (input) => readSpendCounters(db, input)
-  };
-}
+export const spendLimitOperations = {
+  readSpendLimits,
+  listSpendLimits,
+  setSpendLimit,
+  readSpendCounters
+} satisfies StoreOperations<UsageSpendLimitStore>;

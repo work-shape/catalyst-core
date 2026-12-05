@@ -10,6 +10,7 @@ import {
   type FeedbackStore
 } from "@work-shape/catalyst-core";
 import { keysetFilter } from "./paging";
+import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { feedback, productUsers } from "./schema";
 
@@ -113,8 +114,6 @@ const authorJoin = and(
   eq(productUsers.id, feedback.authorUserId)
 );
 
-type Input<Method extends keyof FeedbackStore> = Parameters<FeedbackStore[Method]>[0];
-
 async function readOne(
   db: PostgresConnection,
   input: { clientInstanceId: string; id: string }
@@ -135,218 +134,208 @@ function removals(rows: { id: string; approvalRequestId: string | null }[]): Fee
   }));
 }
 
-export function createPostgresFeedbackStore(db: PostgresConnection): FeedbackStore {
-  return {
-    async createFeedback(input: Input<"createFeedback">) {
-      const now = new Date();
-      const inserted = await db
-        .insert(feedback)
-        .values({
-          id: input.id,
-          clientInstanceId: input.clientInstanceId,
-          subjectKind: input.subjectKind,
-          ...assetColumns(input),
-          messageId: input.messageId ?? null,
-          conversationId: input.conversationId ?? null,
-          agentRunId: input.agentRunId ?? null,
-          workflowRunId: input.workflowRunId ?? null,
-          workspaceId: input.workspaceId ?? null,
-          authorUserId: input.authorUserId,
-          text: input.text,
-          exchangeQuestion: input.exchange?.question ?? null,
-          exchangeAnswer: input.exchange?.answer ?? null,
-          state: "new",
-          createdAt: now,
-          updatedAt: now
-        })
-        .onConflictDoNothing()
-        .returning({ id: feedback.id });
-      if (inserted.length === 0) {
-        throw new AppError("CONFLICT", "You already sent feedback on this", {
-          reason: "feedback_exists"
-        });
-      }
-      const created = await readOne(db, input);
-      if (!created) throw new AppError("INTERNAL", "Created feedback was not found");
-      return created;
-    },
+export const feedbackOperations = {
+  async createFeedback(db, input) {
+    const now = new Date();
+    const inserted = await db
+      .insert(feedback)
+      .values({
+        id: input.id,
+        clientInstanceId: input.clientInstanceId,
+        subjectKind: input.subjectKind,
+        ...assetColumns(input),
+        messageId: input.messageId ?? null,
+        conversationId: input.conversationId ?? null,
+        agentRunId: input.agentRunId ?? null,
+        workflowRunId: input.workflowRunId ?? null,
+        workspaceId: input.workspaceId ?? null,
+        authorUserId: input.authorUserId,
+        text: input.text,
+        exchangeQuestion: input.exchange?.question ?? null,
+        exchangeAnswer: input.exchange?.answer ?? null,
+        state: "new",
+        createdAt: now,
+        updatedAt: now
+      })
+      .onConflictDoNothing()
+      .returning({ id: feedback.id });
+    if (inserted.length === 0) {
+      throw new AppError("CONFLICT", "You already sent feedback on this", {
+        reason: "feedback_exists"
+      });
+    }
+    const created = await readOne(db, input);
+    if (!created) throw new AppError("INTERNAL", "Created feedback was not found");
+    return created;
+  },
 
-    getFeedback: (input) => readOne(db, input),
+  getFeedback: readOne,
 
-    async listOwnFeedback(input) {
-      const rows = await db
-        .select(columns)
+  async listOwnFeedback(db, input) {
+    const rows = await db
+      .select(columns)
+      .from(feedback)
+      .leftJoin(productUsers, authorJoin)
+      .where(
+        and(
+          eq(feedback.clientInstanceId, input.clientInstanceId),
+          eq(feedback.authorUserId, input.authorUserId),
+          "workflowRunId" in input
+            ? eq(feedback.workflowRunId, input.workflowRunId)
+            : eq(feedback.conversationId, input.conversationId)
+        )
+      )
+      .orderBy(asc(feedback.createdAt), asc(feedback.id))
+      .limit(FEEDBACK_PAGE_MAX * 5);
+    return rows.map((row) => mapFeedback(row.row, row.authorDisplayLabel));
+  },
+
+  async listFeedback(db, input) {
+    if (input.assetIds?.length === 0) return [];
+    const rows = await db
+      .select(columns)
+      .from(feedback)
+      .leftJoin(productUsers, authorJoin)
+      .where(
+        and(
+          eq(feedback.clientInstanceId, input.clientInstanceId),
+          input.assetIds
+            ? or(
+                inArray(feedback.agentAssetId, [...input.assetIds]),
+                inArray(feedback.assetId, [...input.assetIds])
+              )
+            : undefined,
+          input.agentName ? eq(feedback.agentName, input.agentName) : undefined,
+          input.state ? eq(feedback.state, input.state) : undefined,
+          keysetFilter(input.page, [feedback.createdAt, feedback.id], true)
+        )
+      )
+      .orderBy(desc(feedback.createdAt), desc(feedback.id))
+      .limit(Math.min(input.page?.limit ?? FEEDBACK_PAGE_MAX, FEEDBACK_PAGE_MAX));
+    return rows.map((row) => mapFeedback(row.row, row.authorDisplayLabel));
+  },
+
+  async updateFeedback(db, input) {
+    const updated = await db
+      .update(feedback)
+      .set({
+        text: input.text,
+        exchangeQuestion: input.exchange?.question ?? null,
+        exchangeAnswer: input.exchange?.answer ?? null,
+        updatedAt: new Date()
+      })
+      .where(
+        and(
+          eq(feedback.clientInstanceId, input.clientInstanceId),
+          eq(feedback.id, input.id),
+          eq(feedback.state, "new")
+        )
+      )
+      .returning({ id: feedback.id });
+    return updated.length > 0 ? readOne(db, input) : undefined;
+  },
+
+  async setFeedbackApprovalRequest(db, input) {
+    await db
+      .update(feedback)
+      .set({ approvalRequestId: input.approvalRequestId })
+      .where(and(eq(feedback.clientInstanceId, input.clientInstanceId), eq(feedback.id, input.id)));
+  },
+
+  async markFeedbackHandled(db, input) {
+    const now = new Date();
+    const updated = await db
+      .update(feedback)
+      .set({
+        state: "handled",
+        handledByUserId: input.byUserId,
+        handledByLabel: input.byLabel,
+        handledAt: now,
+        handledNote: input.note ?? null,
+        updatedAt: now
+      })
+      .where(
+        and(
+          eq(feedback.clientInstanceId, input.clientInstanceId),
+          eq(feedback.id, input.id),
+          eq(feedback.state, "new")
+        )
+      )
+      .returning({ id: feedback.id });
+    return updated.length > 0 ? readOne(db, input) : undefined;
+  },
+
+  async annotateFeedback(db, input) {
+    const now = new Date();
+    const updated = await db
+      .update(feedback)
+      .set({
+        summary: input.summary,
+        category: input.category ?? null,
+        annotatedAt: now,
+        updatedAt: now
+      })
+      .where(and(eq(feedback.clientInstanceId, input.clientInstanceId), eq(feedback.id, input.id)))
+      .returning({ id: feedback.id });
+    return updated.length > 0 ? readOne(db, input) : undefined;
+  },
+
+  async countFeedbackByAgent(db, input) {
+    const rows = await db
+      .select({ agentName: feedback.agentName, count: count() })
+      .from(feedback)
+      .where(
+        and(
+          eq(feedback.clientInstanceId, input.clientInstanceId),
+          eq(feedback.subjectKind, "message"),
+          gte(feedback.createdAt, input.from),
+          lt(feedback.createdAt, input.to),
+          input.workspaceId === undefined ? undefined : eq(feedback.workspaceId, input.workspaceId)
+        )
+      )
+      .groupBy(feedback.agentName);
+    return new Map(
+      rows.flatMap((row) => (row.agentName === null ? [] : [[row.agentName, row.count] as const]))
+    );
+  },
+
+  async deleteFeedback(db, input) {
+    const deleted = await db
+      .delete(feedback)
+      .where(and(eq(feedback.clientInstanceId, input.clientInstanceId), eq(feedback.id, input.id)))
+      .returning({ id: feedback.id });
+    return deleted.length > 0;
+  },
+
+  async listExpiredFeedback(db, input) {
+    return removals(
+      await db
+        .select({ id: feedback.id, approvalRequestId: feedback.approvalRequestId })
         .from(feedback)
-        .leftJoin(productUsers, authorJoin)
         .where(
           and(
             eq(feedback.clientInstanceId, input.clientInstanceId),
-            eq(feedback.authorUserId, input.authorUserId),
-            "workflowRunId" in input
-              ? eq(feedback.workflowRunId, input.workflowRunId)
-              : eq(feedback.conversationId, input.conversationId)
+            lt(feedback.createdAt, input.before)
           )
         )
         .orderBy(asc(feedback.createdAt), asc(feedback.id))
-        .limit(FEEDBACK_PAGE_MAX * 5);
-      return rows.map((row) => mapFeedback(row.row, row.authorDisplayLabel));
-    },
+        .limit(input.limit)
+    );
+  },
 
-    async listFeedback(input) {
-      if (input.assetIds?.length === 0) return [];
-      const rows = await db
-        .select(columns)
-        .from(feedback)
-        .leftJoin(productUsers, authorJoin)
-        .where(
-          and(
-            eq(feedback.clientInstanceId, input.clientInstanceId),
-            input.assetIds
-              ? or(
-                  inArray(feedback.agentAssetId, [...input.assetIds]),
-                  inArray(feedback.assetId, [...input.assetIds])
-                )
-              : undefined,
-            input.agentName ? eq(feedback.agentName, input.agentName) : undefined,
-            input.state ? eq(feedback.state, input.state) : undefined,
-            keysetFilter(input.page, [feedback.createdAt, feedback.id], true)
-          )
-        )
-        .orderBy(desc(feedback.createdAt), desc(feedback.id))
-        .limit(Math.min(input.page?.limit ?? FEEDBACK_PAGE_MAX, FEEDBACK_PAGE_MAX));
-      return rows.map((row) => mapFeedback(row.row, row.authorDisplayLabel));
-    },
-
-    async updateFeedback(input) {
-      const updated = await db
-        .update(feedback)
-        .set({
-          text: input.text,
-          exchangeQuestion: input.exchange?.question ?? null,
-          exchangeAnswer: input.exchange?.answer ?? null,
-          updatedAt: new Date()
-        })
-        .where(
-          and(
-            eq(feedback.clientInstanceId, input.clientInstanceId),
-            eq(feedback.id, input.id),
-            eq(feedback.state, "new")
-          )
-        )
-        .returning({ id: feedback.id });
-      return updated.length > 0 ? readOne(db, input) : undefined;
-    },
-
-    async setFeedbackApprovalRequest(input) {
+  async listFeedbackOfAuthor(db, input) {
+    return removals(
       await db
-        .update(feedback)
-        .set({ approvalRequestId: input.approvalRequestId })
-        .where(
-          and(eq(feedback.clientInstanceId, input.clientInstanceId), eq(feedback.id, input.id))
-        );
-    },
-
-    async markFeedbackHandled(input) {
-      const now = new Date();
-      const updated = await db
-        .update(feedback)
-        .set({
-          state: "handled",
-          handledByUserId: input.byUserId,
-          handledByLabel: input.byLabel,
-          handledAt: now,
-          handledNote: input.note ?? null,
-          updatedAt: now
-        })
-        .where(
-          and(
-            eq(feedback.clientInstanceId, input.clientInstanceId),
-            eq(feedback.id, input.id),
-            eq(feedback.state, "new")
-          )
-        )
-        .returning({ id: feedback.id });
-      return updated.length > 0 ? readOne(db, input) : undefined;
-    },
-
-    async annotateFeedback(input) {
-      const now = new Date();
-      const updated = await db
-        .update(feedback)
-        .set({
-          summary: input.summary,
-          category: input.category ?? null,
-          annotatedAt: now,
-          updatedAt: now
-        })
-        .where(
-          and(eq(feedback.clientInstanceId, input.clientInstanceId), eq(feedback.id, input.id))
-        )
-        .returning({ id: feedback.id });
-      return updated.length > 0 ? readOne(db, input) : undefined;
-    },
-
-    async countFeedbackByAgent(input) {
-      const rows = await db
-        .select({ agentName: feedback.agentName, count: count() })
+        .select({ id: feedback.id, approvalRequestId: feedback.approvalRequestId })
         .from(feedback)
         .where(
           and(
             eq(feedback.clientInstanceId, input.clientInstanceId),
-            eq(feedback.subjectKind, "message"),
-            gte(feedback.createdAt, input.from),
-            lt(feedback.createdAt, input.to),
-            input.workspaceId === undefined
-              ? undefined
-              : eq(feedback.workspaceId, input.workspaceId)
+            eq(feedback.authorUserId, input.authorUserId)
           )
         )
-        .groupBy(feedback.agentName);
-      return new Map(
-        rows.flatMap((row) => (row.agentName === null ? [] : [[row.agentName, row.count] as const]))
-      );
-    },
-
-    async deleteFeedback(input) {
-      const deleted = await db
-        .delete(feedback)
-        .where(
-          and(eq(feedback.clientInstanceId, input.clientInstanceId), eq(feedback.id, input.id))
-        )
-        .returning({ id: feedback.id });
-      return deleted.length > 0;
-    },
-
-    async listExpiredFeedback(input) {
-      return removals(
-        await db
-          .select({ id: feedback.id, approvalRequestId: feedback.approvalRequestId })
-          .from(feedback)
-          .where(
-            and(
-              eq(feedback.clientInstanceId, input.clientInstanceId),
-              lt(feedback.createdAt, input.before)
-            )
-          )
-          .orderBy(asc(feedback.createdAt), asc(feedback.id))
-          .limit(input.limit)
-      );
-    },
-
-    async listFeedbackOfAuthor(input) {
-      return removals(
-        await db
-          .select({ id: feedback.id, approvalRequestId: feedback.approvalRequestId })
-          .from(feedback)
-          .where(
-            and(
-              eq(feedback.clientInstanceId, input.clientInstanceId),
-              eq(feedback.authorUserId, input.authorUserId)
-            )
-          )
-          .orderBy(asc(feedback.createdAt), asc(feedback.id))
-          .limit(input.limit)
-      );
-    }
-  };
-}
+        .orderBy(asc(feedback.createdAt), asc(feedback.id))
+        .limit(input.limit)
+    );
+  }
+} satisfies StoreOperations<FeedbackStore>;

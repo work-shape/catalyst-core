@@ -1,7 +1,8 @@
 import {
   KNOWLEDGE_TEXT_FORMATS,
   knowledgeDocumentFormatOf,
-  knowledgeFileMaxBytes
+  knowledgeFileMaxBytes,
+  mediaTypeOfFileName
 } from "@work-shape/catalyst-core";
 import type { TranslationKey } from "../../shared/i18n";
 import { KNOWLEDGE_ADD_LIMITS, KNOWLEDGE_ADD_REFUSALS } from "./knowledge-base-model";
@@ -24,14 +25,14 @@ export const KNOWLEDGE_UPLOAD_REFUSALS: Partial<Record<string, TranslationKey>> 
   confirmation_required: "knowledge.uploadApprovalRefused"
 };
 
-/** What the picker offers for each format: its extensions and media type. */
-const FORMAT_ACCEPT: Record<string, readonly string[]> = {
-  txt: [".txt", "text/plain"],
-  markdown: [".md", ".markdown", "text/markdown"],
-  pdf: [".pdf", "application/pdf"],
-  docx: [".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
-  xlsx: [".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
-  pptx: [".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"]
+/** What the picker offers for each format: its extensions, and their media type from core. */
+const FORMAT_EXTENSIONS: Record<string, readonly string[]> = {
+  txt: [".txt"],
+  markdown: [".md", ".markdown"],
+  pdf: [".pdf"],
+  docx: [".docx"],
+  xlsx: [".xlsx"],
+  pptx: [".pptx"]
 };
 
 /** How a format is named in a sentence. */
@@ -49,13 +50,19 @@ const FORMAT_NAMES: Record<string, string> = {
  * or from an instance that does not say, the text formats every instance reads.
  */
 export function uploadFormats(named: readonly string[] | undefined): readonly string[] {
-  const known = named?.filter((format) => format in FORMAT_ACCEPT) ?? [];
+  const known = named?.filter((format) => format in FORMAT_EXTENSIONS) ?? [];
   return known.length > 0 ? known : KNOWLEDGE_TEXT_FORMATS;
 }
 
 /** The picker's `accept`: the extensions and media types of the formats the instance reads. */
 export function uploadAccept(formats: readonly string[]): string {
-  return formats.flatMap((format) => FORMAT_ACCEPT[format] ?? []).join(",");
+  return formats
+    .flatMap((format) => {
+      const extensions = FORMAT_EXTENSIONS[format] ?? [];
+      const types = extensions.flatMap((extension) => mediaTypeOfFileName(extension) ?? []);
+      return [...extensions, ...new Set(types)];
+    })
+    .join(",");
 }
 
 /** The formats as a list for a sentence: "TXT, Markdown and PDF" / "TXT, Markdown und PDF". */

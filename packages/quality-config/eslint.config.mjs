@@ -7,6 +7,7 @@ import { envBoundaryRule } from "./env-boundary-rule.mjs";
 import { importRules } from "./import-rules.mjs";
 import { moduleSnapshotBoundaryRule } from "./module-snapshot-rule.mjs";
 import { modelGatewayRules } from "./model-gateway-rules.mjs";
+import { onePlaceRules } from "./one-place-rules.mjs";
 import { runOperationBoundaryRule } from "./run-operation-rule.mjs";
 import { retiredTermsRule } from "./retired-terms-rule.mjs";
 
@@ -322,6 +323,8 @@ const registeredPath = (call, method) => {
 
 /** Barrels that hold one re-export per statement in sorted order (`catalyst/sorted-barrel`). */
 const SORTED_BARRELS = ["packages/core/src/index.ts"];
+
+const onePlace = onePlaceRules({ root, rule, packageAt, keyName });
 
 /** @type {import("eslint").ESLint.Plugin} */
 const plugin = {
@@ -758,6 +761,7 @@ const plugin = {
       }
     ),
     ...assetBoundaryRules({ rule, keyName, staticReads }),
+    ...onePlace,
     // Feature PRs that each append an export at the end of a barrel collide on its last line.
     // A sorted barrel with one export per statement spreads their inserts over the file.
     "sorted-barrel": rule(
@@ -835,7 +839,9 @@ const config = [
         Object.keys(plugin.rules ?? {}).map((name) => [`catalyst/${name}`, "error"])
       ),
       // Each repository opts into the product vocabulary ratchet with its own measured baseline.
-      "catalyst/retired-terms": "off"
+      "catalyst/retired-terms": "off",
+      // These name the platform's own files, so the platform opts into them.
+      ...Object.fromEntries(Object.keys(onePlace).map((name) => [`catalyst/${name}`, "off"]))
     }
   },
   {

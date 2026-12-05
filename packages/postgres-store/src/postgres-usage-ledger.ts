@@ -13,8 +13,9 @@ import {
   PERSONAL_AGENTS_KEY,
   createPlatformId
 } from "@work-shape/catalyst-core";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
-import { createPostgresUsageReports } from "./postgres-usage-reports";
+import { usageReportOperations } from "./postgres-usage-reports";
 import {
   ADD_TO_ROLLUP,
   names,
@@ -52,7 +53,7 @@ import {
   type CounterScope,
   type LockedCounter
 } from "./postgres-usage-counters";
-import { createPostgresSpendLimitStore } from "./postgres-usage-limits";
+import { spendLimitOperations } from "./postgres-usage-limits";
 import {
   readModelUsageMaintenance,
   writeModelUsageMaintenance
@@ -707,23 +708,21 @@ async function reconcileLocked(
   return { correctedCounters, correctedSums: corrected.count };
 }
 
-export function createPostgresUsageStore(db: PostgresConnection): ModelUsageEventStore {
-  return {
-    ...createPostgresSpendLimitStore(db),
-    appendModelUsageEvent: (input, counted) => appendModelUsageEvent(db, input, counted),
-    admitModelUsageEvent: (input) => admitModelUsageEvent(db, input),
-    settleModelUsageEvent: (input) => settleModelUsageEvent(db, input),
-    listPendingModelUsageEvents: (input) => listPendingModelUsageEvents(db, input),
-    summarizeModelUsageHistory: (input) => summarizeModelUsageHistory(db, input),
-    summarizeModelUsageBudget: (input) => summarizeModelUsageBudget(db, input),
-    summarizeRecentModelUsage: (input) => summarizeRecentModelUsage(db, input),
-    ...createPostgresUsageReports(db),
-    reconcileModelUsage: (input) => reconcileModelUsage(db, input),
-    readModelUsageMaintenance: (input) => readModelUsageMaintenance(db, input),
-    writeModelUsageMaintenance: (input) => writeModelUsageMaintenance(db, input),
-    listModelUsageEvents: (input) => listModelUsageEvents(db, input),
-    clearUserFromModelUsageEvents: (input) => clearUserFromModelUsageEvents(db, input),
-    clearWorkspaceFromModelUsageEvents: (input) => clearWorkspaceFromModelUsageEvents(db, input),
-    backfillModelUsageAttribution: (input) => backfillModelUsageAttribution(db, input)
-  };
-}
+export const usageOperations = {
+  ...spendLimitOperations,
+  appendModelUsageEvent,
+  admitModelUsageEvent,
+  settleModelUsageEvent,
+  listPendingModelUsageEvents,
+  summarizeModelUsageHistory,
+  summarizeModelUsageBudget,
+  summarizeRecentModelUsage,
+  ...usageReportOperations,
+  reconcileModelUsage,
+  readModelUsageMaintenance,
+  writeModelUsageMaintenance,
+  listModelUsageEvents,
+  clearUserFromModelUsageEvents,
+  clearWorkspaceFromModelUsageEvents,
+  backfillModelUsageAttribution
+} satisfies StoreOperations<ModelUsageEventStore>;

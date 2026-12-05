@@ -51,7 +51,17 @@ export default [
       ]
     }
   },
-  { rules: { "catalyst/retired-terms": "error" } },
+  {
+    rules: {
+      "catalyst/retired-terms": "error",
+      // Each keeps the one place a refactor made for something; the message names it.
+      "catalyst/caller-presence": "error",
+      "catalyst/file-type-table": "error",
+      "catalyst/source-json": "error",
+      "catalyst/store-binding": "error",
+      "catalyst/api-error-details": "error"
+    }
+  },
   {
     // Release tooling reuses the kit in this checkout before its package is published.
     files: ["scripts/release/check-fresh-resolution.mjs"],

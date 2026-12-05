@@ -28,6 +28,7 @@ import {
 import { resumeAgentRunAfterApproval } from "./postgres-agent-run-approval-resume";
 import { wakeStepsWaitingFor } from "./postgres-workflow-operation-wake";
 import { keysetFilter } from "./paging";
+import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { conversations } from "./schema/conversations";
 import { operationRuns } from "./schema/operationRuns";
@@ -697,11 +698,9 @@ export function mapOperationRun(row: OperationRunRow): OperationRun {
  * `enqueued` hears of every job the store queues: the job of a Workflow step that waited for a
  * run that ended.
  */
-export function createPostgresOperationRunsStore(
-  db: PostgresConnection,
-  enqueued: () => void = () => undefined
-): OperationRunStore {
+export function operationRunOperations(enqueued: () => void = () => undefined) {
   const settle = async (
+    db: PostgresConnection,
     input: { clientInstanceId: OperationRun["clientInstanceId"]; id: string },
     write: (tx: PostgresConnection) => Promise<OperationRun | undefined>
   ) => {
@@ -731,11 +730,11 @@ export function createPostgresOperationRunsStore(
     return settled;
   };
   return {
-    create: (run) => createOperationRun(db, run),
-    recordEnded: (run) => recordEndedOperationRun(db, run),
-    finish: (input) => settle(input, (tx) => finishOperationRun(tx, input)),
-    admitWithinLimits: (input) => admitOperationRunWithinLimits(db, input),
-    checkpointReading: async ({ clientInstanceId, id, ...counts }) => {
+    create: createOperationRun,
+    recordEnded: recordEndedOperationRun,
+    finish: (db, input) => settle(db, input, (tx) => finishOperationRun(tx, input)),
+    admitWithinLimits: admitOperationRunWithinLimits,
+    checkpointReading: async (db, { clientInstanceId, id, ...counts }) => {
       const [row] = await db
         .update(operationRuns)
         .set({ output: { value: counts }, updatedAt: new Date() })
@@ -751,17 +750,17 @@ export function createPostgresOperationRunsStore(
         .returning({ id: operationRuns.id });
       return row !== undefined;
     },
-    findByIdempotencyKey: (input) => findOperationRunByIdempotencyKey(db, input),
-    get: (input) => getOperationRun(db, input),
-    list: (input) => listOperationRuns(db, input),
-    resume: (input) => resumeOperationRun(db, input),
-    approveWaiting: async (input) => {
+    findByIdempotencyKey: findOperationRunByIdempotencyKey,
+    get: getOperationRun,
+    list: listOperationRuns,
+    resume: resumeOperationRun,
+    approveWaiting: async (db, input) => {
       let resumesAgent = false;
       // A confirmation in the Inbox waits `pending_confirmation`, an approval
       // `pending_approval`; each takes only the decision of its own kind.
       const waitingStatus =
         input.decision.mode === "confirmed" ? "pending_confirmation" : "pending_approval";
-      const run = await settle(input, async (tx) => {
+      const run = await settle(db, input, async (tx) => {
         const seen = await getOperationRun(tx, input);
         if (!seen || seen.status !== waitingStatus || !seen.expiresAt) return undefined;
         if (waitingStatus === "pending_confirmation" && !seen.approvalRequestId) return undefined;
@@ -805,7 +804,7 @@ export function createPostgresOperationRunsStore(
       });
       return run ? { run, resumesAgent } : undefined;
     },
-    holdConfirmedForApproval: async (input) => {
+    holdConfirmedForApproval: async (db, input) => {
       const [row] = await db
         .update(operationRuns)
         .set({
@@ -828,16 +827,16 @@ export function createPostgresOperationRunsStore(
         .returning();
       return row ? mapOperationRun(row) : undefined;
     },
-    endWaiting: (input) => settle(input, (tx) => endWaitingOperationRun(tx, input)),
-    markExpired: (input) => markOperationRunsExpired(db, input),
-    listRunningSince: (input) => listOperationRunsRunningSince(db, input),
-    connectionOperationsIn: (input) => connectionOperationsInConversation(db, input),
-    deleteOfConversations: (input) => deleteOperationRunsOfConversations(db, input),
-    deleteWithoutConversationOlderThan: (input) =>
-      deleteOperationRunsWithoutConversationOlderThan(db, input),
-    deleteOrphanedRequests: (input) => deleteOrphanedRequests(db, input),
-    markInterrupted: (input) => settle(input, (tx) => markOperationRunInterrupted(tx, input))
-  };
+    endWaiting: (db, input) => settle(db, input, (tx) => endWaitingOperationRun(tx, input)),
+    markExpired: markOperationRunsExpired,
+    listRunningSince: listOperationRunsRunningSince,
+    connectionOperationsIn: connectionOperationsInConversation,
+    deleteOfConversations: deleteOperationRunsOfConversations,
+    deleteWithoutConversationOlderThan: deleteOperationRunsWithoutConversationOlderThan,
+    deleteOrphanedRequests,
+    markInterrupted: (db, input) =>
+      settle(db, input, (tx) => markOperationRunInterrupted(tx, input))
+  } satisfies StoreOperations<OperationRunStore>;
 }
 
 /** Only held agent calls have a waiting Agent Run to wake. */

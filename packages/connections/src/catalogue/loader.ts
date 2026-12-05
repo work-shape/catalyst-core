@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AppError, readYamlData } from "@work-shape/catalyst-core";
+import { AppError, mediaTypeOfFileName, readYamlData } from "@work-shape/catalyst-core";
 import { catalogueEntrySchema, type CatalogueEntry } from "./entry";
 
 // Reads the catalogue entries of one directory: one folder per entry, named as the entry's
@@ -13,7 +13,7 @@ export const CATALOGUE_ENTRY_FILE = "entry.yaml";
 /** The largest logo file: it travels with every list of the dialog. */
 export const CATALOGUE_LOGO_MAX_BYTES = 64 * 1024;
 
-const LOGO_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png" };
+const LOGO_TYPES: ReadonlySet<string> = new Set(["image/svg+xml", "image/png"]);
 
 function refuse(file: string, message: string): never {
   throw new AppError("VALIDATION_FAILED", `Catalogue entry ${file}: ${message}`);
@@ -43,8 +43,9 @@ export function parseCatalogueEntry(text: string, file: string, folder?: string)
   if (bytes.byteLength > CATALOGUE_LOGO_MAX_BYTES) {
     refuse(file, `the logo '${mark.logo}' is larger than ${CATALOGUE_LOGO_MAX_BYTES} bytes`);
   }
-  const type = LOGO_TYPES[extname(mark.logo)];
-  if (type === undefined) refuse(file, `the logo '${mark.logo}' is no .svg or .png`);
+  const type = mediaTypeOfFileName(mark.logo);
+  if (type === undefined || !LOGO_TYPES.has(type))
+    refuse(file, `the logo '${mark.logo}' is no .svg or .png`);
   return {
     ...entry,
     mark: { logo: `data:${type};base64,${bytes.toString("base64")}`, rights: mark.rights }
