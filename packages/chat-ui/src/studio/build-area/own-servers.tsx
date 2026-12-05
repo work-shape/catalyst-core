@@ -16,10 +16,10 @@ import {
   Dialog,
   Field,
   FormNotice,
-  InlineError,
   Input,
+  ReadView,
+  readOf,
   ServiceMark,
-  SkeletonList,
   Spinner,
   TextLink
 } from "@work-shape/catalyst-ui";
@@ -159,8 +159,6 @@ export function OwnServerCard({
   const invalidate = useInvalidatePersonalConnections();
   const [changing, setChanging] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [problem, setProblem] = useState<string>();
   const [pasting, setPasting] = useState(false);
   const title = row.title.trim() || row.ownServer.host || row.name;
   const view = ownServerViewOf(row);
@@ -189,9 +187,7 @@ export function OwnServerCard({
   const inMyChats = useInMyChatsSwitch(row);
 
   /** Ends the person's sign-in, then deletes the server: one confirmation for both. */
-  const remove = async () => {
-    setRemoving(true);
-    setProblem(undefined);
+  const remove = async (): Promise<string | undefined> => {
     try {
       if (row.state !== "not_connected" && row.state !== "revoked") {
         // The delete ends what is stored here either way; the provider is told where it can be.
@@ -205,12 +201,11 @@ export function OwnServerCard({
         }),
         t("ownServers.removeFailed")
       );
-      setAsking(false);
+      return undefined;
     } catch {
-      setProblem(t("ownServers.removeFailed"));
+      return t("ownServers.removeFailed");
     } finally {
-      setRemoving(false);
-      await invalidate();
+      invalidate().catch(() => undefined);
     }
   };
 
@@ -315,20 +310,12 @@ export function OwnServerCard({
       {signIn.state.phase === "waiting" || signIn.state.phase === "failed" ? (
         <SignInBody signIn={signIn} />
       ) : null}
-      {problem ? (
-        <FormNotice tone="error" data-own-server-problem="">
-          {problem}
-        </FormNotice>
-      ) : null}
       <ConfirmDialog
         open={asking}
         tone="danger"
         title={t("ownServers.removeTitle", { title })}
         confirmLabel={t("ownServers.remove")}
-        loading={removing}
-        onConfirm={() => {
-          remove().catch(() => undefined);
-        }}
+        onConfirm={remove}
         onClose={() => setAsking(false)}
       >
         {t("ownServers.removeText")}
@@ -1219,23 +1206,23 @@ function OwnServerToolsDialog({
       }
     >
       <div className="grid min-w-0 gap-4" data-own-server-tools-dialog="">
-        {detail.isPending ? (
-          <SkeletonList rows={3} />
-        ) : detail.isError ? (
-          <InlineError>{t("ownServers.loadFailed")}</InlineError>
-        ) : candidates.length === 0 ? (
-          <p className="text-body text-muted-foreground">{t("ownServers.noTools")}</p>
-        ) : (
-          <>
-            <p className="text-body text-muted-foreground">{t("ownServers.toolsText")}</p>
-            <OwnServerApprovalList
-              candidates={candidates}
-              approval={approval}
-              disabled={busy || reading}
-              aside={aside}
-            />
-          </>
-        )}
+        <ReadView
+          read={readOf(detail, () => candidates)}
+          error={t("ownServers.loadFailed")}
+          empty={t("ownServers.noTools")}
+        >
+          {(listed) => (
+            <>
+              <p className="text-body text-muted-foreground">{t("ownServers.toolsText")}</p>
+              <OwnServerApprovalList
+                candidates={listed}
+                approval={approval}
+                disabled={busy || reading}
+                aside={aside}
+              />
+            </>
+          )}
+        </ReadView>
         {problem ? (
           <FormNotice tone="error" data-own-server-problem="">
             {problem}

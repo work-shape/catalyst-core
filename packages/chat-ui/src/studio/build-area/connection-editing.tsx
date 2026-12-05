@@ -48,7 +48,7 @@ import {
   type ConnectorTypeOffer,
   type TypedValues
 } from "./connection-typed-model";
-import { RefusalNotice } from "./refusal-notice";
+import { RefusalDetail, RefusalNotice } from "./refusal-notice";
 import type { ActionNotice } from "./build-model";
 
 // The parts of the Connection page that change a Connection made on the instance: its
@@ -430,7 +430,24 @@ function ConnectionKeyRemoval({
 }) {
   const { locale, t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const write = useConnectionWrite(frame, written);
+  // The instance's own sentence about a refusal, under the dialog's error, for who may read it.
+  const [refusal, setRefusal] = useState<ConnectionRefusal>();
+  const remove = () => {
+    setRefusal(undefined);
+    const form = connectionConfigToForm(config);
+    return frame.save(withConnectionForm(config, { ...form, authScheme: "none" })).then(
+      (outcome) => {
+        if (outcome.ok) {
+          written();
+          return undefined;
+        }
+        const told = connectionRefusalOf(outcome, "connections.refusedUnknown", t);
+        if (!outcome.conflict) setRefusal(told);
+        return told.message;
+      },
+      () => t("connections.writeFailed")
+    );
+  };
   return (
     <>
       <Button
@@ -440,6 +457,7 @@ function ConnectionKeyRemoval({
         data-connection-secret-remove=""
         onClick={() => {
           onOpen();
+          setRefusal(undefined);
           setOpen(true);
         }}
       >
@@ -449,21 +467,14 @@ function ConnectionKeyRemoval({
         open={open}
         title={t("connections.secretRemoveTitle")}
         confirmLabel={t("connections.secretRemove")}
-        loading={write.saving === "key"}
         onClose={() => setOpen(false)}
-        onConfirm={() => {
-          const form = connectionConfigToForm(config);
-          write
-            .write("key", withConnectionForm(config, { ...form, authScheme: "none" }))
-            .then((removed) => {
-              if (removed) setOpen(false);
-            })
-            .catch(() => undefined);
-        }}
+        onConfirm={remove}
       >
         <div className="grid gap-2">
           <p data-connection-secret-remove-warning="">{keyRemovalWarning(usedBy, locale, t)}</p>
-          {write.failure ? <RefusalNotice {...write.failure} /> : null}
+          {refusal ? (
+            <RefusalDetail detail={refusal.detail} untold={refusal.untold ?? false} />
+          ) : null}
         </div>
       </ConfirmDialog>
     </>

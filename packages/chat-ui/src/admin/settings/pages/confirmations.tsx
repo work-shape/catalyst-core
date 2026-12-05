@@ -1,13 +1,16 @@
 import type { OperationSetting, PersonPolicySettingValue } from "@work-shape/catalyst-api-client";
 import {
-  EmptyState,
   List,
   ListRow,
-  LoadError,
   PageHeader,
+  ReadView,
+  SaveNote,
   Section,
   Select,
-  SkeletonList
+  readOf,
+  useRowSave,
+  type RowSave,
+  type RowSaveState
 } from "@work-shape/catalyst-ui";
 import {
   useOwnOperationSettingsQuery,
@@ -37,40 +40,45 @@ export function ConfirmationsPage() {
   const set = useSetOwnOperationSettingMutation({
     heldMessage: t("confirm.saveFailed")
   });
+  const rows = useRowSave();
   // The choice shows at once; the server's answer replaces it.
   const pending = set.isPending ? set.variables : undefined;
 
   return (
     <ConfirmationsView
       items={settings.data?.items}
-      loading={settings.isPending}
       failed={settings.isError}
       onRetry={() => {
         settings.refetch().catch(() => undefined);
       }}
       saving={pending}
-      saveFailed={set.isError ? set.variables.operation : undefined}
-      onChange={(operation, value) => set.mutate({ operation, value })}
+      rows={rows}
+      onChange={(operation, value) =>
+        rows.save(operation, () =>
+          set.mutateAsync({ operation, value }).then(
+            () => undefined,
+            () => t("confirm.saveFailed")
+          )
+        )
+      }
     />
   );
 }
 
 function ConfirmationsView({
   items,
-  loading,
   failed,
   onRetry,
   saving,
-  saveFailed,
+  rows,
   onChange
 }: {
   items: readonly OperationSetting[] | undefined;
-  loading: boolean;
   failed: boolean;
   onRetry(): void;
   saving?: { operation: string; value: PersonPolicySettingValue | null };
-  /** The action whose last choice was not saved. */
-  saveFailed?: string;
+  /** The saves of the rows: a choice that was not saved says so in its row. */
+  rows: RowSave;
   onChange(operation: string, value: PersonPolicySettingValue | null): void;
 }) {
   const { t } = useTranslation();
@@ -78,25 +86,25 @@ function ConfirmationsView({
     <>
       <PageHeader title={t("settings.confirmations")} description={t("confirm.description")} />
       <Section layout="stacked" title={t("confirm.actions")} count={items?.length}>
-        {failed ? (
-          <LoadError onRetry={onRetry}>{t("confirm.listFailed")}</LoadError>
-        ) : loading || !items ? (
-          <SkeletonList rows={3} />
-        ) : items.length === 0 ? (
-          <EmptyState layout="inline">{t("confirm.empty")}</EmptyState>
-        ) : (
-          <List data-testid="confirmation-settings">
-            {items.map((item) => (
-              <ConfirmationRow
-                key={item.operation}
-                item={item}
-                shown={saving?.operation === item.operation ? saving.value : item.value}
-                failed={saveFailed === item.operation}
-                onChange={(value) => onChange(item.operation, value)}
-              />
-            ))}
-          </List>
-        )}
+        <ReadView
+          read={readOf({ data: items, isError: failed, refetch: onRetry })}
+          error={t("confirm.listFailed")}
+          empty={t("confirm.empty")}
+        >
+          {(listed) => (
+            <List data-testid="confirmation-settings">
+              {listed.map((item) => (
+                <ConfirmationRow
+                  key={item.operation}
+                  item={item}
+                  shown={saving?.operation === item.operation ? saving.value : item.value}
+                  save={rows.stateOf(item.operation)}
+                  onChange={(value) => onChange(item.operation, value)}
+                />
+              ))}
+            </List>
+          )}
+        </ReadView>
       </Section>
     </>
   );
@@ -105,12 +113,13 @@ function ConfirmationsView({
 function ConfirmationRow({
   item,
   shown,
-  failed,
+  save,
   onChange
 }: {
   item: OperationSetting;
   shown: PersonPolicySettingValue | null | undefined;
-  failed: boolean;
+  /** The save of the row's last choice: one that was not saved says so. */
+  save: RowSaveState;
   onChange(value: PersonPolicySettingValue | null): void;
 }) {
   const { t } = useTranslation();
@@ -140,11 +149,7 @@ function ConfirmationRow({
           {/* An action without a title of its own is named by its name alone. */}
           {item.title ? <span className="block font-mono">{item.operation}</span> : null}
           {note ? <span className="block">{note}</span> : null}
-          {failed ? (
-            <span role="alert" className="block text-destructive">
-              {t("confirm.saveFailed")}
-            </span>
-          ) : null}
+          <SaveNote state={save} />
         </>
       }
       actionsVisible

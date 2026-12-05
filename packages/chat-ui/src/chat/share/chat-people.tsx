@@ -193,15 +193,16 @@ function ChatPeoplePanel() {
         open={leaving}
         title={t("chatShare.leaveTitle")}
         confirmLabel={t("chatShare.leaveConfirm")}
-        loading={busy !== undefined}
         onClose={() => setLeaving(false)}
         onConfirm={() => {
           const self = readers.find((reader) => reader.you && !reader.creator);
-          if (!self) return;
-          // A refused leave says why in the panel under the question.
-          remove(self)
-            .catch(() => false)
-            .finally(() => setLeaving(false));
+          if (!self) return undefined;
+          // A refused leave says why in the dialog. A leave that went through and could not
+          // read the people again has left all the same.
+          return share.remove({ userId: self.userId, label: self.label }).then(
+            (refused) => refused?.message,
+            () => undefined
+          );
         }}
       >
         {t("chatShare.leaveBody", { title: share.chat.conversation.title })}

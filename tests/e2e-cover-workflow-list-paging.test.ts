@@ -75,7 +75,7 @@ it("reads every Workflow page, holding Show more until a late answer is drawn", 
       },
       { interval: 1 }
     );
-  const more = () => host.querySelector<HTMLButtonElement>("[data-workflows-more] button");
+  const more = () => host.querySelector<HTMLButtonElement>('[data-slot="load-more"] button');
   try {
     await act(async () =>
       root.render(

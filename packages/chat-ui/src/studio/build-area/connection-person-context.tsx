@@ -8,13 +8,13 @@ import {
   DisclosureTrigger,
   Field,
   FormNotice,
-  InlineError,
   Input,
   KeyValue,
   KeyValueList,
   Picker,
   PickerButton,
   RadioGroup,
+  ReadView,
   SkeletonList
 } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
@@ -117,19 +117,6 @@ function SubjectChooser({
     kind === "user" ? "connections.personContextKindUser" : "connections.accessServicePrincipal"
   );
 
-  if (subjects.status === "loading") {
-    return <SkeletonList rows={1} />;
-  }
-  if (subjects.status === "failed") {
-    return (
-      <InlineError className="flex flex-wrap items-center justify-between gap-2">
-        <span>{t("connections.personContextListFailed")}</span>
-        <Button variant="outline" size="sm" onClick={subjects.retry}>
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
   if (subjects.status === "hidden") {
     return (
       <div className="grid gap-2" data-person-context-list="hidden">
@@ -149,44 +136,58 @@ function SubjectChooser({
       </div>
     );
   }
-  if (subjects.subjects.length === 0) {
-    return (
-      <p className="text-body text-muted-foreground" data-person-context-list="empty">
-        {t(
-          kind === "user"
-            ? "connections.personContextNoPeople"
-            : "connections.personContextNoPrincipals"
-        )}
-      </p>
-    );
-  }
-  const chosen = subjects.subjects.find((option) => option.id === subject?.id);
   return (
-    <Field label={label} className="max-w-md">
-      <Picker
-        label={label}
-        search={subjects.subjects.length >= PICKER_SEARCH_FROM_COUNT}
-        options={subjects.subjects.map((option) => ({
-          value: option.id,
-          label: option.label,
-          ...(option.description ? { description: option.description } : {}),
-          keywords: option.id
-        }))}
-        value={chosen?.id}
-        onValueChange={(id) => onSubjectChange({ kind, id })}
-      >
-        <PickerButton
-          label={label}
-          placeholder={t(
+    <ReadView
+      read={
+        subjects.status === "failed"
+          ? { status: "error", retry: subjects.retry }
+          : subjects.status === "loading"
+            ? subjects
+            : { status: "ready", data: subjects.subjects }
+      }
+      error={t("connections.personContextListFailed")}
+      loading={<SkeletonList rows={1} />}
+      empty={
+        <p className="text-body text-muted-foreground" data-person-context-list="empty">
+          {t(
             kind === "user"
-              ? "connections.personContextChoosePerson"
-              : "connections.personContextChoosePrincipal"
+              ? "connections.personContextNoPeople"
+              : "connections.personContextNoPrincipals"
           )}
-          value={chosen?.label}
-          data-connection-field="personContextSubject"
-        />
-      </Picker>
-    </Field>
+        </p>
+      }
+    >
+      {(options) => {
+        const chosen = options.find((option) => option.id === subject?.id);
+        return (
+          <Field label={label} className="max-w-md">
+            <Picker
+              label={label}
+              search={options.length >= PICKER_SEARCH_FROM_COUNT}
+              options={options.map((option) => ({
+                value: option.id,
+                label: option.label,
+                ...(option.description ? { description: option.description } : {}),
+                keywords: option.id
+              }))}
+              value={chosen?.id}
+              onValueChange={(id) => onSubjectChange({ kind, id })}
+            >
+              <PickerButton
+                label={label}
+                placeholder={t(
+                  kind === "user"
+                    ? "connections.personContextChoosePerson"
+                    : "connections.personContextChoosePrincipal"
+                )}
+                value={chosen?.label}
+                data-connection-field="personContextSubject"
+              />
+            </Picker>
+          </Field>
+        );
+      }}
+    </ReadView>
   );
 }
 
@@ -258,25 +259,15 @@ function PersonContextMapping({
   const [saving, setSaving] = useState<"save" | "remove">();
   const [failure, setFailure] = useState<WriteFailure>();
 
-  if (read.status === "loading") {
-    return <SkeletonList rows={2} />;
-  }
-  if (read.status === "failed") {
-    return (
-      <InlineError className="flex flex-wrap items-center justify-between gap-2">
-        <span>{read.message ?? t("connections.personContextReadFailed")}</span>
-        <Button variant="outline" size="sm" onClick={read.retry}>
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
-
-  const write = async (action: "save" | "remove", value: string | null) => {
+  const write = async (
+    action: "save" | "remove",
+    value: string | null,
+    rowVersion: number | null
+  ) => {
     setSaving(action);
     setFailure(undefined);
     try {
-      await mappings.setMapping(name, subject, value, read.rowVersion);
+      await mappings.setMapping(name, subject, value, rowVersion);
     } catch (error) {
       setFailure(
         error instanceof PersonContextConflictError
@@ -289,40 +280,61 @@ function PersonContextMapping({
   };
 
   return (
-    <div
-      className="grid gap-3"
-      role="group"
-      data-person-context-mapping={read.value ? "mapped" : "unmapped"}
+    <ReadView
+      read={
+        read.status === "failed"
+          ? { status: "error", retry: read.retry }
+          : read.status === "loading"
+            ? read
+            : { status: "ready", data: read }
+      }
+      error={
+        (read.status === "failed" ? read.message : undefined) ??
+        t("connections.personContextReadFailed")
+      }
+      loading={<SkeletonList rows={2} />}
     >
-      <div className="grid justify-items-start gap-1.5">
-        <Badge tone={read.value ? "success" : "warning"} dot>
-          {t(read.value ? "connections.personContextMapped" : "connections.personContextUnmapped")}
-        </Badge>
-        {read.value ? null : (
-          <p className="text-body">{t("connections.personContextUnmappedText")}</p>
-        )}
-      </div>
-      {/* A new row version starts the field over from the stored value. */}
-      <PersonContextValueForm
-        key={read.rowVersion ?? "none"}
-        header={header}
-        read={read}
-        saving={saving}
-        onSave={(value) => {
-          write("save", value).catch(() => undefined);
-        }}
-        onRemove={() => {
-          write("remove", null).catch(() => undefined);
-        }}
-      />
-      {failure?.kind === "conflict" ? (
-        <FormNotice tone="error">{t("connections.personContextConflict")}</FormNotice>
-      ) : failure ? (
-        <FormNotice tone="error">
-          {failure.message ?? t("connections.personContextWriteFailed")}
-        </FormNotice>
-      ) : null}
-    </div>
+      {(mapping) => (
+        <div
+          className="grid gap-3"
+          role="group"
+          data-person-context-mapping={mapping.value ? "mapped" : "unmapped"}
+        >
+          <div className="grid justify-items-start gap-1.5">
+            <Badge tone={mapping.value ? "success" : "warning"} dot>
+              {t(
+                mapping.value
+                  ? "connections.personContextMapped"
+                  : "connections.personContextUnmapped"
+              )}
+            </Badge>
+            {mapping.value ? null : (
+              <p className="text-body">{t("connections.personContextUnmappedText")}</p>
+            )}
+          </div>
+          {/* A new row version starts the field over from the stored value. */}
+          <PersonContextValueForm
+            key={mapping.rowVersion ?? "none"}
+            header={header}
+            read={mapping}
+            saving={saving}
+            onSave={(value) => {
+              write("save", value, mapping.rowVersion).catch(() => undefined);
+            }}
+            onRemove={() => {
+              write("remove", null, mapping.rowVersion).catch(() => undefined);
+            }}
+          />
+          {failure?.kind === "conflict" ? (
+            <FormNotice tone="error">{t("connections.personContextConflict")}</FormNotice>
+          ) : failure ? (
+            <FormNotice tone="error">
+              {failure.message ?? t("connections.personContextWriteFailed")}
+            </FormNotice>
+          ) : null}
+        </div>
+      )}
+    </ReadView>
   );
 }
 

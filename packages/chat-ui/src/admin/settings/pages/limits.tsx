@@ -13,11 +13,15 @@ import {
   Input,
   List,
   ListRow,
-  LoadError,
   PageHeader,
+  ReadView,
+  SaveNote,
   Section,
   Select,
-  SkeletonList
+  SkeletonList,
+  readOf,
+  useRowSave,
+  type RowSaveState
 } from "@work-shape/catalyst-ui";
 import { formatSpend } from "../../../chat/workspace/usage-limit-block";
 import { useSetUsageLimitMutation, useUsageLimitsQuery } from "../../../shared/api/usage-limits";
@@ -41,63 +45,30 @@ export function LimitsPage() {
   const set = useSetUsageLimitMutation({
     heldMessage: t("limits.saveFailed")
   });
-  const [saved, setSaved] = useState<string | undefined>();
 
   return (
-    <LimitsView
-      limits={limits.data}
-      failed={limits.isError}
-      onRetry={() => {
-        limits.refetch().catch(() => undefined);
-      }}
-      pending={set.isPending ? editorKey(set.variables) : undefined}
-      failure={set.isError ? { key: editorKey(set.variables), error: set.error } : undefined}
-      saved={saved}
-      onChange={(change) => {
-        setSaved(undefined);
-        set.mutate(change, { onSuccess: () => setSaved(editorKey(change)) });
-      }}
-    />
+    <>
+      <PageHeader title={t("settings.limits")} description={t("limits.description")} />
+      <ReadView
+        read={readOf(limits)}
+        error={t("limits.loadFailed")}
+        loading={<SkeletonList rows={4} />}
+      >
+        {(data) => <LimitsView limits={data} onChange={(change) => set.mutateAsync(change)} />}
+      </ReadView>
+    </>
   );
 }
 
 function LimitsView({
   limits,
-  failed,
-  onRetry,
-  pending,
-  failure,
-  saved,
   onChange
 }: {
-  limits: UsageLimits | undefined;
-  failed: boolean;
-  onRetry(): void;
-  /** The editor whose change is on its way. */
-  pending?: string;
-  /** The editor whose last change was refused, and why. */
-  failure?: { key: string; error: unknown };
-  /** The editor whose last change was saved. */
-  saved?: string;
-  onChange(change: Change): void;
+  limits: UsageLimits;
+  onChange(change: Change): Promise<unknown>;
 }) {
   const { t, locale } = useTranslation();
-  if (failed) {
-    return (
-      <>
-        <PageHeader title={t("settings.limits")} description={t("limits.description")} />
-        <LoadError onRetry={onRetry}>{t("limits.loadFailed")}</LoadError>
-      </>
-    );
-  }
-  if (!limits) {
-    return (
-      <>
-        <PageHeader title={t("settings.limits")} description={t("limits.description")} />
-        <SkeletonList rows={4} />
-      </>
-    );
-  }
+  const rows = useRowSave();
   const currency = limits.currency;
   const money = (amount: number | undefined) =>
     amount === undefined
@@ -105,19 +76,18 @@ function LimitsView({
       : currency === undefined
         ? String(amount)
         : formatSpend(amount, currency, locale);
-  const stateOf = (change: Pick<Change, "level" | "target">) => {
-    const key = editorKey(change);
-    return {
-      pending: pending === key,
-      saved: saved === key,
-      error: failure?.key === key ? refusalText(failure.error, t, money) : undefined
-    };
-  };
+  const stateOf = (change: Pick<Change, "level" | "target">) => rows.stateOf(editorKey(change));
+  const save = (change: Change) =>
+    rows.save(editorKey(change), () =>
+      onChange(change).then(
+        () => undefined,
+        (error: unknown) => refusalText(error, t, money)
+      )
+    );
   const ceiling = limits.ceiling;
 
   return (
     <>
-      <PageHeader title={t("settings.limits")} description={t("limits.description")} />
       {currency === undefined ? (
         <p className="text-sm text-muted-foreground">{t("limits.notPriced")}</p>
       ) : null}
@@ -142,8 +112,8 @@ function LimitsView({
         <LimitEditor
           label={t("limits.instance")}
           value={limits.instance}
-          {...stateOf({ level: "instance" })}
-          onSave={(next) => onChange({ level: "instance", limits: next })}
+          state={stateOf({ level: "instance" })}
+          onSave={(next) => save({ level: "instance", limits: next })}
         />
         <p className="text-caption text-muted-foreground" data-testid="limits-in-force">
           {t("limits.inForce", {
@@ -161,8 +131,8 @@ function LimitsView({
         <LimitEditor
           label={t("limits.workspaceDefault")}
           value={limits.workspaceDefault}
-          {...stateOf({ level: "workspace_default" })}
-          onSave={(next) => onChange({ level: "workspace_default", limits: next })}
+          state={stateOf({ level: "workspace_default" })}
+          onSave={(next) => save({ level: "workspace_default", limits: next })}
         />
         <Overrides
           level="workspace"
@@ -170,7 +140,7 @@ function LimitsView({
           overrides={limits.workspaces}
           options={limits.workspaceOptions}
           stateOf={stateOf}
-          onChange={onChange}
+          onChange={save}
         />
       </Section>
 
@@ -182,8 +152,8 @@ function LimitsView({
         <LimitEditor
           label={t("limits.userDefault")}
           value={limits.userDefault}
-          {...stateOf({ level: "user_default" })}
-          onSave={(next) => onChange({ level: "user_default", limits: next })}
+          state={stateOf({ level: "user_default" })}
+          onSave={(next) => save({ level: "user_default", limits: next })}
         />
         <Overrides
           level="user"
@@ -191,7 +161,7 @@ function LimitsView({
           overrides={limits.users}
           options={limits.userOptions}
           stateOf={stateOf}
-          onChange={onChange}
+          onChange={save}
         />
       </Section>
 
@@ -223,12 +193,6 @@ function LimitsView({
   );
 }
 
-interface EditorState {
-  pending: boolean;
-  saved: boolean;
-  error: string | undefined;
-}
-
 /** The values of one workspace or one user, and the way to add one. */
 function Overrides({
   level,
@@ -242,7 +206,7 @@ function Overrides({
   pickLabel: string;
   overrides: readonly UsageSpendLimitOverride[];
   options: readonly { id: string; name: string }[];
-  stateOf(change: Pick<Change, "level" | "target">): EditorState;
+  stateOf(change: Pick<Change, "level" | "target">): RowSaveState;
   onChange(change: Change): void;
 }) {
   const { t } = useTranslation();
@@ -256,7 +220,7 @@ function Overrides({
           label={entry.name ?? t("limits.unknownTarget")}
           value={entry}
           removable
-          {...stateOf({ level, target: entry.id })}
+          state={stateOf({ level, target: entry.id })}
           onSave={(next) => onChange({ level, target: entry.id, limits: next })}
         />
       ))}
@@ -277,7 +241,7 @@ function Overrides({
               key={picked}
               label={free.find((option) => option.id === picked)?.name ?? picked}
               value={undefined}
-              {...stateOf({ level, target: picked })}
+              state={stateOf({ level, target: picked })}
               onSave={(next) => {
                 if (next) onChange({ level, target: picked, limits: next });
                 setPicked("");
@@ -308,17 +272,16 @@ function LimitEditor({
   label,
   value,
   removable = false,
-  pending,
-  saved,
-  error,
+  state,
   onSave
 }: {
   label: string;
   value: UsageSpendAmountsInput | undefined;
   /** A value of one workspace or user, which is removed rather than emptied. */
   removable?: boolean;
+  state: RowSaveState;
   onSave(next: UsageSpendAmountsInput | null): void;
-} & EditorState) {
+}) {
   const { t } = useTranslation();
   const [daily, setDaily] = useState(asText(value?.daily));
   const [monthly, setMonthly] = useState(asText(value?.monthly));
@@ -359,25 +322,18 @@ function LimitEditor({
         <Button
           size="sm"
           variant="secondary"
-          disabled={!changed || invalid || pending}
+          disabled={!changed || invalid || state.pending}
           onClick={() => onSave(next)}
         >
           {t("limits.save")}
         </Button>
         {removable && value ? (
-          <Button size="sm" variant="ghost" disabled={pending} onClick={() => onSave(null)}>
+          <Button size="sm" variant="ghost" disabled={state.pending} onClick={() => onSave(null)}>
             {t("limits.remove")}
           </Button>
         ) : null}
-        {error ? (
-          <span role="alert" className="text-caption text-destructive">
-            {error}
-          </span>
-        ) : saved && !changed ? (
-          <span role="status" className="text-caption text-muted-foreground">
-            {t("limits.saved")}
-          </span>
-        ) : null}
+        {/* "Saved" stands only while the fields still hold what was saved. */}
+        <SaveNote state={state} saved={changed ? undefined : t("limits.saved")} />
       </div>
     </div>
   );

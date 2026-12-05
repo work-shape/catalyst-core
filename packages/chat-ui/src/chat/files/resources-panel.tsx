@@ -6,7 +6,7 @@ import type {
   ConversationResourceListItem,
   SubagentSummary
 } from "@work-shape/catalyst-api-client";
-import { cn, Spinner, IconButton } from "@work-shape/catalyst-ui";
+import { cn, Spinner, IconButton, readOf, ReadView } from "@work-shape/catalyst-ui";
 import { ArtifactFileIcon } from "./artifact-download-card";
 import {
   useConversationResourcesQuery,
@@ -81,6 +81,7 @@ export function useResourcesPanelState({
     contents: {
       error: Boolean(query.error),
       loading: query.isLoading,
+      onRetry: () => query.refetch(),
       resources,
       subagents,
       projectId
@@ -118,6 +119,7 @@ export function ResourcesPanel({
   conversationId,
   error = false,
   loading,
+  onRetry,
   onClose,
   open,
   leaving = false,
@@ -131,6 +133,8 @@ export function ResourcesPanel({
   conversationId: string;
   error?: boolean;
   loading: boolean;
+  /** Reads the Resources again after a failed read. */
+  onRetry(): unknown;
   onClose(): void;
   open: boolean;
   /** The card is on its way out to the right edge. */
@@ -238,60 +242,70 @@ export function ResourcesPanel({
         </IconButton>
       </div>
       <div className="min-h-0 overflow-y-auto p-2">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 px-3 py-8 text-sm text-muted-foreground">
-            <Spinner size="sm" />
-            <span>{t("resourcesLoading")}</span>
-          </div>
-        ) : error ? (
-          <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-            {t("resourcesLoadFailed")}
-          </p>
-        ) : sections.length === 0 && subagents.length === 0 && !projectId ? (
-          <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-            {t("resourcesEmpty")}
-          </p>
-        ) : (
-          <div className="grid gap-1">
-            <SubagentsSection conversationId={conversationId} subagents={subagents} />
-            {projectId ? <ProjectFilesResourceSection projectId={projectId} /> : null}
-            {sections.map((section) => (
-              <Collapsible.Root key={section.type} defaultOpen>
-                <Collapsible.Trigger className="group flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
-                  <ChevronDown
-                    size={14}
-                    className="transition-transform group-data-[state=closed]:-rotate-90"
-                    aria-hidden="true"
-                  />
-                  <span className="min-w-0 flex-1 truncate">{sectionLabel(section.type, t)}</span>
-                  <span className="font-normal tabular-nums">{section.resources.length}</span>
-                </Collapsible.Trigger>
-                <Collapsible.Content className="grid gap-0.5 pb-1">
-                  {section.resources.map((resource) =>
-                    projectId && isConversationFileResource(resource) ? (
-                      <SavableResourceRow
-                        key={resource.resourceId}
-                        client={client}
-                        conversationId={conversationId}
-                        resource={resource}
-                        projectId={projectId}
-                        onPreview={() => previewResource(resource)}
+        <ReadView
+          read={readOf({
+            data: loading ? undefined : resources,
+            isError: error,
+            refetch: onRetry
+          })}
+          error={t("resourcesLoadFailed")}
+          loading={
+            <div className="flex items-center justify-center gap-2 px-3 py-8 text-sm text-muted-foreground">
+              <Spinner size="sm" />
+              <span>{t("resourcesLoading")}</span>
+            </div>
+          }
+        >
+          {() =>
+            sections.length === 0 && subagents.length === 0 && !projectId ? (
+              <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+                {t("resourcesEmpty")}
+              </p>
+            ) : (
+              <div className="grid gap-1">
+                <SubagentsSection conversationId={conversationId} subagents={subagents} />
+                {projectId ? <ProjectFilesResourceSection projectId={projectId} /> : null}
+                {sections.map((section) => (
+                  <Collapsible.Root key={section.type} defaultOpen>
+                    <Collapsible.Trigger className="group flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+                      <ChevronDown
+                        size={14}
+                        className="transition-transform group-data-[state=closed]:-rotate-90"
+                        aria-hidden="true"
                       />
-                    ) : (
-                      <ResourceRow
-                        key={resource.resourceId}
-                        client={client}
-                        conversationId={conversationId}
-                        resource={resource}
-                        onPreview={() => previewResource(resource)}
-                      />
-                    )
-                  )}
-                </Collapsible.Content>
-              </Collapsible.Root>
-            ))}
-          </div>
-        )}
+                      <span className="min-w-0 flex-1 truncate">
+                        {sectionLabel(section.type, t)}
+                      </span>
+                      <span className="font-normal tabular-nums">{section.resources.length}</span>
+                    </Collapsible.Trigger>
+                    <Collapsible.Content className="grid gap-0.5 pb-1">
+                      {section.resources.map((resource) =>
+                        projectId && isConversationFileResource(resource) ? (
+                          <SavableResourceRow
+                            key={resource.resourceId}
+                            client={client}
+                            conversationId={conversationId}
+                            resource={resource}
+                            projectId={projectId}
+                            onPreview={() => previewResource(resource)}
+                          />
+                        ) : (
+                          <ResourceRow
+                            key={resource.resourceId}
+                            client={client}
+                            conversationId={conversationId}
+                            resource={resource}
+                            onPreview={() => previewResource(resource)}
+                          />
+                        )
+                      )}
+                    </Collapsible.Content>
+                  </Collapsible.Root>
+                ))}
+              </div>
+            )
+          }
+        </ReadView>
       </div>
     </aside>
   );
@@ -434,18 +448,28 @@ function StructuredDataPreview({
     structuredDataResourceId
   });
 
-  if (!query.data) {
-    return (
-      <div className="flex min-h-64 items-center justify-center text-sm text-muted-foreground">
-        {query.error ? t("resourcesLoadFailed") : <Spinner size="sm" />}
-      </div>
-    );
-  }
   return (
-    <StructuredDataView
-      resource={query.data}
-      onSourceOpen={(source) => onSourceOpen(source.attachmentId)}
-    />
+    <ReadView
+      // What was read stays shown where a later read fails.
+      read={readOf({
+        data: query.data,
+        isError: query.data === undefined && query.isError,
+        refetch: query.refetch
+      })}
+      error={t("resourcesLoadFailed")}
+      loading={
+        <div className="flex min-h-64 items-center justify-center text-sm text-muted-foreground">
+          <Spinner size="sm" />
+        </div>
+      }
+    >
+      {(resource) => (
+        <StructuredDataView
+          resource={resource}
+          onSourceOpen={(source) => onSourceOpen(source.attachmentId)}
+        />
+      )}
+    </ReadView>
   );
 }
 
@@ -522,21 +546,26 @@ function ProjectFilesResourceSection({ projectId }: { projectId: string }) {
         ) : null}
       </Collapsible.Trigger>
       <Collapsible.Content className="grid gap-0.5 pb-1">
-        {files.isPending ? (
-          <div className="flex justify-center py-3">
-            <Spinner size="sm" />
-          </div>
-        ) : files.isError ? (
-          <p className="px-2 py-2 text-xs text-muted-foreground">{t("projectFiles.listFailed")}</p>
-        ) : files.data.items.length === 0 ? (
-          <p className="px-2 py-2 text-xs text-muted-foreground">{t("projectFiles.empty")}</p>
-        ) : (
-          <ProjectFileTree
-            files={files.data.items}
-            selectedPath={openPath}
-            onOpen={(file) => setOpenPath(file.path)}
-          />
-        )}
+        <ReadView
+          read={readOf(files, (data) => data.items)}
+          error={t("projectFiles.listFailed")}
+          empty={
+            <p className="px-2 py-2 text-xs text-muted-foreground">{t("projectFiles.empty")}</p>
+          }
+          loading={
+            <div className="flex justify-center py-3">
+              <Spinner size="sm" />
+            </div>
+          }
+        >
+          {(items) => (
+            <ProjectFileTree
+              files={items}
+              selectedPath={openPath}
+              onOpen={(file) => setOpenPath(file.path)}
+            />
+          )}
+        </ReadView>
       </Collapsible.Content>
       <ProjectFilePanel
         projectId={projectId}

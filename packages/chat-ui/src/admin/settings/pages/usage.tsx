@@ -38,6 +38,9 @@ export function UsagePage() {
   return (
     <UsageView
       usage={usageQuery.data}
+      onRetry={() => {
+        usageQuery.refetch().catch(() => undefined);
+      }}
       agentLabel={agentLabel}
       tab={tab}
       onTabChange={setTab}
@@ -98,6 +101,9 @@ function InstanceBreakdown({
       {...(query.error
         ? { error: apiErrorMessage(query.error, t("usageReports.loadFailed")) }
         : {})}
+      onRetry={() => {
+        query.refetch().catch(() => undefined);
+      }}
       agentLabel={agentLabel}
     />
   );
@@ -121,6 +127,9 @@ function InstanceUsers({
       {...(query.error
         ? { error: apiErrorMessage(query.error, t("usageReports.loadFailed")) }
         : {})}
+      onRetry={() => {
+        query.refetch().catch(() => undefined);
+      }}
     />
   );
 }

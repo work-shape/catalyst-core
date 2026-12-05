@@ -21,10 +21,12 @@ import {
   EmptyState,
   IconButton,
   List,
+  ReadView,
   SkeletonList,
   Tooltip,
   TooltipContent,
-  TooltipTrigger
+  TooltipTrigger,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import {
@@ -104,8 +106,6 @@ export function GrantsTab({
   const [granting, setGranting] = useState(false);
   const [written, setWritten] = useState<GrantWriteResult | undefined>();
   const [pendingRevoke, setPendingRevoke] = useState<PermissionGrantRow | undefined>();
-  const [revoking, setRevoking] = useState(false);
-  const [revokeFailed, setRevokeFailed] = useState(false);
   const findUser = (userId: string | undefined) =>
     userId === undefined ? undefined : users?.find((user) => user.id === userId);
   const holderName = (holderId: string) =>
@@ -129,11 +129,6 @@ export function GrantsTab({
 
   return (
     <div className="grid gap-4">
-      {revokeFailed ? (
-        <Banner tone="danger" onDismiss={() => setRevokeFailed(false)}>
-          {t("access.revokeFailed")}
-        </Banner>
-      ) : null}
       {/* Rows that existed already were left alone: the person is told what was added. */}
       {written !== undefined && written.existing > 0 ? (
         <Banner onDismiss={() => setWritten(undefined)}>
@@ -143,49 +138,41 @@ export function GrantsTab({
           })}
         </Banner>
       ) : null}
-      {loadFailed ? (
-        <Banner
-          tone="danger"
-          action={
-            <Button size="sm" variant="outline" onClick={onRetry}>
-              {t("tryAgain")}
-            </Button>
-          }
-        >
-          {t("access.grantsLoadFailed")}
-        </Banner>
-      ) : grants === undefined ? (
-        <SkeletonList rows={4} />
-      ) : grants.length === 0 ? (
-        <EmptyState action={newGrant}>{t("access.grantsEmpty")}</EmptyState>
-      ) : (
-        <>
-          <div className="flex justify-end">{newGrant}</div>
-          <div className="@container">
-            <div
-              aria-hidden="true"
-              className={`hidden gap-x-4 border-b px-3 pb-2 text-caption font-medium text-muted-foreground @xl:grid ${GRANT_COLUMNS}`}
-            >
-              <span>{t("access.grantHolder")}</span>
-              <span>{t("access.grantRight")}</span>
+      <ReadView
+        read={readOf({ data: grants, isError: loadFailed, refetch: onRetry })}
+        error={t("access.grantsLoadFailed")}
+        empty={<EmptyState action={newGrant}>{t("access.grantsEmpty")}</EmptyState>}
+        loading={<SkeletonList rows={4} />}
+      >
+        {(listed) => (
+          <>
+            <div className="flex justify-end">{newGrant}</div>
+            <div className="@container">
+              <div
+                aria-hidden="true"
+                className={`hidden gap-x-4 border-b px-3 pb-2 text-caption font-medium text-muted-foreground @xl:grid ${GRANT_COLUMNS}`}
+              >
+                <span>{t("access.grantHolder")}</span>
+                <span>{t("access.grantRight")}</span>
+              </div>
+              <List className="gap-0">
+                {groupGrants(listed, holderName).map((group) => (
+                  <GrantGroupRow
+                    key={group.key}
+                    group={group}
+                    holder={findUser(group.holderId)}
+                    holderName={holderName(group.holderId)}
+                    grantedBy={grantedByText(group, findUser, t)}
+                    grantedAt={formatDate(latest(group), locale)}
+                    sentences={grantSentences(group.scope, group.grants, t, locale, scopeNames)}
+                    onRevoke={setPendingRevoke}
+                  />
+                ))}
+              </List>
             </div>
-            <List className="gap-0">
-              {groupGrants(grants, holderName).map((group) => (
-                <GrantGroupRow
-                  key={group.key}
-                  group={group}
-                  holder={findUser(group.holderId)}
-                  holderName={holderName(group.holderId)}
-                  grantedBy={grantedByText(group, findUser, t)}
-                  grantedAt={formatDate(latest(group), locale)}
-                  sentences={grantSentences(group.scope, group.grants, t, locale, scopeNames)}
-                  onRevoke={setPendingRevoke}
-                />
-              ))}
-            </List>
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </ReadView>
       {granting ? (
         <GrantDialog
           users={users}
@@ -212,17 +199,12 @@ export function GrantsTab({
             pendingRevoke.effect === "deny" ? "access.revokeDenyTitle" : "access.revokeTitle"
           )}
           confirmLabel={t(pendingRevoke.effect === "deny" ? "access.revokeDeny" : "access.revoke")}
-          loading={revoking}
-          onConfirm={() => {
-            setRevoking(true);
-            setRevokeFailed(false);
-            onRevoke(pendingRevoke.id)
-              .catch(() => setRevokeFailed(true))
-              .finally(() => {
-                setRevoking(false);
-                setPendingRevoke(undefined);
-              });
-          }}
+          onConfirm={() =>
+            onRevoke(pendingRevoke.id).then(
+              () => undefined,
+              () => t("access.revokeFailed")
+            )
+          }
           onClose={() => setPendingRevoke(undefined)}
         >
           {t(

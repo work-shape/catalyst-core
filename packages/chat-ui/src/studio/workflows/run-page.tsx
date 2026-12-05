@@ -4,8 +4,7 @@ import {
   Banner,
   Breadcrumb,
   Button,
-  Dialog,
-  InlineError,
+  ConfirmDialog,
   LoadError,
   PageHeader,
   PageLead,
@@ -97,8 +96,6 @@ export function WorkflowRunPage({
   const definition = useWorkflow(workspaceId, workflow);
   const writes = useWorkflowWrites();
   const [cancelling, setCancelling] = useState(false);
-  const [cancelBusy, setCancelBusy] = useState(false);
-  const [cancelError, setCancelError] = useState<string>();
   const [stopping, setStopping] = useState(false);
   const now = useNow(read.run !== undefined && !read.run.ended);
   const again = useStartRun({
@@ -117,23 +114,14 @@ export function WorkflowRunPage({
   if (!host || workspaceId === undefined) {
     return null;
   }
-  const cancel = async () => {
-    setCancelBusy(true);
-    setCancelError(undefined);
-    try {
-      await writes.cancel(runId);
-      setStopping(true);
-      setCancelling(false);
-    } catch (error) {
-      setCancelError(
+  const cancel = () =>
+    writes.cancel(runId).then(
+      () => setStopping(true),
+      (error: unknown) =>
         workflowWriteRefusal(error) === "refused"
           ? t("workflows.run.cancelRefused")
           : (instanceSentence(error, t) ?? t("workflows.run.cancelFailed"))
-      );
-    } finally {
-      setCancelBusy(false);
-    }
-  };
+    );
   return (
     <>
       <WorkflowRunPageView
@@ -156,10 +144,7 @@ export function WorkflowRunPage({
         // A run that ended while the cancellation was on its way is not stopping: it reads as
         // what it ended as.
         stopping={(stopping && read.run?.ended !== true) || read.run?.stopping === true}
-        onCancel={() => {
-          setCancelError(undefined);
-          setCancelling(true);
-        }}
+        onCancel={() => setCancelling(true)}
         onRunAgain={test && testAgain !== undefined ? testAgain.open : again.open}
         onOpenRoute={host.showRoute}
         {...(edit === undefined ? {} : { edit })}
@@ -171,14 +156,7 @@ export function WorkflowRunPage({
       {again.dialog}
       {testAgain?.dialog}
       {cancelling ? (
-        <CancelRunDialog
-          loading={cancelBusy}
-          error={cancelError}
-          onConfirm={() => {
-            cancel().catch(() => undefined);
-          }}
-          onClose={() => setCancelling(false)}
-        />
+        <CancelRunDialog onConfirm={cancel} onClose={() => setCancelling(false)} />
       ) : null}
     </>
   );
@@ -700,36 +678,24 @@ function FailedEntriesBanner({
 
 /** Asks once before a run is cancelled, and says what cancelling leaves as it is. */
 export function CancelRunDialog({
-  loading,
-  error,
   onConfirm,
   onClose
 }: {
-  loading: boolean;
-  error: string | undefined;
-  onConfirm(): void;
+  /** Cancels the run: answers nothing once it is stopping, or why it was not cancelled. */
+  onConfirm(): Promise<void | string>;
   onClose(): void;
 }) {
   const { t } = useTranslation();
   return (
-    <Dialog
+    <ConfirmDialog
       open
-      size="sm"
       title={t("workflows.run.cancelTitle")}
+      confirmLabel={t("workflows.run.cancel")}
+      cancelLabel={t("workflows.run.cancelKeep")}
+      onConfirm={onConfirm}
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" disabled={loading} onClick={onClose}>
-            {t("workflows.run.cancelKeep")}
-          </Button>
-          <Button variant="danger" loading={loading} onClick={onConfirm}>
-            {t("workflows.run.cancel")}
-          </Button>
-        </>
-      }
     >
-      <p className="text-body text-muted-foreground">{t("workflows.run.cancelBody")}</p>
-      {error ? <InlineError className="mt-3">{error}</InlineError> : null}
-    </Dialog>
+      {t("workflows.run.cancelBody")}
+    </ConfirmDialog>
   );
 }

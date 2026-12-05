@@ -9,6 +9,8 @@ import {
   List,
   ListRow,
   Picker,
+  ReadView,
+  readOf,
   Section,
   SkeletonList
 } from "@work-shape/catalyst-ui";
@@ -24,6 +26,8 @@ export interface RolePeopleSource {
   /** Absent while they load. */
   users: readonly AdministeredUser[] | undefined;
   failed: boolean;
+  /** Reads them again after a failed read. */
+  onRetry(): void;
   /** Sets a person's roles, through the user update and its rules of giving a role. */
   onSetRoles(userId: string, roles: string[]): Promise<unknown>;
 }
@@ -102,43 +106,51 @@ export function RolePeople({
             {failure}
           </Banner>
         ) : null}
-        {people.failed ? (
-          <p className="text-body text-muted-foreground">{t("access.rolePeopleLoadFailed")}</p>
-        ) : users === undefined ? (
-          <SkeletonList rows={2} />
-        ) : holders.length === 0 ? (
-          <p className="text-body text-muted-foreground">{t("access.rolePeopleNone")}</p>
-        ) : (
-          <List aria-label={t("access.rolePeople")}>
-            {holders.map((user) => (
-              <ListRow
-                key={user.id}
-                data-testid="role-holder"
-                data-user={user.id}
-                title={user.displayLabel}
-                description={user.email}
-                actionsVisible
-                actions={
-                  assignable ? (
-                    <IconButton
-                      size="sm"
-                      label={t("access.rolePeopleRemove", { role: name, name: user.displayLabel })}
-                      disabled={busy !== undefined}
-                      onClick={() =>
-                        change(
-                          user,
-                          user.roles.filter((held) => held !== role.id)
-                        )
-                      }
-                    >
-                      <UserMinus aria-hidden="true" />
-                    </IconButton>
-                  ) : undefined
-                }
-              />
-            ))}
-          </List>
-        )}
+        <ReadView
+          read={readOf({
+            data: users === undefined ? undefined : holders,
+            isError: people.failed,
+            refetch: people.onRetry
+          })}
+          error={t("access.rolePeopleLoadFailed")}
+          loading={<SkeletonList rows={2} />}
+          empty={<p className="text-body text-muted-foreground">{t("access.rolePeopleNone")}</p>}
+        >
+          {(shown) => (
+            <List aria-label={t("access.rolePeople")}>
+              {shown.map((user) => (
+                <ListRow
+                  key={user.id}
+                  data-testid="role-holder"
+                  data-user={user.id}
+                  title={user.displayLabel}
+                  description={user.email}
+                  actionsVisible
+                  actions={
+                    assignable ? (
+                      <IconButton
+                        size="sm"
+                        label={t("access.rolePeopleRemove", {
+                          role: name,
+                          name: user.displayLabel
+                        })}
+                        disabled={busy !== undefined}
+                        onClick={() =>
+                          change(
+                            user,
+                            user.roles.filter((held) => held !== role.id)
+                          )
+                        }
+                      >
+                        <UserMinus aria-hidden="true" />
+                      </IconButton>
+                    ) : undefined
+                  }
+                />
+              ))}
+            </List>
+          )}
+        </ReadView>
       </div>
     </Section>
   );

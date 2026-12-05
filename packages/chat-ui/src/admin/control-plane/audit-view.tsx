@@ -7,7 +7,6 @@ import type {
 } from "@work-shape/catalyst-api-client";
 import {
   Badge,
-  Banner,
   Card,
   CardContent,
   CardHeader,
@@ -19,13 +18,14 @@ import {
   DisclosureTrigger,
   EmptyState,
   PageHeader,
-  SkeletonList,
+  ReadView,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
-  TableRow
+  TableRow,
+  readOf
 } from "@work-shape/catalyst-ui";
 import {
   useTranslation,
@@ -44,12 +44,15 @@ import {
 
 export function AuditView({
   auditActivities,
-  error
+  error,
+  onRetry
 }: {
   /** Absent while the activities load. */
   auditActivities: AuditActivity[] | undefined;
   /** Why the activities could not be loaded. */
   error?: string;
+  /** Reads the activities again after a failure. */
+  onRetry?(): void;
 }) {
   const { t, locale } = useTranslation();
   const header = (
@@ -65,46 +68,34 @@ export function AuditView({
       }
     />
   );
-  if (error) {
-    return (
-      <>
-        {header}
-        <Banner tone="danger">{error}</Banner>
-      </>
-    );
-  }
-  if (!auditActivities) {
-    return (
-      <>
-        {header}
-        <SkeletonList />
-      </>
-    );
-  }
-  if (auditActivities.length === 0) {
-    return (
-      <>
-        {header}
-        <EmptyState>{t("settings.auditEmpty")}</EmptyState>
-      </>
-    );
-  }
   return (
     <>
       {header}
-      <Card>
-        <CardHeader className="p-4 pb-2">
-          <CardTitle className="text-base">{t("settings.auditRecentActivity")}</CardTitle>
-          <p className="text-xs text-muted-foreground">{t("settings.auditDescription")}</p>
-        </CardHeader>
-        <CardContent className="p-4 pt-1">
-          <ul className="divide-y">
-            {auditActivities.map((activity) => (
-              <AuditActivityRow key={activity.correlationId} activity={activity} />
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+      <ReadView
+        read={readOf({
+          data: auditActivities,
+          isError: Boolean(error),
+          refetch: () => onRetry?.()
+        })}
+        error={error}
+        empty={<EmptyState>{t("settings.auditEmpty")}</EmptyState>}
+      >
+        {(listed) => (
+          <Card>
+            <CardHeader className="p-4 pb-2">
+              <CardTitle className="text-base">{t("settings.auditRecentActivity")}</CardTitle>
+              <p className="text-xs text-muted-foreground">{t("settings.auditDescription")}</p>
+            </CardHeader>
+            <CardContent className="p-4 pt-1">
+              <ul className="divide-y">
+                {listed.map((activity) => (
+                  <AuditActivityRow key={activity.correlationId} activity={activity} />
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
+      </ReadView>
     </>
   );
 }

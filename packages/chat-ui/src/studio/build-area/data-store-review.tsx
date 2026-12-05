@@ -1,10 +1,10 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import {
   Badge,
   Button,
-  Dialog,
   EmptyState,
   Field,
+  FormDialog,
   InlineError,
   Input,
   KeyValue,
@@ -16,7 +16,11 @@ import {
 } from "@work-shape/catalyst-ui";
 import { KnowledgeCitationChip } from "../../chat/assistant/knowledge-citation-chip";
 import { formatDate } from "../../shared/locale-format";
-import { useTranslation, type TranslationKey } from "../../shared/i18n";
+import {
+  useTranslation,
+  type TranslationContextValue,
+  type TranslationKey
+} from "../../shared/i18n";
 import { ReadState } from "./data-store-read-state";
 import {
   groupFlagged,
@@ -445,6 +449,18 @@ function ReviewDocuments({
   );
 }
 
+/** What a decision answers its dialog: nothing where it was made, and why not where it was not. */
+function decided(
+  answer: Promise<string | undefined>,
+  t: TranslationContextValue["t"]
+): Promise<string | undefined> {
+  return answer.then(
+    (refused) =>
+      refused === undefined ? undefined : refused || t("dataStores.reviewDecideFailed"),
+    () => t("dataStores.reviewDecideFailed")
+  );
+}
+
 /**
  * Correcting one candidate: the value as the page says it, with the cited page and its quote
  * beside the field.
@@ -466,9 +482,7 @@ function CorrectDialog({
     reviewValueText(standingValue(candidate), locale, { grouping: false })
   );
   const [error, setError] = useState<string | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submit = () => {
     const read = reviewValueOf(text, candidate.value, locale);
     if ("invalid" in read) {
       setError(
@@ -480,75 +494,56 @@ function CorrectDialog({
               : "dataStores.reviewValueEmpty"
         )
       );
-      return;
+      return undefined;
     }
-    setSaving(true);
-    const refused = await decide({
-      table: candidate.table,
-      key: candidate.key ?? "",
-      field,
-      action: "correct",
-      value: read.value,
-      knowledgeBaseId: candidate.knowledgeBaseId,
-      documentId: candidate.documentId
-    });
-    setSaving(false);
-    if (refused === undefined) onClose();
-    else setError(refused || t("dataStores.reviewDecideFailed"));
+    return decided(
+      decide({
+        table: candidate.table,
+        key: candidate.key ?? "",
+        field,
+        action: "correct",
+        value: read.value,
+        knowledgeBaseId: candidate.knowledgeBaseId,
+        documentId: candidate.documentId
+      }),
+      t
+    );
   };
   return (
-    <Dialog
+    <FormDialog
       open
       size="md"
       title={t("dataStores.reviewCorrectTitle", { field })}
       description={t("dataStores.reviewCorrectDescription")}
       initialFocus={input}
+      submitLabel={t("dataStores.reviewCorrect")}
+      onSubmit={submit}
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" form="data-store-review-correct" loading={saving}>
-            {t("dataStores.reviewCorrect")}
-          </Button>
-        </>
-      }
+      className="gap-4 sm:grid-cols-2"
     >
-      <form
-        id="data-store-review-correct"
-        className="grid min-w-0 gap-4 sm:grid-cols-2"
-        onSubmit={(event) => {
-          submit(event).catch(() => undefined);
-        }}
+      <div className="grid min-w-0 content-start gap-2 rounded-md border p-3" data-review-cited="">
+        <span className="text-caption font-medium text-muted-foreground">
+          {t("dataStores.reviewCitedPage")}
+        </span>
+        <CandidateEvidence candidate={candidate} />
+      </div>
+      <Field
+        label={t("dataStores.reviewValueLabel")}
+        hint={t("dataStores.reviewValueHint")}
+        error={error}
+        required
       >
-        <div
-          className="grid min-w-0 content-start gap-2 rounded-md border p-3"
-          data-review-cited=""
-        >
-          <span className="text-caption font-medium text-muted-foreground">
-            {t("dataStores.reviewCitedPage")}
-          </span>
-          <CandidateEvidence candidate={candidate} />
-        </div>
-        <Field
-          label={t("dataStores.reviewValueLabel")}
-          hint={t("dataStores.reviewValueHint")}
-          error={error}
-          required
-        >
-          <Input
-            ref={input}
-            value={text}
-            data-review-value=""
-            onChange={(event) => {
-              setText(event.target.value);
-              setError(undefined);
-            }}
-          />
-        </Field>
-      </form>
-    </Dialog>
+        <Input
+          ref={input}
+          value={text}
+          data-review-value=""
+          onChange={(event) => {
+            setText(event.target.value);
+            setError(undefined);
+          }}
+        />
+      </Field>
+    </FormDialog>
   );
 }
 
@@ -568,29 +563,26 @@ function AssignDialog({
   const input = useRef<HTMLInputElement>(null);
   const [key, setKey] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
   const [first] = document.fields;
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submit = () => {
     if (key.trim() === "" || !first) {
       setError(t("dataStores.reviewKeyEmpty"));
-      return;
+      return undefined;
     }
-    setSaving(true);
-    const refused = await decide({
-      table: document.table,
-      key: key.trim(),
-      field: first.name,
-      action: "assign",
-      knowledgeBaseId: document.knowledgeBaseId,
-      documentId: document.documentId
-    });
-    setSaving(false);
-    if (refused === undefined) onClose();
-    else setError(refused || t("dataStores.reviewDecideFailed"));
+    return decided(
+      decide({
+        table: document.table,
+        key: key.trim(),
+        field: first.name,
+        action: "assign",
+        knowledgeBaseId: document.knowledgeBaseId,
+        documentId: document.documentId
+      }),
+      t
+    );
   };
   return (
-    <Dialog
+    <FormDialog
       open
       size="sm"
       title={t("dataStores.reviewAssignTitle", {
@@ -598,46 +590,31 @@ function AssignDialog({
       })}
       description={t("dataStores.reviewAssignDescription")}
       initialFocus={input}
+      submitLabel={t("dataStores.reviewAssignSubmit")}
+      onSubmit={submit}
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" form="data-store-review-assign" loading={saving}>
-            {t("dataStores.reviewAssignSubmit")}
-          </Button>
-        </>
-      }
+      className="gap-3"
     >
-      <form
-        id="data-store-review-assign"
-        className="grid gap-3"
-        onSubmit={(event) => {
-          submit(event).catch(() => undefined);
-        }}
+      <Field
+        label={t("dataStores.reviewKeyLabel")}
+        hint={
+          keyColumn
+            ? t("dataStores.reviewKeyHint", { column: keyColumn, table: document.table })
+            : undefined
+        }
+        error={error}
+        required
       >
-        <Field
-          label={t("dataStores.reviewKeyLabel")}
-          hint={
-            keyColumn
-              ? t("dataStores.reviewKeyHint", { column: keyColumn, table: document.table })
-              : undefined
-          }
-          error={error}
-          required
-        >
-          <Input
-            ref={input}
-            value={key}
-            data-review-key=""
-            onChange={(event) => {
-              setKey(event.target.value);
-              setError(undefined);
-            }}
-          />
-        </Field>
-      </form>
-    </Dialog>
+        <Input
+          ref={input}
+          value={key}
+          data-review-key=""
+          onChange={(event) => {
+            setKey(event.target.value);
+            setError(undefined);
+          }}
+        />
+      </Field>
+    </FormDialog>
   );
 }

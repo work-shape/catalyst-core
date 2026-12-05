@@ -235,14 +235,12 @@ export function ConnectionCreateFlow({
   const [steps, setSteps] = useState<{ step: ConnectStep; state: ConnectStepState }[]>([]);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
   const [refusals, setRefusals] = useState<ApprovalRefused>();
   /** The Connection that holds the id asked last, where the reader may read it. */
   const [taken, setTaken] = useState<{ name: string; holder?: BuildExistingAsset }>();
   /** The id whose Connection "Replace" deleted: it is free for this one. */
   const [freed, setFreed] = useState<string>();
   const [replacing, setReplacing] = useState<BuildExistingAsset>();
-  const [replaceBusy, setReplaceBusy] = useState(false);
   const [pasted, setPasted] = useState("");
   const approval = useApprovalChoice([]);
   // What the dialog wrote and sent so far: a later Verbinden picks up from here.
@@ -539,26 +537,18 @@ export function ConnectionCreateFlow({
   };
 
   /** "Replace": the Connection that holds the id is deleted, then this one is connected. */
-  const replace = async (stored: BuildExistingAsset) => {
-    setReplaceBusy(true);
-    try {
-      await remove({ name: stored.name, expectedRevision: stored.revision });
-    } catch {
-      setReplaceBusy(false);
-      setReplacing(undefined);
-      setErrors({
-        general: t("connectionCreate.replaceFailed", {
+  const replace = (stored: BuildExistingAsset) =>
+    remove({ name: stored.name, expectedRevision: stored.revision }).then(
+      () => {
+        setTaken(undefined);
+        setFreed(stored.name);
+        connect().catch(() => setBusy(false));
+      },
+      () =>
+        t("connectionCreate.replaceFailed", {
           title: connectionFormFieldsOf(stored.config).title
         })
-      });
-      return;
-    }
-    setReplaceBusy(false);
-    setReplacing(undefined);
-    setTaken(undefined);
-    setFreed(stored.name);
-    await connect();
-  };
+    );
 
   const sentenceOf = (error: unknown): string => {
     const outcome = readBuildRefusal(error, t, locale);
@@ -716,13 +706,10 @@ export function ConnectionCreateFlow({
 
   const discard = () => {
     const revision = memory.current.revision;
-    if (revision === undefined) return;
-    setDiscarding(true);
-    remove({ name, expectedRevision: revision }).then(onClose, () => {
-      setDiscarding(false);
-      setAsking(false);
-      setErrors({ general: t("connectionCreate.errorFailed") });
-    });
+    if (revision === undefined) return undefined;
+    return remove({ name, expectedRevision: revision }).then(onClose, () =>
+      t("connectionCreate.errorFailed")
+    );
   };
 
   // A proposal's REST API: its tools are drafted in the conversation it came from.
@@ -850,7 +837,6 @@ export function ConnectionCreateFlow({
         tone="danger"
         title={t("connectionCreate.discardTitle")}
         confirmLabel={t("connectionCreate.discardConfirm")}
-        loading={discarding}
         onConfirm={discard}
         onClose={() => setAsking(false)}
       >
@@ -861,10 +847,7 @@ export function ConnectionCreateFlow({
         tone="danger"
         title={t("connectionCreate.replaceTitle", { title: replacingTitle })}
         confirmLabel={t("connectionCreate.takenReplace")}
-        loading={replaceBusy}
-        onConfirm={() => {
-          if (replacing) replace(replacing).catch(() => setBusy(false));
-        }}
+        onConfirm={() => (replacing ? replace(replacing) : undefined)}
         onClose={() => setReplacing(undefined)}
       >
         {t("connectionCreate.replaceText", { title: replacingTitle, name })}

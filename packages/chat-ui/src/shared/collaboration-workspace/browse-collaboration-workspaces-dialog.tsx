@@ -1,5 +1,5 @@
 import type { CollaborationWorkspaceDirectoryItem } from "@work-shape/catalyst-api-client";
-import { Badge, Button, Dialog } from "@work-shape/catalyst-ui";
+import { Badge, Button, Dialog, readOf, ReadView } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../i18n";
 import { CollaborationWorkspaceAvatar } from "./collaboration-workspace-avatar";
 import {
@@ -12,6 +12,7 @@ export function BrowseCollaborationWorkspacesDialog({
   collaborationWorkspaces,
   loading,
   loadFailed,
+  onRetry,
   errorMessage,
   pendingCollaborationWorkspaceId,
   onRequestAccess,
@@ -21,6 +22,8 @@ export function BrowseCollaborationWorkspacesDialog({
   collaborationWorkspaces: CollaborationWorkspaceDirectoryItem[];
   loading: boolean;
   loadFailed: boolean;
+  /** Reads the directory again after a failed read. */
+  onRetry(): unknown;
   errorMessage: string | undefined;
   pendingCollaborationWorkspaceId: string | undefined;
   onRequestAccess(collaborationWorkspaceId: string): void;
@@ -40,48 +43,55 @@ export function BrowseCollaborationWorkspacesDialog({
         </p>
 
         <CollaborationWorkspaceDialogScrollBody className="max-h-[clamp(20rem,68vh,44rem)]">
-          {loadFailed ? (
-            <p className="text-sm text-destructive">
-              {t("collaborationWorkspaceDirectoryLoadFailed")}
-            </p>
-          ) : loading ? (
-            <p className="text-sm text-muted-foreground">{t("collaborationWorkspaceLoading")}</p>
-          ) : collaborationWorkspaces.length === 0 ? (
-            <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
-              {t("collaborationWorkspaceDirectoryEmpty")}
-            </p>
-          ) : (
-            <ul className="grid gap-2">
-              {collaborationWorkspaces.map((collaborationWorkspace) => (
-                <li
-                  key={collaborationWorkspace.id}
-                  data-testid="collaboration-workspace-directory-row"
-                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-md border p-3"
-                >
-                  <CollaborationWorkspaceAvatar
-                    name={collaborationWorkspace.name}
-                    emoji={collaborationWorkspace.emoji}
-                    accentColor={collaborationWorkspace.accentColor}
-                    size="lg"
-                  />
-                  <div className="grid min-w-0 gap-1">
-                    <span className="truncate text-sm font-medium">
-                      {collaborationWorkspace.name}
-                    </span>
-                    <span className="line-clamp-2 text-xs leading-5 text-muted-foreground">
-                      {collaborationWorkspace.description?.trim() ||
-                        t("collaborationWorkspaceNoDescription")}
-                    </span>
-                  </div>
-                  <DirectoryAction
-                    accessState={collaborationWorkspace.accessState}
-                    pending={pendingCollaborationWorkspaceId === collaborationWorkspace.id}
-                    onRequestAccess={() => onRequestAccess(collaborationWorkspace.id)}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
+          <ReadView
+            read={readOf({
+              data: loading ? undefined : collaborationWorkspaces,
+              isError: loadFailed,
+              refetch: onRetry
+            })}
+            error={t("collaborationWorkspaceDirectoryLoadFailed")}
+            loading={
+              <p className="text-sm text-muted-foreground">{t("collaborationWorkspaceLoading")}</p>
+            }
+            empty={
+              <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                {t("collaborationWorkspaceDirectoryEmpty")}
+              </p>
+            }
+          >
+            {(listed) => (
+              <ul className="grid gap-2">
+                {listed.map((collaborationWorkspace) => (
+                  <li
+                    key={collaborationWorkspace.id}
+                    data-testid="collaboration-workspace-directory-row"
+                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-md border p-3"
+                  >
+                    <CollaborationWorkspaceAvatar
+                      name={collaborationWorkspace.name}
+                      emoji={collaborationWorkspace.emoji}
+                      accentColor={collaborationWorkspace.accentColor}
+                      size="lg"
+                    />
+                    <div className="grid min-w-0 gap-1">
+                      <span className="truncate text-sm font-medium">
+                        {collaborationWorkspace.name}
+                      </span>
+                      <span className="line-clamp-2 text-xs leading-5 text-muted-foreground">
+                        {collaborationWorkspace.description?.trim() ||
+                          t("collaborationWorkspaceNoDescription")}
+                      </span>
+                    </div>
+                    <DirectoryAction
+                      accessState={collaborationWorkspace.accessState}
+                      pending={pendingCollaborationWorkspaceId === collaborationWorkspace.id}
+                      onRequestAccess={() => onRequestAccess(collaborationWorkspace.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ReadView>
 
           {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
         </CollaborationWorkspaceDialogScrollBody>

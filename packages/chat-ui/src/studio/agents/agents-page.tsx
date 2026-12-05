@@ -10,10 +10,10 @@ import {
   CardTarget,
   CardTitle,
   EmptyState,
-  InlineError,
   Page,
   PageHeader,
-  SkeletonList
+  ReadView,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { AreaFrame, useAreaTitleFocus } from "../../shared/area-frame";
 import type { BuildAssetStart } from "../build-area/build-asset-kind";
@@ -82,47 +82,48 @@ export function AgentsPage({
             ) : undefined
           }
         />
-        {status === "loading" ? (
-          <SkeletonList rows={3} />
-        ) : status === "failed" ? (
-          <InlineError className="flex flex-wrap items-center justify-between gap-2">
-            <span>{t("agents.loadFailed")}</span>
-            <Button variant="outline" size="sm" onClick={onRetry}>
-              {t("tryAgain")}
-            </Button>
-          </InlineError>
-        ) : agents.length === 0 ? (
-          <EmptyState
-            icon={<Bot aria-hidden="true" />}
-            action={
-              onOpenStudio ? (
-                <RouteLink
-                  route={agentsStudioRoute()}
-                  variant="primary"
-                  size="md"
-                  onOpen={onOpenStudio}
-                >
-                  {t("agents.openStudio")}
-                </RouteLink>
-              ) : undefined
-            }
-          >
-            {t(onOpenStudio ? "agents.emptyBuilder" : "workspaceNoAgents")}
-          </EmptyState>
-        ) : (
-          <ul aria-label={t("agents.title")} className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
-            {agents.map((agent) => (
-              <li key={agent.name} className="flex min-w-0">
-                <AgentCard
-                  agent={agent}
-                  isDefault={agent.name === defaultAgentName}
-                  onStartChat={onStartChat}
-                  onOpenStudio={onOpenStudio}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
+        <ReadView
+          read={readOf({
+            data: status === "ready" ? agents : undefined,
+            isError: status === "failed",
+            refetch: onRetry
+          })}
+          error={t("agents.loadFailed")}
+          empty={
+            <EmptyState
+              icon={<Bot aria-hidden="true" />}
+              action={
+                onOpenStudio ? (
+                  <RouteLink
+                    route={agentsStudioRoute()}
+                    variant="primary"
+                    size="md"
+                    onOpen={onOpenStudio}
+                  >
+                    {t("agents.openStudio")}
+                  </RouteLink>
+                ) : undefined
+              }
+            >
+              {t(onOpenStudio ? "agents.emptyBuilder" : "workspaceNoAgents")}
+            </EmptyState>
+          }
+        >
+          {(listed) => (
+            <ul aria-label={t("agents.title")} className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
+              {listed.map((agent) => (
+                <li key={agent.name} className="flex min-w-0">
+                  <AgentCard
+                    agent={agent}
+                    isDefault={agent.name === defaultAgentName}
+                    onStartChat={onStartChat}
+                    onOpenStudio={onOpenStudio}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </ReadView>
       </Page>
     </AreaFrame>
   );

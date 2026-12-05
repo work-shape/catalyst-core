@@ -483,13 +483,8 @@ export function SkillEditor({
           tone="primary"
           title={t("build.publishTitle", { name: liveTitle })}
           confirmLabel={t("build.publish")}
-          loading={busy === "publish"}
-          onConfirm={() => {
-            draft
-              .decide("publish", held.revision)
-              .finally(() => setDeciding(undefined))
-              .catch(() => undefined);
-          }}
+          // The page says what the decision answered.
+          onConfirm={() => draft.decide("publish", held.revision).catch(() => undefined)}
           onClose={() => setDeciding(undefined)}
         >
           {t("agentDraft.publishDescriptionSkill", { revision: held.revision, name: liveTitle })}
@@ -498,13 +493,8 @@ export function SkillEditor({
           open={deciding === "discard"}
           title={t("agentDraft.discardTitle", { name: liveTitle })}
           confirmLabel={t("agentDraft.discard")}
-          loading={busy === "discard"}
-          onConfirm={() => {
-            draft
-              .decide("discard", held.revision)
-              .finally(() => setDeciding(undefined))
-              .catch(() => undefined);
-          }}
+          // The page says what the decision answered.
+          onConfirm={() => draft.decide("discard", held.revision).catch(() => undefined)}
           onClose={() => setDeciding(undefined)}
         >
           {t("agentDraft.discardDescription", { revision: held.revision })}

@@ -177,11 +177,14 @@ function ShippedGuardrailSwitch({
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
   const switching = read.switching === guardrail.name;
-  const switchTo = async (enabled: boolean) => {
+  /** Switches the guardrail. Answers why it did not go through. */
+  const switchTo = (enabled: boolean): Promise<string | undefined> => {
     onRefusal(undefined);
-    const refused = await read.switchTo(guardrail.name, enabled);
-    if (refused !== undefined) onRefusal(refused || t("guardrails.shippedSwitchFailed"));
-    setAsking(false);
+    return read
+      .switchTo(guardrail.name, enabled)
+      .then((refused) =>
+        refused === undefined ? undefined : refused || t("guardrails.shippedSwitchFailed")
+      );
   };
   return (
     <>
@@ -190,8 +193,11 @@ function ShippedGuardrailSwitch({
         checked={guardrail.enabled}
         disabled={!guardrail.canSwitch || switching}
         onCheckedChange={(enabled) => {
-          if (enabled) switchTo(true).catch(() => undefined);
-          else setAsking(true);
+          if (enabled) {
+            switchTo(true)
+              .then(onRefusal)
+              .catch(() => undefined);
+          } else setAsking(true);
         }}
       />
       <ConfirmDialog
@@ -200,10 +206,7 @@ function ShippedGuardrailSwitch({
         title={t("guardrails.shippedOffTitle", { name: title })}
         confirmLabel={t("guardrails.shippedOffConfirm")}
         tone="danger"
-        loading={switching}
-        onConfirm={() => {
-          switchTo(false).catch(() => undefined);
-        }}
+        onConfirm={() => switchTo(false).catch(() => t("guardrails.shippedSwitchFailed"))}
       >
         {ask}
       </ConfirmDialog>

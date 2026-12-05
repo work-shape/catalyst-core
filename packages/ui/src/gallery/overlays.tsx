@@ -23,6 +23,7 @@ import { Select } from "../forms/select";
 import { CommandPalette, type CommandPaletteGroup } from "../overlays/command-palette";
 import { ConfirmDialog, type ConfirmDialogTone } from "../overlays/confirm-dialog";
 import { Dialog, type DialogSize } from "../overlays/dialog";
+import { FormDialog } from "../overlays/form-dialog";
 import { Drawer, type DrawerSide } from "../overlays/drawer";
 import {
   DropdownMenu,
@@ -159,10 +160,13 @@ function DrawerSamples({ text }: { text: GalleryText }) {
 
 interface ConfirmSample {
   tone: ConfirmDialogTone;
-  loading: boolean;
+  /** How the action ends: at once, never while the sample is open, or with a failure. */
+  ends: "now" | "never" | "fails";
   /** The question cannot be answered yet: its confirm button is held. */
   notYet?: boolean;
 }
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function ConfirmDialogSamples({ text }: { text: GalleryText }) {
   const [sample, setSample] = useState<ConfirmSample | undefined>(undefined);
@@ -172,33 +176,71 @@ function ConfirmDialogSamples({ text }: { text: GalleryText }) {
   const body = danger ? text.confirmDeleteBody : publishBody;
   return (
     <Samples>
-      <Button variant="outline" onClick={() => setSample({ tone: "danger", loading: false })}>
+      <Button variant="outline" onClick={() => setSample({ tone: "danger", ends: "now" })}>
         {text.confirmDelete}
       </Button>
-      <Button variant="outline" onClick={() => setSample({ tone: "primary", loading: false })}>
+      <Button variant="outline" onClick={() => setSample({ tone: "primary", ends: "now" })}>
         {text.confirmPublish}
       </Button>
-      <Button variant="outline" onClick={() => setSample({ tone: "danger", loading: true })}>
+      <Button variant="outline" onClick={() => setSample({ tone: "danger", ends: "never" })}>
         {text.confirmWhileRunning}
+      </Button>
+      <Button variant="outline" onClick={() => setSample({ tone: "danger", ends: "fails" })}>
+        {text.confirmFails}
       </Button>
       <Button
         variant="outline"
-        onClick={() => setSample({ tone: "primary", loading: false, notYet: true })}
+        onClick={() => setSample({ tone: "primary", ends: "now", notYet: true })}
       >
         {text.confirmNotYet}
       </Button>
       <ConfirmDialog
         open={sample !== undefined}
         tone={sample?.tone}
-        loading={sample?.loading}
         confirmDisabled={sample?.notYet === true}
         title={danger ? text.confirmDeleteTitle : text.confirmPublishTitle}
         confirmLabel={danger ? text.delete : text.publish}
-        onConfirm={close}
+        onConfirm={() => {
+          if (sample?.ends === "never") return new Promise<void>(() => undefined);
+          if (sample?.ends === "fails") return pause(600).then(() => text.errorMessage);
+          return close();
+        }}
         onClose={close}
       >
         {body}
       </ConfirmDialog>
+    </Samples>
+  );
+}
+
+function FormDialogSamples({ text }: { text: GalleryText }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(text.namePlaceholder);
+  const [checked, setChecked] = useState(false);
+  const missing = name.trim().length < 3;
+  return (
+    <Samples>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        {text.rename}
+      </Button>
+      <FormDialog
+        open={open}
+        title={text.rename}
+        submitLabel={text.save}
+        onSubmit={() => {
+          setChecked(true);
+          if (missing) return undefined;
+          // The sample name is taken, so the dialog shows how a refused save reads.
+          return pause(600).then(() =>
+            name === text.namePlaceholder ? text.errorMessage : undefined
+          );
+        }}
+        onClose={() => setOpen(false)}
+      >
+        <Field label={text.name} required error={checked && missing ? text.nameError : undefined}>
+          <Input value={name} onChange={(event) => setName(event.target.value)} />
+        </Field>
+      </FormDialog>
     </Samples>
   );
 }
@@ -772,6 +814,11 @@ export const overlaysGallery: GalleryGroup = {
       name: "ConfirmDialog",
       components: ["ConfirmDialog"],
       render: (text) => <ConfirmDialogSamples text={text} />
+    },
+    {
+      name: "FormDialog",
+      components: ["FormDialog"],
+      render: (text) => <FormDialogSamples text={text} />
     },
     {
       name: "Popover",

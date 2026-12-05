@@ -272,7 +272,9 @@ describe("reporting a platform problem", () => {
       setValue?.call(textarea, "  I was totalling invoices  ");
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const send = document.querySelector<HTMLButtonElement>('[data-testid="platform-report-send"]');
+    const send = document.querySelector<HTMLButtonElement>(
+      `button[type="submit"][form="${dialog?.id ?? ""}"]`
+    );
     await act(async () => send?.click());
     await settle();
 

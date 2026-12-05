@@ -11,11 +11,13 @@ import {
   InlineError,
   List,
   ListRow,
+  ReadView,
   SkeletonList
 } from "@work-shape/catalyst-ui";
 import { formatMomentShort } from "../../shared/locale-format";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import type { AppPublicationPage, AppRevisionPage } from "./app-data";
+import { pagedRead } from "../paged-read";
 import { appHistory, savedByAgent } from "./app-history";
 import { personName } from "../../shared/person-name";
 
@@ -254,110 +256,107 @@ export function RevisionsDrawerView({
       onClose={onClose}
     >
       <div className="grid gap-3">
-        {failed ? (
-          <InlineError className="flex flex-wrap items-center justify-between gap-2">
-            <span>{t("apps.revisionsFailed")}</span>
-            {history === undefined ? (
-              <Button variant="outline" size="sm" onClick={onRetry}>
-                {t("tryAgain")}
-              </Button>
-            ) : null}
-          </InlineError>
+        {/* A page that failed after others were read leaves them in sight; Show more asks again. */}
+        {failed && history !== undefined ? (
+          <InlineError>{t("apps.revisionsFailed")}</InlineError>
         ) : null}
-        {history === undefined ? (
-          failed ? null : (
-            <SkeletonList rows={4} />
-          )
-        ) : history.versions.length === 0 && history.before.length === 0 ? (
-          <EmptyState layout="inline">{t("apps.revisionsEmpty")}</EmptyState>
-        ) : history.versions.length === 0 ? (
-          // Nothing was published: the saves are the whole history, and nothing to fold under.
-          saveRows(history.before)
-        ) : (
-          // The rows bring their own inset: pulled out by it, their text shares the title's edge.
-          <ol aria-label={t("apps.revisions")} className="-mx-2 grid gap-1">
-            {history.versions.map(({ publication, saves }) => {
-              const again = publishable(
-                revisions?.find(({ revision }) => revision === publication.revision)
-              );
-              return (
-                <li key={publication.number} data-version={publication.number} className="grid">
-                  <List>
-                    <ListRow
-                      title={t("apps.version", { number: publication.number })}
-                      chips={
-                        publication.number === liveNumber ? (
-                          <Badge tone="success" size="sm">
-                            {t("apps.publishedBadge")}
-                          </Badge>
-                        ) : publication.number === draftNumber ? (
-                          <Badge size="sm">{t("apps.draft")}</Badge>
-                        ) : null
-                      }
-                      description={[
-                        publication.publishedAt === undefined
-                          ? publication.actor
-                            ? t("apps.versionPublishedByWithoutDate", {
-                                name: personName(publication.actor.displayLabel, t)
-                              })
-                            : t("apps.publishedBadge")
-                          : publication.actor
-                            ? t("apps.versionPublishedBy", {
-                                name: personName(publication.actor.displayLabel, t),
-                                date: formatMomentShort(publication.publishedAt, locale)
-                              })
-                            : t("apps.versionPublished", {
-                                date: formatMomentShort(publication.publishedAt, locale)
-                              }),
-                        ...(publication.note ? [publication.note] : [])
-                      ].join(" · ")}
-                      descriptionWraps
-                      actionsVisible
-                      actions={
-                        again ? (
-                          <Button variant="ghost" size="sm" onClick={() => onPublish?.(again)}>
-                            {t("apps.publishThisVersion")}
-                          </Button>
-                        ) : undefined
-                      }
-                    />
-                  </List>
-                  {folded(
-                    saves.length === 1
-                      ? t("apps.savesOne")
-                      : t("apps.saves", { count: saves.length }),
-                    saves
-                  )}
-                </li>
-              );
-            })}
-            {history.before.length > 0 ? (
-              <li className="grid">
-                {folded(
-                  publications?.some(({ publishedAt }) => publishedAt === undefined)
-                    ? history.before.length === 1
-                      ? t("apps.savesOne")
-                      : t("apps.saves", { count: history.before.length })
-                    : history.before.length === 1
-                      ? t("apps.savesBeforeFirstOne")
-                      : t("apps.savesBeforeFirst", { count: history.before.length }),
-                  history.before
-                )}
-              </li>
-            ) : null}
-          </ol>
-        )}
-        {hasMore ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className="justify-self-start"
-            loading={loadingMore}
-            onClick={onLoadMore}
-          >
-            {t("apps.showMore")}
-          </Button>
-        ) : null}
+        <ReadView
+          read={pagedRead(
+            {
+              failed: failed && history === undefined,
+              hasMore,
+              loadingMore,
+              loadMore: onLoadMore,
+              retry: onRetry
+            },
+            history
+          )}
+          error={t("apps.revisionsFailed")}
+          loading={<SkeletonList rows={4} />}
+          moreLabel={t("apps.showMore")}
+        >
+          {(shown) =>
+            shown.versions.length === 0 && shown.before.length === 0 ? (
+              <EmptyState layout="inline">{t("apps.revisionsEmpty")}</EmptyState>
+            ) : shown.versions.length === 0 ? (
+              // Nothing was published: the saves are the whole history, and nothing to fold under.
+              saveRows(shown.before)
+            ) : (
+              // The rows bring their own inset: pulled out by it, their text shares the title's edge.
+              <ol aria-label={t("apps.revisions")} className="-mx-2 grid gap-1">
+                {shown.versions.map(({ publication, saves }) => {
+                  const again = publishable(
+                    revisions?.find(({ revision }) => revision === publication.revision)
+                  );
+                  return (
+                    <li key={publication.number} data-version={publication.number} className="grid">
+                      <List>
+                        <ListRow
+                          title={t("apps.version", { number: publication.number })}
+                          chips={
+                            publication.number === liveNumber ? (
+                              <Badge tone="success" size="sm">
+                                {t("apps.publishedBadge")}
+                              </Badge>
+                            ) : publication.number === draftNumber ? (
+                              <Badge size="sm">{t("apps.draft")}</Badge>
+                            ) : null
+                          }
+                          description={[
+                            publication.publishedAt === undefined
+                              ? publication.actor
+                                ? t("apps.versionPublishedByWithoutDate", {
+                                    name: personName(publication.actor.displayLabel, t)
+                                  })
+                                : t("apps.publishedBadge")
+                              : publication.actor
+                                ? t("apps.versionPublishedBy", {
+                                    name: personName(publication.actor.displayLabel, t),
+                                    date: formatMomentShort(publication.publishedAt, locale)
+                                  })
+                                : t("apps.versionPublished", {
+                                    date: formatMomentShort(publication.publishedAt, locale)
+                                  }),
+                            ...(publication.note ? [publication.note] : [])
+                          ].join(" · ")}
+                          descriptionWraps
+                          actionsVisible
+                          actions={
+                            again ? (
+                              <Button variant="ghost" size="sm" onClick={() => onPublish?.(again)}>
+                                {t("apps.publishThisVersion")}
+                              </Button>
+                            ) : undefined
+                          }
+                        />
+                      </List>
+                      {folded(
+                        saves.length === 1
+                          ? t("apps.savesOne")
+                          : t("apps.saves", { count: saves.length }),
+                        saves
+                      )}
+                    </li>
+                  );
+                })}
+                {shown.before.length > 0 ? (
+                  <li className="grid">
+                    {folded(
+                      publications?.some(({ publishedAt }) => publishedAt === undefined)
+                        ? shown.before.length === 1
+                          ? t("apps.savesOne")
+                          : t("apps.saves", { count: shown.before.length })
+                        : shown.before.length === 1
+                          ? t("apps.savesBeforeFirstOne")
+                          : t("apps.savesBeforeFirst", { count: shown.before.length }),
+                      shown.before
+                    )}
+                  </li>
+                ) : null}
+              </ol>
+            )
+          }
+        </ReadView>
       </div>
     </Drawer>
   );

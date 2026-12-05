@@ -43,7 +43,6 @@ export function ProfilePage() {
   const { notice } = state;
   const [nameError, setNameError] = useState<string | undefined>();
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | undefined>();
   const name = displayLabel.trim();
   const changed = name.length > 0 && name !== user.displayLabel;
 
@@ -57,11 +56,10 @@ export function ProfilePage() {
   }
 
   function confirmDelete() {
-    setDeleteError(undefined);
-    deleteAccount.mutate(undefined, {
-      onSuccess: () => setDeleteOpen(false),
-      onError: (error) => setDeleteError(errorText(error, t("accountDeleteFailed")))
-    });
+    return deleteAccount.mutateAsync(undefined).then(
+      () => undefined,
+      (error: unknown) => errorText(error, t("accountDeleteFailed"))
+    );
   }
 
   return (
@@ -103,10 +101,7 @@ export function ProfilePage() {
             <Button
               variant="outline"
               disabled={deleteAccount.isPending}
-              onClick={() => {
-                setDeleteError(undefined);
-                setDeleteOpen(true);
-              }}
+              onClick={() => setDeleteOpen(true)}
             >
               {t("deleteAccount")}
             </Button>
@@ -117,16 +112,10 @@ export function ProfilePage() {
         open={deleteOpen}
         title={t("deleteAccountDialogTitle")}
         confirmLabel={t("confirmDeleteAccount")}
-        loading={deleteAccount.isPending}
         onConfirm={confirmDelete}
         onClose={() => setDeleteOpen(false)}
       >
         {t("deleteAccountDialogDescription")}
-        {deleteError ? (
-          <FormNotice tone="error" className="mt-3">
-            {deleteError}
-          </FormNotice>
-        ) : null}
       </ConfirmDialog>
     </>
   );

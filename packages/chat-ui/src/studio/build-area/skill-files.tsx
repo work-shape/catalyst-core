@@ -9,10 +9,10 @@ import {
   FilePicker,
   Field,
   IconButton,
-  InlineError,
   Input,
   List,
   ListRow,
+  ReadView,
   Spinner,
   Textarea
 } from "@work-shape/catalyst-ui";
@@ -221,35 +221,40 @@ export function SkillFilePane({
           <span className="font-mono break-all">{t("skillFiles.hash", { hash: file.sha256 })}</span>
         )}
       </div>
-      {unread ? (
-        read === "failed" ? (
-          <InlineError className="flex flex-wrap items-center justify-between gap-2">
-            <span>{t("skillFiles.loadFailed")}</span>
-            <Button variant="outline" size="sm" onClick={onRetryRead}>
-              {t("tryAgain")}
-            </Button>
-          </InlineError>
-        ) : (
+      <ReadView
+        read={
+          !unread
+            ? { status: "ready", data: file.text }
+            : read === "failed"
+              ? { status: "error", retry: onRetryRead }
+              : { status: "loading" }
+        }
+        error={t("skillFiles.loadFailed")}
+        loading={
           <p className="flex items-center gap-2 text-caption text-muted-foreground">
             <Spinner size="xs" aria-hidden="true" />
             {t("skillFiles.loading")}
           </p>
-        )
-      ) : file.text === undefined ? (
-        <p className="text-body text-muted-foreground" data-skill-file-binary="">
-          {t("skillFiles.binary")}
-        </p>
-      ) : (
-        <Field label={t("skillFiles.content")}>
-          <Textarea
-            variant="code"
-            className="min-h-96"
-            value={file.text}
-            readOnly={!editable}
-            onChange={(event) => onText(event.target.value)}
-          />
-        </Field>
-      )}
+        }
+      >
+        {(text) =>
+          text === undefined ? (
+            <p className="text-body text-muted-foreground" data-skill-file-binary="">
+              {t("skillFiles.binary")}
+            </p>
+          ) : (
+            <Field label={t("skillFiles.content")}>
+              <Textarea
+                variant="code"
+                className="min-h-96"
+                value={text}
+                readOnly={!editable}
+                onChange={(event) => onText(event.target.value)}
+              />
+            </Field>
+          )
+        }
+      </ReadView>
     </div>
   );
 }

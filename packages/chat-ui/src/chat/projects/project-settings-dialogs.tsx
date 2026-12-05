@@ -1,5 +1,5 @@
 import { FolderInput, Lock, Trash2, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type {
   CollaborationWorkspaceWithRole,
   ProjectAudienceView,
@@ -9,15 +9,16 @@ import type {
 } from "@work-shape/catalyst-api-client";
 import {
   Banner,
-  Button,
   ConfirmDialog,
-  Dialog,
   DropdownMenuItem,
   DropdownMenuSeparator,
   EmptyState,
-  FormNotice,
+  FormDialog,
   RadioGroup,
-  SkeletonList
+  readOf,
+  ReadView,
+  SkeletonList,
+  type Read
 } from "@work-shape/catalyst-ui";
 import {
   useDeleteProjectMutation,
@@ -122,13 +123,7 @@ export function ProjectSettingsDialogs({
   onDeleted(): void;
 }) {
   const impact = useProjectImpactQuery(project.id, open !== undefined);
-  const shared = {
-    project,
-    workspace,
-    impact: impact.data,
-    impactFailed: impact.isError,
-    onClose
-  };
+  const shared = { project, workspace, impact: readOf(impact), onClose };
   return (
     <>
       <AudienceDialog open={open === "audience"} {...shared} />
@@ -142,10 +137,14 @@ interface DialogProps {
   open: boolean;
   project: ProjectView;
   workspace: ProjectSettingsWorkspace;
-  /** Undefined while it is read. */
-  impact: ProjectImpactView | undefined;
-  impactFailed: boolean;
+  /** What the change touches, read when the dialog opens. */
+  impact: Read<ProjectImpactView>;
   onClose(): void;
+}
+
+/** What the change touches, once it was read. */
+function readImpact(impact: Read<ProjectImpactView>): ProjectImpactView | undefined {
+  return impact.status === "ready" ? impact.data : undefined;
 }
 
 function count(t: Translate, kind: "chats" | "files", value: number): string {
@@ -182,22 +181,36 @@ function failure(t: Translate, error: unknown): string {
   }
 }
 
-function ImpactState({ impact, failed }: { impact: unknown; failed: boolean }) {
+/** What the change touches: two skeleton rows while it is read, the failure, or `children`. */
+function ImpactView({
+  impact,
+  children
+}: {
+  impact: Read<ProjectImpactView>;
+  children(impact: ProjectImpactView): ReactNode;
+}) {
   const { t } = useTranslation();
-  if (failed) return <FormNotice tone="error">{t("projectSettings.loadFailed")}</FormNotice>;
-  return impact === undefined ? <SkeletonList rows={2} /> : null;
+  return (
+    <ReadView
+      read={impact}
+      error={t("projectSettings.loadFailed")}
+      loading={<SkeletonList rows={2} />}
+    >
+      {children}
+    </ReadView>
+  );
 }
 
 /** Shares the project with its workspace, or makes it private again (section 3). */
-function AudienceDialog({ open, project, workspace, impact, impactFailed, onClose }: DialogProps) {
+function AudienceDialog({ open, project, workspace, impact: read, onClose }: DialogProps) {
   const { t } = useTranslation();
   const mutation = useSetProjectAudienceMutation(t("projects.held"));
   const toShared = project.audience === "private";
+  const impact = readImpact(read);
   const kept = impact?.conversationsKeptPrivate ?? 0;
   const keptFiles = impact?.filesKeptPrivate ?? 0;
   const close = () => {
     if (mutation.isPending) return;
-    mutation.reset();
     onClose();
   };
   return (
@@ -212,65 +225,56 @@ function AudienceDialog({ open, project, workspace, impact, impactFailed, onClos
         toShared ? t("projectSettings.shareConfirm") : t("projectSettings.privateConfirm")
       }
       tone="primary"
-      loading={mutation.isPending}
       confirmDisabled={impact === undefined || (toShared && kept + keptFiles > 0)}
       onConfirm={() =>
-        mutation.mutate(
-          { project, audience: toShared ? "workspace" : "private" },
-          {
-            onSuccess: () => {
-              mutation.reset();
-              onClose();
-            }
-          }
-        )
+        mutation
+          .mutateAsync({ project, audience: toShared ? "workspace" : "private" })
+          .then(onClose, (error: unknown) => failure(t, error))
       }
       onClose={close}
     >
       <div className="grid gap-3" data-testid="project-audience-dialog">
-        <ImpactState impact={impact} failed={impactFailed} />
-        {impact ? (
-          toShared ? (
-            <>
-              <p>
-                {t("projectSettings.shareBody", {
-                  workspace: workspace.name,
-                  chats: count(t, "chats", impact.conversations)
-                })}
-              </p>
-              {kept > 0 ? (
-                <Banner layout="inline" tone="warning" data-testid="project-audience-kept">
-                  {t("projectSettings.shareKept", { chats: count(t, "chats", kept) })}
-                </Banner>
-              ) : null}
-              {keptFiles > 0 ? (
-                <Banner layout="inline" tone="warning" data-testid="project-audience-kept-files">
-                  {t("projectSettings.shareKeptFiles", { files: count(t, "files", keptFiles) })}
-                </Banner>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <p>{t("projectSettings.privateBody", { workspace: workspace.name })}</p>
-              {impact.conversationsOfOthers > 0 ? (
-                <Banner layout="inline" tone="warning" data-testid="project-audience-others">
-                  {t("projectSettings.privateOthers", {
-                    chats: count(t, "chats", impact.conversationsOfOthers),
-                    workspace: workspace.name
+        <ImpactView impact={read}>
+          {(impact) =>
+            toShared ? (
+              <>
+                <p>
+                  {t("projectSettings.shareBody", {
+                    workspace: workspace.name,
+                    chats: count(t, "chats", impact.conversations)
                   })}
-                  {impact.filesOfOthers > 0
-                    ? ` ${t("projectSettings.privateFiles", {
-                        files: count(t, "files", impact.filesOfOthers)
-                      })}`
-                    : null}
-                </Banner>
-              ) : null}
-            </>
-          )
-        ) : null}
-        {mutation.isError ? (
-          <FormNotice tone="error">{failure(t, mutation.error)}</FormNotice>
-        ) : null}
+                </p>
+                {kept > 0 ? (
+                  <Banner layout="inline" tone="warning" data-testid="project-audience-kept">
+                    {t("projectSettings.shareKept", { chats: count(t, "chats", kept) })}
+                  </Banner>
+                ) : null}
+                {keptFiles > 0 ? (
+                  <Banner layout="inline" tone="warning" data-testid="project-audience-kept-files">
+                    {t("projectSettings.shareKeptFiles", { files: count(t, "files", keptFiles) })}
+                  </Banner>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <p>{t("projectSettings.privateBody", { workspace: workspace.name })}</p>
+                {impact.conversationsOfOthers > 0 ? (
+                  <Banner layout="inline" tone="warning" data-testid="project-audience-others">
+                    {t("projectSettings.privateOthers", {
+                      chats: count(t, "chats", impact.conversationsOfOthers),
+                      workspace: workspace.name
+                    })}
+                    {impact.filesOfOthers > 0
+                      ? ` ${t("projectSettings.privateFiles", {
+                          files: count(t, "files", impact.filesOfOthers)
+                        })}`
+                      : null}
+                  </Banner>
+                ) : null}
+              </>
+            )
+          }
+        </ImpactView>
       </div>
     </ConfirmDialog>
   );
@@ -283,7 +287,6 @@ function MoveDialog({
   workspace,
   workspaces,
   impact,
-  impactFailed,
   onClose,
   onMoved
 }: DialogProps & {
@@ -308,7 +311,6 @@ function MoveDialog({
 
   const close = () => {
     if (mutation.isPending) return;
-    mutation.reset();
     onClose();
   };
   const audienceLabel = (value: ProjectAudienceView, name: string) =>
@@ -317,95 +319,79 @@ function MoveDialog({
       : t("projects.audienceShared", { workspace: name });
 
   return (
-    <Dialog
+    <FormDialog
       open={open}
       title={t("projectSettings.moveTitle", { title: project.title })}
       description={t("projectSettings.moveDescription")}
-      onClose={close}
-      footer={
-        <>
-          <Button variant="outline" onClick={close} disabled={mutation.isPending}>
-            {t("projects.cancel")}
-          </Button>
-          <Button
-            loading={mutation.isPending}
-            disabled={!destination}
-            onClick={() => {
-              if (!destination) return;
-              mutation.mutate(
-                {
-                  project,
-                  collaborationWorkspaceId: destination.id,
-                  ...(chooses ? { audience } : {})
-                },
-                {
-                  onSuccess: (moved) => {
-                    mutation.reset();
-                    onMoved(moved.project);
-                  }
-                }
-              );
-            }}
-          >
-            {t("projectSettings.moveConfirm")}
-          </Button>
-        </>
+      submitLabel={t("projectSettings.moveConfirm")}
+      submitDisabled={!destination}
+      className="gap-4"
+      data-testid="project-move-dialog"
+      onSubmit={() =>
+        destination
+          ? mutation
+              .mutateAsync({
+                project,
+                collaborationWorkspaceId: destination.id,
+                ...(chooses ? { audience } : {})
+              })
+              .then(
+                (moved) => onMoved(moved.project),
+                (error: unknown) => failure(t, error)
+              )
+          : undefined
       }
+      onClose={close}
     >
-      <div className="grid gap-4" data-testid="project-move-dialog">
-        {destinations.length === 0 ? (
-          <EmptyState layout="inline">{t("projectSettings.moveNone")}</EmptyState>
-        ) : (
-          <RadioGroup
-            label={t("projectSettings.moveTo")}
-            labelHidden
-            variant="plain"
-            value={destinationId ?? ""}
-            onValueChange={setDestinationId}
-            options={destinations.map((choice) => ({ value: choice.id, label: choice.name }))}
-          />
-        )}
-        {impact ? (
+      {destinations.length === 0 ? (
+        <EmptyState layout="inline">{t("projectSettings.moveNone")}</EmptyState>
+      ) : (
+        <RadioGroup
+          label={t("projectSettings.moveTo")}
+          labelHidden
+          variant="plain"
+          value={destinationId ?? ""}
+          onValueChange={setDestinationId}
+          options={destinations.map((choice) => ({ value: choice.id, label: choice.name }))}
+        />
+      )}
+      <ImpactView impact={impact}>
+        {(impact) => (
           <p className="text-muted-foreground text-sm">
             {count(t, "chats", impact.conversations)} · {count(t, "files", impact.files)}
           </p>
-        ) : (
-          <ImpactState impact={impact} failed={impactFailed} />
         )}
-        {destination ? (
-          chooses ? (
-            <RadioGroup<ProjectAudienceView>
-              label={t("projectSettings.moveAudience")}
-              value={audience}
-              onValueChange={setAudience}
-              options={[
-                {
-                  value: "private",
-                  label: t("projects.audiencePrivate"),
-                  description: t("projects.audiencePrivateHint")
-                },
-                {
-                  value: "workspace",
-                  label: t("projects.audienceShared", { workspace: destination.name }),
-                  description: t("projects.audienceSharedHint")
-                }
-              ]}
-            />
-          ) : (
-            <Banner layout="inline" tone="info" data-testid="project-move-audience">
-              {destination.kind === "personal"
-                ? t("projectSettings.movePersonal")
-                : t("projectSettings.moveKeeps", {
-                    audience: audienceLabel(project.audience, destination.name)
-                  })}
-            </Banner>
-          )
-        ) : null}
-        {mutation.isError ? (
-          <FormNotice tone="error">{failure(t, mutation.error)}</FormNotice>
-        ) : null}
-      </div>
-    </Dialog>
+      </ImpactView>
+      {destination ? (
+        chooses ? (
+          <RadioGroup<ProjectAudienceView>
+            label={t("projectSettings.moveAudience")}
+            value={audience}
+            onValueChange={setAudience}
+            options={[
+              {
+                value: "private",
+                label: t("projects.audiencePrivate"),
+                description: t("projects.audiencePrivateHint")
+              },
+              {
+                value: "workspace",
+                label: t("projects.audienceShared", { workspace: destination.name }),
+                description: t("projects.audienceSharedHint")
+              }
+            ]}
+          />
+        ) : (
+          <Banner layout="inline" tone="info" data-testid="project-move-audience">
+            {destination.kind === "personal"
+              ? t("projectSettings.movePersonal")
+              : t("projectSettings.moveKeeps", {
+                  audience: audienceLabel(project.audience, destination.name)
+                })}
+          </Banner>
+        )
+      ) : null}
+    </FormDialog>
   );
 }
 
@@ -414,12 +400,12 @@ function DeleteDialog({
   open,
   project,
   workspace,
-  impact,
-  impactFailed,
+  impact: read,
   onClose,
   onDeleted
 }: DialogProps & { onDeleted(): void }) {
   const { t } = useTranslation();
+  const impact = readImpact(read);
   const mutation = useDeleteProjectMutation(t("projects.held"));
   const [conversations, setConversations] = useState<ProjectDeletionConversationsView>("keep");
 
@@ -429,7 +415,6 @@ function DeleteDialog({
 
   const close = () => {
     if (mutation.isPending) return;
-    mutation.reset();
     onClose();
   };
   return (
@@ -438,47 +423,46 @@ function DeleteDialog({
       title={t("projectSettings.deleteTitle", { title: project.title })}
       confirmLabel={t("projectSettings.deleteConfirm")}
       tone="danger"
-      loading={mutation.isPending}
       confirmDisabled={impact === undefined}
       onConfirm={() =>
-        mutation.mutate(
-          { project, conversations: (impact?.conversations ?? 0) > 0 ? conversations : "keep" },
-          { onSuccess: onDeleted }
-        )
+        mutation
+          .mutateAsync({
+            project,
+            conversations: (impact?.conversations ?? 0) > 0 ? conversations : "keep"
+          })
+          .then(onDeleted, (error: unknown) => failure(t, error))
       }
       onClose={close}
     >
       <div className="grid gap-4" data-testid="project-delete-dialog">
-        <ImpactState impact={impact} failed={impactFailed} />
-        {impact ? (
-          <>
-            <p>{t("projectSettings.deleteBody", { files: count(t, "files", impact.files) })}</p>
-            {impact.conversations > 0 ? (
-              <RadioGroup<ProjectDeletionConversationsView>
-                label={t("projectSettings.deleteChats", {
-                  chats: count(t, "chats", impact.conversations)
-                })}
-                value={conversations}
-                onValueChange={setConversations}
-                options={[
-                  {
-                    value: "keep",
-                    label: t("projectSettings.deleteKeep", { workspace: workspace.name }),
-                    description: t("projectSettings.deleteKeepHint")
-                  },
-                  {
-                    value: "delete",
-                    label: t("projectSettings.deleteAlso"),
-                    description: t("projectSettings.deleteAlsoHint")
-                  }
-                ]}
-              />
-            ) : null}
-          </>
-        ) : null}
-        {mutation.isError ? (
-          <FormNotice tone="error">{failure(t, mutation.error)}</FormNotice>
-        ) : null}
+        <ImpactView impact={read}>
+          {(impact) => (
+            <>
+              <p>{t("projectSettings.deleteBody", { files: count(t, "files", impact.files) })}</p>
+              {impact.conversations > 0 ? (
+                <RadioGroup<ProjectDeletionConversationsView>
+                  label={t("projectSettings.deleteChats", {
+                    chats: count(t, "chats", impact.conversations)
+                  })}
+                  value={conversations}
+                  onValueChange={setConversations}
+                  options={[
+                    {
+                      value: "keep",
+                      label: t("projectSettings.deleteKeep", { workspace: workspace.name }),
+                      description: t("projectSettings.deleteKeepHint")
+                    },
+                    {
+                      value: "delete",
+                      label: t("projectSettings.deleteAlso"),
+                      description: t("projectSettings.deleteAlsoHint")
+                    }
+                  ]}
+                />
+              ) : null}
+            </>
+          )}
+        </ImpactView>
       </div>
     </ConfirmDialog>
   );

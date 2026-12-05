@@ -123,9 +123,7 @@ describe("the Workflow's publish question", () => {
         question: [raise],
         rights: createElement("p", { "data-testid": "rights-sample" }, "Rights of the accounts"),
         ...(narrative ? { narrative } : {}),
-        loading: false,
-        error: undefined,
-        onConfirm: noop,
+        onConfirm: () => Promise.resolve(),
         onClose: noop
       })
     );

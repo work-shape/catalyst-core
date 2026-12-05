@@ -1,6 +1,6 @@
 import { RotateCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, Dialog, InlineError } from "@work-shape/catalyst-ui";
+import { Button, ConfirmDialog } from "@work-shape/catalyst-ui";
 import { instanceSentence } from "../build-area/build-refusals";
 import { useTranslation } from "../../shared/i18n";
 import { useRerunSteps, useRerunWrite, workflowWriteRefusal } from "./workflow-data";
@@ -41,8 +41,6 @@ export function useStepRerun(
   const host = useWorkflowsHost();
   const rerun = useRerunWrite();
   const [asking, setAsking] = useState<WorkflowStepView>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
   const ended = run !== undefined && (run.status === "done" || run.status === "failed");
   const may =
     host !== undefined &&
@@ -63,28 +61,20 @@ export function useStepRerun(
   }
   const nameOf = (id: string | undefined) =>
     view?.steps.find((step) => step.id === id)?.name ?? id ?? "";
-  const confirm = async (step: WorkflowStepView) => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      const started = await rerun(run.id, step.id);
-      setAsking(undefined);
-      host.showRoute({
-        kind: "workflow-run",
-        collaborationWorkspaceId: workspaceId,
-        workflow,
-        run: started.id
-      });
-    } catch (failure) {
-      setError(
+  const confirm = (step: WorkflowStepView) =>
+    rerun(run.id, step.id).then(
+      (started) =>
+        host.showRoute({
+          kind: "workflow-run",
+          collaborationWorkspaceId: workspaceId,
+          workflow,
+          run: started.id
+        }),
+      (failure: unknown) =>
         workflowWriteRefusal(failure) === "refused"
           ? t("workflows.test.refused")
           : (instanceSentence(failure, t) ?? t("workflows.rerun.failed"))
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+    );
   return {
     control: (step, inBlock) => {
       const answer = inBlock ? undefined : steps.find((entry) => entry.step === step.id);
@@ -111,42 +101,24 @@ export function useStepRerun(
         offered: refusal === undefined,
         changed: answer.changed,
         ...(refusal === undefined ? {} : { refusal }),
-        start: () => {
-          setError(undefined);
-          setAsking(step);
-        }
+        start: () => setAsking(step)
       };
     },
     dialog:
       asking === undefined ? null : (
-        <Dialog
+        <ConfirmDialog
           open
-          size="sm"
+          tone="primary"
           title={t("workflows.rerun.confirmTitle", { step: asking.name })}
+          confirmLabel={t("workflows.rerun.confirm")}
+          cancelLabel={t("workflows.rerun.keep")}
+          onConfirm={() => confirm(asking)}
           onClose={() => setAsking(undefined)}
-          footer={
-            <>
-              <Button variant="outline" disabled={busy} onClick={() => setAsking(undefined)}>
-                {t("workflows.rerun.keep")}
-              </Button>
-              <Button
-                loading={busy}
-                onClick={() => {
-                  confirm(asking).catch(() => undefined);
-                }}
-              >
-                {t("workflows.rerun.confirm")}
-              </Button>
-            </>
-          }
         >
-          <p className="text-body text-muted-foreground">
-            {t(run.test ? "workflows.rerun.confirmBodyTest" : "workflows.rerun.confirmBody", {
-              step: asking.name
-            })}
-          </p>
-          {error ? <InlineError className="mt-3">{error}</InlineError> : null}
-        </Dialog>
+          {t(run.test ? "workflows.rerun.confirmBodyTest" : "workflows.rerun.confirmBody", {
+            step: asking.name
+          })}
+        </ConfirmDialog>
       )
   };
 }

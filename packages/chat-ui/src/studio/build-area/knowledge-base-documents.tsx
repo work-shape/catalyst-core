@@ -298,33 +298,28 @@ export function KnowledgeDocuments({
   const [retrying, setRetrying] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const [removing, setRemoving] = useState<KnowledgeDocument>();
-  const [removeBusy, setRemoveBusy] = useState(false);
-  const [removeFailure, setRemoveFailure] = useState<string>();
   const [removed, setRemoved] = useState<string>();
   const [linking, setLinking] = useState<KnowledgeDocument>();
   const [linked, setLinked] = useState<{ name: string; cleared: boolean }>();
   const nameOf = (document: KnowledgeDocument) => document.title || document.fileName;
-  const remove = async (document: KnowledgeDocument) => {
-    setRemoveBusy(true);
-    setRemoveFailure(undefined);
-    const answer = await source.remove(knowledgeBase, [document.id]);
-    setRemoveBusy(false);
-    if (answer.ok) {
-      setRemoving(undefined);
-      setAdded(undefined);
-      setRemoved(nameOf(document));
-      return;
-    }
-    const known =
-      answer.reason === undefined ? undefined : KNOWLEDGE_REMOVE_REFUSALS[answer.reason];
-    setRemoveFailure(
-      answer.refused
-        ? t("knowledge.retryRefused")
-        : known
-          ? t(known)
-          : (answer.message ?? t("knowledge.removeFailed"))
+  const remove = (document: KnowledgeDocument): Promise<string | undefined> =>
+    source.remove(knowledgeBase, [document.id]).then(
+      (answer) => {
+        if (answer.ok) {
+          setAdded(undefined);
+          setRemoved(nameOf(document));
+          return undefined;
+        }
+        const known =
+          answer.reason === undefined ? undefined : KNOWLEDGE_REMOVE_REFUSALS[answer.reason];
+        return answer.refused
+          ? t("knowledge.retryRefused")
+          : known
+            ? t(known)
+            : (answer.message ?? t("knowledge.removeFailed"));
+      },
+      () => t("knowledge.removeFailed")
     );
-  };
   const retry = async (document: KnowledgeDocument) => {
     setRetrying(document.id);
     setFailure(undefined);
@@ -500,7 +495,6 @@ export function KnowledgeDocuments({
                           (document.sourceId === undefined || isWorkflowSource(document.sourceId))
                             ? () => {
                                 setRemoved(undefined);
-                                setRemoveFailure(undefined);
                                 setRemoving(document);
                               }
                             : undefined
@@ -535,13 +529,8 @@ export function KnowledgeDocuments({
         open={removing !== undefined}
         title={t("knowledge.removeTitle", { name: removing ? nameOf(removing) : "" })}
         confirmLabel={t("knowledge.remove")}
-        loading={removeBusy}
-        onConfirm={() => {
-          if (removing) remove(removing).catch(() => undefined);
-        }}
-        onClose={() => {
-          if (!removeBusy) setRemoving(undefined);
-        }}
+        onConfirm={() => (removing ? remove(removing) : undefined)}
+        onClose={() => setRemoving(undefined)}
       >
         <div className="grid gap-3" data-knowledge-remove-dialog="">
           <p>
@@ -551,7 +540,6 @@ export function KnowledgeDocuments({
                 : "knowledge.removeDescription"
             )}
           </p>
-          {removeFailure ? <FormNotice tone="error">{removeFailure}</FormNotice> : null}
         </div>
       </ConfirmDialog>
       {linking ? (

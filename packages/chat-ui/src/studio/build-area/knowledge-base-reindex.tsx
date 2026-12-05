@@ -141,18 +141,17 @@ function ReindexAction({
     if (!answer.data.statement) return close();
     setStatement(answer.data.statement);
   };
-  const confirm = async () => {
-    if (!statement) return;
-    setBusy(true);
-    const answer = await reindex(statement.confirmation);
-    setBusy(false);
-    if (!answer?.ok) {
-      setNotice(answer?.message ?? t("knowledge.reindexFailed"));
-      return;
-    }
-    if (answer.data.started || !answer.data.statement) return close();
-    setStatement(answer.data.statement);
-    setNotice(t("knowledge.reindexChanged"));
+  const confirm = () => {
+    if (!statement) return undefined;
+    return (reindex(statement.confirmation) ?? Promise.resolve(undefined)).then(
+      (answer) => {
+        if (!answer?.ok) return answer?.message ?? t("knowledge.reindexFailed");
+        if (answer.data.started || !answer.data.statement) return undefined;
+        setStatement(answer.data.statement);
+        return t("knowledge.reindexChanged");
+      },
+      () => t("knowledge.reindexFailed")
+    );
   };
   return (
     <>
@@ -174,11 +173,8 @@ function ReindexAction({
         tone="primary"
         title={t(first ? "knowledge.embedTitle" : "knowledge.reindexTitle")}
         confirmLabel={t(first ? "knowledge.embedConfirm" : "knowledge.reindexConfirm")}
-        loading={busy && statement !== undefined}
         confirmDisabled={statement === undefined || !statement.room || busy}
-        onConfirm={() => {
-          confirm().catch(() => undefined);
-        }}
+        onConfirm={confirm}
         onClose={close}
       >
         {statement ? (

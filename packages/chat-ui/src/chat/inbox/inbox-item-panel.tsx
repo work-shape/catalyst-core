@@ -7,7 +7,7 @@ import {
   ConfirmDialog,
   EmptyState,
   Field,
-  InlineError,
+  ReadView,
   SkeletonPage,
   Textarea,
   Tooltip,
@@ -84,9 +84,6 @@ export function InboxItemView({
   // a decision that was refused is still there to copy.
   const [comment, setComment] = useState("");
 
-  if (state.status === "loading") {
-    return <SkeletonPage sections={1} />;
-  }
   if (state.status === "not-found") {
     // The person may not see it: they are told whom to ask, never sent to a page.
     return (
@@ -95,90 +92,100 @@ export function InboxItemView({
       </EmptyState>
     );
   }
-  if (state.status === "error") {
-    return (
-      <InlineError>
-        {t("approvalLoadFailed")}{" "}
-        <Button variant="link" size="sm" className="px-0" onClick={state.onRetry}>
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
 
-  const item = state.request;
-  const kind = kindOf(item.kind);
-  const KindIcon = kind?.itemIcon?.(item) ?? kind?.icon ?? CircleHelp;
-  const agentName = item.origin?.agentName;
-  const agentLabel = agentName ? (host?.agentDisplayName(agentName) ?? agentName) : undefined;
-  const checks = visibleApprovalChecks(item.checks);
-  const date = formatApprovalDate(item.createdAt, locale);
-  // A kind that says who asked on the reader's behalf says it in its own words.
-  const asked = kind?.asked?.(item, t, agentLabel);
+  const article = ({
+    request: item,
+    onRefresh
+  }: Extract<ApprovalRequestState, { status: "ready" }>) => {
+    const kind = kindOf(item.kind);
+    const KindIcon = kind?.itemIcon?.(item) ?? kind?.icon ?? CircleHelp;
+    const agentName = item.origin?.agentName;
+    const agentLabel = agentName ? (host?.agentDisplayName(agentName) ?? agentName) : undefined;
+    const checks = visibleApprovalChecks(item.checks);
+    const date = formatApprovalDate(item.createdAt, locale);
+    // A kind that says who asked on the reader's behalf says it in its own words.
+    const asked = kind?.asked?.(item, t, agentLabel);
+
+    return (
+      <article className="grid min-w-0 gap-4 text-body" data-testid="inbox-item">
+        <header className="grid min-w-0 gap-1.5">
+          <div className="flex min-w-0 items-start gap-2">
+            <KindIcon className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <h3 className="min-w-0 flex-1 text-heading break-words">
+              {kind?.heading?.(item, t) ?? (item.summary.trim() || t("approvalFallbackTitle"))}
+            </h3>
+            <ApprovalStatusBadge
+              status={item.status}
+              applyResult={item.applyResult}
+              confirmation={isInboxConfirmation(item)}
+              notice={kind?.handled === true}
+            />
+            {onRefresh ? <ApprovalRefreshButton onRefresh={onRefresh} /> : null}
+          </div>
+          <p className="text-caption text-muted-foreground" data-testid="inbox-item-asked">
+            {asked ? (
+              t("inbox.askedAt", { asked, date })
+            ) : (
+              <>
+                {t("approvalRequestedBy", {
+                  name: personName(item.requestedBy.displayLabel, t),
+                  date
+                })}
+                {agentLabel ? ` · ${t("inbox.via", { agent: agentLabel })}` : null}
+              </>
+            )}
+          </p>
+        </header>
+
+        {checks.map((check) => (
+          <Banner
+            key={check.id}
+            tone={check.status === "blocked" ? "danger" : "warning"}
+            // A check is a finding to read, not an event to announce over the page.
+            role="note"
+            title={t(check.status === "blocked" ? "approvalCheckBlocked" : "approvalCheckWarned")}
+          >
+            {check.message || t("approvalCheckUnevaluated")}
+          </Banner>
+        ))}
+
+        {kind ? (
+          <kind.Body item={item} />
+        ) : (
+          <EmptyState layout="inline" data-testid="inbox-item-unknown-kind">
+            {t("inbox.unknownKind")}
+          </EmptyState>
+        )}
+
+        <InboxItemOutcome item={item} />
+
+        <InboxItemFoot
+          // A refetched item in another state starts with a clean foot.
+          key={item.status}
+          item={item}
+          kind={kind}
+          actions={actions}
+          comment={comment}
+          onCommentChange={setComment}
+        />
+      </article>
+    );
+  };
 
   return (
-    <article className="grid min-w-0 gap-4 text-body" data-testid="inbox-item">
-      <header className="grid min-w-0 gap-1.5">
-        <div className="flex min-w-0 items-start gap-2">
-          <KindIcon className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <h3 className="min-w-0 flex-1 text-heading break-words">
-            {kind?.heading?.(item, t) ?? (item.summary.trim() || t("approvalFallbackTitle"))}
-          </h3>
-          <ApprovalStatusBadge
-            status={item.status}
-            applyResult={item.applyResult}
-            confirmation={isInboxConfirmation(item)}
-            notice={kind?.handled === true}
-          />
-          {state.onRefresh ? <ApprovalRefreshButton onRefresh={state.onRefresh} /> : null}
-        </div>
-        <p className="text-caption text-muted-foreground" data-testid="inbox-item-asked">
-          {asked ? (
-            t("inbox.askedAt", { asked, date })
-          ) : (
-            <>
-              {t("approvalRequestedBy", {
-                name: personName(item.requestedBy.displayLabel, t),
-                date
-              })}
-              {agentLabel ? ` · ${t("inbox.via", { agent: agentLabel })}` : null}
-            </>
-          )}
-        </p>
-      </header>
-
-      {checks.map((check) => (
-        <Banner
-          key={check.id}
-          tone={check.status === "blocked" ? "danger" : "warning"}
-          // A check is a finding to read, not an event to announce over the page.
-          role="note"
-          title={t(check.status === "blocked" ? "approvalCheckBlocked" : "approvalCheckWarned")}
-        >
-          {check.message || t("approvalCheckUnevaluated")}
-        </Banner>
-      ))}
-
-      {kind ? (
-        <kind.Body item={item} />
-      ) : (
-        <EmptyState layout="inline" data-testid="inbox-item-unknown-kind">
-          {t("inbox.unknownKind")}
-        </EmptyState>
-      )}
-
-      <InboxItemOutcome item={item} />
-
-      <InboxItemFoot
-        // A refetched item in another state starts with a clean foot.
-        key={item.status}
-        item={item}
-        kind={kind}
-        actions={actions}
-        comment={comment}
-        onCommentChange={setComment}
-      />
-    </article>
+    <ReadView
+      read={
+        state.status === "ready"
+          ? { status: "ready", data: state }
+          : state.status === "error"
+            ? { status: "error", retry: state.onRetry }
+            : state
+      }
+      error={t("approvalLoadFailed")}
+      loading={<SkeletonPage sections={1} />}
+    >
+      {article}
+    </ReadView>
   );
 }
 

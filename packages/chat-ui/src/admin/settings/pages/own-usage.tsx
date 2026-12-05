@@ -2,11 +2,12 @@ import type { OwnUsage, UsageSpendPeriod } from "@work-shape/catalyst-api-client
 import {
   List,
   ListRow,
-  LoadError,
   PageHeader,
   Progress,
+  ReadView,
   Section,
-  SkeletonList
+  SkeletonList,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useOwnUsageQuery } from "../../../shared/api/usage-limits";
 import { useTranslation, type TranslationKey } from "../../../shared/i18n";
@@ -52,26 +53,30 @@ function OwnUsageView({
     <>
       <PageHeader title={t("settings.ownUsage")} description={t("ownUsage.description")} />
       <Section layout="stacked" title={t("ownUsage.section")}>
-        {failed ? (
-          <LoadError onRetry={onRetry}>{t("ownUsage.loadFailed")}</LoadError>
-        ) : !usage ? (
-          <SkeletonList rows={2} />
-        ) : usage.currency === undefined ? (
-          <p className="text-sm text-muted-foreground">{t("limits.notPriced")}</p>
-        ) : (
-          <List data-testid="own-usage">
-            {SPEND_PERIODS.map(({ period, label, reset }) => (
-              <OwnUsageRow
-                key={period}
-                label={t(label)}
-                state={usage.own[period]}
-                currency={usage.currency ?? ""}
-                locale={locale}
-                reset={t(reset)}
-              />
-            ))}
-          </List>
-        )}
+        <ReadView
+          read={readOf({ data: usage, isError: failed, refetch: onRetry })}
+          error={t("ownUsage.loadFailed")}
+          loading={<SkeletonList rows={2} />}
+        >
+          {(read) =>
+            read.currency === undefined ? (
+              <p className="text-sm text-muted-foreground">{t("limits.notPriced")}</p>
+            ) : (
+              <List data-testid="own-usage">
+                {SPEND_PERIODS.map(({ period, label, reset }) => (
+                  <OwnUsageRow
+                    key={period}
+                    label={t(label)}
+                    state={read.own[period]}
+                    currency={read.currency ?? ""}
+                    locale={locale}
+                    reset={t(reset)}
+                  />
+                ))}
+              </List>
+            )
+          }
+        </ReadView>
         <p className="text-caption text-muted-foreground">{t("ownUsage.otherLevels")}</p>
       </Section>
     </>

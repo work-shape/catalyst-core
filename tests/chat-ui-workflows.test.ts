@@ -252,7 +252,7 @@ describe("the list of Workflows", () => {
         list: { ...view.props.list, hasMore: true }
       })
     );
-    expect(markup).toContain("data-workflows-more");
+    expect(markup).toContain('data-slot="load-more"');
     expect(markup).not.toContain(t("workflows.empty"));
     expect(markup).not.toContain(t("workflows.emptyReadOnly"));
   });
@@ -610,10 +610,8 @@ describe("the page of a Workflow", () => {
       createElement(StartDialog, {
         name: "Top customers",
         form,
-        loading: false,
-        error: undefined,
         refusedValues: [{ path: ["limit"], message: "must be <= 100" }],
-        onConfirm: noop,
+        onConfirm: () => Promise.resolve(undefined),
         onClose: noop
       })
     );

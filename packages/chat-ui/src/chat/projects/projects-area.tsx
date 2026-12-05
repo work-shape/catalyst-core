@@ -1,5 +1,5 @@
 import { Folder, Plus } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useState } from "react";
 import type {
   CollaborationWorkspaceWithRole,
   ProjectAudienceView,
@@ -13,20 +13,19 @@ import {
   CardHeader,
   CardTarget,
   CardTitle,
-  Dialog,
   EmptyState,
   Field,
-  FormNotice,
-  InlineError,
+  FormDialog,
   Input,
   Page,
   PageHeader,
   RadioGroup,
+  readOf,
+  ReadView,
   ScopeChip,
   Section,
   SegmentedControl,
   SegmentedControlItem,
-  SkeletonList,
   Textarea
 } from "@work-shape/catalyst-ui";
 import {
@@ -136,11 +135,13 @@ function ProjectsPage({ workspace, workspaces, onOpenRoute }: ProjectsAreaProps)
   const all = useMyProjectsQuery(scope === "all");
   const list = scope === "all" ? all : thisWorkspace;
   const [creating, setCreating] = useState(false);
-  const groups =
-    scope === "all" && list.data
-      ? projectsByWorkspace(list.data, workspaces, workspace.id)
-      : [{ workspace, projects: list.data ?? [] }];
-  const shown = groups.reduce((sum, group) => sum + group.projects.length, 0);
+  // Only groups with projects: no group at all is the empty page.
+  const groupsOf = (projects: readonly ProjectListItemView[]) =>
+    scope === "all"
+      ? projectsByWorkspace(projects, workspaces, workspace.id)
+      : projects.length > 0
+        ? [{ workspace, projects: [...projects] }]
+        : [];
 
   return (
     <AreaFrame ref={areaRef} label={t("projects.title")}>
@@ -175,49 +176,42 @@ function ProjectsPage({ workspace, workspaces, onOpenRoute }: ProjectsAreaProps)
             <SegmentedControlItem value="all">{t("projects.scopeAll")}</SegmentedControlItem>
           </SegmentedControl>
         ) : null}
-        {list.isPending ? (
-          <SkeletonList rows={3} />
-        ) : list.isError ? (
-          <InlineError className="flex flex-wrap items-center justify-between gap-2">
-            <span>{t("projects.listFailed")}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                list.refetch().catch(() => undefined);
-              }}
-            >
-              {t("tryAgain")}
-            </Button>
-          </InlineError>
-        ) : shown === 0 ? (
-          <EmptyState icon={<Folder aria-hidden="true" />}>
-            {t(scope === "all" ? "projects.emptyAll" : "projects.empty")}
-          </EmptyState>
-        ) : scope === "all" ? (
-          groups.map((group) => (
-            <Section
-              key={group.workspace.id}
-              layout="stacked"
-              title={group.workspace.name}
-              count={group.projects.length}
-              data-testid="projects-workspace-group"
-            >
+        <ReadView
+          read={readOf(list, groupsOf)}
+          error={t("projects.listFailed")}
+          empty={
+            <EmptyState icon={<Folder aria-hidden="true" />}>
+              {t(scope === "all" ? "projects.emptyAll" : "projects.empty")}
+            </EmptyState>
+          }
+        >
+          {(groups) =>
+            scope === "all" ? (
+              groups.map((group) => (
+                <Section
+                  key={group.workspace.id}
+                  layout="stacked"
+                  title={group.workspace.name}
+                  count={group.projects.length}
+                  data-testid="projects-workspace-group"
+                >
+                  <ProjectCards
+                    projects={group.projects}
+                    workspace={group.workspace}
+                    showWorkspace
+                    onOpenRoute={onOpenRoute}
+                  />
+                </Section>
+              ))
+            ) : (
               <ProjectCards
-                projects={group.projects}
-                workspace={group.workspace}
-                showWorkspace
+                projects={groups[0]?.projects ?? []}
+                workspace={workspace}
                 onOpenRoute={onOpenRoute}
               />
-            </Section>
-          ))
-        ) : (
-          <ProjectCards
-            projects={groups[0]?.projects ?? []}
-            workspace={workspace}
-            onOpenRoute={onOpenRoute}
-          />
-        )}
+            )
+          }
+        </ReadView>
       </Page>
       <NewProjectDialog
         open={creating}
@@ -332,7 +326,6 @@ export function NewProjectDialog({
   onCreated(project: ProjectView): void;
 }) {
   const { t } = useTranslation();
-  const formId = useId();
   const create = useCreateProjectMutation(t("projects.held"));
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -340,96 +333,81 @@ export function NewProjectDialog({
   const chosen = audience ?? workspace.defaultConversationVisibility;
   const shared = workspace.kind === "shared";
 
-  function close() {
-    if (create.isPending) return;
+  function clear() {
     setTitle("");
     setDescription("");
     setAudience(undefined);
-    create.reset();
+  }
+
+  function close() {
+    if (create.isPending) return;
+    clear();
     onClose();
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (title.trim() === "" || create.isPending) return;
-    create.mutate(
-      {
+  function submit() {
+    if (title.trim() === "") return undefined;
+    return create
+      .mutateAsync({
         collaborationWorkspaceId: workspace.id,
         title: title.trim(),
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(shared ? { audience: chosen } : {})
-      },
-      {
-        onSuccess: (project) => {
-          setTitle("");
-          setDescription("");
-          setAudience(undefined);
+      })
+      .then(
+        (project) => {
+          clear();
           onCreated(project);
-        }
-      }
-    );
+        },
+        () => t("projects.createFailed")
+      );
   }
 
   return (
-    <Dialog
+    <FormDialog
       open={open}
       title={t("projects.createTitle")}
       description={t("projects.createDescription", { workspace: workspace.name })}
+      submitLabel={t("projects.create")}
+      submitDisabled={title.trim() === ""}
+      onSubmit={submit}
       onClose={close}
-      footer={
-        <>
-          <Button variant="outline" onClick={close} disabled={create.isPending}>
-            {t("projects.cancel")}
-          </Button>
-          <Button
-            type="submit"
-            form={formId}
-            loading={create.isPending}
-            disabled={title.trim() === ""}
-          >
-            {t("projects.create")}
-          </Button>
-        </>
-      }
     >
-      <form id={formId} className="grid gap-5" onSubmit={submit}>
-        <Field label={t("projects.fieldTitle")} required>
-          <Input
-            value={title}
-            maxLength={120}
-            autoFocus
-            onChange={(event) => setTitle(event.currentTarget.value)}
-          />
-        </Field>
-        <Field label={t("projects.fieldDescription")} optional>
-          <Textarea
-            value={description}
-            maxLength={500}
-            rows={2}
-            onChange={(event) => setDescription(event.currentTarget.value)}
-          />
-        </Field>
-        {shared ? (
-          <RadioGroup<ProjectAudienceView>
-            label={t("projects.fieldAudience")}
-            value={chosen}
-            onValueChange={setAudience}
-            options={[
-              {
-                value: "workspace",
-                label: t("projects.audienceShared", { workspace: workspace.name }),
-                description: t("projects.audienceSharedHint")
-              },
-              {
-                value: "private",
-                label: t("projects.audiencePrivate"),
-                description: t("projects.audiencePrivateHint")
-              }
-            ]}
-          />
-        ) : null}
-        {create.isError ? <FormNotice tone="error">{t("projects.createFailed")}</FormNotice> : null}
-      </form>
-    </Dialog>
+      <Field label={t("projects.fieldTitle")} required>
+        <Input
+          value={title}
+          maxLength={120}
+          autoFocus
+          onChange={(event) => setTitle(event.currentTarget.value)}
+        />
+      </Field>
+      <Field label={t("projects.fieldDescription")} optional>
+        <Textarea
+          value={description}
+          maxLength={500}
+          rows={2}
+          onChange={(event) => setDescription(event.currentTarget.value)}
+        />
+      </Field>
+      {shared ? (
+        <RadioGroup<ProjectAudienceView>
+          label={t("projects.fieldAudience")}
+          value={chosen}
+          onValueChange={setAudience}
+          options={[
+            {
+              value: "workspace",
+              label: t("projects.audienceShared", { workspace: workspace.name }),
+              description: t("projects.audienceSharedHint")
+            },
+            {
+              value: "private",
+              label: t("projects.audiencePrivate"),
+              description: t("projects.audiencePrivateHint")
+            }
+          ]}
+        />
+      ) : null}
+    </FormDialog>
   );
 }

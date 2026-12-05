@@ -93,7 +93,18 @@ const ready = (actions: AppAction[]): AppActionsRead => ({
   revision: 4,
   actions
 });
-const switchOff: AppActionsLiveOnce = { switching: undefined, failed: undefined, switchOn: noop };
+/** Run live once where the row `name` stands as `state` and every other row is idle. */
+const switchAt = (name?: string, state: { pending?: boolean; error?: string } = {}) => ({
+  rows: {
+    stateOf: (key: string) => ({
+      pending: key === name && state.pending === true,
+      saved: false,
+      error: key === name ? state.error : undefined
+    })
+  },
+  switchOn: noop
+});
+const switchOff: AppActionsLiveOnce = switchAt();
 const actionsView = (read: AppActionsRead, write = true, liveOnce?: AppActionsLiveOnce) =>
   render(
     createElement(AppActionsView, {
@@ -184,7 +195,7 @@ describe("the Actions side of a draft", () => {
     expect(actionsView({ status: "loading" })).toContain('aria-busy="true"');
     expect(actionsView(ready([]))).toContain('data-app-actions="empty"');
     const failed = actionsView({ status: "failed", retry: noop });
-    expect(failed).toContain('data-app-actions="failed"');
+    expect(failed).toContain("data-load-error");
     expect(failed).toContain("Try again");
   });
 });
@@ -195,12 +206,11 @@ describe("Run live once on the Actions side of a draft", () => {
       rowOf(actionsView(ready([{ ...simulated, target: "live" }]), true, switchOff), "save")
     ).toContain('data-run-live-once="on"');
     expect(
-      rowOf(actionsView(ready([simulated]), true, { ...switchOff, switching: "save" }), "save")
+      rowOf(actionsView(ready([simulated]), true, switchAt("save", { pending: true })), "save")
     ).toContain('data-run-live-once="busy"');
-    const failed = { action: "save", message: "The draft changed." };
-    expect(actionsView(ready([simulated]), true, { ...switchOff, failed })).toContain(
-      "The draft changed."
-    );
+    expect(
+      actionsView(ready([simulated]), true, switchAt("save", { error: "The draft changed." }))
+    ).toContain("The draft changed.");
   });
 
   it("is not offered where the call would wait for an approval, is refused, reads, or to whom may not write", () => {

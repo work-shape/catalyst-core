@@ -1145,13 +1145,14 @@ export function AgentEditor({
           tone="primary"
           title={t("build.publishTitle", { name: liveTitle })}
           confirmLabel={t("build.publish")}
-          loading={busy === "publish"}
           confirmDisabled={preflight || offerRead.isPending}
-          onConfirm={() => {
-            publish(held.revision)
-              ?.finally(() => setDeciding(undefined))
-              .catch(() => undefined);
-          }}
+          // The decision says its own failure on the page, and the dialog closes either way.
+          onConfirm={() =>
+            publish(held.revision)?.then(
+              () => undefined,
+              () => undefined
+            )
+          }
           onClose={() => setDeciding(undefined)}
         >
           <div className="grid gap-4">
@@ -1182,13 +1183,12 @@ export function AgentEditor({
           open={deciding === "discard"}
           title={t("agentDraft.discardTitle", { name: liveTitle })}
           confirmLabel={t("agentDraft.discard")}
-          loading={busy === "discard"}
-          onConfirm={() => {
-            draft
-              ?.decide("discard", held.revision)
-              .finally(() => setDeciding(undefined))
-              .catch(() => undefined);
-          }}
+          onConfirm={() =>
+            draft?.decide("discard", held.revision).then(
+              () => undefined,
+              () => undefined
+            )
+          }
           onClose={() => setDeciding(undefined)}
         >
           {t("agentDraft.discardDescription", { revision: held.revision })}

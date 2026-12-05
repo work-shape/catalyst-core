@@ -1,5 +1,6 @@
 import { Bot, CalendarClock, Clock, LayoutGrid, Plus } from "lucide-react";
 import { useState } from "react";
+import { List, ListRow } from "../data/list-row";
 import { Button } from "../actions/button";
 import { Banner, type BannerTone } from "../feedback/banner";
 import { EmptyState } from "../feedback/empty-state";
@@ -8,12 +9,50 @@ import { InlineError } from "../feedback/inline-error";
 import { LoadError } from "../feedback/load-error";
 import { NotFound } from "../feedback/not-found";
 import { Progress } from "../feedback/progress";
+import { ReadView, type Read } from "../feedback/read-view";
 import { Skeleton, SkeletonChips, SkeletonList, SkeletonPage } from "../feedback/skeleton";
 import { Spinner, type SpinnerSize } from "../feedback/spinner";
 import { Chip } from "../status/chip";
 import { draftHeaderEntry } from "./draft";
 import { Samples, type GalleryGroup } from "./entry";
 import type { GalleryText } from "./text";
+
+const readSamples = ["loading", "error", "empty", "ready"] as const;
+
+/** A read in each of its states: on its way, failed, without entries, and there with more. */
+function ReadViewSamples({ text }: { text: GalleryText }) {
+  const [more, setMore] = useState(true);
+  const rows = [text.rowAgent, text.rowWorkflow, ...(more ? [] : [text.rowKnowledge])];
+  const reads: Record<(typeof readSamples)[number], Read<string[]>> = {
+    loading: { status: "loading" },
+    error: { status: "error", retry: () => undefined },
+    empty: { status: "ready", data: [] },
+    ready: {
+      status: "ready",
+      data: rows,
+      ...(more ? { more: { loading: false, load: () => setMore(false) } } : {})
+    }
+  };
+  return (
+    <>
+      {readSamples.map((sample) => (
+        <Samples key={sample} label={sample}>
+          <div className="w-full max-w-sm">
+            <ReadView read={reads[sample]} error={text.loadFailed} empty={text.emptyAgents}>
+              {(agents) => (
+                <List>
+                  {agents.map((agent) => (
+                    <ListRow key={agent} title={agent} />
+                  ))}
+                </List>
+              )}
+            </ReadView>
+          </div>
+        </Samples>
+      ))}
+    </>
+  );
+}
 
 const spinnerSizes: readonly SpinnerSize[] = ["xs", "sm", "md", "lg"];
 const bannerTones: readonly BannerTone[] = ["info", "success", "warning", "danger"];
@@ -106,6 +145,11 @@ export const feedbackGallery: GalleryGroup = {
           {text.loadFailed}
         </LoadError>
       )
+    },
+    {
+      name: "ReadView",
+      components: ["ReadView"],
+      render: (text) => <ReadViewSamples text={text} />
     },
     {
       name: "Banner",

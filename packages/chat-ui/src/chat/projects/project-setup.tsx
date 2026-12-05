@@ -14,10 +14,10 @@ import {
   Drawer,
   Field,
   FormNotice,
-  InlineError,
   Picker,
   PickerButton,
-  SkeletonList,
+  readOf,
+  ReadView,
   SkillIcon,
   cn,
   type PickerDisabledAction,
@@ -213,6 +213,7 @@ export function ProjectSetupDrawer({
       open={open}
       setup={setup.data}
       failed={setup.isError}
+      onRetry={() => setup.refetch()}
       onClose={onClose}
     />
   );
@@ -226,6 +227,7 @@ function ProjectSetupPanel({
   open,
   setup,
   failed,
+  onRetry,
   onClose
 }: {
   project: ProjectView;
@@ -234,6 +236,7 @@ function ProjectSetupPanel({
   open: boolean;
   setup: ProjectSetupView | undefined;
   failed: boolean;
+  onRetry(): unknown;
   onClose(): void;
 }) {
   const { t } = useTranslation();
@@ -322,151 +325,160 @@ function ProjectSetupPanel({
         </p>
         {error ? <FormNotice tone="error">{error}</FormNotice> : null}
         {saved ? <FormNotice tone="success">{t("projectSetup.saved")}</FormNotice> : null}
-        {failed ? (
-          <InlineError>{t("projectSetup.loadFailed")}</InlineError>
-        ) : !setup ? (
-          <SkeletonList rows={3} />
-        ) : (
-          <>
-            <Field label={t("projectSetup.agentField")} hint={t("projectSetup.agentHint")}>
-              <Picker
-                search={setup.agents.length > 7}
-                wrapDescriptions
-                className={PICKER_WIDTH}
-                label={t("projectSetup.chooseAgent")}
-                options={[
-                  {
-                    value: WORKSPACE_DEFAULT,
-                    label: t("projectSetup.workspaceDefault"),
-                    ...(workspaceAgent
-                      ? {
-                          description: t("projectSetup.workspaceDefaultIs", {
-                            agent: workspaceAgent.displayName
-                          })
-                        }
-                      : {})
-                  },
-                  ...agentOptions(setup.agents, reason, ownHint, (entry) =>
-                    share.action("agent", entry, entry.displayName)
-                  )
-                ]}
-                value={agent ?? WORKSPACE_DEFAULT}
-                onValueChange={(value) => setAgent(value === WORKSPACE_DEFAULT ? undefined : value)}
-              >
-                <PickerButton
-                  label={t("projectSetup.agentField")}
-                  placeholder={t("projectSetup.chooseAgent")}
-                  data-testid="project-setup-agent"
-                  value={
-                    agent === undefined
-                      ? t("projectSetup.workspaceDefault")
-                      : (chosenAgent?.displayName ?? agent)
+        <ReadView
+          read={readOf({ data: setup, isError: failed, refetch: onRetry })}
+          error={t("projectSetup.loadFailed")}
+        >
+          {(setup) => (
+            <>
+              <Field label={t("projectSetup.agentField")} hint={t("projectSetup.agentHint")}>
+                <Picker
+                  search={setup.agents.length > 7}
+                  wrapDescriptions
+                  className={PICKER_WIDTH}
+                  label={t("projectSetup.chooseAgent")}
+                  options={[
+                    {
+                      value: WORKSPACE_DEFAULT,
+                      label: t("projectSetup.workspaceDefault"),
+                      ...(workspaceAgent
+                        ? {
+                            description: t("projectSetup.workspaceDefaultIs", {
+                              agent: workspaceAgent.displayName
+                            })
+                          }
+                        : {})
+                    },
+                    ...agentOptions(setup.agents, reason, ownHint, (entry) =>
+                      share.action("agent", entry, entry.displayName)
+                    )
+                  ]}
+                  value={agent ?? WORKSPACE_DEFAULT}
+                  onValueChange={(value) =>
+                    setAgent(value === WORKSPACE_DEFAULT ? undefined : value)
                   }
-                  {...(chosenAgent
-                    ? { leading: <Avatar kind="agent" name={chosenAgent.displayName} size="sm" /> }
-                    : {})}
-                />
-              </Picker>
-            </Field>
-            {!agentApplies ? (
-              <Banner layout="line" tone="warning" data-testid="project-setup-agent-unavailable">
-                {t("projectSetup.agentUnavailable", {
-                  agent: chosenAgent?.displayName ?? agent ?? ""
-                })}
-              </Banner>
-            ) : null}
-            <section className="grid gap-3" aria-labelledby="project-setup-skills">
-              <div className="grid gap-1">
-                <h3 id="project-setup-skills" className="text-label font-medium">
-                  {t("projectSetup.skillsField")}
-                </h3>
-                <p className="text-caption text-muted-foreground">
-                  {t("projectSetup.skillsHint", { max })}
-                </p>
-              </div>
-              {skills.length === 0 ? (
-                <p className="text-body text-muted-foreground">{t("projectSetup.noSkills")}</p>
-              ) : (
-                <ul
-                  aria-label={t("projectSetup.skillsField")}
-                  className="flex flex-wrap gap-2"
-                  data-testid="project-setup-skills"
                 >
-                  {skills.map((name) => {
-                    const skill = skillByName.get(name);
-                    const title = skill?.title || name;
-                    const applies = skill !== undefined && usable(skill);
-                    return (
-                      <li key={name} data-state={applies ? "applies" : "unavailable"}>
-                        <Chip
-                          leading={<SkillIcon icon={skill?.icon} size="sm" />}
-                          className={cn(!applies && "text-muted-foreground line-through")}
-                          onRemove={() => setSkills(skills.filter((entry) => entry !== name))}
-                        >
-                          {applies ? title : t("projectSetup.unavailableChip", { name: title })}
-                        </Chip>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {unavailableSkills.length > 0 ? (
-                <Banner layout="line" tone="warning" data-testid="project-setup-skills-unavailable">
-                  {t("projectSetup.skillsUnavailable", {
-                    skills: unavailableSkills
-                      .map((name) => skillByName.get(name)?.title || name)
-                      .join(", ")
+                  <PickerButton
+                    label={t("projectSetup.agentField")}
+                    placeholder={t("projectSetup.chooseAgent")}
+                    data-testid="project-setup-agent"
+                    value={
+                      agent === undefined
+                        ? t("projectSetup.workspaceDefault")
+                        : (chosenAgent?.displayName ?? agent)
+                    }
+                    {...(chosenAgent
+                      ? {
+                          leading: <Avatar kind="agent" name={chosenAgent.displayName} size="sm" />
+                        }
+                      : {})}
+                  />
+                </Picker>
+              </Field>
+              {!agentApplies ? (
+                <Banner layout="line" tone="warning" data-testid="project-setup-agent-unavailable">
+                  {t("projectSetup.agentUnavailable", {
+                    agent: chosenAgent?.displayName ?? agent ?? ""
                   })}
                 </Banner>
               ) : null}
-              <div>
-                <Picker
-                  multiple
-                  search
-                  wrapDescriptions
-                  className={PICKER_WIDTH}
-                  label={t("projectSetup.chooseSkills")}
-                  options={[
-                    ...setup.skillChoices.filter(usable).map((skill) => ({
-                      value: skill.name,
-                      label: skill.title || skill.name,
-                      ...(skill.own
-                        ? { description: ownHint }
-                        : skill.summary
-                          ? { description: skill.summary }
-                          : {}),
-                      keywords: skill.name,
-                      leading: <SkillIcon icon={skill.icon} />
-                    })),
-                    ...setup.skillChoices
-                      .filter((skill) => !usable(skill))
-                      .map((skill) => {
-                        const action = share.action("skill", skill, skill.title || skill.name);
-                        return {
-                          value: skill.name,
-                          label: skill.title || skill.name,
-                          disabled: true,
-                          disabledReason: reason,
-                          ...(action ? { disabledAction: action } : {}),
-                          keywords: skill.name,
-                          leading: <SkillIcon icon={skill.icon} />
-                        };
-                      })
-                  ]}
-                  value={skills}
-                  onValueChange={(next) => setSkills(next.slice(0, max))}
-                >
-                  <PickerButton
-                    label={t("projectSetup.skillsField")}
-                    placeholder={t("projectSetup.chooseSkills")}
-                    data-testid="project-setup-add-skills"
-                    value={undefined}
-                  />
-                </Picker>
-              </div>
-            </section>
-          </>
-        )}
+              <section className="grid gap-3" aria-labelledby="project-setup-skills">
+                <div className="grid gap-1">
+                  <h3 id="project-setup-skills" className="text-label font-medium">
+                    {t("projectSetup.skillsField")}
+                  </h3>
+                  <p className="text-caption text-muted-foreground">
+                    {t("projectSetup.skillsHint", { max })}
+                  </p>
+                </div>
+                {skills.length === 0 ? (
+                  <p className="text-body text-muted-foreground">{t("projectSetup.noSkills")}</p>
+                ) : (
+                  <ul
+                    aria-label={t("projectSetup.skillsField")}
+                    className="flex flex-wrap gap-2"
+                    data-testid="project-setup-skills"
+                  >
+                    {skills.map((name) => {
+                      const skill = skillByName.get(name);
+                      const title = skill?.title || name;
+                      const applies = skill !== undefined && usable(skill);
+                      return (
+                        <li key={name} data-state={applies ? "applies" : "unavailable"}>
+                          <Chip
+                            leading={<SkillIcon icon={skill?.icon} size="sm" />}
+                            className={cn(!applies && "text-muted-foreground line-through")}
+                            onRemove={() => setSkills(skills.filter((entry) => entry !== name))}
+                          >
+                            {applies ? title : t("projectSetup.unavailableChip", { name: title })}
+                          </Chip>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {unavailableSkills.length > 0 ? (
+                  <Banner
+                    layout="line"
+                    tone="warning"
+                    data-testid="project-setup-skills-unavailable"
+                  >
+                    {t("projectSetup.skillsUnavailable", {
+                      skills: unavailableSkills
+                        .map((name) => skillByName.get(name)?.title || name)
+                        .join(", ")
+                    })}
+                  </Banner>
+                ) : null}
+                <div>
+                  <Picker
+                    multiple
+                    search
+                    wrapDescriptions
+                    className={PICKER_WIDTH}
+                    label={t("projectSetup.chooseSkills")}
+                    options={[
+                      ...setup.skillChoices.filter(usable).map((skill) => ({
+                        value: skill.name,
+                        label: skill.title || skill.name,
+                        ...(skill.own
+                          ? { description: ownHint }
+                          : skill.summary
+                            ? { description: skill.summary }
+                            : {}),
+                        keywords: skill.name,
+                        leading: <SkillIcon icon={skill.icon} />
+                      })),
+                      ...setup.skillChoices
+                        .filter((skill) => !usable(skill))
+                        .map((skill) => {
+                          const action = share.action("skill", skill, skill.title || skill.name);
+                          return {
+                            value: skill.name,
+                            label: skill.title || skill.name,
+                            disabled: true,
+                            disabledReason: reason,
+                            ...(action ? { disabledAction: action } : {}),
+                            keywords: skill.name,
+                            leading: <SkillIcon icon={skill.icon} />
+                          };
+                        })
+                    ]}
+                    value={skills}
+                    onValueChange={(next) => setSkills(next.slice(0, max))}
+                  >
+                    <PickerButton
+                      label={t("projectSetup.skillsField")}
+                      placeholder={t("projectSetup.chooseSkills")}
+                      data-testid="project-setup-add-skills"
+                      value={undefined}
+                    />
+                  </Picker>
+                </div>
+              </section>
+            </>
+          )}
+        </ReadView>
       </div>
       {share.dialog}
     </Drawer>

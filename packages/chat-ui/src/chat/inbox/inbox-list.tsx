@@ -2,13 +2,12 @@ import { CircleHelp } from "lucide-react";
 import type { ApprovalRequestView } from "@work-shape/catalyst-api-client";
 import {
   Avatar,
-  Button,
   EmptyState,
-  InlineError,
   List,
   ListRow,
+  ReadView,
   ScopeChip,
-  SkeletonList
+  type Read
 } from "@work-shape/catalyst-ui";
 import type { InboxWorkspace } from "../approvals/approval-revision-host";
 import { ApprovalStatusBadge } from "../approvals/approval-status-badge";
@@ -54,97 +53,101 @@ export function InboxList({
   const { locale, t } = useTranslation();
   const kindOf = useInboxItemKindLookup();
 
-  if (state.status === "loading") {
-    return <SkeletonList rows={3} />;
-  }
-  if (state.status === "error") {
-    return (
-      <InlineError>
-        {t("inbox.loadFailed")}{" "}
-        <Button variant="link" size="sm" className="px-0" onClick={state.onRetry}>
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
-  if (state.items.length === 0) {
-    return (
-      <EmptyState data-testid="inbox-empty">
-        {t(filtered ? "inbox.emptyFiltered" : inboxTabEmptyKeys[tab])}
-      </EmptyState>
-    );
-  }
+  const read: Read<readonly ApprovalRequestView[]> =
+    state.status === "error"
+      ? { status: "error", retry: state.onRetry }
+      : state.status === "loading"
+        ? state
+        : { status: "ready", data: state.items };
 
   const titleOf = (item: ApprovalRequestView) =>
     kindOf(item.kind)?.heading?.(item, t) ??
     (item.summary.trim() || t(kindOf(item.kind)?.label ?? "inbox.kindUnknown"));
-  const alike = inboxRowsAlike(
-    state.items.map((item) => ({
-      id: item.id,
-      title: titleOf(item),
-      requesterId: item.requestedBy.id
-    }))
-  );
+  const rows = (items: readonly ApprovalRequestView[]) => {
+    const alike = inboxRowsAlike(
+      items.map((item) => ({
+        id: item.id,
+        title: titleOf(item),
+        requesterId: item.requestedBy.id
+      }))
+    );
+
+    return (
+      <List data-testid="inbox-list" data-tab={tab}>
+        {items.map((item) => {
+          const kind = kindOf(item.kind);
+          const KindIcon = kind?.itemIcon?.(item) ?? kind?.icon ?? CircleHelp;
+          const agentName = item.origin?.agentName;
+          const requester = personName(item.requestedBy.displayLabel, t);
+          const agentLabel = agentName ? (agentDisplayName?.(agentName) ?? agentName) : undefined;
+          const asked =
+            kind?.asked?.(item, t, agentLabel) ??
+            (agentLabel ? `${requester} ${t("inbox.via", { agent: agentLabel })}` : requester);
+          const detail = kind?.rowDetail?.(item, t);
+          // Two requests alike in title and requester are told apart by when each was asked.
+          const askedAt = alike.has(item.id)
+            ? formatMomentShort(item.createdAt, locale)
+            : undefined;
+          const workspace = workspaceOf?.(item);
+          return (
+            <ListRow
+              key={item.id}
+              data-testid="inbox-row"
+              data-item-id={item.id}
+              leading={<KindIcon className="size-4 text-muted-foreground" aria-hidden="true" />}
+              title={titleOf(item)}
+              chips={
+                <>
+                  {workspace ? (
+                    <ScopeChip
+                      scope="workspace"
+                      size="sm"
+                      name={workspace.name}
+                      emoji={workspace.emoji}
+                    />
+                  ) : null}
+                  {
+                    // The decided list mixes outcomes, and a person's own list mixes all states.
+                    // In To decide every row is pending, so the state would say nothing.
+                    tab === "to_decide" ? null : (
+                      <ApprovalStatusBadge
+                        status={item.status}
+                        applyResult={item.applyResult}
+                        confirmation={isInboxConfirmation(item)}
+                        notice={kind?.handled === true}
+                        size="sm"
+                      />
+                    )
+                  }
+                </>
+              }
+              descriptionLeading={<Avatar kind="person" name={requester} size="xs" />}
+              description={[asked, detail, askedAt].filter(Boolean).join(" · ")}
+              time={
+                <time dateTime={tab === "decided" ? item.updatedAt : item.createdAt}>
+                  {formatInboxAge(tab === "decided" ? item.updatedAt : item.createdAt, locale, now)}
+                </time>
+              }
+              selected={item.id === selectedItemId}
+              onClick={() => onOpenItem(item.id)}
+            />
+          );
+        })}
+      </List>
+    );
+  };
 
   return (
-    <List data-testid="inbox-list" data-tab={tab}>
-      {state.items.map((item) => {
-        const kind = kindOf(item.kind);
-        const KindIcon = kind?.itemIcon?.(item) ?? kind?.icon ?? CircleHelp;
-        const agentName = item.origin?.agentName;
-        const requester = personName(item.requestedBy.displayLabel, t);
-        const agentLabel = agentName ? (agentDisplayName?.(agentName) ?? agentName) : undefined;
-        const asked =
-          kind?.asked?.(item, t, agentLabel) ??
-          (agentLabel ? `${requester} ${t("inbox.via", { agent: agentLabel })}` : requester);
-        const detail = kind?.rowDetail?.(item, t);
-        // Two requests alike in title and requester are told apart by when each was asked.
-        const askedAt = alike.has(item.id) ? formatMomentShort(item.createdAt, locale) : undefined;
-        const workspace = workspaceOf?.(item);
-        return (
-          <ListRow
-            key={item.id}
-            data-testid="inbox-row"
-            data-item-id={item.id}
-            leading={<KindIcon className="size-4 text-muted-foreground" aria-hidden="true" />}
-            title={titleOf(item)}
-            chips={
-              <>
-                {workspace ? (
-                  <ScopeChip
-                    scope="workspace"
-                    size="sm"
-                    name={workspace.name}
-                    emoji={workspace.emoji}
-                  />
-                ) : null}
-                {
-                  // The decided list mixes outcomes, and a person's own list mixes all states.
-                  // In To decide every row is pending, so the state would say nothing.
-                  tab === "to_decide" ? null : (
-                    <ApprovalStatusBadge
-                      status={item.status}
-                      applyResult={item.applyResult}
-                      confirmation={isInboxConfirmation(item)}
-                      notice={kind?.handled === true}
-                      size="sm"
-                    />
-                  )
-                }
-              </>
-            }
-            descriptionLeading={<Avatar kind="person" name={requester} size="xs" />}
-            description={[asked, detail, askedAt].filter(Boolean).join(" · ")}
-            time={
-              <time dateTime={tab === "decided" ? item.updatedAt : item.createdAt}>
-                {formatInboxAge(tab === "decided" ? item.updatedAt : item.createdAt, locale, now)}
-              </time>
-            }
-            selected={item.id === selectedItemId}
-            onClick={() => onOpenItem(item.id)}
-          />
-        );
-      })}
-    </List>
+    <ReadView
+      read={read}
+      error={t("inbox.loadFailed")}
+      empty={
+        <EmptyState data-testid="inbox-empty">
+          {t(filtered ? "inbox.emptyFiltered" : inboxTabEmptyKeys[tab])}
+        </EmptyState>
+      }
+    >
+      {rows}
+    </ReadView>
   );
 }

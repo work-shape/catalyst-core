@@ -6,10 +6,10 @@ import {
   Checkbox,
   type CheckboxState,
   Dialog,
-  EmptyState,
   FormNotice,
   IconButton,
-  LoadMore
+  LoadMore,
+  ReadView
 } from "@work-shape/catalyst-ui";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import type { KnowledgeBaseSource } from "./knowledge-base-source";
@@ -261,71 +261,89 @@ export function KnowledgeSourceFolderPicker({
             onCheckedChange={(on) => toggle(hereFolder, on)}
           />
         ) : null}
-        {read === undefined || read.status === "failed" || read.status === "refused" ? (
+        {read === undefined || read.status === "refused" ? (
           <FormNotice tone="error">{t("knowledgeSources.pickFailed")}</FormNotice>
-        ) : read.status === "loading" ? (
-          <p className="text-caption text-muted-foreground">{t("knowledgeSources.pickLoading")}</p>
-        ) : read.data.folders.length === 0 ? (
-          <EmptyState layout="inline">{t("knowledgeSources.pickEmpty")}</EmptyState>
         ) : (
-          <ul
-            aria-label={t("knowledgeSources.pickList", { name: here.name })}
-            className="grid max-h-80 min-w-0 overflow-y-auto rounded-md border"
+          <ReadView
+            read={
+              read.status === "ready"
+                ? { status: "ready", data: read.data.folders }
+                : read.status === "failed"
+                  ? { status: "error", retry: read.retry }
+                  : { status: "loading" }
+            }
+            error={t("knowledgeSources.pickFailed")}
+            empty={t("knowledgeSources.pickEmpty")}
+            loading={
+              <p className="text-caption text-muted-foreground">
+                {t("knowledgeSources.pickLoading")}
+              </p>
+            }
           >
-            {read.data.folders.map((folder, index) => {
-              const placed = { id: folder.id, path: [...herePath, folder.name] };
-              const state = folderState(selection, placed);
-              const box = boxOf(state);
-              const line = stateLine(t, state);
-              const lineId = `${rowsId}-${index}`;
-              return (
-                <li
-                  key={folder.id}
-                  className="flex min-h-11 min-w-0 items-center gap-2 border-b px-3 last:border-b-0"
-                  data-knowledge-folder={folder.id}
-                  data-knowledge-folder-state={
-                    box === "indeterminate" ? "some" : box ? "all" : "none"
-                  }
-                >
-                  <Checkbox
-                    aria-label={t("knowledgeSources.pickChoose", { name: folder.name })}
-                    aria-describedby={line === undefined ? undefined : lineId}
-                    checked={box}
-                    disabled={!canToggle(selection, placed)}
-                    onCheckedChange={(on) => toggle(placed, on)}
-                  />
-                  <button
-                    type="button"
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-sm text-left text-body hover:text-foreground focus-visible:focus-ring"
-                    aria-label={t("knowledgeSources.pickOpen", { name: folder.name })}
-                    data-knowledge-folder-open=""
-                    onClick={() => setTrail([...trail, { id: folder.id, name: folder.name }])}
-                  >
-                    <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                    <span
-                      className={
-                        state.state === "out" || state.state === "outAbove"
-                          ? "min-w-0 truncate text-muted-foreground"
-                          : "min-w-0 truncate"
+            {(listed) => (
+              <ul
+                aria-label={t("knowledgeSources.pickList", { name: here.name })}
+                className="grid max-h-80 min-w-0 overflow-y-auto rounded-md border"
+              >
+                {listed.map((folder, index) => {
+                  const placed = { id: folder.id, path: [...herePath, folder.name] };
+                  const state = folderState(selection, placed);
+                  const box = boxOf(state);
+                  const line = stateLine(t, state);
+                  const lineId = `${rowsId}-${index}`;
+                  return (
+                    <li
+                      key={folder.id}
+                      className="flex min-h-11 min-w-0 items-center gap-2 border-b px-3 last:border-b-0"
+                      data-knowledge-folder={folder.id}
+                      data-knowledge-folder-state={
+                        box === "indeterminate" ? "some" : box ? "all" : "none"
                       }
                     >
-                      {folder.name}
-                    </span>
-                    <span
-                      id={line === undefined ? undefined : lineId}
-                      className="min-w-0 flex-1 truncate text-right text-caption text-muted-foreground"
-                    >
-                      {line}
-                    </span>
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-muted-foreground"
-                    />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                      <Checkbox
+                        aria-label={t("knowledgeSources.pickChoose", { name: folder.name })}
+                        aria-describedby={line === undefined ? undefined : lineId}
+                        checked={box}
+                        disabled={!canToggle(selection, placed)}
+                        onCheckedChange={(on) => toggle(placed, on)}
+                      />
+                      <button
+                        type="button"
+                        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-sm text-left text-body hover:text-foreground focus-visible:focus-ring"
+                        aria-label={t("knowledgeSources.pickOpen", { name: folder.name })}
+                        data-knowledge-folder-open=""
+                        onClick={() => setTrail([...trail, { id: folder.id, name: folder.name }])}
+                      >
+                        <Folder
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                        <span
+                          className={
+                            state.state === "out" || state.state === "outAbove"
+                              ? "min-w-0 truncate text-muted-foreground"
+                              : "min-w-0 truncate"
+                          }
+                        >
+                          {folder.name}
+                        </span>
+                        <span
+                          id={line === undefined ? undefined : lineId}
+                          className="min-w-0 flex-1 truncate text-right text-caption text-muted-foreground"
+                        >
+                          {line}
+                        </span>
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </ReadView>
         )}
         {listing?.more ? (
           <LoadMore loading={listing.more.loading} onLoad={listing.more.load} />

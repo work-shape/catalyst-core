@@ -91,7 +91,6 @@ export function DataStoreDraftPage({
       <div className="grid min-w-0 content-start pt-5">
         <DataStoreLead>{description}</DataStoreLead>
         <div className="grid min-w-0 gap-5 border-b pb-6">
-          {head.failure}
           <DataStorePublishSection
             title={title}
             migrations={migrations}

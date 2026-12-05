@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Badge, Button, List, ListRow, LoadError, SkeletonList } from "@work-shape/catalyst-ui";
+import { Badge, List, ListRow, LoadError, ReadView, SkeletonList } from "@work-shape/catalyst-ui";
+import { pagedRead } from "../paged-read";
 import { formatMomentShortZoned } from "../../shared/locale-format";
 import { useTranslation } from "../../shared/i18n";
 import type { WorkflowRunList } from "./workflow-data";
@@ -69,113 +70,109 @@ export function RunsList({
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set());
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3">
-      {runs.failed ? (
+      {/* A page that failed after others were read leaves them in sight. */}
+      {runs.failed && rows !== undefined ? (
         <LoadError onRetry={runs.retry}>{t("workflows.runs.listFailed")}</LoadError>
       ) : null}
-      {rows === undefined ? (
-        runs.failed ? null : (
-          <SkeletonList rows={loadingRows} />
-        )
-      ) : rows.length === 0 ? (
-        <p className="text-body text-muted-foreground">{empty}</p>
-      ) : (
-        <List aria-label={t("workflows.sectionRuns")}>
-          {runsListEntries(rows).map((entry) => {
-            if (entry.kind === "group") {
-              const root = entry.group.rootRunId;
-              return (
-                <RunGroupRow
-                  key={`group:${root}`}
-                  group={entry.group}
-                  open={openGroups.has(root)}
-                  onOpenChange={(next) =>
-                    setOpenGroups((current) => {
-                      const changed = new Set(current);
-                      if (next) changed.add(root);
-                      else changed.delete(root);
-                      return changed;
-                    })
-                  }
-                  workspaceId={workspaceId}
-                  now={now}
-                  onOpenRoute={onOpenRoute}
-                />
-              );
-            }
-            if (entry.kind === "run") {
-              return (
-                <RunRow
-                  key={entry.run.id}
-                  run={entry.run}
-                  workspaceId={workspaceId}
-                  now={now}
-                  onOpenRoute={onOpenRoute}
-                />
-              );
-            }
-            const newest = entry.runs[0];
-            const oldest = entry.runs[entry.runs.length - 1];
-            // A stretch grows at either end as runs arrive or older pages load: it stays open
-            // while any run it held was open.
-            const open = entry.runs.some((run) => unfolded.has(run.id));
-            const label = t("workflows.runs.emptyGroup", {
-              count: new Intl.NumberFormat(locale).format(entry.runs.length)
-            });
-            return (
-              <ListRow
-                key={`empty:${oldest?.id ?? ""}`}
-                data-empty-runs={entry.runs.length}
-                expandable
-                expanded={open}
-                onExpandedChange={(next) =>
-                  setUnfolded((current) => {
-                    const changed = new Set(current);
-                    for (const run of entry.runs) {
-                      if (next) changed.add(run.id);
-                      else changed.delete(run.id);
-                    }
-                    return changed;
-                  })
-                }
-                title={label}
-                description={
-                  newest === undefined || oldest === undefined
-                    ? undefined
-                    : t("workflows.runs.emptyGroupLine", {
-                        from: formatMomentShortZoned(oldest.createdAt, locale),
-                        to: formatMomentShortZoned(newest.createdAt, locale)
-                      })
-                }
-                // Only runs without failed runs below them fold (`foldEmptyRuns`), so the
-                // group's state is a plain done.
-                chips={<RunStateBadge status="done" withFailedEntries={false} />}
-              >
-                <List aria-label={label}>
-                  {entry.runs.map((run) => (
-                    <RunRow
-                      key={run.id}
-                      run={run}
+      <ReadView
+        read={pagedRead({ ...runs, failed: runs.failed && rows === undefined }, rows)}
+        error={t("workflows.runs.listFailed")}
+        loading={<SkeletonList rows={loadingRows} />}
+        moreLabel={t("workflows.showMore")}
+      >
+        {(listed) =>
+          listed.length === 0 ? (
+            <p className="text-body text-muted-foreground">{empty}</p>
+          ) : (
+            <List aria-label={t("workflows.sectionRuns")}>
+              {runsListEntries(listed).map((entry) => {
+                if (entry.kind === "group") {
+                  const root = entry.group.rootRunId;
+                  return (
+                    <RunGroupRow
+                      key={`group:${root}`}
+                      group={entry.group}
+                      open={openGroups.has(root)}
+                      onOpenChange={(next) =>
+                        setOpenGroups((current) => {
+                          const changed = new Set(current);
+                          if (next) changed.add(root);
+                          else changed.delete(root);
+                          return changed;
+                        })
+                      }
                       workspaceId={workspaceId}
                       now={now}
                       onOpenRoute={onOpenRoute}
                     />
-                  ))}
-                </List>
-              </ListRow>
-            );
-          })}
-        </List>
-      )}
-      {runs.hasMore ? (
-        <Button
-          variant="outline"
-          className="justify-self-start"
-          loading={runs.loadingMore}
-          onClick={runs.loadMore}
-        >
-          {t("workflows.showMore")}
-        </Button>
-      ) : null}
+                  );
+                }
+                if (entry.kind === "run") {
+                  return (
+                    <RunRow
+                      key={entry.run.id}
+                      run={entry.run}
+                      workspaceId={workspaceId}
+                      now={now}
+                      onOpenRoute={onOpenRoute}
+                    />
+                  );
+                }
+                const newest = entry.runs[0];
+                const oldest = entry.runs[entry.runs.length - 1];
+                // A stretch grows at either end as runs arrive or older pages load: it stays open
+                // while any run it held was open.
+                const open = entry.runs.some((run) => unfolded.has(run.id));
+                const label = t("workflows.runs.emptyGroup", {
+                  count: new Intl.NumberFormat(locale).format(entry.runs.length)
+                });
+                return (
+                  <ListRow
+                    key={`empty:${oldest?.id ?? ""}`}
+                    data-empty-runs={entry.runs.length}
+                    expandable
+                    expanded={open}
+                    onExpandedChange={(next) =>
+                      setUnfolded((current) => {
+                        const changed = new Set(current);
+                        for (const run of entry.runs) {
+                          if (next) changed.add(run.id);
+                          else changed.delete(run.id);
+                        }
+                        return changed;
+                      })
+                    }
+                    title={label}
+                    description={
+                      newest === undefined || oldest === undefined
+                        ? undefined
+                        : t("workflows.runs.emptyGroupLine", {
+                            from: formatMomentShortZoned(oldest.createdAt, locale),
+                            to: formatMomentShortZoned(newest.createdAt, locale)
+                          })
+                    }
+                    // Only runs without failed runs below them fold (`foldEmptyRuns`), so the
+                    // group's state is a plain done.
+                    chips={<RunStateBadge status="done" withFailedEntries={false} />}
+                  >
+                    <List aria-label={label}>
+                      {entry.runs.map((run) => (
+                        <RunRow
+                          key={run.id}
+                          run={run}
+                          workspaceId={workspaceId}
+                          now={now}
+                          onOpenRoute={onOpenRoute}
+                        />
+                      ))}
+                    </List>
+                  </ListRow>
+                );
+              })}
+            </List>
+          )
+        }
+      </ReadView>
     </div>
   );
 }

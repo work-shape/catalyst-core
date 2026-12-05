@@ -402,9 +402,8 @@ function generalView(
       workspace: collaborationWorkspace,
       otherOwnerExists,
       errorMessage: undefined,
-      leavePending: false,
       onSave: async () => undefined,
-      onLeave: noop,
+      onLeave: async () => undefined,
       onRequestDelete: noop
     })
   );
@@ -437,7 +436,7 @@ function membersView(
       onMemberCandidateSearchChange: noop,
       onAddMember: noop,
       onChangeMemberRole: noop,
-      onRemoveMember: noop,
+      onRemoveMember: async () => undefined,
       onApproveAccessRequest: noop,
       onDeclineAccessRequest: noop
     })
@@ -535,8 +534,7 @@ describe("Workspace pages of Settings", () => {
       membersLoadProblem: { message: "Fehlgeschlagen.", refused: false, retry: noop }
     });
     expect(failed).toContain("Fehlgeschlagen.");
-    expect(failed).toContain('data-tone="danger"');
-    expect(failed).toContain("Erneut versuchen");
+    expect(failed).toMatch(/data-load-error[^>]*>.*<button[^>]*>Try again<\/button>/);
 
     const refusal = "Du darfst das nicht sehen.";
     const refused = membersView(sharedCollaborationWorkspace, {
@@ -837,6 +835,7 @@ describe("browse collaboration workspaces dialog", () => {
         loading: false,
         errorMessage: undefined,
         pendingCollaborationWorkspaceId: undefined,
+        onRetry: noop,
         onRequestAccess: noop,
         onClose: noop
       })

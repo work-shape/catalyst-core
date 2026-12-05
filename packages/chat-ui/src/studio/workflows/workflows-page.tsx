@@ -15,9 +15,9 @@ import {
   EmptyState,
   FilterBar,
   LoadError,
-  LoadMore,
   Page,
   PageHeader,
+  ReadView,
   SegmentedControl,
   SegmentedControlItem,
   SkeletonList
@@ -27,6 +27,7 @@ import { formatDateTime } from "../../shared/locale-format";
 import { useTranslation } from "../../shared/i18n";
 import { BuildWithAgentDialog } from "../build-with-agent-dialog";
 import { BuildWithAgentEmptyState, type BuildWithAgentCopy } from "../build-with-agent-empty";
+import { pagedRead } from "../paged-read";
 import { RouteLink } from "../route-link";
 import { useStartRun } from "./start-run";
 import { WorkflowAppCallers } from "./workflow-app-callers";
@@ -166,86 +167,88 @@ export function WorkflowsPageView({
           // answered with none. While it loads, New stands: making one never waits for the list.
           primaryAction={listedNone ? undefined : newButton}
         />
-        {list.failed ? (
+        {/* A page that failed after others were read leaves them in sight. */}
+        {list.failed && rows !== undefined ? (
           <div className="mb-4">
             <LoadError onRetry={list.retry}>{t("workflows.listFailed")}</LoadError>
           </div>
         ) : null}
-        {rows === undefined ? (
-          list.failed ? null : (
-            <SkeletonList rows={4} />
-          )
-        ) : listedNone ? (
-          <BuildWithAgentEmptyState
-            icon={<Workflow aria-hidden="true" />}
-            readerText="workflows.emptyReadOnly"
-            copy={WORKFLOW_BUILD}
-            {...(onNew ? { onBuild: onNew } : {})}
-          />
-        ) : (
-          <div className="grid min-w-0 gap-4">
-            {offerKinds ? (
-              <FilterBar
-                filters={
-                  <SegmentedControl
-                    size="sm"
-                    label={t("workflows.kindFilter")}
-                    value={kind}
-                    onValueChange={(value) =>
-                      setKind(value === "data" || value === "process" ? value : "all")
-                    }
-                  >
-                    <SegmentedControlItem value="all" {...counted(rows.length)}>
-                      {t("workflows.kindAll")}
-                    </SegmentedControlItem>
-                    <SegmentedControlItem value="process" {...counted(processCount)}>
-                      {t("workflows.kindProcess")}
-                    </SegmentedControlItem>
-                    <SegmentedControlItem value="data" {...counted(dataCount)}>
-                      {t("workflows.kindData")}
-                    </SegmentedControlItem>
-                  </SegmentedControl>
-                }
-              />
-            ) : null}
-            {shown === undefined || shown.length === 0 ? (
-              // A page read empty with more behind it waits for Show more; a kind says it has none.
-              kind === "all" ? null : (
-                <EmptyState layout="inline">
-                  {t(kind === "data" ? "workflows.kindDataEmpty" : "workflows.kindProcessEmpty")}
-                </EmptyState>
-              )
-            ) : (
-              <ul
-                aria-label={t("workflows.title")}
-                className="grid grid-cols-1 gap-4 @2xl:grid-cols-2"
-              >
-                {shown.map((workflow) => (
-                  <li key={workflow.id} className="flex min-w-0">
-                    <WorkflowCard
-                      workflow={workflow}
-                      workspaceId={workspaceId}
-                      {...(workspaceName === undefined ? {} : { workspaceName })}
-                      now={now}
-                      canStart={runsAvailable && startOffered(workflow)}
-                      runsShown={runsAvailable && readsRuns(workflow)}
-                      onOpenRoute={onOpenRoute}
-                      onStart={() => onStart(workflow)}
+        <div className="grid min-w-0 gap-4">
+          <ReadView
+            read={pagedRead({ ...list, failed: list.failed && rows === undefined }, rows)}
+            error={t("workflows.listFailed")}
+            loading={<SkeletonList rows={4} />}
+            moreLabel={t("workflows.showMore")}
+          >
+            {(listed) =>
+              listedNone ? (
+                <BuildWithAgentEmptyState
+                  icon={<Workflow aria-hidden="true" />}
+                  readerText="workflows.emptyReadOnly"
+                  copy={WORKFLOW_BUILD}
+                  {...(onNew ? { onBuild: onNew } : {})}
+                />
+              ) : (
+                <>
+                  {offerKinds ? (
+                    <FilterBar
+                      filters={
+                        <SegmentedControl
+                          size="sm"
+                          label={t("workflows.kindFilter")}
+                          value={kind}
+                          onValueChange={(value) =>
+                            setKind(value === "data" || value === "process" ? value : "all")
+                          }
+                        >
+                          <SegmentedControlItem value="all" {...counted(listed.length)}>
+                            {t("workflows.kindAll")}
+                          </SegmentedControlItem>
+                          <SegmentedControlItem value="process" {...counted(processCount)}>
+                            {t("workflows.kindProcess")}
+                          </SegmentedControlItem>
+                          <SegmentedControlItem value="data" {...counted(dataCount)}>
+                            {t("workflows.kindData")}
+                          </SegmentedControlItem>
+                        </SegmentedControl>
+                      }
                     />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {list.hasMore ? (
-              <LoadMore
-                loading={list.loadingMore}
-                onLoad={list.loadMore}
-                label={t("workflows.showMore")}
-                data-workflows-more=""
-              />
-            ) : null}
-          </div>
-        )}
+                  ) : null}
+                  {shown === undefined || shown.length === 0 ? (
+                    // A page read empty with more behind it waits for Show more; a kind says it has none.
+                    kind === "all" ? null : (
+                      <EmptyState layout="inline">
+                        {t(
+                          kind === "data" ? "workflows.kindDataEmpty" : "workflows.kindProcessEmpty"
+                        )}
+                      </EmptyState>
+                    )
+                  ) : (
+                    <ul
+                      aria-label={t("workflows.title")}
+                      className="grid grid-cols-1 gap-4 @2xl:grid-cols-2"
+                    >
+                      {shown.map((workflow) => (
+                        <li key={workflow.id} className="flex min-w-0">
+                          <WorkflowCard
+                            workflow={workflow}
+                            workspaceId={workspaceId}
+                            {...(workspaceName === undefined ? {} : { workspaceName })}
+                            now={now}
+                            canStart={runsAvailable && startOffered(workflow)}
+                            runsShown={runsAvailable && readsRuns(workflow)}
+                            onOpenRoute={onOpenRoute}
+                            onStart={() => onStart(workflow)}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )
+            }
+          </ReadView>
+        </div>
       </Page>
       {briefing && onNew ? (
         <BuildWithAgentDialog

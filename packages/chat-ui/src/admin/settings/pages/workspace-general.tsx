@@ -26,6 +26,7 @@ import {
   useCollaborationWorkspaceActionError,
   useCollaborationWorkspaceDeletionError
 } from "../../../shared/collaboration-workspace/collaboration-workspace-action-error";
+import { collaborationWorkspaceErrorKey } from "../../../shared/collaboration-workspace/collaboration-workspace-errors";
 import { CollaborationWorkspaceAvatar } from "../../../shared/collaboration-workspace/collaboration-workspace-avatar";
 import {
   CollaborationWorkspaceAccentField,
@@ -71,6 +72,7 @@ export function WorkspaceGeneralPage() {
 }
 
 function WorkspaceGeneral({ workspace }: { workspace: CollaborationWorkspaceWithRole }) {
+  const { t } = useTranslation();
   const { user, locale, onWorkspaceLeft, onWorkspaceDeleted } = useSettingsPage();
   const collaborationWorkspaceId = workspace.id;
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -109,7 +111,6 @@ function WorkspaceGeneral({ workspace }: { workspace: CollaborationWorkspaceWith
           label: agent.displayName || agent.name
         }))}
         errorMessage={errorMessage}
-        leavePending={leaveCollaborationWorkspace.isPending}
         onSave={async ({ defaultAgentName, ...update }) => {
           clearError();
           try {
@@ -129,10 +130,10 @@ function WorkspaceGeneral({ workspace }: { workspace: CollaborationWorkspaceWith
         }}
         onLeave={() => {
           clearError();
-          leaveCollaborationWorkspace.mutate(collaborationWorkspaceId, {
-            onSuccess: onWorkspaceLeft,
-            onError: (error) => reportError("leave", error)
-          });
+          return leaveCollaborationWorkspace.mutateAsync(collaborationWorkspaceId).then(
+            () => onWorkspaceLeft(),
+            (error: unknown) => t(collaborationWorkspaceErrorKey("leave", error))
+          );
         }}
         onRequestDelete={() => {
           clearError();
@@ -218,7 +219,6 @@ export function WorkspaceGeneralView({
   agents = [],
   otherOwnerExists,
   errorMessage,
-  leavePending,
   onSave,
   onLeave,
   onRequestDelete
@@ -229,10 +229,10 @@ export function WorkspaceGeneralView({
   /** Another member is an owner, so this owner may leave. */
   otherOwnerExists: boolean;
   errorMessage: string | undefined;
-  leavePending: boolean;
   /** Saves the form. A rejection keeps what is typed as not saved. */
   onSave(values: WorkspaceGeneralValues): Promise<void>;
-  onLeave(): void;
+  /** Leaves the workspace; answers why not where it was refused. */
+  onLeave(): Promise<void | string>;
   onRequestDelete(): void;
 }) {
   const { t } = useTranslation();
@@ -394,11 +394,7 @@ export function WorkspaceGeneralView({
         >
           <div className="flex flex-wrap gap-2">
             {isMember ? (
-              <Button
-                variant="outline"
-                disabled={!canLeave || leavePending}
-                onClick={() => setLeaveOpen(true)}
-              >
+              <Button variant="outline" disabled={!canLeave} onClick={() => setLeaveOpen(true)}>
                 {t("collaborationWorkspaceLeave")}
               </Button>
             ) : null}
@@ -419,11 +415,7 @@ export function WorkspaceGeneralView({
           open
           title={t("collaborationWorkspaceLeaveTitle")}
           confirmLabel={t("collaborationWorkspaceLeaveConfirm")}
-          loading={leavePending}
-          onConfirm={() => {
-            setLeaveOpen(false);
-            onLeave();
-          }}
+          onConfirm={onLeave}
           onClose={() => setLeaveOpen(false)}
         >
           {t("collaborationWorkspaceLeaveDescription", { name: workspace.name })}

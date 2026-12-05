@@ -7,8 +7,11 @@ import {
   Dialog,
   EmptyState,
   PageHeader,
+  ReadView,
   Section,
-  SkeletonList
+  SkeletonList,
+  pagesOf,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useCollaborationWorkspacesQuery } from "../../../shared/api/workspace-queries";
 import { collaborationWorkspaceDisplayName } from "../../../shared/collaboration-workspace/collaboration-workspace-name";
@@ -91,55 +94,53 @@ export function OperationsPage() {
             </p>
           ) : null}
           {/* A refresh that failed leaves the rows that were loaded and says so above them. */}
-          {runsQuery.error ? (
-            <Banner tone="danger">
-              {t(runs ? "operations.refreshFailed" : "operations.loadFailed")}
-            </Banner>
+          {runsQuery.error && runs ? (
+            <Banner tone="danger">{t("operations.refreshFailed")}</Banner>
           ) : null}
-          {!runs ? (
-            runsQuery.error ? null : (
-              <SkeletonList />
-            )
-          ) : runs.length === 0 ? (
-            <EmptyState
-              layout="inline"
-              data-operation-runs-empty
-              action={
-                isOperationRunFilterDefault(applied) ? undefined : (
-                  <Button variant="outline" onClick={() => setFilter(defaultOperationRunFilter)}>
-                    {t("operations.clearFilters")}
-                  </Button>
-                )
-              }
-            >
-              {t(
-                readsEmpty
-                  ? "operations.readsNote"
-                  : isOperationRunFilterDefault(applied)
-                    ? "operations.empty"
-                    : "operations.emptyFiltered"
-              )}
-            </EmptyState>
-          ) : (
-            <OperationRunsTable
-              runs={runs}
-              workspaces={workspaces}
-              onOpen={(row) => setOpen({ id: row.id, row })}
-            />
-          )}
-          {runsQuery.hasNextPage ? (
-            <Button
-              variant="outline"
-              className="justify-self-start"
-              loading={runsQuery.isFetchingNextPage}
-              onClick={() => {
-                // A failed page shows through `runsQuery.error`, so there is nothing to catch here.
-                runsQuery.fetchNextPage().catch(() => undefined);
-              }}
-            >
-              {t("operations.showMore")}
-            </Button>
-          ) : null}
+          <ReadView
+            read={pagesOf(
+              {
+                data: runsQuery.data,
+                isError: runsQuery.isError && !runs,
+                refetch: runsQuery.refetch,
+                hasNextPage: runsQuery.hasNextPage,
+                isFetchingNextPage: runsQuery.isFetchingNextPage,
+                fetchNextPage: runsQuery.fetchNextPage
+              },
+              (page) => page.items
+            )}
+            error={t("operations.loadFailed")}
+            moreLabel={t("operations.showMore")}
+            empty={
+              <EmptyState
+                layout="inline"
+                data-operation-runs-empty
+                action={
+                  isOperationRunFilterDefault(applied) ? undefined : (
+                    <Button variant="outline" onClick={() => setFilter(defaultOperationRunFilter)}>
+                      {t("operations.clearFilters")}
+                    </Button>
+                  )
+                }
+              >
+                {t(
+                  readsEmpty
+                    ? "operations.readsNote"
+                    : isOperationRunFilterDefault(applied)
+                      ? "operations.empty"
+                      : "operations.emptyFiltered"
+                )}
+              </EmptyState>
+            }
+          >
+            {(listed) => (
+              <OperationRunsTable
+                runs={listed}
+                workspaces={workspaces}
+                onOpen={(row) => setOpen({ id: row.id, row })}
+              />
+            )}
+          </ReadView>
         </div>
       </Section>
       <OperationRunDialog
@@ -196,26 +197,32 @@ function OperationRunDialog({
       title={t("operations.detailTitle")}
       onClose={onClose}
     >
-      {shown ? (
-        <div className="grid gap-4">
-          {runQuery.error ? (
-            <Banner tone="danger">{t("operations.detailLoadFailed")}</Banner>
-          ) : null}
-          <OperationRunDetail
-            run={shown}
-            workspaces={workspaces}
-            approvalRequestHref={
-              shown.approvalRequestId
-                ? workspaceRoutePath({ kind: "inbox-item", itemId: shown.approvalRequestId })
-                : undefined
-            }
-          />
-        </div>
-      ) : runQuery.error ? (
-        <Banner tone="danger">{t("operations.detailLoadFailed")}</Banner>
-      ) : (
-        <SkeletonList rows={6} />
-      )}
+      <ReadView
+        read={readOf({
+          data: shown,
+          isError: runQuery.isError && shown === undefined,
+          refetch: runQuery.refetch
+        })}
+        error={t("operations.detailLoadFailed")}
+        loading={<SkeletonList rows={6} />}
+      >
+        {(detail) => (
+          <div className="grid gap-4">
+            {runQuery.error ? (
+              <Banner tone="danger">{t("operations.detailLoadFailed")}</Banner>
+            ) : null}
+            <OperationRunDetail
+              run={detail}
+              workspaces={workspaces}
+              approvalRequestHref={
+                detail.approvalRequestId
+                  ? workspaceRoutePath({ kind: "inbox-item", itemId: detail.approvalRequestId })
+                  : undefined
+              }
+            />
+          </div>
+        )}
+      </ReadView>
     </Dialog>
   );
 }

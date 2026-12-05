@@ -57,7 +57,6 @@ export function ConnectionTestCredentialSection({
   const { locale, t } = useTranslation();
   const [draft, setDraft] = useState<Draft>();
   const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<ActionNotice>();
   const setBy = source.usePersonName?.(testCredential.setBy);
@@ -220,19 +219,17 @@ export function ConnectionTestCredentialSection({
           open={confirming}
           title={t("connections.testCredentialRemoveTitle")}
           confirmLabel={t("connections.testCredentialRemove")}
-          loading={removing}
           onClose={() => setConfirming(false)}
-          onConfirm={() => {
-            setRemoving(true);
-            writes
-              .remove(name)
-              .then(() => {
-                setConfirming(false);
+          onConfirm={() =>
+            writes.remove(name).then(
+              () => {
                 setResult({ tone: "success", text: t("connections.testCredentialRemoved") });
                 written();
-              }, fail("connections.testCredentialRemoveFailed"))
-              .finally(() => setRemoving(false));
-          }}
+              },
+              (error: unknown) =>
+                instanceSentence(error, t) ?? t("connections.testCredentialRemoveFailed")
+            )
+          }
         >
           {t("connections.testCredentialRemoveBody")}
         </ConfirmDialog>

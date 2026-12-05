@@ -134,6 +134,8 @@ export interface UiLabels {
   moreActions: string;
   /** The button of a `LoadError` that reads again what could not be loaded. */
   tryAgain: string;
+  /** What a dialog or a row says of an action that failed without a sentence of its own. */
+  actionFailed: string;
   /** The rows of a `MailPreview`. */
   mailFrom: string;
   mailTo: string;
@@ -269,6 +271,7 @@ export const uiLabelsEn: UiLabels = {
   sectionHasError: "Has an error",
   moreActions: "More actions",
   tryAgain: "Try again",
+  actionFailed: "That did not work. Try again.",
   mailFrom: "From",
   mailTo: "To",
   mailCc: "Cc",
@@ -395,6 +398,7 @@ export const uiLabelsDe: UiLabels = {
   sectionHasError: "Enthält einen Fehler",
   moreActions: "Weitere Aktionen",
   tryAgain: "Erneut versuchen",
+  actionFailed: "Das hat nicht geklappt. Versuche es erneut.",
   mailFrom: "Von",
   mailTo: "An",
   mailCc: "Cc",

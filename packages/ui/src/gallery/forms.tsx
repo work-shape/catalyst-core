@@ -13,6 +13,7 @@ import { NameWithAddress, addressOf, type NameAndAddress } from "../forms/name-w
 import { ProposedValue } from "../forms/proposed-value";
 import { RadioGroup } from "../forms/radio-group";
 import { RenameField } from "../forms/rename-field";
+import { SaveNote, useRowSave } from "../forms/row-save";
 import { SaveBar } from "../forms/save-bar";
 import { Select } from "../forms/select";
 import { SettingsList, SettingsRow } from "../forms/settings-row";
@@ -259,6 +260,42 @@ function SaveBarWhenCleanSample({ text }: { text: GalleryText }) {
         onSave={discard}
       />
     </div>
+  );
+}
+
+/** Rows that each save by themselves: the first goes through, the second is refused. */
+function SaveNoteSamples({ text }: { text: GalleryText }) {
+  const rows = useRowSave();
+  const answers = [
+    { key: "saved", title: text.rowAgent, answer: undefined },
+    { key: "refused", title: text.rowWorkflow, answer: text.errorMessage }
+  ];
+  return (
+    <Samples>
+      <div className="grid w-full max-w-sm gap-4">
+        {answers.map(({ key, title, answer }) => (
+          <div key={key} className="grid gap-1">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-body">{title}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={rows.stateOf(key).pending}
+                onClick={() =>
+                  rows.save(
+                    key,
+                    () => new Promise((resolve) => setTimeout(() => resolve(answer), 400))
+                  )
+                }
+              >
+                {text.save}
+              </Button>
+            </div>
+            <SaveNote state={rows.stateOf(key)} saved={text.noticeSaved} />
+          </div>
+        ))}
+      </div>
+    </Samples>
   );
 }
 
@@ -542,6 +579,11 @@ export const formsGallery: GalleryGroup = {
       name: "SaveBar",
       components: ["SaveBar"],
       render: (text) => <SaveBarSamples text={text} />
+    },
+    {
+      name: "SaveNote",
+      components: ["SaveNote"],
+      render: (text) => <SaveNoteSamples text={text} />
     }
   ]
 };

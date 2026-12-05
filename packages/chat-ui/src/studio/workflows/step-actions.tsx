@@ -1,7 +1,6 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Ellipsis } from "lucide-react";
 import {
-  Banner,
   Button,
   ConfirmDialog,
   Dialog,
@@ -83,7 +82,6 @@ export function DeleteStepDialog({
   onOpenStep(id: string): void;
 }) {
   const { t, locale } = useTranslation();
-  const [refused, setRefused] = useState<string>();
   const answer = useRef<HTMLButtonElement>(null);
   const step = findStep(editing.manifest, stepId);
   if (step === undefined) return null;
@@ -134,36 +132,27 @@ export function DeleteStepDialog({
       title={t("workflows.delete.title", { name })}
       confirmLabel={t("workflows.delete.confirm")}
       tone="danger"
-      loading={editing.saving}
-      onConfirm={() => {
-        setRefused(undefined);
-        editing
-          .commit({ kind: "delete", step: stepId })
-          .then((sentence) => {
-            if (sentence === undefined) onDeleted();
-            else setRefused(sentence);
-          })
-          .catch(() => undefined);
-      }}
+      onConfirm={() =>
+        editing.commit({ kind: "delete", step: stepId }).then((sentence) => {
+          if (sentence === undefined) {
+            onDeleted();
+            return undefined;
+          }
+          return `${t("workflows.delete.refused", { name })} ${sentence}`;
+        })
+      }
       onClose={onClose}
     >
-      <div className="grid gap-3">
-        <p>
-          {t("workflows.delete.body")}
-          {inside === 0
-            ? null
-            : ` ${
-                inside === 1
-                  ? t("workflows.delete.withStep")
-                  : t("workflows.delete.withSteps", { count: String(inside) })
-              }`}
-        </p>
-        {refused === undefined ? null : (
-          <Banner tone="danger" layout="inline" title={t("workflows.delete.refused", { name })}>
-            {refused}
-          </Banner>
-        )}
-      </div>
+      <p>
+        {t("workflows.delete.body")}
+        {inside === 0
+          ? null
+          : ` ${
+              inside === 1
+                ? t("workflows.delete.withStep")
+                : t("workflows.delete.withSteps", { count: String(inside) })
+            }`}
+      </p>
     </ConfirmDialog>
   );
 }

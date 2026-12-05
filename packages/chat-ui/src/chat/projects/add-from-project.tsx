@@ -1,14 +1,6 @@
 import { FolderOpen } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import {
-  Button,
-  Dialog,
-  EmptyState,
-  FormNotice,
-  IconButton,
-  InlineError,
-  SkeletonList
-} from "@work-shape/catalyst-ui";
+import { EmptyState, FormDialog, IconButton, readOf, ReadView } from "@work-shape/catalyst-ui";
 import { useAddFromProjectMutation, useProjectFilesQuery } from "../../shared/api/project-files";
 import { useTranslation } from "../../shared/i18n";
 import { apiErrorCode, apiErrorReason } from "../../shared/workspace-utils";
@@ -92,69 +84,51 @@ function AddFromProjectDialog({
   const files = useProjectFilesQuery(projectId);
   const add = useAddFromProjectMutation(conversationId, t("projectFiles.held"));
 
-  const error = add.error
-    ? apiErrorCode(add.error) === "VALIDATION_FAILED" &&
-      apiErrorReason(add.error) === "project_audience_wider"
+  const failureText = (error: unknown) =>
+    apiErrorCode(error) === "VALIDATION_FAILED" &&
+    apiErrorReason(error) === "project_audience_wider"
       ? t("projectFiles.audienceWider")
-      : add.error instanceof Error && add.error.message === t("projectFiles.held")
+      : error instanceof Error && error.message === t("projectFiles.held")
         ? t("projectFiles.held")
-        : t("projectFiles.addFailed")
-    : undefined;
+        : t("projectFiles.addFailed");
 
   return (
-    <Dialog
+    <FormDialog
       open
       size="md"
       title={t("projectFiles.addFromProject")}
       description={t("projectFiles.addFromProjectDescription")}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button
-            data-testid="add-from-project-confirm"
-            loading={add.isPending}
-            disabled={!path}
-            onClick={() => {
-              if (!path) return;
-              add.mutate(
-                { projectId, path, ...(agentName ? { agentName } : {}) },
-                { onSuccess: onClose }
-              );
-            }}
-          >
-            {t("projectFiles.add")}
-          </Button>
-        </>
+      submitLabel={t("projectFiles.add")}
+      submitDisabled={!path}
+      className="gap-4"
+      data-testid="add-from-project-dialog"
+      onSubmit={() =>
+        path
+          ? add
+              .mutateAsync({ projectId, path, ...(agentName ? { agentName } : {}) })
+              .then(() => undefined, failureText)
+          : undefined
       }
+      onClose={onClose}
     >
-      <div className="grid gap-4" data-testid="add-from-project-dialog">
-        <div className="grid gap-2">
-          <span className="text-label font-medium">{t("projectFiles.fieldFile")}</span>
-          {files.isPending ? (
-            <SkeletonList rows={3} />
-          ) : files.isError ? (
-            <InlineError>{t("projectFiles.listFailed")}</InlineError>
-          ) : files.data.items.length === 0 ? (
-            <EmptyState>{t("projectFiles.noFiles")}</EmptyState>
-          ) : (
+      <div className="grid gap-2">
+        <span className="text-label font-medium">{t("projectFiles.fieldFile")}</span>
+        <ReadView
+          read={readOf(files, (data) => data.items)}
+          error={t("projectFiles.listFailed")}
+          empty={<EmptyState>{t("projectFiles.noFiles")}</EmptyState>}
+        >
+          {(items) => (
             <div className="max-h-[40dvh] overflow-y-auto">
               <ProjectFileTree
-                files={files.data.items}
+                files={items}
                 selectedPath={path}
                 onOpen={(file) => setPath(file.path)}
               />
             </div>
           )}
-        </div>
-        {error ? (
-          <FormNotice tone="error" data-testid="add-from-project-error">
-            {error}
-          </FormNotice>
-        ) : null}
+        </ReadView>
       </div>
-    </Dialog>
+    </FormDialog>
   );
 }

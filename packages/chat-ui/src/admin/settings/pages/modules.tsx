@@ -2,15 +2,16 @@ import { useQuery } from "@tanstack/react-query";
 import type { InstanceModule } from "@work-shape/catalyst-api-client";
 import {
   Badge,
-  Banner,
   PageHeader,
+  ReadView,
   SkeletonList,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
-  TableRow
+  TableRow,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../../shared/i18n";
 import { moduleTexts } from "../../../shared/module-texts";
@@ -35,13 +36,18 @@ export function ModulesPage() {
       <PageHeader title={t("modules.title")} description={t("modules.description")} />
       <div className="grid gap-4">
         <OperatorManaged>{t("modules.operatorManaged")}</OperatorManaged>
-        {modules ? (
-          <ModuleTable modules={modules} />
-        ) : modulesQuery.error ? (
-          <Banner tone="danger">{t("modules.loadFailed")}</Banner>
-        ) : (
-          <SkeletonList rows={4} />
-        )}
+        {/* A refresh that failed leaves the table that was loaded. */}
+        <ReadView
+          read={readOf({
+            data: modules,
+            isError: modulesQuery.isError && modules === undefined,
+            refetch: modulesQuery.refetch
+          })}
+          error={t("modules.loadFailed")}
+          loading={<SkeletonList rows={4} />}
+        >
+          {(listed) => <ModuleTable modules={listed} />}
+        </ReadView>
       </div>
     </>
   );

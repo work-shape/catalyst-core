@@ -208,8 +208,6 @@ export function OwnMailboxCard({ row }: { row: OwnServerRow }) {
   const invalidate = useInvalidatePersonalConnections();
   const [typing, setTyping] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [problem, setProblem] = useState<string>();
   const { name } = row;
   const host = ownMailboxShownHost(row.ownServer.host);
   const title = row.title.trim() || host || name;
@@ -218,9 +216,7 @@ export function OwnMailboxCard({ row }: { row: OwnServerRow }) {
   const inMyChats = useInMyChatsSwitch(row);
 
   /** Deletes the mailbox here, and with it the password. Nothing changes at the mail server. */
-  const remove = async () => {
-    setRemoving(true);
-    setProblem(undefined);
+  const remove = async (): Promise<string | undefined> => {
     try {
       const { revision } = await readStored(client, name);
       completedOutput(
@@ -230,12 +226,11 @@ export function OwnMailboxCard({ row }: { row: OwnServerRow }) {
         }),
         t("ownServers.removeFailed")
       );
-      setAsking(false);
+      return undefined;
     } catch {
-      setProblem(t("ownServers.removeFailed"));
+      return t("ownServers.removeFailed");
     } finally {
-      setRemoving(false);
-      await invalidate();
+      invalidate().catch(() => undefined);
     }
   };
 
@@ -303,20 +298,12 @@ export function OwnMailboxCard({ row }: { row: OwnServerRow }) {
         </span>
       </div>
       {inMyChats.problem}
-      {problem ? (
-        <FormNotice tone="error" data-own-mailbox-problem="">
-          {problem}
-        </FormNotice>
-      ) : null}
       <ConfirmDialog
         open={asking}
         tone="danger"
         title={t("ownServers.removeTitle", { title })}
         confirmLabel={t("ownServers.remove")}
-        loading={removing}
-        onConfirm={() => {
-          remove().catch(() => undefined);
-        }}
+        onConfirm={remove}
         onClose={() => setAsking(false)}
       >
         {t("ownMailbox.removeText")}

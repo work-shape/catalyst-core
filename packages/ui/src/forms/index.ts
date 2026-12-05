@@ -36,6 +36,13 @@ export {
   type RadioOption
 } from "./radio-group";
 export { RenameField, type RenameFieldProps, type RenameFieldSize } from "./rename-field";
+export {
+  SaveNote,
+  useRowSave,
+  type RowSave,
+  type RowSaveState,
+  type SaveNoteProps
+} from "./row-save";
 export { SaveBar, type SaveBarMode, type SaveBarWhenClean, type SaveBarProps } from "./save-bar";
 export { Select, type SelectProps } from "./select";
 export {

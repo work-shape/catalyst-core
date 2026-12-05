@@ -1020,6 +1020,7 @@ describe("who holds a custom role", () => {
     const people = {
       users: [person("kai", ["user", reviewers.id]), person("lena", ["user"])],
       failed: false,
+      onRetry: nothing,
       onSetRoles: never
     };
     const page = (role: Role, editor: RoleEditor) =>
