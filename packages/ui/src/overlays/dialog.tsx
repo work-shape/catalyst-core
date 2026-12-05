@@ -22,6 +22,11 @@ export interface DialogProps {
   size?: DialogSize;
   /** What takes the focus on opening, such as the footer's answer. Without it the close button. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /**
+   * The dialog cannot be left for now, as while its action is on its way and the answer is
+   * still to show: Escape, the close button and a press beside it do nothing.
+   */
+  held?: boolean;
   onClose(): void;
   children: ReactNode;
   className?: string;
@@ -36,6 +41,8 @@ interface ModalSurfaceProps {
   describedBy?: string;
   /** What takes the focus on opening, where the first element that can is not the right one. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Escape and a press on the backdrop do nothing for now. */
+  held?: boolean;
   onClose(): void;
   children: ReactNode;
   className?: string;
@@ -70,6 +77,7 @@ export function ModalSurface({
   label,
   describedBy,
   initialFocus,
+  held = false,
   onClose,
   children,
   className
@@ -137,7 +145,7 @@ export function ModalSurface({
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || openSurfaces.at(-1) !== dialog) {
+      if (held || event.key !== "Escape" || event.isComposing || openSurfaces.at(-1) !== dialog) {
         return;
       }
       if (!dialog.querySelector(OPEN_OVERLAY_INSIDE) && hasOverlayOutside(dialog)) {
@@ -147,7 +155,7 @@ export function ModalSurface({
     // On the window, before the listeners of the overlays on the document.
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [onClose, open]);
+  }, [held, onClose, open]);
 
   return (
     <dialog
@@ -164,6 +172,12 @@ export function ModalSurface({
         // The event of a close arrives late: where the dialog was opened again meanwhile, it
         // is the earlier close that speaks, and the dialog stays open.
         if (event.target === event.currentTarget && !event.currentTarget.open) {
+          // A browser closes a dialog on a second Escape whatever the page says: a held one
+          // opens again.
+          if (held && open) {
+            event.currentTarget.showModal();
+            return;
+          }
           if (cancelledRef.current) {
             cancelledRef.current = false;
             return;
@@ -172,16 +186,19 @@ export function ModalSurface({
         }
       }}
       onCancel={(event) => {
-        if (event.target === event.currentTarget) {
-          cancelledRef.current = true;
-          onClose();
+        if (event.target !== event.currentTarget) return;
+        if (held) {
+          event.preventDefault();
+          return;
         }
+        cancelledRef.current = true;
+        onClose();
       }}
       onPointerDown={(event) => {
         pointerStartedOnBackdropRef.current = event.target === dialogRef.current;
       }}
       onClick={(event) => {
-        if (pointerStartedOnBackdropRef.current && event.target === dialogRef.current) {
+        if (!held && pointerStartedOnBackdropRef.current && event.target === dialogRef.current) {
           onClose();
         }
         pointerStartedOnBackdropRef.current = false;
@@ -214,6 +231,7 @@ export function Dialog({
   footer,
   size = "md",
   initialFocus,
+  held = false,
   onClose,
   children,
   className
@@ -229,6 +247,7 @@ export function Dialog({
       describedBy={description === undefined ? undefined : descriptionId}
       {...(initialFocus === undefined ? {} : { initialFocus })}
       className={cn(dialogWidths[size], className)}
+      held={held}
       onClose={onClose}
     >
       <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
@@ -249,6 +268,7 @@ export function Dialog({
             size="icon"
             className="size-7 text-muted-foreground"
             aria-label={labels.close}
+            disabled={held}
             onClick={onClose}
           >
             <X aria-hidden="true" />

@@ -26,7 +26,10 @@ export interface FormDialogProps {
    * dialog stays as it is and the fields say what is missing.
    */
   onSubmit(): DialogActionResult;
-  /** Called by Cancel, Escape, the close button and a click beside the dialog. */
+  /**
+   * Called by Cancel, Escape, the close button and a click beside the dialog. None of them
+   * closes it while its action is on its way, so the answer is always shown.
+   */
   onClose(): void;
   /** The fields. They stand in a form of one column. */
   children: ReactNode;
@@ -78,6 +81,7 @@ export function FormDialog({
           </Button>
         </>
       }
+      held={action.busy}
       onClose={onClose}
     >
       <form

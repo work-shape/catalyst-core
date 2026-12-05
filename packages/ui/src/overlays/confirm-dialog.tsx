@@ -28,7 +28,10 @@ export interface ConfirmDialogProps {
    * closed by its caller.
    */
   onConfirm(): DialogActionResult;
-  /** Called by Cancel, Escape, the close button and a click beside the dialog. */
+  /**
+   * Called by Cancel, Escape, the close button and a click beside the dialog. None of them
+   * closes it while its action is on its way, so the answer is always shown.
+   */
   onClose(): void;
 }
 
@@ -67,6 +70,7 @@ export function ConfirmDialog({
           </Button>
         </>
       }
+      held={action.busy}
       onClose={onClose}
     >
       <div className="text-body text-muted-foreground">{children}</div>

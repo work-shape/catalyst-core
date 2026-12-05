@@ -106,6 +106,15 @@ describe("a dialog's action", () => {
     // A second press while it waits starts nothing.
     act(() => button("Delete")?.click());
     expect(onConfirm).toHaveBeenCalledTimes(1);
+    // Escape and the close button leave it open while it waits, so the answer is shown.
+    const dialog = container.querySelector("dialog");
+    const escape = new Event("cancel", { cancelable: true });
+    act(() => void dialog?.dispatchEvent(escape));
+    act(() =>
+      container.querySelector<HTMLButtonElement>(`[aria-label="${uiLabelsEn.close}"]`)?.click()
+    );
+    expect(escape.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
 
     answer("The agent is still in use.");
     await settle();
