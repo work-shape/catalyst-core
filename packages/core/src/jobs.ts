@@ -1,3 +1,5 @@
+import type { jobKindSummarySchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
 import { JOB_STATUSES } from "@work-shape/catalyst-asset-schemas";
 import { AppError } from "./errors";
 import type { Brand, ClientInstanceId } from "./ids";
@@ -222,15 +224,7 @@ export interface JobListFilters {
 }
 
 /** What one kind has waiting, running and ended in an error. */
-export interface JobKindSummary {
-  kind: string;
-  queued: number;
-  running: number;
-  failed: number;
-  dead: number;
-  /** Since when the longest waiting queued job has been due. Missing when none is due. */
-  waitingSince?: ISODateString;
-}
+export type JobKindSummary = z.infer<typeof jobKindSummarySchema>;
 
 /** What the queue shows of one kind and its workers, read in one statement. */
 export interface JobKindActivity {

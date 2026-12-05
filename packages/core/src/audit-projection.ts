@@ -1,3 +1,8 @@
+import type {
+  auditActivityActorSchema,
+  auditActivityTargetSchema
+} from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
 import { AUDIT_ACTOR_KINDS, AUDIT_OUTCOMES, AUDIT_TIERS } from "@work-shape/catalyst-asset-schemas";
 import type { AuditActor, AuditEvent } from "./audit";
 import type { ISODateString } from "./time";
@@ -26,20 +31,9 @@ export type AuditActivityTier = (typeof AUDIT_TIERS)[number];
 
 export type AuditActivityOutcome = (typeof AUDIT_OUTCOMES)[number];
 
-export interface AuditActivityActor {
-  kind: AuditActivityActorKind;
-  label: string;
-  /** Set when an assistant/service acted on behalf of a human. */
-  onBehalfOf?: string;
-  roles?: string[];
-}
+export type AuditActivityActor = z.infer<typeof auditActivityActorSchema>;
 
-export interface AuditActivityTarget {
-  /** conversation | user | tool | command | workspace | document | ... */
-  kind: string;
-  id: string;
-  label?: string;
-}
+export type AuditActivityTarget = z.infer<typeof auditActivityTargetSchema>;
 
 export interface AuditActivity {
   correlationId: string;

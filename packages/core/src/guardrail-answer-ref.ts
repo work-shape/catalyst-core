@@ -1,5 +1,7 @@
-import type { GUARDRAIL_OUTCOMES } from "@work-shape/catalyst-asset-schemas";
+import type { guardrailAnswerRefSchema } from "@work-shape/catalyst-api-contract";
 import type { AssetScope } from "./asset-kinds";
+import type { Narrowed } from "./wire";
+import type { z } from "zod";
 
 /**
  * Where a guardrail comes from. `release`: the operator's floor, from release config, written
@@ -14,17 +16,10 @@ export type GuardrailOrigin = (typeof GUARDRAIL_ORIGINS)[number];
  * outcome and reason, and where it belongs. Who can change it is read when it is shown, from
  * Rules in force, so it is never stored with the answer. Never the checked content.
  */
-export interface GuardrailAnswerRef {
-  name: string;
-  title: string;
-  outcome: (typeof GUARDRAIL_OUTCOMES)[number];
-  /** The reason in plain language, where it gave one. */
-  reason?: string;
-  origin: GuardrailOrigin | "shipped";
-  /** The guardrail's owner, for an `asset` answer. */
-  scope?: AssetScope;
-  /** The published revision that answered, for an `asset` answer. */
-  revision?: number;
-  /** A `require_approval` answered as a block, because the action could not wait. */
-  approvalCannotWait?: true;
-}
+export type GuardrailAnswerRef = Narrowed<
+  z.infer<typeof guardrailAnswerRefSchema>,
+  {
+    /** The guardrail's owner, for an `asset` answer. */
+    scope?: AssetScope;
+  }
+>;

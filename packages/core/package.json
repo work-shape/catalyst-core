@@ -48,6 +48,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@work-shape/catalyst-api-contract": "workspace:*",
     "@work-shape/catalyst-asset-schemas": "workspace:*",
     "zod": "4.6.7"
   },

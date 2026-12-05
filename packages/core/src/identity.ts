@@ -1,3 +1,6 @@
+import type { authPrincipalSchema, delegatedActorSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
+import type { Narrowed } from "./wire";
 import type { ModelProviderConfig } from "./config";
 import type { AgentPreview } from "./agent-preview";
 import {
@@ -35,14 +38,10 @@ export type AuthScope = FirstPartyAuthScope | (string & {});
 
 export type AuthPrincipalKind = (typeof AUTH_PRINCIPAL_KINDS)[number];
 
-export interface AuthPrincipal {
-  kind: AuthPrincipalKind;
-  id: string;
-  displayLabel: string;
-  clientInstanceId: ClientInstanceId;
-  authSource: string;
-  externalUserId?: string;
-}
+export type AuthPrincipal = Narrowed<
+  z.infer<typeof authPrincipalSchema>,
+  { clientInstanceId: ClientInstanceId }
+>;
 
 /**
  * Who acts for the subject user. `service_principal` is the backend of an embedding host that
@@ -50,8 +49,10 @@ export interface AuthPrincipal {
  * the key's, its label the key's name.
  */
 export type DelegatedActor =
-  | { kind: "service_principal"; id: string; displayLabel?: string; authSource: string }
-  | { kind: "api_key"; id: ApiCredentialId; displayLabel: string; authSource: string };
+  | Exclude<WireDelegatedActor, { kind: "api_key" }>
+  | Narrowed<Extract<WireDelegatedActor, { kind: "api_key" }>, { id: ApiCredentialId }>;
+
+type WireDelegatedActor = z.infer<typeof delegatedActorSchema>;
 
 /** Whether a person signed in with a password has a second factor (TWO-FACTOR-1). */
 export type TwoFactorState = "enrolled" | "missing";

@@ -1,14 +1,13 @@
+import type {
+  approvalDecisionMessageMetadataSchema,
+  storedModelContextSnapshotSchema,
+  storedReasoningSummarySchema
+} from "@work-shape/catalyst-api-contract";
 import { z } from "zod";
 import { agentPreviewSchema, type AgentPreview } from "./agent-preview";
 import { readKnowledgeCitationSources, type KnowledgeCitationSource } from "./knowledge-citations";
 import { MESSAGE_FINISH_STATUSES } from "@work-shape/catalyst-asset-schemas";
-import {
-  APPROVAL_EXECUTIONS,
-  approvalExecutionOf,
-  type ApprovalExecution,
-  type ApprovalRequest,
-  type ApprovalRequestStatus
-} from "./approval-request";
+import { APPROVAL_EXECUTIONS, approvalExecutionOf, type ApprovalRequest } from "./approval-request";
 import type { CreateMessageInput } from "./conversation";
 import type { AttachmentManifest } from "./files";
 import type { AgentRunId, MessageId, ToolCallId } from "./ids";
@@ -25,16 +24,9 @@ import type { MessageCitation, WebSource, WebSourceProvider } from "./web-source
 
 export const MESSAGE_METADATA_VERSION = 1;
 
-export interface StoredReasoningSummary {
-  id: string;
-  text: string;
-}
+export type StoredReasoningSummary = z.infer<typeof storedReasoningSummarySchema>;
 
-export interface StoredModelContextSnapshot {
-  inputTokens: number;
-  compactThresholdTokens: number;
-  compacted: boolean;
-}
+export type StoredModelContextSnapshot = z.infer<typeof storedModelContextSnapshotSchema>;
 
 export interface StoredModelProviderContinuation {
   providerId: string;
@@ -100,25 +92,7 @@ export interface AgentRuntimeToolResultMetadata {
   projectionNotice?: JsonObject;
 }
 
-export interface ApprovalDecisionMessageMetadata {
-  version: typeof MESSAGE_METADATA_VERSION;
-  kind: "approval_decision";
-  requestId: string;
-  requestKind: string;
-  status: Exclude<ApprovalRequestStatus, "pending">;
-  decidedBy: string;
-  decidedByLabel: string;
-  decidedAt: string;
-  summary: string;
-  comment?: string;
-  /** User id of the requester. Absent on decisions stored before it was recorded. */
-  requestedBy?: string;
-  /**
-   * What became of an approved change that ran after the decision. Absent where the change
-   * was applied with the decision.
-   */
-  execution?: Exclude<ApprovalExecution, "queued">;
-}
+export type ApprovalDecisionMessageMetadata = z.infer<typeof approvalDecisionMessageMetadataSchema>;
 
 /** No payload, apply result, or skill text crosses this boundary. */
 export function createApprovalDecisionMessage(

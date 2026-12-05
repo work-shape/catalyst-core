@@ -1,10 +1,11 @@
+import type { roleGrantSchema, rolePendingActionSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
 import {
   ACTIONS,
   PROJECT_ACTIONS,
   ROLE_GRANT_SCOPE_KINDS,
   ROLE_PENDING_CHANGES,
   ROLE_PENDING_DECISIONS,
-  type GrantEffect,
   type PlatformAction,
   type RoleGrantScopeKind,
   type RolePendingDecision
@@ -96,23 +97,14 @@ export {
 };
 
 /** One right a role holds, at its scope. */
-export interface RoleGrant {
-  action: string;
-  effect: GrantEffect;
-  scopeKind: RoleGrantScopeKind;
-  /** The workspace or the asset; absent at instance scope. */
-  scopeId?: string;
-}
+export type RoleGrant = z.infer<typeof roleGrantSchema>;
 
 /**
  * An action a release added to (`added`) or took out of (`removed`) the default of a built-in
  * role somebody had edited. The release changed nothing of the role; the action waits until a
  * holder of `roles.edit_built_in` adds it or leaves it out, or takes it away or keeps it.
  */
-export interface RolePendingAction {
-  action: string;
-  change: (typeof ROLE_PENDING_CHANGES)[number];
-}
+export type RolePendingAction = z.infer<typeof rolePendingActionSchema>;
 
 /**
  * A stored role: every custom role, and a built-in one from its first edit. A built-in role

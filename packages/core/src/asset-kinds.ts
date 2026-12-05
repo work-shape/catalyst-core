@@ -1,3 +1,6 @@
+import type { assetScopeSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
+import type { Narrowed } from "./wire";
 import {
   ASSET_LIFECYCLES,
   ASSET_REPRESENTATIONS,
@@ -9,7 +12,13 @@ import type { LocaleCode } from "./localization";
 
 /** Who owns an asset: the instance, or one workspace. */
 export type AssetScope =
-  { kind: "instance" } | { kind: "workspace"; workspaceId: CollaborationWorkspaceId };
+  | Exclude<WireAssetScope, { kind: "workspace" }>
+  | Narrowed<
+      Extract<WireAssetScope, { kind: "workspace" }>,
+      { workspaceId: CollaborationWorkspaceId }
+    >;
+
+type WireAssetScope = z.infer<typeof assetScopeSchema>;
 
 export const INSTANCE_ASSET_SCOPE: AssetScope = Object.freeze({ kind: "instance" });
 

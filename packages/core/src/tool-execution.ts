@@ -1,4 +1,6 @@
-import { TOOL_GROUPS, type ConnectionSignInNeed } from "@work-shape/catalyst-asset-schemas";
+import type { agentRunProjectionPartSchema } from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
+import { TOOL_GROUPS } from "@work-shape/catalyst-asset-schemas";
 import type { AuditSafeSummary, ManagedArtifactRef, ToolDisplayOutput } from "./files";
 import type { OperationBeforeEvent } from "./guardrail-events";
 import type { GuardrailAnswerRef } from "./guardrail-answer-ref";
@@ -131,17 +133,9 @@ export interface ToolHandlerSuccessResult<TOutput = unknown> {
  * Connect card shows in place of the refusal (CHAT-CONN-2b). Names the Connection, never an
  * account or a token.
  */
-export interface ToolConnectionSignInRequest {
-  connection: {
-    name: string;
-    title: string;
-    service?: string;
-    catalogue?: { entry: string; part: string };
-  };
-  state: ConnectionSignInNeed;
-  /** The agent whose call was refused: the person's word that they connected goes to it. */
-  agentName?: string;
-}
+export type ToolConnectionSignInRequest = NonNullable<
+  Extract<z.infer<typeof agentRunProjectionPartSchema>, { type: "tool_call" }>["connect"]
+>;
 
 export interface ToolHandlerFailureResult {
   /** Host-only recovery; omitted from the error text sent to the model. */

@@ -1,3 +1,12 @@
+import type {
+  conversationCreationTargetSchema,
+  conversationPersonSchema,
+  conversationShareCandidateSchema,
+  conversationSubjectSchema,
+  conversationUserStateSchema
+} from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
+import type { Narrowed } from "./wire";
 import {
   CHAT_MESSAGE_ROLES,
   CONFIG_ASSET_KINDS,
@@ -50,10 +59,7 @@ export type ConversationListScope =
  * instance becomes the subject only by the person's step, never by the agent's open. The tools
  * that check and save a draft reach this asset and no other, whatever a model names.
  */
-export interface ConversationSubject {
-  kind: string;
-  name: string;
-}
+export type ConversationSubject = z.infer<typeof conversationSubjectSchema>;
 
 /**
  * What the conversations of an instance are offered beyond what their agent's definition
@@ -205,7 +211,7 @@ export const CONVERSATION_RENAME_TOOL_NAME = "platform.conversations.rename";
  * WS-OWN-1a: `instance` for a conversation started under Studio's scope "Instance". Set only
  * when the conversation is created, and never changed (studio-chat-entry.md, section 4a).
  */
-export type ConversationCreationTarget = "instance";
+export type ConversationCreationTarget = z.infer<typeof conversationCreationTargetSchema>;
 
 /**
  * The kinds a conversation with the target `instance` creates for the instance. Every other
@@ -254,17 +260,7 @@ export interface Conversation {
 }
 
 /** A person the creator of a private chat named: they read and write in it (CHAT-SHARE). */
-export interface ConversationPerson {
-  userId: string;
-  /** The person's name as the instance holds it now, for the chat's other readers. */
-  displayLabel: string;
-  addedAt: ISODateString;
-  /**
-   * The person is deactivated, or their deletion was requested: they read nothing while they
-   * cannot sign in, and the panel shows them so, with Remove (CHAT-SHARE-6b).
-   */
-  deactivated?: true;
-}
+export type ConversationPerson = z.infer<typeof conversationPersonSchema>;
 
 /**
  * Names a person on a private chat under its row lock, after the server checked the person's
@@ -285,16 +281,7 @@ export interface AddConversationPersonInput {
  * from the workspace, or one a search of two letters or more found on the instance by name or
  * by the whole address (CHAT-SHARE-6). Never a list of members or of the instance.
  */
-export interface ConversationShareCandidate {
-  userId: string;
-  displayLabel: string;
-  /** Only where the search typed the start of it, or to tell two of the same name apart. */
-  email?: string;
-  /** Named on the chat already: shown, never named again. The creator is never offered. */
-  hasAccess: boolean;
-  /** A member of the chat's workspace; one who is not would read this chat alone. */
-  member: boolean;
-}
+export type ConversationShareCandidate = z.infer<typeof conversationShareCandidateSchema>;
 
 export interface ConversationListItem extends Conversation {
   latestMessageAt?: ISODateString;
@@ -323,16 +310,15 @@ export interface ChatMessage {
   metadata?: JsonObject;
 }
 
-export interface ConversationUserState {
-  clientInstanceId: ClientInstanceId;
-  conversationId: ConversationId;
-  userId: string;
-  lastViewedAt?: ISODateString;
-  lastReadMessageId?: MessageId;
-  lastReadRunId?: AgentRunId;
-  lastReadRunSequence?: number;
-  updatedAt: ISODateString;
-}
+export type ConversationUserState = Narrowed<
+  z.infer<typeof conversationUserStateSchema>,
+  {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    lastReadMessageId?: MessageId;
+    lastReadRunId?: AgentRunId;
+  }
+>;
 
 export interface ConversationThreadSnapshot {
   /** Effective root personal-data restriction; absent on older servers. */

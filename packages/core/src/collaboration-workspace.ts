@@ -1,3 +1,10 @@
+import type {
+  workspaceAccessRequestSchema,
+  workspaceMemberCandidateSchema,
+  workspaceMembershipSchema
+} from "@work-shape/catalyst-api-contract";
+import type { z } from "zod";
+import type { Narrowed } from "./wire";
 import {
   COLLABORATION_WORKSPACE_KINDS,
   WORKSPACE_ACCENT_COLORS,
@@ -55,29 +62,29 @@ export interface WorkspaceInDeletion {
   memberships: WorkspaceMembership[];
 }
 
-export interface WorkspaceMembership {
-  collaborationWorkspaceId: CollaborationWorkspaceId;
-  clientInstanceId: ClientInstanceId;
-  userId: UserId;
-  role: WorkspaceMembershipRole;
-  createdAt: ISODateString;
-  updatedAt: ISODateString;
-}
+export type WorkspaceMembership = Narrowed<
+  z.infer<typeof workspaceMembershipSchema>,
+  {
+    collaborationWorkspaceId: CollaborationWorkspaceId;
+    clientInstanceId: ClientInstanceId;
+    userId: UserId;
+  }
+>;
 
-export interface WorkspaceAccessRequest {
-  id: WorkspaceAccessRequestId;
-  collaborationWorkspaceId: CollaborationWorkspaceId;
-  clientInstanceId: ClientInstanceId;
-  userId: UserId;
-  createdAt: ISODateString;
-}
+export type WorkspaceAccessRequest = Narrowed<
+  z.infer<typeof workspaceAccessRequestSchema>,
+  {
+    id: WorkspaceAccessRequestId;
+    collaborationWorkspaceId: CollaborationWorkspaceId;
+    clientInstanceId: ClientInstanceId;
+    userId: UserId;
+  }
+>;
 
-export interface WorkspaceMemberCandidate {
-  userId: UserId;
-  displayLabel: string;
-  email: string;
-  hasPendingAccessRequest: boolean;
-}
+export type WorkspaceMemberCandidate = Narrowed<
+  z.infer<typeof workspaceMemberCandidateSchema>,
+  { userId: UserId }
+>;
 
 export interface CollaborationWorkspaceWithRole extends CollaborationWorkspace {
   role: WorkspaceMembershipRole;
