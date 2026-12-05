@@ -35,11 +35,8 @@ function AdministeredWorkspaceNames({
   settings: SettingsPageContextValue;
   children(nameOf: WorkspaceNameOf): ReactNode;
 }) {
-  const { apiBaseUrl, authScope, client, activeWorkspace } = settings;
+  const { activeWorkspace } = settings;
   const query = useAdministeredCollaborationWorkspacesQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     enabled: true
   });
   const names = new Map((query.data ?? []).map((workspace) => [workspace.id, workspace.name]));

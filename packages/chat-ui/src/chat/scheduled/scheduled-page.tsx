@@ -13,8 +13,6 @@ import {
   Starter,
   StarterList
 } from "@work-shape/catalyst-ui";
-import { WORKSPACE_AUTH_SCOPE } from "../workspace/workspace-chat-state";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { usePlatformContextQuery } from "../../shared/api/workspace-queries";
 import { AreaFrame, useAreaTitleFocus } from "../../shared/area-frame";
 import { useTranslation } from "../../shared/i18n";
@@ -67,13 +65,9 @@ export function ScheduledPage({
   onOpenRoute
 }: ScheduledPageProps) {
   const { t } = useTranslation();
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
   const list = useScheduledList(workspaceId);
   const writes = useScheduledWrites(workspaceId);
   const context = usePlatformContextQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     enabled: true
   });
   const instanceTimeZone = instanceTimeZoneOf(context.data)?.timeZone ?? FALLBACK_TIME_ZONE;

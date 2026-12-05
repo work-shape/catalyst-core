@@ -51,7 +51,6 @@ import { canViewAdministrationPanel, canViewSystem } from "../../shared/governan
 
 export interface ControlPlaneModelInput {
   apiBaseUrl: string;
-  authScope: string;
   client: ApiClient;
   administration: ChatShellAdministration | undefined;
   user: ApiUser | undefined;
@@ -147,7 +146,6 @@ export interface BuildAreaModel {
 
 export function useControlPlaneModel({
   apiBaseUrl,
-  authScope,
   client,
   administration,
   user,
@@ -175,9 +173,6 @@ export function useControlPlaneModel({
 }: ControlPlaneModelInput): ControlPlaneModel {
   const catalog = useMemo(() => settingsCatalog(administration), [administration]);
   const platformQuery = usePlatformContextQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     enabled: isAuthenticated
   });
   const platformContext = platformQuery.data;
@@ -231,7 +226,6 @@ export function useControlPlaneModel({
     user && config
       ? {
           apiBaseUrl,
-          authScope,
           client,
           user,
           config,

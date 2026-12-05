@@ -11,7 +11,7 @@ import {
   Textarea,
   type BannerTone
 } from "@work-shape/catalyst-ui";
-import { useOptionalWorkspaceApiClient } from "../../shared/api/workspace-api-client";
+import { useOptionalInstance } from "../../shared/api/instance";
 import { useAskAboutRule, useRulesInForceQuery } from "../../shared/api/rules-in-force";
 import { useTranslation } from "../../shared/i18n";
 import { formatMomentShort } from "../../shared/locale-format";
@@ -66,8 +66,8 @@ export function GuardrailAnswer({
   /** Shows a dismiss button, where the answer stands over something else. */
   onDismiss?(): void;
 }) {
-  const api = useOptionalWorkspaceApiClient();
-  const rules = useRulesInForceQuery({ apiBaseUrl: api?.apiBaseUrl ?? "", client: api?.client });
+  const { client } = useOptionalInstance();
+  const rules = useRulesInForceQuery();
   const rule = rules.data?.items.find(
     (item) => item.name === answer.name && item.origin === answer.origin
   );
@@ -84,9 +84,9 @@ export function GuardrailAnswer({
     <GuardrailAnswerView
       answer={answer}
       rule={rule}
-      pending={api !== undefined && (rules.isPending || (missing && rules.isFetching))}
+      pending={client !== undefined && (rules.isPending || (missing && rules.isFetching))}
       instanceAdmin={rules.data?.instanceAdmin}
-      client={rule?.askable ? api?.client : undefined}
+      client={rule?.askable ? client : undefined}
       {...(onDismiss ? { onDismiss } : {})}
     />
   );

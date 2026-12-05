@@ -1,19 +1,18 @@
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useRef } from "react";
 import type { ApiClient } from "@work-shape/catalyst-api-client";
 import { OPERATIONS_AUDIENCES } from "@work-shape/catalyst-core";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { usePlatformContextQuery } from "../../shared/api/workspace-queries";
 import { canViewSystem } from "../../shared/governance";
 import { workspaceRoutePath, type WorkspaceRoute } from "../../shared/routes";
 import { useTranslation } from "../../shared/i18n";
-import { useSettingsPage } from "../../shared/settings-page-context";
 import { apiErrorCode } from "../../shared/workspace-utils";
 import { useAppsHost } from "../apps/apps-host";
 import { useWorkflowsHost } from "../workflows/workflows-host";
 import { instanceSentence } from "./build-refusals";
 import type { DataFlows } from "./data-flows-model";
 import { dataStoreStateSettling, type DataStoreState } from "./data-store-model";
+import { useInstance } from "../../shared/api/instance";
 
 export type { DataStoreState };
 /** The tables and columns of one Data Store, as `data_stores.describe` answers them. */
@@ -151,16 +150,10 @@ export interface DataStoreTestCopySource {
  */
 export function useDataStoreSource(): DataStoreSource {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const platform = usePlatformContextQuery({ apiBaseUrl, authScope, client, enabled: true }).data;
+  const platform = usePlatformContextQuery({ enabled: true }).data;
   const calls = client.data_stores;
-  const key = (read: string, ...parts: string[]) => [
-    ...workspaceQueryKeys.dataStores(apiBaseUrl),
-    authScope,
-    read,
-    ...parts
-  ];
   const onTestCopy = async (store: string, call: () => Promise<unknown>) => {
     try {
       await call();
@@ -168,7 +161,7 @@ export function useDataStoreSource(): DataStoreSource {
     } catch (error) {
       return instanceSentence(error, t) ?? "";
     } finally {
-      await queryClient.invalidateQueries({ queryKey: key("state", store) });
+      await queryClient.invalidateQueries({ queryKey: keys.dataStore.state(store) });
     }
   };
   return {
@@ -176,15 +169,17 @@ export function useDataStoreSource(): DataStoreSource {
     // A store being set up or migrated is read again until it settles, as the jobs run apart
     // from the page that published it.
     useStoreState: (store) =>
-      useRead(key("state", store), (signal) => calls.get({ params: { store }, signal }), {
+      useRead(keys.dataStore.state(store), (signal) => calls.get({ params: { store }, signal }), {
         pollWhile: dataStoreStateSettling
       }),
     useSchema: (store) =>
-      useRead(key("schema", store), (signal) => calls.describe({ params: { store }, signal })),
-    useListed: () => useRead(key("list"), (signal) => calls.list({ signal })),
+      useRead(keys.dataStore.schema(store), (signal) =>
+        calls.describe({ params: { store }, signal })
+      ),
+    useListed: () => useRead(keys.dataStore.list(), (signal) => calls.list({ signal })),
     useRowsPage: (store, table, after) =>
       useRead(
-        key("rows", store, table, after ?? ""),
+        keys.dataStore.rowsPage(store, table, after ?? ""),
         (signal) =>
           calls.rows({
             params: { store },
@@ -196,7 +191,7 @@ export function useDataStoreSource(): DataStoreSource {
       ),
     useValue: (store, place) =>
       useRead(
-        key("value", store, place?.table ?? "", place?.column ?? "", place?.at ?? ""),
+        keys.dataStore.value(store, place?.table ?? "", place?.column ?? "", place?.at ?? ""),
         (signal) =>
           calls.value({
             params: { store },
@@ -206,12 +201,14 @@ export function useDataStoreSource(): DataStoreSource {
         { enabled: place !== undefined }
       ),
     useUsedBy: (store) =>
-      useRead(key("used-by", store), (signal) => calls.used_by({ params: { store }, signal })),
+      useRead(keys.dataStore.usedBy(store), (signal) =>
+        calls.used_by({ params: { store }, signal })
+      ),
     useUsingPage,
     review: {
       useFlagged: (store, limit) =>
         useRead(
-          key("flagged", store, String(limit ?? 0)),
+          keys.dataStore.flaggedUpTo(store, String(limit ?? 0)),
           (signal) =>
             calls.records_flagged({ params: { store }, query: { limit: limit ?? 1 }, signal }),
           // A longer list keeps the shorter one while it is read.
@@ -224,8 +221,8 @@ export function useDataStoreSource(): DataStoreSource {
           return instanceSentence(error, t) ?? "";
         }
         // What waits, the rows the decision wrote and the store's size are read again.
-        await queryClient.invalidateQueries({ queryKey: key("flagged", store) });
-        await queryClient.invalidateQueries({ queryKey: key("rows", store) });
+        await queryClient.invalidateQueries({ queryKey: keys.dataStore.flagged(store) });
+        await queryClient.invalidateQueries({ queryKey: keys.dataStore.rows(store) });
         return undefined;
       }
     },
@@ -305,7 +302,7 @@ const STATE_POLL_MS = 3_000;
 const STATE_POLL_MAX_MS = 10 * 60_000;
 
 function useRead<Answer>(
-  queryKey: string[],
+  queryKey: QueryKey,
   read: (signal: AbortSignal) => Promise<Answer>,
   options: {
     enabled?: boolean;

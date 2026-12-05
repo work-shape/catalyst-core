@@ -10,6 +10,7 @@ import {
   SkeletonList
 } from "@work-shape/catalyst-ui";
 import { publishNarrativeSchema, type PublishNarrative } from "@work-shape/catalyst-api-client";
+import { useOptionalInstance } from "./api/instance";
 import { useTranslation } from "./i18n";
 
 // The lead of every publish question (PUBQ-1): the instance's one plain sentence on what the
@@ -77,8 +78,9 @@ export function usePublishNarrative(
   read: ((signal: AbortSignal) => Promise<unknown>) | undefined
 ): PublishNarrativeRead {
   const { locale } = useTranslation();
+  const { keys } = useOptionalInstance();
   const query = useQuery({
-    queryKey: ["publish-narrative", locale, ...key],
+    queryKey: keys.publishNarrative(locale, key),
     queryFn: async ({ signal }): Promise<ParsedPublishNarrative> =>
       parsePublishNarrative(read ? await read(signal) : undefined),
     enabled: read !== undefined,

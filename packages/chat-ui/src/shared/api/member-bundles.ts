@@ -1,13 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ApiClient, OperationOutcome, WorkspaceBundle } from "@work-shape/catalyst-api-client";
+import type { OperationOutcome, WorkspaceBundle } from "@work-shape/catalyst-api-client";
 import type { MemberBundleChange } from "@work-shape/catalyst-core";
 import { CollaborationWorkspaceChangeHeldError } from "../collaboration-workspace/collaboration-workspace-errors";
-import { workspaceQueryKeys } from "./workspace-query-keys";
+import { useInstance } from "./instance";
 
 interface MemberBundlesInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   collaborationWorkspaceId: string;
 }
 
@@ -15,24 +12,14 @@ interface MemberBundlesInput {
  * Under the members' key, so that every change of the members reads the bundles again too: a
  * member who left holds none here.
  */
-function memberBundlesKey(input: MemberBundlesInput) {
-  return [
-    ...workspaceQueryKeys.collaborationWorkspaceMembers(
-      input.apiBaseUrl,
-      input.authScope,
-      input.collaborationWorkspaceId
-    ),
-    "bundles"
-  ] as const;
-}
-
 /** Builder and Publisher of each member of a Shared Workspace (AP-3), for its Owner or Admin. */
 export function useMemberBundlesQuery(input: MemberBundlesInput & { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: memberBundlesKey(input),
+    queryKey: keys.memberBundles(input.collaborationWorkspaceId),
     queryFn: async () =>
       (
-        await input.client.workspaces.member_bundles.list({
+        await client.workspaces.member_bundles.list({
           params: { collaborationWorkspaceId: input.collaborationWorkspaceId }
         })
       ).items,
@@ -60,7 +47,8 @@ function changed<Output>(outcome: OperationOutcome<Output>): Output {
  */
 export function useMemberBundleChange(input: MemberBundlesInput) {
   const queryClient = useQueryClient();
-  const { client, collaborationWorkspaceId } = input;
+  const { client, keys } = useInstance();
+  const { collaborationWorkspaceId } = input;
   return useMutation({
     mutationFn: async ({ userId, bundle, change, requestId }: MemberBundleChangeInput) => {
       const params = { collaborationWorkspaceId, userId, bundle };
@@ -76,6 +64,7 @@ export function useMemberBundleChange(input: MemberBundlesInput) {
           return client.approval_requests.withdraw({ params: { requestId } });
       }
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: memberBundlesKey(input) })
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: keys.memberBundles(collaborationWorkspaceId) })
   });
 }

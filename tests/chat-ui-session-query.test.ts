@@ -9,7 +9,8 @@ import {
   getCurrentUserWithinDeadline,
   retryUnlessRefused,
   threadRetryDelay,
-  workspaceConfigQueryOptions
+  workspaceConfigQueryOptions,
+  createQueryKeys
 } from "./support/chat-ui";
 
 describe("workspace session query", () => {
@@ -161,8 +162,7 @@ function configurationAnswer() {
 function configQueryAnswering(answers: (() => Response)[]) {
   let requests = 0;
   const options = workspaceConfigQueryOptions({
-    apiBaseUrl: "https://chat.example",
-    authScope: "test",
+    keys: createQueryKeys("https://chat.example"),
     client: createApiClient({
       baseUrl: "https://chat.example",
       fetchImpl: async () => {

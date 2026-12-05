@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { ApiClient } from "@work-shape/catalyst-api-client";
-import { PERSONAL_DEFAULT_CONVERSATION_LIST, workspaceQueryKeys } from "./workspace-query-keys";
+import { useInstance } from "./instance";
+import { PERSONAL_DEFAULT_CONVERSATION_LIST } from "./query-keys";
 
 /**
  * How many conversations one search shows. It is a page of the list: a search with more
@@ -13,18 +13,14 @@ const CONVERSATION_SEARCH_RESULTS = 20;
  * with the list's access filter. While the next search runs the previous results stay.
  */
 export function useConversationSearchQuery(input: {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   collaborationWorkspaceId: string | undefined;
   collaborationWorkspacesAvailable: boolean;
   titleQuery: string;
 }) {
+  const { client, keys } = useInstance();
   const { collaborationWorkspaceId, titleQuery } = input;
   return useQuery({
-    queryKey: workspaceQueryKeys.conversationSearch(
-      input.apiBaseUrl,
-      input.authScope,
+    queryKey: keys.conversationSearch(
       input.collaborationWorkspacesAvailable
         ? collaborationWorkspaceId
         : PERSONAL_DEFAULT_CONVERSATION_LIST,
@@ -32,7 +28,7 @@ export function useConversationSearchQuery(input: {
     ),
     queryFn: async ({ signal }) =>
       (
-        await input.client.conversations.list({
+        await client.conversations.list({
           query: {
             ...(input.collaborationWorkspacesAvailable ? { collaborationWorkspaceId } : {}),
             query: titleQuery,

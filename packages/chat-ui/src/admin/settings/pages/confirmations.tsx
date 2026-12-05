@@ -14,7 +14,6 @@ import {
   useSetOwnOperationSettingMutation
 } from "../../../shared/api/operation-settings";
 import { useTranslation, type TranslationKey } from "../../../shared/i18n";
-import { useSettingsPage } from "../../../shared/settings-page-context";
 
 /** The administrator's setting: the person set nothing for the action. */
 const DEFAULT = "default";
@@ -34,12 +33,8 @@ const choiceLabels: Record<Choice, TranslationKey> = {
  */
 export function ConfirmationsPage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const settings = useOwnOperationSettingsQuery({ apiBaseUrl, authScope, client });
+  const settings = useOwnOperationSettingsQuery();
   const set = useSetOwnOperationSettingMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("confirm.saveFailed")
   });
   // The choice shows at once; the server's answer replaces it.

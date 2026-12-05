@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from "react";
 import { createApiClient, type ApiClient, type LocaleCode } from "@work-shape/catalyst-api-client";
+import { InstanceProvider } from "./instance";
 
 export interface WorkspaceApiClientContextValue {
   apiBaseUrl: string;
@@ -89,7 +90,9 @@ export function WorkspaceApiClientProvider({
 
   return (
     <WorkspaceApiClientContext.Provider value={value}>
-      {children}
+      <InstanceProvider apiBaseUrl={apiBaseUrl} client={client}>
+        {children}
+      </InstanceProvider>
     </WorkspaceApiClientContext.Provider>
   );
 }

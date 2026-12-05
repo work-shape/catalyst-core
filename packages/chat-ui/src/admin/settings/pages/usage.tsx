@@ -19,11 +19,10 @@ import { isRefusal, refusalAskingInstanceAdmin } from "../ask-instance-admin";
 
 /** Instance > Usage: Overview, Breakdown, Users for whoever may see them, and the recent calls. */
 export function UsagePage() {
-  const { apiBaseUrl, authScope, client, config, user } = useSettingsPage();
+  const { config, user } = useSettingsPage();
   const { t } = useTranslation();
-  const api = { apiBaseUrl, authScope, client };
-  const usageQuery = useWorkspaceUsageQuery({ ...api, enabled: true });
-  const contextQuery = usePlatformContextQuery({ ...api, enabled: true });
+  const usageQuery = useWorkspaceUsageQuery({ enabled: true });
+  const contextQuery = usePlatformContextQuery({ enabled: true });
   const [tab, setTab] = useState<UsageTab>("overview");
   const [breakdown, setBreakdown] = useState<UsageBreakdownState>({
     period: "this_month",
@@ -82,12 +81,8 @@ function InstanceBreakdown({
   onStateChange(state: UsageBreakdownState): void;
   agentLabel(agentName: string): string | undefined;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
   const query = useUsageBreakdownQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     query: {
       ...usagePeriodDays(state.period),
       groupBy: state.groupBy,
@@ -116,9 +111,8 @@ function InstanceUsers({
   month: string;
   onMonthChange(month: string): void;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
-  const query = useUsageUsersQuery({ apiBaseUrl, authScope, client, month });
+  const query = useUsageUsersQuery({ month });
   return (
     <UsageUsersPanel
       users={query.data}

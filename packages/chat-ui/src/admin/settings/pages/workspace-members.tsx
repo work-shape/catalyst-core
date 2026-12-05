@@ -94,28 +94,19 @@ export function WorkspaceMembersPage() {
 }
 
 function WorkspaceMembers({ workspace }: { workspace: CollaborationWorkspaceWithRole }) {
-  const { apiBaseUrl, authScope, client, user } = useSettingsPage();
+  const { user } = useSettingsPage();
   const collaborationWorkspaceId = workspace.id;
   const [memberCandidateSearch, setMemberCandidateSearch] = useState("");
   const debouncedSearch = useDebouncedValue(memberCandidateSearch, MEMBER_CANDIDATE_DEBOUNCE_MS);
   const membersQuery = useCollaborationWorkspaceMembersQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId,
     enabled: true
   });
   const accessRequestsQuery = useCollaborationWorkspaceAccessRequestsQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId,
     enabled: true
   });
   const memberCandidatesQuery = useCollaborationWorkspaceMemberCandidatesQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId,
     query: debouncedSearch,
     enabled: debouncedSearch.length >= MEMBER_CANDIDATE_MIN_QUERY_CHARS
@@ -126,8 +117,8 @@ function WorkspaceMembers({ workspace }: { workspace: CollaborationWorkspaceWith
     removeCollaborationWorkspaceMember,
     approveCollaborationWorkspaceAccessRequest,
     declineCollaborationWorkspaceAccessRequest
-  } = useCollaborationWorkspaceMutations({ apiBaseUrl, authScope, client });
-  const bundlesInput = { apiBaseUrl, authScope, client, collaborationWorkspaceId };
+  } = useCollaborationWorkspaceMutations();
+  const bundlesInput = { collaborationWorkspaceId };
   // Builder and Publisher of each member (AP-3). Without them the page still lists the members.
   const bundlesQuery = useMemberBundlesQuery({ ...bundlesInput, enabled: true });
   const changeBundle = useMemberBundleChange(bundlesInput);

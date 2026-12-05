@@ -12,7 +12,7 @@ import { ApiError, type ApiClient, type Conversation } from "@work-shape/catalys
 import { useTranslation } from "../../shared/i18n";
 import { useOwnChatSkillsQuery } from "../../shared/api/personal-chat-skills";
 import { usePersonalConnectionsQuery } from "../../shared/api/personal-connections";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useInstance } from "../../shared/api/instance";
 import { retryUnlessRefused } from "../../shared/api/workspace-queries";
 import { mentionsName, withoutMentions } from "./mention-trigger";
 import { shareRefusal, type ShareRefusal } from "./share-words";
@@ -26,8 +26,6 @@ import { shareRefusal, type ShareRefusal } from "./share-words";
 /** The open chat, its reader and its workspace, as the provider is given them. */
 export interface ChatShareChat {
   client: ApiClient;
-  apiBaseUrl: string;
-  authScope: string;
   conversation: Conversation;
   viewer: { id: string; label: string };
   /** The chat's workspace by the name the interface gives it. */
@@ -116,10 +114,6 @@ export function useChatShare(): ChatShareValue | undefined {
   return useContext(ChatShareContext);
 }
 
-function shareCandidatesScope(apiBaseUrl: string, conversationId: string) {
-  return ["chat-share-candidates", apiBaseUrl, conversationId] as const;
-}
-
 /**
  * The people the creator may name on the chat: the instance's preselection on an empty search,
  * or those of them the search matches. A refusal says why the chat is not shared at all.
@@ -133,12 +127,9 @@ export function useShareCandidates(input: {
   const { chat } = input;
   const query = input.query.trim();
   const limit = input.limit ?? 5;
+  const { keys } = useInstance();
   return useQuery({
-    queryKey: [
-      ...shareCandidatesScope(chat?.apiBaseUrl ?? "", chat?.conversation.id ?? ""),
-      query,
-      limit
-    ],
+    queryKey: keys.shareCandidates(chat?.conversation.id ?? "", query, limit),
     queryFn: ({ signal }) => {
       if (!chat) throw new Error("No chat to share");
       return chat.client.conversations.share_candidates({
@@ -160,8 +151,6 @@ export function useShareCandidates(input: {
 /** What the provider is given on every route; the open chat is one of them where there is one. */
 export interface ChatShareProviderProps {
   client: ApiClient;
-  apiBaseUrl: string;
-  authScope: string;
   viewer: { id: string; label: string };
   /** The open chat's workspace by the name the interface gives it, once it is known. */
   workspaceName: string | undefined;
@@ -187,8 +176,6 @@ export interface ChatShareProviderProps {
  */
 export function ChatShareProvider({
   client,
-  apiBaseUrl,
-  authScope,
   viewer,
   workspaceName,
   outside = false,
@@ -207,8 +194,6 @@ export function ChatShareProvider({
       conversation && workspaceName !== undefined
         ? {
             client,
-            apiBaseUrl,
-            authScope,
             conversation,
             viewer: { id: viewerId, label: viewerLabel },
             workspaceName,
@@ -217,22 +202,11 @@ export function ChatShareProvider({
             onLeft
           }
         : undefined,
-    [
-      apiBaseUrl,
-      authScope,
-      client,
-      conversation,
-      onLeft,
-      onMove,
-      outside,
-      viewerId,
-      viewerLabel,
-      workspaceName
-    ]
+    [client, conversation, onLeft, onMove, outside, viewerId, viewerLabel, workspaceName]
   );
   const value = useChatShareValue({
     chat,
-    base: { client, apiBaseUrl, authScope },
+    client,
     runSenders,
     panelRequested,
     onPanelRequestHandled
@@ -269,13 +243,13 @@ const NO_CHIPS: readonly ShareChip[] = [];
 
 function useChatShareValue({
   chat,
-  base,
+  client,
   runSenders,
   panelRequested,
   onPanelRequestHandled
 }: {
   chat: ChatShareChat | undefined;
-  base: { client: ApiClient; apiBaseUrl: string; authScope: string };
+  client: ApiClient;
   runSenders: ReadonlyMap<string, { userId: string; label?: string }> | undefined;
   panelRequested: boolean;
   onPanelRequestHandled: (() => void) | undefined;
@@ -287,20 +261,20 @@ function useChatShareValue({
   const viewerId = chat?.viewer.id;
   const viewerLabel = chat?.viewer.label ?? "";
   const onLeft = chat?.onLeft;
-  const { client, apiBaseUrl, authScope } = base;
+  const { keys } = useInstance();
 
   const refresh = useCallback(async () => {
     if (chatId === undefined) return;
     await Promise.all([
       queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.thread(apiBaseUrl, authScope, chatId)
+        queryKey: keys.thread(chatId)
       }),
       queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.conversationsScope(apiBaseUrl, authScope)
+        queryKey: keys.conversationsScope()
       }),
-      queryClient.invalidateQueries({ queryKey: shareCandidatesScope(apiBaseUrl, chatId) })
+      queryClient.invalidateQueries({ queryKey: keys.shareCandidatesScope(chatId) })
     ]);
-  }, [apiBaseUrl, authScope, chatId, queryClient]);
+  }, [chatId, keys, queryClient]);
 
   const isCreator = conversation !== undefined && conversation.createdByUserId === viewerId;
   // The chips as a send reads them, which may follow a change in the same moment.
@@ -350,11 +324,8 @@ function useChatShareValue({
   const shareable = isCreator && conversation.visibility === "private";
   // The person's own skills and Connections leave the chat with its first named person.
   const asksOwn = shareable && conversation.people.length === 0 && chips.length > 0;
-  const ownSkills = useOwnChatSkillsQuery({ client, apiBaseUrl, authScope, enabled: asksOwn });
+  const ownSkills = useOwnChatSkillsQuery({ enabled: asksOwn });
   const ownConnections = usePersonalConnectionsQuery({
-    client,
-    apiBaseUrl,
-    authScope,
     enabled: asksOwn
   });
   const ownStops =

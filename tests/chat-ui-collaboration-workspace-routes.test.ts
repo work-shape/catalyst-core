@@ -25,7 +25,7 @@ import {
   cacheStartedRunThread,
   createWorkspaceQueryClient,
   readThreadAgain,
-  workspaceQueryKeys,
+  createQueryKeys,
   RAIL_PAGE_SIZE,
   loadOlderRailConversations,
   railConversationsQueryOptions,
@@ -115,8 +115,7 @@ describe("canonical conversation redirect", () => {
 });
 
 describe("conversation list cache targeting", () => {
-  const apiBaseUrl = "https://example.test";
-  const authScope = "standalone";
+  const keys = createQueryKeys("https://example.test");
 
   function conversation(collaborationWorkspaceId: string): Conversation {
     return {
@@ -138,11 +137,11 @@ describe("conversation list cache targeting", () => {
   it("keys a list write by the conversation's own workspace, not the routed one", () => {
     // The link that is open still names `cw_stale`; the conversation moved to
     // `cw_owner`, and the cache write has to follow the conversation.
-    expect(conversationListCacheKey(apiBaseUrl, authScope, conversation("cw_owner"))).toEqual(
-      workspaceQueryKeys.conversations(apiBaseUrl, authScope, "cw_owner")
+    expect(conversationListCacheKey(keys, conversation("cw_owner"))).toEqual(
+      keys.conversations("cw_owner")
     );
-    expect(conversationListCacheKey(apiBaseUrl, authScope, conversation("cw_owner"))).not.toEqual(
-      workspaceQueryKeys.conversations(apiBaseUrl, authScope, "cw_stale")
+    expect(conversationListCacheKey(keys, conversation("cw_owner"))).not.toEqual(
+      keys.conversations("cw_stale")
     );
   });
 });
@@ -244,7 +243,7 @@ function slowRead(): { read(): Promise<Thread>; answer(thread: Thread): void } {
 }
 
 describe("the cached thread of a conversation", () => {
-  const threadKey = workspaceQueryKeys.thread("http://api.test", "user", "conversation-1");
+  const threadKey = createQueryKeys("http://api.test").thread("conversation-1");
   const beforeTheRun: Thread = { run: "first, as the instance last reported it" };
   const ofTheNewRun: Thread = { run: "second, just started" };
 
@@ -361,7 +360,7 @@ describe("the rail's loaded conversations", () => {
 // them all again. More pages than the test scrolls prove it; the count need not be large.
 describe("the rail's requests in a workspace of more conversations than are scrolled to", () => {
   const apiBaseUrl = "https://catalyst.test";
-  const authScope = "standalone";
+  const keys = createQueryKeys(apiBaseUrl);
   const seeded = RAIL_PAGE_SIZE * 5;
 
   it("costs one request to load, one per further page and one per refresh during a run", async () => {
@@ -419,8 +418,7 @@ describe("the rail's requests in a workspace of more conversations than are scro
       }
     });
     const source = {
-      apiBaseUrl,
-      authScope,
+      keys,
       client,
       collaborationWorkspaceId,
       collaborationWorkspacesAvailable: true,
@@ -481,8 +479,7 @@ describe("the rail's requests in a workspace of more conversations than are scro
   it("reads the one list of a session without workspaces under its stable cache key", async () => {
     const listed: unknown[] = [];
     const options = railConversationsQueryOptions({
-      apiBaseUrl,
-      authScope,
+      keys,
       client: createApiClient({
         baseUrl: apiBaseUrl,
         fetchImpl: async (input, init) => {
@@ -499,7 +496,7 @@ describe("the rail's requests in a workspace of more conversations than are scro
     const queryClient = createWorkspaceQueryClient();
 
     expect(options.enabled).toBe(true);
-    expect(options.queryKey[3]).toBe("personal-default");
+    expect(options.queryKey[2]).toBe("personal-default");
     await expect(queryClient.fetchQuery(options)).resolves.toEqual({
       conversations: [],
       nextCursor: undefined

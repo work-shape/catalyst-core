@@ -19,16 +19,10 @@ export function WorkflowsSourceProvider({
   return <WorkflowsSourceContext value={source}>{children}</WorkflowsSourceContext>;
 }
 
-/** The session the Workflows are read with: the one the workspace shell holds. */
-const WORKFLOW_AUTH_SCOPE = "standalone";
-
 /** The source the screens read: the one given from above, else the instance. */
 export function useWorkflowsSource(): WorkflowsSource {
   const given = useContext(WorkflowsSourceContext);
   const { apiBaseUrl, client } = useWorkspaceApiClient();
-  const instance = useMemo(
-    () => createInstanceSource(client, `${apiBaseUrl}:${WORKFLOW_AUTH_SCOPE}`),
-    [apiBaseUrl, client]
-  );
+  const instance = useMemo(() => createInstanceSource(client, apiBaseUrl), [apiBaseUrl, client]);
   return given ?? instance;
 }

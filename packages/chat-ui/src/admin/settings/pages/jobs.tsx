@@ -41,7 +41,7 @@ import { formatDateTime, formatElapsed } from "../../../shared/locale-format";
 import { useModuleName } from "../../../shared/module-texts";
 import { usePlatformContextQuery } from "../../../shared/api/workspace-queries";
 import { canRetryJobs } from "../../../shared/governance";
-import { useSettingsPage } from "../../../shared/settings-page-context";
+import { useInstance } from "../../../shared/api/instance";
 
 // A worker polls once a second, so a due job is taken within seconds while a process that
 // serves its kind is up and has a free slot. After this long with none of the kind running,
@@ -114,18 +114,12 @@ interface JobListFilter {
   kind?: string;
 }
 
-function useJobsApi() {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const scope = ["instance-jobs", apiBaseUrl, authScope] as const;
-  return { client, scope };
-}
-
 /** Instance > Jobs: what the background is doing, and the retry of a job that died. */
 export function JobsPage() {
   const { t } = useTranslation();
-  const { client, scope } = useJobsApi();
+  const { client, keys } = useInstance();
   const summaryQuery = useQuery({
-    queryKey: [...scope, "summary"],
+    queryKey: keys.instanceJobs.summary(),
     queryFn: async () => (await client.instance.jobs.summary()).items,
     refetchInterval: JOBS_REFRESH_MS
   });
@@ -275,12 +269,11 @@ function JobSummaryTable({
 
 function JobList({ tab, kind }: { tab: JobTab; kind: string | undefined }) {
   const { t, locale } = useTranslation();
-  const { apiBaseUrl, authScope } = useSettingsPage();
-  const { client, scope } = useJobsApi();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const filter: JobListFilter = { statuses: tab.statuses, kind };
   const jobsQuery = useInfiniteQuery({
-    queryKey: [...scope, "list", filter],
+    queryKey: keys.instanceJobs.list(filter),
     queryFn: ({ pageParam, signal }) =>
       client.instance.jobs.list({
         query: { status: filter.statuses.join(","), kind: filter.kind, cursor: pageParam },
@@ -294,12 +287,10 @@ function JobList({ tab, kind }: { tab: JobTab; kind: string | undefined }) {
   const retry = useMutation({
     mutationFn: (job: Job) => client.instance.jobs.retry({ params: { jobId: job.id } }),
     // Whatever the answer, the job is no longer what the row says.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: scope })
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.instanceJobs.all() })
   });
   // Retry is the right `jobs.retry`, which the instance tells in its platform context.
-  const canRetry = canRetryJobs(
-    usePlatformContextQuery({ apiBaseUrl, authScope, client, enabled: true }).data
-  );
+  const canRetry = canRetryJobs(usePlatformContextQuery({ enabled: true }).data);
   const moduleName = useModuleName();
   const jobs = jobsQuery.data?.pages.flatMap((page) => page.items);
 

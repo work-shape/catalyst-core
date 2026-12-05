@@ -1,5 +1,4 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { ApiClient } from "@work-shape/catalyst-api-client";
 import { useWorkspaceUsersQuery } from "../../shared/api/workspace-queries";
 import type { WorkspaceRoute, WorkspaceRouteChangeOptions } from "../../shared/workspace-route";
 import { NO_RECIPIENT_NAMES, type RecipientNames } from "./recipient-names";
@@ -79,20 +78,18 @@ export function readsRecipientPeople(route: WorkspaceRoute, managesPeople: boole
  */
 export function WorkflowsHostWithRecipients({
   value,
-  api,
   viewer,
   workspaces,
   readsPeople,
   children
 }: {
   value: WorkflowsHost | undefined;
-  api: { apiBaseUrl: string; authScope: string; client: ApiClient };
   viewer: { id: string; name: string };
   workspaces: readonly { id: string; name: string }[];
   readsPeople: boolean;
   children: ReactNode;
 }) {
-  const users = useWorkspaceUsersQuery({ ...api, enabled: value !== undefined && readsPeople });
+  const users = useWorkspaceUsersQuery({ enabled: value !== undefined && readsPeople });
   const people = readsPeople ? users.data : undefined;
   const recipients = useMemo<RecipientNames>(
     () => ({

@@ -6,27 +6,18 @@ import {
   useQuery,
   useQueryClient
 } from "@tanstack/react-query";
-import {
-  useOptionalWorkspaceApiClient,
-  useWorkspaceApiClient
-} from "../../shared/api/workspace-api-client";
+import { useInstance, useOptionalInstance } from "../../shared/api/instance";
 import { useWorkspaceThreadQuery } from "../../shared/api/workspace-queries";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { isTerminalObservation } from "../conversation/conversation-controller-state";
-import { WORKSPACE_AUTH_SCOPE } from "../workspace/workspace-chat-state";
 
 /**
  * The subagents of a conversation (CR-1). The list stands under the conversation's Resources,
  * so a call that refreshes them, as a started subagent does, refreshes it too.
  */
 export function useSubagentsQuery(input: { conversationId: string | undefined; enabled: boolean }) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: workspaceQueryKeys.conversationSubagents(
-      apiBaseUrl,
-      WORKSPACE_AUTH_SCOPE,
-      input.conversationId
-    ),
+    queryKey: keys.conversationSubagents(input.conversationId),
     queryFn: async () =>
       (
         await client.conversations.subagents.list({
@@ -46,26 +37,22 @@ export function useWaitingSubagents(
   conversationId: string | undefined,
   waited: readonly { toolCallId: string; description: string }[] | undefined
 ): { description: string; startedAt?: string }[] | undefined {
-  const workspace = useOptionalWorkspaceApiClient();
+  const { client, keys } = useOptionalInstance();
   // A thread drawn without a query client, as in an embedded chat or a test, names the
   // descriptions alone; the inert client is never asked.
   const queryClient = useContext(QueryClientContext);
   const listed = useQuery(
     {
-      queryKey: workspaceQueryKeys.conversationSubagents(
-        workspace?.apiBaseUrl ?? "",
-        WORKSPACE_AUTH_SCOPE,
-        conversationId
-      ),
+      queryKey: keys.conversationSubagents(conversationId),
       queryFn: async () =>
-        workspace
+        client
           ? (
-              await workspace.client.conversations.subagents.list({
+              await client.conversations.subagents.list({
                 params: { conversationId: conversationId ?? "" }
               })
             ).items
           : [],
-      enabled: Boolean(queryClient && workspace && conversationId && waited && waited.length > 0)
+      enabled: Boolean(queryClient && client && conversationId && waited && waited.length > 0)
     },
     queryClient ?? inertQueryClient()
   ).data;
@@ -90,21 +77,15 @@ function inertQueryClient(): QueryClient {
 
 /** Reads a conversation's Resources and its subagents again: one of them changed. */
 export function useRefreshSubagents(): (conversationId: string) => void {
-  const { apiBaseUrl } = useWorkspaceApiClient();
+  const { keys } = useInstance();
   const queryClient = useQueryClient();
   return useCallback(
     (conversationId: string) => {
       queryClient
-        .invalidateQueries({
-          queryKey: workspaceQueryKeys.conversationResources(
-            apiBaseUrl,
-            WORKSPACE_AUTH_SCOPE,
-            conversationId
-          )
-        })
+        .invalidateQueries({ queryKey: keys.conversationResources(conversationId) })
         .catch(() => undefined);
     },
-    [apiBaseUrl, queryClient]
+    [keys, queryClient]
   );
 }
 
@@ -118,14 +99,11 @@ export function useFollowSubagent(input: {
   runId: string | undefined;
   active: boolean;
 }): void {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const refreshSubagents = useRefreshSubagents();
   const { rootConversationId, threadId, runId, active } = input;
   const thread = useWorkspaceThreadQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     conversationId: threadId,
     enabled: active && Boolean(threadId)
   });
@@ -162,7 +140,7 @@ export function useFollowSubagent(input: {
               refreshSubagents(rootConversationId);
               queryClient
                 .invalidateQueries({
-                  queryKey: workspaceQueryKeys.thread(apiBaseUrl, WORKSPACE_AUTH_SCOPE, threadId)
+                  queryKey: keys.thread(threadId)
                 })
                 .catch(() => undefined);
               return;
@@ -186,8 +164,8 @@ export function useFollowSubagent(input: {
   }, [
     active,
     after,
-    apiBaseUrl,
     client,
+    keys,
     queryClient,
     refreshSubagents,
     rootConversationId,
@@ -201,7 +179,7 @@ const followedSubagents = new Map<string, { followers: number; abort: AbortContr
 
 /** Stops one subagent through its thread's cancel route. The parent goes on without it. */
 export function useStopSubagent(rootConversationId: string | undefined) {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const refreshSubagents = useRefreshSubagents();
   return useMutation({
     mutationFn: (subagent: { threadId: string; runId: string }) =>

@@ -27,6 +27,7 @@ import {
 } from "./workflow-publish-rights-model";
 import type { WorkflowPublishRightsSource } from "./source-shapes";
 import { useWorkflowsSource } from "./workflow-source";
+import { useInstance } from "../../shared/api/instance";
 
 // In the question before a Workflow is published: the rights its technical accounts lack, for
 // it and for each child it starts, and the one step that gives them, for whoever may. The
@@ -53,7 +54,8 @@ function PublishRights({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const queryKey = ["workflow-publish-rights", sourceKey, workflow] as const;
+  const { keys } = useInstance();
+  const queryKey = keys.workflows(sourceKey).publishRights(workflow);
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => rights.read(workflow, signal),

@@ -26,7 +26,8 @@ export interface AvailabilityChoice {
    * read without changing anything. Left out for a kind that uses nothing.
    */
   dependencies?: {
-    key: QueryKey;
+    /** The key one form's answer is held under. */
+    key(form: AgentAvailabilityForm): QueryKey;
     read(form: AgentAvailabilityForm, signal: AbortSignal): Promise<DependencyAvailability | null>;
     /**
      * The same for a definition that is not live yet, such as the draft a publish makes live:
@@ -295,7 +296,7 @@ function ChangedDependencies({
   const { t } = useTranslation();
   const { form } = edit;
   const read = useQuery({
-    queryKey: [...dependencies.key, form],
+    queryKey: dependencies.key(form),
     queryFn: ({ signal }) => dependencies.read(form, signal),
     retry: false
   });

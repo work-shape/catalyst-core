@@ -5,9 +5,8 @@ import {
   type DraftAttachmentUploadResponse,
   type ProjectFileChangeView
 } from "@work-shape/catalyst-api-client";
-import { WORKSPACE_AUTH_SCOPE } from "../../chat/workspace/workspace-chat-state";
-import { useOptionalWorkspaceApiClient } from "./workspace-api-client";
-import { workspaceQueryKeys } from "./workspace-query-keys";
+import { useOptionalInstance } from "./instance";
+import type { QueryKeys } from "./query-keys";
 
 // Project files (PRJ-2): the files of a project with their versions, and the writes on them,
 // from the project's page, a chat's contents and a turn's change line. Every write reads the
@@ -22,28 +21,16 @@ function requireClient(client: ApiClient | undefined): ApiClient {
  * The workspace's client where there is one. A turn's line about a project file can stand where
  * there is none, such as an embedded chat: it reads and changes nothing there.
  */
-function useProjectFilesClient(): { apiBaseUrl: string; client: ApiClient | undefined } {
-  return useOptionalWorkspaceApiClient() ?? { apiBaseUrl: "", client: undefined };
-}
-
-const projectFileQueryKeys = {
-  all: (apiBaseUrl: string, projectId: string) => ["project-files", apiBaseUrl, projectId] as const,
-  list: (apiBaseUrl: string, projectId: string) =>
-    ["project-files", apiBaseUrl, projectId, "list"] as const,
-  versions: (apiBaseUrl: string, projectId: string, path: string) =>
-    ["project-files", apiBaseUrl, projectId, "versions", path] as const,
-  text: (apiBaseUrl: string, projectId: string, path: string, version: number) =>
-    ["project-files", apiBaseUrl, projectId, "text", path, version] as const
-};
+const useProjectFilesClient = useOptionalInstance;
 
 /** Reads a project's files again after a change made outside the page's own writes. */
 export function invalidateProjectFiles(
   queryClient: QueryClient,
-  apiBaseUrl: string,
+  keys: QueryKeys,
   projectId: string
 ): void {
   queryClient
-    .invalidateQueries({ queryKey: projectFileQueryKeys.all(apiBaseUrl, projectId) })
+    .invalidateQueries({ queryKey: keys.projectFiles.all(projectId) })
     .catch(() => undefined);
 }
 
@@ -56,9 +43,9 @@ export function useProjectFileTextQuery(
   path: string,
   version: number | undefined
 ) {
-  const { apiBaseUrl, client } = useProjectFilesClient();
+  const { client, keys } = useProjectFilesClient();
   return useQuery({
-    queryKey: projectFileQueryKeys.text(apiBaseUrl, projectId ?? "", path, version ?? 0),
+    queryKey: keys.projectFiles.text(projectId ?? "", path, version ?? 0),
     queryFn: async () =>
       (
         await loadProjectFileBlob(requireClient(client), projectId ?? "", path, {
@@ -75,9 +62,9 @@ export function useProjectFileTextQuery(
  * (PRJ-3), with the project's title and the two versions.
  */
 export function useConversationProjectInstructionsQuery(conversationId: string | undefined) {
-  const { apiBaseUrl, client } = useProjectFilesClient();
+  const { client, keys } = useProjectFilesClient();
   return useQuery({
-    queryKey: ["project-instructions", apiBaseUrl, conversationId ?? ""] as const,
+    queryKey: keys.conversationProjectInstructions(conversationId),
     queryFn: ({ signal }) =>
       requireClient(client).conversations.project_instructions.get({
         params: { conversationId: conversationId ?? "" },
@@ -89,9 +76,9 @@ export function useConversationProjectInstructionsQuery(conversationId: string |
 
 /** The files of a project as they are now, with what it holds and may hold. */
 export function useProjectFilesQuery(projectId: string | undefined) {
-  const { apiBaseUrl, client } = useProjectFilesClient();
+  const { client, keys } = useProjectFilesClient();
   return useQuery({
-    queryKey: projectFileQueryKeys.list(apiBaseUrl, projectId ?? ""),
+    queryKey: keys.projectFiles.list(projectId ?? ""),
     queryFn: ({ signal }) =>
       requireClient(client).projects.files.list({ params: { projectId: projectId ?? "" }, signal }),
     enabled: client !== undefined && Boolean(projectId)
@@ -100,9 +87,9 @@ export function useProjectFilesQuery(projectId: string | undefined) {
 
 /** The kept versions of one file, newest first; a deleted file's too. */
 export function useProjectFileVersionsQuery(projectId: string, path: string | undefined) {
-  const { apiBaseUrl, client } = useProjectFilesClient();
+  const { client, keys } = useProjectFilesClient();
   return useQuery({
-    queryKey: projectFileQueryKeys.versions(apiBaseUrl, projectId, path ?? ""),
+    queryKey: keys.projectFiles.versions(projectId, path ?? ""),
     queryFn: ({ signal }) =>
       requireClient(client).projects.files.versions({
         params: { projectId },
@@ -132,11 +119,11 @@ export function loadProjectFileBlob(
 
 /** Reads a project's files again, as after a change the page did not make itself. */
 export function useInvalidateProjectFiles() {
-  const { apiBaseUrl } = useProjectFilesClient();
+  const { keys } = useProjectFilesClient();
   const queryClient = useQueryClient();
   return (projectId: string) => {
     queryClient
-      .invalidateQueries({ queryKey: projectFileQueryKeys.all(apiBaseUrl, projectId) })
+      .invalidateQueries({ queryKey: keys.projectFiles.all(projectId) })
       .catch(() => undefined);
   };
 }
@@ -225,7 +212,7 @@ export function useSaveToProjectMutation(conversationId: string, heldMessage: st
  * again after, as after an upload.
  */
 export function useAddFromProjectMutation(conversationId: string, heldMessage: string) {
-  const { apiBaseUrl, client } = useProjectFilesClient();
+  const { client, keys } = useProjectFilesClient();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
@@ -241,11 +228,7 @@ export function useAddFromProjectMutation(conversationId: string, heldMessage: s
         heldMessage
       ),
     onSuccess: (response) => {
-      const queryKey = workspaceQueryKeys.draftAttachments(
-        apiBaseUrl,
-        WORKSPACE_AUTH_SCOPE,
-        conversationId
-      );
+      const queryKey = keys.draftAttachments(conversationId);
       queryClient.setQueryData(queryKey, response.attachments);
       queryClient.invalidateQueries({ queryKey }).catch(() => undefined);
     }

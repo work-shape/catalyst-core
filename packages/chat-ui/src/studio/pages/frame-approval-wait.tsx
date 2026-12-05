@@ -5,8 +5,6 @@ import { Button, EmptyState } from "@work-shape/catalyst-ui";
 import { useApprovalRevisionHost } from "../../chat/approvals/approval-revision-host";
 import { parseOperationCallPreview } from "../../chat/approvals/operation-call-preview";
 import { useInboxListQuery } from "../../chat/inbox/inbox-api";
-import { APPROVAL_AUTH_SCOPE } from "../../shared/api/approval-request-api";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { useTranslation } from "../../shared/i18n";
 import type { WorkspaceRoute } from "../../shared/workspace-route";
 import { RouteLink } from "../route-link";
@@ -37,12 +35,8 @@ function frameWaitEnded(request: Pick<ApprovalRequestView, "status"> | undefined
 
 /** Over the frame while a call of it waits: follows the request until it is decided. */
 export function FrameApprovalWait({ runId, onEnd }: { runId: string; onEnd(): void }) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
   const host = useApprovalRevisionHost();
   const mine = useInboxListQuery({
-    apiBaseUrl,
-    authScope: APPROVAL_AUTH_SCOPE,
-    client,
     tab: "mine",
     enabled: true
   });

@@ -10,7 +10,6 @@ import {
 } from "@work-shape/catalyst-ui";
 import { useOwnUsageQuery } from "../../../shared/api/usage-limits";
 import { useTranslation, type TranslationKey } from "../../../shared/i18n";
-import { useSettingsPage } from "../../../shared/settings-page-context";
 import { formatSpend, nearLimit } from "../../../chat/workspace/usage-limit-block";
 
 export const SPEND_PERIODS: readonly {
@@ -27,8 +26,7 @@ export const SPEND_PERIODS: readonly {
  * own spend limit. Every user sees their own consumption; nobody else's.
  */
 export function OwnUsagePage() {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const usage = useOwnUsageQuery({ apiBaseUrl, authScope, client });
+  const usage = useOwnUsageQuery({});
   return (
     <OwnUsageView
       usage={usage.data}

@@ -62,9 +62,9 @@ export function MyConnectionsSection({
   description?: string;
   browser?: SignInBrowser;
 }) {
-  const { apiBaseUrl, authScope, client, tellConversation } = useSettingsPage();
+  const { tellConversation } = useSettingsPage();
   const { locale, t } = useTranslation();
-  const query = usePersonalConnectionsQuery({ apiBaseUrl, authScope, client });
+  const query = usePersonalConnectionsQuery({});
   const mayAdd = query.data?.ownServers?.mayAdd === true;
   const entries = (mayAdd ? query.data?.ownServers?.entries : undefined) ?? [];
   const [adding, setAdding] = useState<Adding>();

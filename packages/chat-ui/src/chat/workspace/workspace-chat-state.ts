@@ -7,8 +7,6 @@ import { type TranslationContextValue } from "../../shared/i18n";
 import { usageLimitWords } from "../../shared/i18n/usage-limit-words";
 import { type ConversationControllerState } from "../conversation/conversation-controller-state";
 
-export const WORKSPACE_AUTH_SCOPE = "standalone";
-
 /**
  * Narrows the instance config to the agents the active Collaboration Workspace
  * offers. `getConfig` only knows the caller's Personal Workspace view, so it

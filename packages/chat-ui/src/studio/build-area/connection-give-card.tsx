@@ -7,7 +7,7 @@ import { useTranslation } from "../../shared/i18n";
 import { toolAnswer } from "../../chat/conversation/subject-run";
 import { recordOf, textOf } from "./connection-approval-model";
 import { invalidateOfferedAgents } from "../../shared/api/agent-placement-mutations";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useOptionalInstance } from "../../shared/api/instance";
 import { connectionGiveSource, type GiveAgent, type GiveOutcome } from "./connection-give";
 import { useGiveToAgent, type ConnectionGiveHost } from "./connection-give-step";
 import { connectionGivenMessage } from "./connection-ready";
@@ -42,7 +42,6 @@ export interface ConnectionGiveCardHost {
   /** The person signed in: a draft they wrote is their own. */
   viewerId: string;
   apiBaseUrl: string;
-  authScope: string;
   /** Opens an agent's page in Studio, where the reader may go there. */
   openAgent?(name: string): void;
   /**
@@ -72,6 +71,7 @@ export function ConnectionGiveCardHostProvider({
 export function ConnectionGiveCard({ offer }: { offer: ConnectionOffer }) {
   const host = useContext(ConnectionGiveCardHostContext);
   const queryClient = useQueryClient();
+  const { keys } = useOptionalInstance();
   const client = host?.client;
   // One source while the client is the same: the steps read again only for another.
   const source = useMemo(() => (client ? connectionGiveSource(client) : undefined), [client]);
@@ -83,24 +83,13 @@ export function ConnectionGiveCard({ offer }: { offer: ConnectionOffer }) {
           ...(host.openAgent ? { openAgent: host.openAgent } : {}),
           given: () => {
             // The agent's page, its draft and the lists of offered agents read what changed.
-            queryClient
-              .invalidateQueries({
-                queryKey: workspaceQueryKeys.assets(host.apiBaseUrl, host.authScope)
-              })
-              .catch(() => undefined);
-            invalidateOfferedAgents(queryClient, host.apiBaseUrl, host.authScope).catch(
-              () => undefined
-            );
+            queryClient.invalidateQueries({ queryKey: keys.assets() }).catch(() => undefined);
+            invalidateOfferedAgents(queryClient, keys).catch(() => undefined);
           }
         }
       : undefined;
   const read = useQuery({
-    queryKey: [
-      "connection-give-card",
-      host?.apiBaseUrl ?? "",
-      host?.authScope ?? "",
-      offer.connection
-    ],
+    queryKey: keys.connectionGiveCard(offer.connection),
     // A query answers no `undefined`: a Connection without tools for agents is `null`.
     queryFn: async () => (source ? ((await source.connection(offer.connection)) ?? null) : null),
     enabled: source !== undefined,

@@ -3,7 +3,6 @@ import type { PersonalConnections } from "@work-shape/catalyst-api-client";
 import { FormNotice, Switch } from "@work-shape/catalyst-ui";
 import { useSetConnectionInMyChatsMutation } from "../../shared/api/personal-connections";
 import { useTranslation } from "../../shared/i18n";
-import { useSettingsPage } from "../../shared/settings-page-context";
 import { inMyChatsSwitch } from "./my-connections-model";
 
 type PersonalRow = PersonalConnections["connections"][number];
@@ -18,12 +17,8 @@ type PersonalRow = PersonalConnections["connections"][number];
 export function useInMyChatsSwitch(
   row: Pick<PersonalRow, "name" | "state" | "inMyChats" | "ownServer">
 ): { control: ReactNode; problem: ReactNode; off: boolean } {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
   const setInMyChats = useSetConnectionInMyChatsMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("myConnections.inMyChatsFailed")
   });
   const [failed, setFailed] = useState(false);

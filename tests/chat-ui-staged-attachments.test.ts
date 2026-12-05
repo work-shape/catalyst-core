@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "@work-shape/catalyst-api-client";
 import { TranslationProvider } from "./chat-ui-render-harness";
 import { CONDITION_WAIT_MS } from "./support/assertions";
-import { useDraftAttachmentController } from "./support/chat-ui";
+import { useDraftAttachmentController, InstanceProvider } from "./support/chat-ui";
 
 // ACCEPT-FIX-10 C14: attaching a file on the start page made a conversation named after the
 // file before anything was sent. The file now waits in the composer; the conversation is made
@@ -101,9 +101,6 @@ async function startPage(
   function Probe({ workspace, selected }: { workspace: string; selected?: string }) {
     controller = useDraftAttachmentController({
       enabled: true,
-      apiBaseUrl: "https://chat.example.com",
-      authScope: "staged-test",
-      client,
       selectedConversationId: selected,
       agentName: "file_agent",
       collaborationWorkspaceId: workspace,
@@ -123,10 +120,14 @@ async function startPage(
         createElement(
           QueryClientProvider,
           { client: queryClient },
-          createElement(TranslationProvider, {
-            locale: "de",
-            children: createElement(Probe, { workspace, ...(selected ? { selected } : {}) })
-          })
+          createElement(
+            InstanceProvider,
+            { apiBaseUrl: "https://chat.example.com", client },
+            createElement(TranslationProvider, {
+              locale: "de",
+              children: createElement(Probe, { workspace, ...(selected ? { selected } : {}) })
+            })
+          )
         )
       );
     });

@@ -6,10 +6,7 @@ import {
 } from "../../shared/api/personal-chat-skills";
 import { isEmbeddedSession } from "../../shared/embedded-session";
 import { useTranslation } from "../../shared/i18n";
-import {
-  useOptionalSettingsPage,
-  type SettingsPageContextValue
-} from "../../shared/settings-page-context";
+import { useOptionalSettingsPage } from "../../shared/settings-page-context";
 import type { AssetSection } from "./asset-editor-shell";
 import type { BuildAssetEditorProps } from "./build-asset-kind";
 
@@ -44,30 +41,22 @@ export function SkillMyChats({
     !isEmbeddedSession(settings.user) &&
     name !== undefined &&
     frame.owner !== undefined ? (
-    <OwnSkillMyChats settings={settings} name={name}>
-      {children}
-    </OwnSkillMyChats>
+    <OwnSkillMyChats name={name}>{children}</OwnSkillMyChats>
   ) : (
     children({})
   );
 }
 
 function OwnSkillMyChats({
-  settings,
   name,
   children
 }: {
-  settings: SettingsPageContextValue;
   name: string;
   children(parts: SkillMyChatsParts): ReactNode;
 }) {
-  const { apiBaseUrl, authScope, client } = settings;
   const { t } = useTranslation();
-  const query = useOwnChatSkillsQuery({ apiBaseUrl, authScope, client, enabled: true });
+  const query = useOwnChatSkillsQuery({ enabled: true });
   const setOwn = useSetOwnChatSkillMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("skillMyChats.failed")
   });
   const [failed, setFailed] = useState(false);

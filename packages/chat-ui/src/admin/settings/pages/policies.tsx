@@ -32,7 +32,6 @@ import {
   useSetPolicySettingMutation
 } from "../../../shared/api/policies";
 import { useTranslation, type TranslationKey } from "../../../shared/i18n";
-import { useSettingsPage } from "../../../shared/settings-page-context";
 
 type PolicyValue = Policies["defaults"]["changing"];
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -98,11 +97,10 @@ interface ChangeState {
  */
 export function PoliciesPage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const policies = usePoliciesQuery({ apiBaseUrl, authScope, client });
+  const policies = usePoliciesQuery();
   const heldMessage = t("policies.saveFailed");
-  const setSetting = useSetPolicySettingMutation({ apiBaseUrl, authScope, client, heldMessage });
-  const setLock = useSetAlwaysAllowLockMutation({ apiBaseUrl, authScope, client, heldMessage });
+  const setSetting = useSetPolicySettingMutation({ heldMessage });
+  const setLock = useSetAlwaysAllowLockMutation({ heldMessage });
   const [saved, setSaved] = useState<ChangeKey | undefined>();
   const [failure, setFailure] = useState<ChangeState["failure"]>();
 

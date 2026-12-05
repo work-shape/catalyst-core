@@ -1,9 +1,7 @@
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
-import { WORKFLOW_ASSET_KIND } from "@work-shape/catalyst-core";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useInstance } from "../../shared/api/instance";
 import { PendingApprovalError } from "../build-area/build-refusals";
 import { retryUnlessGone } from "../pages/page-address";
 import type {
@@ -52,24 +50,9 @@ function readProblem(error: unknown): WorkflowReadProblem {
 }
 
 function useWorkflowKeys() {
-  const { apiBaseUrl } = useWorkspaceApiClient();
+  const { keys } = useInstance();
   const source = useWorkflowsSource();
-  return useMemo(
-    () => ({
-      // Under the key of every asset read, so a write from Build drops these too.
-      assets: [
-        ...workspaceQueryKeys.assets(apiBaseUrl, "standalone"),
-        WORKFLOW_ASSET_KIND,
-        source.key
-      ] as const,
-      runs: ["workflow-runs", source.key] as const,
-      choices: ["workflow-step-choices", source.key] as const,
-      liveOnce: ["workflow-live-once", source.key] as const,
-      pins: ["workflow-step-pins", source.key] as const,
-      webhook: ["workflow-webhook", source.key] as const
-    }),
-    [apiBaseUrl, source.key]
-  );
+  return useMemo(() => keys.workflows(source.key), [keys, source.key]);
 }
 
 /** The Workflows of one workspace as far as the reader has asked for them. */
@@ -88,7 +71,7 @@ export function useWorkflowList(workspaceId: string | undefined): WorkflowList {
   const source = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useInfiniteQuery({
-    queryKey: [...keys.assets, "list", workspaceId ?? ""],
+    queryKey: keys.list(workspaceId ?? ""),
     queryFn: ({ pageParam, signal }) =>
       source.listWorkflows(
         workspaceId ?? "",
@@ -125,7 +108,7 @@ export function useWorkflow(
   const source = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useQuery({
-    queryKey: [...keys.assets, "workflow", workspaceId ?? "", workflow ?? ""],
+    queryKey: keys.workflow(workspaceId ?? "", workflow ?? ""),
     queryFn: ({ signal }) => source.getWorkflow(workspaceId ?? "", workflow ?? "", signal),
     enabled: workspaceId !== undefined && workflow !== undefined,
     retry: retryUnlessGone,
@@ -151,7 +134,7 @@ export function useWorkflowNames(
   return useQueries({
     // The key and the read of `useWorkflow`, so a Workflow the reader came through is held.
     queries: workflows.map((workflow) => ({
-      queryKey: [...keys.assets, "workflow", workspaceId ?? "", workflow],
+      queryKey: keys.workflow(workspaceId ?? "", workflow),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         source.getWorkflow(workspaceId ?? "", workflow, signal),
       enabled: workspaceId !== undefined,
@@ -208,7 +191,7 @@ export function useWorkflowRuns(
   const { runs } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useInfiniteQuery({
-    queryKey: [...keys.runs, "list", workflow, pageSize, keyPrefix ?? null],
+    queryKey: keys.runList(workflow, pageSize, keyPrefix ?? null),
     queryFn: ({ pageParam, signal }) =>
       runsOf(runs).listRuns(
         workflow,
@@ -249,7 +232,7 @@ export function useNewestRuns(
   const { runs } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useQuery({
-    queryKey: [...keys.runs, "newest", workflow, limit],
+    queryKey: keys.newestRuns(workflow, limit),
     queryFn: ({ signal }) => runsOf(runs).listRuns(workflow, { limit, cursor: undefined }, signal),
     enabled: enabled && runs !== undefined,
     retry: retryUnlessGone
@@ -290,7 +273,7 @@ export function useWorkflowRun(runId: string): WorkflowRunRead {
   const { runs } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useQuery({
-    queryKey: [...keys.runs, "run", runId],
+    queryKey: keys.run(runId),
     queryFn: ({ signal }) => runsOf(runs).getRun(runId, signal),
     retry: retryUnlessGone,
     refetchInterval: (current) => runRefreshMs(current.state.data)
@@ -299,7 +282,7 @@ export function useWorkflowRun(runId: string): WorkflowRunRead {
   // The pages of the frame read so far are read again while the run is going, each from its
   // own cursor. Follow every cursor automatically so steps after loop items get their state.
   const steps = useInfiniteQuery({
-    queryKey: [...keys.runs, "frame", runId],
+    queryKey: keys.runFrame(runId),
     queryFn: ({ pageParam, signal }) => runsOf(runs).listFrameStepRuns(runId, pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor,
@@ -366,13 +349,7 @@ export function useLoopEntries(input: {
   const { runs } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useInfiniteQuery({
-    queryKey: [
-      ...keys.runs,
-      "entries",
-      input.runId,
-      input.containerStepRunId,
-      input.status ?? "all"
-    ],
+    queryKey: keys.loopEntries(input.runId, input.containerStepRunId, input.status ?? "all"),
     queryFn: ({ pageParam, signal }) =>
       runsOf(runs).listEntryStepRuns(
         input.runId,
@@ -412,7 +389,7 @@ export function useStepTranscript(input: {
   const keys = useWorkflowKeys();
   const read = runs?.getStepTranscript;
   const query = useQuery({
-    queryKey: [...keys.runs, "transcript", input.runId, input.stepRunId],
+    queryKey: keys.stepTranscript(input.runId, input.stepRunId),
     queryFn: ({ signal }) => {
       if (!read) throw new Error("This source has no transcripts");
       return read(input.runId, input.stepRunId, signal);
@@ -448,7 +425,7 @@ export function useWorkflowWrites(): WorkflowWrites {
   const queryClient = useQueryClient();
   const keys = useWorkflowKeys();
   return useMemo(() => {
-    const changed = () => queryClient.invalidateQueries({ queryKey: keys.runs });
+    const changed = () => queryClient.invalidateQueries({ queryKey: keys.runs() });
     return {
       start: async (workflow, input) => runsOf(runs).start(workflow, input).finally(changed),
       cancel: async (runId) => runsOf(runs).cancel(runId).finally(changed)
@@ -468,7 +445,7 @@ export function useWorkflowRemoval(workflow: string, open: boolean) {
   const queryClient = useQueryClient();
   const keys = useWorkflowKeys();
   const question = useQuery({
-    queryKey: ["workflow-removal", source.key, workflow],
+    queryKey: keys.removal(workflow),
     queryFn: ({ signal }) => removalOf(removal).read(workflow, signal),
     enabled: open && removal !== undefined,
     staleTime: 0,
@@ -480,7 +457,9 @@ export function useWorkflowRemoval(workflow: string, open: boolean) {
     remove: (expectedRevision: number) =>
       removalOf(removal)
         .remove(workflow, expectedRevision)
-        .then(() => queryClient.invalidateQueries({ queryKey: keys.assets, refetchType: "none" }))
+        .then(() =>
+          queryClient.invalidateQueries({ queryKey: keys.definitions(), refetchType: "none" })
+        )
   };
 }
 
@@ -502,7 +481,7 @@ export function useLiveOnceSwitches(
   const { drafts } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useQuery({
-    queryKey: [...keys.liveOnce, workflow, runEnded],
+    queryKey: keys.liveOnceOf(workflow, runEnded),
     queryFn: ({ signal }) => drafts?.listLiveOnce(workflow, signal) ?? Promise.resolve([]),
     enabled: enabled && drafts !== undefined
   });
@@ -522,7 +501,7 @@ export function useRerunSteps(
   const { runs } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useQuery({
-    queryKey: [...keys.runs, "rerun-steps", runId, revision ?? ""],
+    queryKey: keys.rerunSteps(runId, revision ?? ""),
     queryFn: ({ signal }) => runs?.rerunSteps?.(runId, signal) ?? Promise.resolve([]),
     enabled: enabled && runs?.rerunSteps !== undefined
   });
@@ -539,7 +518,9 @@ export function useRerunWrite():
     const rerun = runs?.rerun?.bind(runs);
     if (rerun === undefined) return undefined;
     return async (runId, fromStep) =>
-      rerun(runId, fromStep).finally(() => queryClient.invalidateQueries({ queryKey: keys.runs }));
+      rerun(runId, fromStep).finally(() =>
+        queryClient.invalidateQueries({ queryKey: keys.runs() })
+      );
   }, [keys, queryClient, runs]);
 }
 
@@ -557,7 +538,7 @@ export function useStepPinList(
   const { drafts } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useQuery({
-    queryKey: [...keys.pins, workflow, revision ?? 0],
+    queryKey: keys.pinsOf(workflow, revision ?? 0),
     queryFn: ({ signal }) => drafts?.listPins?.(workflow, signal) ?? Promise.resolve([]),
     enabled: enabled && drafts?.listPins !== undefined
   });
@@ -580,7 +561,7 @@ export function useStepPinWrites(): StepPinWrites | undefined {
     if (pinStep === undefined || unpinStep === undefined) {
       return undefined;
     }
-    const changed = () => queryClient.invalidateQueries({ queryKey: keys.pins });
+    const changed = () => queryClient.invalidateQueries({ queryKey: keys.pins() });
     return {
       pin: async (workflow, step, runId) => pinStep(workflow, step, runId).finally(changed),
       unpin: async (workflow, step) => unpinStep(workflow, step).finally(changed)
@@ -607,7 +588,7 @@ export function useWorkflowWebhook(
   const read = drafts?.readWebhook?.bind(drafts);
   const rotate = drafts?.rotateWebhookSecret?.bind(drafts);
   const query = useQuery({
-    queryKey: [...keys.webhook, workflow],
+    queryKey: keys.webhook(workflow),
     queryFn: ({ signal }) => (read ? read(workflow, signal) : Promise.reject(new Error("none"))),
     enabled: enabled && read !== undefined
   });
@@ -616,7 +597,7 @@ export function useWorkflowWebhook(
     view: query.data,
     rotate: async () =>
       rotate(workflow).finally(() =>
-        queryClient.invalidateQueries({ queryKey: [...keys.webhook, workflow] })
+        queryClient.invalidateQueries({ queryKey: keys.webhook(workflow) })
       )
   };
 }
@@ -646,11 +627,11 @@ export function useWorkflowDraftWrites(): WorkflowDraftWrites | undefined {
     if (drafts === undefined) {
       return undefined;
     }
-    const changed = () => queryClient.invalidateQueries({ queryKey: keys.assets });
+    const changed = () => queryClient.invalidateQueries({ queryKey: keys.definitions() });
     const ran = () =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.runs }),
-        queryClient.invalidateQueries({ queryKey: keys.liveOnce })
+        queryClient.invalidateQueries({ queryKey: keys.runs() }),
+        queryClient.invalidateQueries({ queryKey: keys.liveOnce() })
       ]);
     return {
       publish: async (workflow, revision, confirmHandover, dataStores) =>
@@ -661,7 +642,7 @@ export function useWorkflowDraftWrites(): WorkflowDraftWrites | undefined {
       runLiveOnce: async (workflow, step, expectedRevision) =>
         drafts
           .runLiveOnce(workflow, step, expectedRevision)
-          .finally(() => queryClient.invalidateQueries({ queryKey: keys.liveOnce }))
+          .finally(() => queryClient.invalidateQueries({ queryKey: keys.liveOnce() }))
     };
   }, [drafts, keys, queryClient]);
 }
@@ -677,7 +658,7 @@ export function useWorkflowRevision(
   const { drafts } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useQuery({
-    queryKey: [...keys.assets, "revision", workflow, revision ?? 0],
+    queryKey: keys.revision(workflow, revision ?? 0),
     queryFn: ({ signal }) => drafts?.readRevision(workflow, revision ?? 0, signal),
     enabled: drafts !== undefined && revision !== undefined,
     // A revision never changes once it is stored.
@@ -736,7 +717,7 @@ export function useWorkflowEditWrites(): WorkflowEditWrites | undefined {
       save: async (workflow, config, expectedRevision) =>
         drafts
           .save(workflow, config, expectedRevision)
-          .finally(() => queryClient.invalidateQueries({ queryKey: keys.assets })),
+          .finally(() => queryClient.invalidateQueries({ queryKey: keys.definitions() })),
       reread: (workspaceId, workflow) =>
         source.getWorkflow(workspaceId, workflow, new AbortController().signal)
     };
@@ -776,7 +757,7 @@ export function useCallableOperations(enabled: boolean): StepChoices<CallableOpe
   const { stepChoices } = useWorkflowsSource();
   const keys = useWorkflowKeys();
   const query = useQuery({
-    queryKey: [...keys.choices, "operations"],
+    queryKey: keys.operationChoices(),
     queryFn: ({ signal }) =>
       choicePages((cursor) =>
         stepChoices === undefined
@@ -801,7 +782,7 @@ export function useChildWorkflows(
   const keys = useWorkflowKeys();
   const query = useQuery({
     // Under the key of the asset reads: a publish elsewhere drops it.
-    queryKey: [...keys.assets, "children", workspaceId],
+    queryKey: keys.children(workspaceId),
     queryFn: ({ signal }) =>
       choicePages((cursor) =>
         stepChoices === undefined

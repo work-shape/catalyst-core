@@ -107,7 +107,7 @@ import {
 import { WorkspaceRail } from "./chat/workspace/workspace-rail";
 import { type WorkspaceRoute, type WorkspaceRouteChangeOptions } from "./shared/workspace-route";
 import { workspaceRoutePath } from "./shared/routes";
-import { useWorkspaceChatModel, WORKSPACE_AUTH_SCOPE } from "./chat/workspace/workspace-chat-model";
+import { useWorkspaceChatModel } from "./chat/workspace/workspace-chat-model";
 import { ChatShareProvider } from "./chat/share/chat-share";
 import { ChatPeopleHead } from "./chat/share/chat-people";
 import { callRunOwner } from "./chat/conversation/subject-run";
@@ -303,9 +303,6 @@ function ChatWorkspaceContent({
   // The chats shared with the person from workspaces they are no member of, in every workspace's
   // rail and in the palette (CHAT-SHARE-6b).
   const sharedWithYou = useSharedFromOutsideQuery({
-    apiBaseUrl: model.auth.apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client: model.selectedChat.client,
     enabled: collaborationWorkspacesAvailable && model.auth.user !== undefined,
     openOutsideConversationId: model.collaborationWorkspace.outsideChat?.conversationId
   });
@@ -450,9 +447,6 @@ function ChatWorkspaceContent({
       <TranslationProvider locale={model.config.activeLocale} labelOverrides={labelOverrides}>
         <UiRoot as="main" mode={themeMode} labels={uiLabels}>
           <PasswordChangeScreen
-            apiBaseUrl={model.auth.apiBaseUrl}
-            authScope={WORKSPACE_AUTH_SCOPE}
-            client={model.selectedChat.client}
             accountName={model.auth.user.email ?? model.auth.user.displayLabel}
             signingOut={model.auth.signingOut}
             onDone={model.auth.invalidateCurrentUser}
@@ -742,7 +736,6 @@ function ChatWorkspaceContent({
   const connectionDraft = connectionDraftHost({
     client: chat.client,
     apiBaseUrl: model.auth.apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
     mayWriteConnections: model.controlPlane.mayWriteConnections,
     // The dialog or page opens with the conversation of the card docked beside it.
     showRoute: chat.openRoute,
@@ -768,7 +761,6 @@ function ChatWorkspaceContent({
     client: chat.client,
     viewerId: model.auth.user.id,
     apiBaseUrl: model.auth.apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
     openAgent: (name) =>
       model.route.showRoute(buildRouteOfLocation({ kindPath: AGENTS_BUILD_PATH, name })),
     // The card stands in the conversation on screen: a give that took effect tells it.
@@ -961,8 +953,6 @@ function ChatWorkspaceContent({
 
           <ChatShareProvider
             client={chat.client}
-            apiBaseUrl={model.auth.apiBaseUrl}
-            authScope={WORKSPACE_AUTH_SCOPE}
             viewer={{ id: model.auth.user.id, label: userLabel }}
             workspaceName={outsideWorkspace?.name ?? activeWorkspaceName}
             outside={outsideWorkspace !== undefined}
@@ -1015,9 +1005,6 @@ function ChatWorkspaceContent({
 
               {collaborationWorkspacesAvailable ? (
                 <CollaborationWorkspacePanel
-                  apiBaseUrl={model.auth.apiBaseUrl}
-                  authScope={WORKSPACE_AUTH_SCOPE}
-                  client={chat.client}
                   userLabel={userLabel}
                   collaborationWorkspaces={collaborationWorkspace.collaborationWorkspaces}
                   activeCollaborationWorkspaceId={
@@ -1041,11 +1028,6 @@ function ChatWorkspaceContent({
                     that use the store. */}
                     <WorkflowsHostWithRecipients
                       value={workflowsHost}
-                      api={{
-                        apiBaseUrl: model.auth.apiBaseUrl,
-                        authScope: WORKSPACE_AUTH_SCOPE,
-                        client: chat.client
-                      }}
                       viewer={{ id: model.auth.user.id, name: userLabel }}
                       workspaces={collaborationWorkspace.collaborationWorkspaces.map(
                         (workspace) => ({
@@ -1373,9 +1355,6 @@ function ChatWorkspaceContent({
         />
         <ConversationPalette
           open={paletteOpen}
-          apiBaseUrl={model.auth.apiBaseUrl}
-          authScope={WORKSPACE_AUTH_SCOPE}
-          client={chat.client}
           collaborationWorkspaceId={collaborationWorkspace.activeCollaborationWorkspaceId}
           collaborationWorkspacesAvailable={collaborationWorkspacesAvailable}
           searchedWorkspaceName={activeWorkspaceName}

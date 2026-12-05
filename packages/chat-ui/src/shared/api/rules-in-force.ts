@@ -4,33 +4,27 @@ import {
   type ApiClient,
   type RulesInForceView
 } from "@work-shape/catalyst-api-client";
+import { useOptionalInstance } from "./instance";
 
 // The rules in force for the signed-in person (GR-3): one read feeds the Rules in force page and
 // every guardrail answer, which looks its rule up there for who can change it.
 
-interface RulesInForceInput {
-  apiBaseUrl: string;
-  /** Absent outside a workspace's client: nothing is read then. */
-  client: { guardrails: Pick<ApiClient["guardrails"], "in_force"> } | undefined;
-  enabled?: boolean;
-}
-
 /** How long a read stays fresh: the answers on a page of cards share one read. */
 const RULES_STALE_MS = 60_000;
 
-function rulesInForceKey(apiBaseUrl: string) {
-  return ["rules-in-force", apiBaseUrl] as const;
-}
-
-/** `guardrails.in_force`: the rules that apply to the person, with who can change each. */
-export function useRulesInForceQuery(input: RulesInForceInput) {
+/**
+ * `guardrails.in_force`: the rules that apply to the person, with who can change each. Outside a
+ * workspace's client nothing is read.
+ */
+export function useRulesInForceQuery(input: { enabled?: boolean } = {}) {
+  const { client, keys } = useOptionalInstance();
   return useQuery<RulesInForceView>({
-    queryKey: rulesInForceKey(input.apiBaseUrl),
+    queryKey: keys.rulesInForce(),
     queryFn: ({ signal }) => {
-      if (!input.client) throw new Error("No API client");
-      return input.client.guardrails.in_force({ signal });
+      if (!client) throw new Error("No API client");
+      return client.guardrails.in_force({ signal });
     },
-    enabled: input.client !== undefined && (input.enabled ?? true),
+    enabled: client !== undefined && (input.enabled ?? true),
     staleTime: RULES_STALE_MS,
     retry: false
   });

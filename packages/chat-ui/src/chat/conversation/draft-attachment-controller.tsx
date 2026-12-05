@@ -7,16 +7,13 @@ import {
   type DraftAttachment
 } from "@work-shape/catalyst-api-client";
 import { invalidateProjectFiles } from "../../shared/api/project-files";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import { projectUploadRefusalText, unpackZipIntoProject } from "../projects/project-zip-upload";
 import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
+import { useInstance } from "../../shared/api/instance";
 
 export interface DraftAttachmentControllerInput {
   enabled: boolean;
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   selectedConversationId: string | undefined;
   /** The project the open conversation belongs to: a .zip handed to it is unpacked there. */
   projectId?: string;
@@ -82,6 +79,7 @@ const DRAFT_ATTACHMENT_SETTLE_POLLS = 600;
 export function useDraftAttachmentController(
   input: DraftAttachmentControllerInput
 ): DraftAttachmentController {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const provided = useTranslation();
   const { t, locale } = input.translation ?? provided;
@@ -119,14 +117,10 @@ export function useDraftAttachmentController(
   const latest = useRef({ input, localUploadingAttachments, stagedFiles });
   latest.current = { input, localUploadingAttachments, stagedFiles };
   const draftAttachmentsQuery = useQuery({
-    queryKey: workspaceQueryKeys.draftAttachments(
-      input.apiBaseUrl,
-      input.authScope,
-      input.selectedConversationId
-    ),
+    queryKey: keys.draftAttachments(input.selectedConversationId),
     queryFn: () =>
       listAll((paging) =>
-        input.client.conversations.draft_attachments.list({
+        client.conversations.draft_attachments.list({
           params: { conversationId: input.selectedConversationId ?? "" },
           query: paging
         })
@@ -203,7 +197,7 @@ export function useDraftAttachmentController(
     let unpackedId: string | undefined;
     try {
       const outcome = await unpackZipIntoProject({
-        client: input.client,
+        client,
         projectId,
         zip,
         heldMessage: t("projectFiles.held"),
@@ -239,7 +233,7 @@ export function useDraftAttachmentController(
           : t("projectFiles.zipFailed", { name: zip.name })
       );
     } finally {
-      invalidateProjectFiles(queryClient, input.apiBaseUrl, projectId);
+      invalidateProjectFiles(queryClient, keys, projectId);
       if (unpackedId === undefined) {
         setLocalUploadingAttachments((current) =>
           current.filter((attachment) => attachment.id !== localId)
@@ -310,17 +304,13 @@ export function useDraftAttachmentController(
     ) {
       stagedConversation.current = conversation;
     }
-    const queryKey = workspaceQueryKeys.draftAttachments(
-      input.apiBaseUrl,
-      input.authScope,
-      conversation.id
-    );
+    const queryKey = keys.draftAttachments(conversation.id);
     const waiting = staged.filter((stagedFile) => stagedFile.uploadedAs === undefined);
     const uploads = await Promise.allSettled(
       waiting.map(({ file }) =>
         uploadLimiter.current(() =>
           uploadFileWithRetry(file, (readFile) =>
-            input.client.conversations.draft_attachments.upload({
+            client.conversations.draft_attachments.upload({
               params: { conversationId: conversation.id },
               query: { agentName: input.agentName },
               file: readFile
@@ -355,7 +345,7 @@ export function useDraftAttachmentController(
       restage(uploaded, refused);
       throw new Error(refusal);
     }
-    const attachments = await settledDraftAttachments(input.client, conversation.id, ended).catch(
+    const attachments = await settledDraftAttachments(client, conversation.id, ended).catch(
       (error: unknown) => {
         restage(uploaded);
         throw error;
@@ -379,12 +369,12 @@ export function useDraftAttachmentController(
    */
   async function discardEmptyConversation(conversationId: string): Promise<void> {
     if (stagedConversation.current?.id === conversationId) stagedConversation.current = undefined;
-    await input.client.conversations
+    await client.conversations
       .delete({ params: { conversationId }, query: { discardEmpty: "true" } })
       .then(
         () =>
           queryClient.invalidateQueries({
-            queryKey: workspaceQueryKeys.conversationsScope(input.apiBaseUrl, input.authScope)
+            queryKey: keys.conversationsScope()
           }),
         // Not empty after all, or not reached: the refusal of the file is what the person reads.
         () => undefined
@@ -413,7 +403,7 @@ export function useDraftAttachmentController(
     await uploadLimiter
       .current(() =>
         uploadFileWithRetry(file, (readFile) =>
-          input.client.conversations.draft_attachments.upload({
+          client.conversations.draft_attachments.upload({
             params: { conversationId },
             query: { agentName: input.agentName },
             file: readFile
@@ -421,19 +411,12 @@ export function useDraftAttachmentController(
         )
       )
       .then((response) => {
-        queryClient.setQueryData(
-          workspaceQueryKeys.draftAttachments(input.apiBaseUrl, input.authScope, conversationId),
-          response.attachments
-        );
+        queryClient.setQueryData(keys.draftAttachments(conversationId), response.attachments);
         void queryClient.invalidateQueries({
-          queryKey: workspaceQueryKeys.draftAttachments(
-            input.apiBaseUrl,
-            input.authScope,
-            conversationId
-          )
+          queryKey: keys.draftAttachments(conversationId)
         });
         void queryClient.invalidateQueries({
-          queryKey: workspaceQueryKeys.conversationsScope(input.apiBaseUrl, input.authScope)
+          queryKey: keys.conversationsScope()
         });
       })
       .catch((error) => {
@@ -477,7 +460,7 @@ export function useDraftAttachmentController(
       setStagedFiles((current) => withoutDraftAttachment(current, attachmentId));
       // A file a failed send already uploaded leaves the conversation made for it as well.
       if (uploadedAs && madeFor) {
-        input.client.conversations.draft_attachments
+        client.conversations.draft_attachments
           .delete({ params: { conversationId: madeFor.id, attachmentId: uploadedAs } })
           .catch((error: unknown) =>
             input.onError(error instanceof ApiError ? error.message : "Remove failed")
@@ -485,12 +468,8 @@ export function useDraftAttachmentController(
       }
       return;
     }
-    const queryKey = workspaceQueryKeys.draftAttachments(
-      input.apiBaseUrl,
-      input.authScope,
-      conversationId
-    );
-    void input.client.conversations.draft_attachments
+    const queryKey = keys.draftAttachments(conversationId);
+    void client.conversations.draft_attachments
       .delete({ params: { conversationId, attachmentId } })
       .then(() => {
         const remaining = withoutDraftAttachment(
@@ -501,7 +480,7 @@ export function useDraftAttachmentController(
         void queryClient.invalidateQueries({ queryKey });
         // The conversation leaves the rail with its last draft attachment.
         void queryClient.invalidateQueries({
-          queryKey: workspaceQueryKeys.conversationsScope(input.apiBaseUrl, input.authScope)
+          queryKey: keys.conversationsScope()
         });
         const uploading = latest.current.localUploadingAttachments.some(
           (attachment) => attachment.conversationId === conversationId
@@ -534,15 +513,11 @@ export function useDraftAttachmentController(
       );
       return;
     }
-    void input.client.conversations.draft_attachments
+    void client.conversations.draft_attachments
       .retry({ params: { conversationId: input.selectedConversationId, attachmentId } })
       .then((response) => {
         queryClient.setQueryData(
-          workspaceQueryKeys.draftAttachments(
-            input.apiBaseUrl,
-            input.authScope,
-            input.selectedConversationId
-          ),
+          keys.draftAttachments(input.selectedConversationId),
           response.attachments
         );
       })

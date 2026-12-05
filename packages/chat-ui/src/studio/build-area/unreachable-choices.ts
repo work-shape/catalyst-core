@@ -2,11 +2,10 @@ import { useQueries } from "@tanstack/react-query";
 import { ownerReachRefusal, type AssetOwnerReach } from "@work-shape/catalyst-core";
 import type { BuildWorkspace } from "../../shared/build-rights";
 import type { TranslationContextValue, TranslationKey } from "../../shared/i18n";
-import { useSettingsPage } from "../../shared/settings-page-context";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { useKnownWorkspaces, type AssetOwner, type AssetPlace } from "./asset-place";
 import { shareTargets, type AssetShareTarget } from "./asset-share-model";
 import type { ListedAsset } from "./owned-choices";
+import { useInstance } from "../../shared/api/instance";
 
 // SCOPE-WORDS: an agent's chooser shows what the reader sees in their other places, which the
 // agent cannot name, greyed with the reason instead of hidden. The one owner check decides
@@ -69,21 +68,14 @@ export function useUnreachableChoices({
   limit: number;
   enabled: boolean;
 }): UnreachableAsset[] {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const places = unreachablePlaces(
     owner === undefined ? { kind: "instance" } : { kind: "workspace", workspaceId: owner },
     useKnownWorkspaces()
   );
   const reads = useQueries({
     queries: places.map((workspace) => ({
-      queryKey: [
-        ...workspaceQueryKeys.assets(apiBaseUrl, authScope),
-        "choice",
-        kind,
-        "elsewhere",
-        workspace.id,
-        search
-      ],
+      queryKey: keys.elsewhereChoices(kind, workspace.id, search),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         client.assets.list({
           params: { kind },

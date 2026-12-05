@@ -36,9 +36,6 @@ const themeChoices: readonly { value: ThemeModePreference; labelKey: Translation
 export function LanguageAppearancePage() {
   const { t } = useTranslation();
   const {
-    apiBaseUrl,
-    authScope,
-    client,
     user,
     locales,
     locale,
@@ -48,7 +45,7 @@ export function LanguageAppearancePage() {
     showContextIndicator,
     setShowContextIndicator
   } = useSettingsPage();
-  const update = useUpdateCurrentUserMutation({ apiBaseUrl, authScope, client, userId: user.id });
+  const update = useUpdateCurrentUserMutation({ userId: user.id });
   // The choice shows at once; the account's answer replaces it.
   const followUpMode = update.isPending
     ? (update.variables.followUpMode ?? user.followUpMode)

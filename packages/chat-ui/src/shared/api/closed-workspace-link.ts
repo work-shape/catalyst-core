@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { ApiError, type ApiClient } from "@work-shape/catalyst-api-client";
-import { workspaceQueryKeys } from "./workspace-query-keys";
+import { ApiError } from "@work-shape/catalyst-api-client";
+import { useInstance } from "./instance";
 
 /**
  * Whom to ask for a place in a workspace a link led to and the person is no member of. The
@@ -9,19 +9,13 @@ import { workspaceQueryKeys } from "./workspace-query-keys";
  * personal one, names nobody.
  */
 export function useClosedWorkspaceLinkQuery(input: {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   /** The workspace the link named. Absent while no link was closed. */
   collaborationWorkspaceId: string | undefined;
 }) {
-  const { client, collaborationWorkspaceId } = input;
+  const { client, keys } = useInstance();
+  const { collaborationWorkspaceId } = input;
   return useQuery({
-    queryKey: workspaceQueryKeys.closedWorkspaceLink(
-      input.apiBaseUrl,
-      input.authScope,
-      collaborationWorkspaceId ?? ""
-    ),
+    queryKey: keys.closedWorkspaceLink(collaborationWorkspaceId ?? ""),
     queryFn: async ({ signal }): Promise<readonly string[]> => {
       if (collaborationWorkspaceId === undefined) return [];
       try {

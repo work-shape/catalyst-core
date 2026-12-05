@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { GuardrailHits, ShippedGuardrailView } from "@work-shape/catalyst-api-client";
 import { useTranslation } from "../../shared/i18n";
-import { useSettingsPage, type SettingsPageContextValue } from "../../shared/settings-page-context";
 import { instanceSentence, PendingApprovalError } from "./build-refusals";
+import { useInstance } from "../../shared/api/instance";
 
 /** The newest hits of one Guardrail, as its page asked for them. */
 export type GuardrailHitsRead =
@@ -42,13 +42,11 @@ export interface GuardrailSource {
  * The guardrails the release ships on the instance: `guardrails.list_shipped` reads them and
  * `guardrails.switch_shipped` switches one.
  */
-export function useShippedGuardrails(
-  settings: Pick<SettingsPageContextValue, "apiBaseUrl" | "authScope" | "client">
-): ShippedGuardrailsRead {
+export function useShippedGuardrails(): ShippedGuardrailsRead {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = settings;
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const key = ["shipped-guardrails", apiBaseUrl, authScope];
+  const key = keys.shippedGuardrails();
   const query = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => client.guardrails.list_shipped({ signal }),
@@ -96,11 +94,11 @@ export function useShippedGuardrails(
 /** The Guardrail page on the instance: `guardrails.list_hits` answers the hits. */
 export function useGuardrailSource(): GuardrailSource {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   return {
     useHits(name) {
       const query = useQuery({
-        queryKey: ["guardrail-hits", apiBaseUrl, authScope, name],
+        queryKey: keys.guardrailHits(name),
         queryFn: ({ signal }) => client.guardrails.list_hits({ params: { name }, signal }),
         retry: false
       });

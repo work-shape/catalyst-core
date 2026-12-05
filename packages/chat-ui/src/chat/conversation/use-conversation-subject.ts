@@ -1,8 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ENDED_AGENT_RUN_STATUSES } from "@work-shape/catalyst-core";
 import { useEffect, useRef } from "react";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useInstance } from "../../shared/api/instance";
 import {
   publishedCalls,
   rowWriteCalls,
@@ -41,7 +40,7 @@ export function useConversationSubject(input: {
 }): ConversationSubjectState | undefined {
   const { activeRun, storedSubject, workspaceId } = input;
   const queryClient = useQueryClient();
-  const { apiBaseUrl } = useWorkspaceApiClient();
+  const { keys } = useInstance();
   const watchedRunIds = useRef(new Set<string>());
   const handledSaves = useRef(new Set<string>());
 
@@ -73,16 +72,12 @@ export function useConversationSubject(input: {
     }
     // A read that fails again shows on the page that made it.
     if (saves.length > 0) {
-      queryClient
-        .invalidateQueries({ queryKey: workspaceQueryKeys.assets(apiBaseUrl, "standalone") })
-        .catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: keys.assets() }).catch(() => undefined);
     }
     if (rowWrites.length > 0) {
-      queryClient
-        .invalidateQueries({ queryKey: workspaceQueryKeys.dataStores(apiBaseUrl) })
-        .catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: keys.dataStores() }).catch(() => undefined);
     }
-  }, [apiBaseUrl, parts, queryClient]);
+  }, [keys, parts, queryClient]);
 
   return subject === undefined ? undefined : { subject, title };
 }

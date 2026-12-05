@@ -81,7 +81,6 @@ export function settingsPageContext(
   const config = createTestConfig();
   return {
     apiBaseUrl: SETTINGS_INSTANCE_URL,
-    authScope: "settings-test",
     client,
     user,
     config: safeConfigSchema.parse(

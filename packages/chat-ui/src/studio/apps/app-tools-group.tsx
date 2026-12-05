@@ -11,7 +11,7 @@ import {
   type ToolGroupTool
 } from "../build-area/tool-group";
 import { useTranslation } from "../../shared/i18n";
-import { useSettingsPage } from "../../shared/settings-page-context";
+import { useInstance } from "../../shared/api/instance";
 
 // The named actions of published Apps an agent can be given, as the agent page offers them.
 // The instance answers them for the Apps the reader may read or use (`apps.actions.list`); the page
@@ -134,9 +134,9 @@ export function appsOfOwner(
  * may read or use; the page keeps those of the agent's owner and of the instance.
  */
 export function useAppToolsRead(owner: string | undefined): AppToolsRead {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const query = useInfiniteQuery({
-    queryKey: ["app-tools", apiBaseUrl, authScope, owner ?? ""],
+    queryKey: keys.appTools(owner ?? ""),
     queryFn: ({ pageParam, signal }) =>
       client.apps.actions.list({
         query: { limit: APP_TOOLS_PAGE_SIZE, ...(pageParam ? { cursor: pageParam } : {}) },

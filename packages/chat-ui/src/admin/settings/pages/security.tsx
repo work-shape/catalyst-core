@@ -3,7 +3,6 @@ import { ApiError } from "@work-shape/catalyst-api-client";
 import { Button, Field, FormNotice, Input, PageHeader, Section } from "@work-shape/catalyst-ui";
 import { useChangeCurrentUserPasswordMutation } from "../../../shared/api/workspace-mutations";
 import { useTranslation } from "../../../shared/i18n";
-import { useSettingsPage } from "../../../shared/settings-page-context";
 import { TwoFactorSection } from "./two-factor-section";
 
 /** The shortest password this form sends on. The server holds the rule; this spares a round trip. */
@@ -14,8 +13,7 @@ type Notice = { tone: "error" | "success"; text: string };
 /** You > Security: the password of an account this instance keeps the password of. */
 export function SecurityPage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const changePassword = useChangeCurrentUserPasswordMutation({ apiBaseUrl, authScope, client });
+  const changePassword = useChangeCurrentUserPasswordMutation();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");

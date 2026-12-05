@@ -2,12 +2,10 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { createDraftKey } from "../../shared/workspace-utils";
 
 interface WorkspaceDraftTarget {
-  authScope: string;
   conversationId: string | undefined;
 }
 
 interface MoveWorkspaceDraftInput {
-  authScope: string;
   fromConversationId: string | undefined;
   toConversationId: string | undefined;
 }
@@ -25,28 +23,25 @@ export function WorkspaceDraftsProvider({ children }: { children: ReactNode }) {
   const [draftsByTarget, setDraftsByTarget] = useState<Record<string, string>>({});
 
   const draftFor = useCallback(
-    ({ authScope, conversationId }: WorkspaceDraftTarget) =>
-      draftsByTarget[createDraftKey(authScope, conversationId)] ?? "",
+    ({ conversationId }: WorkspaceDraftTarget) =>
+      draftsByTarget[createDraftKey(conversationId)] ?? "",
     [draftsByTarget]
   );
 
-  const setDraft = useCallback(
-    ({ authScope, conversationId }: WorkspaceDraftTarget, value: string) => {
-      const draftKey = createDraftKey(authScope, conversationId);
-      setDraftsByTarget((currentDrafts) => {
-        if (value.length === 0) {
-          const remainingDrafts = { ...currentDrafts };
-          delete remainingDrafts[draftKey];
-          return remainingDrafts;
-        }
-        return {
-          ...currentDrafts,
-          [draftKey]: value
-        };
-      });
-    },
-    []
-  );
+  const setDraft = useCallback(({ conversationId }: WorkspaceDraftTarget, value: string) => {
+    const draftKey = createDraftKey(conversationId);
+    setDraftsByTarget((currentDrafts) => {
+      if (value.length === 0) {
+        const remainingDrafts = { ...currentDrafts };
+        delete remainingDrafts[draftKey];
+        return remainingDrafts;
+      }
+      return {
+        ...currentDrafts,
+        [draftKey]: value
+      };
+    });
+  }, []);
 
   const clearDraft = useCallback(
     (target: WorkspaceDraftTarget) => {
@@ -56,9 +51,9 @@ export function WorkspaceDraftsProvider({ children }: { children: ReactNode }) {
   );
 
   const moveDraft = useCallback(
-    ({ authScope, fromConversationId, toConversationId }: MoveWorkspaceDraftInput) => {
-      const fromKey = createDraftKey(authScope, fromConversationId);
-      const toKey = createDraftKey(authScope, toConversationId);
+    ({ fromConversationId, toConversationId }: MoveWorkspaceDraftInput) => {
+      const fromKey = createDraftKey(fromConversationId);
+      const toKey = createDraftKey(toConversationId);
       if (fromKey === toKey) {
         return;
       }
@@ -103,16 +98,16 @@ export function useWorkspaceDraftController(): WorkspaceDraftsContextValue {
 export function useWorkspaceDraft(target: WorkspaceDraftTarget) {
   const controller = useWorkspaceDraftController();
   const draft = controller.draftFor(target);
-  const draftKey = createDraftKey(target.authScope, target.conversationId);
+  const draftKey = createDraftKey(target.conversationId);
   const setDraft = useCallback(
     (value: string) => {
       controller.setDraft(target, value);
     },
-    [controller, target.authScope, target.conversationId]
+    [controller, target.conversationId]
   );
   const clearDraft = useCallback(() => {
     controller.clearDraft(target);
-  }, [controller, target.authScope, target.conversationId]);
+  }, [controller, target.conversationId]);
 
   return useMemo(
     () => ({

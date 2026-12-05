@@ -121,7 +121,7 @@ function PlatformReportDialog({
 }) {
   const { t, locale } = useTranslation();
   const noteId = useId();
-  const me = useWorkspaceMeQuery({ apiBaseUrl: api.apiBaseUrl, client: api.client });
+  const me = useWorkspaceMeQuery();
   const email = me.data?.email;
   const [note, setNote] = useState("");
   const [replyToMe, setReplyToMe] = useState(false);

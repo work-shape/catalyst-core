@@ -38,10 +38,10 @@ import {
   usePlatformContextQuery,
   useWorkspaceUsersQuery
 } from "../../../shared/api/workspace-queries";
-import { workspaceQueryKeys } from "../../../shared/api/workspace-query-keys";
 import { DocsReference } from "../../../shared/docs-links";
 import { useTranslation } from "../../../shared/i18n";
 import { useSettingsPage } from "../../../shared/settings-page-context";
+import { useInstance } from "../../../shared/api/instance";
 
 /** The tab that opens one role's page, and the role, as a link names them. */
 const ROLE_PARAM = "role";
@@ -53,33 +53,29 @@ const ROLE_PARAM = "role";
  */
 export function AccessPage() {
   const { t, locale } = useTranslation();
-  const { apiBaseUrl, authScope, client, user } = useSettingsPage();
-  const api = { apiBaseUrl, authScope, client };
+  const { client, keys } = useInstance();
+  const { user } = useSettingsPage();
   const [selectedRoleId, setSelectedRoleId] = useState(
     () => new URLSearchParams(window.location.search).get(ROLE_PARAM) || undefined
   );
   const [tab, setTab] = useState(selectedRoleId === undefined ? "grants" : "roles");
-  const rolesQuery = useRolesQuery(api);
-  const roleMutations = useRoleMutations({
-    ...api,
-    heldMessage: t("access.roleWaitsForApproval")
-  });
+  const rolesQuery = useRolesQuery();
+  const roleMutations = useRoleMutations({ heldMessage: t("access.roleWaitsForApproval") });
   const [checkedHolderId, setCheckedHolderId] = useState<string | undefined>();
   const [checkedKind, setCheckedKind] = useState("agent");
   const [checkedName, setCheckedName] = useState("");
-  const grantsQuery = usePermissionGrantsQuery(api);
-  const usersQuery = useWorkspaceUsersQuery({ ...api, enabled: true });
+  const grantsQuery = usePermissionGrantsQuery();
+  const usersQuery = useWorkspaceUsersQuery({ enabled: true });
   const userMutations = useSuperadminUserMutations({
-    ...api,
     heldMessage: t("settings.userChangeWaitsForApproval")
   });
   // Assets come with the agent configuration, which has its own right. A
   // reader without it still sees and revokes rows; the pickers say what could not be loaded.
-  const overviewQuery = useConfigAssetsOverviewQuery({ ...api, enabled: true });
-  const giverQuery = useEffectivePermissionsQuery({ ...api, holderId: user.id });
+  const overviewQuery = useConfigAssetsOverviewQuery({ enabled: true });
+  const giverQuery = useEffectivePermissionsQuery({ holderId: user.id });
   // A grant names a kind beyond agents and skills while the instance has the kind: its module
   // is on. Which kinds a grant can name at all, core says.
-  const contextQuery = usePlatformContextQuery({ ...api, enabled: true });
+  const contextQuery = usePlatformContextQuery({ enabled: true });
   const furtherKinds = furtherGrantKinds(contextQuery.data?.kinds.map((kind) => kind.kind));
   // An App or a Data Store is listed in the workspace that owns it, so the picker asks each
   // Shared Workspace the reader can use something in, beside the instance's own assets.
@@ -91,13 +87,7 @@ export function AccessPage() {
   const grantKinds: GrantKind[] = ["agent", "skill", ...furtherKinds];
   const kindAssetQueries = useQueries({
     queries: grantKinds.map((kind) => ({
-      queryKey: [
-        ...workspaceQueryKeys.assets(apiBaseUrl, authScope),
-        "choice",
-        kind,
-        locale,
-        ...sharedWorkspaceIds
-      ],
+      queryKey: keys.assetChoices(kind, locale, sharedWorkspaceIds),
       queryFn: () =>
         listGrantChoiceAssets(client, {
           kind,
@@ -182,7 +172,7 @@ export function AccessPage() {
     checkedKind !== "skill" &&
     Boolean(contextQuery.data?.kinds.some((kind) => kind.kind === checkedKind));
   const checkedKindAssetsQuery = useQuery({
-    queryKey: [...workspaceQueryKeys.assets(apiBaseUrl, authScope), "choice", checkedKind, locale],
+    queryKey: keys.assetChoices(checkedKind, locale),
     queryFn: () =>
       listAll((paging) =>
         client.assets.list({ params: { kind: checkedKind }, query: { ...paging, locale } })
@@ -190,7 +180,7 @@ export function AccessPage() {
     enabled: checkedOtherKind,
     retry: false
   });
-  const mutations = useAccessMutations(api);
+  const mutations = useAccessMutations();
   const grantWorkspaces = namesWorkspaces
     ? {
         items: contextQuery.data?.workspaces
@@ -203,7 +193,7 @@ export function AccessPage() {
       }
     : undefined;
   // Most instances declare no dimension to separate data by, and then show no tab for it.
-  const dataScope = declaresDataScope(useDataScopeOverview(api).data);
+  const dataScope = declaresDataScope(useDataScopeOverview().data);
   const overview = overviewQuery.data;
   // The Check tab asks the server about the asset its rows name: the active asset of the name,
   // or the one a row of the person still names after it was deleted.
@@ -220,7 +210,6 @@ export function AccessPage() {
   );
   const checkedAssetName = checkedName.trim();
   const checkQuery = useAssetCheckQuery({
-    ...api,
     holderId: checkedHolderId,
     kind: checkedKind,
     assetId:
@@ -340,7 +329,7 @@ export function AccessPage() {
         </TabsContent>
         {dataScope ? (
           <TabsContent value="data-scopes" className="pt-5">
-            <DataScopes api={api} userId={user.id} />
+            <DataScopes userId={user.id} />
           </TabsContent>
         ) : null}
         <TabsContent value="check" className="pt-5">

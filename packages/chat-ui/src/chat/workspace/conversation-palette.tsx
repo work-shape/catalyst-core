@@ -1,7 +1,6 @@
 import { SquarePen } from "lucide-react";
 import { useEffect, useState } from "react";
 import type {
-  ApiClient,
   ConversationListItem,
   SharedFromOutsideListItem
 } from "@work-shape/catalyst-api-client";
@@ -48,9 +47,6 @@ interface PaletteGoToTarget {
  */
 export function ConversationPalette({
   open,
-  apiBaseUrl,
-  authScope,
-  client,
   collaborationWorkspaceId,
   collaborationWorkspacesAvailable,
   searchedWorkspaceName,
@@ -64,9 +60,6 @@ export function ConversationPalette({
   onClose
 }: {
   open: boolean;
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   collaborationWorkspaceId: string | undefined;
   collaborationWorkspacesAvailable: boolean;
   /** The shown name of the workspace the search is limited to. An answer without a match names it. */
@@ -88,17 +81,11 @@ export function ConversationPalette({
   const typed = query.trim();
   const searched = useDelayed(typed, SEARCH_DELAY_MS);
   const search = useConversationSearchQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId,
     collaborationWorkspacesAvailable,
     titleQuery: open ? searched : ""
   });
   const sharedSearch = useSharedFromOutsideSearchQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     enabled: collaborationWorkspacesAvailable,
     titleQuery: open ? searched : ""
   });

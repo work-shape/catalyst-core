@@ -66,11 +66,11 @@ export function OwnMailboxAddDialog({
   places: readonly OwnMailboxPlace[];
   onClose(): void;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { apiBaseUrl, client } = useSettingsPage();
   const { t } = useTranslation();
   const [server, setServer] = useState<OwnMailboxServer | undefined>(places[0]?.server);
   const add = useOwnMailboxAdd(
-    { apiBaseUrl, authScope, client },
+    { apiBaseUrl, client },
     server === undefined ? {} : ownMailboxServerDraft(server)
   );
   const [stage, setStage] = useState<AddStage>({ step: "form" });
@@ -203,9 +203,9 @@ export function OwnMailboxAddDialog({
  * the switch that keeps it out of the owner's chats, "Passwort ersetzen" and "Entfernen".
  */
 export function OwnMailboxCard({ row }: { row: OwnServerRow }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client } = useSettingsPage();
   const { t } = useTranslation();
-  const invalidate = useInvalidatePersonalConnections({ apiBaseUrl, authScope, client });
+  const invalidate = useInvalidatePersonalConnections();
   const [typing, setTyping] = useState(false);
   const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -352,9 +352,9 @@ function OwnMailboxPasswordDialog({
   version: number | undefined;
   onClose(): void;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client } = useSettingsPage();
   const { t } = useTranslation();
-  const invalidate = useInvalidatePersonalConnections({ apiBaseUrl, authScope, client });
+  const invalidate = useInvalidatePersonalConnections();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string>();
   const [problem, setProblem] = useState<string>();

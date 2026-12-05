@@ -2,12 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Bot } from "lucide-react";
 import type { SubagentSummary } from "@work-shape/catalyst-api-client";
 import { Badge, Button, IconTile, Spinner } from "@work-shape/catalyst-ui";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { useWorkspaceThreadQuery } from "../../shared/api/workspace-queries";
 import { useTranslation } from "../../shared/i18n";
 import { routeCollaborationWorkspaceId } from "../../shared/workspace-route";
 import { useWorkspaceRouteState } from "../workspace/workspace-ui-state";
-import { WORKSPACE_AUTH_SCOPE } from "../workspace/workspace-chat-state";
 import {
   answeredSubagentState,
   isSubagentActive,
@@ -42,12 +40,8 @@ function useNow(ticking: boolean): Date {
 function useOpenSubagentThread(
   rootConversationId: string | undefined
 ): ((threadId: string) => void) | undefined {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
   const { route, showRoute } = useWorkspaceRouteState();
   const root = useWorkspaceThreadQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     conversationId: rootConversationId,
     enabled: false
   });

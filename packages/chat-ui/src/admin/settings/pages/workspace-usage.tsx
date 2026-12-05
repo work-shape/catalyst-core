@@ -46,7 +46,7 @@ type WorkspaceUsageTab = (typeof WORKSPACE_USAGE_TABS)[number];
  * figures per member show only for whoever holds `usage.view_users` for it.
  */
 export function WorkspaceUsagePage() {
-  const { apiBaseUrl, authScope, client, config, workspace } = useSettingsPage();
+  const { config, workspace } = useSettingsPage();
   const i18n = useTranslation();
   const { t, locale } = i18n;
   const [tab, setTab] = useState<WorkspaceUsageTab>("overview");
@@ -59,9 +59,6 @@ export function WorkspaceUsagePage() {
   const agentLabel = (agentName: string) =>
     config.agents.find((agent) => agent.name === agentName)?.displayName;
   const query = useSharedWorkspaceUsageQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId: workspace?.id ?? "",
     enabled: workspace !== undefined,
     query: {
@@ -204,12 +201,8 @@ function WorkspaceMembers({
   month: string;
   onMonthChange(month: string): void;
 }) {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
   const query = useWorkspaceMemberUsageQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     collaborationWorkspaceId: workspaceId,
     month
   });

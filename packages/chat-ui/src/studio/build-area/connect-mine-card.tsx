@@ -96,11 +96,7 @@ function SecretConnectCard({
   toolCallId: string;
 }) {
   const { t } = useTranslation();
-  const mine = usePersonalConnectionsQuery({
-    apiBaseUrl: host.apiBaseUrl,
-    authScope: host.authScope,
-    client: host.client
-  });
+  const mine = usePersonalConnectionsQuery({});
   const own = mine.data?.connections.find((connection) => connection.name === card.name);
   // Once the person replaced it on their Connections page, their word goes to the agent once.
   const first = useRef<string | undefined>(undefined);
@@ -203,11 +199,7 @@ function OwnMailboxConnectCard({
     kept.set(toolCallId, next);
     setCard(next);
   };
-  const query = usePersonalConnectionsQuery({
-    apiBaseUrl: host.apiBaseUrl,
-    authScope: host.authScope,
-    client: host.client
-  });
+  const query = usePersonalConnectionsQuery({});
   // A mailbox on the named server the person connected since, here or on their page.
   const onServer =
     server === undefined
@@ -304,7 +296,7 @@ function OwnMailboxCardForm({
 }) {
   const { t } = useTranslation();
   const add = useOwnMailboxAdd(
-    { apiBaseUrl: host.apiBaseUrl, authScope: host.authScope, client: host.client },
+    { apiBaseUrl: host.apiBaseUrl, client: host.client },
     server === undefined
       ? initial
       : {

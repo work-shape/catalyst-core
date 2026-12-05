@@ -4,15 +4,14 @@ import {
   type AvailabilityKind
 } from "../../shared/api/agent-placement-mutations";
 import { useAdministeredCollaborationWorkspacesQuery } from "../../shared/api/workspace-queries";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { useTranslation } from "../../shared/i18n";
-import { useSettingsPage } from "../../shared/settings-page-context";
 import { apiErrorMessage } from "../../shared/workspace-utils";
 import type { AvailabilityChoice } from "./asset-availability-fields";
 import { useKnownWorkspaces } from "./asset-place";
 import type { AgentUseChoice } from "./agent-use-fields";
 import type { AgentAvailabilityForm } from "./asset-form-model";
 import type { BuildAssetEditorProps } from "./build-asset-kind";
+import { useInstance } from "../../shared/api/instance";
 
 /**
  * The query of an agent's read that asks what the availability in the form would leave its
@@ -45,21 +44,15 @@ export function useAvailabilityChoice(
   frame: AvailabilityFrame,
   kind: AvailabilityKind
 ): AvailabilityChoice | undefined {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const { t } = useTranslation();
   const { asset, owner } = frame;
   const workspaces = useKnownWorkspaces();
   const maySet = asset?.canSetAvailability ?? frame.instanceWrite;
   const placement = useAgentPlacementMutations({
-    apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("configChangeWaitsForApproval")
   });
   const workspacesQuery = useAdministeredCollaborationWorkspacesQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     enabled: maySet && asset !== undefined
   });
   const [saved, setSaved] = useState(asset?.availability);
@@ -103,12 +96,8 @@ export function useAvailabilityChoice(
     ...(kind === "agent"
       ? {
           dependencies: {
-            key: [
-              ...workspaceQueryKeys.assets(apiBaseUrl, authScope),
-              "availability-dependencies",
-              asset.name,
-              owner ?? ""
-            ],
+            key: (form: AgentAvailabilityForm) =>
+              keys.availabilityDependencies(asset.name, owner ?? "", form),
             read: async (form: AgentAvailabilityForm, signal: AbortSignal) =>
               (
                 await client.assets.get({
@@ -154,13 +143,9 @@ export function useAvailabilityChoice(
  * its availability, which decides this as well. An instance from before says nothing of it.
  */
 export function useAgentUseChoice(frame: AvailabilityFrame): AgentUseChoice | undefined {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
   const { t } = useTranslation();
   const { asset } = frame;
   const placement = useAgentPlacementMutations({
-    apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("configChangeWaitsForApproval")
   });
   const [saved, setSaved] = useState(asset?.agentUse);

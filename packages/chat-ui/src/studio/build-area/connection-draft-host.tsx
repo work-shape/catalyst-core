@@ -16,7 +16,6 @@ export interface ExistingConnection {
 /** Reads a draft's target for this API and identity; only writers can open its approval. */
 export interface ConnectionDraftHost {
   apiBaseUrl: string;
-  authScope: string;
   /** The person's own sign-in of the Connect card (CHAT-CONN-2b) runs with it. */
   client: ApiClient;
   /**

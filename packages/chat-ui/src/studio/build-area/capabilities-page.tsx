@@ -16,14 +16,13 @@ import {
   SkeletonList,
   SkillIcon
 } from "@work-shape/catalyst-ui";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { AGENTS_BUILD_PATH, useBuildNavigation } from "../../shared/build-route";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { moduleTexts } from "../../shared/module-texts";
-import { useSettingsPage } from "../../shared/settings-page-context";
 import { AssetPlaceLine } from "./asset-place";
 import type { BuildList } from "./build-data";
 import { instanceSentence } from "./build-refusals";
+import { useInstance } from "../../shared/api/instance";
 
 // Studio's "Fähigkeiten" page (TOOLS-2): what this instance's agents can be given, one row per
 // package ("Paket"): the general skills and tools first, then one per module, and the instance's
@@ -75,10 +74,10 @@ export function CapabilitiesPage({
   ownTools?: BuildList;
 }) {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   // Under the assets' key: a save of an agent changes who uses what, and reads this again.
   const query = useQuery({
-    queryKey: [...workspaceQueryKeys.assets(apiBaseUrl, authScope), "capabilities"],
+    queryKey: keys.capabilities(),
     queryFn: ({ signal }) => client.platform.capabilities.get({ signal }),
     retry: false
   });

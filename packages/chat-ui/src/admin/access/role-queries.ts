@@ -1,31 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   completedOutput,
-  type ApiClient,
   type OperationOutcome,
   type RoleGrantInput
 } from "@work-shape/catalyst-api-client";
 import type { RolePendingDecision } from "@work-shape/catalyst-core";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
-
-interface RoleApiInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
-
-/** Under the Access page's own keys, so every write of the page reads the roles again too. */
-const roleQueryKeys = {
-  access: (apiBaseUrl: string, authScope: string) => ["access", apiBaseUrl, authScope] as const,
-  roles: (apiBaseUrl: string, authScope: string) =>
-    ["access", apiBaseUrl, authScope, "roles"] as const
-};
+import { useInstance } from "../../shared/api/instance";
 
 /** The roles of the instance: the three built-in ones, then the custom roles by name. */
-export function useRolesQuery(input: RoleApiInput & { enabled?: boolean }) {
+export function useRolesQuery(input: { enabled?: boolean } = {}) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: roleQueryKeys.roles(input.apiBaseUrl, input.authScope),
-    queryFn: async () => (await input.client.roles.list()).items,
+    queryKey: keys.access.roles(),
+    queryFn: async () => (await client.roles.list()).items,
     enabled: input.enabled ?? true,
     retry: false
   });
@@ -36,14 +23,12 @@ export function useRolesQuery(input: RoleApiInput & { enabled?: boolean }) {
  * whether it succeeded or not. A write that waits for an approval changed nothing, and throws
  * `heldMessage`.
  */
-export function useRoleMutations(input: RoleApiInput & { heldMessage: string }) {
+export function useRoleMutations(input: { heldMessage: string }) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const { client, heldMessage } = input;
+  const { heldMessage } = input;
   const refresh = () => {
-    for (const queryKey of [
-      roleQueryKeys.access(input.apiBaseUrl, input.authScope),
-      workspaceQueryKeys.auditEvents(input.apiBaseUrl, input.authScope)
-    ]) {
+    for (const queryKey of [keys.access.all(), keys.auditEvents()]) {
       queryClient.invalidateQueries({ queryKey }).catch(() => undefined);
     }
   };

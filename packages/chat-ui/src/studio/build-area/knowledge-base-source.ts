@@ -2,7 +2,8 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useQuery,
-  useQueryClient
+  useQueryClient,
+  type QueryKey
 } from "@tanstack/react-query";
 import { ApiError, type ApiClient } from "@work-shape/catalyst-api-client";
 import { loadFailure } from "../../admin/access/access-model";
@@ -26,6 +27,7 @@ import { useAvailabilityChoice, type AvailabilityFrame } from "./asset-availabil
 import type { AvailabilityChoice } from "./asset-availability-fields";
 import type { ConnectorTypeOffer } from "./connection-typed-model";
 import { knowledgeSourcesFromConfig, type KnowledgeSourceForm } from "./knowledge-sources-model";
+import { useInstance } from "../../shared/api/instance";
 
 type Translate = TranslationContextValue["t"];
 
@@ -438,34 +440,25 @@ export type KnowledgeHoldersRead =
 /** The Knowledge Base pages on the instance's own operations. */
 export function useKnowledgeBaseSource(): KnowledgeBaseSource {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client, activeWorkspace, user, startDockedChat } =
-    useSettingsPage();
+  const { client, activeWorkspace, user, startDockedChat } = useSettingsPage();
+  const { keys } = useInstance();
   const queryClient = useQueryClient();
-  const api = { apiBaseUrl, authScope, client };
   // The grant rows are read by who manages users; the names of principals by who manages them.
   // The same reads as the Connection page's holders.
   const seesHolders = canManageUsers(user);
-  const context = usePlatformContextQuery({ ...api, enabled: seesHolders });
+  const context = usePlatformContextQuery({ enabled: seesHolders });
   const seesPrincipals = seesHolders && canManageServicePrincipals(context.data);
-  const key = (read: string, ...parts: (string | number)[]) => [
-    "knowledge-base",
-    apiBaseUrl,
-    authScope,
-    read,
-    ...parts
-  ];
   return {
     useAvailability: (frame) => useAvailabilityChoice(frame, "knowledge_base"),
     useHolders(assetId) {
       const shown = seesHolders && assetId !== undefined;
       const grants = useAssetGrantsQuery({
-        ...api,
         assetId: assetId ?? "",
         action: KNOWLEDGE_BASE_USE_ACTION,
         enabled: shown
       });
-      const users = useWorkspaceUsersQuery({ ...api, enabled: shown });
-      const principals = useServicePrincipalsQuery({ ...api, enabled: shown && seesPrincipals });
+      const users = useWorkspaceUsersQuery({ enabled: shown });
+      const principals = useServicePrincipalsQuery({ enabled: shown && seesPrincipals });
       const failure = loadFailure(grants.error);
       if (!shown || failure === "forbidden") {
         return { status: "hidden" };
@@ -486,7 +479,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
     },
     useState: (knowledgeBase, publishedRevision, watchProcessing = false) =>
       useRead(
-        key("state", knowledgeBase, publishedRevision ?? ""),
+        keys.knowledgeBase.stateAt(knowledgeBase, publishedRevision ?? ""),
         (signal) => client.knowledge_bases.get({ params: { knowledgeBase }, signal }),
         {
           enabled: publishedRevision !== undefined,
@@ -501,7 +494,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         // Workflows that fill it, so those stay as the last read named them.
         const checked: KnowledgeBaseState = outcome.output;
         queryClient.setQueriesData<KnowledgeBaseState>(
-          { queryKey: key("state", knowledgeBase) },
+          { queryKey: keys.knowledgeBase.state(knowledgeBase) },
           (previous) =>
             checked.dataFlows === undefined && previous?.dataFlows !== undefined
               ? { ...checked, dataFlows: previous.dataFlows }
@@ -518,7 +511,9 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         if (outcome.status !== "done") throw new PendingApprovalError();
         // A start shows at once: the state reads the generation being built, and polls.
         if (outcome.output.started) {
-          await queryClient.invalidateQueries({ queryKey: key("state", knowledgeBase) });
+          await queryClient.invalidateQueries({
+            queryKey: keys.knowledgeBase.state(knowledgeBase)
+          });
         }
         return outcome.output;
       }),
@@ -534,14 +529,14 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         t,
         useOwnedChoices(
           client,
-          key("choice", "data_store", owner ?? "", search),
+          keys.knowledgeBase.choices("data_store", owner ?? "", search),
           { kind: "data_store", owner, search, limit: DATA_STORE_CHOICE_PAGE_SIZE },
           toKnowledgeChoice
         )
       ),
     useStoreTables: (store) =>
       useRead(
-        key("tables", store ?? ""),
+        keys.knowledgeBase.tables(store ?? ""),
         async (signal) =>
           (
             await client.data_stores.describe({ params: { store: store ?? "" }, signal })
@@ -553,7 +548,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         t,
         useOwnedChoices(
           client,
-          key("choice", "knowledge_base", owner ?? "", search),
+          keys.knowledgeBase.choices("knowledge_base", owner ?? "", search),
           { kind: "knowledge_base", owner, search, limit: KNOWLEDGE_BASE_CHOICE_PAGE_SIZE },
           (asset) => ({
             ...toKnowledgeChoice(asset),
@@ -563,7 +558,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         )
       ),
     useDocuments: (knowledgeBase, enabled = true) =>
-      useDocuments(client, knowledgeBase, key("documents", knowledgeBase), enabled),
+      useDocuments(client, knowledgeBase, keys.knowledgeBase.documents(knowledgeBase), enabled),
     retry: (knowledgeBase, documentIds) =>
       called(t, async () => {
         const outcome = await client.knowledge_bases.retry_documents({
@@ -571,7 +566,9 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
           body: { documentIds: [...documentIds] }
         });
         if (outcome.status !== "done") throw new PendingApprovalError();
-        await queryClient.invalidateQueries({ queryKey: key("documents", knowledgeBase) });
+        await queryClient.invalidateQueries({
+          queryKey: keys.knowledgeBase.documents(knowledgeBase)
+        });
         return outcome.output;
       }),
     remove: (knowledgeBase, documentIds) =>
@@ -581,7 +578,9 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
           body: { documentIds: [...documentIds] }
         });
         if (outcome.status !== "done") throw new PendingApprovalError();
-        await queryClient.invalidateQueries({ queryKey: key("documents", knowledgeBase) });
+        await queryClient.invalidateQueries({
+          queryKey: keys.knowledgeBase.documents(knowledgeBase)
+        });
         return outcome.output;
       }),
     setOriginLink: (knowledgeBase, documentId, originLink) =>
@@ -591,7 +590,9 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
           body: { documentId, originLink }
         });
         if (outcome.status !== "done") throw new PendingApprovalError();
-        await queryClient.invalidateQueries({ queryKey: key("documents", knowledgeBase) });
+        await queryClient.invalidateQueries({
+          queryKey: keys.knowledgeBase.documents(knowledgeBase)
+        });
         return outcome.output;
       }),
     addFiles: (knowledgeBase, files) =>
@@ -601,7 +602,9 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
           body: { files: files.map(({ conversationId, fileId }) => ({ conversationId, fileId })) }
         });
         if (outcome.status !== "done") throw new PendingApprovalError();
-        await queryClient.invalidateQueries({ queryKey: key("documents", knowledgeBase) });
+        await queryClient.invalidateQueries({
+          queryKey: keys.knowledgeBase.documents(knowledgeBase)
+        });
         return { count: outcome.output.count };
       }),
     uploadFile: (knowledgeBase, file, idempotencyKey) =>
@@ -613,13 +616,15 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         });
         // An upload is never held for an approval: the instance refuses one that would wait.
         if (outcome.status !== "done") throw new PendingApprovalError();
-        await queryClient.invalidateQueries({ queryKey: key("documents", knowledgeBase) });
+        await queryClient.invalidateQueries({
+          queryKey: keys.knowledgeBase.documents(knowledgeBase)
+        });
         return { count: outcome.output.count };
       }),
     // Under the documents' key: an upload, a retry or a removal reads it again too.
     useDocumentSummary: (knowledgeBase, enabled) =>
       useRead(
-        key("documents", knowledgeBase, "summary"),
+        keys.knowledgeBase.documentSummary(knowledgeBase),
         async (signal) =>
           (
             await client.knowledge_bases.list_documents({
@@ -632,9 +637,9 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
       ),
     useSourceTypes() {
       // The instance names them to whoever may make a Connection; nobody else asks.
-      const known = usePlatformContextQuery({ ...api, enabled: true });
+      const known = usePlatformContextQuery({ enabled: true });
       const query = useQuery({
-        queryKey: ["connector-types", apiBaseUrl, authScope],
+        queryKey: keys.connectorTypes(),
         queryFn: ({ signal }) => client.connections.connector_types({ signal }),
         enabled: known.data?.actions.includes(CONNECTION_WRITE_ACTION) ?? false,
         retry: false,
@@ -647,7 +652,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         t,
         useOwnedChoices(
           client,
-          key("choice", "connection", owner ?? "", search),
+          keys.knowledgeBase.choices("connection", owner ?? "", search),
           { kind: "connection", owner, search, limit: CONNECTION_CHOICE_PAGE_SIZE },
           (asset) => (asset.attributes?.documentSource === true ? toSourceChoice(asset) : null)
         )
@@ -665,7 +670,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
     },
     useSourceFolders: (connection, parent, enabled) => {
       const query = useInfiniteQuery({
-        queryKey: ["source-folders", apiBaseUrl, authScope, connection, parent ?? ""],
+        queryKey: keys.sourceFolders(connection, parent ?? ""),
         queryFn: ({ pageParam, signal }) =>
           client.connections.source_folders({
             params: { name: connection },
@@ -697,7 +702,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
     },
     useSources: (knowledgeBase, publishedRevision) =>
       useRead(
-        key("sources", knowledgeBase, publishedRevision ?? ""),
+        keys.knowledgeBase.sourcesAt(knowledgeBase, publishedRevision ?? ""),
         (signal) => client.knowledge_bases.sources({ params: { knowledgeBase }, signal }),
         {
           enabled: publishedRevision !== undefined,
@@ -707,7 +712,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
       ),
     usePublishedSources: (knowledgeBase, owner, publishedRevision) =>
       useRead(
-        key("published-sources", knowledgeBase, owner ?? "", publishedRevision ?? ""),
+        keys.knowledgeBase.publishedSources(knowledgeBase, owner ?? "", publishedRevision ?? ""),
         async (signal) =>
           knowledgeSourcesFromConfig(
             (
@@ -734,7 +739,9 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         if (outcome.status !== "done" && outcome.run.status !== "running") {
           throw new PendingApprovalError();
         }
-        await queryClient.invalidateQueries({ queryKey: key("sources", knowledgeBase) });
+        await queryClient.invalidateQueries({
+          queryKey: keys.knowledgeBase.sources(knowledgeBase)
+        });
         return outcome.status === "done" ? outcome.output : outcome.run;
       }),
     confirmSource: (knowledgeBase, source) =>
@@ -746,7 +753,9 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         if (outcome.status !== "done" && outcome.run.status !== "running") {
           throw new PendingApprovalError();
         }
-        await queryClient.invalidateQueries({ queryKey: key("sources", knowledgeBase) });
+        await queryClient.invalidateQueries({
+          queryKey: keys.knowledgeBase.sources(knowledgeBase)
+        });
         return outcome.status === "done" ? outcome.output : outcome.run;
       }),
     retrySource: (knowledgeBase, source, failureCode) =>
@@ -757,8 +766,8 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         });
         if (outcome.status !== "done") throw new PendingApprovalError();
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: key("sources", knowledgeBase) }),
-          queryClient.invalidateQueries({ queryKey: key("documents", knowledgeBase) })
+          queryClient.invalidateQueries({ queryKey: keys.knowledgeBase.sources(knowledgeBase) }),
+          queryClient.invalidateQueries({ queryKey: keys.knowledgeBase.documents(knowledgeBase) })
         ]);
         return outcome.output;
       }),
@@ -766,7 +775,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
       const workspaceId = activeWorkspace?.id;
       const read = useOpenableFiles(
         client,
-        key("openable-files", workspaceId ?? "", search),
+        keys.knowledgeBase.openableFiles(workspaceId ?? "", search),
         workspaceId,
         search,
         enabled
@@ -785,7 +794,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
 function useDocuments(
   client: ApiClient,
   knowledgeBase: string,
-  queryKey: (string | number)[],
+  queryKey: QueryKey,
   enabled: boolean
 ): KnowledgeRead<KnowledgeDocumentPages> {
   const { t } = useTranslation();
@@ -825,7 +834,7 @@ function useDocuments(
  */
 function useOpenableFiles(
   client: ApiClient,
-  queryKey: (string | number)[],
+  queryKey: QueryKey,
   workspaceId: string | undefined,
   search: string,
   enabled: boolean
@@ -990,7 +999,7 @@ async function called<Answer>(
 }
 
 function useRead<Answer>(
-  queryKey: (string | number)[],
+  queryKey: QueryKey,
   read: (signal: AbortSignal) => Promise<Answer>,
   options: {
     enabled?: boolean;

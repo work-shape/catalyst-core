@@ -30,6 +30,7 @@ import {
 } from "../../operations/operations-view";
 import { workspaceRoutePath } from "../../../shared/routes";
 import { useSettingsPage } from "../../../shared/settings-page-context";
+import { useInstance } from "../../../shared/api/instance";
 
 /** How often the page asks again while its browser tab is visible. */
 const OPERATIONS_REFRESH_MS = 10_000;
@@ -39,16 +40,10 @@ const OPERATION_NAME_FILTER_DELAY_MS = 300;
 
 const noWorkspaces: readonly OperationRunWorkspace[] = [];
 
-function useOperationRunsApi() {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const scope = ["instance-operation-runs", apiBaseUrl, authScope] as const;
-  return { apiBaseUrl, authScope, client, scope };
-}
-
 /** Instance > Operations: every call of an operation, who made it and how it ended. */
 export function OperationsPage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client, scope } = useOperationRunsApi();
+  const { client, keys } = useInstance();
   const { user } = useSettingsPage();
   const [filter, setFilter] = useState<OperationRunFilter>(defaultOperationRunFilter);
   // The name is asked for once typing rests; the selects apply at once.
@@ -57,9 +52,6 @@ export function OperationsPage() {
   const query = operationRunQuery(applied);
   // The same list the shell holds: it names a workspace by its id and fills the filter.
   const listedWorkspaces = useCollaborationWorkspacesQuery({
-    apiBaseUrl,
-    authScope,
-    client,
     enabled: true
   }).data;
   const workspaces = useMemo<readonly OperationRunWorkspace[]>(
@@ -71,7 +63,7 @@ export function OperationsPage() {
     [listedWorkspaces, user.displayLabel, t]
   );
   const runsQuery = useInfiniteQuery({
-    queryKey: [...scope, "list", query],
+    queryKey: keys.instanceOperationRuns.list(query),
     queryFn: ({ pageParam, signal }) =>
       client.operations.list_runs({ query: { ...query, cursor: pageParam }, signal }),
     initialPageParam: undefined as string | undefined,
@@ -186,10 +178,10 @@ function OperationRunDialog({
   onClose(): void;
 }) {
   const { t } = useTranslation();
-  const { client, scope } = useOperationRunsApi();
+  const { client, keys } = useInstance();
   const runId = run?.id;
   const runQuery = useQuery({
-    queryKey: [...scope, "run", runId],
+    queryKey: keys.instanceOperationRuns.run(runId),
     queryFn: ({ signal }) => client.operations.get_run({ params: { runId: runId ?? "" }, signal }),
     enabled: runId !== undefined,
     placeholderData: run?.row,

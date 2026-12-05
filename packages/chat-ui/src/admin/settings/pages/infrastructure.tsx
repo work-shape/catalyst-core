@@ -27,7 +27,7 @@ import {
   type TranslationKey
 } from "../../../shared/i18n";
 import { OperatorManaged } from "../operator-managed";
-import { useSettingsPage } from "../../../shared/settings-page-context";
+import { useInstance } from "../../../shared/api/instance";
 
 /**
  * How often the page reads again while it is open. A read answers from the instance's last
@@ -84,9 +84,9 @@ const errorKeys: Record<ErrorClass, TranslationKey> = {
  */
 export function InfrastructurePage() {
   const { t, locale } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const queryKey = ["instance-infrastructure", apiBaseUrl, authScope];
+  const queryKey = keys.instanceInfrastructure();
   const infrastructureQuery = useQuery({
     queryKey,
     queryFn: () => client.instance.infrastructure.get(),

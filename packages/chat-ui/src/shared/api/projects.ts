@@ -9,9 +9,7 @@ import {
   type ProjectDeletionConversationsView,
   type ProjectView
 } from "@work-shape/catalyst-api-client";
-import { WORKSPACE_AUTH_SCOPE } from "../../chat/workspace/workspace-chat-state";
-import { useWorkspaceApiClient } from "./workspace-api-client";
-import { workspaceQueryKeys } from "./workspace-query-keys";
+import { useInstance } from "./instance";
 
 // Projects (PRJ-1): the projects of a workspace, and of all the person's workspaces (PRJ-5), one
 // project by its name with its conversations, and the writes that make a project and move a
@@ -25,25 +23,11 @@ function requireClient(client: ApiClient | undefined): ApiClient {
   return client;
 }
 
-const projectQueryKeys = {
-  all: (apiBaseUrl: string) => ["projects", apiBaseUrl] as const,
-  list: (apiBaseUrl: string, workspaceId: string) =>
-    ["projects", apiBaseUrl, "list", workspaceId] as const,
-  mine: (apiBaseUrl: string) => ["projects", apiBaseUrl, "mine"] as const,
-  one: (apiBaseUrl: string, name: string) => ["projects", apiBaseUrl, "one", name] as const,
-  conversations: (apiBaseUrl: string, projectId: string) =>
-    ["projects", apiBaseUrl, "conversations", projectId] as const,
-  railChats: (apiBaseUrl: string, projectId: string) =>
-    ["projects", apiBaseUrl, "rail-chats", projectId] as const,
-  setup: (apiBaseUrl: string, projectId: string) =>
-    ["projects", apiBaseUrl, "setup", projectId] as const
-};
-
 /** The projects of the workspace the person is in the audience of, newest change first. */
 export function useProjectsQuery(workspaceId: string) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: projectQueryKeys.list(apiBaseUrl, workspaceId),
+    queryKey: keys.projects.list(workspaceId),
     queryFn: async ({ signal }) =>
       (
         await requireClient(client).projects.list({
@@ -60,9 +44,9 @@ export function useProjectsQuery(workspaceId: string) {
  * activity first (PRJ-5).
  */
 export function useMyProjectsQuery(enabled = true) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: projectQueryKeys.mine(apiBaseUrl),
+    queryKey: keys.projects.mine(),
     queryFn: async ({ signal }) =>
       (await requireClient(client).projects.list_mine({ signal })).items,
     enabled: client !== undefined && enabled
@@ -71,9 +55,9 @@ export function useMyProjectsQuery(enabled = true) {
 
 /** One project by its name. A project outside the person's audience answers as not found. */
 export function useProjectQuery(name: string | undefined) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: projectQueryKeys.one(apiBaseUrl, name ?? ""),
+    queryKey: keys.projects.one(name ?? ""),
     queryFn: ({ signal }) =>
       requireClient(client).projects.get({ params: { projectName: name ?? "" }, signal }),
     enabled: client !== undefined && name !== undefined,
@@ -83,9 +67,9 @@ export function useProjectQuery(name: string | undefined) {
 
 /** The conversations of a project, newest first. */
 export function useProjectConversationsQuery(project: ProjectView | undefined) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: projectQueryKeys.conversations(apiBaseUrl, project?.id ?? ""),
+    queryKey: keys.projects.conversations(project?.id ?? ""),
     queryFn: async ({ signal }): Promise<ConversationListItem[]> =>
       (
         await requireClient(client).conversations.list({
@@ -115,11 +99,11 @@ export interface ProjectRailChatsPage {
 export function useProjectRailChatsQueries(
   folds: readonly { project: Pick<ProjectView, "id" | "collaborationWorkspaceId">; limit: number }[]
 ) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const results = useQueries({
     queries: folds.map(({ project, limit }) => ({
-      queryKey: [...projectQueryKeys.railChats(apiBaseUrl, project.id), limit] as const,
+      queryKey: keys.projects.railChats(project.id, limit),
       queryFn: async ({ signal }: { signal: AbortSignal }): Promise<ProjectRailChatsPage> => {
         const page = await requireClient(client).conversations.list({
           query: {
@@ -142,9 +126,9 @@ export function useProjectRailChatsQueries(
   const refresh = useCallback(
     () =>
       queryClient.invalidateQueries({
-        queryKey: ["projects", apiBaseUrl, "rail-chats"]
+        queryKey: keys.projects.railChatsScope()
       }),
-    [apiBaseUrl, queryClient]
+    [keys, queryClient]
   );
   return { results, refresh };
 }
@@ -159,7 +143,7 @@ interface NewProject {
 
 /** Makes a project; the workspace's list and the list across workspaces are read again after. */
 export function useCreateProjectMutation(heldMessage: string) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (project: NewProject) =>
@@ -167,12 +151,10 @@ export function useCreateProjectMutation(heldMessage: string) {
     onSuccess: (project) => {
       queryClient
         .invalidateQueries({
-          queryKey: projectQueryKeys.list(apiBaseUrl, project.collaborationWorkspaceId)
+          queryKey: keys.projects.list(project.collaborationWorkspaceId)
         })
         .catch(() => undefined);
-      queryClient
-        .invalidateQueries({ queryKey: projectQueryKeys.mine(apiBaseUrl) })
-        .catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: keys.projects.mine() }).catch(() => undefined);
     }
   });
 }
@@ -183,7 +165,7 @@ export function useCreateProjectMutation(heldMessage: string) {
  * have changed with its project.
  */
 export function useSetConversationProjectMutation(heldMessage: string) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
@@ -203,21 +185,15 @@ export function useSetConversationProjectMutation(heldMessage: string) {
         heldMessage
       ),
     onSuccess: (conversation) => {
-      queryClient
-        .invalidateQueries({ queryKey: projectQueryKeys.all(apiBaseUrl) })
-        .catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: keys.projects.all() }).catch(() => undefined);
       queryClient
         .invalidateQueries({
-          queryKey: workspaceQueryKeys.conversations(
-            apiBaseUrl,
-            WORKSPACE_AUTH_SCOPE,
-            conversation.collaborationWorkspaceId
-          )
+          queryKey: keys.conversations(conversation.collaborationWorkspaceId)
         })
         .catch(() => undefined);
       queryClient
         .invalidateQueries({
-          queryKey: workspaceQueryKeys.thread(apiBaseUrl, WORKSPACE_AUTH_SCOPE, conversation.id)
+          queryKey: keys.thread(conversation.id)
         })
         .catch(() => undefined);
     }
@@ -229,9 +205,9 @@ export function useSetConversationProjectMutation(heldMessage: string) {
  * for it: those the project's audience cannot use come greyed, with the reason.
  */
 export function useProjectSetupQuery(projectId: string | undefined) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: projectQueryKeys.setup(apiBaseUrl, projectId ?? ""),
+    queryKey: keys.projects.setup(projectId ?? ""),
     queryFn: ({ signal }) =>
       requireClient(client).projects.setup.get({ params: { projectId: projectId ?? "" }, signal }),
     enabled: client !== undefined && projectId !== undefined
@@ -240,15 +216,15 @@ export function useProjectSetupQuery(projectId: string | undefined) {
 
 /** Reads a project's choices again, after an asset moved and may now be usable there. */
 export function useRefreshProjectSetup() {
-  const { apiBaseUrl } = useWorkspaceApiClient();
+  const { keys } = useInstance();
   const queryClient = useQueryClient();
   return useCallback(
     (projectId: string) => {
       queryClient
-        .invalidateQueries({ queryKey: projectQueryKeys.setup(apiBaseUrl, projectId) })
+        .invalidateQueries({ queryKey: keys.projects.setup(projectId) })
         .catch(() => undefined);
     },
-    [apiBaseUrl, queryClient]
+    [keys, queryClient]
   );
 }
 
@@ -257,7 +233,7 @@ export function useRefreshProjectSetup() {
  * The answer is the project's setup as it is now.
  */
 export function useSetProjectSetupMutation(projectId: string, heldMessage: string) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
@@ -270,7 +246,7 @@ export function useSetProjectSetupMutation(projectId: string, heldMessage: strin
         heldMessage
       ),
     onSuccess: (setup: ProjectSetupView) => {
-      queryClient.setQueryData(projectQueryKeys.setup(apiBaseUrl, projectId), setup);
+      queryClient.setQueryData(keys.projects.setup(projectId), setup);
     }
   });
 }
@@ -280,9 +256,9 @@ export function useSetProjectSetupMutation(projectId: string, heldMessage: strin
  * those of others, and the chats that keep it from being shared.
  */
 export function useProjectImpactQuery(projectId: string, enabled: boolean) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: [...projectQueryKeys.all(apiBaseUrl), "impact", projectId] as const,
+    queryKey: keys.projects.impact(projectId),
     queryFn: ({ signal }) =>
       requireClient(client).projects.impact({ params: { projectId }, signal }),
     enabled: client !== undefined && enabled,
@@ -298,7 +274,7 @@ export function useProjectImpactQuery(projectId: string, enabled: boolean) {
  * found: a moved project's page takes its new place first, a deleted one's page is left.
  */
 function useProjectChangeRefresh() {
-  const { apiBaseUrl } = useWorkspaceApiClient();
+  const { keys } = useInstance();
   const queryClient = useQueryClient();
   return (
     workspaceIds: readonly string[],
@@ -308,22 +284,22 @@ function useProjectChangeRefresh() {
     const own = (key: readonly unknown[]) =>
       project !== undefined && (key[3] === project.name || key[3] === project.id);
     if (change && "moved" in change) {
-      queryClient.setQueryData(projectQueryKeys.one(apiBaseUrl, change.moved.name), change.moved);
+      queryClient.setQueryData(keys.projects.one(change.moved.name), change.moved);
       queryClient.removeQueries({
-        queryKey: projectQueryKeys.all(apiBaseUrl),
+        queryKey: keys.projects.all(),
         predicate: (query) => query.queryKey[3] === change.moved.id
       });
     }
     queryClient
       .invalidateQueries({
-        queryKey: projectQueryKeys.all(apiBaseUrl),
+        queryKey: keys.projects.all(),
         predicate: (query) => !own(query.queryKey)
       })
       .catch(() => undefined);
     for (const id of workspaceIds) {
       queryClient
         .invalidateQueries({
-          queryKey: workspaceQueryKeys.conversations(apiBaseUrl, WORKSPACE_AUTH_SCOPE, id)
+          queryKey: keys.conversations(id)
         })
         .catch(() => undefined);
     }
@@ -332,7 +308,7 @@ function useProjectChangeRefresh() {
 
 /** Shares the project with its workspace, or makes it private to its creator, with its chats. */
 export function useSetProjectAudienceMutation(heldMessage: string) {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const refresh = useProjectChangeRefresh();
   return useMutation({
     mutationFn: async (input: { project: ProjectView; audience: ProjectAudienceView }) =>
@@ -349,7 +325,7 @@ export function useSetProjectAudienceMutation(heldMessage: string) {
 
 /** Moves the project with its chats and files to another workspace of the person. */
 export function useMoveProjectMutation(heldMessage: string) {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const refresh = useProjectChangeRefresh();
   return useMutation({
     mutationFn: async (input: {
@@ -377,7 +353,7 @@ export function useMoveProjectMutation(heldMessage: string) {
 
 /** Deletes the project with its files; its chats stay in the workspace or go with it. */
 export function useDeleteProjectMutation(heldMessage: string) {
-  const { client } = useWorkspaceApiClient();
+  const { client } = useInstance();
   const refresh = useProjectChangeRefresh();
   return useMutation({
     mutationFn: async (input: {

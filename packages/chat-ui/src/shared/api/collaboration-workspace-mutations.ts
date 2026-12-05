@@ -1,19 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
-  ApiClient,
   CollaborationWorkspaceWithRole,
   OperationInput,
   OperationOutcome,
   WorkspaceMembershipRole
 } from "@work-shape/catalyst-api-client";
 import { CollaborationWorkspaceChangeHeldError } from "../collaboration-workspace/collaboration-workspace-errors";
-import { workspaceQueryKeys } from "./workspace-query-keys";
-
-interface CollaborationWorkspaceMutationInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
+import { useInstance } from "./instance";
 
 /**
  * The output of a workspace change that ran. A change that waits for somebody else's approval
@@ -31,35 +24,27 @@ export type UpdateCollaborationWorkspaceInput = OperationInput<"workspaces.updat
  * The changes of workspaces, their default agent, members and access requests. Each is an
  * Operation Run and answers its output once it ran.
  */
-export function useCollaborationWorkspaceMutations(input: CollaborationWorkspaceMutationInput) {
+export function useCollaborationWorkspaceMutations() {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const { apiBaseUrl, authScope, client } = input;
   const { workspaces } = client;
 
   const invalidateCollaborationWorkspaces = () => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.collaborationWorkspaces(apiBaseUrl, authScope)
+      queryKey: keys.collaborationWorkspaces()
     });
   };
   const invalidateDirectory = () => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.collaborationWorkspaceDirectory(apiBaseUrl, authScope)
+      queryKey: keys.collaborationWorkspaceDirectory()
     });
   };
   const invalidateMembership = (collaborationWorkspaceId: string) => {
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.collaborationWorkspaceMembers(
-        apiBaseUrl,
-        authScope,
-        collaborationWorkspaceId
-      )
+      queryKey: keys.collaborationWorkspaceMembers(collaborationWorkspaceId)
     });
     void queryClient.invalidateQueries({
-      queryKey: workspaceQueryKeys.collaborationWorkspaceAccessRequests(
-        apiBaseUrl,
-        authScope,
-        collaborationWorkspaceId
-      )
+      queryKey: keys.collaborationWorkspaceAccessRequests(collaborationWorkspaceId)
     });
     invalidateCollaborationWorkspaces();
   };
@@ -71,7 +56,7 @@ export function useCollaborationWorkspaceMutations(input: CollaborationWorkspace
       // Seeded before the refetch lands so navigating into the new workspace
       // cannot race a stale list and bounce back to the Personal Workspace.
       queryClient.setQueryData<CollaborationWorkspaceWithRole[]>(
-        workspaceQueryKeys.collaborationWorkspaces(apiBaseUrl, authScope),
+        keys.collaborationWorkspaces(),
         (currentCollaborationWorkspaces = []) =>
           currentCollaborationWorkspaces.some(
             (collaborationWorkspace) => collaborationWorkspace.id === created.id
@@ -118,10 +103,10 @@ export function useCollaborationWorkspaceMutations(input: CollaborationWorkspace
       invalidateCollaborationWorkspaces();
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: workspaceQueryKeys.collaborationWorkspaceAgentsScope(apiBaseUrl, authScope)
+          queryKey: keys.collaborationWorkspaceAgentsScope()
         }),
         queryClient.invalidateQueries({
-          queryKey: workspaceQueryKeys.administeredCollaborationWorkspaces(apiBaseUrl, authScope)
+          queryKey: keys.administeredCollaborationWorkspaces()
         })
       ]);
     }
@@ -140,7 +125,7 @@ export function useCollaborationWorkspaceMutations(input: CollaborationWorkspace
       // Dropped before the refetch lands so the route guard cannot bounce back
       // into the workspace that is closed.
       queryClient.setQueryData<CollaborationWorkspaceWithRole[]>(
-        workspaceQueryKeys.collaborationWorkspaces(apiBaseUrl, authScope),
+        keys.collaborationWorkspaces(),
         (currentCollaborationWorkspaces = []) =>
           currentCollaborationWorkspaces.filter(
             (collaborationWorkspace) => collaborationWorkspace.id !== collaborationWorkspaceId
@@ -149,10 +134,10 @@ export function useCollaborationWorkspaceMutations(input: CollaborationWorkspace
       invalidateCollaborationWorkspaces();
       invalidateDirectory();
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.conversationsScope(apiBaseUrl, authScope)
+        queryKey: keys.conversationsScope()
       });
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.auditEvents(apiBaseUrl, authScope)
+        queryKey: keys.auditEvents()
       });
     }
   });
@@ -200,7 +185,7 @@ export function useCollaborationWorkspaceMutations(input: CollaborationWorkspace
       invalidateMembership(collaborationWorkspaceId);
       invalidateDirectory();
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.conversationsScope(apiBaseUrl, authScope)
+        queryKey: keys.conversationsScope()
       });
     }
   });

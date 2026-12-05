@@ -110,7 +110,6 @@ import {
   terminalRunNotice,
   turnSenders,
   withRunUnderway,
-  WORKSPACE_AUTH_SCOPE,
   workspaceScopedConfigFor
 } from "./workspace-chat-state";
 import { isConversationGone } from "../conversation/conversation-gone";
@@ -138,7 +137,6 @@ export {
   isOwnChat,
   terminalRunNotice,
   withRunUnderway,
-  WORKSPACE_AUTH_SCOPE,
   workspaceScopedConfigFor
 } from "./workspace-chat-state";
 export type {
@@ -178,11 +176,10 @@ export function useWorkspaceChatModel({
   // stays in the dock of the page. A project's page is the start page of a chat in it.
   const docked = !isChatWorkspaceRoute(route);
   const activeDraft = useWorkspaceDraft({
-    authScope: WORKSPACE_AUTH_SCOPE,
     conversationId: selectedConversationId
   });
 
-  const meQuery = useWorkspaceMeQuery({ apiBaseUrl, client });
+  const meQuery = useWorkspaceMeQuery();
   // On an instance that requires a second factor, a person without one reaches their own record
   // and nothing else (TWO-FACTOR-1): nothing else is asked for until the setup screen is done.
   const twoFactorSetupRequired =
@@ -193,18 +190,12 @@ export function useWorkspaceChatModel({
   const isAuthenticated =
     Boolean(meQuery.data) && !twoFactorSetupRequired && !passwordChangeRequired;
   const { localePreference, selectLocale } = useAccountLocale({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     account: meQuery.data,
     stored: preferences.localePreference,
     selectStored: preferences.selectLocale,
     onErrorMessage: setNotice
   });
   const configQuery = useWorkspaceConfigQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     localePreference,
     enabled: isAuthenticated
   });
@@ -219,14 +210,9 @@ export function useWorkspaceChatModel({
     refetchConfig().catch(() => undefined);
   }, [refetchConfig]);
   const modelPreferenceQuery = useWorkspaceModelPreferenceQuery({
-    apiBaseUrl,
-    client,
     enabled: isAuthenticated
   });
   const threadQuery = useWorkspaceThreadQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     conversationId: selectedConversationId,
     enabled: isAuthenticated && Boolean(selectedConversationId)
   });
@@ -234,7 +220,6 @@ export function useWorkspaceChatModel({
   const keepUnreadableDraft = useCallback(
     (conversationId: string) =>
       moveDraft({
-        authScope: WORKSPACE_AUTH_SCOPE,
         fromConversationId: conversationId,
         toConversationId: undefined
       }),
@@ -272,9 +257,6 @@ export function useWorkspaceChatModel({
     agentName: string;
   }>();
   const platformContextQuery = usePlatformContextQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     // Beside a page the dock says where what its agent creates will belong, by the kind's owners.
     enabled:
       isAuthenticated &&
@@ -296,8 +278,6 @@ export function useWorkspaceChatModel({
   );
   const collaborationWorkspace = useCollaborationWorkspaceModel({
     apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     isAuthenticated,
     enabled: collaborationWorkspacesAvailable,
     userId: meQuery.data?.id,
@@ -326,18 +306,12 @@ export function useWorkspaceChatModel({
   const startsPrivate =
     privateStartIn !== undefined && privateStartIn === activeCollaborationWorkspaceId;
   const railConversations = useRailConversations({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     collaborationWorkspacesAvailable,
     enabled: isAuthenticated
   });
 
   const workspaceCache = useWorkspaceCacheActions({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     collaborationWorkspacesAvailable
   });
@@ -434,9 +408,6 @@ export function useWorkspaceChatModel({
     selectedConversationRunning
   ]);
   const workspaceAgentsQuery = useCollaborationWorkspaceAgentsQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     localePreference,
     enabled: isAuthenticated && collaborationWorkspacesAvailable
@@ -493,9 +464,6 @@ export function useWorkspaceChatModel({
   // The spend limits that stop the person in the workspace they work in (LU-2). A run that
   // ended may have crossed one, so they are read again when it does.
   const ownUsageQuery = useOwnUsageQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     workspaceId: activeCollaborationWorkspaceId,
     enabled: isAuthenticated
   });
@@ -592,9 +560,6 @@ export function useWorkspaceChatModel({
   const draftAttachmentController = useDraftAttachmentController({
     agentName: activeAgentName,
     enabled: attachmentsEnabled,
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     selectedConversationId,
     projectId: projectsEnabled
       ? threadQuery.data?.conversation.id === selectedConversationId
@@ -680,10 +645,7 @@ export function useWorkspaceChatModel({
         );
       return;
     }
-    draftController.setDraft(
-      { authScope: WORKSPACE_AUTH_SCOPE, conversationId: undefined },
-      prompt
-    );
+    draftController.setDraft({ conversationId: undefined }, prompt);
     newStartedFrom.current = startedFrom;
     dock.show(undefined);
     setNotice(undefined);
@@ -779,7 +741,6 @@ export function useWorkspaceChatModel({
 
   const controlPlane = useControlPlaneModel({
     apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
     client,
     administration,
     user: meQuery.data,
@@ -814,9 +775,6 @@ export function useWorkspaceChatModel({
     }
   });
   const approvalPendingCountQuery = useApprovalPendingCountQuery({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     enabled: isAuthenticated
   });
   const inbox = inboxRailEntry(approvalPendingCountQuery.data);
@@ -1003,9 +961,6 @@ export function useWorkspaceChatModel({
   }, [config?.ui.faviconUrl, manageDocumentTitle]);
 
   const deleteConversationMutation = useDeleteConversationMutation({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     selectedConversationId,
     clearConversationUploads: draftAttachmentController.clearConversationUploads,
@@ -1027,9 +982,6 @@ export function useWorkspaceChatModel({
     onErrorMessage: setNotice
   });
   const renameConversationMutation = useRenameConversationMutation({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     onErrorMessage: setNotice
   });
@@ -1038,9 +990,6 @@ export function useWorkspaceChatModel({
     onSignedOut: leaveSignedOutSession
   });
   const cancelRunMutation = useCancelRunMutation({
-    apiBaseUrl,
-    authScope: WORKSPACE_AUTH_SCOPE,
-    client,
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     onErrorMessage: setNotice
   });
@@ -1070,7 +1019,7 @@ export function useWorkspaceChatModel({
 
   function messageSubmitted(conversationId: string) {
     activeDraft.clearDraft();
-    draftController.clearDraft({ authScope: WORKSPACE_AUTH_SCOPE, conversationId });
+    draftController.clearDraft({ conversationId });
     workspaceCache.clearDraftAttachments(conversationId);
     draftAttachmentController.clearConversationUploads(conversationId);
     workspaceCache.invalidateConversationResources(conversationId);

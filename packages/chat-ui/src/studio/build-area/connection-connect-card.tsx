@@ -61,9 +61,8 @@ function HostedConnectCard({
 }) {
   const { t } = useTranslation();
   const { name, title } = card;
-  const api = { apiBaseUrl: host.apiBaseUrl, authScope: host.authScope, client: host.client };
-  const mine = usePersonalConnectionsQuery({ ...api, enabled: card.personal });
-  const invalidate = useInvalidatePersonalConnections(api);
+  const mine = usePersonalConnectionsQuery({ enabled: card.personal });
+  const invalidate = useInvalidatePersonalConnections();
   const own = mine.data?.connections.find((connection) => connection.name === name);
 
   const signIn = useConnectionSignIn(

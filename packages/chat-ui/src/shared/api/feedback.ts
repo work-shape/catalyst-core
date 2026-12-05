@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { completedOutput, type ApiClient, type OwnFeedback } from "@work-shape/catalyst-api-client";
+import { useOptionalInstance } from "./instance";
 
 // The person's own feedback in one conversation (LU-4): one comment per answer, read once per
 // conversation for every answer of it, and changed by its author until a reviewer handled it.
 
+// Outside a workspace's client nothing is read or changed.
 interface OwnFeedbackInput {
-  apiBaseUrl: string;
-  /** Absent outside a workspace's client, where nothing is read or changed. */
-  client: ApiClient | undefined;
   conversationId: string;
 }
 
@@ -16,16 +15,13 @@ function requireClient(client: ApiClient | undefined): ApiClient {
   return client;
 }
 
-function ownFeedbackKey(apiBaseUrl: string, conversationId: string) {
-  return ["feedback", "own", apiBaseUrl, conversationId] as const;
-}
-
 /** The person's comments in the conversation, by the run whose answer each is about. */
 export function useOwnFeedbackQuery(input: OwnFeedbackInput & { enabled: boolean }) {
+  const { client, keys } = useOptionalInstance();
   return useQuery({
-    queryKey: ownFeedbackKey(input.apiBaseUrl, input.conversationId),
+    queryKey: keys.ownFeedback(input.conversationId),
     queryFn: async () => {
-      const { items } = await requireClient(input.client).feedback.list_own({
+      const { items } = await requireClient(client).feedback.list_own({
         params: { conversationId: input.conversationId }
       });
       return new Map(
@@ -34,23 +30,24 @@ export function useOwnFeedbackQuery(input: OwnFeedbackInput & { enabled: boolean
         )
       );
     },
-    enabled: input.enabled && input.client !== undefined,
+    enabled: input.enabled && client !== undefined,
     staleTime: 60_000
   });
 }
 
 /** Sending, changing and withdrawing one's own comment. Each reads the list again after. */
 export function useOwnFeedbackMutations(input: OwnFeedbackInput & { heldMessage: string }) {
+  const { client, keys } = useOptionalInstance();
   const queryClient = useQueryClient();
   const params = { conversationId: input.conversationId };
   const settle = () =>
     queryClient.invalidateQueries({
-      queryKey: ownFeedbackKey(input.apiBaseUrl, input.conversationId)
+      queryKey: keys.ownFeedback(input.conversationId)
     });
   const send = useMutation({
     mutationFn: async (body: { runId: string; text: string; includeExchange: boolean }) =>
       completedOutput(
-        await requireClient(input.client).feedback.send({ params, body }),
+        await requireClient(client).feedback.send({ params, body }),
         input.heldMessage
       ),
     onSettled: settle
@@ -58,7 +55,7 @@ export function useOwnFeedbackMutations(input: OwnFeedbackInput & { heldMessage:
   const update = useMutation({
     mutationFn: async (change: { feedbackId: string; text: string; includeExchange: boolean }) =>
       completedOutput(
-        await requireClient(input.client).feedback.update({
+        await requireClient(client).feedback.update({
           params: { ...params, feedbackId: change.feedbackId },
           body: { text: change.text, includeExchange: change.includeExchange }
         }),
@@ -69,7 +66,7 @@ export function useOwnFeedbackMutations(input: OwnFeedbackInput & { heldMessage:
   const withdraw = useMutation({
     mutationFn: async (feedbackId: string) =>
       completedOutput(
-        await requireClient(input.client).feedback.withdraw({ params: { ...params, feedbackId } }),
+        await requireClient(client).feedback.withdraw({ params: { ...params, feedbackId } }),
         input.heldMessage
       ),
     onSettled: settle
@@ -81,38 +78,34 @@ export function useOwnFeedbackMutations(input: OwnFeedbackInput & { heldMessage:
 // them of it: one comment per run, sent once and read back with its state.
 
 interface ResultFeedbackInput {
-  apiBaseUrl: string;
-  client: ApiClient | undefined;
   /** The notice in the person's Inbox that names the run. */
   requestId: string;
 }
 
-function resultFeedbackKey(apiBaseUrl: string, requestId: string) {
-  return ["feedback", "result", apiBaseUrl, requestId] as const;
-}
-
 /** The person's comment on the run the notice names, or nothing while they sent none. */
 export function useResultFeedbackQuery(input: ResultFeedbackInput & { enabled: boolean }) {
+  const { client, keys } = useOptionalInstance();
   return useQuery({
-    queryKey: resultFeedbackKey(input.apiBaseUrl, input.requestId),
+    queryKey: keys.resultFeedback(input.requestId),
     queryFn: async (): Promise<OwnFeedback | null> => {
-      const { items } = await requireClient(input.client).feedback.list_own_on_result({
+      const { items } = await requireClient(client).feedback.list_own_on_result({
         params: { requestId: input.requestId }
       });
       return items[0] ?? null;
     },
-    enabled: input.enabled && input.client !== undefined,
+    enabled: input.enabled && client !== undefined,
     staleTime: 60_000
   });
 }
 
 /** Sending the comment on the run. The notice reads it back after. */
 export function useSendResultFeedback(input: ResultFeedbackInput & { heldMessage: string }) {
+  const { client, keys } = useOptionalInstance();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (text: string) =>
       completedOutput(
-        await requireClient(input.client).feedback.send_on_result({
+        await requireClient(client).feedback.send_on_result({
           params: { requestId: input.requestId },
           body: { text }
         }),
@@ -120,7 +113,7 @@ export function useSendResultFeedback(input: ResultFeedbackInput & { heldMessage
       ),
     onSettled: () =>
       queryClient.invalidateQueries({
-        queryKey: resultFeedbackKey(input.apiBaseUrl, input.requestId)
+        queryKey: keys.resultFeedback(input.requestId)
       })
   });
 }

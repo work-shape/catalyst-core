@@ -15,7 +15,6 @@ import {
   useWorkspaceUsersQuery
 } from "../../shared/api/workspace-queries";
 import { invalidateOfferedAgents } from "../../shared/api/agent-placement-mutations";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { AGENTS_BUILD_PATH, useOptionalBuildNavigation } from "../../shared/build-route";
 import { canManageServicePrincipals, canManageUsers } from "../../shared/governance";
 import { workspaceRoutePath } from "../../shared/routes";
@@ -33,6 +32,7 @@ import type { ConnectorTypeOffer } from "./connection-typed-model";
 import { ownSignInOf } from "./connection-people-model";
 import { usePersonalConnectionsQuery } from "../../shared/api/personal-connections";
 import type { SignInRead } from "./connection-sign-in-model";
+import { useInstance } from "../../shared/api/instance";
 
 /** The action that lets a person test a Connection. */
 const CONNECTION_WRITE_ACTION = "connection.write";
@@ -265,16 +265,14 @@ export interface ConnectionSource {
  */
 export function useConnectionSource(): ConnectionSource {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client, user, startDockedChat, tellConversation } =
-    useSettingsPage();
-  const api = { apiBaseUrl, authScope, client };
+  const { client, user, startDockedChat, tellConversation } = useSettingsPage();
+  const { keys } = useInstance();
   const calls = client.connections;
   // The rows are read by who manages users; the names of principals by who manages them.
   const seesHolders = canManageUsers(user);
   const queryClient = useQueryClient();
-  const context = usePlatformContextQuery({ apiBaseUrl, authScope, client, enabled: true });
+  const context = usePlatformContextQuery({ enabled: true });
   const seesPrincipals = seesHolders && canManageServicePrincipals(context.data);
-  const detailKey = (name: string) => ["connection-detail", apiBaseUrl, authScope, name];
   const navigation = useOptionalBuildNavigation();
   const giveSource = useMemo(() => connectionGiveSource(client), [client]);
   const give: ConnectionGiveHost = {
@@ -285,30 +283,22 @@ export function useConnectionSource(): ConnectionSource {
       : {}),
     given: () => {
       // The agent's page, its draft and the lists of offered agents read what was published.
-      queryClient
-        .invalidateQueries({ queryKey: workspaceQueryKeys.assets(apiBaseUrl, authScope) })
-        .catch(() => undefined);
-      invalidateOfferedAgents(queryClient, apiBaseUrl, authScope).catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: keys.assets() }).catch(() => undefined);
+      invalidateOfferedAgents(queryClient, keys).catch(() => undefined);
     }
   };
   // One read of the Connector types and the catalogue's entries. Offered to whoever may make a
   // Connection, or change the one on the page; nobody else asks.
   const useConnectorTypeOffers = (mayChange = false) =>
     useQuery({
-      queryKey: ["connector-types", apiBaseUrl, authScope],
+      queryKey: keys.connectorTypes(),
       queryFn: ({ signal }) => calls.connector_types({ signal }),
       enabled: mayChange || (context.data?.actions.includes(CONNECTION_WRITE_ACTION) ?? false),
       retry: false,
       staleTime: Infinity
     });
-  const personContextKey = (name: string, subject: PersonContextSubject) => [
-    "connection-person-context",
-    apiBaseUrl,
-    authScope,
-    name,
-    subject.kind,
-    subject.id
-  ];
+  const personContextKey = (name: string, subject: PersonContextSubject) =>
+    keys.connectionPersonContext(name, subject.kind, subject.id);
   return {
     give,
     useAvailability: (frame) => useAvailabilityChoice(frame, "connection"),
@@ -319,7 +309,7 @@ export function useConnectionSource(): ConnectionSource {
       (allowed?.includes("write") ?? false),
     useDetail(name, wait) {
       const query = useQuery({
-        queryKey: detailKey(name),
+        queryKey: keys.connectionDetail(name),
         queryFn: ({ signal }) => calls.get({ params: { name }, signal }),
         retry: false,
         refetchInterval: ({ state }) =>
@@ -351,7 +341,7 @@ export function useConnectionSource(): ConnectionSource {
       return { status: "loading" };
     },
     useOwnSignInState(name, enabled) {
-      const mine = usePersonalConnectionsQuery({ ...api, enabled });
+      const mine = usePersonalConnectionsQuery({ enabled });
       if (!mine.data) return undefined;
       return (
         mine.data.connections.find((connection) => connection.name === name)?.state ??
@@ -362,7 +352,7 @@ export function useConnectionSource(): ConnectionSource {
       // Read under the Connection's own read right; the instance names only whom the reader
       // may be shown and counts the rest.
       const query = useQuery({
-        queryKey: ["connection-access", apiBaseUrl, authScope, name],
+        queryKey: keys.connectionAccess(name),
         queryFn: ({ signal }) => calls.access({ params: { name }, signal }),
         retry: false
       });
@@ -384,7 +374,7 @@ export function useConnectionSource(): ConnectionSource {
           body: { value, expectedVersion, expectedRevision }
         });
       } finally {
-        await queryClient.invalidateQueries({ queryKey: detailKey(name) });
+        await queryClient.invalidateQueries({ queryKey: keys.connectionDetail(name) });
       }
     },
     async setOAuthApp(name, value, expectedVersion, expectedRevision) {
@@ -394,10 +384,10 @@ export function useConnectionSource(): ConnectionSource {
           body: { value, expectedVersion, expectedRevision }
         });
       } finally {
-        await queryClient.invalidateQueries({ queryKey: detailKey(name) });
+        await queryClient.invalidateQueries({ queryKey: keys.connectionDetail(name) });
         // The catalogue's parts on the app's server now install with no secret.
         await queryClient.invalidateQueries({
-          queryKey: ["connector-types", apiBaseUrl, authScope]
+          queryKey: keys.connectorTypes()
         });
       }
     },
@@ -405,14 +395,14 @@ export function useConnectionSource(): ConnectionSource {
       try {
         await calls.set_test_credential({ params: { name }, body });
       } finally {
-        await queryClient.invalidateQueries({ queryKey: detailKey(name) });
+        await queryClient.invalidateQueries({ queryKey: keys.connectionDetail(name) });
       }
     },
     async removeTestCredential(name) {
       try {
         await calls.remove_test_credential({ params: { name } });
       } finally {
-        await queryClient.invalidateQueries({ queryKey: detailKey(name) });
+        await queryClient.invalidateQueries({ queryKey: keys.connectionDetail(name) });
       }
     },
     async discover(name) {
@@ -420,7 +410,7 @@ export function useConnectionSource(): ConnectionSource {
       if (outcome.status !== "done") {
         throw new PendingApprovalError();
       }
-      await queryClient.invalidateQueries({ queryKey: detailKey(name) });
+      await queryClient.invalidateQueries({ queryKey: keys.connectionDetail(name) });
     },
     readDetail: (name) => calls.get({ params: { name } }),
     readOwnSignIn: async (name) => ownSignInOf(await calls.mine(), name),
@@ -454,12 +444,11 @@ export function useConnectionSource(): ConnectionSource {
         return await calls.oauth_start({ params: { name } });
       } finally {
         // A start may write the registered client: the page reads the Connection again.
-        await queryClient.invalidateQueries({ queryKey: detailKey(name) });
+        await queryClient.invalidateQueries({ queryKey: keys.connectionDetail(name) });
       }
     },
     usePersonName(userId) {
       const users = useWorkspaceUsersQuery({
-        ...api,
         enabled: seesHolders && userId !== undefined
       });
       return userId === undefined
@@ -474,15 +463,14 @@ export function useConnectionSource(): ConnectionSource {
         }
         return outcome.output;
       } finally {
-        await queryClient.invalidateQueries({ queryKey: detailKey(name) });
+        await queryClient.invalidateQueries({ queryKey: keys.connectionDetail(name) });
       }
     },
     personContext: {
       useSubjects(kind) {
         // Both lists read every page: an instance has as many people as it has.
-        const users = useWorkspaceUsersQuery({ ...api, enabled: seesHolders && kind === "user" });
+        const users = useWorkspaceUsersQuery({ enabled: seesHolders && kind === "user" });
         const principals = useServicePrincipalsQuery({
-          ...api,
           enabled: seesPrincipals && kind === "service_principal"
         });
         const query = kind === "user" ? users : principals;
@@ -567,7 +555,7 @@ export function useConnectionSource(): ConnectionSource {
           return outcome.output;
         },
         // The test wrote the Connection's health: the page reads it again, also after a refusal.
-        onSettled: () => queryClient.invalidateQueries({ queryKey: detailKey(name) })
+        onSettled: () => queryClient.invalidateQueries({ queryKey: keys.connectionDetail(name) })
       });
       const run: ConnectionTestRun = test.isPending
         ? { status: "running" }

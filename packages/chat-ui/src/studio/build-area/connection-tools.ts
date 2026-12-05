@@ -1,10 +1,10 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ConnectionTools } from "@work-shape/catalyst-api-client";
-import { useSettingsPage } from "../../shared/settings-page-context";
 import { useBuildNavigation } from "../../shared/build-route";
 import { operationTitle } from "./connection-approval-model";
 import { needsSignIn } from "./connection-sign-in-model";
 import { toolGroupStartsOpen } from "./tool-group";
+import { useInstance } from "../../shared/api/instance";
 
 // The tools of Connections an agent can be given, as the agent page offers them. The instance
 // answers them for the Connections the reader may read (`connections.list_tools`): operations
@@ -119,10 +119,10 @@ export function connectionToolsView(
  * answers every Connection the reader may read in one answer, without pages.
  */
 export function useConnectionToolChoice(): ConnectionToolChoice {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const { href, open } = useBuildNavigation();
   const query = useQuery({
-    queryKey: ["connection-tools", apiBaseUrl, authScope],
+    queryKey: keys.connectionTools(),
     queryFn: ({ signal }) => client.connections.list_tools({ signal }),
     retry: false
   });
@@ -134,7 +134,7 @@ export function useConnectionToolChoice(): ConnectionToolChoice {
   );
   const details = useQueries({
     queries: signingIn.map(({ name }) => ({
-      queryKey: ["connection-detail", apiBaseUrl, authScope, name],
+      queryKey: keys.connectionDetail(name),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         client.connections.get({ params: { name }, signal }),
       retry: false

@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type {
   ApiClient,
   ApiUser,
@@ -6,6 +6,7 @@ import type {
   LocaleCode,
   SafeConfig
 } from "@work-shape/catalyst-api-client";
+import { InstanceProvider } from "./api/instance";
 import type { ThemeModePreference } from "./theme";
 
 /**
@@ -56,7 +57,6 @@ export interface SettingsAgentActions {
  */
 export interface SettingsPageContextValue extends SettingsAgentActions {
   apiBaseUrl: string;
-  authScope: string;
   client: ApiClient;
   user: ApiUser;
   config: SafeConfig;
@@ -80,7 +80,22 @@ export interface SettingsPageContextValue extends SettingsAgentActions {
 
 const SettingsPageContext = createContext<SettingsPageContextValue | undefined>(undefined);
 
-export const SettingsPageProvider = SettingsPageContext.Provider;
+/** Hands a page the shell's context, and `useInstance()` the instance it names. */
+export function SettingsPageProvider({
+  value,
+  children
+}: {
+  value: SettingsPageContextValue;
+  children?: ReactNode;
+}) {
+  return (
+    <SettingsPageContext.Provider value={value}>
+      <InstanceProvider apiBaseUrl={value.apiBaseUrl} client={value.client}>
+        {children}
+      </InstanceProvider>
+    </SettingsPageContext.Provider>
+  );
+}
 
 /** The settings page's context, or nothing outside one, as in a rendering of a page alone. */
 export function useOptionalSettingsPage(): SettingsPageContextValue | undefined {

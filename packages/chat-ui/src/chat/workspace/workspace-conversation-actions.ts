@@ -13,7 +13,7 @@ import {
 } from "./open-conversation-about";
 import type { useConversationListRefresh } from "./use-conversation-list-refresh";
 import type { WorkspaceDock } from "./use-workspace-dock";
-import { WORKSPACE_AUTH_SCOPE, isAbandonedDraftConversation } from "./workspace-chat-state";
+import { isAbandonedDraftConversation } from "./workspace-chat-state";
 import type { useWorkspaceDraftController } from "./workspace-drafts";
 import type { useWorkspaceChromeState, useWorkspaceRouteState } from "./workspace-ui-state";
 
@@ -58,10 +58,7 @@ export async function createPrivateConversationWith(input: {
       ...(input.creationTarget ? { creationTarget: input.creationTarget } : {})
     }
   });
-  input.draftController.setDraft(
-    { authScope: WORKSPACE_AUTH_SCOPE, conversationId: conversation.id },
-    input.prompt
-  );
+  input.draftController.setDraft({ conversationId: conversation.id }, input.prompt);
   return conversation;
 }
 
@@ -205,7 +202,6 @@ export function createWorkspaceConversationActions({
     collaborationWorkspaceId: string;
   }) {
     draftController.moveDraft({
-      authScope: WORKSPACE_AUTH_SCOPE,
       fromConversationId: undefined,
       toConversationId: conversation.id
     });
@@ -250,7 +246,6 @@ export function createWorkspaceConversationActions({
         dockConversationId === undefined
           ? ""
           : draftController.draftFor({
-              authScope: WORKSPACE_AUTH_SCOPE,
               conversationId: dockConversationId
             })
     });
@@ -329,7 +324,6 @@ export function createWorkspaceConversationActions({
       return;
     }
     draftController.moveDraft({
-      authScope: WORKSPACE_AUTH_SCOPE,
       fromConversationId: conversationId,
       toConversationId: undefined
     });
@@ -351,10 +345,7 @@ export function createWorkspaceConversationActions({
       throw new Error("A private conversation belongs to a workspace");
     }
     if (prompt !== undefined) {
-      draftController.setDraft(
-        { authScope: WORKSPACE_AUTH_SCOPE, conversationId: undefined },
-        prompt
-      );
+      draftController.setDraft({ conversationId: undefined }, prompt);
     }
     goToActiveCollaborationWorkspaceChat();
     setPrivateStartIn(activeCollaborationWorkspaceId);
@@ -371,10 +362,7 @@ export function createWorkspaceConversationActions({
 
   /** The dock beside the open page, with a new conversation and this text in its composer. */
   function startDockedChat(prompt: string) {
-    draftController.setDraft(
-      { authScope: WORKSPACE_AUTH_SCOPE, conversationId: undefined },
-      prompt
-    );
+    draftController.setDraft({ conversationId: undefined }, prompt);
     dock.show(undefined);
     chrome.requestComposerFocus();
   }
@@ -413,7 +401,7 @@ export function createWorkspaceConversationActions({
     text: string,
     failureNotice: string
   ) {
-    const target = { authScope: WORKSPACE_AUTH_SCOPE, conversationId };
+    const target = { conversationId };
     if (!draftController.draftFor(target)) {
       draftController.setDraft(target, text);
     }

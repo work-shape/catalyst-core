@@ -21,7 +21,7 @@ import {
   type ToolDecision
 } from "@work-shape/catalyst-chat-ui/tool-decision-model";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
-import { EmbeddedSessionProvider, workspaceQueryKeys } from "./support/chat-ui";
+import { EmbeddedSessionProvider, createQueryKeys } from "./support/chat-ui";
 
 // EW-2b: an agent's call under `confirm` pauses its run, and the conversation shows the host's
 // own card on that call: what it is, its input as it will run, when it expires, Allow and Deny
@@ -424,7 +424,7 @@ describe("a confirmation in the person's own words", () => {
     seed?: (client: QueryClient) => void;
   }): string {
     const queryClient = new QueryClient();
-    queryClient.setQueryData(["operation-runs", API, "standalone", input.decision.operationRunId], {
+    queryClient.setQueryData(createQueryKeys(API).operationRun(input.decision.operationRunId), {
       id: input.decision.operationRunId
     });
     input.seed?.(queryClient);
@@ -476,7 +476,7 @@ describe("a confirmation in the person's own words", () => {
     expiresAt: "2026-10-19T18:30:00Z"
   });
   const threadOf = (files: { fileId: string; filename: string }[]) => (client: QueryClient) =>
-    client.setQueryData(workspaceQueryKeys.thread(API, "standalone", "conv_1"), {
+    client.setQueryData(createQueryKeys(API).thread("conv_1"), {
       conversation: { id: "conv_1" },
       messages: [user("conv_1", files)]
     });

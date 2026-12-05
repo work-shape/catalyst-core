@@ -22,7 +22,6 @@ import {
 import { formatSpend } from "../../../chat/workspace/usage-limit-block";
 import { useSetUsageLimitMutation, useUsageLimitsQuery } from "../../../shared/api/usage-limits";
 import { useTranslation } from "../../../shared/i18n";
-import { useSettingsPage } from "../../../shared/settings-page-context";
 
 type Change = SetUsageSpendLimitRequest;
 
@@ -38,12 +37,8 @@ const editorKey = (change: Pick<Change, "level" | "target">) =>
  */
 export function LimitsPage() {
   const { t } = useTranslation();
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
-  const limits = useUsageLimitsQuery({ apiBaseUrl, authScope, client });
+  const limits = useUsageLimitsQuery();
   const set = useSetUsageLimitMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     heldMessage: t("limits.saveFailed")
   });
   const [saved, setSaved] = useState<string | undefined>();

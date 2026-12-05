@@ -47,9 +47,9 @@ type LocalAgentCommandState =
  * one that is on npm; while the instance names none, it offers no command.
  */
 export function ConnectLocalAgentPage() {
-  const { apiBaseUrl, authScope, client } = useSettingsPage();
+  const { apiBaseUrl } = useSettingsPage();
   const [tool, setTool] = useState<LocalAgentTool>("claude-code");
-  const contextQuery = usePlatformContextQuery({ apiBaseUrl, authScope, client, enabled: true });
+  const contextQuery = usePlatformContextQuery({ enabled: true });
   const version = contextQuery.data?.release.cliVersion;
   const state: LocalAgentCommandState = contextQuery.isError
     ? { status: "failed" }

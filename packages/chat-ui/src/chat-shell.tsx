@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { ThemeMode } from "@work-shape/catalyst-ui/theme";
 import type { ClientLabelOverrides } from "./shared/i18n";
 import { ChatWorkspace } from "./chat-workspace";
+import { createQueryKeys } from "./shared/api/query-keys";
 import { createWorkspaceQueryClient } from "./shared/api/workspace-queries";
 import {
   finishSessionChange,
@@ -125,8 +126,10 @@ function useShellSession(
     (listener: () => void) => subscribeToShellCache(queryClient, listener),
     [queryClient]
   );
-  const personId = useSyncExternalStore(subscribe, () => personIdIn(queryClient, apiBaseUrl));
-  const next = shellSessionFor(session, personId, apiBaseUrl, createWorkspaceQueryClient);
+  // Above the instance the workspace provides: the shell names the keys it reads itself.
+  const keys = useMemo(() => createQueryKeys(apiBaseUrl), [apiBaseUrl]);
+  const personId = useSyncExternalStore(subscribe, () => personIdIn(queryClient, keys));
+  const next = shellSessionFor(session, personId, keys, createWorkspaceQueryClient);
   if (next !== session) setSession(next);
   // The old workspace has gone; end its session, then mount the new one before paint.
   useLayoutEffect(() => {

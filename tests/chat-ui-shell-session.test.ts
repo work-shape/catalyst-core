@@ -12,6 +12,7 @@ import {
 } from "@work-shape/catalyst-chat-ui/build-area";
 import { renderToStaticMarkup } from "./chat-ui-render-harness";
 import {
+  createQueryKeys,
   endShellSession,
   finishSessionChange,
   isRecentlyActiveAssistantRunId,
@@ -32,7 +33,8 @@ import {
 // change: the shell kept one cache and one workspace for every person of the tab.
 
 const apiBaseUrl = "https://chat.example";
-const meKey = ["me", apiBaseUrl];
+const keys = createQueryKeys(apiBaseUrl);
+const meKey = keys.me();
 const person = (id: string) => ({ id, displayLabel: id, roles: ["user"] });
 
 function sessionOf(personId: string | undefined): ShellSession {
@@ -42,7 +44,7 @@ function sessionOf(personId: string | undefined): ShellSession {
 }
 
 const nextFor = (session: ShellSession, personId: string | undefined) =>
-  shellSessionFor(session, personId, apiBaseUrl, () => new QueryClient());
+  shellSessionFor(session, personId, keys, () => new QueryClient());
 
 describe("the session of the shell", () => {
   it("resets A's route and dock before B can mount, including a host router that answers later (LOWS-D)", () => {
@@ -95,7 +97,7 @@ describe("the session of the shell", () => {
     expect(told).toBe(before);
     await afterTheRender();
     expect(told).toBeGreaterThan(before);
-    expect(personIdIn(queryClient, apiBaseUrl)).toBe("usr_b");
+    expect(personIdIn(queryClient, keys)).toBe("usr_b");
 
     unsubscribe();
     const unsubscribed = told;
@@ -105,11 +107,11 @@ describe("the session of the shell", () => {
   });
 
   it("reads the person signed in from the answer of /me, and nothing else", () => {
-    expect(personIdIn(sessionOf("usr_a").queryClient, apiBaseUrl)).toBe("usr_a");
-    expect(personIdIn(sessionOf(undefined).queryClient, apiBaseUrl)).toBeUndefined();
+    expect(personIdIn(sessionOf("usr_a").queryClient, keys)).toBe("usr_a");
+    expect(personIdIn(sessionOf(undefined).queryClient, keys)).toBeUndefined();
     const odd = new QueryClient();
     odd.setQueryData(meKey, { id: 7 });
-    expect(personIdIn(odd, apiBaseUrl)).toBeUndefined();
+    expect(personIdIn(odd, keys)).toBeUndefined();
   });
 
   it("stays while the person stays, and a first sign-in keeps what the sign-in page read", () => {
@@ -130,7 +132,7 @@ describe("the session of the shell", () => {
     expect(signedOut.generation).toBe(1);
     expect(signedOut.ended).toBe(a.queryClient);
     expect(signedOut.queryClient.getQueryData(["conversations", apiBaseUrl])).toBeUndefined();
-    expect(personIdIn(signedOut.queryClient, apiBaseUrl)).toBeUndefined();
+    expect(personIdIn(signedOut.queryClient, keys)).toBeUndefined();
   });
 
   it("starts anew when the browser is signed in as another person without a sign-out", () => {
@@ -139,12 +141,12 @@ describe("the session of the shell", () => {
     // A sign-in in another tab: the next answer of /me in this tab names B.
     a.queryClient.setQueryData(meKey, person("usr_b"));
 
-    const b = nextFor(a, personIdIn(a.queryClient, apiBaseUrl));
+    const b = nextFor(a, personIdIn(a.queryClient, keys));
     expect(b.generation).toBe(1);
     expect(b.ended).toBe(a.queryClient);
     expect(b.queryClient.getQueryData(["conversations", apiBaseUrl])).toBeUndefined();
     // The new session knows whom it shows, so it does not start again on its first read.
-    expect(personIdIn(b.queryClient, apiBaseUrl)).toBe("usr_b");
+    expect(personIdIn(b.queryClient, keys)).toBe("usr_b");
     expect(nextFor(b, "usr_b")).toBe(b);
   });
 
@@ -190,7 +192,7 @@ describe("the session of the shell", () => {
       ).rejects.toBe(failure);
       // React Query keeps the answer before beside the error.
       expect(queryClient.getQueryData(meKey)).toEqual(person("account-a"));
-      return personIdIn(queryClient, apiBaseUrl);
+      return personIdIn(queryClient, keys);
     };
 
     expect(await refusedWith(new ApiError(401, "Sign in again.", undefined))).toBeUndefined();
@@ -208,7 +210,7 @@ describe("the session of the shell", () => {
       })
       .catch(() => undefined);
 
-    const signedOut = nextFor(a, personIdIn(a.queryClient, apiBaseUrl));
+    const signedOut = nextFor(a, personIdIn(a.queryClient, keys));
     expect(signedOut.ended).toBe(a.queryClient);
     expect(signedOut.personId).toBeUndefined();
     endShellSession(a.queryClient);

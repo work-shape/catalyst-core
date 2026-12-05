@@ -20,7 +20,7 @@ import { createScheduledStartsSource } from "../../chat/scheduled/scheduled-sour
 import { scheduleLine, type WithheldScheduledStart } from "../../chat/scheduled/scheduled-model";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { personName } from "../../shared/person-name";
-import { useSettingsPage } from "../../shared/settings-page-context";
+import { useInstance } from "../../shared/api/instance";
 
 /** How many of a person's starts one read asks for; the card reads them to the end. */
 const PAGE_SIZE = 50;
@@ -41,12 +41,11 @@ export function OwnerScheduledStartsCard({
   people: readonly AdministeredUser[];
 }) {
   const { t, locale } = useTranslation();
-  const { apiBaseUrl, client } = useSettingsPage();
+  const { client, keys } = useInstance();
   const source = useMemo(() => createScheduledStartsSource(client), [client]);
   const queryClient = useQueryClient();
-  const key = ["scheduled-starts", apiBaseUrl, "owned", owner.id] as const;
   const starts = useQuery({
-    queryKey: key,
+    queryKey: keys.scheduledStarts.ownedBy(owner.id),
     queryFn: ({ signal }) =>
       listAll((paging) =>
         source.listOwnedBy(
@@ -56,8 +55,7 @@ export function OwnerScheduledStartsCard({
         )
       )
   });
-  const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ["scheduled-starts", apiBaseUrl] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: keys.scheduledStarts.all() });
   const handover = useMutation({
     mutationFn: (input: { start: WithheldScheduledStart; ownerUserId: string }) =>
       source.handover(input.start.id, input.ownerUserId),

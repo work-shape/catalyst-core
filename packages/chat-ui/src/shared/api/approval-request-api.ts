@@ -2,17 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import {
   ApiError,
-  type ApiClient,
   type ApprovalRequestView,
   type OperationInput
 } from "@work-shape/catalyst-api-client";
-import { workspaceQueryKeys } from "./workspace-query-keys";
-
-export interface ApprovalRequestApiInput {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
-}
+import { useInstance } from "./instance";
 
 export type ApprovalDecisionInput = OperationInput<"approval_requests.decide">["body"];
 
@@ -21,9 +14,6 @@ export type ApprovalDecisionInput = OperationInput<"approval_requests.decide">["
  * `already_decided`: the decision was refused because the request was no longer pending.
  */
 export type ApprovalActionFailure = "failed" | "revert_conflict" | "already_decided";
-
-/** Cache dimension of first-party sessions, matching the rest of the workspace queries. */
-export const APPROVAL_AUTH_SCOPE = "standalone";
 
 const PENDING_COUNT_REFETCH_MS = 60_000;
 
@@ -44,16 +34,6 @@ const SETTLING_MAX_MS = 120_000;
 function isSettling(request: ApprovalRequestView | undefined): boolean {
   return request?.status === "approved" && request.applyResult?.execution === "queued";
 }
-
-export const approvalRequestQueryKeys = {
-  /** Prefix of every approval request query; a decision invalidates all of them at once. */
-  all: (apiBaseUrl: string, authScope: string) =>
-    ["approval-requests", apiBaseUrl, authScope] as const,
-  request: (apiBaseUrl: string, authScope: string, requestId: string) =>
-    ["approval-requests", apiBaseUrl, authScope, "request", requestId] as const,
-  pendingCount: (apiBaseUrl: string, authScope: string) =>
-    ["approval-requests", apiBaseUrl, authScope, "pending-count"] as const
-};
 
 /** How one request stands on the page: on its way, absent, failed or there. */
 export type ApprovalRequestState =
@@ -89,19 +69,14 @@ export function approvalRequestState(
         : { status: "loading" };
 }
 
-export function useApprovalRequestQuery(
-  input: ApprovalRequestApiInput & {
-    requestId: string;
-    enabled?: boolean;
-    /** Asks again this often while shown. Absent: only when the window gets the focus back. */
-    refetchIntervalMs?: number;
-  }
-) {
-  const queryKey = approvalRequestQueryKeys.request(
-    input.apiBaseUrl,
-    input.authScope,
-    input.requestId
-  );
+export function useApprovalRequestQuery(input: {
+  requestId: string;
+  enabled?: boolean;
+  /** Asks again this often while shown. Absent: only when the window gets the focus back. */
+  refetchIntervalMs?: number;
+}) {
+  const { client, keys } = useInstance();
+  const queryKey = keys.approvalRequests.request(input.requestId);
   const identity = JSON.stringify(queryKey);
   // When each request was first seen running here; dropped once its change is no longer running.
   const settlingSince = useRef(new Map<string, number>());
@@ -117,7 +92,7 @@ export function useApprovalRequestQuery(
   };
   const query = useQuery({
     queryKey,
-    queryFn: () => input.client.approval_requests.get({ params: { requestId: input.requestId } }),
+    queryFn: () => client.approval_requests.get({ params: { requestId: input.requestId } }),
     enabled: input.enabled ?? true,
     // The card is the live state of a shared request: another approver may
     // have decided while this tab was in the background.
@@ -137,12 +112,11 @@ export function useApprovalRequestQuery(
   return { ...query, settlingStopped: settlingStopped(query.data, query.isError) === true };
 }
 
-export function useApprovalPendingCountQuery(
-  input: ApprovalRequestApiInput & { enabled: boolean }
-) {
+export function useApprovalPendingCountQuery(input: { enabled: boolean }) {
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: approvalRequestQueryKeys.pendingCount(input.apiBaseUrl, input.authScope),
-    queryFn: () => input.client.approval_requests.count_pending(),
+    queryKey: keys.approvalRequests.pendingCount(),
+    queryFn: () => client.approval_requests.count_pending(),
     enabled: input.enabled,
     // Sessions that may not ask (an embedded token, for example) fail once and
     // are left alone instead of being polled.
@@ -151,18 +125,17 @@ export function useApprovalPendingCountQuery(
   });
 }
 
-export function useApprovalRequestActions(
-  input: ApprovalRequestApiInput & {
-    requestId: string;
-    /** The conversation whose history records what happens to this request. */
-    originConversationId: string | undefined;
-    /**
-     * Called once a decision is stored. Returns true when it started a run in
-     * the origin conversation, which then delivers that thread itself.
-     */
-    onDecided?(decision: ApprovalDecisionInput): boolean;
-  }
-) {
+export function useApprovalRequestActions(input: {
+  requestId: string;
+  /** The conversation whose history records what happens to this request. */
+  originConversationId: string | undefined;
+  /**
+   * Called once a decision is stored. Returns true when it started a run in
+   * the origin conversation, which then delivers that thread itself.
+   */
+  onDecided?(decision: ApprovalDecisionInput): boolean;
+}) {
+  const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const onDecided = useRef(input.onDecided);
   useEffect(() => {
@@ -173,7 +146,7 @@ export function useApprovalRequestActions(
   // first, and the refetch is what shows their decision on the card.
   const refreshApprovalRequests = () =>
     queryClient.invalidateQueries({
-      queryKey: approvalRequestQueryKeys.all(input.apiBaseUrl, input.authScope)
+      queryKey: keys.approvalRequests.all()
     });
 
   // Every action appends a decision to the origin conversation. Nothing pushes
@@ -181,11 +154,7 @@ export function useApprovalRequestActions(
   const refreshOriginThread = () => {
     if (input.originConversationId) {
       void queryClient.invalidateQueries({
-        queryKey: workspaceQueryKeys.thread(
-          input.apiBaseUrl,
-          input.authScope,
-          input.originConversationId
-        )
+        queryKey: keys.thread(input.originConversationId)
       });
     }
   };
@@ -196,7 +165,7 @@ export function useApprovalRequestActions(
 
   const decide = useMutation({
     mutationFn: (decision: ApprovalDecisionInput) =>
-      input.client.approval_requests.decide({
+      client.approval_requests.decide({
         params: { requestId: input.requestId },
         body: decision
       }),
@@ -211,13 +180,11 @@ export function useApprovalRequestActions(
     onSettled: refreshApprovalRequests
   });
   const withdraw = useMutation({
-    mutationFn: () =>
-      input.client.approval_requests.withdraw({ params: { requestId: input.requestId } }),
+    mutationFn: () => client.approval_requests.withdraw({ params: { requestId: input.requestId } }),
     onSettled: refreshAfterAction
   });
   const revert = useMutation({
-    mutationFn: () =>
-      input.client.approval_requests.revert({ params: { requestId: input.requestId } }),
+    mutationFn: () => client.approval_requests.revert({ params: { requestId: input.requestId } }),
     onSettled: refreshAfterAction
   });
 

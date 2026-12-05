@@ -1,10 +1,11 @@
 import { useMutationState, useQueryClient } from "@tanstack/react-query";
-import type { ApiClient, LocaleCode } from "@work-shape/catalyst-api-client";
+import type { LocaleCode } from "@work-shape/catalyst-api-client";
 import { isLocaleCode } from "@work-shape/catalyst-core";
 import { useCallback } from "react";
+import { useInstance } from "../../shared/api/instance";
+import type { QueryKeys } from "../../shared/api/query-keys";
 import { useUpdateCurrentUserMutation } from "../../shared/api/workspace-mutations";
 import { createTranslationContext } from "../../shared/i18n";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
 import { apiErrorMessage } from "../../shared/workspace-utils";
 
 /**
@@ -21,9 +22,9 @@ export function chosenLocale(input: {
 }
 
 /** Which saves the language being saved is read from: the pending ones of this account. */
-export function savingLocaleFilters(apiBaseUrl: string, userId: string) {
+export function savingLocaleFilters(keys: QueryKeys, userId: string) {
   return {
-    mutationKey: workspaceQueryKeys.meUpdate(apiBaseUrl, userId),
+    mutationKey: keys.meUpdate(userId),
     exact: true,
     status: "pending" as const
   };
@@ -55,28 +56,23 @@ export function latestSavingLocale(inputs: readonly unknown[]): LocaleCode | und
  * again.
  */
 export function useAccountLocale(input: {
-  apiBaseUrl: string;
-  authScope: string;
-  client: ApiClient;
   /** The signed-in account, once it arrived; nothing signed out. */
   account: { id: string; locale?: LocaleCode } | undefined;
   stored: LocaleCode | undefined;
   selectStored(locale: LocaleCode): void;
   onErrorMessage(message: string | undefined): void;
 }): { localePreference: LocaleCode | undefined; selectLocale(locale: LocaleCode): void } {
-  const { apiBaseUrl, authScope, client, selectStored, onErrorMessage } = input;
+  const { keys } = useInstance();
+  const { selectStored, onErrorMessage } = input;
   const userId = input.account?.id;
   const queryClient = useQueryClient();
   // Signed out there is no account to save to; the empty id names no account's saves.
   const { mutateAsync } = useUpdateCurrentUserMutation({
-    apiBaseUrl,
-    authScope,
-    client,
     userId: userId ?? ""
   });
   const saving = latestSavingLocale(
     useMutationState({
-      filters: savingLocaleFilters(apiBaseUrl, userId ?? ""),
+      filters: savingLocaleFilters(keys, userId ?? ""),
       select: (mutation) => mutation.state.variables
     })
   );
@@ -87,7 +83,7 @@ export function useAccountLocale(input: {
       mutateAsync({ locale })
         .then(() =>
           queryClient.invalidateQueries({
-            queryKey: workspaceQueryKeys.assets(apiBaseUrl, authScope)
+            queryKey: keys.assets()
           })
         )
         // Said in the language just picked, which the page already shows.
@@ -97,7 +93,7 @@ export function useAccountLocale(input: {
           )
         );
     },
-    [apiBaseUrl, authScope, mutateAsync, onErrorMessage, queryClient, selectStored, userId]
+    [keys, mutateAsync, onErrorMessage, queryClient, selectStored, userId]
   );
   return {
     localePreference: chosenLocale({

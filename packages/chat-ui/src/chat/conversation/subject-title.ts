@@ -5,8 +5,7 @@ import {
   KNOWLEDGE_BASE_ASSET_KIND,
   WORKFLOW_ASSET_KIND
 } from "@work-shape/catalyst-core";
-import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
-import { workspaceQueryKeys } from "../../shared/api/workspace-query-keys";
+import { useInstance } from "../../shared/api/instance";
 import { useApp } from "../../studio/apps/app-data";
 import { appTitle } from "../../studio/apps/app-model";
 import { agentConfigToForm, type AgentFormState } from "../../studio/build-area/asset-form-model";
@@ -37,14 +36,9 @@ function useSubjectAsset(
   workspaceId: string | undefined,
   enabled: boolean
 ) {
-  const { apiBaseUrl, client } = useWorkspaceApiClient();
+  const { client, keys } = useInstance();
   return useQuery({
-    queryKey: [
-      ...workspaceQueryKeys.assets(apiBaseUrl, "standalone"),
-      kind,
-      name,
-      workspaceId ?? ""
-    ],
+    queryKey: keys.subjectAsset(kind, name, workspaceId),
     queryFn: async ({ signal }) => {
       const params = { kind, name };
       if (workspaceId === undefined) {
