@@ -15,6 +15,7 @@ export * from "./management";
 export * from "./person-context";
 export * from "./personal-management";
 export * from "./http-api/connector";
+export { connectionHealthAfter, type ConnectorFailure, type ConnectorPurpose } from "./invoke";
 export * from "./mcp/connector";
 export * from "./web";
 export * from "./oauth";

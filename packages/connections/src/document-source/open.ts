@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
   DocumentSourceError,
+  raceSignal,
   type ConnectorContext,
   type DocumentSourceCapability
 } from "@work-shape/catalyst-core";
 import { ConnectionCallSlots, connectionCallLimits } from "../call";
 import { readConnection, type ConnectionOperationSourceDeps } from "../connection-reads";
-import { NO_CREDENTIALS, openConnectorContext } from "../connector-context";
+import { invokeConnector } from "../invoke";
 
 /** Opens the source of an already-authorized ingestion job, or of a person choosing folders,
  * through the Connection's credential, egress and call limits. The publishing principal is
@@ -20,27 +21,36 @@ export function createDocumentSourceOpener(
     parent: AbortSignal
   ): Promise<{ capability: DocumentSourceCapability; context: ConnectorContext }> => {
     const stored = await readConnection(deps, name);
-    if (!stored?.config.enabled || !stored.type?.documentSource)
+    const type = stored?.type;
+    const source = type?.documentSource;
+    if (!stored?.config.enabled || !type || !source)
       throw new DocumentSourceError("unavailable", "The document source is unavailable");
-    const limits = connectionCallLimits(stored.type);
-    const signal = AbortSignal.any([parent, AbortSignal.timeout(limits.callTimeoutMs)]);
-    const context = await openConnectorContext({
-      type: stored.type,
-      connection: { id: stored.assetId, revision: stored.revision, config: stored.config },
-      egress: deps.egress,
-      credentials: deps.credentials ?? NO_CREDENTIALS,
-      signal
-    });
-    const current = await readConnection(deps, name);
-    signal.throwIfAborted();
-    if (
-      !current?.config.enabled ||
-      current.assetId !== stored.assetId ||
-      current.revision !== stored.revision
-    )
-      throw new DocumentSourceError("unauthorized", "The document source changed while opening it");
+    const limits = connectionCallLimits(type);
+    // The time limit of the opening is the session's: every request of the source answers
+    // within it.
+    const opened = await invokeConnector(
+      deps,
+      { ...stored, type },
+      "source",
+      async (session) => {
+        const context = await session.open();
+        const current = await session.race(readConnection(deps, name));
+        if (
+          !current?.config.enabled ||
+          current.assetId !== stored.assetId ||
+          current.revision !== stored.revision
+        )
+          throw new DocumentSourceError(
+            "unauthorized",
+            "The document source changed while opening it"
+          );
+        return { context, signal: session.signal };
+      },
+      { signal: parent }
+    );
+    if (!opened.ok) throw opened.error;
+    const { context, signal } = opened.value;
     const connectionAssetId = stored.assetId;
-    const source = stored.type.documentSource;
     const sourceLimits = {
       ...stored.config.limits,
       concurrency: Math.min(
@@ -74,17 +84,15 @@ export function createDocumentSourceOpener(
     async function request<T>(call: () => Promise<T>): Promise<T> {
       const { release: releaseLocal } = await slots.acquire(connectionAssetId, limits, signal);
       let release: (() => Promise<void>) | undefined;
-      let abort: (() => void) | undefined;
       try {
         release = await acquire();
-        const aborted = new Promise<never>((_resolve, reject) => {
-          abort = () => reject(new DocumentSourceError("unavailable", "The source call timed out"));
-          signal.addEventListener("abort", abort, { once: true });
-        });
         signal.throwIfAborted();
-        return await Promise.race([call(), aborted]);
+        return await raceSignal(
+          call(),
+          signal,
+          () => new DocumentSourceError("unavailable", "The source call timed out")
+        );
       } finally {
-        if (abort) signal.removeEventListener("abort", abort);
         releaseLocal();
         await release?.();
       }

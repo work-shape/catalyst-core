@@ -1,4 +1,9 @@
-import { AppError, DocumentSourceError, type ConnectorContext } from "@work-shape/catalyst-core";
+import {
+  AppError,
+  DocumentSourceError,
+  sleep,
+  type ConnectorContext
+} from "@work-shape/catalyst-core";
 import type { SourceHttpResponse, SourceHttpTransport } from "../document-source/http";
 import { retryAfterSeconds } from "../retry-after";
 import { ALLOW_ALL, parseRobots, type RobotsRules } from "./robots";
@@ -63,24 +68,6 @@ function remember<T>(map: Map<string, T>, key: string, value: T) {
     if (!oldest.done) map.delete(oldest.value);
   }
   map.set(key, value);
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new DocumentSourceError("unavailable", "The web source call ended"));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", stop);
-      resolve();
-    }, ms);
-    const stop = () => {
-      clearTimeout(timer);
-      reject(new DocumentSourceError("unavailable", "The web source call ended"));
-    };
-    signal.addEventListener("abort", stop, { once: true });
-  });
 }
 
 /** Reads a body whole, up to `cap` bytes; a longer one is refused and closed unread. */
@@ -148,7 +135,9 @@ export function createWebSession(
     const now = Date.now();
     const at = Math.max(now, nextSlotByHost.get(key) ?? 0);
     remember(nextSlotByHost, key, at + Math.max(intervalMs, delayMs ?? 0));
-    if (at > now) await sleep(at - now, context.signal);
+    if (at > now && !(await sleep(at - now, context.signal))) {
+      throw new DocumentSourceError("unavailable", "The web source call ended");
+    }
   }
 
   async function send(url: URL, headers: Record<string, string>, delayMs?: number) {

@@ -10,9 +10,7 @@ import {
   ownerOnlyOwnerOf,
   type ClientInstanceId,
   type ConnectionCallReason,
-  type ConnectionCatalog,
   type ConnectionCredentialResolver,
-  type ConnectionHealth,
   type ConnectorOperationDescriptor,
   type ConnectorTypeRegistry,
   type EgressChecker,
@@ -27,7 +25,8 @@ import {
 import { holdsSecret } from "./call";
 import { buildConnectionCatalog, changedAcceptedOperations } from "./catalog";
 import { readConnection, type StoredConnection } from "./connection-reads";
-import { NO_CREDENTIALS, openConnectorContext, takesOwnSecret } from "./connector-context";
+import { takesOwnSecret } from "./connector-context";
+import { invokeConnector, type ConnectorSession } from "./invoke";
 import { refuseOwnToken } from "./own-secret-refusal";
 import {
   outsideSchemaChecker,
@@ -152,11 +151,9 @@ export interface DiscoverConnectionInput {
 async function schemaRefusalOf(
   schema: JsonObject,
   checker: OutsideSchemaChecker,
-  deadline: DiscoveryDeadline
+  session: ConnectorSession
 ): Promise<OutsideSchemaRefusal | undefined> {
-  const checking = checker.refusalOf(schema);
-  checking.catch(() => undefined);
-  const refusal = await Promise.race([checking, deadline.passed]);
+  const refusal = await session.race(checker.refusalOf(schema));
   if (refusal) return refusal;
   // The validator measured the schema, so the walk is within its bounds of depth and nodes.
   return checkStorableTexts(schema, Number.POSITIVE_INFINITY) === "storable"
@@ -170,49 +167,6 @@ function boundedDescription(description: string): string {
   const cut = description.slice(0, CONNECTION_DISCOVERY_DESCRIPTION_MAX_CHARS);
   const last = cut.charCodeAt(cut.length - 1);
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
-}
-
-/** The moment after which a discovery has taken too long, and the signal that says so. */
-interface DiscoveryDeadline {
-  readonly signal: AbortSignal;
-  /** Rejects when the deadline passes or the caller stops the discovery. */
-  readonly passed: Promise<never>;
-  /**
-   * Throws `upstream_timeout` once the deadline passed. It reads the clock, so work that
-   * does not give the timer a turn, such as compiling schemas, is ended by it too.
-   */
-  check(): void;
-  close(): void;
-}
-
-function openDeadline(outer: AbortSignal, timeoutMs: number): DiscoveryDeadline {
-  const controller = new AbortController();
-  const endsAt = performance.now() + timeoutMs;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const onOuterAbort = () => controller.abort();
-  if (outer.aborted) controller.abort();
-  else outer.addEventListener("abort", onOuterAbort, { once: true });
-  const passed = new Promise<never>((_resolve, reject) => {
-    const stop = () => reject(connectionCallError("upstream_timeout"));
-    if (controller.signal.aborted) stop();
-    else controller.signal.addEventListener("abort", stop, { once: true });
-  });
-  passed.catch(() => undefined);
-  return {
-    signal: controller.signal,
-    passed,
-    check() {
-      if (controller.signal.aborted || performance.now() > endsAt) {
-        throw connectionCallError("upstream_timeout");
-      }
-    },
-    close() {
-      clearTimeout(timer);
-      outer.removeEventListener("abort", onOuterAbort);
-      // Whatever the type still has open for this discovery is told to stop.
-      controller.abort();
-    }
-  };
 }
 
 /** The bytes of a text or key as JSON writes it, or more than `room` where it is longer. */
@@ -300,7 +254,7 @@ function asStored(descriptor: ConnectorOperationDescriptor): ConnectorOperationD
 async function boundedOperations(
   discovered: readonly ConnectorOperationDescriptor[],
   secret: string | undefined,
-  deadline: DiscoveryDeadline,
+  session: ConnectorSession,
   checker: OutsideSchemaChecker
 ): Promise<{
   operations: ConnectorOperationDescriptor[];
@@ -316,7 +270,7 @@ async function boundedOperations(
   // The brackets of the list and the commas between its operations.
   let bytes = 2 + Math.max(0, discovered.length - 1);
   for (const descriptor of discovered) {
-    deadline.check();
+    session.check();
     const stored = asStored(descriptor);
     bytes += jsonBytesWithin({ ...stored }, CONNECTION_DISCOVERY_MAX_BYTES - bytes);
     if (bytes > CONNECTION_DISCOVERY_MAX_BYTES) throw connectionCallError("output_invalid");
@@ -328,7 +282,7 @@ async function boundedOperations(
   let schemaRefused = 0;
   let schemaRefusal: OutsideSchemaRefusal | undefined;
   for (const operation of listed) {
-    deadline.check();
+    session.check();
     const { name, description, inputSchema, outputSchema } = operation;
     if (
       name.length > CONNECTION_OPERATION_NAME_MAX_LENGTH ||
@@ -339,10 +293,10 @@ async function boundedOperations(
       continue;
     }
     const refusal =
-      (await schemaRefusalOf(inputSchema, checker, deadline)) ??
+      (await schemaRefusalOf(inputSchema, checker, session)) ??
       (outputSchema === undefined
         ? undefined
-        : await schemaRefusalOf(outputSchema, checker, deadline));
+        : await schemaRefusalOf(outputSchema, checker, session));
     if (refusal) {
       schemaRefused += 1;
       schemaRefusal ??= refusal;
@@ -365,26 +319,6 @@ async function boundedOperations(
   };
 }
 
-/** The health a failed discovery leaves, for the reasons that say the Connection is broken. */
-function healthOfFailure(
-  reason: ConnectionCallReason | undefined,
-  previous: ConnectionHealth | undefined
-): ConnectionHealth {
-  switch (reason) {
-    case CREDENTIAL_REFUSALS.unreadable:
-      return "secret_unreadable";
-    case CREDENTIAL_REFUSALS.notConfigured:
-    case CREDENTIAL_REFUSALS.notConnected:
-      return "needs_configuration";
-    case "upstream_unauthorized":
-    case "connection_unavailable":
-    case CREDENTIAL_REFUSALS.needsReconnect:
-      return "failed";
-    default:
-      return previous ?? "unknown";
-  }
-}
-
 /**
  * Asks the type, under the deadline and the caller's signal. A type that ignores the signal
  * does not hold the discovery open: the wait ends and its late answer is dropped. What such
@@ -394,33 +328,19 @@ async function discoverOperations(
   input: DiscoverConnectionInput,
   connection: StoredConnection,
   discover: NonNullable<NonNullable<StoredConnection["type"]>["discover"]>,
-  type: NonNullable<StoredConnection["type"]>,
-  deadline: DiscoveryDeadline,
+  session: ConnectorSession,
   held: { secret?: string }
 ): Promise<{ discovered: readonly ConnectorOperationDescriptor[]; secret: string | undefined }> {
   // The one way to a context: settings, then egress, then the credential.
-  const opening = openConnectorContext({
-    type,
-    connection: {
-      id: connection.assetId,
-      revision: connection.revision,
-      config: connection.config
-    },
-    egress: input.egress,
-    credentials: input.credentials ?? NO_CREDENTIALS,
-    ...(connection.config.credentialMode === "user" && input.personalOwner !== undefined
+  const context = await session.open(
+    connection.config.credentialMode === "user" && input.personalOwner !== undefined
       ? { personalDiscovery: { userId: input.personalOwner } }
-      : {}),
-    signal: deadline.signal
-  });
-  opening.catch(() => undefined);
-  const context = await Promise.race([opening, deadline.passed]);
+      : {}
+  );
   // Known before the server answers: a 401 names the token it refused (PMCP-6).
   held.secret = context.credentialFor(context.target)?.secret;
-  const discovering = discover(context);
-  discovering.catch(() => undefined);
   return {
-    discovered: await Promise.race([discovering, deadline.passed]),
+    discovered: await session.connector(discover(context)),
     secret: context.credentialFor(context.target)?.secret
   };
 }
@@ -469,64 +389,6 @@ export async function discoverConnection(
   const discover = type.discover.bind(type);
   const write = <Result>(fn: (tx: PlatformStores) => Promise<Result>): Promise<Result> =>
     input.transaction ? input.transaction(fn) : stores.transaction(fn);
-  // One deadline for the whole discovery: the wait for the answer, and bounding, compiling
-  // and fingerprinting it.
-  const deadline = openDeadline(input.signal, input.timeoutMs ?? CONNECTION_DISCOVERY_TIMEOUT_MS);
-  let found:
-    | {
-        catalog: ConnectionCatalog;
-        leftOut: number;
-        rejected: number;
-        schemaRefused: number;
-        schemaRefusal: OutsideSchemaRefusal | undefined;
-      }
-    | undefined;
-  let reason: ConnectionCallReason | undefined;
-  const held: { secret?: string } = {};
-  try {
-    const answer = await discoverOperations(input, connection, discover, type, deadline, held);
-    const { operations, ...counts } = await boundedOperations(
-      answer.discovered,
-      answer.secret,
-      deadline,
-      input.schemaChecker ?? outsideSchemaChecker()
-    );
-    const catalog = buildConnectionCatalog({
-      discovered: operations,
-      accepted: connection.config.operations,
-      previous: connection.catalog,
-      now: (input.now?.() ?? new Date()).toISOString()
-    });
-    deadline.check();
-    found = { catalog, ...counts };
-  } catch (error) {
-    // Only the reason is read. The text of the error is the type's or the outside system's.
-    reason = connectionCallReasonOf(error);
-  } finally {
-    deadline.close();
-  }
-  // The owner's own token the server refused (PMCP-6): deleted, and the binding asks for a new
-  // one, as a call's 401 does.
-  if (
-    reason === "upstream_unauthorized" &&
-    held.secret !== undefined &&
-    input.personalOwner !== undefined &&
-    takesOwnSecret(connection.config) &&
-    !input.signal.aborted
-  ) {
-    await refuseOwnToken(input, {
-      connectionAssetId: connection.assetId,
-      connectionName: connection.config.name,
-      connectionRevision: connection.revision,
-      subject: `user:${input.personalOwner}`,
-      refused: held.secret,
-      correlationId: input.correlationId ?? "connection_discovery"
-    }).catch(() => false);
-    reason = CREDENTIAL_REFUSALS.needsReconnect;
-  }
-  held.secret = undefined;
-  // A discovery its caller stopped says nothing about the Connection: no failure is written.
-  if (input.signal.aborted) return { status: "failed", stopped: true };
 
   /**
    * Writes the state where the Connection still is the revision that was discovered. The
@@ -558,21 +420,82 @@ export async function discoverConnection(
       return true;
     });
 
-  // An error of a write is the store's or the job's and leaves as it is.
-  if (!found) {
-    // The owner's own sign-in failed, not the server: the shared health and error code stay
-    // as they are for everyone, and the reason goes to the owner's job and its audit only.
-    if (input.personalOwner !== undefined) {
-      return { status: "failed", ...(reason === undefined ? {} : { reason }) };
+  let superseded = false;
+  const held: { secret?: string } = {};
+  // One deadline for the whole discovery: the wait for the answer, and bounding, compiling
+  // and fingerprinting it.
+  const outcome = await invokeConnector(
+    input,
+    { ...connection, type },
+    "discover",
+    async (session) => {
+      try {
+        const answer = await discoverOperations(input, connection, discover, session, held);
+        const { operations, ...counts } = await boundedOperations(
+          answer.discovered,
+          answer.secret,
+          session,
+          input.schemaChecker ?? outsideSchemaChecker()
+        );
+        const catalog = buildConnectionCatalog({
+          discovered: operations,
+          accepted: connection.config.operations,
+          previous: connection.catalog,
+          now: (input.now?.() ?? new Date()).toISOString()
+        });
+        session.check();
+        return { catalog, ...counts };
+      } catch (error) {
+        // The owner's own token the server refused (PMCP-6): deleted, and the binding asks
+        // for a new one, as a call's 401 does.
+        if (
+          connectionCallReasonOf(error) === "upstream_unauthorized" &&
+          held.secret !== undefined &&
+          input.personalOwner !== undefined &&
+          takesOwnSecret(connection.config) &&
+          !input.signal.aborted
+        ) {
+          await refuseOwnToken(input, {
+            connectionAssetId: connection.assetId,
+            connectionName: connection.config.name,
+            connectionRevision: connection.revision,
+            subject: `user:${input.personalOwner}`,
+            refused: held.secret,
+            correlationId: input.correlationId ?? "connection_discovery"
+          }).catch(() => false);
+          throw connectionCallError(CREDENTIAL_REFUSALS.needsReconnect);
+        }
+        throw error;
+      } finally {
+        held.secret = undefined;
+      }
+    },
+    {
+      signal: input.signal,
+      timeoutMs: input.timeoutMs ?? CONNECTION_DISCOVERY_TIMEOUT_MS,
+      // The owner's own sign-in failed, not the server: the shared health and error code stay
+      // as they are for everyone, and the reason goes to the owner's job and its audit only.
+      // An error of a write is the store's or the job's and leaves as it is.
+      record:
+        input.personalOwner === undefined &&
+        (async ({ health, reason }) => {
+          superseded = !(await writeState({
+            health: health ?? connection.state?.health ?? "unknown",
+            lastErrorCode: reason ?? CONNECTION_DISCOVERY_FAILED_CODE
+          }));
+        })
     }
-    const written = await writeState({
-      health: healthOfFailure(reason, connection.state?.health),
-      lastErrorCode: reason ?? CONNECTION_DISCOVERY_FAILED_CODE
-    });
-    if (!written) return { status: "skipped", superseded: true };
-    return { status: "failed", ...(reason === undefined ? {} : { reason }) };
+  );
+  // A discovery its caller stopped says nothing about the Connection: no failure is written.
+  if (input.signal.aborted) return { status: "failed", stopped: true };
+  if (!outcome.ok) {
+    if (superseded) return { status: "skipped", superseded: true };
+    return {
+      status: "failed",
+      ...(outcome.reason === undefined ? {} : { reason: outcome.reason })
+    };
   }
-  const { catalog, leftOut, rejected, schemaRefused, schemaRefusal } = found;
+  const { catalog, leftOut, rejected, schemaRefused, schemaRefusal } = outcome.value;
   // A tool of a person's own server that changed since its owner accepted it asks again: the
   // owner's "Always allow" of it goes in the same write (PMCP-4b).
   const owner = ownerOnlyOwnerOf(connection.config);

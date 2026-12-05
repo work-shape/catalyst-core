@@ -1,5 +1,6 @@
 import net from "node:net";
 import tls from "node:tls";
+import { raceSignal } from "@work-shape/catalyst-core";
 import { PostgresExecutorError } from "./errors";
 
 /**
@@ -121,7 +122,12 @@ async function pinnedAddresses(
 ): Promise<string[]> {
   let pinned: PinnedPostgresAddress;
   try {
-    pinned = await untilAborted(pinAddress(location.host, location.port), signal);
+    // The address check is the platform's, and it may hang. The abort ends the wait for it.
+    pinned = await raceSignal(
+      pinAddress(location.host, location.port),
+      signal,
+      () => new PostgresExecutorError("unavailable")
+    );
   } catch {
     throw new PostgresExecutorError("unavailable");
   }
@@ -149,16 +155,6 @@ async function connectPinned(route: PostgresSocketRoute, signal: AbortSignal) {
     }
   }
   throw new PostgresExecutorError("unavailable");
-}
-
-/** The address check is the platform's, and it may hang. The abort ends the wait for it. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(new PostgresExecutorError("unavailable"));
-    signal.addEventListener("abort", stop, { once: true });
-    if (signal.aborted) stop();
-    void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
-  });
 }
 
 /** The socket, and how to take away the binding that destroys it on abort. */

@@ -53,7 +53,7 @@ import type {
   ConnectionOwnTokenScheme,
   ConnectionOwnTokenState
 } from "@work-shape/catalyst-core";
-import { connectionCallLimits } from "./call";
+import { invokeConnector } from "./invoke";
 import { refuseOwnToken } from "./own-secret-refusal";
 import { egressOfConnection } from "./egress";
 import { connectionOperationStatus, type ConnectionOperationState } from "./catalog";
@@ -66,9 +66,7 @@ import {
 } from "./connection-reads";
 import {
   AUTH_SCHEME_NONE,
-  NO_CREDENTIALS,
   connectionOriginOf,
-  openConnectorContext,
   takesOwnSecret,
   takesTestCredential,
   testCredentialSettings
@@ -472,17 +470,6 @@ function testStatusOf(reason: ConnectionCallReason | undefined): ConnectorTestSt
   }
 }
 
-function healthOfTest(
-  status: ConnectorTestStatus,
-  reason: ConnectionCallReason | undefined
-): ConnectionHealth {
-  if (status === "ready") return "ok";
-  if (reason === CREDENTIAL_REFUSALS.unreadable) return "secret_unreadable";
-  if (reason === CREDENTIAL_REFUSALS.notConfigured) return "needs_configuration";
-  if (reason === CREDENTIAL_REFUSALS.notConnected) return "needs_configuration";
-  return "failed";
-}
-
 /**
  * The owner's test of a person's own server (PMCP): one request to its checked address with no
  * credential resolved, which answers whether it is there and what it asks for, and writes the
@@ -498,35 +485,23 @@ async function probeOwnServer(
   requireOwnServersOn(connection.config, deps.ownServers);
   const settings = type.settingsSchema.safeParse(connection.config.settings);
   if (!type.probe || !settings.success) throw connectionCallError("connection_unavailable");
-  const signal = AbortSignal.any([
-    ...(outer ? [outer] : []),
-    AbortSignal.timeout(connectionCallLimits(type).callTimeoutMs)
-  ]);
-  let status: ConnectorTestStatus;
-  let reason: ConnectionCallReason | undefined;
-  try {
-    const target = await egressOfConnection(deps.egress, connection.config).check(
-      type.target(settings.data)
-    );
-    status = await type.probe({ target, settings: settings.data, signal });
-  } catch (error) {
-    reason = connectionCallReasonOf(error);
-    status = testStatusOf(reason);
-  }
-  const testedAt = now().toISOString();
-  await deps.stores.connections.putConnectionState({
-    clientInstanceId: deps.clientInstanceId,
-    connectionAssetId: connection.assetId,
-    health:
-      status === "ready"
-        ? "ok"
-        : status === "oauth_required" || status === "token_required"
-          ? "needs_configuration"
-          : "failed",
-    lastTestedAt: testedAt,
-    lastErrorCode: status === "ready" ? null : (reason ?? status)
-  });
-  return { status, testedAt };
+  const probe = type.probe.bind(type);
+  const outcome = await invokeConnector(
+    { ...deps, now },
+    { ...connection, type },
+    "probe",
+    async (session) => {
+      const target = await session.connector(
+        egressOfConnection(deps.egress, connection.config).check(type.target(settings.data))
+      );
+      return session.connector(probe({ target, settings: settings.data, signal: session.signal }));
+    },
+    { signal: outer }
+  );
+  return {
+    status: outcome.ok ? outcome.value : testStatusOf(outcome.reason),
+    testedAt: outcome.recordedAt ?? now().toISOString()
+  };
 }
 
 export function createConnectionManagement(
@@ -776,91 +751,58 @@ export function createConnectionManagement(
           throw notOwnerError("tests it with their own password");
         }
       }
-      const held: { secret?: string } = {};
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), connectionCallLimits(type).callTimeoutMs);
-      const onOuterAbort = () => controller.abort();
-      outer?.addEventListener("abort", onOuterAbort, { once: true });
-      let status: ConnectorTestStatus;
-      let reason: ConnectionCallReason | undefined;
-      try {
-        // The one way to a context: settings, then egress, then the credential.
-        const context = await openConnectorContext({
-          type,
-          ...(actor === undefined ? {} : { actor }),
-          connection: {
-            id: connection.assetId,
-            revision: connection.revision,
-            config: connection.config
-          },
-          egress: deps.egress,
-          credentials: deps.credentials ?? NO_CREDENTIALS,
-          resolvePersonContext: (header, origin) =>
-            resolveConnectionPersonContext(deps, connection.assetId, header, origin, actor),
-          ...(ownTest && actor !== undefined ? { personalDiscovery: { userId: actor.id } } : {}),
-          signal: controller.signal
-        });
-        if (ownTest) held.secret = context.credentialFor(context.target)?.secret;
-        const testing = type.test(context);
-        testing.catch(() => undefined);
-        // A type that ignores the signal does not hold the test open past its deadline.
-        status = (
-          await Promise.race([
-            testing,
-            new Promise<never>((_resolve, reject) => {
-              const stop = () => reject(connectionCallError("upstream_timeout"));
-              if (controller.signal.aborted) stop();
-              else controller.signal.addEventListener("abort", stop, { once: true });
-            })
-          ])
-        ).status;
-      } catch (error) {
-        // Only the reason is read. The text of the error is the type's or the outside system's.
-        reason = connectionCallReasonOf(error);
-        // A missing actor mapping says nothing about the shared Connection's health.
-        if (reason === "person_context_unmapped" || reason === "personal_connection_context")
-          throw connectionCallError(reason);
-        status = testStatusOf(reason);
-        if (ownTest && actor !== undefined) {
-          // The owner's own password the server refused is deleted, and the binding asks for a
-          // new one, as a call's refused login does.
-          if (
-            reason === "upstream_unauthorized" &&
-            held.secret !== undefined &&
-            !controller.signal.aborted
-          ) {
-            await refuseOwnToken(deps, {
-              connectionAssetId: connection.assetId,
-              connectionName: connection.config.name,
-              connectionRevision: connection.revision,
-              subject: `user:${actor.id}`,
-              refused: held.secret,
-              correlationId: "connection_test"
-            }).catch(() => false);
-            reason = CREDENTIAL_REFUSALS.needsReconnect;
+      const outcome = await invokeConnector(
+        { ...deps, now },
+        { ...connection, type },
+        "test",
+        async (session) => {
+          // The one way to a context: settings, then egress, then the credential.
+          const context = await session.open({
+            ...(actor === undefined ? {} : { actor }),
+            resolvePersonContext: (header, origin) =>
+              resolveConnectionPersonContext(deps, connection.assetId, header, origin, actor),
+            ...(ownTest && actor !== undefined ? { personalDiscovery: { userId: actor.id } } : {})
+          });
+          const secret = ownTest ? context.credentialFor(context.target)?.secret : undefined;
+          try {
+            return (await session.connector(type.test(context))).status;
+          } catch (error) {
+            // The owner's own password the server refused is deleted, and the binding asks for
+            // a new one, as a call's refused login does.
+            if (
+              actor !== undefined &&
+              secret !== undefined &&
+              !session.signal.aborted &&
+              connectionCallReasonOf(error) === "upstream_unauthorized"
+            ) {
+              await refuseOwnToken(deps, {
+                connectionAssetId: connection.assetId,
+                connectionName: connection.config.name,
+                connectionRevision: connection.revision,
+                subject: `user:${actor.id}`,
+                refused: secret,
+                correlationId: "connection_test"
+              }).catch(() => false);
+              throw connectionCallError(CREDENTIAL_REFUSALS.needsReconnect);
+            }
+            throw error;
           }
-          // No password, or a refused one: the owner types one, there is no sign-in.
-          if (
-            reason === CREDENTIAL_REFUSALS.notConnected ||
-            reason === CREDENTIAL_REFUSALS.needsReconnect
-          ) {
-            status = "token_required";
-          }
-        }
-      } finally {
-        held.secret = undefined;
-        clearTimeout(timer);
-        outer?.removeEventListener("abort", onOuterAbort);
+        },
+        { signal: outer }
+      );
+      const testedAt = outcome.recordedAt ?? now().toISOString();
+      if (outcome.ok) return { status: outcome.value, testedAt };
+      const { reason } = outcome;
+      // A missing actor mapping says nothing about the shared Connection's health.
+      if (reason === "person_context_unmapped" || reason === "personal_connection_context") {
+        throw connectionCallError(reason);
       }
-      const testedAt = now().toISOString();
-      await deps.stores.connections.putConnectionState({
-        clientInstanceId: deps.clientInstanceId,
-        connectionAssetId: connection.assetId,
-        health: healthOfTest(status, reason),
-        lastTestedAt: testedAt,
-        lastErrorCode: status === "ready" ? null : (reason ?? status)
-      });
-      return { status, testedAt };
+      // No password, or a refused one: the owner types one, there is no sign-in.
+      const tokenRequired =
+        ownTest &&
+        (reason === CREDENTIAL_REFUSALS.notConnected ||
+          reason === CREDENTIAL_REFUSALS.needsReconnect);
+      return { status: tokenRequired ? "token_required" : testStatusOf(reason), testedAt };
     },
 
     async setSecret(name, { value, expectedVersion, expectedRevision }) {

@@ -8,7 +8,8 @@ import {
   type WorkspaceHandle,
   isAppError,
   isOperationTimeout,
-  noWorkerTakesJobs
+  noWorkerTakesJobs,
+  sleep
 } from "@work-shape/catalyst-core";
 import { runWorkspaceCommandJob, workspaceCommandJobOptions } from "./workspace-command-kind";
 
@@ -265,20 +266,4 @@ function earliestDefined(left: number | undefined, right: number | undefined): n
     return left;
   }
   return Math.min(left, right);
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
-    const timer = setTimeout(finish, ms);
-    signal?.addEventListener("abort", finish, { once: true });
-
-    function finish() {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", finish);
-      resolve();
-    }
-  });
 }
