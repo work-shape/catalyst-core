@@ -16,6 +16,7 @@ import type { AgentAvailabilityForm } from "./asset-form-model";
 import type { DraftDecision } from "./build-data";
 import { instanceSentence } from "./build-refusals";
 import { useInstance } from "../../shared/api/instance";
+import { made, settle } from "../asset-lifecycle";
 
 type Translate = TranslationContextValue["t"];
 
@@ -69,18 +70,16 @@ export async function decideDraft(input: {
   /** The reader's translator: a refusal the refusal table knows is told in their language. */
   t: Translate;
 }): Promise<AgentDraftAnswer | undefined> {
-  let outcome: OperationOutcome<unknown>;
-  try {
-    outcome = await input.call();
-  } catch (error) {
-    await input.reread().catch(() => undefined);
-    const refusal = readDraftRefusal(error);
-    if (refusal !== undefined) return { kind: refusal };
-    return { kind: "failed", message: instanceSentence(error, input.t) ?? input.failedMessage };
+  const sent = await settle(async () => made(await input.call()));
+  if (sent.status === "held") return { kind: "waits" };
+  if (sent.status === "done") {
+    await input.done().catch(() => undefined);
+    return undefined;
   }
-  if (outcome.status !== "done") return { kind: "waits" };
-  await input.done().catch(() => undefined);
-  return undefined;
+  await input.reread().catch(() => undefined);
+  const refusal = readDraftRefusal(sent.error);
+  if (refusal !== undefined) return { kind: refusal };
+  return { kind: "failed", message: instanceSentence(sent.error, input.t) ?? input.failedMessage };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RadioGroup } from "@work-shape/catalyst-ui";
-import { instanceSentence, PendingApprovalError } from "../build-area/build-refusals";
+import { useAssetLifecycle } from "../asset-lifecycle";
+import { instanceSentence } from "../build-area/build-refusals";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import type { RefusalAction, ToldRefusal } from "../../shared/i18n/refusals";
 import {
@@ -182,36 +183,28 @@ export function useAppPublishSend(
   const { t } = useTranslation();
   const host = useAppsHost();
   const writes = useAppWrites(workspaceId);
-  const [busy, setBusy] = useState(false);
+  const lifecycle = useAssetLifecycle();
   const [error, setError] = useState<ToldRefusal>();
-  const [waits, setWaits] = useState(false);
   return {
-    busy,
+    busy: lifecycle.busy !== undefined,
     error: error?.message,
     errorAction: error?.action,
-    waits,
+    waits: lifecycle.held.has("publish"),
     send: async (revision, audience, together, confirmHandover) => {
-      setBusy(true);
       setError(undefined);
       onRefusal?.(undefined);
-      try {
-        await writes.publish(app, revision, audience, together, confirmHandover);
-        return "published";
-      } catch (caught) {
-        if (caught instanceof PendingApprovalError) {
-          setWaits(true);
-          return "waits";
-        }
-        const refusal = appPublishRefusal(caught, t, {
-          workspaceId,
-          ...(host?.canOpen ? { canOpen: host.canOpen } : {})
-        }) ?? { message: instanceSentence(caught, t) ?? t("apps.publishFailed") };
-        setError(refusal);
-        onRefusal?.(refusal);
-        return "failed";
-      } finally {
-        setBusy(false);
-      }
+      const sent = await lifecycle.run("publish", () =>
+        writes.publish(app, revision, audience, together, confirmHandover)
+      );
+      if (sent.status === "done") return "published";
+      if (sent.status === "held") return "waits";
+      const refusal = appPublishRefusal(sent.error, t, {
+        workspaceId,
+        ...(host?.canOpen ? { canOpen: host.canOpen } : {})
+      }) ?? { message: instanceSentence(sent.error, t) ?? t("apps.publishFailed") };
+      setError(refusal);
+      onRefusal?.(refusal);
+      return "failed";
     }
   };
 }

@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
 import { Banner, Button, ChangeList, ConfirmDialog, DraftHeader } from "@work-shape/catalyst-ui";
 import type { DraftDecision } from "../build-area/build-data";
-import { instanceSentence, PendingApprovalError } from "../build-area/build-refusals";
+import { useAssetLifecycle } from "../asset-lifecycle";
+import { instanceSentence } from "../build-area/build-refusals";
 import { useOfferDockPageChat } from "../../shared/dock-page-chat";
 import { draftLiveOf, draftTestTargetsOf, type LiveVersionFacts } from "../draft-head";
 import { useTranslation } from "../../shared/i18n";
@@ -219,8 +220,8 @@ export function useWorkflowDraft(
   const host = useWorkflowsHost();
   const writes = useWorkflowDraftWrites();
   const [asking, setAsking] = useState<DraftChange>();
-  // The publish was sent and waits for an approver: the live revision stays until then.
-  const [waits, setWaits] = useState(false);
+  // A publish that was sent and waits for an approver: the live revision stays until then.
+  const lifecycle = useAssetLifecycle();
   const state = draftState(view);
   const draft = view?.draft;
   const narrative = useWorkflowPublishNarrative(
@@ -231,42 +232,30 @@ export function useWorkflowDraft(
     return { bar: undefined, dialog: null };
   }
   const ask = (change: DraftChange) => () => {
-    setWaits(false);
+    lifecycle.forgetHeld();
     setAsking(change);
   };
-  const run = (change: DraftChange): Promise<void | string | false> => {
-    setWaits(false);
-    return Promise.resolve()
-      .then(() =>
-        // The stores the question named are published first, at the revisions it showed (LIVE-2).
-        change === "publish"
-          ? writes?.publish(
-              workflow,
-              draft.revision,
-              draft.handoverConfirmation,
-              draft.publishDataStores?.map(({ name, revision }) => ({ name, revision }))
-            )
-          : writes?.discard(workflow, draft.revision)
-      )
-      .then(
-        () => undefined,
-        (failure: unknown) => {
-          // A publish held for an approver is no failure: the question stays and says so.
-          if (failure instanceof PendingApprovalError) {
-            setWaits(true);
-            return false;
-          }
-          return (
-            (change === "publish" ? workflowPublishRefusal(failure, t) : undefined) ??
-            instanceSentence(failure, t) ??
-            t(
-              change === "publish"
-                ? "workflows.draft.publishFailed"
-                : "workflows.draft.discardFailed"
-            )
-          );
-        }
-      );
+  const run = async (change: DraftChange): Promise<void | string | false> => {
+    lifecycle.forgetHeld();
+    const sent = await lifecycle.run(change, () =>
+      // The stores the question named are published first, at the revisions it showed (LIVE-2).
+      change === "publish"
+        ? writes?.publish(
+            workflow,
+            draft.revision,
+            draft.handoverConfirmation,
+            draft.publishDataStores?.map(({ name, revision }) => ({ name, revision }))
+          )
+        : writes?.discard(workflow, draft.revision)
+    );
+    if (sent.status === "done") return undefined;
+    // A publish held for an approver is no failure: the question stays and says so.
+    if (sent.status === "held") return false;
+    return (
+      (change === "publish" ? workflowPublishRefusal(sent.error, t) : undefined) ??
+      instanceSentence(sent.error, t) ??
+      t(change === "publish" ? "workflows.draft.publishFailed" : "workflows.draft.discardFailed")
+    );
   };
   // What this Workflow lets the reader do, as its record says.
   const rights = workflowRightsOn(host.rights, view);
@@ -300,7 +289,7 @@ export function useWorkflowDraft(
             : {})}
           rights={<WorkflowPublishRights workflow={workflow} />}
           narrative={narrative}
-          waits={waits}
+          waits={lifecycle.held.size > 0}
           onConfirm={() => run(asking)}
           onClose={() => setAsking(undefined)}
         />

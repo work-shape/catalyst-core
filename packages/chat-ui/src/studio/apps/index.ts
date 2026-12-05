@@ -18,7 +18,8 @@ export {
   type AppActionsRead,
   type AppPublishDataRead
 } from "./app-data";
-export { AppEdit, AppEditFrame, appDraftIsAhead } from "./app-edit";
+export { AppEdit, AppEditFrame } from "./app-edit";
+export { draftIsAhead as appDraftIsAhead } from "../asset-lifecycle";
 export { fileMarks } from "./app-draft-files";
 export { afterPublishSend, PublishDialog, SharePublishDialog } from "./app-publish-dialog";
 export { AppCard, AppCardView, appCardState } from "./app-card";

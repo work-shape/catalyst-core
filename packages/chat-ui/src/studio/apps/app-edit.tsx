@@ -22,6 +22,7 @@ import {
 } from "@work-shape/catalyst-ui";
 import { instanceSentence, PendingApprovalError } from "../build-area/build-refusals";
 import { AssetStatus } from "../asset-head";
+import { draftIsAhead, useAssetLifecycle } from "../asset-lifecycle";
 import { CopyIdItem } from "../copy-id-item";
 import { useTranslation } from "../../shared/i18n";
 import { DraftHostsNotice } from "../pages/draft-hosts-notice";
@@ -110,7 +111,11 @@ export function AppEdit({ app }: { app: string }) {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [revisionsOpen, setRevisionsOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // Publish, discard and delete of the draft the page read. A publish that waits for an
+  // approver leaves the live revision until then.
+  const lifecycle = useAssetLifecycle();
+  const busy = lifecycle.busy === "publish";
+  const publishWaits = lifecycle.held.has("publish");
   const [error, setError] = useState<string>();
   // The last refusal of a publish from the dialog: it stays in the head once the dialog closes,
   // with the way to what it names (REFUSE-1).
@@ -118,8 +123,6 @@ export function AppEdit({ app }: { app: string }) {
   // The shown draft: the outside hosts its frame may not call before a publish, and whether the
   // viewer may allow them for their own preview.
   const [shown, setShown] = useState<AppPreviewResponse>();
-  // The publish was sent and waits for an approver: the live revision stays until then.
-  const [publishWaits, setPublishWaits] = useState(false);
   const rename = useAppRename(workspace?.id, "title", focusAppName);
   // Each save of the draft, also the agent's from the dock, is another revision: the frame asks
   // for its address anew. The first read of the record is the revision the frame starts with.
@@ -194,22 +197,12 @@ export function AppEdit({ app }: { app: string }) {
       )
     );
   };
-  const run = async (failure: "publish", change: () => Promise<unknown>) => {
-    setBusy(true);
+  const publish = async (change: () => Promise<unknown>) => {
     setError(undefined);
-    try {
-      await change();
-      return true;
-    } catch (caught) {
-      if (caught instanceof PendingApprovalError) {
-        setPublishWaits(true);
-        return true;
-      }
-      setError(failureText(failure, caught));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    const sent = await lifecycle.run("publish", change);
+    if (sent.status === "done" || sent.status === "held") return true;
+    setError(failureText("publish", sent.error));
+    return false;
   };
   const closeDialogs = () => {
     setPublishAsk(undefined);
@@ -333,7 +326,7 @@ export function AppEdit({ app }: { app: string }) {
           error={error}
           onRefusal={setRefused}
           onConfirm={() => {
-            run("publish", () => writes.publish(app, publishAsk.revision))
+            publish(() => writes.publish(app, publishAsk.revision))
               .then((done) => {
                 if (done) {
                   closeDialogs();
@@ -350,15 +343,13 @@ export function AppEdit({ app }: { app: string }) {
           tone="danger"
           title={t("apps.discardTitle", { name })}
           confirmLabel={t("apps.discard")}
-          onConfirm={() =>
-            writes.discardDraft(app, draft).then(
-              () => {
-                // The draft is another revision now: its frame loads what is published.
-                setTurn((count) => count + 1);
-              },
-              (caught: unknown) => failureText("discard", caught)
-            )
-          }
+          onConfirm={async () => {
+            const sent = await lifecycle.run("discard", () => writes.discardDraft(app, draft));
+            if (sent.status !== "done") return failureText("discard", sent.error);
+            // The draft is another revision now: its frame loads what is published.
+            setTurn((count) => count + 1);
+            return undefined;
+          }}
           onClose={closeDialogs}
         >
           {t("apps.discardBody")}
@@ -367,14 +358,12 @@ export function AppEdit({ app }: { app: string }) {
       {deleteOpen && asset ? (
         <AppDeleteDialog
           name={name}
-          onConfirm={() =>
-            writes.remove(app, asset.revision).then(
-              () => {
-                backToList();
-              },
-              (caught: unknown) => failureText("delete", caught)
-            )
-          }
+          onConfirm={async () => {
+            const sent = await lifecycle.run("remove", () => writes.remove(app, asset.revision));
+            if (sent.status !== "done") return failureText("delete", sent.error);
+            backToList();
+            return undefined;
+          }}
           onClose={closeDialogs}
         />
       ) : null}
@@ -401,14 +390,6 @@ export function AppEdit({ app }: { app: string }) {
       ) : null}
     </>
   );
-}
-
-/** Whether the draft holds something the published revision does not. */
-export function appDraftIsAhead(
-  draftRevision: number | undefined,
-  publishedRevision: number | undefined
-): boolean {
-  return draftRevision !== undefined && draftRevision !== publishedRevision;
 }
 
 /**
@@ -490,7 +471,7 @@ export function AppEditFrame({
   const missingRightId = useId();
   const known = rights.write && draftRevision !== undefined;
   const hasSources = dataSources !== undefined && dataSources.length > 0;
-  const ahead = draftChangedSinceLive ?? appDraftIsAhead(draftRevision, publishedRevision);
+  const ahead = draftChangedSinceLive ?? draftIsAhead(draftRevision, publishedRevision);
   const missingRight = known && !rights.publish;
   const editWithAgent = useAppEditWithAgent(app, rights, editors);
   const shownView = view ?? "preview";

@@ -55,6 +55,7 @@ import {
 import { readBuildRefusal, readRefusalDetails, type BuildWriteOutcome } from "./build-refusals";
 import { AGENT_ASSET_KIND, type BuildRights } from "../../shared/build-rights";
 import { AssetStatus } from "../asset-head";
+import { draftIsAhead, settle, useAssetLifecycle } from "../asset-lifecycle";
 import {
   assetAudience,
   AVAILABILITY_SECTION_ID,
@@ -468,14 +469,15 @@ export function ViewedAssetPage({
   if (read.status === "ready") {
     const { asset } = read;
     const draftAhead =
-      asset.draftRevision !== undefined && asset.revision !== asset.publishedRevision;
+      asset.draftRevision !== undefined && draftIsAhead(asset.revision, asset.publishedRevision);
     const publish =
       draftAhead && mayOnAsset(source.rights, "publish", asset)
         ? async (): Promise<string | undefined> => {
-            try {
-              await source.writes.publish({ kind, name, revision: asset.revision });
-            } catch (error) {
-              const outcome = readBuildRefusal(error, t, locale);
+            const sent = await settle(() =>
+              source.writes.publish({ kind, name, revision: asset.revision })
+            );
+            if (sent.status !== "done") {
+              const outcome = readBuildRefusal(sent.error, t, locale);
               return outcome.ok || outcome.conflict
                 ? t("build.publishFailed")
                 : outcome.refusals.map((refusal) => refusal.message).join(" ");
@@ -489,10 +491,11 @@ export function ViewedAssetPage({
     const remove =
       canDelete && mayOnAsset(source.rights, "delete", asset)
         ? async (): Promise<string | undefined> => {
-            try {
-              await source.writes.delete({ kind, name, expectedRevision: asset.revision });
-            } catch (error) {
-              const outcome = readBuildRefusal(error, t, locale);
+            const sent = await settle(() =>
+              source.writes.delete({ kind, name, expectedRevision: asset.revision })
+            );
+            if (sent.status !== "done") {
+              const outcome = readBuildRefusal(sent.error, t, locale);
               return outcome.ok
                 ? t("build.deleteFailed")
                 : outcome.conflict
@@ -603,17 +606,24 @@ function LoadedAssetPage({
   const { locale, t } = useTranslation();
   const { entry, state } = kind;
   const [stored, setStored] = useState(loaded);
-  // What stands between this page and the instance: somebody saved a newer revision, or
-  // somebody deleted the asset. Either way the page keeps what was typed.
-  const [conflict, setConflict] = useState<"saved" | "deleted">();
-  /** Who wrote the revision the conflict is with and when, where the instance said so. */
-  const [conflictBy, setConflictBy] = useState<{ name: string; time: string }>();
   const [loadAsked, setLoadAsked] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const address = { kind: entry.kind, name: stored.name };
+  // What stands between this page and the instance: somebody saved a newer revision, or
+  // somebody deleted the asset. Either way the page keeps what was typed.
+  const lifecycle = useAssetLifecycle({
+    reload,
+    exists: () => source.exists(address.kind, address.name)
+  });
+  const conflict = lifecycle.block?.with;
+  /** Who wrote the revision the conflict is with and when, where the instance said so. */
+  const conflictBy = lifecycle.block?.by && {
+    name: lifecycle.block.by.name,
+    time: formatDateTime(lifecycle.block.by.at, locale)
+  };
   const readQuestion = source.publishQuestion;
   const { question, ask } = usePublishQuestion(
     entry.asksBeforePublish && readQuestion
@@ -678,7 +688,7 @@ function LoadedAssetPage({
   // A kind with drafts answers its two pointers. The saved draft is ahead of what is
   // published, or nothing is published yet.
   const hasDraft = stored.draftRevision !== undefined;
-  const draftAhead = hasDraft && stored.revision !== stored.publishedRevision;
+  const draftAhead = hasDraft && draftIsAhead(stored.revision, stored.publishedRevision);
   const canPublish =
     draftAhead && conflict === undefined && mayOnAsset(source.rights, "publish", stored);
   const openPublish = () => {
@@ -720,32 +730,9 @@ function LoadedAssetPage({
     [onUnsavedChange]
   );
 
-  /** Reads what a write was refused for, and remembers a conflict for the notice. */
-  const refusalOf = (error: unknown): BuildWriteOutcome => {
-    const outcome = readBuildRefusal(error, t, locale, refusalPlace);
-    // A draft somebody else wrote is the agent page's to say: the live agent may be as read.
-    if (!outcome.ok && outcome.conflict && !outcome.draft) {
-      setConflict((known) => (outcome.deleted ? "deleted" : (known ?? "saved")));
-      setConflictBy(
-        outcome.changedBy !== undefined && outcome.changedAt !== undefined
-          ? { name: outcome.changedBy, time: formatDateTime(outcome.changedAt, locale) }
-          : undefined
-      );
-      // A conflict does not say whether the asset was saved or deleted. The notice says
-      // which, so the instance is asked.
-      source.exists(address.kind, address.name).then(
-        (exists) => {
-          if (exists === false) {
-            setConflict("deleted");
-            // Who and when were told of a save. Nobody told this page of the delete after it.
-            if (!outcome.deleted) setConflictBy(undefined);
-          }
-        },
-        () => undefined
-      );
-    }
-    return outcome;
-  };
+  /** What a step that was not made says. The lifecycle remembers a conflict for the notice. */
+  const refusalOf = (error: unknown): BuildWriteOutcome =>
+    readBuildRefusal(error, t, locale, refusalPlace);
 
   /**
    * Saves the config or the whole folder against the revision the page loaded. A save of a
@@ -760,47 +747,41 @@ function LoadedAssetPage({
   ): Promise<
     BuildWriteOutcome & { stored?: readonly AssetFileEntry[]; draftRevision?: number }
   > => {
-    try {
-      const { revision, draftRevision, files, approvalRequestId } = await source.writes.put({
+    const sent = await lifecycle.run("save", () =>
+      source.writes.put({
         ...address,
         ...content,
         expectedRevision: stored.revision,
         ...(draft ?? {})
-      });
-      // The change waits for an approval, and the skill the page loaded stays what is live.
-      if (approvalRequestId !== undefined) {
-        onRestored(undefined);
-        setFiled(approvalRequestId);
-        return { ok: true, filed: true };
-      }
-      setFiled(undefined);
-      if (draft !== undefined && draftRevision !== undefined) {
-        agentDraftRead.current = draftRevision;
-        onRestored(undefined);
-        return { ok: true, draftRevision, ...(files ? { stored: files } : {}) };
-      }
-      setStored({
-        ...stored,
-        ...("config" in content ? { config: content.config } : {}),
-        revision,
-        ...(hasDraft ? { draftRevision: revision } : {})
-      });
+      })
+    );
+    if (sent.status !== "done") return refusalOf(sent.error);
+    const { revision, draftRevision, files, approvalRequestId } = sent.made;
+    // The change waits for an approval, and the skill the page loaded stays what is live.
+    if (approvalRequestId !== undefined) {
       onRestored(undefined);
-      return { ok: true, revision, ...(files ? { stored: files } : {}) };
-    } catch (error) {
-      return refusalOf(error);
+      setFiled(approvalRequestId);
+      return { ok: true, filed: true };
     }
+    setFiled(undefined);
+    if (draft !== undefined && draftRevision !== undefined) {
+      agentDraftRead.current = draftRevision;
+      onRestored(undefined);
+      return { ok: true, draftRevision, ...(files ? { stored: files } : {}) };
+    }
+    setStored({
+      ...stored,
+      ...("config" in content ? { config: content.config } : {}),
+      revision,
+      ...(hasDraft ? { draftRevision: revision } : {})
+    });
+    onRestored(undefined);
+    return { ok: true, revision, ...(files ? { stored: files } : {}) };
   };
   /** Answers why the newer asset could not be loaded, which its dialog says. */
   const loadNewer = async (): Promise<string | undefined> => {
     // A newer asset starts this page again. After any other answer it stays as it is.
-    const answer = await reload().catch((): BuildAssetReload => "failed");
-    if (answer === "failed") return t("build.loadNewerFailed");
-    if (answer === "missing") {
-      setConflict("deleted");
-      setConflictBy(undefined);
-    }
-    return undefined;
+    return (await lifecycle.loadNewer()) === "failed" ? t("build.loadNewerFailed") : undefined;
   };
   /** Answers why the publish did not go through, which its dialog says. */
   const publish = async (): Promise<string | undefined> => {
@@ -808,36 +789,38 @@ function LoadedAssetPage({
     const confirmation = question.status === "ready" ? question.confirmation : undefined;
     // The hand-over the question named, which Publish confirms (DS-13c).
     const handover = question.status === "ready" ? question.handover?.confirmation : undefined;
-    try {
-      const pointers = await source.writes.publish({
+    const sent = await lifecycle.run("publish", () =>
+      source.writes.publish({
         ...address,
         revision: stored.revision,
         ...(confirmation ? { confirmProcessing: confirmation } : {}),
         ...(handover ? { confirmHandover: handover } : {})
-      });
-      setStored({ ...stored, ...pointers });
+      })
+    );
+    if (sent.status === "done") {
+      setStored({ ...stored, ...sent.made });
       return undefined;
-    } catch (error) {
-      const outcome = readBuildRefusal(error, t, locale, refusalPlace);
-      return confirmation && confirmationOutdated(error)
-        ? t("build.publishConfirmationChanged")
-        : outcome.ok || outcome.conflict
-          ? t("build.publishFailed")
-          : outcome.refusals.map((refusal) => refusal.message).join(" ");
     }
+    const outcome = refusalOf(sent.error);
+    return confirmation && confirmationOutdated(sent.error)
+      ? t("build.publishConfirmationChanged")
+      : outcome.ok || outcome.conflict
+        ? t("build.publishFailed")
+        : outcome.refusals.map((refusal) => refusal.message).join(" ");
   };
   /** Answers why the delete was refused, which its dialog says. A conflict the page says. */
   const remove = async (): Promise<string | undefined> => {
-    try {
-      await source.writes.delete({ ...address, expectedRevision: stored.revision });
+    const sent = await lifecycle.run("remove", () =>
+      source.writes.delete({ ...address, expectedRevision: stored.revision })
+    );
+    if (sent.status === "done") {
       onDeleted();
       return undefined;
-    } catch (error) {
-      const outcome = refusalOf(error);
-      return outcome.ok || outcome.conflict
-        ? undefined
-        : outcome.refusals.map((refusal) => refusal.message).join(" ");
     }
+    const outcome = refusalOf(sent.error);
+    return outcome.ok || outcome.conflict
+      ? undefined
+      : outcome.refusals.map((refusal) => refusal.message).join(" ");
   };
 
   return (
@@ -1018,27 +1001,28 @@ function LoadedAssetPage({
         onRestore={
           canWrite && conflict === undefined
             ? async (revision) => {
-                try {
-                  const answer = await source.writes.revert({
+                const sent = await lifecycle.run("restore", () =>
+                  source.writes.revert({
                     ...address,
                     revision,
                     expectedRevision: stored.revision,
                     ...(entry.kind === AGENT_ASSET_KIND
                       ? { expectedDraftRevision: agentDraftRead.current }
                       : {})
-                  });
-                  // The restore waits for an approval: the page stays as it is.
-                  if (answer.approvalRequestId !== undefined) {
-                    setHistoryOpen(false);
-                    setFiled(answer.approvalRequestId);
-                    return { ok: true, filed: true };
-                  }
-                } catch (error) {
-                  const outcome = refusalOf(error);
+                  })
+                );
+                if (sent.status !== "done") {
+                  const outcome = refusalOf(sent.error);
                   if (!outcome.ok && outcome.conflict) {
                     setHistoryOpen(false);
                   }
                   return outcome;
+                }
+                // The restore waits for an approval: the page stays as it is.
+                if (sent.made.approvalRequestId !== undefined) {
+                  setHistoryOpen(false);
+                  setFiled(sent.made.approvalRequestId);
+                  return { ok: true, filed: true };
                 }
                 // The restored content is the asset now: the drawer closes and the page starts
                 // again from it.
