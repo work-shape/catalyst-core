@@ -10,6 +10,7 @@ import {
   Badge,
   Banner,
   PageHeader,
+  ReadView,
   SkeletonList,
   Table,
   TableBody,
@@ -18,6 +19,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  readOf,
   type BadgeTone
 } from "@work-shape/catalyst-ui";
 import { formatTime } from "../../../shared/locale-format";
@@ -130,21 +132,26 @@ export function InfrastructurePage() {
         ) : check.error ? (
           <Banner tone="danger">{t("infrastructure.checkNowFailed")}</Banner>
         ) : null}
-        {infrastructure ? (
-          <>
-            {infrastructureQuery.error ? (
-              <Banner tone="danger">{t("infrastructure.refreshFailed")}</Banner>
-            ) : null}
+        {/* A refresh that failed leaves the table that was loaded and says so above it. */}
+        {infrastructure && infrastructureQuery.error ? (
+          <Banner tone="danger">{t("infrastructure.refreshFailed")}</Banner>
+        ) : null}
+        <ReadView
+          read={readOf({
+            data: infrastructure,
+            isError: infrastructureQuery.isError && infrastructure === undefined,
+            refetch: infrastructureQuery.refetch
+          })}
+          error={t("infrastructure.loadFailed")}
+          loading={<SkeletonList rows={5} />}
+        >
+          {(read) => (
             <ProviderTable
-              providers={infrastructure.items}
-              personalConnectionModelRegions={infrastructure.personalConnectionModelRegions}
+              providers={read.items}
+              personalConnectionModelRegions={read.personalConnectionModelRegions}
             />
-          </>
-        ) : infrastructureQuery.error ? (
-          <Banner tone="danger">{t("infrastructure.loadFailed")}</Banner>
-        ) : (
-          <SkeletonList rows={5} />
-        )}
+          )}
+        </ReadView>
       </div>
     </>
   );

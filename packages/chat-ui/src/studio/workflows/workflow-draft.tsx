@@ -1,13 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
-import {
-  Banner,
-  Button,
-  ChangeList,
-  ConfirmDialog,
-  DraftHeader,
-  InlineError
-} from "@work-shape/catalyst-ui";
+import { Banner, Button, ChangeList, ConfirmDialog, DraftHeader } from "@work-shape/catalyst-ui";
 import type { DraftDecision } from "../build-area/build-data";
 import { instanceSentence, PendingApprovalError } from "../build-area/build-refusals";
 import { useOfferDockPageChat } from "../../shared/dock-page-chat";
@@ -226,8 +219,6 @@ export function useWorkflowDraft(
   const host = useWorkflowsHost();
   const writes = useWorkflowDraftWrites();
   const [asking, setAsking] = useState<DraftChange>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
   // The publish was sent and waits for an approver: the live revision stays until then.
   const [waits, setWaits] = useState(false);
   const state = draftState(view);
@@ -240,40 +231,42 @@ export function useWorkflowDraft(
     return { bar: undefined, dialog: null };
   }
   const ask = (change: DraftChange) => () => {
-    setError(undefined);
     setWaits(false);
     setAsking(change);
   };
-  const run = async (change: DraftChange) => {
-    setBusy(true);
-    setError(undefined);
+  const run = (change: DraftChange): Promise<void | string | false> => {
     setWaits(false);
-    try {
-      // The stores the question named are published first, at the revisions it showed (LIVE-2).
-      await (change === "publish"
-        ? writes?.publish(
-            workflow,
-            draft.revision,
-            draft.handoverConfirmation,
-            draft.publishDataStores?.map(({ name, revision }) => ({ name, revision }))
-          )
-        : writes?.discard(workflow, draft.revision));
-      setAsking(undefined);
-    } catch (failure) {
-      if (failure instanceof PendingApprovalError) {
-        setWaits(true);
-        return;
-      }
-      setError(
-        (change === "publish" ? workflowPublishRefusal(failure, t) : undefined) ??
-          instanceSentence(failure, t) ??
-          t(
-            change === "publish" ? "workflows.draft.publishFailed" : "workflows.draft.discardFailed"
-          )
+    return Promise.resolve()
+      .then(() =>
+        // The stores the question named are published first, at the revisions it showed (LIVE-2).
+        change === "publish"
+          ? writes?.publish(
+              workflow,
+              draft.revision,
+              draft.handoverConfirmation,
+              draft.publishDataStores?.map(({ name, revision }) => ({ name, revision }))
+            )
+          : writes?.discard(workflow, draft.revision)
+      )
+      .then(
+        () => undefined,
+        (failure: unknown) => {
+          // A publish held for an approver is no failure: the question stays and says so.
+          if (failure instanceof PendingApprovalError) {
+            setWaits(true);
+            return false;
+          }
+          return (
+            (change === "publish" ? workflowPublishRefusal(failure, t) : undefined) ??
+            instanceSentence(failure, t) ??
+            t(
+              change === "publish"
+                ? "workflows.draft.publishFailed"
+                : "workflows.draft.discardFailed"
+            )
+          );
+        }
       );
-    } finally {
-      setBusy(false);
-    }
   };
   // What this Workflow lets the reader do, as its record says.
   const rights = workflowRightsOn(host.rights, view);
@@ -307,12 +300,8 @@ export function useWorkflowDraft(
             : {})}
           rights={<WorkflowPublishRights workflow={workflow} />}
           narrative={narrative}
-          loading={busy}
-          error={error}
           waits={waits}
-          onConfirm={() => {
-            run(asking).catch(() => undefined);
-          }}
+          onConfirm={() => run(asking)}
           onClose={() => setAsking(undefined)}
         />
       )
@@ -353,8 +342,6 @@ export function DraftChangeDialog({
   hostsAdded = [],
   rights,
   narrative = NO_NARRATIVE,
-  loading,
-  error,
   waits = false,
   onConfirm,
   onClose
@@ -378,11 +365,13 @@ export function DraftChangeDialog({
   rights?: ReactNode;
   /** The instance's sentence on the publish, read for `revision`. */
   narrative?: PublishNarrativeRead;
-  loading: boolean;
-  error: string | undefined;
   /** The publish was sent and waits for an approver. */
   waits?: boolean;
-  onConfirm(): void;
+  /**
+   * Publishes or discards: answers nothing once done, the sentence of a refusal, or `false`
+   * where the publish waits for an approver and the question stays to say so.
+   */
+  onConfirm(): Promise<void | string | false>;
   onClose(): void;
 }) {
   const { locale, t } = useTranslation();
@@ -440,7 +429,6 @@ export function DraftChangeDialog({
       tone={publish ? "primary" : "danger"}
       title={t(publish ? "workflows.draft.publishTitle" : "workflows.draft.discardTitle", { name })}
       confirmLabel={t(publish ? "workflows.draft.publish" : "workflows.draft.discard")}
-      loading={loading}
       confirmDisabled={publish && narrativeHolds(narrative)}
       onConfirm={onConfirm}
       onClose={onClose}
@@ -455,7 +443,6 @@ export function DraftChangeDialog({
         </div>
       ) : null}
       {publish && narrative.status === "none" ? details : null}
-      {error ? <InlineError className="mt-3">{error}</InlineError> : null}
       {waits ? (
         <Banner layout="line" role="status" className="mt-3" data-testid="workflow-publish-waits">
           {t("workflows.draft.pending")}

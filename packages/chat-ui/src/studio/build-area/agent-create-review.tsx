@@ -55,6 +55,7 @@ export function AgentCreateReview({
 }) {
   const { t } = useTranslation();
   const [makeAvailable, setMakeAvailable] = useState(false);
+  // Holds the choice while the create is on its way.
   const [creating, setCreating] = useState(false);
   // Where the instance read the list for, which may be wider than asked: the instance's first
   // agent becomes its default, available everywhere. The choice holds for that availability.
@@ -65,12 +66,13 @@ export function AgentCreateReview({
       tone="primary"
       title={t("configCreateAgentReviewTitle", { name })}
       confirmLabel={t("configCreateAgent")}
-      loading={creating}
+      // The create says its own outcome on the page, and the dialog closes either way.
       onConfirm={() => {
         setCreating(true);
-        onCreate(makeAvailable ? { expectedAvailability: reviewed } : undefined)
-          .catch(() => undefined)
-          .finally(onClose);
+        return onCreate(makeAvailable ? { expectedAvailability: reviewed } : undefined).then(
+          () => undefined,
+          () => undefined
+        );
       }}
       onClose={onClose}
     >

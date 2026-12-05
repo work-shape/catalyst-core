@@ -204,6 +204,7 @@ describe("the Subagents section of the Resources panel", () => {
                 client: createApiClient({ baseUrl: API_BASE_URL }),
                 conversationId: "conv_1",
                 loading: false,
+                onRetry() {},
                 onClose() {},
                 open: true,
                 resources: [],

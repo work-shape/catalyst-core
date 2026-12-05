@@ -12,10 +12,10 @@ import {
   Chip,
   Drawer,
   FormNotice,
-  InlineError,
   Picker,
   PickerButton,
-  SkeletonList,
+  readOf,
+  ReadView,
   cn,
   type PickerOption
 } from "@work-shape/catalyst-ui";
@@ -80,6 +80,7 @@ export function ProjectKnowledgeDrawer({
       open={open}
       setup={setup.data}
       failed={setup.isError}
+      onRetry={() => setup.refetch()}
       onClose={onClose}
     />
   );
@@ -93,6 +94,7 @@ function ProjectKnowledgePanel({
   open,
   setup,
   failed,
+  onRetry,
   onClose
 }: {
   project: ProjectView;
@@ -101,6 +103,7 @@ function ProjectKnowledgePanel({
   open: boolean;
   setup: ProjectSetupView | undefined;
   failed: boolean;
+  onRetry(): unknown;
   onClose(): void;
 }) {
   const { t } = useTranslation();
@@ -220,74 +223,75 @@ function ProjectKnowledgePanel({
         </p>
         {error ? <FormNotice tone="error">{error}</FormNotice> : null}
         {saved ? <FormNotice tone="success">{t("projectSetup.saved")}</FormNotice> : null}
-        {failed ? (
-          <InlineError>{t("projectKnowledge.loadFailed")}</InlineError>
-        ) : !setup ? (
-          <SkeletonList rows={3} />
-        ) : (
-          <section className="grid gap-3" aria-labelledby="project-knowledge-field">
-            <div className="grid gap-1">
-              <h3 id="project-knowledge-field" className="text-label font-medium">
-                {t("projectKnowledge.field")}
-              </h3>
-              <p className="text-caption text-muted-foreground">
-                {t("projectKnowledge.hint", { max })}
-              </p>
-            </div>
-            {chosen.length === 0 ? (
-              <p className="text-body text-muted-foreground">{t("projectKnowledge.none")}</p>
-            ) : (
-              <ul
-                aria-label={t("projectKnowledge.field")}
-                className="flex flex-wrap gap-2"
-                data-testid="project-knowledge-list"
-              >
-                {chosen.map((name) => {
-                  const entry = byName.get(name);
-                  const title = entry?.title || name;
-                  const live = applies(entry);
-                  return (
-                    <li key={name} data-state={live ? "applies" : "unavailable"}>
-                      <Chip
-                        leading={<Library aria-hidden="true" />}
-                        className={cn(!live && "text-muted-foreground line-through")}
-                        onRemove={() => setDraft(chosen.filter((entry) => entry !== name))}
-                      >
-                        {live ? title : t("projectKnowledge.unavailableChip", { name: title })}
-                      </Chip>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {unavailable.length > 0 ? (
-              <Banner layout="line" tone="warning" data-testid="project-knowledge-unavailable">
-                {t("projectKnowledge.unavailable", {
-                  names: unavailable.map((name) => byName.get(name)?.title || name).join(", ")
-                })}
-              </Banner>
-            ) : null}
-            <div>
-              <Picker
-                multiple
-                search
-                wrapDescriptions
-                className={PICKER_WIDTH}
-                label={t("projectKnowledge.choose")}
-                options={options}
-                value={chosen}
-                onValueChange={(next) => setDraft(next.slice(0, max))}
-              >
-                <PickerButton
-                  label={t("projectKnowledge.field")}
-                  placeholder={t("projectKnowledge.choose")}
-                  data-testid="project-knowledge-add"
-                  value={undefined}
-                />
-              </Picker>
-            </div>
-          </section>
-        )}
+        <ReadView
+          read={readOf({ data: setup, isError: failed, refetch: onRetry })}
+          error={t("projectKnowledge.loadFailed")}
+        >
+          {() => (
+            <section className="grid gap-3" aria-labelledby="project-knowledge-field">
+              <div className="grid gap-1">
+                <h3 id="project-knowledge-field" className="text-label font-medium">
+                  {t("projectKnowledge.field")}
+                </h3>
+                <p className="text-caption text-muted-foreground">
+                  {t("projectKnowledge.hint", { max })}
+                </p>
+              </div>
+              {chosen.length === 0 ? (
+                <p className="text-body text-muted-foreground">{t("projectKnowledge.none")}</p>
+              ) : (
+                <ul
+                  aria-label={t("projectKnowledge.field")}
+                  className="flex flex-wrap gap-2"
+                  data-testid="project-knowledge-list"
+                >
+                  {chosen.map((name) => {
+                    const entry = byName.get(name);
+                    const title = entry?.title || name;
+                    const live = applies(entry);
+                    return (
+                      <li key={name} data-state={live ? "applies" : "unavailable"}>
+                        <Chip
+                          leading={<Library aria-hidden="true" />}
+                          className={cn(!live && "text-muted-foreground line-through")}
+                          onRemove={() => setDraft(chosen.filter((entry) => entry !== name))}
+                        >
+                          {live ? title : t("projectKnowledge.unavailableChip", { name: title })}
+                        </Chip>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {unavailable.length > 0 ? (
+                <Banner layout="line" tone="warning" data-testid="project-knowledge-unavailable">
+                  {t("projectKnowledge.unavailable", {
+                    names: unavailable.map((name) => byName.get(name)?.title || name).join(", ")
+                  })}
+                </Banner>
+              ) : null}
+              <div>
+                <Picker
+                  multiple
+                  search
+                  wrapDescriptions
+                  className={PICKER_WIDTH}
+                  label={t("projectKnowledge.choose")}
+                  options={options}
+                  value={chosen}
+                  onValueChange={(next) => setDraft(next.slice(0, max))}
+                >
+                  <PickerButton
+                    label={t("projectKnowledge.field")}
+                    placeholder={t("projectKnowledge.choose")}
+                    data-testid="project-knowledge-add"
+                    value={undefined}
+                  />
+                </Picker>
+              </div>
+            </section>
+          )}
+        </ReadView>
       </div>
       {share.dialog}
     </Drawer>

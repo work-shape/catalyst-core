@@ -3,10 +3,8 @@ import type { ReactNode } from "react";
 import {
   Badge,
   Banner,
-  Button,
   Chip,
   EmptyState,
-  InlineError,
   KeyValue,
   KeyValueList,
   List,
@@ -14,11 +12,12 @@ import {
   Page,
   PageHeader,
   PageOutline,
+  ReadView,
   ScopeChip,
   Section,
-  SkeletonList
+  type Read
 } from "@work-shape/catalyst-ui";
-import type { GuardrailHitView } from "@work-shape/catalyst-api-client";
+import type { GuardrailHits, GuardrailHitView } from "@work-shape/catalyst-api-client";
 import { GUARDRAIL_CHECKABLE_FIELDS } from "@work-shape/catalyst-core";
 import { formatMomentShort } from "../../shared/locale-format";
 import {
@@ -332,108 +331,109 @@ function GuardrailHitList({
 }) {
   const { locale, t } = useTranslation();
   const { href, open } = useBuildNavigation();
-  if (read.status === "loading") {
-    return <SkeletonList rows={3} />;
-  }
-  if (read.status === "failed") {
-    return (
-      <InlineError className="flex flex-wrap items-center justify-between gap-2">
-        <span>{read.message ?? t("guardrails.hitsFailed")}</span>
-        <Button variant="outline" size="sm" onClick={read.retry}>
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
-  const { items, hasMore, counts } = read.hits;
-  // Hits on people's chat messages are counted, never listed (GR-4).
-  const countedOnly = items.length === 0 && counts.last30Days > 0;
-  if (items.length === 0 && !countedOnly) {
-    return <EmptyState layout="inline">{t("guardrails.hitsEmpty")}</EmptyState>;
-  }
+  const hits: Read<GuardrailHits> =
+    read.status === "ready"
+      ? { status: "ready", data: read.hits }
+      : read.status === "failed"
+        ? { status: "error", retry: read.retry }
+        : { status: "loading" };
   return (
-    <>
-      <KeyValueList className="pb-3" data-guardrail-hit-counts="">
-        <KeyValue label={t("guardrails.hitsLast7Days")}>{counts.last7Days}</KeyValue>
-        <KeyValue label={t("guardrails.hitsLast30Days")}>{counts.last30Days}</KeyValue>
-      </KeyValueList>
-      {countedOnly ? (
-        <p className="text-caption text-muted-foreground" data-guardrail-hits-counted-only="">
-          {t("guardrails.hitsCountedOnly")}
-        </p>
-      ) : null}
-      <List aria-label={t("guardrails.hitsTitle")} hidden={countedOnly}>
-        {items.map((hit: GuardrailHitView) => {
-          const view = GUARDRAIL_OUTCOME_VIEWS[hit.outcome];
-          const Icon = hit.outcome === "block" ? ShieldX : ShieldAlert;
-          const kind = kinds.find((candidate) => candidate.kind === hit.subjectKind);
-          const place =
-            kind && hit.subjectName !== undefined && opensAssets(kind)
-              ? { kindPath: kind.path, name: hit.subjectName }
-              : undefined;
-          return (
-            <ListRow
-              key={hit.id}
-              data-guardrail-hit={hit.outcome}
-              data-guardrail-hit-converted-from={hit.convertedFrom}
-              data-guardrail-hit-subject={hit.subjectName}
-              leading={<Icon aria-hidden="true" className="size-4 text-muted-foreground" />}
-              title={
-                hit.subjectKind === "operation" && hit.subjectName !== undefined
-                  ? t("guardrails.subjectOperation", { name: hit.subjectName })
-                  : hit.subjectTitle !== undefined
-                    ? // An asset is named by its title; its name stays in the link to its page.
-                      hit.subjectTitle
-                    : // Without a readable title (deleted, unreadable, never created) the kind
-                      // names it; the internal name is no title for a person.
-                      subjectLabel(hit.event, hit.subjectKind)
-              }
-              chips={
-                <>
-                  {hit.subjectTitle !== undefined && hit.subjectKind !== "operation" ? (
-                    <Chip>{subjectLabel(hit.event, hit.subjectKind)}</Chip>
-                  ) : null}
-                  <Badge tone={view.tone} size="sm">
-                    {t(
-                      hit.convertedFrom === "require_approval"
-                        ? "guardrails.hitBlockedApprovalCouldNotWait"
-                        : GUARDRAIL_HIT_LABELS[hit.outcome]
-                    )}
-                  </Badge>
-                </>
-              }
-              link={
-                place ? (
-                  <a
-                    href={href(place)}
-                    onClick={(event) => {
-                      if (opensHere(event)) {
-                        event.preventDefault();
-                        open(place);
-                      }
-                    }}
+    <ReadView
+      read={hits}
+      error={(read.status === "failed" ? read.message : undefined) ?? t("guardrails.hitsFailed")}
+    >
+      {({ items, hasMore, counts }) => {
+        // Hits on people's chat messages are counted, never listed (GR-4).
+        const countedOnly = items.length === 0 && counts.last30Days > 0;
+        if (items.length === 0 && !countedOnly) {
+          return <EmptyState layout="inline">{t("guardrails.hitsEmpty")}</EmptyState>;
+        }
+        return (
+          <>
+            <KeyValueList className="pb-3" data-guardrail-hit-counts="">
+              <KeyValue label={t("guardrails.hitsLast7Days")}>{counts.last7Days}</KeyValue>
+              <KeyValue label={t("guardrails.hitsLast30Days")}>{counts.last30Days}</KeyValue>
+            </KeyValueList>
+            {countedOnly ? (
+              <p className="text-caption text-muted-foreground" data-guardrail-hits-counted-only="">
+                {t("guardrails.hitsCountedOnly")}
+              </p>
+            ) : null}
+            <List aria-label={t("guardrails.hitsTitle")} hidden={countedOnly}>
+              {items.map((hit: GuardrailHitView) => {
+                const view = GUARDRAIL_OUTCOME_VIEWS[hit.outcome];
+                const Icon = hit.outcome === "block" ? ShieldX : ShieldAlert;
+                const kind = kinds.find((candidate) => candidate.kind === hit.subjectKind);
+                const place =
+                  kind && hit.subjectName !== undefined && opensAssets(kind)
+                    ? { kindPath: kind.path, name: hit.subjectName }
+                    : undefined;
+                return (
+                  <ListRow
+                    key={hit.id}
+                    data-guardrail-hit={hit.outcome}
+                    data-guardrail-hit-converted-from={hit.convertedFrom}
+                    data-guardrail-hit-subject={hit.subjectName}
+                    leading={<Icon aria-hidden="true" className="size-4 text-muted-foreground" />}
+                    title={
+                      hit.subjectKind === "operation" && hit.subjectName !== undefined
+                        ? t("guardrails.subjectOperation", { name: hit.subjectName })
+                        : hit.subjectTitle !== undefined
+                          ? // An asset is named by its title; its name stays in the link to its page.
+                            hit.subjectTitle
+                          : // Without a readable title (deleted, unreadable, never created) the kind
+                            // names it; the internal name is no title for a person.
+                            subjectLabel(hit.event, hit.subjectKind)
+                    }
+                    chips={
+                      <>
+                        {hit.subjectTitle !== undefined && hit.subjectKind !== "operation" ? (
+                          <Chip>{subjectLabel(hit.event, hit.subjectKind)}</Chip>
+                        ) : null}
+                        <Badge tone={view.tone} size="sm">
+                          {t(
+                            hit.convertedFrom === "require_approval"
+                              ? "guardrails.hitBlockedApprovalCouldNotWait"
+                              : GUARDRAIL_HIT_LABELS[hit.outcome]
+                          )}
+                        </Badge>
+                      </>
+                    }
+                    link={
+                      place ? (
+                        <a
+                          href={href(place)}
+                          onClick={(event) => {
+                            if (opensHere(event)) {
+                              event.preventDefault();
+                              open(place);
+                            }
+                          }}
+                        />
+                      ) : undefined
+                    }
+                    // Why, then when it was checked. Unchecked content has no moment of its own.
+                    description={
+                      hit.message === ""
+                        ? t("guardrails.hitUnevaluated")
+                        : `${hitReason(hit.message, guardrailName, hit.event, t)} ${t(
+                            HIT_MOMENTS[hit.event] ?? "guardrails.hitAtUnknownEvent"
+                          )}`
+                    }
+                    descriptionWraps
+                    time={formatMomentShort(hit.createdAt, locale)}
                   />
-                ) : undefined
-              }
-              // Why, then when it was checked. Unchecked content has no moment of its own.
-              description={
-                hit.message === ""
-                  ? t("guardrails.hitUnevaluated")
-                  : `${hitReason(hit.message, guardrailName, hit.event, t)} ${t(
-                      HIT_MOMENTS[hit.event] ?? "guardrails.hitAtUnknownEvent"
-                    )}`
-              }
-              descriptionWraps
-              time={formatMomentShort(hit.createdAt, locale)}
-            />
-          );
-        })}
-      </List>
-      {hasMore ? (
-        <p className="pt-2 text-caption text-muted-foreground">
-          {t("guardrails.hitsMore", { count: items.length })}
-        </p>
-      ) : null}
-    </>
+                );
+              })}
+            </List>
+            {hasMore ? (
+              <p className="pt-2 text-caption text-muted-foreground">
+                {t("guardrails.hitsMore", { count: items.length })}
+              </p>
+            ) : null}
+          </>
+        );
+      }}
+    </ReadView>
   );
 }

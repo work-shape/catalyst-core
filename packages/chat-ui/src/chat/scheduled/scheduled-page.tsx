@@ -4,7 +4,6 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
-  FormNotice,
   LoadError,
   LoadMore,
   Page,
@@ -76,16 +75,11 @@ export function ScheduledPage({
   const agentLabel = (name: string) =>
     agents.find((agent) => agent.name === name)?.displayName ?? name;
 
-  function openDraft(next: ScheduledDraft) {
-    writes.save.reset();
-    setDraft(next);
-  }
-
   return (
     <>
       <ScheduledPageView
         list={list}
-        onNew={(start) => openDraft(start ?? { prompt: "" })}
+        onNew={(start) => setDraft(start ?? { prompt: "" })}
         renderStart={(start) => (
           <ScheduledStartItem
             start={start}
@@ -93,7 +87,7 @@ export function ScheduledPage({
             workspaceId={workspaceId}
             connectionsRoute={connectionsRoute}
             onEdit={() =>
-              openDraft({
+              setDraft({
                 scheduledStartId: start.id,
                 agentName: start.agentName,
                 prompt: start.prompt,
@@ -101,10 +95,7 @@ export function ScheduledPage({
                 timeZone: start.timeZone
               })
             }
-            onDelete={() => {
-              writes.remove.reset();
-              setDeleting(start);
-            }}
+            onDelete={() => setDeleting(start)}
             onOpenRoute={onOpenRoute}
           />
         )}
@@ -115,18 +106,18 @@ export function ScheduledPage({
           agents={agents}
           defaultAgentName={defaultAgentName}
           instanceTimeZone={instanceTimeZone}
-          saving={writes.save.isPending}
-          failed={writes.save.isError}
           onSave={(values) =>
-            writes.save.mutate(
-              {
+            writes.save
+              .mutateAsync({
                 ...(draft.scheduledStartId === undefined
                   ? {}
                   : { scheduledStartId: draft.scheduledStartId }),
                 values
-              },
-              { onSuccess: () => setDraft(undefined) }
-            )
+              })
+              .then(
+                () => undefined,
+                () => t("scheduled.saveFailed")
+              )
           }
           onClose={() => setDraft(undefined)}
         />
@@ -135,30 +126,21 @@ export function ScheduledPage({
         open={deleting !== undefined}
         title={t("scheduled.deleteTitle")}
         confirmLabel={t("scheduled.delete")}
-        loading={writes.remove.isPending}
-        onConfirm={() => {
-          if (deleting) {
-            writes.remove.mutate(deleting.id, { onSuccess: () => setDeleting(undefined) });
-          }
-        }}
+        onConfirm={() =>
+          deleting
+            ? writes.remove.mutateAsync(deleting.id).then(
+                () => undefined,
+                () => t("scheduled.deleteFailed")
+              )
+            : undefined
+        }
         onClose={() => setDeleting(undefined)}
       >
-        <DeleteBody
-          heading={deleting === undefined ? "" : headingOf(deleting.prompt)}
-          failed={writes.remove.isError}
-        />
+        {t("scheduled.deleteBody", {
+          heading: deleting === undefined ? "" : headingOf(deleting.prompt)
+        })}
       </ConfirmDialog>
     </>
-  );
-}
-
-function DeleteBody({ heading, failed }: { heading: string; failed: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <div className="grid gap-3">
-      <p>{t("scheduled.deleteBody", { heading })}</p>
-      {failed ? <FormNotice tone="error">{t("scheduled.deleteFailed")}</FormNotice> : null}
-    </div>
   );
 }
 

@@ -1,5 +1,5 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { Button, Dialog, Field, InlineError, Input, Select, Switch } from "@work-shape/catalyst-ui";
+import { useState, type ReactNode } from "react";
+import { Field, FormDialog, Input, Select, Switch } from "@work-shape/catalyst-ui";
 import { instanceSentence, readRefusalDetails } from "../build-area/build-refusals";
 import { workflowAccountRefusal } from "./workflow-publish-rights-model";
 import { useTranslation } from "../../shared/i18n";
@@ -22,7 +22,7 @@ import { useWorkflowsHost } from "./workflows-host";
  * What the instance said against a start: a sentence for the whole form, or the values it did
  * not take, which the form puts under their fields.
  */
-type StartRefusal = { message: string } | { issues: readonly StartRefusalIssue[] };
+export type StartRefusal = { message: string } | { issues: readonly StartRefusalIssue[] };
 
 /**
  * The start of a Workflow by hand: the question before it, with the form of its inputs where
@@ -41,51 +41,50 @@ export function useStartRun(input: {
   const host = useWorkflowsHost();
   const writes = useWorkflowWrites();
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<StartRefusal>();
+  const [refusedValues, setRefusedValues] = useState<readonly StartRefusalIssue[]>();
   const workspaceId = host?.workspace?.id;
 
-  const start = async (runInput: Record<string, unknown>) => {
-    setBusy(true);
-    setRefusal(undefined);
-    try {
-      const run = await writes.start(input.workflow, runInput);
-      setAsking(false);
-      if (workspaceId !== undefined) {
-        // Whoever starts a run watches it from its first second.
-        host?.showRoute({
-          kind: "workflow-run",
-          collaborationWorkspaceId: workspaceId,
-          workflow: input.workflow,
-          run: run.id
-        });
+  const start = (runInput: Record<string, unknown>): Promise<StartRefusal | undefined> => {
+    setRefusedValues(undefined);
+    return writes.start(input.workflow, runInput).then(
+      (run) => {
+        if (workspaceId !== undefined) {
+          // Whoever starts a run watches it from its first second.
+          host?.showRoute({
+            kind: "workflow-run",
+            collaborationWorkspaceId: workspaceId,
+            workflow: input.workflow,
+            run: run.id
+          });
+        }
+        return undefined;
+      },
+      (failure: unknown): StartRefusal => {
+        const refused = workflowWriteRefusal(failure);
+        const details = readRefusalDetails(failure);
+        if (refused !== undefined) {
+          return {
+            message: t(
+              refused === "pending" ? "workflows.start.pending" : "workflows.start.refused"
+            )
+          };
+        }
+        if (details.reason === "input_invalid") {
+          setRefusedValues(details.issues);
+          return { issues: details.issues };
+        }
+        return {
+          message:
+            workflowAccountRefusal(failure, t) ??
+            instanceSentence(failure, t) ??
+            t("workflows.start.failed")
+        };
       }
-    } catch (failure) {
-      const refused = workflowWriteRefusal(failure);
-      const details = readRefusalDetails(failure);
-      setRefusal(
-        refused !== undefined
-          ? {
-              message: t(
-                refused === "pending" ? "workflows.start.pending" : "workflows.start.refused"
-              )
-            }
-          : details.reason === "input_invalid"
-            ? { issues: details.issues }
-            : {
-                message:
-                  workflowAccountRefusal(failure, t) ??
-                  instanceSentence(failure, t) ??
-                  t("workflows.start.failed")
-              }
-      );
-    } finally {
-      setBusy(false);
-    }
+    );
   };
   return {
     open() {
-      setRefusal(undefined);
+      setRefusedValues(undefined);
       setAsking(true);
     },
     dialog:
@@ -94,12 +93,8 @@ export function useStartRun(input: {
           name={input.name}
           form={input.form}
           again={input.again}
-          loading={busy}
-          error={refusal !== undefined && "message" in refusal ? refusal.message : undefined}
-          refusedValues={refusal !== undefined && "issues" in refusal ? refusal.issues : undefined}
-          onConfirm={(runInput) => {
-            start(runInput).catch(() => undefined);
-          }}
+          refusedValues={refusedValues}
+          onConfirm={start}
           onClose={() => setAsking(false)}
         />
       ) : null
@@ -115,8 +110,6 @@ export function StartDialog({
   form: given = NO_START_FORM,
   again = false,
   test = false,
-  loading,
-  error,
   refusedValues,
   onConfirm,
   onClose
@@ -127,18 +120,19 @@ export function StartDialog({
   again?: boolean;
   /** The start is a test run of the draft, which acts as the reader and simulates changes. */
   test?: boolean;
-  loading: boolean;
-  error: string | undefined;
   /**
    * The values the instance did not take although the form did: its inputs changed since the
    * page read them, or it checks what the form does not.
    */
   refusedValues?: readonly StartRefusalIssue[];
-  onConfirm(input: Record<string, unknown>): void;
+  /**
+   * Starts with the values the form took: answers nothing once started, or what the instance
+   * said against the start.
+   */
+  onConfirm(input: Record<string, unknown>): Promise<StartRefusal | undefined>;
   onClose(): void;
 }) {
   const { t } = useTranslation();
-  const formId = useId();
   // The fields stay those the dialog opened with, also where the Workflow is read again while
   // it is open: what was typed is never moved or dropped. The instance checks the start.
   const [form] = useState(given);
@@ -151,16 +145,22 @@ export function StartDialog({
   const problems = submitted && !check.ok ? check.problems : undefined;
   const refused =
     refusedValues === undefined ? undefined : startRefusalByField(form, refusedValues);
-  const shownError =
-    refused === undefined ? error : [t("workflows.startForm.refused"), ...refused.rest].join(" ");
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submit = () => {
     setSubmitted(true);
     setChanged(new Set());
-    if (check.ok) {
-      onConfirm(check.input);
-    }
+    if (!check.ok) return undefined;
+    return onConfirm(check.input).then((refusal) =>
+      refusal === undefined
+        ? undefined
+        : "message" in refusal
+          ? refusal.message
+          : // The values it did not take stand under their fields; the rest is said here.
+            [
+              t("workflows.startForm.refused"),
+              ...startRefusalByField(form, refusal.issues).rest
+            ].join(" ")
+    );
   };
   const change = (field: string, value: StartFieldValue) => {
     setValues((current) => ({ ...current, [field]: value }));
@@ -176,7 +176,7 @@ export function StartDialog({
           : "workflows.start.bodyManual"
   );
   return (
-    <Dialog
+    <FormDialog
       open
       size={asks ? "md" : "sm"}
       title={t(
@@ -187,33 +187,22 @@ export function StartDialog({
             : "workflows.start.title",
         { name }
       )}
+      submitLabel={t(test ? "workflows.test.confirm" : "workflows.start.confirm")}
+      onSubmit={submit}
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" disabled={loading} onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" form={formId} loading={loading}>
-            {t(test ? "workflows.test.confirm" : "workflows.start.confirm")}
-          </Button>
-        </>
-      }
     >
-      <form id={formId} className="grid gap-5" noValidate onSubmit={submit}>
-        <p className="text-body text-muted-foreground">{body}</p>
-        {form.fields.map((field) => (
-          <StartFormField
-            key={field.name}
-            field={field}
-            value={valueOf(values, field.name) ?? field.initial}
-            problem={problems?.get(field.name)}
-            refused={changed.has(field.name) ? undefined : refused?.fields.get(field.name)}
-            onChange={(value) => change(field.name, value)}
-          />
-        ))}
-        {shownError ? <InlineError>{shownError}</InlineError> : null}
-      </form>
-    </Dialog>
+      <p className="text-body text-muted-foreground">{body}</p>
+      {form.fields.map((field) => (
+        <StartFormField
+          key={field.name}
+          field={field}
+          value={valueOf(values, field.name) ?? field.initial}
+          problem={problems?.get(field.name)}
+          refused={changed.has(field.name) ? undefined : refused?.fields.get(field.name)}
+          onChange={(value) => change(field.name, value)}
+        />
+      ))}
+    </FormDialog>
   );
 }
 

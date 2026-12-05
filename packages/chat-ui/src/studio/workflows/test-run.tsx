@@ -4,7 +4,7 @@ import { instanceSentence, readRefusalDetails } from "../build-area/build-refusa
 import { workflowAccountRefusal } from "./workflow-publish-rights-model";
 import { useTranslation } from "../../shared/i18n";
 import type { StartRefusalIssue } from "./start-form";
-import { StartDialog } from "./start-run";
+import { StartDialog, type StartRefusal } from "./start-run";
 import { useLiveOnceSwitches, useWorkflowDraftWrites, workflowWriteRefusal } from "./workflow-data";
 import { editOffered } from "./workflow-model";
 import type { WorkflowStepRunView, WorkflowStepView, WorkflowView } from "./workflow-views";
@@ -13,9 +13,6 @@ import { useWorkflowsHost } from "./workflows-host";
 // The test run of a Workflow's draft (ADR-0031): it acts as the reader, bounded by the
 // Workflow's account, reads live and simulates every step that changes something, unless
 // "Run live once" lets that step run for real in the next test run.
-
-/** A sentence for the whole form, or the values the instance did not take. */
-type TestRefusal = { message: string } | { issues: readonly StartRefusalIssue[] };
 
 /**
  * The test run of the draft as the draft bar offers it: the question with the form of the
@@ -30,53 +27,50 @@ export function useTestRun(
   const host = useWorkflowsHost();
   const writes = useWorkflowDraftWrites();
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<TestRefusal>();
+  const [refusedValues, setRefusedValues] = useState<readonly StartRefusalIssue[]>();
   const draft = view?.draft;
   if (host === undefined || writes === undefined || !editOffered(host.rights, view)) {
     return undefined;
   }
   const workspaceId = host.workspace?.id;
-  const start = async (input: Record<string, unknown>) => {
-    setBusy(true);
-    setRefusal(undefined);
-    try {
-      const run = await writes.test(workflow, input);
-      setAsking(false);
-      if (workspaceId !== undefined) {
-        host.showRoute({
-          kind: "workflow-run",
-          collaborationWorkspaceId: workspaceId,
-          workflow,
-          run: run.id
-        });
+  const start = (input: Record<string, unknown>): Promise<StartRefusal | undefined> => {
+    setRefusedValues(undefined);
+    return writes.test(workflow, input).then(
+      (run) => {
+        if (workspaceId !== undefined) {
+          host.showRoute({
+            kind: "workflow-run",
+            collaborationWorkspaceId: workspaceId,
+            workflow,
+            run: run.id
+          });
+        }
+        return undefined;
+      },
+      (failure: unknown): StartRefusal => {
+        const refused = workflowWriteRefusal(failure);
+        const details = readRefusalDetails(failure);
+        if (refused !== undefined) {
+          return {
+            message: t(refused === "pending" ? "workflows.test.pending" : "workflows.test.refused")
+          };
+        }
+        if (details.reason === "input_invalid") {
+          setRefusedValues(details.issues);
+          return { issues: details.issues };
+        }
+        return {
+          message:
+            workflowAccountRefusal(failure, t) ??
+            instanceSentence(failure, t) ??
+            t("workflows.test.failed")
+        };
       }
-    } catch (failure) {
-      const refused = workflowWriteRefusal(failure);
-      const details = readRefusalDetails(failure);
-      setRefusal(
-        refused !== undefined
-          ? {
-              message: t(
-                refused === "pending" ? "workflows.test.pending" : "workflows.test.refused"
-              )
-            }
-          : details.reason === "input_invalid"
-            ? { issues: details.issues }
-            : {
-                message:
-                  workflowAccountRefusal(failure, t) ??
-                  instanceSentence(failure, t) ??
-                  t("workflows.test.failed")
-              }
-      );
-    } finally {
-      setBusy(false);
-    }
+    );
   };
   return {
     open() {
-      setRefusal(undefined);
+      setRefusedValues(undefined);
       setAsking(true);
     },
     dialog:
@@ -85,12 +79,8 @@ export function useTestRun(
           name={view.name}
           form={draft.testForm}
           test
-          loading={busy}
-          error={refusal !== undefined && "message" in refusal ? refusal.message : undefined}
-          refusedValues={refusal !== undefined && "issues" in refusal ? refusal.issues : undefined}
-          onConfirm={(input) => {
-            start(input).catch(() => undefined);
-          }}
+          refusedValues={refusedValues}
+          onConfirm={start}
           onClose={() => setAsking(false)}
         />
       ) : null

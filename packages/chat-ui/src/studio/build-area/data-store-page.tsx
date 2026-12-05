@@ -307,7 +307,6 @@ function PublishedDataStorePage({
         <DataStoreLead>{textOf(asset.config, "description")}</DataStoreLead>
         {/* What the store holds, and above it only what a reader has to know or do first. */}
         <div className="grid min-w-0 gap-5 border-b pb-6">
-          {head.failure}
           {draftAhead ? (
             pending === undefined ? null : (
               <DataStorePublishSection

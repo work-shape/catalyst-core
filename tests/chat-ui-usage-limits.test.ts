@@ -511,9 +511,9 @@ describe("Usage, the month against its budget", () => {
     try {
       await waitForText(mounted.container, "The instance did not answer in time.");
       expect(mounted.container.textContent).not.toContain("Mara");
-      expect(
-        required(mounted.container.querySelector("[data-tone]")).getAttribute("data-tone")
-      ).toBe("danger");
+      expect(required(mounted.container.querySelector("[data-load-error]")).textContent).toContain(
+        "The instance did not answer in time."
+      );
     } finally {
       await mounted.unmount();
     }

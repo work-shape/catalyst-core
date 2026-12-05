@@ -1,16 +1,16 @@
 import { useState } from "react";
 import {
   Badge,
-  Button,
   List,
   ListRow,
-  LoadError,
+  ReadView,
   SegmentedControl,
   SegmentedControlItem,
   SkeletonList,
   TargetBadge
 } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
+import { pagedRead } from "../paged-read";
 import { FailureBanner } from "./failure-banner";
 import { useLoopEntries, type LoopEntriesRead } from "./workflow-data";
 import { failureHappened, stepConnection } from "./workflow-model";
@@ -177,30 +177,30 @@ export function LoopEntriesView({
           </SegmentedControlItem>
         </SegmentedControl>
       </div>
-      {read.failed ? (
-        <LoadError onRetry={read.retry}>{t("workflows.run.entriesFailed")}</LoadError>
-      ) : entries === undefined ? (
-        <SkeletonList rows={4} />
-      ) : entries.length === 0 ? (
-        <p className="text-caption text-muted-foreground">{t("workflows.run.noEntries")}</p>
-      ) : (
-        <List aria-label={t("workflows.run.entries")}>
-          {entries.map((entry) => (
-            <LoopEntryRow key={entry.index} entry={entry} loop={loop} onOpenChild={onOpenChild} />
-          ))}
-        </List>
-      )}
-      {read.hasMore ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="justify-self-start"
-          loading={read.loadingMore}
-          onClick={read.loadMore}
-        >
-          {t("workflows.showMore")}
-        </Button>
-      ) : null}
+      <ReadView
+        read={pagedRead(read, entries)}
+        error={t("workflows.run.entriesFailed")}
+        loading={<SkeletonList rows={4} />}
+        moreLabel={t("workflows.showMore")}
+      >
+        {(shown) =>
+          // A page may come back empty with more after it: Show more stands under the sentence.
+          shown.length === 0 ? (
+            <p className="text-caption text-muted-foreground">{t("workflows.run.noEntries")}</p>
+          ) : (
+            <List aria-label={t("workflows.run.entries")}>
+              {shown.map((entry) => (
+                <LoopEntryRow
+                  key={entry.index}
+                  entry={entry}
+                  loop={loop}
+                  onOpenChild={onOpenChild}
+                />
+              ))}
+            </List>
+          )
+        }
+      </ReadView>
     </div>
   );
 }

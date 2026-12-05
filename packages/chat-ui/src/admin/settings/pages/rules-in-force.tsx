@@ -6,10 +6,10 @@ import {
   EmptyState,
   List,
   ListRow,
-  LoadError,
   PageHeader,
+  ReadView,
   Section,
-  SkeletonList
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useRulesInForceQuery } from "../../../shared/api/rules-in-force";
 import { useTranslation, type TranslationKey } from "../../../shared/i18n";
@@ -97,40 +97,43 @@ export function RulesInForceList({
   onRetry(): void;
 }) {
   const { t } = useTranslation();
-  const groups = rules ? groupsOf(rules, t) : [];
   return (
     <>
       <PageHeader title={t("settings.rulesInForce")} description={t("rulesInForce.description")} />
-      {failed ? (
-        <LoadError onRetry={onRetry}>{t("rulesInForce.loadFailed")}</LoadError>
-      ) : !rules ? (
-        <SkeletonList rows={3} />
-      ) : groups.length === 0 ? (
-        <EmptyState layout="inline">{t("rulesInForce.empty")}</EmptyState>
-      ) : (
-        groups.map((group) => (
-          <Section
-            key={group.key}
-            layout="stacked"
-            title={group.title}
-            count={group.rules.length}
-            {...(group.description ? { description: group.description } : {})}
-            data-testid="rules-in-force-group"
-            data-group={group.key}
-          >
-            <List>
-              {group.rules.map((rule) => (
-                <RuleRow
-                  key={`${rule.origin}:${rule.name}`}
-                  rule={rule}
-                  instanceAdmin={rules.instanceAdmin}
-                  client={client}
-                />
-              ))}
-            </List>
-          </Section>
-        ))
-      )}
+      <ReadView
+        read={readOf({ data: rules, isError: failed, refetch: onRetry })}
+        error={t("rulesInForce.loadFailed")}
+      >
+        {(read) => {
+          const groups = groupsOf(read, t);
+          return groups.length === 0 ? (
+            <EmptyState layout="inline">{t("rulesInForce.empty")}</EmptyState>
+          ) : (
+            groups.map((group) => (
+              <Section
+                key={group.key}
+                layout="stacked"
+                title={group.title}
+                count={group.rules.length}
+                {...(group.description ? { description: group.description } : {})}
+                data-testid="rules-in-force-group"
+                data-group={group.key}
+              >
+                <List>
+                  {group.rules.map((rule) => (
+                    <RuleRow
+                      key={`${rule.origin}:${rule.name}`}
+                      rule={rule}
+                      instanceAdmin={read.instanceAdmin}
+                      client={client}
+                    />
+                  ))}
+                </List>
+              </Section>
+            ))
+          );
+        }}
+      </ReadView>
     </>
   );
 }

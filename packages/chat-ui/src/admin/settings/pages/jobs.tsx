@@ -16,12 +16,11 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  EmptyState,
   FilterBar,
   IconButton,
   PageHeader,
+  ReadView,
   Section,
-  SkeletonList,
   Table,
   TableBody,
   TableCell,
@@ -32,6 +31,8 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  pagesOf,
+  readOf,
   type BadgeTone
 } from "@work-shape/catalyst-ui";
 import { MoreHorizontal, RotateCcw } from "lucide-react";
@@ -134,14 +135,23 @@ export function JobsPage() {
       <PageHeader title={t("jobs.title")} description={t("jobs.description")} />
       <Section layout="stacked" title={t("jobs.byKind")}>
         <div className="grid gap-4">
-          {summaryQuery.error ? (
-            <Banner tone="danger">{t(summary ? "jobs.refreshFailed" : "jobs.loadFailed")}</Banner>
+          {/* A refresh that failed leaves the table that was loaded and says so above it. */}
+          {summaryQuery.error && summary ? (
+            <Banner tone="danger">{t("jobs.refreshFailed")}</Banner>
           ) : null}
-          {summary ? (
-            <JobSummaryTable summary={summary} selectedKind={kind} onSelectKind={setKind} />
-          ) : summaryQuery.error ? null : (
-            <SkeletonList rows={3} />
-          )}
+          <ReadView
+            read={readOf({
+              data: summary,
+              isError: summaryQuery.isError && summary === undefined,
+              refetch: summaryQuery.refetch
+            })}
+            error={t("jobs.loadFailed")}
+            empty={t("jobs.summaryEmpty")}
+          >
+            {(rows) => (
+              <JobSummaryTable summary={rows} selectedKind={kind} onSelectKind={setKind} />
+            )}
+          </ReadView>
         </div>
       </Section>
       <Section layout="stacked" title={t("jobs.list")}>
@@ -201,9 +211,6 @@ function JobSummaryTable({
   onSelectKind(kind: string | undefined): void;
 }) {
   const { t, locale } = useTranslation();
-  if (summary.length === 0) {
-    return <EmptyState layout="inline">{t("jobs.summaryEmpty")}</EmptyState>;
-  }
   const now = new Date();
   /** A zero steps back, so the eye lands on what is there. */
   const count = (value: number, tone?: BadgeTone) =>
@@ -292,128 +299,120 @@ function JobList({ tab, kind }: { tab: JobTab; kind: string | undefined }) {
   // Retry is the right `jobs.retry`, which the instance tells in its platform context.
   const canRetry = canRetryJobs(usePlatformContextQuery({ enabled: true }).data);
   const moduleName = useModuleName();
-  const jobs = jobsQuery.data?.pages.flatMap((page) => page.items);
+  const loaded = jobsQuery.data !== undefined;
 
-  if (!jobs) {
-    return jobsQuery.error ? (
-      <Banner tone="danger">{t("jobs.loadFailed")}</Banner>
-    ) : (
-      <SkeletonList />
-    );
-  }
   return (
     <div className="grid gap-4">
       {/* A refresh that failed leaves the rows that were loaded and says so above them. */}
-      {jobsQuery.error ? <Banner tone="danger">{t("jobs.refreshFailed")}</Banner> : null}
-      {retry.error ? (
-        <Banner tone="danger">
-          {t(
-            retry.error instanceof ApiError && retry.error.code === "CONFLICT"
-              ? "jobs.retryConflict"
-              : "jobs.retryFailed"
-          )}
-        </Banner>
-      ) : null}
-      {jobs.length === 0 ? (
-        <EmptyState layout="inline">{t(tab.emptyKey)}</EmptyState>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("jobs.kind")}</TableHead>
-              <TableHead>{t("jobs.status")}</TableHead>
-              <TableHead>{t("jobs.attempts")}</TableHead>
-              <TableHead>{t("jobs.created")}</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {jobs.map((job) => (
-              <TableRow key={job.id} data-job-id={job.id}>
-                <TableCell className="font-mono wrap-anywhere">
-                  {job.kind}
-                  {job.subject ? (
-                    <JobDetail label={t("jobs.subject")}>{job.subject}</JobDetail>
-                  ) : null}
-                </TableCell>
-                <TableCell>
-                  <Badge tone={statusTones[job.status]} dot>
-                    {t(statusLabelKeys[job.status])}
-                  </Badge>
-                  {job.errorCode ? (
-                    <JobDetail label={t("jobs.errorClass")}>{job.errorCode}</JobDetail>
-                  ) : null}
-                  {job.waitingForModule ? (
-                    <div
-                      className="mt-1 text-caption text-muted-foreground"
-                      data-waiting-for-module
-                    >
-                      {t("jobs.waitingForModule", { module: moduleName(job.waitingForModule) })}
-                    </div>
-                  ) : null}
-                </TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">
-                  {t("jobs.attemptsOf", {
-                    attempts: job.attempts,
-                    maxAttempts: job.maxAttempts
-                  })}
-                </TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">
-                  {formatDateTime(job.createdAt, locale)}
-                  {job.finishedAt ? (
-                    <div className="mt-1 text-caption">
-                      {t("jobs.ended", { time: formatDateTime(job.finishedAt, locale) })}
-                    </div>
-                  ) : null}
-                </TableCell>
-                <TableCell className="w-0 text-right">
-                  {job.retryable ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <IconButton size="sm" label={t("jobs.actions", { id: job.id })}>
-                          <MoreHorizontal aria-hidden="true" />
-                        </IconButton>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          icon={<RotateCcw aria-hidden="true" />}
-                          disabledReason={canRetry ? undefined : t("jobs.retrySuperadminOnly")}
-                          onSelect={() => setConfirming(job)}
-                        >
-                          {t("jobs.retry")}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
-                </TableCell>
+      {jobsQuery.error && loaded ? <Banner tone="danger">{t("jobs.refreshFailed")}</Banner> : null}
+      <ReadView
+        read={pagesOf(
+          {
+            data: jobsQuery.data,
+            isError: jobsQuery.isError && !loaded,
+            refetch: jobsQuery.refetch,
+            hasNextPage: jobsQuery.hasNextPage,
+            isFetchingNextPage: jobsQuery.isFetchingNextPage,
+            fetchNextPage: jobsQuery.fetchNextPage
+          },
+          (page) => page.items
+        )}
+        error={t("jobs.loadFailed")}
+        empty={t(tab.emptyKey)}
+        moreLabel={t("jobs.showMore")}
+      >
+        {(jobs) => (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("jobs.kind")}</TableHead>
+                <TableHead>{t("jobs.status")}</TableHead>
+                <TableHead>{t("jobs.attempts")}</TableHead>
+                <TableHead>{t("jobs.created")}</TableHead>
+                <TableHead />
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-      {jobsQuery.hasNextPage ? (
-        <Button
-          variant="outline"
-          className="justify-self-start"
-          loading={jobsQuery.isFetchingNextPage}
-          onClick={() => {
-            // A failed page shows through `jobsQuery.error`, so there is nothing to catch here.
-            jobsQuery.fetchNextPage().catch(() => undefined);
-          }}
-        >
-          {t("jobs.showMore")}
-        </Button>
-      ) : null}
+            </TableHeader>
+            <TableBody>
+              {jobs.map((job) => (
+                <TableRow key={job.id} data-job-id={job.id}>
+                  <TableCell className="font-mono wrap-anywhere">
+                    {job.kind}
+                    {job.subject ? (
+                      <JobDetail label={t("jobs.subject")}>{job.subject}</JobDetail>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>
+                    <Badge tone={statusTones[job.status]} dot>
+                      {t(statusLabelKeys[job.status])}
+                    </Badge>
+                    {job.errorCode ? (
+                      <JobDetail label={t("jobs.errorClass")}>{job.errorCode}</JobDetail>
+                    ) : null}
+                    {job.waitingForModule ? (
+                      <div
+                        className="mt-1 text-caption text-muted-foreground"
+                        data-waiting-for-module
+                      >
+                        {t("jobs.waitingForModule", { module: moduleName(job.waitingForModule) })}
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums">
+                    {t("jobs.attemptsOf", {
+                      attempts: job.attempts,
+                      maxAttempts: job.maxAttempts
+                    })}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-muted-foreground">
+                    {formatDateTime(job.createdAt, locale)}
+                    {job.finishedAt ? (
+                      <div className="mt-1 text-caption">
+                        {t("jobs.ended", { time: formatDateTime(job.finishedAt, locale) })}
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="w-0 text-right">
+                    {job.retryable ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <IconButton size="sm" label={t("jobs.actions", { id: job.id })}>
+                            <MoreHorizontal aria-hidden="true" />
+                          </IconButton>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            icon={<RotateCcw aria-hidden="true" />}
+                            disabledReason={canRetry ? undefined : t("jobs.retrySuperadminOnly")}
+                            onSelect={() => setConfirming(job)}
+                          >
+                            {t("jobs.retry")}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </ReadView>
       <ConfirmDialog
         open={confirming !== undefined}
         tone="primary"
         title={t("jobs.retryDialogTitle")}
         confirmLabel={t("jobs.retry")}
-        loading={retry.isPending}
         onConfirm={() => {
-          if (confirming) {
-            retry.mutate(confirming, { onSettled: () => setConfirming(undefined) });
-          }
+          if (!confirming) return;
+          return retry.mutateAsync(confirming).then(
+            () => undefined,
+            (error: unknown) =>
+              t(
+                error instanceof ApiError && error.code === "CONFLICT"
+                  ? "jobs.retryConflict"
+                  : "jobs.retryFailed"
+              )
+          );
         }}
         onClose={() => setConfirming(undefined)}
       >

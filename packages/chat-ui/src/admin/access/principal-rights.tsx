@@ -11,15 +11,16 @@ import {
   EmptyState,
   Field,
   FormNotice,
-  InlineError,
   List,
   ListRow,
   Picker,
   PickerButton,
   RadioGroup,
+  ReadView,
   RegistryIcon,
   Section,
-  SkeletonList
+  SkeletonList,
+  type Read
 } from "@work-shape/catalyst-ui";
 import { Box, Plus } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
@@ -137,8 +138,6 @@ export function PrincipalRights({
   const { t, locale } = useTranslation();
   const [giving, setGiving] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<PrincipalGrantView>();
-  const [removing, setRemoving] = useState(false);
-  const [removeFailed, setRemoveFailed] = useState(false);
   const rows = read.status === "ready" ? read.rows : undefined;
   const offered = canMutate && kinds.length > 0;
   const offersConnection = kinds.some((kind) => kind.kind === CONNECTION_KIND);
@@ -167,99 +166,100 @@ export function PrincipalRights({
           {t("apiAccessRightsDisabledNote")}
         </Banner>
       ) : null}
-      {removeFailed ? (
-        <Banner tone="danger" onDismiss={() => setRemoveFailed(false)}>
-          {t("apiAccessRightsRemoveFailed")}
-        </Banner>
-      ) : null}
-      {read.status === "loading" ? (
-        <SkeletonList rows={2} />
-      ) : read.status === "forbidden" ? (
+      {read.status === "forbidden" ? (
         <EmptyState layout="inline">{t("apiAccessRightsForbidden")}</EmptyState>
-      ) : read.status === "failed" ? (
-        <InlineError className="flex flex-wrap items-center justify-between gap-2">
-          <span>{t("apiAccessRightsLoadFailed")}</span>
-          <Button variant="outline" size="sm" onClick={read.retry}>
-            {t("tryAgain")}
-          </Button>
-        </InlineError>
-      ) : read.rows.length === 0 ? (
-        <EmptyState
-          layout="inline"
-          icon={<RegistryIcon name="connection" />}
-          action={
-            offered ? (
-              <Button size="sm" onClick={() => setGiving(true)}>
-                <Plus aria-hidden="true" />
-                {t(offersConnection ? "apiAccessRightsGiveConnection" : "apiAccessRightsGiveFirst")}
-              </Button>
-            ) : undefined
+      ) : (
+        <ReadView
+          read={rightsRead(read)}
+          error={t("apiAccessRightsLoadFailed")}
+          loading={<SkeletonList rows={2} />}
+          empty={
+            <EmptyState
+              layout="inline"
+              icon={<RegistryIcon name="connection" />}
+              action={
+                offered ? (
+                  <Button size="sm" onClick={() => setGiving(true)}>
+                    <Plus aria-hidden="true" />
+                    {t(
+                      offersConnection
+                        ? "apiAccessRightsGiveConnection"
+                        : "apiAccessRightsGiveFirst"
+                    )}
+                  </Button>
+                ) : undefined
+              }
+            >
+              {t(
+                canMutate && kinds.length === 0
+                  ? "apiAccessRightsNoneGrantable"
+                  : canMutate
+                    ? "apiAccessRightsEmpty"
+                    : "apiAccessRightsEmptyReadOnly"
+              )}
+            </EmptyState>
           }
         >
-          {t(
-            canMutate && kinds.length === 0
-              ? "apiAccessRightsNoneGrantable"
-              : canMutate
-                ? "apiAccessRightsEmpty"
-                : "apiAccessRightsEmptyReadOnly"
+          {(listed) => (
+            <List aria-label={t("apiAccessRightsTitle")}>
+              {listed.map((row) => {
+                const given = formatDate(row.grant.createdAt, locale);
+                return (
+                  <ListRow
+                    key={row.grant.id}
+                    data-testid="principal-right"
+                    leading={<KindIcon kind={row.kind} />}
+                    title={resourceName(row)}
+                    chips={
+                      <>
+                        {row.place ? (
+                          <Chip size="sm">
+                            {row.place.kind === "instance"
+                              ? t("apiAccessRightsInstance")
+                              : row.place.name === undefined
+                                ? t("apiAccessRightsWorkspaceUnnamed")
+                                : t("apiAccessRightsWorkspace", { name: row.place.name })}
+                          </Chip>
+                        ) : null}
+                        {row.gone ? (
+                          <Badge tone="warning" size="sm">
+                            {t("apiAccessRightsResourceGone")}
+                          </Badge>
+                        ) : null}
+                      </>
+                    }
+                    description={
+                      <>
+                        {actionSentence(row.grant.action, t)}
+                        {" · "}
+                        {row.grantedBy === undefined
+                          ? t("apiAccessRightsGivenOn", { date: given })
+                          : t("apiAccessRightsGivenBy", { name: row.grantedBy, date: given })}
+                        {row.gone ? ` · ${t("apiAccessRightsResourceGoneHint")}` : null}
+                      </>
+                    }
+                    descriptionWraps
+                    actionsVisible
+                    actions={
+                      canMutate ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={t("apiAccessRightsRemoveNamed", {
+                            resource: resourceName(row)
+                          })}
+                          onClick={() => setPendingRemove(row)}
+                        >
+                          {t("apiAccessRightsRemove")}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                );
+              })}
+            </List>
           )}
-        </EmptyState>
-      ) : (
-        <List aria-label={t("apiAccessRightsTitle")}>
-          {read.rows.map((row) => {
-            const given = formatDate(row.grant.createdAt, locale);
-            return (
-              <ListRow
-                key={row.grant.id}
-                data-testid="principal-right"
-                leading={<KindIcon kind={row.kind} />}
-                title={resourceName(row)}
-                chips={
-                  <>
-                    {row.place ? (
-                      <Chip size="sm">
-                        {row.place.kind === "instance"
-                          ? t("apiAccessRightsInstance")
-                          : row.place.name === undefined
-                            ? t("apiAccessRightsWorkspaceUnnamed")
-                            : t("apiAccessRightsWorkspace", { name: row.place.name })}
-                      </Chip>
-                    ) : null}
-                    {row.gone ? (
-                      <Badge tone="warning" size="sm">
-                        {t("apiAccessRightsResourceGone")}
-                      </Badge>
-                    ) : null}
-                  </>
-                }
-                description={
-                  <>
-                    {actionSentence(row.grant.action, t)}
-                    {" · "}
-                    {row.grantedBy === undefined
-                      ? t("apiAccessRightsGivenOn", { date: given })
-                      : t("apiAccessRightsGivenBy", { name: row.grantedBy, date: given })}
-                    {row.gone ? ` · ${t("apiAccessRightsResourceGoneHint")}` : null}
-                  </>
-                }
-                descriptionWraps
-                actionsVisible
-                actions={
-                  canMutate ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={t("apiAccessRightsRemoveNamed", { resource: resourceName(row) })}
-                      onClick={() => setPendingRemove(row)}
-                    >
-                      {t("apiAccessRightsRemove")}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            );
-          })}
-        </List>
+        </ReadView>
       )}
       {giving && offered ? (
         <GiveRightDialog
@@ -278,17 +278,12 @@ export function PrincipalRights({
           open
           title={t("apiAccessRightsRemoveTitle")}
           confirmLabel={t("apiAccessRightsRemove")}
-          loading={removing}
-          onConfirm={() => {
-            setRemoving(true);
-            setRemoveFailed(false);
-            onRemove(pendingRemove.grant.id)
-              .catch(() => setRemoveFailed(true))
-              .finally(() => {
-                setRemoving(false);
-                setPendingRemove(undefined);
-              });
-          }}
+          onConfirm={() =>
+            onRemove(pendingRemove.grant.id).then(
+              () => undefined,
+              () => t("apiAccessRightsRemoveFailed")
+            )
+          }
           onClose={() => setPendingRemove(undefined)}
         >
           {t("apiAccessRightsRemoveDescription", {
@@ -299,6 +294,13 @@ export function PrincipalRights({
       ) : null}
     </Section>
   );
+}
+
+/** The read of the rights as `ReadView` shows it; a forbidden read is shown before it. */
+function rightsRead(read: PrincipalRightsRead): Read<PrincipalGrantView[]> {
+  if (read.status === "failed") return { status: "error", retry: read.retry };
+  if (read.status === "ready") return { status: "ready", data: read.rows };
+  return { status: "loading" };
 }
 
 /**

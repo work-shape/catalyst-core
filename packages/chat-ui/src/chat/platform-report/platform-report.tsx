@@ -6,9 +6,8 @@ import { PLATFORM_REPORT_NOTE_MAX_LENGTH } from "@work-shape/catalyst-core";
 import {
   Button,
   Checkbox,
-  Dialog,
   Field,
-  InlineError,
+  FormDialog,
   KeyValue,
   KeyValueList,
   Textarea
@@ -134,90 +133,71 @@ function PlatformReportDialog({
           body: { ...(trimmed ? { note: trimmed } : {}), replyToMe: replyToMe && !!email }
         })
       );
-    },
-    onSuccess: onSent
+    }
   });
   const tooLong = note.trim().length > PLATFORM_REPORT_NOTE_MAX_LENGTH;
   const time = failure.at
     ? new Date(failure.at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })
     : t("platformReport.timeNow");
-  const formId = `${noteId}-form`;
   return (
-    <Dialog
+    <FormDialog
       open
       size="sm"
       title={t("platformReport.title")}
       description={t("platformReport.description")}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" disabled={send.isPending} onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button
-            type="submit"
-            form={formId}
-            disabled={send.isPending || tooLong}
-            data-testid="platform-report-send"
-          >
-            {t("platformReport.send")}
-          </Button>
-        </>
+      submitLabel={t("platformReport.send")}
+      submitDisabled={tooLong}
+      className="gap-4"
+      data-testid="platform-report-dialog"
+      onSubmit={() =>
+        tooLong
+          ? undefined
+          : send.mutateAsync().then(onSent, (error: unknown) => t(failureText(error)))
       }
+      onClose={onClose}
     >
-      <form
-        id={formId}
-        className="grid gap-4"
-        data-testid="platform-report-dialog"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!tooLong) send.mutate();
-        }}
+      <section className="grid gap-2">
+        <h3 className="text-caption font-medium text-foreground">
+          {t("platformReport.whatIsSent")}
+        </h3>
+        <KeyValueList>
+          <KeyValue label={t("platformReport.run")}>
+            <span className="font-mono text-caption">{runId}</span>
+          </KeyValue>
+          <KeyValue label={t("platformReport.errorCode")}>
+            <span className="font-mono text-caption">{failure.errorCode}</span>
+          </KeyValue>
+          <KeyValue label={t("platformReport.instance")}>{setup.instanceName}</KeyValue>
+          <KeyValue label={t("platformReport.time")}>{time}</KeyValue>
+        </KeyValueList>
+        <p className="text-caption text-muted-foreground">{t("platformReport.alsoSent")}</p>
+        <p className="text-caption text-muted-foreground">{t("platformReport.notSent")}</p>
+      </section>
+      <Field
+        id={noteId}
+        label={t("platformReport.noteLabel")}
+        hint={t("platformReport.noteHint")}
+        error={
+          tooLong
+            ? t("platformReport.noteTooLong", { max: PLATFORM_REPORT_NOTE_MAX_LENGTH })
+            : undefined
+        }
       >
-        <section className="grid gap-2">
-          <h3 className="text-caption font-medium text-foreground">
-            {t("platformReport.whatIsSent")}
-          </h3>
-          <KeyValueList>
-            <KeyValue label={t("platformReport.run")}>
-              <span className="font-mono text-caption">{runId}</span>
-            </KeyValue>
-            <KeyValue label={t("platformReport.errorCode")}>
-              <span className="font-mono text-caption">{failure.errorCode}</span>
-            </KeyValue>
-            <KeyValue label={t("platformReport.instance")}>{setup.instanceName}</KeyValue>
-            <KeyValue label={t("platformReport.time")}>{time}</KeyValue>
-          </KeyValueList>
-          <p className="text-caption text-muted-foreground">{t("platformReport.alsoSent")}</p>
-          <p className="text-caption text-muted-foreground">{t("platformReport.notSent")}</p>
-        </section>
-        <Field
-          id={noteId}
-          label={t("platformReport.noteLabel")}
-          hint={t("platformReport.noteHint")}
-          error={
-            tooLong
-              ? t("platformReport.noteTooLong", { max: PLATFORM_REPORT_NOTE_MAX_LENGTH })
-              : undefined
-          }
-        >
-          <Textarea
-            rows={3}
-            value={note}
-            data-testid="platform-report-note"
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </Field>
-        {email ? (
-          <Checkbox
-            checked={replyToMe}
-            onCheckedChange={setReplyToMe}
-            label={t("platformReport.replyToMe")}
-            description={t("platformReport.replyToMeHint", { email })}
-          />
-        ) : null}
-        {send.isError ? <InlineError>{t(failureText(send.error))}</InlineError> : null}
-      </form>
-    </Dialog>
+        <Textarea
+          rows={3}
+          value={note}
+          data-testid="platform-report-note"
+          onChange={(event) => setNote(event.target.value)}
+        />
+      </Field>
+      {email ? (
+        <Checkbox
+          checked={replyToMe}
+          onCheckedChange={setReplyToMe}
+          label={t("platformReport.replyToMe")}
+          description={t("platformReport.replyToMeHint", { email })}
+        />
+      ) : null}
+    </FormDialog>
   );
 }

@@ -13,7 +13,6 @@ import {
   DraftHeader,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  InlineError,
   LoadError,
   Tabs,
   TabsContent,
@@ -181,31 +180,32 @@ export function AppEdit({ app }: { app: string }) {
 
   const draft = asset ? appDraftRevision(asset) : undefined;
   const published = asset?.publishedRevision;
-  const run = async (failure: "publish" | "discard" | "delete", change: () => Promise<unknown>) => {
+  const failureText = (failure: "publish" | "discard" | "delete", caught: unknown): string => {
+    if (caught instanceof PendingApprovalError) return t("apps.publishPending");
+    return (
+      appPublishRefusal(caught, t)?.message ??
+      instanceSentence(caught, t) ??
+      t(
+        failure === "publish"
+          ? "apps.publishFailed"
+          : failure === "discard"
+            ? "apps.discardFailed"
+            : "apps.deleteFailed"
+      )
+    );
+  };
+  const run = async (failure: "publish", change: () => Promise<unknown>) => {
     setBusy(true);
     setError(undefined);
     try {
       await change();
       return true;
     } catch (caught) {
-      if (caught instanceof PendingApprovalError && failure === "publish") {
+      if (caught instanceof PendingApprovalError) {
         setPublishWaits(true);
         return true;
       }
-      const refusal = appPublishRefusal(caught, t);
-      setError(
-        caught instanceof PendingApprovalError
-          ? t("apps.publishPending")
-          : (refusal?.message ??
-              instanceSentence(caught, t) ??
-              t(
-                failure === "publish"
-                  ? "apps.publishFailed"
-                  : failure === "discard"
-                    ? "apps.discardFailed"
-                    : "apps.deleteFailed"
-              ))
-      );
+      setError(failureText(failure, caught));
       return false;
     } finally {
       setBusy(false);
@@ -256,15 +256,9 @@ export function AppEdit({ app }: { app: string }) {
               }
             : undefined
         }
-        onDiscard={() => {
-          setError(undefined);
-          setDiscardOpen(true);
-        }}
+        onDiscard={() => setDiscardOpen(true)}
         onRevisions={() => setRevisionsOpen(true)}
-        onDelete={() => {
-          setError(undefined);
-          setDeleteOpen(true);
-        }}
+        onDelete={() => setDeleteOpen(true)}
       >
         {publishWaits ? (
           <Banner layout="page" className="shrink-0" data-testid="app-publish-waits">
@@ -356,38 +350,31 @@ export function AppEdit({ app }: { app: string }) {
           tone="danger"
           title={t("apps.discardTitle", { name })}
           confirmLabel={t("apps.discard")}
-          loading={busy}
-          onConfirm={() => {
-            run("discard", () => writes.discardDraft(app, draft))
-              .then((done) => {
-                if (done) {
-                  closeDialogs();
-                  // The draft is another revision now: its frame loads what is published.
-                  setTurn((count) => count + 1);
-                }
-              })
-              .catch(() => undefined);
-          }}
+          onConfirm={() =>
+            writes.discardDraft(app, draft).then(
+              () => {
+                // The draft is another revision now: its frame loads what is published.
+                setTurn((count) => count + 1);
+              },
+              (caught: unknown) => failureText("discard", caught)
+            )
+          }
           onClose={closeDialogs}
         >
           {t("apps.discardBody")}
-          {error ? <InlineError className="mt-3">{error}</InlineError> : null}
         </ConfirmDialog>
       ) : null}
       {deleteOpen && asset ? (
         <AppDeleteDialog
           name={name}
-          loading={busy}
-          error={error}
-          onConfirm={() => {
-            run("delete", () => writes.remove(app, asset.revision))
-              .then((done) => {
-                if (done) {
-                  backToList();
-                }
-              })
-              .catch(() => undefined);
-          }}
+          onConfirm={() =>
+            writes.remove(app, asset.revision).then(
+              () => {
+                backToList();
+              },
+              (caught: unknown) => failureText("delete", caught)
+            )
+          }
           onClose={closeDialogs}
         />
       ) : null}

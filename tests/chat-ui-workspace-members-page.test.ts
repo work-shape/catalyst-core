@@ -105,9 +105,15 @@ describe("Workspace > Members, when a list cannot be read", () => {
     });
     try {
       await waitForText(mounted.container, said);
-      const banner = bannerSaying(mounted.container, said);
-      expect(banner.getAttribute("data-tone")).toBe("danger");
-      expect(banner.textContent).not.toContain("Mara");
+      // A danger banner (requests) or the read's load error (members).
+      const error = required(
+        [
+          ...mounted.container.querySelectorAll<HTMLElement>(
+            '[data-tone="danger"], [data-load-error]'
+          )
+        ].find((shown) => shown.textContent?.startsWith(said))
+      );
+      expect(error.textContent).not.toContain("Mara");
       const asked = mounted.calls.filter((call) => call === `GET ${path}`).length;
       await act(async () => {
         required(buttonNamed(mounted.container, "Try again")).click();

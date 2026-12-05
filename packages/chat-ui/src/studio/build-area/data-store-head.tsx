@@ -11,7 +11,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   EmptyState,
-  InlineError,
   List,
   ListRow,
   PageLead
@@ -161,18 +160,8 @@ export function DataStorePublishSection({
 }) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-  const [failure, setFailure] = useState<string>();
   const count = migrations.length;
-  const onPublish =
-    publish === undefined || agentWorking
-      ? undefined
-      : async () => {
-          setPublishing(true);
-          setFailure(await publish());
-          setPublishing(false);
-          setConfirming(false);
-        };
+  const onPublish = publish === undefined || agentWorking ? undefined : publish;
   return (
     <section className="grid min-w-0 gap-4" data-data-store-pending="">
       <Banner
@@ -203,7 +192,6 @@ export function DataStorePublishSection({
           </span>
         ) : null}
       </Banner>
-      {failure === undefined ? null : <InlineError>{failure}</InlineError>}
       {migrationsShown ? (
         <DataStoreMigrations
           migrations={migrations}
@@ -219,10 +207,7 @@ export function DataStorePublishSection({
           tone="primary"
           title={t("build.publishTitle", { name: title })}
           confirmLabel={t("build.publish")}
-          loading={publishing}
-          onConfirm={() => {
-            onPublish().catch(() => undefined);
-          }}
+          onConfirm={onPublish}
           onClose={() => setConfirming(false)}
         >
           <span data-data-store-publish-confirm="">
@@ -315,27 +300,15 @@ export function useDataStoreMenu({
   remove: (() => Promise<string | undefined>) | undefined;
   /** "Teilen…" (SHARE-1), where the store can go further up. */
   shareItem?: ReactNode;
-}): { menu: ReactNode; dialog: ReactNode; failure: ReactNode } {
+}): { menu: ReactNode; dialog: ReactNode } {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [failure, setFailure] = useState<string>();
-  const onDelete =
-    remove === undefined
-      ? undefined
-      : async () => {
-          setDeleting(true);
-          const refused = await remove();
-          setDeleting(false);
-          setOpen(false);
-          setFailure(refused);
-        };
   return {
     menu: (
       <>
         {shareItem}
         <CopyIdItem id={id} />
-        {onDelete === undefined ? null : (
+        {remove === undefined ? null : (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -350,25 +323,18 @@ export function useDataStoreMenu({
       </>
     ),
     dialog:
-      onDelete === undefined ? null : (
+      remove === undefined ? null : (
         <ConfirmDialog
           open={open}
           title={t("dataStores.deleteTitle", { name: title })}
           confirmLabel={t("configDelete")}
-          loading={deleting}
-          onConfirm={() => {
-            onDelete().catch(() => undefined);
-          }}
+          onConfirm={remove}
           onClose={() => setOpen(false)}
         >
           <span data-data-store-delete-confirm="">
             {t(published ? "dataStores.deleteDescription" : "dataStores.deleteDescriptionDraft")}
           </span>
         </ConfirmDialog>
-      ),
-    failure:
-      failure === undefined ? null : (
-        <InlineError data-data-store-delete-failed="">{failure}</InlineError>
       )
   };
 }

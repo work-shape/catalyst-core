@@ -36,7 +36,14 @@ export function UsersPage() {
     <UserAdministrationPanel
       users={usersQuery.data ?? []}
       loading={usersQuery.isLoading}
-      error={usersQuery.error ? apiErrorMessage(usersQuery.error, undefined) : undefined}
+      error={
+        usersQuery.error
+          ? apiErrorMessage(usersQuery.error, t("access.usersLoadFailed"))
+          : undefined
+      }
+      onRetry={() => {
+        usersQuery.refetch().catch(() => undefined);
+      }}
       // Changing a superadmin and giving the role stay a superadmin's (the named list, D8).
       canManageSuperadminAccess={viewerIsSuperadmin}
       canDeleteUsers={canDeleteUsers}

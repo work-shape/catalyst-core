@@ -8,7 +8,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   EmptyState,
-  FormNotice,
   InlineError,
   NotFound,
   Page,
@@ -609,15 +608,10 @@ function LoadedAssetPage({
   const [conflict, setConflict] = useState<"saved" | "deleted">();
   /** Who wrote the revision the conflict is with and when, where the instance said so. */
   const [conflictBy, setConflictBy] = useState<{ name: string; time: string }>();
-  const [reloadFailed, setReloadFailed] = useState(false);
-  const [reloading, setReloading] = useState(false);
   const [loadAsked, setLoadAsked] = useState(false);
-  const [failure, setFailure] = useState<string>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
-  const [publishing, setPublishing] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const address = { kind: entry.kind, name: stored.name };
   const readQuestion = source.publishQuestion;
@@ -737,7 +731,6 @@ function LoadedAssetPage({
           ? { name: outcome.changedBy, time: formatDateTime(outcome.changedAt, locale) }
           : undefined
       );
-      setReloadFailed(false);
       // A conflict does not say whether the asset was saved or deleted. The notice says
       // which, so the instance is asked.
       source.exists(address.kind, address.name).then(
@@ -776,7 +769,6 @@ function LoadedAssetPage({
       });
       // The change waits for an approval, and the skill the page loaded stays what is live.
       if (approvalRequestId !== undefined) {
-        setFailure(undefined);
         onRestored(undefined);
         setFiled(approvalRequestId);
         return { ok: true, filed: true };
@@ -784,7 +776,6 @@ function LoadedAssetPage({
       setFiled(undefined);
       if (draft !== undefined && draftRevision !== undefined) {
         agentDraftRead.current = draftRevision;
-        setFailure(undefined);
         onRestored(undefined);
         return { ok: true, draftRevision, ...(files ? { stored: files } : {}) };
       }
@@ -794,29 +785,25 @@ function LoadedAssetPage({
         revision,
         ...(hasDraft ? { draftRevision: revision } : {})
       });
-      setFailure(undefined);
       onRestored(undefined);
       return { ok: true, revision, ...(files ? { stored: files } : {}) };
     } catch (error) {
       return refusalOf(error);
     }
   };
-  const loadNewer = async () => {
-    setReloading(true);
+  /** Answers why the newer asset could not be loaded, which its dialog says. */
+  const loadNewer = async (): Promise<string | undefined> => {
     // A newer asset starts this page again. After any other answer it stays as it is.
     const answer = await reload().catch((): BuildAssetReload => "failed");
-    setReloading(false);
-    setLoadAsked(false);
+    if (answer === "failed") return t("build.loadNewerFailed");
     if (answer === "missing") {
       setConflict("deleted");
       setConflictBy(undefined);
-      setReloadFailed(false);
-    } else if (answer === "failed") {
-      setReloadFailed(true);
     }
+    return undefined;
   };
-  const publish = async () => {
-    setPublishing(true);
+  /** Answers why the publish did not go through, which its dialog says. */
+  const publish = async (): Promise<string | undefined> => {
     // The count and cost the dialog showed, which a Knowledge Base's publish confirms.
     const confirmation = question.status === "ready" ? question.confirmation : undefined;
     // The hand-over the question named, which Publish confirms (DS-13c).
@@ -829,36 +816,27 @@ function LoadedAssetPage({
         ...(handover ? { confirmHandover: handover } : {})
       });
       setStored({ ...stored, ...pointers });
-      setFailure(undefined);
+      return undefined;
     } catch (error) {
       const outcome = readBuildRefusal(error, t, locale, refusalPlace);
-      setFailure(
-        confirmation && confirmationOutdated(error)
-          ? t("build.publishConfirmationChanged")
-          : outcome.ok || outcome.conflict
-            ? t("build.publishFailed")
-            : outcome.refusals.map((refusal) => refusal.message).join(" ")
-      );
-    } finally {
-      setPublishing(false);
-      setPublishOpen(false);
+      return confirmation && confirmationOutdated(error)
+        ? t("build.publishConfirmationChanged")
+        : outcome.ok || outcome.conflict
+          ? t("build.publishFailed")
+          : outcome.refusals.map((refusal) => refusal.message).join(" ");
     }
   };
-  const remove = async () => {
-    setDeleting(true);
+  /** Answers why the delete was refused, which its dialog says. A conflict the page says. */
+  const remove = async (): Promise<string | undefined> => {
     try {
       await source.writes.delete({ ...address, expectedRevision: stored.revision });
       onDeleted();
+      return undefined;
     } catch (error) {
       const outcome = refusalOf(error);
-      setDeleteOpen(false);
-      setFailure(
-        outcome.ok || outcome.conflict
-          ? undefined
-          : outcome.refusals.map((refusal) => refusal.message).join(" ")
-      );
-    } finally {
-      setDeleting(false);
+      return outcome.ok || outcome.conflict
+        ? undefined
+        : outcome.refusals.map((refusal) => refusal.message).join(" ");
     }
   };
 
@@ -977,38 +955,27 @@ function LoadedAssetPage({
               {conflictBy ? t("build.conflictDeletedBy", conflictBy) : t("build.conflictDeleted")}
             </Banner>
           ) : conflict === "saved" ? (
-            <>
-              <Banner
-                tone="warning"
-                data-build-conflict="saved"
-                action={
-                  <>
-                    <Button variant="outline" size="sm" onClick={() => setLoadAsked(true)}>
-                      {t("build.loadNewer")}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      data-build-conflict-history=""
-                      onClick={() => setHistoryOpen(true)}
-                    >
-                      {t("build.openHistory")}
-                    </Button>
-                  </>
-                }
-              >
-                {conflictBy ? t("build.conflictBy", conflictBy) : t("build.conflict")}
-              </Banner>
-              {reloadFailed ? (
-                <FormNotice tone="error" data-build-reload-failed="">
-                  {t("build.loadNewerFailed")}
-                </FormNotice>
-              ) : null}
-            </>
-          ) : failure ? (
-            <FormNotice tone="error" data-build-failure="">
-              {failure}
-            </FormNotice>
+            <Banner
+              tone="warning"
+              data-build-conflict="saved"
+              action={
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setLoadAsked(true)}>
+                    {t("build.loadNewer")}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-build-conflict-history=""
+                    onClick={() => setHistoryOpen(true)}
+                  >
+                    {t("build.openHistory")}
+                  </Button>
+                </>
+              }
+            >
+              {conflictBy ? t("build.conflictBy", conflictBy) : t("build.conflict")}
+            </Banner>
           ) : filed !== undefined ? (
             <Banner
               tone="info"
@@ -1089,10 +1056,7 @@ function LoadedAssetPage({
         open={deleteOpen}
         title={t(entry.deleteTitle, { name: stored.name })}
         confirmLabel={t("configDelete")}
-        loading={deleting}
-        onConfirm={() => {
-          remove().catch(() => undefined);
-        }}
+        onConfirm={remove}
         onClose={() => setDeleteOpen(false)}
       >
         {t(entry.deleteDescription)}
@@ -1102,11 +1066,8 @@ function LoadedAssetPage({
         tone="primary"
         title={t("build.publishTitle", { name: assetConfigTitle(stored, locale) })}
         confirmLabel={t("build.publish")}
-        loading={publishing}
         confirmDisabled={publishQuestionHolds(question)}
-        onConfirm={() => {
-          publish().catch(() => undefined);
-        }}
+        onConfirm={publish}
         onClose={() => setPublishOpen(false)}
       >
         {t("build.publishDescription")}
@@ -1117,10 +1078,7 @@ function LoadedAssetPage({
         tone="primary"
         title={t("build.loadNewerTitle")}
         confirmLabel={t("build.loadNewer")}
-        loading={reloading}
-        onConfirm={() => {
-          loadNewer().catch(() => undefined);
-        }}
+        onConfirm={loadNewer}
         onClose={() => setLoadAsked(false)}
       >
         {t("build.loadNewerDescription")}

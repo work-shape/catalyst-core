@@ -23,13 +23,15 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   Select,
+  ReadView,
   SkeletonList,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
-  TableRow
+  TableRow,
+  readOf
 } from "@work-shape/catalyst-ui";
 import {
   DEFAULT_ROWS_PER_PAGE,
@@ -58,6 +60,8 @@ interface UserAdministrationPanelProps {
   users: AdministeredUser[];
   loading: boolean;
   error?: string;
+  /** Reads the users again after a failure. */
+  onRetry?(): void;
   canManageSuperadminAccess: boolean;
   /** The viewer holds `users.delete`, and the page offers to delete an account. */
   canDeleteUsers: boolean;
@@ -94,6 +98,7 @@ export function UserAdministrationPanel({
   users,
   loading,
   error,
+  onRetry,
   canManageSuperadminAccess,
   canDeleteUsers,
   mutating,
@@ -291,7 +296,8 @@ export function UserAdministrationPanel({
           }
         />
 
-        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {/* A refresh that failed leaves the users that were loaded and says so above them. */}
+        {error && users.length > 0 ? <Banner tone="danger">{error}</Banner> : null}
 
         <Card className="overflow-hidden">
           {selectedRowIds.size > 0 && listView === "users" ? (
@@ -314,111 +320,122 @@ export function UserAdministrationPanel({
             </div>
           ) : null}
 
-          {loading ? (
-            <SkeletonList className="px-4" />
-          ) : visibleUsers.length === 0 ? (
-            <EmptyState
-              layout="inline"
-              icon={<Users aria-hidden="true" />}
-              action={
-                users.length === 0 ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCreateOpen(true)}
-                  >
-                    <UserPlus aria-hidden="true" />
-                    {t("settings.userCreateFirst")}
-                  </Button>
-                ) : undefined
-              }
-            >
-              {t(users.length === 0 ? "settings.usersEmpty" : "settings.usersNoMatch")}
-            </EmptyState>
-          ) : listView === "permissions" ? (
-            <UserPermissionOverview users={visibleUsers} onSelectUser={setSelectedUserId} />
-          ) : (
-            // The name keeps its full width: Last active folds first, then Access, then
-            // Status, each into the details under the name.
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10 px-4">
-                    <Checkbox
-                      aria-label={t("settings.userSelectVisible")}
-                      checked={pageSelection}
-                      onCheckedChange={togglePageSelection}
-                    />
-                  </TableHead>
-                  <TableHead className="px-4">{t("userRightsOverviewUser")}</TableHead>
-                  <TableHead className="px-4" priority={2}>
-                    {t("settings.userAccess")}
-                  </TableHead>
-                  <TableHead className="px-4" priority={1}>
-                    {t("settings.status")}
-                  </TableHead>
-                  <TableHead className="px-4" priority={3}>
-                    {t("settings.userLastActive")}
-                  </TableHead>
-                  <TableHead className="w-8" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {pageUsers.map((user) => (
-                  <TableRow
-                    key={user.id}
-                    className="cursor-pointer"
-                    onClick={() => setSelectedUserId(user.id)}
-                  >
-                    <TableCell className="px-4" onClick={(event) => event.stopPropagation()}>
-                      <Checkbox
-                        aria-label={t("settings.userSelect", { name: user.displayLabel })}
-                        checked={selectedRowIds.has(user.id)}
-                        onCheckedChange={(checked) => toggleRowSelection(user.id, checked)}
-                      />
-                    </TableCell>
-                    <TableCell className="px-4" rowDetail>
-                      <Button
-                        variant="ghost"
-                        className="h-auto w-full min-w-0 justify-start gap-3 rounded-none px-0 py-0 text-left whitespace-normal"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setSelectedUserId(user.id);
-                        }}
+          <ReadView
+            read={readOf({
+              data: loading ? undefined : visibleUsers,
+              isError: Boolean(error) && users.length === 0,
+              refetch: () => onRetry?.()
+            })}
+            error={error}
+            loading={<SkeletonList className="px-4" />}
+            empty={
+              <EmptyState
+                layout="inline"
+                icon={<Users aria-hidden="true" />}
+                action={
+                  users.length === 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCreateOpen(true)}
+                    >
+                      <UserPlus aria-hidden="true" />
+                      {t("settings.userCreateFirst")}
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {t(users.length === 0 ? "settings.usersEmpty" : "settings.usersNoMatch")}
+              </EmptyState>
+            }
+          >
+            {() =>
+              listView === "permissions" ? (
+                <UserPermissionOverview users={visibleUsers} onSelectUser={setSelectedUserId} />
+              ) : (
+                // The name keeps its full width: Last active folds first, then Access, then
+                // Status, each into the details under the name.
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-10 px-4">
+                        <Checkbox
+                          aria-label={t("settings.userSelectVisible")}
+                          checked={pageSelection}
+                          onCheckedChange={togglePageSelection}
+                        />
+                      </TableHead>
+                      <TableHead className="px-4">{t("userRightsOverviewUser")}</TableHead>
+                      <TableHead className="px-4" priority={2}>
+                        {t("settings.userAccess")}
+                      </TableHead>
+                      <TableHead className="px-4" priority={1}>
+                        {t("settings.status")}
+                      </TableHead>
+                      <TableHead className="px-4" priority={3}>
+                        {t("settings.userLastActive")}
+                      </TableHead>
+                      <TableHead className="w-8" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pageUsers.map((user) => (
+                      <TableRow
+                        key={user.id}
+                        className="cursor-pointer"
+                        onClick={() => setSelectedUserId(user.id)}
                       >
-                        <UserAvatar displayLabel={user.displayLabel} />
-                        <span className="grid min-w-0 gap-0.5">
-                          <span className="font-medium wrap-anywhere">{user.displayLabel}</span>
-                          {user.email ? (
-                            <span className="text-caption text-muted-foreground wrap-anywhere">
-                              {user.email}
+                        <TableCell className="px-4" onClick={(event) => event.stopPropagation()}>
+                          <Checkbox
+                            aria-label={t("settings.userSelect", { name: user.displayLabel })}
+                            checked={selectedRowIds.has(user.id)}
+                            onCheckedChange={(checked) => toggleRowSelection(user.id, checked)}
+                          />
+                        </TableCell>
+                        <TableCell className="px-4" rowDetail>
+                          <Button
+                            variant="ghost"
+                            className="h-auto w-full min-w-0 justify-start gap-3 rounded-none px-0 py-0 text-left whitespace-normal"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedUserId(user.id);
+                            }}
+                          >
+                            <UserAvatar displayLabel={user.displayLabel} />
+                            <span className="grid min-w-0 gap-0.5">
+                              <span className="font-medium wrap-anywhere">{user.displayLabel}</span>
+                              {user.email ? (
+                                <span className="text-caption text-muted-foreground wrap-anywhere">
+                                  {user.email}
+                                </span>
+                              ) : null}
                             </span>
-                          ) : null}
-                        </span>
-                      </Button>
-                    </TableCell>
-                    <TableCell className="px-4">
-                      <Badge appearance="outline">
-                        {t(accessLevelLabel(rolesToAccessLevel(user.roles)))}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="px-4">
-                      <StatusBadge status={userDisplayStatus(user)} />
-                    </TableCell>
-                    <TableCell className="px-4 whitespace-nowrap text-muted-foreground">
-                      {user.lastAuthenticatedAt
-                        ? formatMomentShort(user.lastAuthenticatedAt, locale)
-                        : t("settings.never")}
-                    </TableCell>
-                    <TableCell className="px-4 text-muted-foreground">
-                      <ChevronRight size={15} aria-hidden="true" />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+                          </Button>
+                        </TableCell>
+                        <TableCell className="px-4">
+                          <Badge appearance="outline">
+                            {t(accessLevelLabel(rolesToAccessLevel(user.roles)))}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="px-4">
+                          <StatusBadge status={userDisplayStatus(user)} />
+                        </TableCell>
+                        <TableCell className="px-4 whitespace-nowrap text-muted-foreground">
+                          {user.lastAuthenticatedAt
+                            ? formatMomentShort(user.lastAuthenticatedAt, locale)
+                            : t("settings.never")}
+                        </TableCell>
+                        <TableCell className="px-4 text-muted-foreground">
+                          <ChevronRight size={15} aria-hidden="true" />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )
+            }
+          </ReadView>
 
           {!loading && visibleUsers.length > 0 && listView === "users" ? (
             <Pagination

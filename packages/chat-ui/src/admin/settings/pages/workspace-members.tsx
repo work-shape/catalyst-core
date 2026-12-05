@@ -18,9 +18,10 @@ import {
   List,
   ListRow,
   PageHeader,
+  ReadView,
   Section,
   Select,
-  SkeletonList
+  readOf
 } from "@work-shape/catalyst-ui";
 import { Trash2, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -129,18 +130,14 @@ function WorkspaceMembers({ workspace }: { workspace: CollaborationWorkspaceWith
   const clearError = () => setFailed(undefined);
   const reportError = (action: MembersAction, error: unknown) =>
     setFailed({ action, errorKey: collaborationWorkspaceErrorKey(action, error) });
+  const failureText = (action: MembersAction, errorKey: TranslationKey) =>
+    errorKey === "collaborationWorkspaceErrorNotPermitted"
+      ? refusalAskingInstanceAdmin(t(membersActions[action].refused), t, user.instanceAdminName)
+      : t(errorKey);
   const actionProblem: ActionProblem | undefined = failed && {
     section: membersActions[failed.action].section,
-    ...(failed.errorKey === "collaborationWorkspaceErrorNotPermitted"
-      ? {
-          message: refusalAskingInstanceAdmin(
-            t(membersActions[failed.action].refused),
-            t,
-            user.instanceAdminName
-          ),
-          refused: true
-        }
-      : { message: t(failed.errorKey), refused: false })
+    message: failureText(failed.action, failed.errorKey),
+    refused: failed.errorKey === "collaborationWorkspaceErrorNotPermitted"
   };
   // A refusal says whom to ask and offers no retry, which would not help; a failure offers one.
   const loadProblem = (
@@ -217,10 +214,13 @@ function WorkspaceMembers({ workspace }: { workspace: CollaborationWorkspaceWith
       }}
       onRemoveMember={(userId) => {
         clearError();
-        removeCollaborationWorkspaceMember.mutate(
-          { collaborationWorkspaceId, userId },
-          { onError: (error) => reportError("removeMember", error) }
-        );
+        return removeCollaborationWorkspaceMember
+          .mutateAsync({ collaborationWorkspaceId, userId })
+          .then(
+            () => undefined,
+            (error: unknown) =>
+              failureText("removeMember", collaborationWorkspaceErrorKey("removeMember", error))
+          );
       }}
       onApproveAccessRequest={(userId) => {
         clearError();
@@ -288,7 +288,8 @@ export function WorkspaceMembersView({
   onMemberCandidateSearchChange(query: string): void;
   onAddMember(email: string): void;
   onChangeMemberRole(userId: string, role: WorkspaceMembershipRole): void;
-  onRemoveMember(userId: string): void;
+  /** Removes a member; answers why not where it failed. */
+  onRemoveMember(userId: string): Promise<void | string>;
   onApproveAccessRequest(userId: string): void;
   onDeclineAccessRequest(userId: string): void;
 }) {
@@ -342,84 +343,93 @@ export function WorkspaceMembersView({
             onAddMember={onAddMember}
           />
         ) : null}
-        {membersLoadProblem ? (
+        {membersLoadProblem?.refused ? (
           <ProblemBanner problem={membersLoadProblem} />
-        ) : members === undefined ? (
-          <SkeletonList rows={3} />
         ) : (
-          <List>
-            {members.map((member) => {
-              const removable = isRemovable(member);
-              const memberBundles = bundles?.find((item) => item.userId === member.userId);
-              return (
-                <ListRow
-                  key={member.userId}
-                  data-testid="collaboration-workspace-member-row"
-                  leading={<Avatar kind="person" name={member.displayLabel} />}
-                  title={member.displayLabel}
-                  description={member.email ?? undefined}
-                  below={
-                    memberBundles && onTurnBundle ? (
-                      <MemberBundleSwitches
-                        name={member.displayLabel}
-                        bundles={memberBundles}
-                        pending={pending || bundlesPending}
-                        onTurn={(turn) => onTurnBundle(member.userId, turn)}
-                      />
-                    ) : undefined
-                  }
-                  time={
-                    canChangeCollaborationWorkspaceRole(actorRole)
-                      ? undefined
-                      : t(collaborationWorkspaceRoleLabelKeys[member.role])
-                  }
-                  actionsVisible
-                  actions={
-                    <>
-                      {canChangeCollaborationWorkspaceRole(actorRole) ? (
-                        <Select
-                          className="w-36"
-                          value={member.role}
-                          disabled={pending}
-                          aria-label={t("collaborationWorkspaceRoleLabel", {
-                            name: member.displayLabel
-                          })}
-                          onChange={(event) => {
-                            const role = memberRoles.find(
-                              (candidate) => candidate === event.currentTarget.value
-                            );
-                            if (role) {
-                              onChangeMemberRole(member.userId, role);
-                            }
-                          }}
-                        >
-                          {memberRoles.map((role) => (
-                            <option key={role} value={role}>
-                              {t(collaborationWorkspaceRoleLabelKeys[role])}
-                            </option>
-                          ))}
-                        </Select>
-                      ) : null}
-                      {removable ? (
-                        <IconButton
-                          label={t("collaborationWorkspaceRemoveMember", {
-                            name: member.displayLabel
-                          })}
-                          disabled={pending}
-                          onClick={() => setMemberPendingRemoval(member)}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </IconButton>
-                      ) : anyRemovable ? (
-                        // Holds the remove button's place so the role selects stay in one column.
-                        <span aria-hidden="true" className="size-8 shrink-0" />
-                      ) : null}
-                    </>
-                  }
-                />
-              );
+          <ReadView
+            read={readOf({
+              data: members,
+              isError: membersLoadProblem !== undefined,
+              refetch: () => membersLoadProblem?.retry?.()
             })}
-          </List>
+            error={membersLoadProblem?.message}
+          >
+            {(listed) => (
+              <List>
+                {listed.map((member) => {
+                  const removable = isRemovable(member);
+                  const memberBundles = bundles?.find((item) => item.userId === member.userId);
+                  return (
+                    <ListRow
+                      key={member.userId}
+                      data-testid="collaboration-workspace-member-row"
+                      leading={<Avatar kind="person" name={member.displayLabel} />}
+                      title={member.displayLabel}
+                      description={member.email ?? undefined}
+                      below={
+                        memberBundles && onTurnBundle ? (
+                          <MemberBundleSwitches
+                            name={member.displayLabel}
+                            bundles={memberBundles}
+                            pending={pending || bundlesPending}
+                            onTurn={(turn) => onTurnBundle(member.userId, turn)}
+                          />
+                        ) : undefined
+                      }
+                      time={
+                        canChangeCollaborationWorkspaceRole(actorRole)
+                          ? undefined
+                          : t(collaborationWorkspaceRoleLabelKeys[member.role])
+                      }
+                      actionsVisible
+                      actions={
+                        <>
+                          {canChangeCollaborationWorkspaceRole(actorRole) ? (
+                            <Select
+                              className="w-36"
+                              value={member.role}
+                              disabled={pending}
+                              aria-label={t("collaborationWorkspaceRoleLabel", {
+                                name: member.displayLabel
+                              })}
+                              onChange={(event) => {
+                                const role = memberRoles.find(
+                                  (candidate) => candidate === event.currentTarget.value
+                                );
+                                if (role) {
+                                  onChangeMemberRole(member.userId, role);
+                                }
+                              }}
+                            >
+                              {memberRoles.map((role) => (
+                                <option key={role} value={role}>
+                                  {t(collaborationWorkspaceRoleLabelKeys[role])}
+                                </option>
+                              ))}
+                            </Select>
+                          ) : null}
+                          {removable ? (
+                            <IconButton
+                              label={t("collaborationWorkspaceRemoveMember", {
+                                name: member.displayLabel
+                              })}
+                              disabled={pending}
+                              onClick={() => setMemberPendingRemoval(member)}
+                            >
+                              <Trash2 aria-hidden="true" />
+                            </IconButton>
+                          ) : anyRemovable ? (
+                            // Holds the remove button's place so the role selects stay in one column.
+                            <span aria-hidden="true" className="size-8 shrink-0" />
+                          ) : null}
+                        </>
+                      }
+                    />
+                  );
+                })}
+              </List>
+            )}
+          </ReadView>
         )}
       </section>
       {/* Requests show only while somebody asks, or when they could not be read. */}
@@ -484,11 +494,7 @@ export function WorkspaceMembersView({
           open
           title={t("collaborationWorkspaceRemoveMemberTitle")}
           confirmLabel={t("collaborationWorkspaceRemoveMemberConfirm")}
-          loading={pending}
-          onConfirm={() => {
-            setMemberPendingRemoval(undefined);
-            onRemoveMember(memberPendingRemoval.userId);
-          }}
+          onConfirm={() => onRemoveMember(memberPendingRemoval.userId)}
           onClose={() => setMemberPendingRemoval(undefined)}
         >
           {t("collaborationWorkspaceRemoveMemberDescription", {

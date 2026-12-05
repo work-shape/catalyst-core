@@ -5,10 +5,10 @@ import {
   Button,
   Card,
   EmptyState,
-  InlineError,
+  ReadView,
+  readOf,
   Section,
-  ServiceMark,
-  SkeletonList
+  ServiceMark
 } from "@work-shape/catalyst-ui";
 import { usePersonalConnectionsQuery } from "../../shared/api/personal-connections";
 import { useTranslation } from "../../shared/i18n";
@@ -118,60 +118,51 @@ export function MyConnectionsSection({
     ) : undefined;
   const content = (
     <>
-      {query.isPending ? (
-        <SkeletonList rows={3} />
-      ) : query.isError ? (
-        <InlineError className="flex flex-wrap items-center justify-between gap-2">
-          <span>{t("personalConnections.loadFailed")}</span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              query.refetch().catch(() => undefined);
-            }}
-          >
-            {t("tryAgain")}
-          </Button>
-        </InlineError>
-      ) : cards.length === 0 ? (
-        <EmptyState layout="inline" data-my-connections-empty="">
-          {t(mayAdd ? "myConnections.emptyMayAdd" : "myConnections.empty")}
-        </EmptyState>
-      ) : (
-        <ul className="grid min-w-0 gap-3" aria-label={t("myConnections.title")}>
-          {cards.map((card) => (
-            <li
-              key={card.kind === "offer" ? `offer:${card.entry.id}` : card.row.name}
-              className="min-w-0"
-            >
-              {card.kind === "account" ? (
-                <AccountCard connection={card.row} {...(browser ? { browser } : {})} />
-              ) : card.kind === "mailbox" ? (
-                <OwnMailboxCard row={card.row} />
-              ) : card.kind === "own" ? (
-                <OwnServerCard
-                  row={card.row}
-                  entry={card.entry}
-                  {...(browser ? { browser } : {})}
-                />
-              ) : (
-                <OfferCard
-                  entry={card.entry}
-                  onConnect={() =>
-                    openAdd({
-                      initial: {
-                        url: card.entry.url,
-                        title: offerText(card.entry.title, locale),
-                        entry: card.entry.id
-                      }
-                    })
-                  }
-                />
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ReadView
+        read={readOf(query, () => cards)}
+        error={t("personalConnections.loadFailed")}
+        empty={
+          <EmptyState layout="inline" data-my-connections-empty="">
+            {t(mayAdd ? "myConnections.emptyMayAdd" : "myConnections.empty")}
+          </EmptyState>
+        }
+      >
+        {(listed) => (
+          <ul className="grid min-w-0 gap-3" aria-label={t("myConnections.title")}>
+            {listed.map((card) => (
+              <li
+                key={card.kind === "offer" ? `offer:${card.entry.id}` : card.row.name}
+                className="min-w-0"
+              >
+                {card.kind === "account" ? (
+                  <AccountCard connection={card.row} {...(browser ? { browser } : {})} />
+                ) : card.kind === "mailbox" ? (
+                  <OwnMailboxCard row={card.row} />
+                ) : card.kind === "own" ? (
+                  <OwnServerCard
+                    row={card.row}
+                    entry={card.entry}
+                    {...(browser ? { browser } : {})}
+                  />
+                ) : (
+                  <OfferCard
+                    entry={card.entry}
+                    onConnect={() =>
+                      openAdd({
+                        initial: {
+                          url: card.entry.url,
+                          title: offerText(card.entry.title, locale),
+                          entry: card.entry.id
+                        }
+                      })
+                    }
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ReadView>
       {adding ? (
         <OwnServerAddDialog
           key={adding.key}

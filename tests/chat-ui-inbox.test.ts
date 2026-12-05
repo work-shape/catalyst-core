@@ -376,9 +376,18 @@ describe("inbox item", () => {
       )
     );
     expect(named).toContain("Mara Lindqvist");
-    expect(state({ status: "error", onRetry: () => undefined })).toContain(
-      ">Erneut versuchen</button>"
+    // The retry is the library's, in the labels of the reader's language.
+    const failed = render(
+      createElement(
+        UiRoot,
+        { mode: "light", labels: uiLabelsDe },
+        createElement(InboxItemView, {
+          state: { status: "error", onRetry: () => undefined },
+          actions: idleActions
+        })
+      )
     );
+    expect(failed).toContain(">Erneut versuchen</button>");
   });
 });
 

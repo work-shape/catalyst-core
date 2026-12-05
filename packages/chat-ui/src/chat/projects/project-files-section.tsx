@@ -10,10 +10,10 @@ import {
   FilePicker,
   FormNotice,
   IconButton,
-  InlineError,
   List,
   ListRow,
-  SkeletonList,
+  readOf,
+  ReadView,
   type BadgeTone
 } from "@work-shape/catalyst-ui";
 import { useProjectFilesQuery, useProjectFileWrites } from "../../shared/api/project-files";
@@ -329,55 +329,44 @@ function ProjectFilesBody({
         </div>
       </div>
       {refusal ? <FormNotice tone="error">{refusal}</FormNotice> : null}
-      {files.isPending ? (
-        <SkeletonList rows={3} />
-      ) : files.isError ? (
-        <InlineError className="flex flex-wrap items-center justify-between gap-2">
-          <span>{t("projectFiles.listFailed")}</span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              files.refetch().catch(() => undefined);
+      <ReadView
+        read={readOf(files, (data) => data.items)}
+        error={t("projectFiles.listFailed")}
+        empty={<EmptyState>{t("projectFiles.empty")}</EmptyState>}
+      >
+        {(items) => (
+          <ProjectFileTree
+            files={items}
+            selectedPath={openPath}
+            onOpen={(file) => setOpenPath(file.path)}
+            onMove={(path, toFolder) => {
+              drop(path, toFolder).catch(() => undefined);
             }}
-          >
-            {t("tryAgain")}
-          </Button>
-        </InlineError>
-      ) : files.data.items.length === 0 ? (
-        <EmptyState>{t("projectFiles.empty")}</EmptyState>
-      ) : (
-        <ProjectFileTree
-          files={files.data.items}
-          selectedPath={openPath}
-          onOpen={(file) => setOpenPath(file.path)}
-          onMove={(path, toFolder) => {
-            drop(path, toFolder).catch(() => undefined);
-          }}
-          fileActions={(file: ProjectFileView) => (
-            <IconButton
-              size="sm"
-              label={t("projectFiles.download")}
-              onClick={() => {
-                downloadProjectFile(client, project.id, file.path).catch(() =>
-                  setRefusal(t("projectFiles.actionFailed"))
-                );
-              }}
-            >
-              <Download aria-hidden="true" />
-            </IconButton>
-          )}
-          folderActions={(path) => (
-            <IconButton
-              size="sm"
-              label={t("projectFiles.renameFolder")}
-              onClick={() => setMovingFolder(path)}
-            >
-              <Pencil aria-hidden="true" />
-            </IconButton>
-          )}
-        />
-      )}
+            fileActions={(file: ProjectFileView) => (
+              <IconButton
+                size="sm"
+                label={t("projectFiles.download")}
+                onClick={() => {
+                  downloadProjectFile(client, project.id, file.path).catch(() =>
+                    setRefusal(t("projectFiles.actionFailed"))
+                  );
+                }}
+              >
+                <Download aria-hidden="true" />
+              </IconButton>
+            )}
+            folderActions={(path) => (
+              <IconButton
+                size="sm"
+                label={t("projectFiles.renameFolder")}
+                onClick={() => setMovingFolder(path)}
+              >
+                <Pencil aria-hidden="true" />
+              </IconButton>
+            )}
+          />
+        )}
+      </ReadView>
       <FileDropZone
         disabled={busy}
         className="py-4"

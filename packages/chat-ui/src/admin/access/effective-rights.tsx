@@ -4,13 +4,13 @@ import type { HolderRights } from "@work-shape/catalyst-api-client";
 import {
   Badge,
   Banner,
-  Button,
   Card,
   CardContent,
   CardHeader,
   CardTitle,
   EmptyState,
-  SkeletonList
+  ReadView,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import { useHolderRightsQuery } from "./access-queries";
@@ -145,26 +145,16 @@ export function UserEffectiveRightsCard({ holderId }: { holderId: string }) {
         <p className="text-sm text-muted-foreground">
           {t("access.effectiveDescription")} {t("access.effectiveAppsNote")}
         </p>
-        {query.data ? (
-          <EffectiveRights rights={query.data} />
-        ) : query.error ? (
-          <Banner
-            tone="danger"
-            action={
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void query.refetch().catch(() => undefined)}
-              >
-                {t("tryAgain")}
-              </Button>
-            }
-          >
-            {t("access.effectiveLoadFailed")}
-          </Banner>
-        ) : (
-          <SkeletonList rows={3} />
-        )}
+        <ReadView
+          read={readOf({
+            data: query.data,
+            isError: query.isError && query.data === undefined,
+            refetch: query.refetch
+          })}
+          error={t("access.effectiveLoadFailed")}
+        >
+          {(rights) => <EffectiveRights rights={rights} />}
+        </ReadView>
       </CardContent>
     </Card>
   );

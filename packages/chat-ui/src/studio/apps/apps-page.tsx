@@ -18,9 +18,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   IconButton,
-  InlineError,
+  LoadError,
   Page,
   PageHeader,
+  ReadView,
   SkeletonList
 } from "@work-shape/catalyst-ui";
 import { instanceSentence } from "../build-area/build-refusals";
@@ -29,6 +30,7 @@ import { formatDateTime } from "../../shared/locale-format";
 import { useTranslation } from "../../shared/i18n";
 import { BuildWithAgentDialog } from "../build-with-agent-dialog";
 import { BuildWithAgentEmptyState, type BuildWithAgentCopy } from "../build-with-agent-empty";
+import { pagedRead } from "../paged-read";
 import { RouteLink } from "../route-link";
 import type { WorkspaceRoute } from "../../shared/workspace-route";
 import {
@@ -112,8 +114,6 @@ export function AppsPage() {
   const writes = useAppWrites(workspace?.id);
   const [detailsOf, setDetailsOf] = useState<AssetSummary>();
   const [deleting, setDeleting] = useState<AssetSummary>();
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState<string>();
   const details = useApp(workspace?.id ?? "", detailsOf?.name ?? "", detailsOf !== undefined);
   const detailActions = useAppActions(detailsOf?.name ?? "", detailsOf !== undefined);
   const detailSources = useAppDataSources(detailsOf?.name ?? "", detailsOf !== undefined);
@@ -141,25 +141,16 @@ export function AppsPage() {
         // The item copies by itself and answers in place.
         break;
       case "delete":
-        setDeleteError(undefined);
         setDeleting(app);
         break;
     }
   };
-  const remove = async (app: AssetSummary) => {
-    setDeleteBusy(true);
-    setDeleteError(undefined);
-    try {
-      await writes.remove(app.name, app.revision);
-      setDeleting(undefined);
-    } catch (error) {
-      setDeleteError(
+  const remove = (app: AssetSummary) =>
+    writes.remove(app.name, app.revision).then(
+      () => undefined,
+      (error: unknown) =>
         appRefusalText(error, t) ?? instanceSentence(error, t) ?? t("apps.deleteFailed")
-      );
-    } finally {
-      setDeleteBusy(false);
-    }
-  };
+    );
 
   return (
     <>
@@ -190,11 +181,7 @@ export function AppsPage() {
       {deleting ? (
         <AppDeleteDialog
           name={appDisplayName(deleting)}
-          loading={deleteBusy}
-          error={deleteError}
-          onConfirm={() => {
-            remove(deleting).catch(() => undefined);
-          }}
+          onConfirm={() => remove(deleting)}
           onClose={() => setDeleting(undefined)}
         />
       ) : null}
@@ -269,55 +256,50 @@ export function AppsPageView({
             // answered with none. While it loads, New stands: making one never waits for the list.
             primaryAction={rows?.length === 0 ? undefined : newButton}
           />
-          {list.failed ? (
-            <InlineError className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <span>{t("apps.listFailed")}</span>
-              <Button variant="outline" size="sm" onClick={list.retry}>
-                {t("tryAgain")}
-              </Button>
-            </InlineError>
+          {/* A page that failed after others were read leaves them in sight. */}
+          {list.failed && rows !== undefined ? (
+            <LoadError className="mb-4" onRetry={list.retry}>
+              {t("apps.listFailed")}
+            </LoadError>
           ) : null}
-          {rows === undefined ? (
-            list.failed ? null : (
-              <SkeletonList rows={4} />
-            )
-          ) : rows.length === 0 ? (
-            <BuildWithAgentEmptyState
-              icon={<LayoutGrid aria-hidden="true" />}
-              readerText="apps.emptyReadOnly"
-              copy={APP_BUILD}
-              {...(onNew && rights.write ? { onBuild: onNew } : {})}
-            />
-          ) : (
-            <div className="grid min-w-0 gap-4">
-              <ul aria-label={t("apps.title")} className="grid grid-cols-1 gap-4 @2xl:grid-cols-2">
-                {rows.map((app) => (
-                  <li key={app.name} className="flex min-w-0">
-                    <AppCard
-                      app={app}
-                      workspace={workspace}
-                      rights={appRightsOn(rights, app)}
-                      now={now}
-                      locale={locale}
-                      onOpenRoute={onOpenRoute}
-                      onAction={onAction}
-                      {...(renaming?.app === app.name ? { titleEditor: renaming.field } : {})}
-                    />
-                  </li>
-                ))}
-              </ul>
-              {list.hasMore ? (
-                <Button
-                  variant="outline"
-                  className="justify-self-start"
-                  loading={list.loadingMore}
-                  onClick={list.loadMore}
+          <div className="grid min-w-0 gap-4">
+            <ReadView
+              read={pagedRead({ ...list, failed: list.failed && rows === undefined }, rows)}
+              error={t("apps.listFailed")}
+              loading={<SkeletonList rows={4} />}
+              empty={
+                <BuildWithAgentEmptyState
+                  icon={<LayoutGrid aria-hidden="true" />}
+                  readerText="apps.emptyReadOnly"
+                  copy={APP_BUILD}
+                  {...(onNew && rights.write ? { onBuild: onNew } : {})}
+                />
+              }
+              moreLabel={t("apps.showMore")}
+            >
+              {(listed) => (
+                <ul
+                  aria-label={t("apps.title")}
+                  className="grid grid-cols-1 gap-4 @2xl:grid-cols-2"
                 >
-                  {t("apps.showMore")}
-                </Button>
-              ) : null}
-            </div>
-          )}
+                  {listed.map((app) => (
+                    <li key={app.name} className="flex min-w-0">
+                      <AppCard
+                        app={app}
+                        workspace={workspace}
+                        rights={appRightsOn(rights, app)}
+                        now={now}
+                        locale={locale}
+                        onOpenRoute={onOpenRoute}
+                        onAction={onAction}
+                        {...(renaming?.app === app.name ? { titleEditor: renaming.field } : {})}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </ReadView>
+          </div>
         </Page>
       </div>
       {briefing && onNew ? (

@@ -1,12 +1,12 @@
-import { useState } from "react";
 import {
   ConfirmDialog,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  InlineError,
   List,
   ListRow,
-  SkeletonList
+  ReadView,
+  SkeletonList,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
 import { instanceSentence } from "../build-area/build-refusals";
@@ -52,8 +52,6 @@ export function WorkflowRemoveDialog({
 }) {
   const { t } = useTranslation();
   const { question, remove } = useWorkflowRemoval(workflow, true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
   const answer = question.data;
   return (
     <ConfirmDialog
@@ -61,30 +59,28 @@ export function WorkflowRemoveDialog({
       tone="danger"
       title={t("workflows.remove.title", { name })}
       confirmLabel={t("workflows.remove.confirm")}
-      loading={busy}
       confirmDisabled={answer === undefined}
       onConfirm={() => {
-        if (answer === undefined) return;
-        setBusy(true);
-        setError(undefined);
-        remove(answer.revision)
-          .then(onRemoved)
-          .catch((failure: unknown) => {
-            setError(instanceSentence(failure, t) ?? t("workflows.remove.failed"));
-          })
-          .finally(() => setBusy(false));
+        if (answer === undefined) return undefined;
+        return remove(answer.revision).then(
+          () => {
+            onRemoved();
+          },
+          (failure: unknown) => instanceSentence(failure, t) ?? t("workflows.remove.failed")
+        );
       }}
       onClose={onClose}
     >
-      <p>{t("workflows.remove.body")}</p>
-      {question.isPending ? (
-        <SkeletonList className="mt-3" rows={2} />
-      ) : question.isError ? (
-        <InlineError className="mt-3">{t("workflows.remove.readFailed")}</InlineError>
-      ) : answer ? (
-        <WorkflowRemoveKnowledge view={answer} />
-      ) : null}
-      {error ? <InlineError className="mt-3">{error}</InlineError> : null}
+      <div className="grid gap-3">
+        <p>{t("workflows.remove.body")}</p>
+        <ReadView
+          read={readOf(question)}
+          error={t("workflows.remove.readFailed")}
+          loading={<SkeletonList rows={2} />}
+        >
+          {(view) => <WorkflowRemoveKnowledge view={view} />}
+        </ReadView>
+      </div>
     </ConfirmDialog>
   );
 }
@@ -105,7 +101,7 @@ export function WorkflowRemoveKnowledge({
       ? t("workflows.remove.document")
       : t("workflows.remove.documents", { count: String(count) });
   return (
-    <div className="mt-3" data-workflow-remove-knowledge="">
+    <div data-workflow-remove-knowledge="">
       <p>{t("workflows.remove.knowledgeLead")}</p>
       <List className="mt-2" aria-label={t("workflows.remove.knowledgeLabel")}>
         {view.knowledgeBases.map((base) => (

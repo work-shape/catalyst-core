@@ -3,10 +3,10 @@ import type { AppAction } from "@work-shape/catalyst-api-client";
 import {
   Button,
   EmptyState,
-  InlineError,
   Page,
+  ReadView,
   RunLiveOnce,
-  SkeletonList,
+  SaveNote,
   Table,
   TableBody,
   TableCell,
@@ -14,7 +14,10 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  TargetBadge
+  TargetBadge,
+  useRowSave,
+  type Read,
+  type RowSave
 } from "@work-shape/catalyst-ui";
 import { instanceSentence } from "../build-area/build-refusals";
 import { useTranslation } from "../../shared/i18n";
@@ -53,26 +56,21 @@ export function AppDraftActions({
   const read = useAppActions(app, true);
   const reload = useAppActionsReload(app);
   const [tested, setTested] = useState<AppAction>();
-  const [switching, setSwitching] = useState<string>();
-  const [failed, setFailed] = useState<{ action: string; message: string }>();
+  const rows = useRowSave();
   const switchOn = (action: AppAction) => {
     if (read.status !== "ready") {
       return;
     }
-    setSwitching(action.name);
-    setFailed(undefined);
-    writes
-      .runLiveOnce(app, action.name, read.revision)
-      .catch((caught: unknown) =>
-        setFailed({
-          action: action.name,
-          message:
-            apiErrorCode(caught) === "REVISION_CONFLICT"
-              ? t("apps.liveOnceStale")
-              : (instanceSentence(caught, t) ?? t("apps.liveOnceFailed"))
-        })
+    const revision = read.revision;
+    rows.save(action.name, () =>
+      writes.runLiveOnce(app, action.name, revision).then(
+        () => undefined,
+        (caught: unknown) =>
+          apiErrorCode(caught) === "REVISION_CONFLICT"
+            ? t("apps.liveOnceStale")
+            : (instanceSentence(caught, t) ?? t("apps.liveOnceFailed"))
       )
-      .finally(() => setSwitching(undefined));
+    );
   };
   return (
     <>
@@ -80,7 +78,7 @@ export function AppDraftActions({
         read={read}
         rights={rights}
         onTest={setTested}
-        liveOnce={{ switching, failed, switchOn }}
+        liveOnce={{ rows, switchOn }}
       />
       {tested ? (
         <ActionTestDialog
@@ -94,10 +92,9 @@ export function AppDraftActions({
   );
 }
 
-/** "Run live once" on the rows of a draft: which one is being switched, and which failed. */
+/** "Run live once" on the rows of a draft: where the switch of each stands, by its name. */
 export interface AppActionsLiveOnce {
-  switching: string | undefined;
-  failed: { action: string; message: string } | undefined;
+  rows: Pick<RowSave, "stateOf">;
   switchOn(action: AppAction): void;
 }
 
@@ -119,43 +116,48 @@ export function AppActionsView({
   liveOnce?: AppActionsLiveOnce;
 }) {
   const { t } = useTranslation();
-  if (read.status === "loading") {
-    return (
-      <ActionsPage intro>
-        <SkeletonList rows={3} />
-      </ActionsPage>
-    );
-  }
-  if (read.status === "failed") {
-    return (
-      <ActionsPage>
-        <EmptyState
-          layout="inline"
-          data-app-actions="failed"
-          action={
-            <Button variant="outline" size="sm" onClick={read.retry}>
-              {t("tryAgain")}
-            </Button>
-          }
-        >
-          {t("apps.actionsFailed")}
-        </EmptyState>
-      </ActionsPage>
-    );
-  }
-  if (read.actions.length === 0) {
-    return (
-      <ActionsPage>
-        <EmptyState layout="inline" data-app-actions="empty">
-          {t("apps.actionsEmpty")}
-        </EmptyState>
-      </ActionsPage>
-    );
-  }
+  const shown: Read<Extract<AppActionsRead, { status: "ready" }>> =
+    read.status === "failed"
+      ? { status: "error", retry: read.retry }
+      : read.status === "loading"
+        ? read
+        : { status: "ready", data: read };
+  // The line on what the list is stands over the list and over the room it loads into.
+  const intro = read.status === "loading" || (read.status === "ready" && read.actions.length > 0);
+  return (
+    <ActionsPage intro={intro}>
+      <ReadView read={shown} error={t("apps.actionsFailed")}>
+        {(ready) =>
+          ready.actions.length === 0 ? (
+            <EmptyState layout="inline" data-app-actions="empty">
+              {t("apps.actionsEmpty")}
+            </EmptyState>
+          ) : (
+            <AppActionsTable read={ready} rights={rights} onTest={onTest} liveOnce={liveOnce} />
+          )
+        }
+      </ReadView>
+    </ActionsPage>
+  );
+}
+
+/** The rows of the actions that were read. */
+function AppActionsTable({
+  read,
+  rights,
+  onTest,
+  liveOnce
+}: {
+  read: Extract<AppActionsRead, { status: "ready" }>;
+  rights: Pick<AppRights, "write">;
+  onTest(action: AppAction): void;
+  liveOnce: AppActionsLiveOnce | undefined;
+}) {
+  const { t } = useTranslation();
   // The column of the test is there only where the rows have one: no room is kept for nothing.
   const tests = appActionTestable(read.view, rights);
   return (
-    <ActionsPage intro>
+    <>
       {/* Too narrow for the columns, each action is a block with its test in reach. */}
       <Table narrow="stack" data-app-actions="ready">
         <TableHeader>
@@ -204,7 +206,7 @@ export function AppActionsView({
                       state={
                         action.target === "live"
                           ? "on"
-                          : liveOnce.switching === action.name
+                          : liveOnce.rows.stateOf(action.name).pending
                             ? "busy"
                             : "off"
                       }
@@ -212,9 +214,7 @@ export function AppActionsView({
                       onText={t("apps.liveOnceOn")}
                       onSwitchOn={() => liveOnce.switchOn(action)}
                     />
-                    {liveOnce.failed?.action === action.name ? (
-                      <InlineError>{liveOnce.failed.message}</InlineError>
-                    ) : null}
+                    <SaveNote state={liveOnce.rows.stateOf(action.name)} />
                   </div>
                 ) : null}
               </TableCell>
@@ -234,7 +234,7 @@ export function AppActionsView({
           ))}
         </TableBody>
       </Table>
-    </ActionsPage>
+    </>
   );
 }
 

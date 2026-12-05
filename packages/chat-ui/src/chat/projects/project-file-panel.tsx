@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import type {
   ApiClient,
   ProjectFilesView,
@@ -9,10 +9,10 @@ import {
   Badge,
   Button,
   ConfirmDialog,
-  Dialog,
   Drawer,
   EmptyState,
   Field,
+  FormDialog,
   FormNotice,
   InlineError,
   Input,
@@ -20,6 +20,8 @@ import {
   KeyValueList,
   List,
   ListRow,
+  readOf,
+  ReadView,
   Select,
   SkeletonList,
   Spinner
@@ -155,88 +157,95 @@ export function ProjectFileVersions({
   const versions = useProjectFileVersionsQuery(projectId, path);
   const writes = useProjectFileWrites(projectId, t("projectFiles.held"));
   const [restoring, setRestoring] = useState<number>();
-  if (versions.isPending) return <SkeletonList rows={2} />;
-  if (versions.isError) return <InlineError>{t("projectFiles.versionsFailed")}</InlineError>;
-  const { currentVersion, items } = versions.data;
-  const newest = items[0]?.version;
   return (
-    <List aria-label={t("projectFiles.versions")} data-testid="project-file-versions">
-      {items.map((version) => {
-        const current = version.version === currentVersion;
-        const restorable = !current && !version.deleted;
+    <ReadView
+      read={readOf(versions)}
+      error={t("projectFiles.versionsFailed")}
+      loading={<SkeletonList rows={2} />}
+    >
+      {({ currentVersion, items }) => {
+        const newest = items[0]?.version;
         return (
-          <ListRow
-            key={version.version}
-            size="compact"
-            data-testid="project-file-version"
-            data-version={version.version}
-            title={`${t("projectFiles.version", { version: version.version })} · ${versionAuthor(version, t)}`}
-            chips={
-              current ? (
-                <Badge size="sm">{t("projectFiles.versionCurrent")}</Badge>
-              ) : version.deleted ? (
-                <Badge size="sm" tone="danger">
-                  {t("projectFiles.versionDeleted")}
-                </Badge>
-              ) : undefined
-            }
-            description={
-              <>
-                {t(ORIGIN_KEYS[version.origin])} · {formatDateTime(version.at, locale)}
-                {version.conversationId ? (
-                  <>
-                    {" · "}
-                    {onOpenConversation ? (
+          <List aria-label={t("projectFiles.versions")} data-testid="project-file-versions">
+            {items.map((version) => {
+              const current = version.version === currentVersion;
+              const restorable = !current && !version.deleted;
+              return (
+                <ListRow
+                  key={version.version}
+                  size="compact"
+                  data-testid="project-file-version"
+                  data-version={version.version}
+                  title={`${t("projectFiles.version", { version: version.version })} · ${versionAuthor(version, t)}`}
+                  chips={
+                    current ? (
+                      <Badge size="sm">{t("projectFiles.versionCurrent")}</Badge>
+                    ) : version.deleted ? (
+                      <Badge size="sm" tone="danger">
+                        {t("projectFiles.versionDeleted")}
+                      </Badge>
+                    ) : undefined
+                  }
+                  description={
+                    <>
+                      {t(ORIGIN_KEYS[version.origin])} · {formatDateTime(version.at, locale)}
+                      {version.conversationId ? (
+                        <>
+                          {" · "}
+                          {onOpenConversation ? (
+                            <Button
+                              variant="link"
+                              size="sm"
+                              className="h-auto p-0 text-caption"
+                              onClick={() => onOpenConversation(version.conversationId ?? "")}
+                            >
+                              {t("projectFiles.fromChat")}
+                            </Button>
+                          ) : (
+                            t("projectFiles.fromChat")
+                          )}
+                        </>
+                      ) : null}
+                    </>
+                  }
+                  descriptionWraps="always"
+                  actionsVisible
+                  actions={
+                    restorable ? (
                       <Button
-                        variant="link"
+                        variant="outline"
                         size="sm"
-                        className="h-auto p-0 text-caption"
-                        onClick={() => onOpenConversation(version.conversationId ?? "")}
+                        loading={restoring === version.version}
+                        disabled={restoring !== undefined}
+                        onClick={() => {
+                          setRestoring(version.version);
+                          writes
+                            .restore({
+                              path,
+                              version: version.version,
+                              replaces: currentVersion ?? newest
+                            })
+                            .catch((error: unknown) =>
+                              onFailed(
+                                apiErrorCode(error) === "CONFLICT"
+                                  ? t("projectFiles.changedMeanwhile")
+                                  : t("projectFiles.actionFailed")
+                              )
+                            )
+                            .finally(() => setRestoring(undefined));
+                        }}
                       >
-                        {t("projectFiles.fromChat")}
+                        {t("projectFiles.restore")}
                       </Button>
-                    ) : (
-                      t("projectFiles.fromChat")
-                    )}
-                  </>
-                ) : null}
-              </>
-            }
-            descriptionWraps="always"
-            actionsVisible
-            actions={
-              restorable ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  loading={restoring === version.version}
-                  disabled={restoring !== undefined}
-                  onClick={() => {
-                    setRestoring(version.version);
-                    writes
-                      .restore({
-                        path,
-                        version: version.version,
-                        replaces: currentVersion ?? newest
-                      })
-                      .catch((error: unknown) =>
-                        onFailed(
-                          apiErrorCode(error) === "CONFLICT"
-                            ? t("projectFiles.changedMeanwhile")
-                            : t("projectFiles.actionFailed")
-                        )
-                      )
-                      .finally(() => setRestoring(undefined));
-                  }}
-                >
-                  {t("projectFiles.restore")}
-                </Button>
-              ) : undefined
-            }
-          />
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </List>
         );
-      })}
-    </List>
+      }}
+    </ReadView>
   );
 }
 
@@ -257,99 +266,71 @@ export function ProjectFileMoveDialog({
   onMoved?(to: string): void;
 }) {
   const { t } = useTranslation();
-  const formId = useId();
   const writes = useProjectFileWrites(projectId, t("projectFiles.held"));
   const files = useProjectFilesQuery(projectId);
   const folder = from?.endsWith("/") ?? false;
   const [value, setValue] = useState("");
   const [into, setInto] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
   useEffect(() => {
     setValue(from === undefined ? "" : projectFileName(from));
     setInto(from === undefined ? "" : projectParentFolder(from));
-    setError(undefined);
   }, [from]);
   // Every folder of the project, the top level first: a file goes to the top level from here.
   const targets = projectMoveTargets(files.data?.items.map((file) => file.path) ?? [], from ?? "");
   if (!targets.includes(into)) targets.push(into);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!from) return;
+  function submit() {
+    if (!from) return undefined;
     const name = value.trim().replace(/^\/+|\/+$/gu, "");
-    if (name === "") return;
+    if (name === "") return undefined;
     const target = `${into}${name}`;
     const to = folder ? `${target}/` : target;
     if (to === from) {
       onClose();
-      return;
+      return undefined;
     }
-    setPending(true);
-    setError(undefined);
-    try {
-      await writes.move({ from, to });
-      onMoved?.(to);
-      onClose();
-    } catch (failure) {
-      setError(
+    return writes.move({ from, to }).then(
+      () => onMoved?.(to),
+      (failure: unknown) =>
         apiErrorCode(failure) === "CONFLICT"
           ? t("projectFiles.renameTaken")
           : failure instanceof Error && failure.message === t("projectFiles.held")
             ? t("projectFiles.held")
             : t("projectFiles.actionFailed")
-      );
-    } finally {
-      setPending(false);
-    }
+    );
   }
 
   return (
-    <Dialog
+    <FormDialog
       open={from !== undefined}
       title={t(folder ? "projectFiles.renameFolder" : "projectFiles.renameTitle")}
+      submitLabel={t("projectFiles.renameConfirm")}
+      submitDisabled={value.trim() === ""}
+      className="gap-3"
+      onSubmit={submit}
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" form={formId} loading={pending} disabled={value.trim() === ""}>
-            {t("projectFiles.renameConfirm")}
-          </Button>
-        </>
-      }
     >
-      <form
-        id={formId}
-        className="grid gap-3"
-        onSubmit={(event) => {
-          submit(event).catch(() => undefined);
-        }}
-      >
-        <Field label={t("projectFiles.moveInto")}>
-          <Select
-            value={into}
-            data-testid="project-file-move-folder"
-            onChange={(event) => setInto(event.currentTarget.value)}
-          >
-            {targets.map((target) => (
-              <option key={target} value={target}>
-                {target === "" ? t("projectFiles.topLevel") : target.replace(/\/$/u, "")}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label={t("projectFiles.renameField")} hint={t("projectFiles.renameHint")}>
-          <Input
-            value={value}
-            data-testid="project-file-move-path"
-            onChange={(event) => setValue(event.currentTarget.value)}
-          />
-        </Field>
-        {error ? <FormNotice tone="error">{error}</FormNotice> : null}
-      </form>
-    </Dialog>
+      <Field label={t("projectFiles.moveInto")}>
+        <Select
+          value={into}
+          data-testid="project-file-move-folder"
+          onChange={(event) => setInto(event.currentTarget.value)}
+        >
+          {targets.map((target) => (
+            <option key={target} value={target}>
+              {target === "" ? t("projectFiles.topLevel") : target.replace(/\/$/u, "")}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label={t("projectFiles.renameField")} hint={t("projectFiles.renameHint")}>
+        <Input
+          value={value}
+          data-testid="project-file-move-path"
+          onChange={(event) => setValue(event.currentTarget.value)}
+        />
+      </Field>
+    </FormDialog>
   );
 }
 
@@ -379,40 +360,19 @@ export function ProjectFilePanel({
   const writes = useProjectFileWrites(projectId, t("projectFiles.held"));
   const [moving, setMoving] = useState<string>();
   const [confirm, setConfirm] = useState<"delete" | "purge">();
-  const [pending, setPending] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [notice, setNotice] = useState<string>();
   const file = path === undefined ? undefined : files?.items.find((item) => item.path === path);
   const name = path === undefined ? "" : projectFileName(path);
   useEffect(() => setNotice(undefined), [path]);
 
-  const failed = (error: unknown) =>
-    setNotice(
-      apiErrorCode(error) === "CONFLICT"
-        ? t("projectFiles.changedMeanwhile")
-        : error instanceof Error && error.message === t("projectFiles.held")
-          ? t("projectFiles.held")
-          : t("projectFiles.actionFailed")
-    );
-
-  async function run(action: "delete" | "purge") {
-    if (!path) return;
-    setPending(true);
-    try {
-      if (action === "delete") {
-        await writes.remove({ path, replaces: file?.version });
-      } else {
-        await writes.purge({ path });
-        onClose();
-      }
-      setConfirm(undefined);
-    } catch (error) {
-      setConfirm(undefined);
-      failed(error);
-    } finally {
-      setPending(false);
-    }
-  }
+  const failureText = (error: unknown) =>
+    apiErrorCode(error) === "CONFLICT"
+      ? t("projectFiles.changedMeanwhile")
+      : error instanceof Error && error.message === t("projectFiles.held")
+        ? t("projectFiles.held")
+        : t("projectFiles.actionFailed");
+  const failed = (error: unknown) => setNotice(failureText(error));
 
   return (
     <>
@@ -502,10 +462,11 @@ export function ProjectFilePanel({
         open={confirm === "delete"}
         title={t("projectFiles.deleteTitle", { name })}
         confirmLabel={t("projectFiles.delete")}
-        loading={pending}
-        onConfirm={() => {
-          run("delete").catch(() => undefined);
-        }}
+        onConfirm={() =>
+          path === undefined
+            ? undefined
+            : writes.remove({ path, replaces: file?.version }).then(() => undefined, failureText)
+        }
         onClose={() => setConfirm(undefined)}
       >
         {t("projectFiles.deleteBody")}
@@ -514,10 +475,9 @@ export function ProjectFilePanel({
         open={confirm === "purge"}
         title={t("projectFiles.purgeTitle", { name })}
         confirmLabel={t("projectFiles.purge")}
-        loading={pending}
-        onConfirm={() => {
-          run("purge").catch(() => undefined);
-        }}
+        onConfirm={() =>
+          path === undefined ? undefined : writes.purge({ path }).then(onClose, failureText)
+        }
         onClose={() => setConfirm(undefined)}
       >
         {t("projectFiles.purgeBody")}

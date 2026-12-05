@@ -2,15 +2,15 @@ import { Bot, KeyRound } from "lucide-react";
 import {
   Avatar,
   Badge,
-  Button,
   Chip,
   EmptyState,
-  InlineError,
   List,
   ListRow,
-  SkeletonList
+  ReadView,
+  SkeletonList,
+  type Read
 } from "@work-shape/catalyst-ui";
-import { principalHref } from "../../admin/access/principal-grants-model";
+import { principalHref, type ResourceHolder } from "../../admin/access/principal-grants-model";
 import { AGENTS_BUILD_PATH, useBuildNavigation } from "../../shared/build-route";
 import { useTranslation } from "../../shared/i18n";
 import { workspaceRoutePath } from "../../shared/routes";
@@ -35,63 +35,69 @@ export function KnowledgeBaseHolders({
   read: Exclude<KnowledgeHoldersRead, { status: "hidden" }>;
 }) {
   const { t } = useTranslation();
-  if (read.status === "loading") {
-    return <SkeletonList rows={2} />;
-  }
-  if (read.status === "failed") {
-    return (
-      <InlineError className="flex flex-wrap items-center justify-between gap-2">
-        <span>{t("knowledge.accessFailed")}</span>
-        <Button variant="outline" size="sm" onClick={read.retry}>
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
-  if (read.holders.length === 0) {
-    return <EmptyState layout="inline">{t("knowledge.accessEmpty")}</EmptyState>;
-  }
+  const holders: Read<ResourceHolder[]> =
+    read.status === "ready"
+      ? { status: "ready", data: read.holders }
+      : read.status === "failed"
+        ? { status: "error", retry: read.retry }
+        : { status: "loading" };
   return (
-    <List aria-label={t("knowledge.accessTitle")}>
-      {read.holders.map((holder) => {
-        if (holder.kind === "person") {
-          const name = holder.name ?? t("knowledge.accessUnknownPerson");
-          return (
-            <ListRow
-              key={holder.grantId}
-              data-holder-kind="person"
-              leading={<Avatar kind="person" size="sm" name={name} />}
-              title={name}
-              description={holder.detail}
-            />
-          );
-        }
-        const name = holder.name ?? t("knowledge.accessUnknownPrincipal");
-        return (
-          <ListRow
-            key={holder.grantId}
-            data-holder-kind="service_principal"
-            leading={
-              <Avatar kind="service" size="sm" name={name} icon={<KeyRound aria-hidden="true" />} />
+    <ReadView
+      read={holders}
+      error={t("knowledge.accessFailed")}
+      empty={t("knowledge.accessEmpty")}
+      loading={<SkeletonList rows={2} />}
+    >
+      {(listed) => (
+        <List aria-label={t("knowledge.accessTitle")}>
+          {listed.map((holder) => {
+            if (holder.kind === "person") {
+              const name = holder.name ?? t("knowledge.accessUnknownPerson");
+              return (
+                <ListRow
+                  key={holder.grantId}
+                  data-holder-kind="person"
+                  leading={<Avatar kind="person" size="sm" name={name} />}
+                  title={name}
+                  description={holder.detail}
+                />
+              );
             }
-            title={name}
-            chips={
-              <>
-                <Chip size="sm">{t("knowledge.accessServicePrincipal")}</Chip>
-                {holder.disabled ? (
-                  <Badge tone="neutral" size="sm">
-                    {t("knowledge.accessPrincipalDisabled")}
-                  </Badge>
-                ) : null}
-              </>
-            }
-            link={
-              holder.name === undefined ? undefined : <a href={servicePrincipalHref(holder.id)} />
-            }
-          />
-        );
-      })}
-    </List>
+            const name = holder.name ?? t("knowledge.accessUnknownPrincipal");
+            return (
+              <ListRow
+                key={holder.grantId}
+                data-holder-kind="service_principal"
+                leading={
+                  <Avatar
+                    kind="service"
+                    size="sm"
+                    name={name}
+                    icon={<KeyRound aria-hidden="true" />}
+                  />
+                }
+                title={name}
+                chips={
+                  <>
+                    <Chip size="sm">{t("knowledge.accessServicePrincipal")}</Chip>
+                    {holder.disabled ? (
+                      <Badge tone="neutral" size="sm">
+                        {t("knowledge.accessPrincipalDisabled")}
+                      </Badge>
+                    ) : null}
+                  </>
+                }
+                link={
+                  holder.name === undefined ? undefined : (
+                    <a href={servicePrincipalHref(holder.id)} />
+                  )
+                }
+              />
+            );
+          })}
+        </List>
+      )}
+    </ReadView>
   );
 }
 

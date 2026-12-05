@@ -8,6 +8,8 @@ import {
   KeyValue,
   KeyValueList,
   RadioGroup,
+  ReadView,
+  readOf,
   SkeletonList
 } from "@work-shape/catalyst-ui";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
@@ -265,46 +267,46 @@ export function AssetShareDialog({
               </KeyValue>
             </KeyValueList>
           )}
-          {state.status === "checking" ? (
-            <div aria-busy="true" aria-label={t("share.checking")}>
-              <SkeletonList rows={3} />
-            </div>
-          ) : state.status === "refused" ? (
+          {state.status === "refused" ? (
             <FormNotice tone="error" data-share-refused="">
               {state.message}
             </FormNotice>
-          ) : state.status === "failed" ? (
-            <FormNotice tone="error" data-share-failed="">
-              {t("share.checkFailed")}{" "}
-              <Button
-                variant="link"
-                size="sm"
-                className="px-0"
-                onClick={() => setAttempt((count) => count + 1)}
-              >
-                {t("tryAgain")}
-              </Button>
-            </FormNotice>
           ) : (
-            <>
-              <AssetShareSummary
-                check={state.check}
-                forCaller
-                confirmBreaks={
-                  <Checkbox
-                    label={t("share.breaksConfirm")}
-                    checked={breaksAccepted}
-                    onCheckedChange={setBreaksAccepted}
-                    data-share-accept-breaks=""
+            <ReadView
+              read={readOf({
+                data: state.status === "ready" ? state.check : undefined,
+                isError: state.status === "failed",
+                refetch: () => setAttempt((count) => count + 1)
+              })}
+              error={t("share.checkFailed")}
+              loading={
+                <div aria-busy="true" aria-label={t("share.checking")}>
+                  <SkeletonList rows={3} />
+                </div>
+              }
+            >
+              {(check) => (
+                <>
+                  <AssetShareSummary
+                    check={check}
+                    forCaller
+                    confirmBreaks={
+                      <Checkbox
+                        label={t("share.breaksConfirm")}
+                        checked={breaksAccepted}
+                        onCheckedChange={setBreaksAccepted}
+                        data-share-accept-breaks=""
+                      />
+                    }
                   />
-                }
-              />
-              {state.check.path === "request" ? (
-                <Banner layout="line" data-share-request="">
-                  {t("share.request")}
-                </Banner>
-              ) : null}
-            </>
+                  {check.path === "request" ? (
+                    <Banner layout="line" data-share-request="">
+                      {t("share.request")}
+                    </Banner>
+                  ) : null}
+                </>
+              )}
+            </ReadView>
           )}
           {sendFailure === undefined ? null : (
             <FormNotice tone="error" data-share-send-failed="">

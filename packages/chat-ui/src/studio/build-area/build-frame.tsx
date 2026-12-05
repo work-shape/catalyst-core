@@ -619,35 +619,27 @@ function BuildList({
   const list = source.useList(entry.kind, { text: settledText });
   // A row that offers its delete in place, such as an incomplete Connection (`rowRemovable`).
   const [removing, setRemoving] = useState<BuildAssetRow>();
-  const [removeBusy, setRemoveBusy] = useState(false);
-  const [removeError, setRemoveError] = useState<string>();
   const rowRemovable = (asset: BuildAssetRow) =>
     isEditableKind(entry) &&
     entry.rowRemovable?.(asset) === true &&
     state.canDelete &&
     (asset.allowed?.includes("delete") ?? false);
-  const removeRow = async (asset: BuildAssetRow) => {
-    setRemoveBusy(true);
-    setRemoveError(undefined);
+  /** Answers why the delete did not go through, which its dialog says. */
+  const removeRow = async (asset: BuildAssetRow): Promise<string | undefined> => {
     try {
       await source.writes.delete({
         kind: entry.kind,
         name: asset.name,
         expectedRevision: asset.revision
       });
-      setRemoving(undefined);
+      return undefined;
     } catch (error) {
       const outcome = readBuildRefusal(error, t, locale);
-      setRemoving(undefined);
-      setRemoveError(
-        outcome.ok
-          ? t("build.deleteFailed")
-          : outcome.conflict
-            ? t("build.deleteChanged")
-            : outcome.refusals.map((refusal) => refusal.message).join(" ")
-      );
-    } finally {
-      setRemoveBusy(false);
+      return outcome.ok
+        ? t("build.deleteFailed")
+        : outcome.conflict
+          ? t("build.deleteChanged")
+          : outcome.refusals.map((refusal) => refusal.message).join(" ");
     }
   };
   const scope = source.scopeOf?.(entry.kind);
@@ -823,11 +815,6 @@ function BuildList({
       <>
         {listError}
         {lead.error}
-        {removeError ? (
-          <InlineError className="mb-4" data-build-row-remove-failed="">
-            {removeError}
-          </InlineError>
-        ) : null}
         {rows === undefined || leadRows === undefined ? (
           listError ? null : (
             <SkeletonList rows={6} />
@@ -1014,10 +1001,7 @@ function BuildList({
             name: removing ? removing.title.trim() || removing.name : ""
           })}
           confirmLabel={t("configDelete")}
-          loading={removeBusy}
-          onConfirm={() => {
-            if (removing) removeRow(removing).catch(() => setRemoveBusy(false));
-          }}
+          onConfirm={() => (removing ? removeRow(removing) : undefined)}
           onClose={() => setRemoving(undefined)}
         >
           {t(editable.deleteDescription)}

@@ -29,6 +29,7 @@ import {
   cn,
   EmptyState,
   PageHeader,
+  ReadView,
   SegmentedControl,
   SegmentedControlItem,
   SkeletonPage,
@@ -42,7 +43,8 @@ import {
   Tabs,
   TabsContent,
   TabsList,
-  TabsTrigger
+  TabsTrigger,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { formatDate, formatTime } from "../../shared/locale-format";
 import { usageCaller, usageRegion, usageStatus } from "./usage-attribution-labels";
@@ -67,19 +69,13 @@ interface UsageLoadProblem {
 const USAGE_TABS = ["overview", "breakdown", "users", "recent"] as const;
 export type UsageTab = (typeof USAGE_TABS)[number];
 
-export function UsageView({
-  usage,
-  error,
-  agentLabel = () => undefined,
-  breakdown,
-  users,
-  tab,
-  onTabChange
-}: {
+export interface UsageViewProps {
   /** Absent while the summary loads. */
   usage: UsageSummary | undefined;
   /** Why the summary could not be loaded. */
   error?: UsageLoadProblem;
+  /** Reads the summary again after a failure. */
+  onRetry?(): void;
   /** The display name of an agent by its id, in the person's language. */
   agentLabel?: (agentName: string) => string | undefined;
   /** The Breakdown tab's content; without it the page has no such tab. */
@@ -92,264 +88,274 @@ export function UsageView({
   /** The open tab, where the caller keeps it; else the page keeps it, starting on Overview. */
   tab?: UsageTab;
   onTabChange?(tab: UsageTab): void;
-}) {
+}
+
+export function UsageView({ usage, error, onRetry, ...report }: UsageViewProps) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <PageHeader title={t("settings.usage")} />
+      {/* A refusal is no failure: it is said as information and offers no retry. */}
+      {error?.refused ? (
+        <Banner tone="info">{error.message}</Banner>
+      ) : (
+        <ReadView
+          read={readOf({
+            data: usage,
+            isError: error !== undefined,
+            refetch: () => onRetry?.()
+          })}
+          error={error?.message}
+          loading={<SkeletonPage />}
+        >
+          {(read) => <UsageReport usage={read} {...report} />}
+        </ReadView>
+      )}
+    </>
+  );
+}
+
+/** The summary once it was read: the month and the tabs, or one sentence where nothing was. */
+function UsageReport({
+  usage,
+  agentLabel = () => undefined,
+  breakdown,
+  users,
+  tab,
+  onTabChange
+}: Omit<UsageViewProps, "usage" | "error" | "onRetry"> & { usage: UsageSummary }) {
   const i18n = useTranslation();
   const { t, locale } = i18n;
-  const recentEvents = usage?.recentEvents ?? [];
+  const recentEvents = usage.recentEvents ?? [];
   const showWebSearchCosts = shouldShowWebSearchCosts(usage);
   const callsAndTokens = (window: UsageWindow | undefined) =>
     t("settings.usageCallsAndTokens", {
       calls: (window?.modelCallCount ?? 0).toLocaleString(locale),
       tokens: (window?.totalTokens ?? 0).toLocaleString(locale)
     });
-  const header = <PageHeader title={t("settings.usage")} />;
-  if (error) {
-    return (
-      <>
-        {header}
-        <Banner tone={error.refused ? "info" : "danger"}>{error.message}</Banner>
-      </>
-    );
-  }
-  if (!usage) {
-    return (
-      <>
-        {header}
-        <SkeletonPage />
-      </>
-    );
-  }
   // Nothing was ever recorded: the month, then one sentence, and no charts with empty axes.
   if (usage.allTime.modelCallCount === 0 && recentEvents.length === 0) {
     return (
-      <>
-        {header}
-        <div className="grid min-w-0 grid-cols-1 content-start gap-4">
-          <UsageMonthCard usage={usage} />
-          <EmptyState>{t("settings.usageMonthlyEmpty")}</EmptyState>
-        </div>
-      </>
+      <div className="grid min-w-0 grid-cols-1 content-start gap-4">
+        <UsageMonthCard usage={usage} />
+        <EmptyState>{t("settings.usageMonthlyEmpty")}</EmptyState>
+      </div>
     );
   }
   return (
-    <>
-      {header}
-      <Tabs
-        className="grid min-w-0 gap-4"
-        defaultValue="overview"
-        {...(tab === undefined ? {} : { value: tab })}
-        onValueChange={(value) => {
-          const next = USAGE_TABS.find((candidate) => candidate === value);
-          if (next) onTabChange?.(next);
-        }}
-      >
-        <TabsList label={t("usageReports.tabs")}>
-          <TabsTrigger value="overview">{t("usageReports.tabOverview")}</TabsTrigger>
-          {breakdown === undefined ? null : (
-            <TabsTrigger value="breakdown">{t("usageReports.tabBreakdown")}</TabsTrigger>
-          )}
-          {users === undefined ? null : (
-            <TabsTrigger value="users">{t("usageReports.tabUsers")}</TabsTrigger>
-          )}
-          <TabsTrigger value="recent">{t("usageReports.tabRecent")}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="overview" className="grid min-w-0 grid-cols-1 content-start gap-4">
-          <UsageMonthCard usage={usage} />
-          {usage.activity ? <UsageActivityCard activity={usage.activity} /> : null}
-          <div className="grid gap-3 md:auto-cols-fr md:grid-flow-col">
-            <UsageMetric
-              icon={<DollarSign size={15} />}
-              label={t("settings.usageBillableToday")}
-              value={formatBillableCost(usage.today.cost, i18n)}
-              detail={callsAndTokens(usage.today)}
-            />
-            {showWebSearchCosts ? (
-              <UsageMetric
-                icon={<Search size={15} />}
-                label={t("settings.usageWebSearchBillable")}
-                value={formatWebSearchBillableCost(usage.currentMonth.cost, i18n)}
-                detail={t("settings.usageSearchesMonthCount", {
-                  count: usage.currentMonth.webSearchCallCount.toLocaleString(locale)
-                })}
-              />
-            ) : null}
-            <UsageMetric
-              icon={<DollarSign size={15} />}
-              label={t("settings.usageBillableAllTime")}
-              value={formatBillableCost(usage.allTime.cost, i18n)}
-              detail={callsAndTokens(usage.allTime)}
-            />
-          </div>
-
-          <DailyUsageCard
-            days={usage.dailyUsage}
-            defaultMetric={usage.allTime.cost.complete ? "cost" : "tokens"}
+    <Tabs
+      className="grid min-w-0 gap-4"
+      defaultValue="overview"
+      {...(tab === undefined ? {} : { value: tab })}
+      onValueChange={(value) => {
+        const next = USAGE_TABS.find((candidate) => candidate === value);
+        if (next) onTabChange?.(next);
+      }}
+    >
+      <TabsList label={t("usageReports.tabs")}>
+        <TabsTrigger value="overview">{t("usageReports.tabOverview")}</TabsTrigger>
+        {breakdown === undefined ? null : (
+          <TabsTrigger value="breakdown">{t("usageReports.tabBreakdown")}</TabsTrigger>
+        )}
+        {users === undefined ? null : (
+          <TabsTrigger value="users">{t("usageReports.tabUsers")}</TabsTrigger>
+        )}
+        <TabsTrigger value="recent">{t("usageReports.tabRecent")}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="overview" className="grid min-w-0 grid-cols-1 content-start gap-4">
+        <UsageMonthCard usage={usage} />
+        {usage.activity ? <UsageActivityCard activity={usage.activity} /> : null}
+        <div className="grid gap-3 md:auto-cols-fr md:grid-flow-col">
+          <UsageMetric
+            icon={<DollarSign size={15} />}
+            label={t("settings.usageBillableToday")}
+            value={formatBillableCost(usage.today.cost, i18n)}
+            detail={callsAndTokens(usage.today)}
           />
-
-          <MonthlyHistoryCard
-            months={usage?.monthlyUsage ?? []}
-            showWebSearchCosts={showWebSearchCosts}
-          />
-
           {showWebSearchCosts ? (
-            <Card data-testid="web-search-usage">
-              <CardHeader className="p-4 pb-2">
-                <CardTitle className="text-base">{t("settings.usageWebSearchTitle")}</CardTitle>
-              </CardHeader>
-              <CardContent className="p-4 pt-2">
-                <dl className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                  <UsageStat
-                    icon={<Search size={15} />}
-                    label={t("settings.usageSearchesToday")}
-                    value={usage?.today.webSearchCallCount ?? 0}
-                  />
-                  <UsageStat
-                    icon={<Search size={15} />}
-                    label={t("settings.usageSearchesMonth")}
-                    value={usage?.currentMonth.webSearchCallCount ?? 0}
-                  />
-                  <UsageStat
-                    icon={<DollarSign size={15} />}
-                    label={t("settings.usageSearchCostToday")}
-                    value={formatWebSearchBillableCost(usage?.today.cost, i18n)}
-                  />
-                  <UsageStat
-                    icon={<DollarSign size={15} />}
-                    label={t("settings.usageSearchCostMonth")}
-                    value={formatWebSearchBillableCost(usage?.currentMonth.cost, i18n)}
-                  />
-                </dl>
-              </CardContent>
-            </Card>
+            <UsageMetric
+              icon={<Search size={15} />}
+              label={t("settings.usageWebSearchBillable")}
+              value={formatWebSearchBillableCost(usage.currentMonth.cost, i18n)}
+              detail={t("settings.usageSearchesMonthCount", {
+                count: usage.currentMonth.webSearchCallCount.toLocaleString(locale)
+              })}
+            />
           ) : null}
+          <UsageMetric
+            icon={<DollarSign size={15} />}
+            label={t("settings.usageBillableAllTime")}
+            value={formatBillableCost(usage.allTime.cost, i18n)}
+            detail={callsAndTokens(usage.allTime)}
+          />
+        </div>
 
-          <Card data-testid="configured-safeguards">
+        <DailyUsageCard
+          days={usage.dailyUsage}
+          defaultMetric={usage.allTime.cost.complete ? "cost" : "tokens"}
+        />
+
+        <MonthlyHistoryCard
+          months={usage?.monthlyUsage ?? []}
+          showWebSearchCosts={showWebSearchCosts}
+        />
+
+        {showWebSearchCosts ? (
+          <Card data-testid="web-search-usage">
             <CardHeader className="p-4 pb-2">
-              <CardTitle className="text-base">{t("settings.usageSafeguards")}</CardTitle>
-              <p className="text-caption text-muted-foreground" data-usage-safeguards-meaning="">
-                {t("settings.usageSafeguardsMeaning")}
-              </p>
+              <CardTitle className="text-base">{t("settings.usageWebSearchTitle")}</CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-2">
-              <dl className="grid gap-3 md:grid-cols-3">
+              <dl className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                 <UsageStat
-                  icon={<ShieldCheck size={15} />}
-                  label={t("settings.usageSafeguardCallsPerDay")}
-                  value={usage?.safeguards.modelCallsPerDay}
+                  icon={<Search size={15} />}
+                  label={t("settings.usageSearchesToday")}
+                  value={usage?.today.webSearchCallCount ?? 0}
                 />
                 <UsageStat
-                  icon={<ShieldCheck size={15} />}
-                  label={t("settings.usageSafeguardTokensPerDay")}
-                  value={usage?.safeguards.tokensPerDay}
+                  icon={<Search size={15} />}
+                  label={t("settings.usageSearchesMonth")}
+                  value={usage?.currentMonth.webSearchCallCount ?? 0}
                 />
                 <UsageStat
-                  icon={<ShieldCheck size={15} />}
-                  label={t("settings.usageSafeguardTokensPerMonth")}
-                  value={usage?.safeguards.tokensPerMonth}
+                  icon={<DollarSign size={15} />}
+                  label={t("settings.usageSearchCostToday")}
+                  value={formatWebSearchBillableCost(usage?.today.cost, i18n)}
+                />
+                <UsageStat
+                  icon={<DollarSign size={15} />}
+                  label={t("settings.usageSearchCostMonth")}
+                  value={formatWebSearchBillableCost(usage?.currentMonth.cost, i18n)}
                 />
               </dl>
             </CardContent>
           </Card>
+        ) : null}
+
+        <Card data-testid="configured-safeguards">
+          <CardHeader className="p-4 pb-2">
+            <CardTitle className="text-base">{t("settings.usageSafeguards")}</CardTitle>
+            <p className="text-caption text-muted-foreground" data-usage-safeguards-meaning="">
+              {t("settings.usageSafeguardsMeaning")}
+            </p>
+          </CardHeader>
+          <CardContent className="p-4 pt-2">
+            <dl className="grid gap-3 md:grid-cols-3">
+              <UsageStat
+                icon={<ShieldCheck size={15} />}
+                label={t("settings.usageSafeguardCallsPerDay")}
+                value={usage?.safeguards.modelCallsPerDay}
+              />
+              <UsageStat
+                icon={<ShieldCheck size={15} />}
+                label={t("settings.usageSafeguardTokensPerDay")}
+                value={usage?.safeguards.tokensPerDay}
+              />
+              <UsageStat
+                icon={<ShieldCheck size={15} />}
+                label={t("settings.usageSafeguardTokensPerMonth")}
+                value={usage?.safeguards.tokensPerMonth}
+              />
+            </dl>
+          </CardContent>
+        </Card>
+      </TabsContent>
+      {breakdown === undefined ? null : (
+        <TabsContent value="breakdown" className="min-w-0">
+          {breakdown}
         </TabsContent>
-        {breakdown === undefined ? null : (
-          <TabsContent value="breakdown" className="min-w-0">
-            {breakdown}
-          </TabsContent>
-        )}
-        {users === undefined ? null : (
-          <TabsContent value="users" className="min-w-0">
-            {users}
-          </TabsContent>
-        )}
-        <TabsContent value="recent" className="min-w-0">
-          <Card>
-            <CardHeader className="p-4 pb-2">
-              <CardTitle className="text-base">{t("settings.usageRecentTitle")}</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-1">
-              {recentEvents.length ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("settings.time")}</TableHead>
-                      <TableHead>{t("settings.usageCallerAndModel")}</TableHead>
-                      <TableHead>{t("usageReports.workspaceColumn")}</TableHead>
-                      <TableHead>{t("settings.usageProviderAndRegion")}</TableHead>
-                      <TableHead>{t("settings.usageTokens")}</TableHead>
-                      <TableHead>{t("settings.usageBillableAndStatus")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {recentEvents.map((event) => {
-                      const running = event.status === "pending";
-                      return (
-                        <TableRow key={event.id}>
-                          <TableCell className="whitespace-nowrap">
-                            {formatDate(event.createdAt, locale)}
-                            <TableCellDetail>{formatTime(event.createdAt, locale)}</TableCellDetail>
-                          </TableCell>
-                          <TableCell className="break-words">
-                            {usageCaller(event, t, agentLabel)}
+      )}
+      {users === undefined ? null : (
+        <TabsContent value="users" className="min-w-0">
+          {users}
+        </TabsContent>
+      )}
+      <TabsContent value="recent" className="min-w-0">
+        <Card>
+          <CardHeader className="p-4 pb-2">
+            <CardTitle className="text-base">{t("settings.usageRecentTitle")}</CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 pt-1">
+            {recentEvents.length ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("settings.time")}</TableHead>
+                    <TableHead>{t("settings.usageCallerAndModel")}</TableHead>
+                    <TableHead>{t("usageReports.workspaceColumn")}</TableHead>
+                    <TableHead>{t("settings.usageProviderAndRegion")}</TableHead>
+                    <TableHead>{t("settings.usageTokens")}</TableHead>
+                    <TableHead>{t("settings.usageBillableAndStatus")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {recentEvents.map((event) => {
+                    const running = event.status === "pending";
+                    return (
+                      <TableRow key={event.id}>
+                        <TableCell className="whitespace-nowrap">
+                          {formatDate(event.createdAt, locale)}
+                          <TableCellDetail>{formatTime(event.createdAt, locale)}</TableCellDetail>
+                        </TableCell>
+                        <TableCell className="break-words">
+                          {usageCaller(event, t, agentLabel)}
+                          <TableCellDetail>
+                            {event.billedAsFast
+                              ? t("settings.usageModelFast", { model: event.model })
+                              : event.model}
+                          </TableCellDetail>
+                        </TableCell>
+                        <TableCell className="break-words">
+                          {event.workspace === undefined
+                            ? t("usageReports.noWorkspace")
+                            : event.workspace.key === PERSONAL_WORKSPACES_KEY
+                              ? t("usageReports.personalWorkspace")
+                              : (event.workspace.name ?? t("usageReports.deletedWorkspace"))}
+                        </TableCell>
+                        <TableCell className="break-words">
+                          {event.providerId}
+                          <TableCellDetail>{usageRegion(event.region, t)}</TableCellDetail>
+                        </TableCell>
+                        <TableCell>
+                          {running
+                            ? t("settings.usageUnknown")
+                            : event.totalTokens.toLocaleString(locale)}
+                          {running || event.totalTokens === 0 ? null : (
                             <TableCellDetail>
-                              {event.billedAsFast
-                                ? t("settings.usageModelFast", { model: event.model })
-                                : event.model}
+                              {event.cachedInputTokens === undefined
+                                ? t("settings.usageCachedNotReported")
+                                : t("settings.usageCachedCount", {
+                                    count: event.cachedInputTokens.toLocaleString(locale)
+                                  })}
                             </TableCellDetail>
-                          </TableCell>
-                          <TableCell className="break-words">
-                            {event.workspace === undefined
-                              ? t("usageReports.noWorkspace")
-                              : event.workspace.key === PERSONAL_WORKSPACES_KEY
-                                ? t("usageReports.personalWorkspace")
-                                : (event.workspace.name ?? t("usageReports.deletedWorkspace"))}
-                          </TableCell>
-                          <TableCell className="break-words">
-                            {event.providerId}
-                            <TableCellDetail>{usageRegion(event.region, t)}</TableCellDetail>
-                          </TableCell>
-                          <TableCell>
-                            {running
-                              ? t("settings.usageUnknown")
-                              : event.totalTokens.toLocaleString(locale)}
-                            {running || event.totalTokens === 0 ? null : (
-                              <TableCellDetail>
-                                {event.cachedInputTokens === undefined
-                                  ? t("settings.usageCachedNotReported")
-                                  : t("settings.usageCachedCount", {
-                                      count: event.cachedInputTokens.toLocaleString(locale)
-                                    })}
-                              </TableCellDetail>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {running
-                              ? t("settings.usageUnknown")
-                              : formatBillableCost(event.cost, i18n)}
-                            {showWebSearchCosts && event.webSearchCallCount > 0 ? (
-                              <TableCellDetail>
-                                {t("settings.usageDaySearches", {
-                                  count: event.webSearchCallCount.toLocaleString(locale),
-                                  amount: formatWebSearchBillableCost(event.cost, i18n)
-                                })}
-                              </TableCellDetail>
-                            ) : null}
-                            <TableCellDetail>{usageStatus(event, t)}</TableCellDetail>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="pt-1 text-sm text-muted-foreground">
-                  {t("settings.usageRecentEmpty")}
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-    </>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {running
+                            ? t("settings.usageUnknown")
+                            : formatBillableCost(event.cost, i18n)}
+                          {showWebSearchCosts && event.webSearchCallCount > 0 ? (
+                            <TableCellDetail>
+                              {t("settings.usageDaySearches", {
+                                count: event.webSearchCallCount.toLocaleString(locale),
+                                amount: formatWebSearchBillableCost(event.cost, i18n)
+                              })}
+                            </TableCellDetail>
+                          ) : null}
+                          <TableCellDetail>{usageStatus(event, t)}</TableCellDetail>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            ) : (
+              <p className="pt-1 text-sm text-muted-foreground">{t("settings.usageRecentEmpty")}</p>
+            )}
+          </CardContent>
+        </Card>
+      </TabsContent>
+    </Tabs>
   );
 }
 

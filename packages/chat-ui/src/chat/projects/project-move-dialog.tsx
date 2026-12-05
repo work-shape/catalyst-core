@@ -2,12 +2,11 @@ import { useEffect, useState } from "react";
 import type { ConversationListItem } from "@work-shape/catalyst-api-client";
 import {
   Banner,
-  Button,
   ConfirmDialog,
-  Dialog,
-  EmptyState,
-  FormNotice,
+  FormDialog,
   RadioGroup,
+  readOf,
+  ReadView,
   SkeletonList
 } from "@work-shape/catalyst-ui";
 import { useProjectsQuery, useSetConversationProjectMutation } from "../../shared/api/projects";
@@ -38,10 +37,14 @@ export function ProjectChangeDialogs({
   const mutation = useSetConversationProjectMutation(t("projects.held"));
   const close = () => {
     if (mutation.isPending) return;
-    mutation.reset();
     onClose();
   };
   const title = change ? conversationTitle(change.conversation.title, t) : "";
+  // Closes at once: the dialog's own close still sees the move on its way.
+  const move = (conversationId: string, projectId: string | null, hideFromOthers = false) =>
+    mutation
+      .mutateAsync({ conversationId, projectId, ...(hideFromOthers ? { hideFromOthers } : {}) })
+      .then(onClose, () => t("projects.moveFailed"));
 
   return (
     <>
@@ -50,38 +53,20 @@ export function ProjectChangeDialogs({
         conversation={change?.kind === "move" ? change.conversation : undefined}
         title={title}
         workspaceName={workspaceName}
-        pending={mutation.isPending}
-        failed={mutation.isError}
         onClose={close}
-        onMove={(conversationId, projectId, hideFromOthers) =>
-          mutation.mutate(
-            { conversationId, projectId, ...(hideFromOthers ? { hideFromOthers } : {}) },
-            { onSuccess: onClose }
-          )
-        }
+        onMove={move}
       />
       <ConfirmDialog
         open={change?.kind === "remove"}
         title={t("projects.removeTitle", { title })}
         confirmLabel={t("projects.removeMenuItem")}
         tone="primary"
-        loading={mutation.isPending}
-        onConfirm={() => {
-          if (change?.kind === "remove") {
-            mutation.mutate(
-              { conversationId: change.conversation.id, projectId: null },
-              { onSuccess: onClose }
-            );
-          }
-        }}
+        onConfirm={() =>
+          change?.kind === "remove" ? move(change.conversation.id, null) : undefined
+        }
         onClose={close}
       >
-        <div className="grid gap-3">
-          <p>{t("projects.removeBody", { workspace: workspaceName })}</p>
-          {mutation.isError ? (
-            <FormNotice tone="error">{t("projects.moveFailed")}</FormNotice>
-          ) : null}
-        </div>
+        {t("projects.removeBody", { workspace: workspaceName })}
       </ConfirmDialog>
     </>
   );
@@ -92,8 +77,6 @@ function MoveDialog({
   conversation,
   title,
   workspaceName,
-  pending,
-  failed,
   onClose,
   onMove
 }: {
@@ -101,59 +84,54 @@ function MoveDialog({
   conversation: ConversationListItem | undefined;
   title: string;
   workspaceName: string;
-  pending: boolean;
-  failed: boolean;
   onClose(): void;
-  /** `hideFromOthers`: the person saw that the others no longer read the conversation. */
-  onMove(conversationId: string, projectId: string, hideFromOthers: boolean): void;
+  /**
+   * `hideFromOthers`: the person saw that the others no longer read the conversation. Answers
+   * why the move did not go through.
+   */
+  onMove(
+    conversationId: string,
+    projectId: string,
+    hideFromOthers: boolean
+  ): Promise<void | string>;
 }) {
   const { t } = useTranslation();
   const [projectId, setProjectId] = useState<string>();
   const projects = useProjectsQuery(conversation?.collaborationWorkspaceId ?? "");
-  const destinations = (projects.data ?? []).filter(
-    (project) => project.id !== conversation?.projectId
-  );
-  const destination = destinations.find((project) => project.id === projectId);
+  const others = (items: NonNullable<typeof projects.data>) =>
+    items.filter((project) => project.id !== conversation?.projectId);
+  const destination = others(projects.data ?? []).find((project) => project.id === projectId);
 
   useEffect(() => {
     if (!open) setProjectId(undefined);
   }, [open]);
 
   return (
-    <Dialog
+    <FormDialog
       open={open}
       title={t("projects.moveTitle")}
       description={t("projects.moveDescription", { workspace: workspaceName, title })}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={pending}>
-            {t("projects.cancel")}
-          </Button>
-          <Button
-            loading={pending}
-            disabled={!destination || !conversation}
-            onClick={() => {
-              if (destination && conversation) {
-                onMove(
-                  conversation.id,
-                  destination.id,
-                  destination.audience === "private" && conversation.visibility === "workspace"
-                );
-              }
-            }}
-          >
-            {t("projects.move")}
-          </Button>
-        </>
+      submitLabel={t("projects.move")}
+      submitDisabled={!destination || !conversation}
+      className="gap-4"
+      onSubmit={() =>
+        destination && conversation
+          ? onMove(
+              conversation.id,
+              destination.id,
+              destination.audience === "private" && conversation.visibility === "workspace"
+            )
+          : undefined
       }
+      onClose={onClose}
     >
-      <div className="grid gap-4">
-        {projects.isPending ? (
-          <SkeletonList rows={2} />
-        ) : destinations.length === 0 ? (
-          <EmptyState layout="inline">{t("projects.moveNone")}</EmptyState>
-        ) : (
+      <ReadView
+        read={readOf(projects, others)}
+        error={t("projects.listFailed")}
+        empty={t("projects.moveNone")}
+        loading={<SkeletonList rows={2} />}
+      >
+        {(destinations) => (
           <RadioGroup
             label={t("projects.title")}
             labelHidden
@@ -170,20 +148,19 @@ function MoveDialog({
             }))}
           />
         )}
-        {destination && conversation && destination.audience !== conversation.visibility ? (
-          <Banner
-            layout="inline"
-            // Either way others' reading changes: shown to all, or hidden from those who read it.
-            tone="warning"
-            data-testid="project-move-audience"
-          >
-            {destination.audience === "workspace"
-              ? t("projects.moveShared", { workspace: workspaceName })
-              : t("projects.movePrivate", { workspace: workspaceName })}
-          </Banner>
-        ) : null}
-        {failed ? <FormNotice tone="error">{t("projects.moveFailed")}</FormNotice> : null}
-      </div>
-    </Dialog>
+      </ReadView>
+      {destination && conversation && destination.audience !== conversation.visibility ? (
+        <Banner
+          layout="inline"
+          // Either way others' reading changes: shown to all, or hidden from those who read it.
+          tone="warning"
+          data-testid="project-move-audience"
+        >
+          {destination.audience === "workspace"
+            ? t("projects.moveShared", { workspace: workspaceName })
+            : t("projects.movePrivate", { workspace: workspaceName })}
+        </Banner>
+      ) : null}
+    </FormDialog>
   );
 }

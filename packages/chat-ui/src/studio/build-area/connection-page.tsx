@@ -1,6 +1,7 @@
 // @rights-screen: included in the rights wording guard.
 import { KeyRound, Shield, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ConnectionAccess } from "@work-shape/catalyst-api-client";
 import {
   Avatar,
   Badge,
@@ -11,7 +12,6 @@ import {
   DisclosureContent,
   DisclosureTrigger,
   EmptyState,
-  InlineError,
   KeyValue,
   KeyValueList,
   List,
@@ -19,6 +19,7 @@ import {
   Page,
   PageHeader,
   PageLead,
+  ReadView,
   Section,
   SkeletonList
 } from "@work-shape/catalyst-ui";
@@ -207,44 +208,45 @@ export function ConnectionPage({
   // One test for the page: the top and the settings show the same run.
   const test = source.useTest(asset.name);
   const status = (
-    <>
-      {read.status === "loading" ? (
-        <SkeletonList rows={2} />
-      ) : read.status === "failed" ? (
-        <InlineError className="flex flex-wrap items-center justify-between gap-2">
-          <span>{read.message ?? t("connections.detailFailed")}</span>
-          <Button variant="outline" size="sm" onClick={read.retry}>
-            {t("tryAgain")}
-          </Button>
-        </InlineError>
-      ) : (
+    <ReadView
+      read={
+        read.status === "failed"
+          ? { status: "error", retry: read.retry }
+          : read.status === "loading"
+            ? read
+            : { status: "ready", data: read.detail }
+      }
+      error={(read.status === "failed" ? read.message : undefined) ?? t("connections.detailFailed")}
+      loading={<SkeletonList rows={2} />}
+    >
+      {(loaded) => (
         <ConnectionStatus
           name={asset.name}
-          detail={read.detail}
+          detail={loaded}
           needsCredential={textOf(config, "authScheme") !== AUTH_SCHEME_NONE}
           runtime={runtime}
           source={source}
           mayTest={mayChange}
           test={test}
-          signedIn={read.detail.oauth !== undefined}
+          signedIn={loaded.oauth !== undefined}
           credentialEditor={
             editing
               ? (retest) => (
                   <ConnectionSecretEditor
                     name={asset.name}
                     revision={asset.revision}
-                    secret={read.detail.secret}
+                    secret={loaded.secret}
                     source={source}
                     written={written}
                     {...(retest ? { retest } : {})}
-                    removal={{ frame: editing, config, usedBy: read.detail }}
+                    removal={{ frame: editing, config, usedBy: loaded }}
                   />
                 )
               : undefined
           }
         />
       )}
-    </>
+    </ReadView>
   );
   // The one state at the top: the sign-in of a Connection that signs in, else its key and test.
   const signInBody = !detail?.oauth ? undefined : personal ? (
@@ -853,20 +855,32 @@ function ConnectionHolders({
   principalHref(principalId: string): string;
 }) {
   const { t } = useTranslation();
-  if (read.status === "loading") {
-    return <SkeletonList rows={2} />;
-  }
-  if (read.status === "failed") {
-    return (
-      <InlineError className="flex flex-wrap items-center justify-between gap-2">
-        <span>{t("connections.accessFailed")}</span>
-        <Button variant="outline" size="sm" onClick={read.retry}>
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
-  const { roles, holders, holdersShown } = read.access;
+  return (
+    <ReadView
+      read={
+        read.status === "failed"
+          ? { status: "error", retry: read.retry }
+          : read.status === "loading"
+            ? read
+            : { status: "ready", data: read.access }
+      }
+      error={t("connections.accessFailed")}
+      loading={<SkeletonList rows={2} />}
+    >
+      {(access) => <HolderList access={access} principalHref={principalHref} />}
+    </ReadView>
+  );
+}
+
+function HolderList({
+  access,
+  principalHref
+}: {
+  access: ConnectionAccess;
+  principalHref(principalId: string): string;
+}) {
+  const { t } = useTranslation();
+  const { roles, holders, holdersShown } = access;
   // Only a reader who is shown everybody can be told that nobody holds a right.
   if (holdersShown && roles.length + holders.length === 0) {
     return <EmptyState layout="inline">{t("connections.accessEmpty")}</EmptyState>;

@@ -15,6 +15,8 @@ import {
   List,
   ListRow,
   NotFound,
+  readOf,
+  ReadView,
   Skeleton
 } from "@work-shape/catalyst-ui";
 import { useProjectFilesQuery } from "../../shared/api/project-files";
@@ -447,36 +449,26 @@ function ProjectStartChats({
 }) {
   const { t, locale } = useTranslation();
   const conversations = useProjectConversationsQuery(project);
-  if (conversations.isError) {
-    return (
-      <InlineError className="flex flex-wrap items-center justify-between gap-2">
-        <span>{t("projects.conversationsFailed")}</span>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            conversations.refetch().catch(() => undefined);
-          }}
-        >
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
-  if (!conversations.data || conversations.data.length === 0) return null;
+  // Nothing while they are read and nothing where there are none.
   return (
-    <List aria-label={t("projects.conversations")} data-testid="project-conversations">
-      {conversations.data.map((conversation) => (
-        <ListRow
-          key={conversation.id}
-          size="compact"
-          data-testid="project-conversation"
-          title={conversationTitle(conversation.title, t)}
-          time={formatDayShort(conversation.updatedAt, locale)}
-          onClick={() => onOpenConversation(conversation.id)}
-        />
-      ))}
-    </List>
+    <ReadView read={readOf(conversations)} error={t("projects.conversationsFailed")} loading={null}>
+      {(items) =>
+        items.length === 0 ? null : (
+          <List aria-label={t("projects.conversations")} data-testid="project-conversations">
+            {items.map((conversation) => (
+              <ListRow
+                key={conversation.id}
+                size="compact"
+                data-testid="project-conversation"
+                title={conversationTitle(conversation.title, t)}
+                time={formatDayShort(conversation.updatedAt, locale)}
+                onClick={() => onOpenConversation(conversation.id)}
+              />
+            ))}
+          </List>
+        )
+      }
+    </ReadView>
   );
 }
 

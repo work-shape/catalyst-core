@@ -23,6 +23,7 @@ import {
   Checkbox,
   Dialog,
   EmptyState,
+  FormDialog,
   Input,
   PageHeader,
   Select,
@@ -36,7 +37,7 @@ import {
   Textarea
 } from "@work-shape/catalyst-ui";
 import { KeyRound, Pencil, Plus, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "../../shared/i18n";
 import {
   constrainCredentialScopes,
@@ -111,8 +112,6 @@ export function ApiAccessPanel({
   const [credentialDialogOpen, setCredentialDialogOpen] = useState(false);
   const [credentialToRevoke, setCredentialToRevoke] = useState<ApiCredential>();
   const [actionError, setActionError] = useState<string>();
-  // A refused save of a dialog is said in that dialog, which stays open over the page.
-  const [dialogError, setDialogError] = useState<string>();
   // The principal a save just answered with, until the list is read again and holds it. Without
   // it the page fell back to the first principal of the old list after a create, and showed
   // that one's rights as if they were the new principal's.
@@ -126,6 +125,8 @@ export function ApiAccessPanel({
     principals.find(({ principal }) => principal.id === selectedPrincipalId) ??
     (saved?.principal.id === selectedPrincipalId ? saved : undefined) ??
     principals[0];
+
+  const editedPrincipal = principalDialog === "edit" ? selectedPrincipal?.principal : undefined;
 
   useEffect(() => {
     if (saved && principals.some(({ principal }) => principal.id === saved.principal.id)) {
@@ -275,16 +276,12 @@ export function ApiAccessPanel({
 
         {principalDialog && may.principals ? (
           <PrincipalDialog
+            key={`${principalDialog}:${editedPrincipal?.id ?? "new"}`}
             mode={principalDialog}
-            detail={principalDialog === "edit" ? selectedPrincipal : undefined}
-            pending={mutating}
-            error={dialogError}
-            onClose={() => {
-              setDialogError(undefined);
-              setPrincipalDialog(undefined);
-            }}
+            principal={editedPrincipal}
+            onClose={() => setPrincipalDialog(undefined)}
+            // A refused save is said in the dialog, which stays open over the page.
             onSubmit={async (input) => {
-              setDialogError(undefined);
               try {
                 const detail =
                   principalDialog === "edit" && selectedPrincipal
@@ -293,34 +290,25 @@ export function ApiAccessPanel({
                 setSaved(detail);
                 setSelectedPrincipalId(detail.principal.id);
                 setReveal(detail.principal.id);
-                setPrincipalDialog(undefined);
+                return undefined;
               } catch (caught) {
-                setDialogError(errorMessage(caught, t("settings.requestFailed")));
+                return errorMessage(caught, t("settings.requestFailed"));
               }
             }}
           />
         ) : null}
 
-        {credentialDialogOpen && may.keys ? (
+        {credentialDialogOpen && may.keys && selectedPrincipal ? (
           <CredentialDialog
-            open={credentialDialogOpen}
+            key={selectedPrincipal.principal.id}
             detail={selectedPrincipal}
-            pending={mutating}
-            error={dialogError}
-            onClose={() => {
-              setDialogError(undefined);
-              setCredentialDialogOpen(false);
-            }}
-            onSubmit={async (input) => {
-              if (!selectedPrincipal) return;
-              setDialogError(undefined);
-              try {
-                await onCreateCredential(selectedPrincipal.principal.id, input);
-                setCredentialDialogOpen(false);
-              } catch (caught) {
-                setDialogError(errorMessage(caught, t("settings.requestFailed")));
-              }
-            }}
+            onClose={() => setCredentialDialogOpen(false)}
+            onSubmit={(input) =>
+              onCreateCredential(selectedPrincipal.principal.id, input).then(
+                () => undefined,
+                (caught: unknown) => errorMessage(caught, t("settings.requestFailed"))
+              )
+            }
           />
         ) : null}
 
@@ -512,55 +500,20 @@ function PrincipalDetail({
   );
 }
 
+/** A new principal, or the name, status and rights of one. */
 function PrincipalDialog({
   mode,
-  detail,
-  pending,
-  error,
+  principal,
   onClose,
   onSubmit
 }: {
-  mode: "create" | "edit" | undefined;
-  detail?: ServicePrincipalDetail;
-  pending: boolean;
-  error?: string;
-  onClose(): void;
-  onSubmit(input: CreateServicePrincipalRequest | UpdateServicePrincipalRequest): Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const principal = detail?.principal;
-  return (
-    <Dialog
-      open={Boolean(mode)}
-      title={mode === "edit" ? t("apiAccessEditPrincipal") : t("apiAccessCreatePrincipal")}
-      onClose={onClose}
-    >
-      {mode ? (
-        <PrincipalForm
-          key={`${mode}:${principal?.id ?? "new"}`}
-          principal={principal}
-          pending={pending}
-          error={error}
-          onCancel={onClose}
-          onSubmit={onSubmit}
-        />
-      ) : null}
-    </Dialog>
-  );
-}
-
-function PrincipalForm({
-  principal,
-  pending,
-  error,
-  onCancel,
-  onSubmit
-}: {
+  mode: "create" | "edit";
   principal?: ServicePrincipalDetail["principal"];
-  pending: boolean;
-  error?: string;
-  onCancel(): void;
-  onSubmit(input: CreateServicePrincipalRequest | UpdateServicePrincipalRequest): Promise<void>;
+  onClose(): void;
+  /** Answers why the save did not go through, if it did not. */
+  onSubmit(
+    input: CreateServicePrincipalRequest | UpdateServicePrincipalRequest
+  ): Promise<string | undefined>;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(principal?.displayLabel ?? "");
@@ -572,17 +525,21 @@ function PrincipalForm({
     principal?.permissions ?? DEFAULT_SERVICE_PRINCIPAL_PERMISSIONS
   );
   return (
-    <form
-      className="grid gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
+    <FormDialog
+      open
+      title={mode === "edit" ? t("apiAccessEditPrincipal") : t("apiAccessCreatePrincipal")}
+      submitLabel={t("apiAccessSave")}
+      submitDisabled={!name.trim()}
+      className="gap-4"
+      onSubmit={() => {
         const common = { displayLabel: name.trim(), status, permissions };
-        void onSubmit(
+        return onSubmit(
           principal
             ? { ...common, description: optionalTrimmedValue(description) ?? null }
             : { ...common, description: optionalTrimmedValue(description) }
         );
       }}
+      onClose={onClose}
     >
       <Field label={t("apiAccessName")}>
         <Input required value={name} onChange={(event) => setName(event.target.value)} />
@@ -602,16 +559,7 @@ function PrincipalForm({
         </Select>
       </Field>
       <GrantFields permissions={permissions} onChange={setPermissions} />
-      {error ? <Banner tone="danger">{error}</Banner> : null}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          {t("cancel")}
-        </Button>
-        <Button type="submit" disabled={pending || !name.trim()}>
-          {pending ? t("saving") : t("apiAccessSave")}
-        </Button>
-      </div>
-    </form>
+    </FormDialog>
   );
 }
 
@@ -645,50 +593,16 @@ function GrantFields({
   );
 }
 
+/** A new key of the principal: its name, when it ends, and what it may do. */
 function CredentialDialog({
-  open,
   detail,
-  pending,
-  error,
   onClose,
   onSubmit
 }: {
-  open: boolean;
-  detail?: ServicePrincipalDetail;
-  pending: boolean;
-  error?: string;
-  onClose(): void;
-  onSubmit(input: CreateApiCredentialRequest): Promise<void>;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Dialog open={open} title={t("apiAccessCreateCredential")} onClose={onClose}>
-      {open && detail ? (
-        <CredentialForm
-          key={detail.principal.id}
-          detail={detail}
-          pending={pending}
-          error={error}
-          onCancel={onClose}
-          onSubmit={onSubmit}
-        />
-      ) : null}
-    </Dialog>
-  );
-}
-
-function CredentialForm({
-  detail,
-  pending,
-  error,
-  onCancel,
-  onSubmit
-}: {
   detail: ServicePrincipalDetail;
-  pending: boolean;
-  error?: string;
-  onCancel(): void;
-  onSubmit(input: CreateApiCredentialRequest): Promise<void>;
+  onClose(): void;
+  /** Answers why the key was not issued, if it was not. */
+  onSubmit(input: CreateApiCredentialRequest): Promise<string | undefined>;
 }) {
   const { t } = useTranslation();
   const allowedScopes = useMemo(
@@ -698,16 +612,22 @@ function CredentialForm({
   const [name, setName] = useState("");
   const [expiry, setExpiry] = useState("");
   const [scopes, setScopes] = useState<ApiCredentialScope[]>(allowedScopes);
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void onSubmit({
-      name: name.trim(),
-      scopes: constrainCredentialScopes(scopes, detail.principal.permissions),
-      expiresAt: expiryInputToIso(expiry)
-    });
-  }
   return (
-    <form className="grid gap-4" onSubmit={submit}>
+    <FormDialog
+      open
+      title={t("apiAccessCreateCredential")}
+      submitLabel={t("apiAccessCreateCredential")}
+      submitDisabled={!name.trim() || scopes.length === 0}
+      className="gap-4"
+      onSubmit={() =>
+        onSubmit({
+          name: name.trim(),
+          scopes: constrainCredentialScopes(scopes, detail.principal.permissions),
+          expiresAt: expiryInputToIso(expiry)
+        })
+      }
+      onClose={onClose}
+    >
       <Field label={t("apiAccessName")}>
         <Input
           required
@@ -737,16 +657,7 @@ function CredentialForm({
           />
         ))}
       </fieldset>
-      {error ? <Banner tone="danger">{error}</Banner> : null}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          {t("cancel")}
-        </Button>
-        <Button type="submit" disabled={pending || !name.trim() || scopes.length === 0}>
-          {pending ? t("saving") : t("apiAccessCreateCredential")}
-        </Button>
-      </div>
-    </form>
+    </FormDialog>
   );
 }
 

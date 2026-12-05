@@ -168,6 +168,7 @@ function BrowseCollaborationWorkspacesSurface({ onClose }: { onClose(): void }) 
       collaborationWorkspaces={directoryQuery.data ?? []}
       loading={directoryQuery.isPending}
       loadFailed={Boolean(directoryQuery.error)}
+      onRetry={() => directoryQuery.refetch()}
       errorMessage={errorMessage}
       pendingCollaborationWorkspaceId={
         requestCollaborationWorkspaceAccess.isPending

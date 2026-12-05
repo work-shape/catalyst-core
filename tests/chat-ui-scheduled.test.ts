@@ -277,9 +277,7 @@ function renderDialog(draft: Parameters<typeof ScheduledDialog>[0]["draft"]): st
       ],
       defaultAgentName: "writer",
       instanceTimeZone: "Europe/Berlin",
-      saving: false,
-      failed: false,
-      onSave: noop,
+      onSave: () => Promise.resolve(),
       onClose: noop
     })
   );

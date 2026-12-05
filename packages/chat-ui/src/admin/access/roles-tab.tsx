@@ -1,20 +1,19 @@
 // @rights-screen: included in the rights wording guard.
 import { Plus } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useState } from "react";
 import type { Role } from "@work-shape/catalyst-api-client";
 import {
   Badge,
-  Banner,
   Button,
   ConfirmDialog,
-  Dialog,
   Field,
-  FormNotice,
+  FormDialog,
   Input,
   List,
   ListRow,
+  ReadView,
   Select,
-  SkeletonList
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
 import type { ScopeNames } from "./grant-sentences";
@@ -59,8 +58,6 @@ export function RolesTab(props: RolesTabProps) {
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<Role | undefined>();
   const [deleting, setDeleting] = useState<Role | undefined>();
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [failure, setFailure] = useState<string | undefined>();
   const writesRoles = editorHolds(editor, "users.manage");
   const selected = roles?.find((role) => role.id === selectedRoleId);
 
@@ -84,16 +81,11 @@ export function RolesTab(props: RolesTabProps) {
             {...props}
             renaming={renaming}
             deleting={deleting}
-            deleteBusy={deleteBusy}
             onCloseRename={() => setRenaming(undefined)}
             onCloseDelete={() => setDeleting(undefined)}
             onDeleted={() => onSelect(undefined)}
-            setDeleteBusy={setDeleteBusy}
-            setFailure={setFailure}
           />
         }
-        failure={failure}
-        onDismissFailure={() => setFailure(undefined)}
       />
     );
   }
@@ -111,38 +103,25 @@ export function RolesTab(props: RolesTabProps) {
           {t("access.newRole")}
         </Button>
       </div>
-      {failure !== undefined ? (
-        <Banner tone="danger" onDismiss={() => setFailure(undefined)}>
-          {failure}
-        </Banner>
-      ) : null}
-      {loadFailed ? (
-        <Banner
-          tone="danger"
-          action={
-            <Button size="sm" variant="outline" onClick={onRetry}>
-              {t("tryAgain")}
-            </Button>
-          }
-        >
-          {t("access.rolesLoadFailed")}
-        </Banner>
-      ) : roles === undefined ? (
-        <SkeletonList rows={3} />
-      ) : (
-        <List aria-label={t("access.tabRoles")}>
-          {roles.map((role) => (
-            <RoleRow
-              key={role.id}
-              role={role}
-              editable={canEditRole(role, editor)}
-              onOpen={() => onSelect(role.id)}
-              onRename={() => setRenaming(role)}
-              onDelete={() => setDeleting(role)}
-            />
-          ))}
-        </List>
-      )}
+      <ReadView
+        read={readOf({ data: roles, isError: loadFailed, refetch: onRetry })}
+        error={t("access.rolesLoadFailed")}
+      >
+        {(listed) => (
+          <List aria-label={t("access.tabRoles")}>
+            {listed.map((role) => (
+              <RoleRow
+                key={role.id}
+                role={role}
+                editable={canEditRole(role, editor)}
+                onOpen={() => onSelect(role.id)}
+                onRename={() => setRenaming(role)}
+                onDelete={() => setDeleting(role)}
+              />
+            ))}
+          </List>
+        )}
+      </ReadView>
       {creating && roles !== undefined ? (
         <NewRoleDialog
           roles={roles}
@@ -159,12 +138,9 @@ export function RolesTab(props: RolesTabProps) {
         {...props}
         renaming={renaming}
         deleting={deleting}
-        deleteBusy={deleteBusy}
         onCloseRename={() => setRenaming(undefined)}
         onCloseDelete={() => setDeleting(undefined)}
         onDeleted={() => undefined}
-        setDeleteBusy={setDeleteBusy}
-        setFailure={setFailure}
       />
     </div>
   );
@@ -236,24 +212,18 @@ function RoleRow({
 function RoleDialogs({
   renaming,
   deleting,
-  deleteBusy,
   instanceAdminName,
   onUpdate,
   onDelete,
   onCloseRename,
   onCloseDelete,
-  onDeleted,
-  setDeleteBusy,
-  setFailure
+  onDeleted
 }: Pick<RolesTabProps, "instanceAdminName" | "onUpdate" | "onDelete"> & {
   renaming: Role | undefined;
   deleting: Role | undefined;
-  deleteBusy: boolean;
   onCloseRename(): void;
   onCloseDelete(): void;
   onDeleted(): void;
-  setDeleteBusy(busy: boolean): void;
-  setFailure(text: string | undefined): void;
 }) {
   const { t } = useTranslation();
   return (
@@ -271,18 +241,11 @@ function RoleDialogs({
           open
           title={t("access.deleteRoleTitle", { name: deleting.name })}
           confirmLabel={t("access.roleDelete")}
-          loading={deleteBusy}
-          onConfirm={() => {
-            setDeleteBusy(true);
-            setFailure(undefined);
-            onDelete(deleting.id)
-              .then(onDeleted)
-              .catch((error: unknown) => setFailure(roleFailureText(error, t, instanceAdminName)))
-              .finally(() => {
-                setDeleteBusy(false);
-                onCloseDelete();
-              });
-          }}
+          onConfirm={() =>
+            onDelete(deleting.id).then(onDeleted, (error: unknown) =>
+              roleFailureText(error, t, instanceAdminName)
+            )
+          }
           onClose={onCloseDelete}
         >
           {t("access.deleteRoleDescription")}
@@ -307,55 +270,33 @@ function NewRoleDialog({
   onClose(): void;
 }) {
   const { t } = useTranslation();
-  const formId = useId();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [sourceId, setSourceId] = useState(roles[0]?.id ?? "");
   const [submitted, setSubmitted] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string | undefined>();
   const source = roles.find((role) => role.id === sourceId);
   const nameMissing = name.trim() === "";
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  const submit = () => {
     setSubmitted(true);
-    setFailure(undefined);
-    if (nameMissing || source === undefined) return;
-    setSaving(true);
-    onCreate({
+    if (nameMissing || source === undefined) return undefined;
+    return onCreate({
       name: name.trim(),
       ...(description.trim() ? { description: description.trim() } : {}),
       grants: copiedGrants(source)
-    })
-      .then(onCreated)
-      .catch((error: unknown) => setFailure(roleFailureText(error, t, instanceAdminName)))
-      .finally(() => setSaving(false));
+    }).then(onCreated, (error: unknown) => roleFailureText(error, t, instanceAdminName));
   };
 
   return (
-    <Dialog
+    <FormDialog
       open
       title={t("access.newRole")}
       description={t("access.newRoleDescription")}
-      footer={
-        <>
-          {failure !== undefined ? (
-            <FormNotice tone="error" className="mr-auto">
-              {failure}
-            </FormNotice>
-          ) : null}
-          <Button variant="outline" disabled={saving} onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" form={formId} loading={saving}>
-            {t("access.roleCreate")}
-          </Button>
-        </>
-      }
+      submitLabel={t("access.roleCreate")}
+      onSubmit={submit}
       onClose={onClose}
     >
-      <form id={formId} className="grid gap-5" noValidate onSubmit={submit}>
+      <>
         <Field label={t("access.roleCopyFrom")} required>
           <Select value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
             {roles.map((role) => (
@@ -379,8 +320,8 @@ function NewRoleDialog({
             onChange={(event) => setDescription(event.target.value)}
           />
         </Field>
-      </form>
-    </Dialog>
+      </>
+    </FormDialog>
   );
 }
 
@@ -397,48 +338,29 @@ function RenameRoleDialog({
   onClose(): void;
 }) {
   const { t } = useTranslation();
-  const formId = useId();
   const [name, setName] = useState(role.name);
   const [description, setDescription] = useState(role.description ?? "");
   const [submitted, setSubmitted] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string | undefined>();
   const nameMissing = name.trim() === "";
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  const submit = () => {
     setSubmitted(true);
-    setFailure(undefined);
-    if (nameMissing) return;
-    setSaving(true);
-    onSave({ name: name.trim(), description: description.trim() || null })
-      .then(onClose)
-      .catch((error: unknown) => setFailure(roleFailureText(error, t, instanceAdminName)))
-      .finally(() => setSaving(false));
+    if (nameMissing) return undefined;
+    return onSave({ name: name.trim(), description: description.trim() || null }).then(
+      () => undefined,
+      (error: unknown) => roleFailureText(error, t, instanceAdminName)
+    );
   };
 
   return (
-    <Dialog
+    <FormDialog
       open
       title={t("access.renameRoleTitle", { name: role.name })}
-      footer={
-        <>
-          {failure !== undefined ? (
-            <FormNotice tone="error" className="mr-auto">
-              {failure}
-            </FormNotice>
-          ) : null}
-          <Button variant="outline" disabled={saving} onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" form={formId} loading={saving}>
-            {t("access.roleSave")}
-          </Button>
-        </>
-      }
+      submitLabel={t("access.roleSave")}
+      onSubmit={submit}
       onClose={onClose}
     >
-      <form id={formId} className="grid gap-5" noValidate onSubmit={submit}>
+      <>
         <Field
           label={t("access.roleName")}
           required
@@ -453,7 +375,7 @@ function RenameRoleDialog({
             onChange={(event) => setDescription(event.target.value)}
           />
         </Field>
-      </form>
-    </Dialog>
+      </>
+    </FormDialog>
   );
 }

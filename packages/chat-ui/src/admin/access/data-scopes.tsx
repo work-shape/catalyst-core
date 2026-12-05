@@ -1,5 +1,5 @@
 // @rights-screen: included in the rights wording guard.
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Pencil } from "lucide-react";
 import {
@@ -13,17 +13,18 @@ import {
   Banner,
   Button,
   ChipInput,
-  Dialog,
   Field,
-  FormNotice,
+  FormDialog,
   IconButton,
   List,
   Picker,
   PickerButton,
   RadioGroup,
+  ReadView,
   Section,
   SkeletonList,
-  Switch
+  Switch,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { useServicePrincipalsQuery } from "../../shared/api/workspace-queries";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
@@ -72,9 +73,8 @@ export function DataScopes({ userId }: { userId: string }) {
   const query = useDataScopeOverview();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<{ dimension: string; holder?: ScopeHolder }>();
-  const overview = query.data;
   const holdsPrincipalRows =
-    overview?.assignments.some((row) => row.holderKind === "service_principal") ?? false;
+    query.data?.assignments.some((row) => row.holderKind === "service_principal") ?? false;
   // The list of principals is read, and recorded as read, only where it names something.
   const principalsQuery = useServicePrincipalsQuery({
     enabled: holdsPrincipalRows || editing !== undefined
@@ -89,97 +89,86 @@ export function DataScopes({ userId }: { userId: string }) {
   const principalName = (id: string) =>
     principals?.find((principal) => principal.id === id)?.name ?? t("access.scopePrincipal");
 
-  if (query.isError) {
-    return (
-      <Banner
-        tone="danger"
-        action={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              query.refetch().catch(() => undefined);
-            }}
-          >
-            {t("tryAgain")}
-          </Button>
-        }
-      >
-        {t("access.scopesLoadFailed")}
-      </Banner>
-    );
-  }
-  if (overview === undefined) return <SkeletonList rows={4} />;
-  const self = overview.people.find((person) => person.id === userId) ?? {
-    id: userId,
-    groups: []
-  };
   return (
-    <div className="grid">
-      {Object.entries(overview.dimensions).map(([dimension, definition]) => {
-        const rows = scopeRows(overview, dimension, principalName);
-        const unassigned = rows.filter((row) => row.unassigned).length;
+    <ReadView
+      read={readOf(query)}
+      error={t("access.scopesLoadFailed")}
+      loading={<SkeletonList rows={4} />}
+    >
+      {(overview) => {
+        const self = overview.people.find((person) => person.id === userId) ?? {
+          id: userId,
+          groups: []
+        };
         return (
-          <Section
-            key={dimension}
-            layout="stacked"
-            title={definition.label}
-            description={t("access.scopeIntro", { scope: definition.label })}
-            state={
-              unassigned > 0 ? (
-                <Badge tone="warning" size="sm">
-                  {unassigned === 1
-                    ? t("access.scopeUnassignedOne")
-                    : t("access.scopeUnassignedOther", { count: unassigned })}
-                </Badge>
-              ) : undefined
-            }
-            action={
-              <Button size="sm" onClick={() => setEditing({ dimension })}>
-                {t("access.scopeAssign")}
-              </Button>
-            }
-          >
-            <div className="@container">
-              <div
-                aria-hidden="true"
-                className={`hidden gap-x-4 border-b px-3 pb-2 text-caption font-medium text-muted-foreground @xl:grid ${ROW_COLUMNS}`}
-              >
-                <span>{t("access.scopeWho")}</span>
-                <span>{definition.label}</span>
-              </div>
-              <List className="gap-0">
-                {rows.map((row) => (
-                  <ScopeOverviewRow
-                    key={`${row.holder.kind}:${row.holder.id}`}
-                    row={row}
-                    scope={definition.label}
-                    own={isOwnHolder(row.holder, self)}
-                    onEdit={() => setEditing({ dimension, holder: row.holder })}
-                  />
-                ))}
-              </List>
-            </div>
-          </Section>
+          <div className="grid">
+            {Object.entries(overview.dimensions).map(([dimension, definition]) => {
+              const rows = scopeRows(overview, dimension, principalName);
+              const unassigned = rows.filter((row) => row.unassigned).length;
+              return (
+                <Section
+                  key={dimension}
+                  layout="stacked"
+                  title={definition.label}
+                  description={t("access.scopeIntro", { scope: definition.label })}
+                  state={
+                    unassigned > 0 ? (
+                      <Badge tone="warning" size="sm">
+                        {unassigned === 1
+                          ? t("access.scopeUnassignedOne")
+                          : t("access.scopeUnassignedOther", { count: unassigned })}
+                      </Badge>
+                    ) : undefined
+                  }
+                  action={
+                    <Button size="sm" onClick={() => setEditing({ dimension })}>
+                      {t("access.scopeAssign")}
+                    </Button>
+                  }
+                >
+                  <div className="@container">
+                    <div
+                      aria-hidden="true"
+                      className={`hidden gap-x-4 border-b px-3 pb-2 text-caption font-medium text-muted-foreground @xl:grid ${ROW_COLUMNS}`}
+                    >
+                      <span>{t("access.scopeWho")}</span>
+                      <span>{definition.label}</span>
+                    </div>
+                    <List className="gap-0">
+                      {rows.map((row) => (
+                        <ScopeOverviewRow
+                          key={`${row.holder.kind}:${row.holder.id}`}
+                          row={row}
+                          scope={definition.label}
+                          own={isOwnHolder(row.holder, self)}
+                          onEdit={() => setEditing({ dimension, holder: row.holder })}
+                        />
+                      ))}
+                    </List>
+                  </div>
+                </Section>
+              );
+            })}
+            {editing ? (
+              <ScopeDialog
+                client={client}
+                overview={overview}
+                dimension={editing.dimension}
+                holder={editing.holder}
+                self={self}
+                principals={principals}
+                onSaved={() =>
+                  queryClient.invalidateQueries({
+                    queryKey: keys.dataScopeOverview()
+                  })
+                }
+                onClose={() => setEditing(undefined)}
+              />
+            ) : null}
+          </div>
         );
-      })}
-      {editing ? (
-        <ScopeDialog
-          client={client}
-          overview={overview}
-          dimension={editing.dimension}
-          holder={editing.holder}
-          self={self}
-          principals={principals}
-          onSaved={() =>
-            queryClient.invalidateQueries({
-              queryKey: keys.dataScopeOverview()
-            })
-          }
-          onClose={() => setEditing(undefined)}
-        />
-      ) : null}
-    </div>
+      }}
+    </ReadView>
   );
 }
 
@@ -322,10 +311,7 @@ function ScopeDialog({
   ].filter((candidate) => !isOwnHolder(candidate, self));
   const [holder, setHolder] = useState(given);
   const [form, setForm] = useState(() => formOf(overview, dimension, given));
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string>();
   const [submitted, setSubmitted] = useState(false);
-  const formId = `scope-${dimension}`;
   const person = holder?.kind === "user";
   const inherited = person
     ? (overview.people.find((candidate) => candidate.id === holder.id)?.groups ?? []).flatMap(
@@ -347,12 +333,9 @@ function ScopeDialog({
     form.excluded.length > 0 &&
     (form.all || inherited.some((source) => source.values === "all"));
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  const submit = () => {
     setSubmitted(true);
-    if (!holder) return;
-    setSaving(true);
-    setFailure(undefined);
+    if (!holder) return undefined;
     const write = async (effect: ScopeAssignment["effect"], values: ScopeValues) =>
       completedOutput(
         await client.scope_assignments.set({
@@ -362,25 +345,23 @@ function ScopeDialog({
     const saved = formOf(overview, dimension, holder);
     const allow: ScopeValues = form.all ? "all" : form.values;
     const deny: ScopeValues = form.excludeAll ? "all" : form.excluded;
-    (async () => {
+    return (async () => {
       if (!sameValues(allow, saved.all ? "all" : saved.values)) await write("allow", allow);
       if (person && !sameValues(deny, saved.excludeAll ? "all" : saved.excluded))
         await write("deny", deny);
     })()
       .then(onSaved)
-      .then(onClose)
-      .catch((error: unknown) =>
-        setFailure(
+      .then(
+        () => undefined,
+        (error: unknown) =>
           error instanceof ApiError && error.status === 403
             ? t("access.scopeSaveRefused")
             : t("access.scopesSaveFailed")
-        )
-      )
-      .finally(() => setSaving(false));
+      );
   };
 
   return (
-    <Dialog
+    <FormDialog
       open
       title={
         given
@@ -388,129 +369,118 @@ function ScopeDialog({
           : t("access.scopeDialogNewTitle", { scope })
       }
       description={t("access.scopeDialogDescription", { scope })}
-      footer={
-        <>
-          {failure !== undefined || (submitted && !holder) ? (
-            <FormNotice tone="error" className="mr-auto">
-              {failure ?? t("access.scopeChooseHolder")}
-            </FormNotice>
-          ) : null}
-          <Button variant="outline" disabled={saving} onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" form={formId} loading={saving}>
-            {t("access.scopeSave")}
-          </Button>
-        </>
-      }
+      submitLabel={t("access.scopeSave")}
+      onSubmit={submit}
       onClose={onClose}
     >
-      <form id={formId} className="grid gap-5" noValidate onSubmit={submit}>
-        {given ? null : (
-          <Field label={t("access.scopeHolder")} required>
-            <Picker
-              search={holders.length > 7}
-              options={(["user", "group", "service_principal"] as const).flatMap((kind) => {
-                const options = holders
-                  .filter((candidate) => candidate.kind === kind)
-                  .map((candidate) => ({
-                    value: `${candidate.kind}:${candidate.id}`,
-                    label: candidate.name
-                  }));
-                return options.length === 0 ? [] : [{ heading: holderKindLabel(kind, t), options }];
-              })}
-              value={holder ? `${holder.kind}:${holder.id}` : undefined}
-              onValueChange={(value) => {
-                const next = holders.find(
-                  (candidate) => `${candidate.kind}:${candidate.id}` === value
-                );
-                setHolder(next);
-                setForm(formOf(overview, dimension, next));
-              }}
-            >
-              <PickerButton
-                label={t("access.scopeHolder")}
-                placeholder={t("access.scopeChooseHolder")}
-                value={holder?.name}
-              />
-            </Picker>
-          </Field>
-        )}
-        {inherited.length > 0 ? (
-          <div className="grid gap-1">
-            <span className="text-label">{t("access.scopeInherited")}</span>
-            <ul className="grid gap-1">
-              {inherited.map((source) => (
-                <li key={source.group} className="flex flex-wrap items-baseline gap-x-1.5">
-                  <span>{valuesText(source.values, t)}</span>
-                  <span className="text-caption text-muted-foreground">
-                    {t("access.scopeThroughGroup", { group: source.group })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        <RadioGroup
-          label={t("access.scopeGiven", { scope })}
-          options={[
-            {
-              value: "some",
-              label: t("access.scopeChoiceSome"),
-              description: t("access.scopeChoiceSomeDescription")
-            },
-            {
-              value: "all",
-              label: t("access.scopeChoiceAll"),
-              description: t("access.scopeChoiceAllDescription")
-            }
-          ]}
-          value={form.all ? "all" : "some"}
-          onValueChange={(value) => setForm((current) => ({ ...current, all: value === "all" }))}
-          disabled={!holder}
-        />
-        {form.all ? null : (
-          <Field label={t("access.scopeValues", { scope })} hint={t("access.scopeValuesHint")}>
-            <ChipInput
-              value={form.values}
-              onChange={(values) => setForm((current) => ({ ...current, values: [...values] }))}
-              disabled={!holder}
+      {given ? null : (
+        <Field
+          label={t("access.scopeHolder")}
+          required
+          error={submitted && !holder ? t("access.scopeChooseHolder") : undefined}
+        >
+          <Picker
+            search={holders.length > 7}
+            options={(["user", "group", "service_principal"] as const).flatMap((kind) => {
+              const options = holders
+                .filter((candidate) => candidate.kind === kind)
+                .map((candidate) => ({
+                  value: `${candidate.kind}:${candidate.id}`,
+                  label: candidate.name
+                }));
+              return options.length === 0 ? [] : [{ heading: holderKindLabel(kind, t), options }];
+            })}
+            value={holder ? `${holder.kind}:${holder.id}` : undefined}
+            onValueChange={(value) => {
+              const next = holders.find(
+                (candidate) => `${candidate.kind}:${candidate.id}` === value
+              );
+              setHolder(next);
+              setForm(formOf(overview, dimension, next));
+            }}
+          >
+            <PickerButton
+              label={t("access.scopeHolder")}
+              placeholder={t("access.scopeChooseHolder")}
+              value={holder?.name}
+            />
+          </Picker>
+        </Field>
+      )}
+      {inherited.length > 0 ? (
+        <div className="grid gap-1">
+          <span className="text-label">{t("access.scopeInherited")}</span>
+          <ul className="grid gap-1">
+            {inherited.map((source) => (
+              <li key={source.group} className="flex flex-wrap items-baseline gap-x-1.5">
+                <span>{valuesText(source.values, t)}</span>
+                <span className="text-caption text-muted-foreground">
+                  {t("access.scopeThroughGroup", { group: source.group })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <RadioGroup
+        label={t("access.scopeGiven", { scope })}
+        options={[
+          {
+            value: "some",
+            label: t("access.scopeChoiceSome"),
+            description: t("access.scopeChoiceSomeDescription")
+          },
+          {
+            value: "all",
+            label: t("access.scopeChoiceAll"),
+            description: t("access.scopeChoiceAllDescription")
+          }
+        ]}
+        value={form.all ? "all" : "some"}
+        onValueChange={(value) => setForm((current) => ({ ...current, all: value === "all" }))}
+        disabled={!holder}
+      />
+      {form.all ? null : (
+        <Field label={t("access.scopeValues", { scope })} hint={t("access.scopeValuesHint")}>
+          <ChipInput
+            value={form.values}
+            onChange={(values) => setForm((current) => ({ ...current, values: [...values] }))}
+            disabled={!holder}
+          />
+        </Field>
+      )}
+      {person ? (
+        <>
+          <Field
+            label={t("access.scopeExcludeAll", { scope })}
+            hint={t("access.scopeExcludeAllHint")}
+            layout="inline"
+          >
+            <Switch
+              checked={form.excludeAll}
+              onCheckedChange={(excludeAll) => setForm((current) => ({ ...current, excludeAll }))}
             />
           </Field>
-        )}
-        {person ? (
-          <>
+          {form.excludeAll ? null : (
             <Field
-              label={t("access.scopeExcludeAll", { scope })}
-              hint={t("access.scopeExcludeAllHint")}
-              layout="inline"
+              label={t("access.scopeExcludedValues")}
+              hint={t("access.scopeExcludedValuesHint")}
+              optional
             >
-              <Switch
-                checked={form.excludeAll}
-                onCheckedChange={(excludeAll) => setForm((current) => ({ ...current, excludeAll }))}
+              <ChipInput
+                value={form.excluded}
+                onChange={(excluded) =>
+                  setForm((current) => ({ ...current, excluded: [...excluded] }))
+                }
               />
             </Field>
-            {form.excludeAll ? null : (
-              <Field
-                label={t("access.scopeExcludedValues")}
-                hint={t("access.scopeExcludedValuesHint")}
-                optional
-              >
-                <ChipInput
-                  value={form.excluded}
-                  onChange={(excluded) =>
-                    setForm((current) => ({ ...current, excluded: [...excluded] }))
-                  }
-                />
-              </Field>
-            )}
-            {allWithExclusion ? (
-              <Banner tone="warning">{t("access.scopeAllWithExclusion")}</Banner>
-            ) : null}
-          </>
-        ) : null}
-      </form>
-    </Dialog>
+          )}
+          {allWithExclusion ? (
+            <Banner tone="warning">{t("access.scopeAllWithExclusion")}</Banner>
+          ) : null}
+        </>
+      ) : null}
+    </FormDialog>
   );
 }
 

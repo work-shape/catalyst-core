@@ -16,7 +16,8 @@ import {
   FormNotice,
   type FormNoticeTone,
   IconButton,
-  LoadError,
+  readOf,
+  ReadView,
   Skeleton,
   Spinner
 } from "@work-shape/catalyst-ui";
@@ -161,27 +162,28 @@ export function ScheduledStartCard({
         ) : null}
         <section className="grid min-w-0 gap-1.5" aria-label={t("scheduled.recentRuns")}>
           <h3 className="text-label">{t("scheduled.recentRuns")}</h3>
-          {runs.failed ? (
-            <LoadError onRetry={runs.retry}>{t("scheduled.runsFailed")}</LoadError>
-          ) : runs.runs === undefined ? (
-            <Skeleton className="w-48" />
-          ) : runs.runs.length === 0 ? (
-            <p className="text-caption text-muted-foreground">{t("scheduled.noRuns")}</p>
-          ) : (
-            <ul className="grid min-w-0 gap-1.5" data-testid="scheduled-runs">
-              {runs.runs.map((run) => (
-                <RunLine
-                  key={run.id}
-                  run={run}
-                  locale={locale}
-                  conversation={
-                    run.conversationId === null ? undefined : conversation(run.conversationId)
-                  }
-                  onOpenRoute={onOpenRoute}
-                />
-              ))}
-            </ul>
-          )}
+          <ReadView
+            read={readOf({ data: runs.runs, isError: runs.failed, refetch: runs.retry })}
+            error={t("scheduled.runsFailed")}
+            empty={<p className="text-caption text-muted-foreground">{t("scheduled.noRuns")}</p>}
+            loading={<Skeleton className="w-48" />}
+          >
+            {(listed) => (
+              <ul className="grid min-w-0 gap-1.5" data-testid="scheduled-runs">
+                {listed.map((run) => (
+                  <RunLine
+                    key={run.id}
+                    run={run}
+                    locale={locale}
+                    conversation={
+                      run.conversationId === null ? undefined : conversation(run.conversationId)
+                    }
+                    onOpenRoute={onOpenRoute}
+                  />
+                ))}
+              </ul>
+            )}
+          </ReadView>
         </section>
       </CardContent>
       <CardFooter className="flex-wrap">

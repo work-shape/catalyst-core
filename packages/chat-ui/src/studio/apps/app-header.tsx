@@ -433,15 +433,12 @@ export function NameList({ names }: { names: readonly string[] }) {
 /** Asks once before an App is deleted, naming it. */
 export function AppDeleteDialog({
   name,
-  loading,
-  error,
   onConfirm,
   onClose
 }: {
   name: string;
-  loading: boolean;
-  error: string | undefined;
-  onConfirm(): void;
+  /** Deletes the App: answers nothing once it is gone, or the sentence why it is not. */
+  onConfirm(): Promise<void | string>;
   onClose(): void;
 }) {
   const { t } = useTranslation();
@@ -451,12 +448,10 @@ export function AppDeleteDialog({
       tone="danger"
       title={t("apps.deleteTitle", { name })}
       confirmLabel={t("apps.delete")}
-      loading={loading}
       onConfirm={onConfirm}
       onClose={onClose}
     >
       {t("apps.deleteBody")}
-      {error ? <InlineError className="mt-3">{error}</InlineError> : null}
     </ConfirmDialog>
   );
 }

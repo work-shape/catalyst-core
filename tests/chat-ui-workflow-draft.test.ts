@@ -1,6 +1,10 @@
-import { createElement, type ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+
+import { act, createElement, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@work-shape/catalyst-api-client";
+import { UiRoot, uiLabelsEn } from "@work-shape/catalyst-ui";
 import { createTranslationContext } from "./support/chat-ui/shared";
 import { instanceSentence } from "./support/chat-ui/studio-build-area";
 import {
@@ -267,18 +271,45 @@ describe("the question before a publish or a discard", () => {
         name: "Month end",
         revision: 6,
         publishedRevision: 4,
-        loading: false,
-        error: undefined,
-        onConfirm: noop,
+        onConfirm: () => Promise.resolve(),
         onClose: noop,
         ...more
       })
     );
 
-  it("answers a refusal in the question", () => {
-    expect(
-      dialog("publish", { error: "Needs what administering service principals needs" })
-    ).toContain("Needs what administering service principals needs");
+  it("answers a refusal in the question", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const refusal = "Needs what administering service principals needs";
+    await act(async () =>
+      root.render(
+        createElement(
+          TranslationProvider,
+          { locale: "en", children: null },
+          createElement(
+            UiRoot,
+            { mode: "light", labels: uiLabelsEn },
+            createElement(DraftChangeDialog, {
+              change: "publish",
+              name: "Month end",
+              revision: 6,
+              publishedRevision: 4,
+              onConfirm: () => Promise.resolve(refusal),
+              onClose: noop
+            })
+          )
+        )
+      )
+    );
+    const publish = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === t("workflows.draft.publish")
+    );
+    await act(async () => publish?.click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(refusal);
+    await act(async () => root.unmount());
+    container.remove();
   });
 
   // DT-1b, Apps check 45 for a Workflow: the publish lists each step that changes something,

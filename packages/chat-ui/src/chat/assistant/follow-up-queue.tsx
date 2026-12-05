@@ -87,7 +87,6 @@ export function FollowUpQueue() {
   const composer = useComposerRuntime();
   const { t } = useTranslation();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
   if (!queue || (queue.items.length === 0 && queue.error === undefined)) {
     return null;
   }
@@ -105,13 +104,8 @@ export function FollowUpQueue() {
     queue.withdraw(item.id, (text) =>
       composer.setText(composerTextAfterEdit(composer.getState().text, text))
     );
-  const discard = () => {
-    setDiscarding(true);
-    queue.discardOwn(() => {
-      setDiscarding(false);
-      setConfirmDiscard(false);
-    });
-  };
+  // The queue says itself where a message could not be taken out.
+  const discard = () => new Promise<void>((resolve) => queue.discardOwn(resolve));
 
   return (
     <ComposerFrame variant="tray" asChild className="grid gap-1">
@@ -212,7 +206,6 @@ export function FollowUpQueue() {
             open={confirmDiscard}
             title={t("followUpDiscardTitle")}
             confirmLabel={t("followUpDiscard")}
-            loading={discarding}
             onConfirm={discard}
             onClose={() => setConfirmDiscard(false)}
           >

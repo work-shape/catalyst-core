@@ -10,14 +10,15 @@ import {
   EmptyState,
   FilterBar,
   Field,
+  ReadView,
   Select,
-  SkeletonList,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
-  TableRow
+  TableRow,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { USAGE_BREAKDOWN_DIMENSIONS } from "@work-shape/catalyst-core";
 import { Download } from "lucide-react";
@@ -257,6 +258,7 @@ export function UsageBreakdownPanel({
   breakdown,
   loading,
   error,
+  onRetry,
   dimensions = DIMENSION_ORDER,
   agentLabel = () => undefined
 }: {
@@ -267,6 +269,8 @@ export function UsageBreakdownPanel({
   /** A newer answer is on its way; the rows shown are the previous one's. */
   loading?: boolean;
   error?: string;
+  /** Reads the breakdown again after a failure. */
+  onRetry?(): void;
   /** The dimensions offered: a workspace's own Breakdown has no workspace to group by. */
   dimensions?: readonly UsageBreakdownDimension[];
   agentLabel?: (agentName: string) => string | undefined;
@@ -366,129 +370,140 @@ export function UsageBreakdownPanel({
           ]}
         />
       ) : null}
-      {error ? <Banner tone="danger">{error}</Banner> : null}
+      {/* A refresh that failed leaves the rows that were loaded and says so above them. */}
+      {error && shown ? <Banner tone="danger">{error}</Banner> : null}
       {incomplete ? <Banner tone="info">{t("usageReports.breakdownIncomplete")}</Banner> : null}
-      {!shown ? (
-        error ? null : (
-          <SkeletonList />
-        )
-      ) : rows.length === 0 ? (
-        <EmptyState>{t("usageReports.breakdownEmpty")}</EmptyState>
-      ) : (
-        <Table aria-busy={loading ? true : undefined}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t(DIMENSION_LABELS[state.groupBy])}</TableHead>
-              <TableHead align="end">{t("usageReports.cost")}</TableHead>
-              <TableHead align="end" priority={1}>
-                {t("usageReports.share")}
-              </TableHead>
-              {feedback ? (
-                <TableHead align="end" priority={2}>
-                  {t("usageReports.feedback")}
-                </TableHead>
-              ) : null}
-              <TableHead align="end" priority={3}>
-                {t("usageReports.calls")}
-              </TableHead>
-              <TableHead align="end" priority={4}>
-                {t("usageReports.tokens")}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => {
-              const name = label(row);
-              return (
-                <TableRow key={row.key} data-usage-row={row.key}>
-                  <TableCell className="break-words" rowDetail>
-                    {next === undefined ? (
-                      name
-                    ) : (
-                      <Button
-                        variant="link"
-                        size="sm"
-                        className="h-auto px-0 text-start whitespace-normal"
-                        aria-label={t("usageReports.openRow", {
-                          name,
-                          dimension: t(DIMENSION_LABELS[next])
-                        })}
-                        onClick={() =>
-                          onStateChange({
-                            ...state,
-                            groupBy: next,
-                            path: [
-                              ...state.path,
-                              { dimension: state.groupBy, key: row.key, label: name }
-                            ]
-                          })
-                        }
-                      >
-                        {name}
-                      </Button>
-                    )}
-                  </TableCell>
-                  <TableCell align="end" className="whitespace-nowrap">
-                    {formatBillableCost(row.cost, i18n)}
-                  </TableCell>
-                  <TableCell align="end" className="whitespace-nowrap text-muted-foreground">
-                    {shareOf(row, shown.total, locale) ?? "–"}
-                  </TableCell>
+      <ReadView
+        read={readOf({
+          data: shown,
+          isError: error !== undefined && shown === undefined,
+          refetch: () => onRetry?.()
+        })}
+        error={error}
+      >
+        {(current) =>
+          rows.length === 0 ? (
+            <EmptyState>{t("usageReports.breakdownEmpty")}</EmptyState>
+          ) : (
+            <Table aria-busy={loading ? true : undefined}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t(DIMENSION_LABELS[state.groupBy])}</TableHead>
+                  <TableHead align="end">{t("usageReports.cost")}</TableHead>
+                  <TableHead align="end" priority={1}>
+                    {t("usageReports.share")}
+                  </TableHead>
                   {feedback ? (
-                    <TableCell
-                      align="end"
-                      className="whitespace-nowrap text-muted-foreground"
-                      data-usage-feedback=""
-                    >
-                      {row.feedbackCount === undefined ? (
-                        "–"
-                      ) : feedback.reviewable && row.feedbackCount > 0 ? (
-                        <Button asChild variant="link" size="sm" className="h-auto px-0">
-                          <a
-                            href={workspaceRoutePath({ kind: "inbox-agent", agentName: row.key })}
-                            aria-label={t("usageReports.feedbackOpen", {
-                              count: row.feedbackCount.toLocaleString(locale),
-                              name
+                    <TableHead align="end" priority={2}>
+                      {t("usageReports.feedback")}
+                    </TableHead>
+                  ) : null}
+                  <TableHead align="end" priority={3}>
+                    {t("usageReports.calls")}
+                  </TableHead>
+                  <TableHead align="end" priority={4}>
+                    {t("usageReports.tokens")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => {
+                  const name = label(row);
+                  return (
+                    <TableRow key={row.key} data-usage-row={row.key}>
+                      <TableCell className="break-words" rowDetail>
+                        {next === undefined ? (
+                          name
+                        ) : (
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto px-0 text-start whitespace-normal"
+                            aria-label={t("usageReports.openRow", {
+                              name,
+                              dimension: t(DIMENSION_LABELS[next])
                             })}
+                            onClick={() =>
+                              onStateChange({
+                                ...state,
+                                groupBy: next,
+                                path: [
+                                  ...state.path,
+                                  { dimension: state.groupBy, key: row.key, label: name }
+                                ]
+                              })
+                            }
                           >
-                            {row.feedbackCount.toLocaleString(locale)}
-                          </a>
-                        </Button>
-                      ) : (
-                        row.feedbackCount.toLocaleString(locale)
-                      )}
+                            {name}
+                          </Button>
+                        )}
+                      </TableCell>
+                      <TableCell align="end" className="whitespace-nowrap">
+                        {formatBillableCost(row.cost, i18n)}
+                      </TableCell>
+                      <TableCell align="end" className="whitespace-nowrap text-muted-foreground">
+                        {shareOf(row, current.total, locale) ?? "–"}
+                      </TableCell>
+                      {feedback ? (
+                        <TableCell
+                          align="end"
+                          className="whitespace-nowrap text-muted-foreground"
+                          data-usage-feedback=""
+                        >
+                          {row.feedbackCount === undefined ? (
+                            "–"
+                          ) : feedback.reviewable && row.feedbackCount > 0 ? (
+                            <Button asChild variant="link" size="sm" className="h-auto px-0">
+                              <a
+                                href={workspaceRoutePath({
+                                  kind: "inbox-agent",
+                                  agentName: row.key
+                                })}
+                                aria-label={t("usageReports.feedbackOpen", {
+                                  count: row.feedbackCount.toLocaleString(locale),
+                                  name
+                                })}
+                              >
+                                {row.feedbackCount.toLocaleString(locale)}
+                              </a>
+                            </Button>
+                          ) : (
+                            row.feedbackCount.toLocaleString(locale)
+                          )}
+                        </TableCell>
+                      ) : null}
+                      <TableCell align="end" className="whitespace-nowrap text-muted-foreground">
+                        {row.modelCallCount.toLocaleString(locale)}
+                      </TableCell>
+                      <TableCell align="end" className="whitespace-nowrap text-muted-foreground">
+                        {row.totalTokens.toLocaleString(locale)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                <TableRow data-usage-row="total" className="font-medium">
+                  <TableCell rowDetail>{t("usageReports.total")}</TableCell>
+                  <TableCell align="end" className="whitespace-nowrap">
+                    {formatBillableCost(current.total.cost, i18n)}
+                  </TableCell>
+                  <TableCell align="end" />
+                  {feedback ? (
+                    <TableCell align="end" className="whitespace-nowrap">
+                      {feedbackTotal(rows).toLocaleString(locale)}
                     </TableCell>
                   ) : null}
-                  <TableCell align="end" className="whitespace-nowrap text-muted-foreground">
-                    {row.modelCallCount.toLocaleString(locale)}
+                  <TableCell align="end" className="whitespace-nowrap">
+                    {current.total.modelCallCount.toLocaleString(locale)}
                   </TableCell>
-                  <TableCell align="end" className="whitespace-nowrap text-muted-foreground">
-                    {row.totalTokens.toLocaleString(locale)}
+                  <TableCell align="end" className="whitespace-nowrap">
+                    {current.total.totalTokens.toLocaleString(locale)}
                   </TableCell>
                 </TableRow>
-              );
-            })}
-            <TableRow data-usage-row="total" className="font-medium">
-              <TableCell rowDetail>{t("usageReports.total")}</TableCell>
-              <TableCell align="end" className="whitespace-nowrap">
-                {formatBillableCost(shown.total.cost, i18n)}
-              </TableCell>
-              <TableCell align="end" />
-              {feedback ? (
-                <TableCell align="end" className="whitespace-nowrap">
-                  {feedbackTotal(rows).toLocaleString(locale)}
-                </TableCell>
-              ) : null}
-              <TableCell align="end" className="whitespace-nowrap">
-                {shown.total.modelCallCount.toLocaleString(locale)}
-              </TableCell>
-              <TableCell align="end" className="whitespace-nowrap">
-                {shown.total.totalTokens.toLocaleString(locale)}
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      )}
+              </TableBody>
+            </Table>
+          )
+        }
+      </ReadView>
       {unusedAgents.length > 0 ? (
         <p className="text-caption text-muted-foreground" data-testid="usage-unused-agents">
           {t("usageReports.unusedAgents", {

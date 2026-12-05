@@ -6,15 +6,15 @@ import { TOOL_GROUPS } from "@work-shape/catalyst-core";
 import {
   Badge,
   Button,
-  EmptyState,
   IconTile,
-  InlineError,
   List,
   ListRow,
   PageHeader,
+  ReadView,
   RegistryIcon,
   SkeletonList,
-  SkillIcon
+  SkillIcon,
+  readOf
 } from "@work-shape/catalyst-ui";
 import { AGENTS_BUILD_PATH, useBuildNavigation } from "../../shared/build-route";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
@@ -85,34 +85,24 @@ export function CapabilitiesPage({
   return (
     <>
       <PageHeader title={t("capabilities.title")} description={t("capabilities.description")} />
-      {query.error ? (
-        <InlineError className="flex flex-wrap items-center justify-between gap-2">
-          <span>{instanceSentence(query.error, t) ?? t("capabilities.loadFailed")}</span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              query.refetch().catch(() => undefined);
-            }}
-          >
-            {t("tryAgain")}
-          </Button>
-        </InlineError>
-      ) : packages === undefined ? (
-        <SkeletonList rows={6} />
-      ) : packages.length === 0 ? (
-        <EmptyState layout="inline">{t("capabilities.empty")}</EmptyState>
-      ) : (
-        <List aria-label={t("capabilities.title")} data-capabilities="">
-          {packages.map((item) => (
-            <PackageRow
-              key={packageKey(item)}
-              item={item}
-              {...(item.kind === "own" && ownTools ? { ownTools } : {})}
-            />
-          ))}
-        </List>
-      )}
+      <ReadView
+        read={readOf({ data: packages, isError: query.isError, refetch: query.refetch })}
+        error={instanceSentence(query.error, t) ?? t("capabilities.loadFailed")}
+        empty={t("capabilities.empty")}
+        loading={<SkeletonList rows={6} />}
+      >
+        {(listed) => (
+          <List aria-label={t("capabilities.title")} data-capabilities="">
+            {listed.map((item) => (
+              <PackageRow
+                key={packageKey(item)}
+                item={item}
+                {...(item.kind === "own" && ownTools ? { ownTools } : {})}
+              />
+            ))}
+          </List>
+        )}
+      </ReadView>
     </>
   );
 }
@@ -285,61 +275,58 @@ function Tools({ tools }: { tools: readonly CapabilityTool[] }) {
  */
 function ToolAssets({ list, alone }: { list: BuildList; alone: boolean }) {
   const { t } = useTranslation();
-  if (list.error) {
-    return (
-      <InlineError className="flex flex-wrap items-center justify-between gap-2">
-        <span>{list.error}</span>
-        <Button variant="outline" size="sm" onClick={list.retry}>
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
-  if (!list.rows) {
-    return <SkeletonList rows={2} />;
-  }
-  if (list.rows.length === 0) {
-    return alone ? (
-      <p className="text-body text-muted-foreground" data-capability-tool-assets="empty">
-        {t("toolAssets.empty")}
-      </p>
-    ) : null;
-  }
   return (
-    <div className="grid min-w-0 gap-2" data-capability-tool-assets="">
-      <p className="text-caption text-muted-foreground">{t("toolAssets.description")}</p>
-      <List aria-label={t("capabilities.own")}>
-        {list.rows.map((asset) => {
-          const kind = asset.attributes?.resultKind ?? asset.attributes?.runtime;
-          return (
-            <ListRow
-              key={asset.name}
-              size="compact"
-              data-capability-tool-asset={asset.name}
-              title={asset.title.trim() || asset.name}
-              description={asset.description?.trim() || undefined}
-              chips={
-                <>
-                  <AssetPlaceLine owner={asset.scope} />
-                  {typeof kind === "string" ? <Badge>{kind}</Badge> : null}
-                </>
-              }
-            />
-          );
-        })}
-      </List>
-      {list.hasMore ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="justify-self-start"
-          loading={list.loadingMore}
-          onClick={list.loadMore}
-        >
-          {t("build.showMore")}
-        </Button>
-      ) : null}
-    </div>
+    <ReadView
+      read={readOf({ data: list.rows, isError: list.error !== undefined, refetch: list.retry })}
+      error={list.error}
+      loading={<SkeletonList rows={2} />}
+    >
+      {(rows) => {
+        if (rows.length === 0) {
+          return alone ? (
+            <p className="text-body text-muted-foreground" data-capability-tool-assets="empty">
+              {t("toolAssets.empty")}
+            </p>
+          ) : null;
+        }
+        return (
+          <div className="grid min-w-0 gap-2" data-capability-tool-assets="">
+            <p className="text-caption text-muted-foreground">{t("toolAssets.description")}</p>
+            <List aria-label={t("capabilities.own")}>
+              {rows.map((asset) => {
+                const kind = asset.attributes?.resultKind ?? asset.attributes?.runtime;
+                return (
+                  <ListRow
+                    key={asset.name}
+                    size="compact"
+                    data-capability-tool-asset={asset.name}
+                    title={asset.title.trim() || asset.name}
+                    description={asset.description?.trim() || undefined}
+                    chips={
+                      <>
+                        <AssetPlaceLine owner={asset.scope} />
+                        {typeof kind === "string" ? <Badge>{kind}</Badge> : null}
+                      </>
+                    }
+                  />
+                );
+              })}
+            </List>
+            {list.hasMore ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-self-start"
+                loading={list.loadingMore}
+                onClick={list.loadMore}
+              >
+                {t("build.showMore")}
+              </Button>
+            ) : null}
+          </div>
+        );
+      }}
+    </ReadView>
   );
 }
 

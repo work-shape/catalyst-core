@@ -6,11 +6,12 @@ import {
   Button,
   ConfirmDialog,
   Drawer,
-  EmptyState,
   InlineError,
   List,
   ListRow,
-  SkeletonList
+  ReadView,
+  SkeletonList,
+  type Read
 } from "@work-shape/catalyst-ui";
 import { formatDateTime } from "../../shared/locale-format";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
@@ -115,21 +116,41 @@ export function BuildHistory({
   const newest = revisions?.[0]?.revision;
   const stale = newest !== undefined && newest !== heldRevision;
 
-  const restore = async (revision: number) => {
+  // The first page; a later page that failed, or a refused restore, says so above the rows.
+  const read: Read<ConfigAssetRevision[]> =
+    revisions !== undefined
+      ? {
+          status: "ready",
+          data: revisions,
+          ...(nextCursor === undefined
+            ? {}
+            : {
+                more: {
+                  loading: loadingMore,
+                  load: () => {
+                    loadMore().catch(() => undefined);
+                  }
+                }
+              })
+        }
+      : error === undefined
+        ? { status: "loading" }
+        : { status: "error", retry: () => setAttempt((count) => count + 1) };
+
+  /** Restores one revision and answers why the instance refused it. */
+  const restore = async (revision: number): Promise<string | undefined> => {
     if (!onRestore) {
-      return;
+      return undefined;
     }
     setRestoring(true);
-    const outcome = await onRestore(revision);
-    setRestoring(false);
-    setAsked(undefined);
+    const outcome = await onRestore(revision).finally(() => setRestoring(false));
     const refusals = [
       ...refusalsOf(outcome, undefined),
       ...refusalsOf(outcome, "tools"),
       ...refusalsOf(outcome, "model"),
       ...refusalsOf(outcome, "skills")
     ];
-    setError(refusals.length > 0 ? refusals.join(" ") : undefined);
+    return refusals.length > 0 ? refusals.join(" ") : undefined;
   };
 
   return (
@@ -140,95 +161,73 @@ export function BuildHistory({
       onClose={onClose}
     >
       <div className="grid gap-3">
-        {error ? (
-          <InlineError className="flex flex-wrap items-center justify-between gap-2">
-            <span>{error}</span>
-            {revisions === undefined ? (
-              <Button variant="outline" size="sm" onClick={() => setAttempt((count) => count + 1)}>
-                {t("tryAgain")}
-              </Button>
-            ) : null}
-          </InlineError>
-        ) : null}
+        {error && revisions !== undefined ? <InlineError>{error}</InlineError> : null}
         {stale ? (
           <Banner tone="warning" data-history-stale="">
             {t("build.historyStale")}
           </Banner>
         ) : null}
-        {revisions === undefined ? (
-          error ? null : (
-            <SkeletonList rows={4} />
-          )
-        ) : revisions.length === 0 ? (
-          <EmptyState layout="inline">{t("configNoRevisions")}</EmptyState>
-        ) : (
-          // The rows bring their own inset: pulled out by it, their text shares the title's edge.
-          <List aria-label={t("build.history")} className="-mx-2">
-            {revisions.map((revision) => {
-              const isCurrent = revision.revision === newest;
-              return (
-                <ListRow
-                  key={revision.revision}
-                  data-revision={revision.revision}
-                  title={t("build.revisionNumber", { number: revision.revision })}
-                  chips={
-                    <>
-                      <Badge appearance="outline">{t(OPERATION_LABELS[revision.operation])}</Badge>
-                      {isCurrent ? <Badge>{t("configCurrent")}</Badge> : null}
-                    </>
-                  }
-                  description={[
-                    formatDateTime(revision.createdAt, locale),
-                    ...(revision.actor ? [personName(revision.actor.displayLabel, t)] : [])
-                  ].join(" · ")}
-                  descriptionWraps
-                  actionsVisible
-                  actions={
-                    !isCurrent && !stale && onRestore && revision.config !== null ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={t("build.restoreRevision", { number: revision.revision })}
-                        disabled={restoring}
-                        onClick={() => {
-                          if (restoresAtOnce) restore(revision.revision).catch(() => undefined);
-                          else setAsked(revision.revision);
-                        }}
-                      >
-                        {t("configRestore")}
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              );
-            })}
-          </List>
-        )}
-        {nextCursor === undefined ? null : (
-          <Button
-            variant="outline"
-            size="sm"
-            className="justify-self-start"
-            loading={loadingMore}
-            onClick={() => {
-              loadMore().catch(() => undefined);
-            }}
-          >
-            {t("build.showMore")}
-          </Button>
-        )}
+        <ReadView
+          read={read}
+          error={error}
+          empty={t("configNoRevisions")}
+          loading={<SkeletonList rows={4} />}
+          moreLabel={t("build.showMore")}
+        >
+          {(items) => (
+            // The rows bring their own inset: pulled out by it, their text shares the title's edge.
+            <List aria-label={t("build.history")} className="-mx-2">
+              {items.map((revision) => {
+                const isCurrent = revision.revision === newest;
+                return (
+                  <ListRow
+                    key={revision.revision}
+                    data-revision={revision.revision}
+                    title={t("build.revisionNumber", { number: revision.revision })}
+                    chips={
+                      <>
+                        <Badge appearance="outline">
+                          {t(OPERATION_LABELS[revision.operation])}
+                        </Badge>
+                        {isCurrent ? <Badge>{t("configCurrent")}</Badge> : null}
+                      </>
+                    }
+                    description={[
+                      formatDateTime(revision.createdAt, locale),
+                      ...(revision.actor ? [personName(revision.actor.displayLabel, t)] : [])
+                    ].join(" · ")}
+                    descriptionWraps
+                    actionsVisible
+                    actions={
+                      !isCurrent && !stale && onRestore && revision.config !== null ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={t("build.restoreRevision", { number: revision.revision })}
+                          disabled={restoring}
+                          onClick={() => {
+                            if (restoresAtOnce) {
+                              restore(revision.revision).then(setError, () => undefined);
+                            } else setAsked(revision.revision);
+                          }}
+                        >
+                          {t("configRestore")}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                );
+              })}
+            </List>
+          )}
+        </ReadView>
       </div>
       <ConfirmDialog
         open={asked !== undefined}
         tone="primary"
         title={t("build.restoreTitle", { number: asked ?? 0 })}
         confirmLabel={t("configRestore")}
-        loading={restoring}
-        onConfirm={() => {
-          if (asked !== undefined) {
-            restore(asked).catch(() => undefined);
-          }
-        }}
+        onConfirm={() => (asked === undefined ? undefined : restore(asked))}
         onClose={() => setAsked(undefined)}
       >
         {t("build.restoreDescription")}

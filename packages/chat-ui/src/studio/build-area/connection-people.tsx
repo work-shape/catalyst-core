@@ -12,13 +12,13 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
-  FormNotice,
-  InlineError,
   KeyValue,
   KeyValueList,
   List,
   ListRow,
+  ReadView,
   SkeletonList,
+  readOf,
   type BadgeTone
 } from "@work-shape/catalyst-ui";
 import {
@@ -128,8 +128,8 @@ export function useOwnConnectionControls(
   const [asking, setAsking] = useState(false);
   const [pasting, setPasting] = useState(false);
   const { token } = connection;
-  const [disconnecting, setDisconnecting] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "error" | "info"; text: string }>();
+  // The provider kept its grant after a disconnect: the person is told to end it there.
+  const [notice, setNotice] = useState<string>();
   const actions = ownActions(connection);
   const { name } = connection;
   const signIn = useConnectionSignIn(
@@ -149,21 +149,19 @@ export function useOwnConnectionControls(
   );
   const phase = signIn.state.phase;
 
-  const disconnect = async () => {
-    setDisconnecting(true);
+  const disconnect = async (): Promise<string | undefined> => {
     setNotice(undefined);
     try {
       const answer = completedOutput(await client.connections.disconnect({ params: { name } }));
       // A token is deleted here and has no provider to tell.
       if (token === undefined && answer.providerRevocation !== "confirmed") {
-        setNotice({ tone: "info", text: t("personalConnections.providerKept") });
+        setNotice(t("personalConnections.providerKept"));
       }
+      return undefined;
     } catch {
-      setNotice({ tone: "error", text: t("personalConnections.disconnectFailed") });
+      return t("personalConnections.disconnectFailed");
     } finally {
-      setDisconnecting(false);
-      setAsking(false);
-      await invalidate();
+      await invalidate().catch(() => undefined);
     }
   };
 
@@ -220,13 +218,9 @@ export function useOwnConnectionControls(
   const below = (
     <>
       {phase === "waiting" || phase === "failed" ? <SignInBody signIn={signIn} /> : null}
-      {notice?.tone === "error" ? (
-        <FormNotice tone="error" data-personal-notice="">
-          {notice.text}
-        </FormNotice>
-      ) : notice ? (
+      {notice ? (
         <Banner layout="line" data-personal-notice="">
-          {notice.text}
+          {notice}
         </Banner>
       ) : null}
       <ConfirmDialog
@@ -234,10 +228,7 @@ export function useOwnConnectionControls(
         tone="danger"
         title={t("personalConnections.disconnectTitle", { title: connection.title })}
         confirmLabel={t("personalConnections.disconnect")}
-        loading={disconnecting}
-        onConfirm={() => {
-          disconnect().catch(() => undefined);
-        }}
+        onConfirm={disconnect}
         onClose={() => setAsking(false)}
       >
         {t("personalConnections.disconnectText", { title: connection.title })}
@@ -269,28 +260,34 @@ export function PersonalSignInSection({ name, title }: { name: string; title: st
   const own = mine.data?.connections.find((connection) => connection.name === name);
   const signIn = own ?? { state: "not_connected" as const };
   const controls = useOwnConnectionControls({ name, title, state: signIn.state });
-  if (mine.isPending) return <SkeletonList rows={2} />;
-  if (mine.isError) {
-    return <InlineError>{t("personalConnections.loadFailed")}</InlineError>;
-  }
   const since = facts(signIn);
   return (
-    <div className="grid min-w-0 gap-4" data-personal-sign-in="">
-      <KeyValueList>
-        <KeyValue label={t("connectionSignIn.state")}>
-          <PersonalStateBadge signIn={signIn} />
-        </KeyValue>
-        {since ? <KeyValue label={t("connectionSignIn.connected")}>{since}</KeyValue> : null}
-      </KeyValueList>
-      {own === undefined ? (
-        <p className="text-body text-muted-foreground">{t("personalConnections.mayNotConnect")}</p>
-      ) : (
-        <>
-          {controls.buttons}
-          {controls.below}
-        </>
+    <ReadView
+      read={readOf(mine)}
+      error={t("personalConnections.loadFailed")}
+      loading={<SkeletonList rows={2} />}
+    >
+      {() => (
+        <div className="grid min-w-0 gap-4" data-personal-sign-in="">
+          <KeyValueList>
+            <KeyValue label={t("connectionSignIn.state")}>
+              <PersonalStateBadge signIn={signIn} />
+            </KeyValue>
+            {since ? <KeyValue label={t("connectionSignIn.connected")}>{since}</KeyValue> : null}
+          </KeyValueList>
+          {own === undefined ? (
+            <p className="text-body text-muted-foreground">
+              {t("personalConnections.mayNotConnect")}
+            </p>
+          ) : (
+            <>
+              {controls.buttons}
+              {controls.below}
+            </>
+          )}
+        </div>
       )}
-    </div>
+    </ReadView>
   );
 }
 
@@ -318,100 +315,80 @@ export function ConnectionPeopleSection({ name, mayWrite }: { name: string; mayW
   const facts = usePersonalSignInFacts();
   const { key, people } = useConnectionPeople(name);
   const [asking, setAsking] = useState<{ userId: string; name: string }>();
-  const [revoking, setRevoking] = useState(false);
-  const [failed, setFailed] = useState(false);
 
-  const revoke = async (userId: string) => {
-    setRevoking(true);
-    setFailed(false);
+  const revoke = async (userId: string): Promise<string | undefined> => {
     try {
       await client.connections.revoke_person({ params: { name, userId } });
+      return undefined;
     } catch {
-      setFailed(true);
+      return t("personalConnections.revokeFailed");
     } finally {
-      setRevoking(false);
-      setAsking(undefined);
-      await queryClient.invalidateQueries({ queryKey: key });
+      await queryClient.invalidateQueries({ queryKey: key }).catch(() => undefined);
     }
   };
 
-  if (people.isPending) return <SkeletonList rows={2} />;
-  if (people.isError) {
-    return (
-      <InlineError className="flex flex-wrap items-center justify-between gap-2">
-        <span>{t("personalConnections.peopleFailed")}</span>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            people.refetch().catch(() => undefined);
-          }}
-        >
-          {t("tryAgain")}
-        </Button>
-      </InlineError>
-    );
-  }
   return (
-    <div className="grid min-w-0 gap-3" data-connection-people="">
-      {people.data.people.length === 0 ? (
-        <EmptyState layout="inline">{t("personalConnections.peopleEmpty")}</EmptyState>
-      ) : (
-        <List aria-label={t("personalConnections.peopleTitle")}>
-          {people.data.people.map((person) => {
-            const label = person.displayLabel ?? t("personalConnections.unknownPerson");
-            const detail = [
-              person.account ?? t("personalConnections.accountUnnamed"),
-              facts(person)
-            ]
-              .filter((part) => part !== undefined)
-              .join(" · ");
-            return (
-              <ListRow
-                key={person.userId}
-                data-person={person.userId}
-                leading={<Avatar kind="person" size="sm" name={label} />}
-                title={label}
-                description={detail}
-                descriptionWraps
-                chips={<PersonalStateBadge signIn={person} />}
-                actionsVisible
-                actions={
-                  mayRevoke(person, mayWrite) ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-person-revoke=""
-                      onClick={() => setAsking({ userId: person.userId, name: label })}
-                    >
-                      {t("personalConnections.revoke")}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            );
-          })}
-        </List>
+    <ReadView
+      read={readOf(people)}
+      error={t("personalConnections.peopleFailed")}
+      loading={<SkeletonList rows={2} />}
+    >
+      {(data) => (
+        <div className="grid min-w-0 gap-3" data-connection-people="">
+          {data.people.length === 0 ? (
+            <EmptyState layout="inline">{t("personalConnections.peopleEmpty")}</EmptyState>
+          ) : (
+            <List aria-label={t("personalConnections.peopleTitle")}>
+              {data.people.map((person) => {
+                const label = person.displayLabel ?? t("personalConnections.unknownPerson");
+                const detail = [
+                  person.account ?? t("personalConnections.accountUnnamed"),
+                  facts(person)
+                ]
+                  .filter((part) => part !== undefined)
+                  .join(" · ");
+                return (
+                  <ListRow
+                    key={person.userId}
+                    data-person={person.userId}
+                    leading={<Avatar kind="person" size="sm" name={label} />}
+                    title={label}
+                    description={detail}
+                    descriptionWraps
+                    chips={<PersonalStateBadge signIn={person} />}
+                    actionsVisible
+                    actions={
+                      mayRevoke(person, mayWrite) ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-person-revoke=""
+                          onClick={() => setAsking({ userId: person.userId, name: label })}
+                        >
+                          {t("personalConnections.revoke")}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                );
+              })}
+            </List>
+          )}
+          <p className="text-caption text-muted-foreground" data-provider-grant-stays="">
+            {t("personalConnections.providerGrantStays")}
+          </p>
+          <ConfirmDialog
+            open={asking !== undefined}
+            tone="danger"
+            title={t("personalConnections.revokeTitle", { name: asking?.name ?? "" })}
+            confirmLabel={t("personalConnections.revoke")}
+            onConfirm={() => (asking ? revoke(asking.userId) : undefined)}
+            onClose={() => setAsking(undefined)}
+          >
+            {t("personalConnections.revokeText", { name: asking?.name ?? "" })}
+          </ConfirmDialog>
+        </div>
       )}
-      <p className="text-caption text-muted-foreground" data-provider-grant-stays="">
-        {t("personalConnections.providerGrantStays")}
-      </p>
-      {failed ? (
-        <FormNotice tone="error">{t("personalConnections.revokeFailed")}</FormNotice>
-      ) : null}
-      <ConfirmDialog
-        open={asking !== undefined}
-        tone="danger"
-        title={t("personalConnections.revokeTitle", { name: asking?.name ?? "" })}
-        confirmLabel={t("personalConnections.revoke")}
-        loading={revoking}
-        onConfirm={() => {
-          if (asking) revoke(asking.userId).catch(() => undefined);
-        }}
-        onClose={() => setAsking(undefined)}
-      >
-        {t("personalConnections.revokeText", { name: asking?.name ?? "" })}
-      </ConfirmDialog>
-    </div>
+    </ReadView>
   );
 }

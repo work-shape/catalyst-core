@@ -322,6 +322,7 @@ export function AccessPage() {
             people={{
               users: usersQuery.data,
               failed: Boolean(usersQuery.error),
+              onRetry: retry(usersQuery),
               onSetRoles: (userId, roles) =>
                 userMutations.updateUser.mutateAsync({ userId, update: { roles } })
             }}

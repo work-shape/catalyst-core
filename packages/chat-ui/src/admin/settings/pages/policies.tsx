@@ -19,12 +19,16 @@ import {
   Input,
   List,
   ListRow,
-  LoadError,
   PageHeader,
+  ReadView,
+  SaveNote,
   Section,
   Select,
   SkeletonList,
-  Switch
+  Switch,
+  readOf,
+  useRowSave,
+  type RowSave
 } from "@work-shape/catalyst-ui";
 import {
   usePoliciesQuery,
@@ -42,7 +46,6 @@ const READING_VALUES: readonly PolicyValue[] = READING_POLICY_VALUES;
 const DEFAULT = "default";
 
 /** Where a change on the page came from, so its answer shows beside it. */
-type ChangeKey = string;
 const settingKey = (
   setting: Pick<SetPolicySettingRequest, "operation" | "workspaceId" | "assetKind">
 ) => `setting:${setting.operation}:${setting.workspaceId ?? ""}:${setting.assetKind ?? ""}`;
@@ -79,15 +82,6 @@ function isRefusalKey(key: string): key is (typeof REFUSAL_KEYS)[number] {
   return (REFUSAL_KEYS as readonly string[]).includes(key);
 }
 
-interface ChangeState {
-  /** The change on its way. */
-  pending?: ChangeKey;
-  /** The change last saved. */
-  saved?: ChangeKey;
-  /** The change last refused, and why. */
-  failure?: { key: ChangeKey; text: string };
-}
-
 /**
  * Settings > Instance > Policies (OP-2): the defaults of the instance, the admin's central
  * settings by action or pattern, the locks of "Always allow", and every action with what it
@@ -101,78 +95,45 @@ export function PoliciesPage() {
   const heldMessage = t("policies.saveFailed");
   const setSetting = useSetPolicySettingMutation({ heldMessage });
   const setLock = useSetAlwaysAllowLockMutation({ heldMessage });
-  const [saved, setSaved] = useState<ChangeKey | undefined>();
-  const [failure, setFailure] = useState<ChangeState["failure"]>();
+  const saves = useRowSave();
 
-  const changeSetting = (change: SetPolicySettingRequest) => {
-    const key = settingKey(change);
-    setSaved(undefined);
-    setFailure(undefined);
-    setSetting.mutate(change, {
-      onSuccess: () => setSaved(key),
-      onError: (error) => setFailure({ key, text: refusalText(error, t) })
-    });
-  };
-  const changeLock = (operation: string, locked: boolean) => {
-    const key = lockKey(operation);
-    setSaved(undefined);
-    setFailure(undefined);
-    setLock.mutate(
-      { operation, locked },
-      {
-        onSuccess: () => setSaved(key),
-        onError: (error) => setFailure({ key, text: refusalText(error, t) })
-      }
+  const changeSetting = (change: SetPolicySettingRequest) =>
+    saves.save(settingKey(change), () =>
+      setSetting.mutateAsync(change).then(
+        () => undefined,
+        (error: unknown) => refusalText(error, t)
+      )
     );
-  };
-  const pending = setSetting.isPending
-    ? settingKey(setSetting.variables)
-    : setLock.isPending
-      ? lockKey(setLock.variables.operation)
-      : undefined;
-  const state: ChangeState = {
-    ...(pending === undefined ? {} : { pending }),
-    ...(saved === undefined ? {} : { saved }),
-    ...(failure === undefined ? {} : { failure })
-  };
+  const changeLock = (operation: string, locked: boolean) =>
+    saves.save(lockKey(operation), () =>
+      setLock.mutateAsync({ operation, locked }).then(
+        () => undefined,
+        (error: unknown) => refusalText(error, t)
+      )
+    );
 
-  const header = (
-    <PageHeader title={t("settings.policies")} description={t("policies.description")} />
-  );
-  if (policies.isError) {
-    return (
-      <>
-        {header}
-        <LoadError
-          onRetry={() => {
-            policies.refetch().catch(() => undefined);
-          }}
-        >
-          {t("policies.loadFailed")}
-        </LoadError>
-      </>
-    );
-  }
-  if (!policies.data) {
-    return (
-      <>
-        {header}
-        <SkeletonList rows={4} />
-      </>
-    );
-  }
   return (
     <>
-      {header}
-      <DefaultsSection policies={policies.data} />
-      <SettingsSection policies={policies.data} state={state} onChange={changeSetting} />
-      <LocksSection policies={policies.data} state={state} onChange={changeLock} />
-      <ActionsSection
-        policies={policies.data}
-        state={state}
-        onSetting={changeSetting}
-        onLock={changeLock}
-      />
+      <PageHeader title={t("settings.policies")} description={t("policies.description")} />
+      <ReadView
+        read={readOf(policies)}
+        error={t("policies.loadFailed")}
+        loading={<SkeletonList rows={4} />}
+      >
+        {(data) => (
+          <>
+            <DefaultsSection policies={data} />
+            <SettingsSection policies={data} saves={saves} onChange={changeSetting} />
+            <LocksSection policies={data} saves={saves} onChange={changeLock} />
+            <ActionsSection
+              policies={data}
+              saves={saves}
+              onSetting={changeSetting}
+              onLock={changeLock}
+            />
+          </>
+        )}
+      </ReadView>
     </>
   );
 }
@@ -206,26 +167,6 @@ function DefaultsSection({ policies }: { policies: Policies }) {
   );
 }
 
-/** One line under a change: on its way, saved, or refused with the reason. */
-function ChangeNote({ id, state }: { id: ChangeKey; state: ChangeState }) {
-  const { t } = useTranslation();
-  if (state.failure?.key === id) {
-    return (
-      <span role="alert" className="block text-caption text-destructive">
-        {state.failure.text}
-      </span>
-    );
-  }
-  if (state.saved === id && state.pending !== id) {
-    return (
-      <span role="status" className="block text-caption text-muted-foreground">
-        {t("policies.saved")}
-      </span>
-    );
-  }
-  return null;
-}
-
 /** Where a setting applies, in words: its workspace and its kind. */
 function scopeWords(setting: PolicySetting, t: Translate): string {
   const workspace =
@@ -243,11 +184,11 @@ function scopeWords(setting: PolicySetting, t: Translate): string {
 
 function SettingsSection({
   policies,
-  state,
+  saves,
   onChange
 }: {
   policies: Policies;
-  state: ChangeState;
+  saves: RowSave;
   onChange(change: SetPolicySettingRequest): void;
 }) {
   const { t } = useTranslation();
@@ -276,7 +217,7 @@ function SettingsSection({
                     <span className="block">
                       {t(`policies.value.${setting.value}`)} · {scopeWords(setting, t)}
                     </span>
-                    <ChangeNote id={key} state={state} />
+                    <SaveNote state={saves.stateOf(key)} saved={t("policies.saved")} />
                   </>
                 }
                 actionsVisible
@@ -284,7 +225,7 @@ function SettingsSection({
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={state.pending === key}
+                    disabled={saves.stateOf(key).pending}
                     aria-label={t("policies.removeSetting", { operation: setting.operation })}
                     onClick={() =>
                       onChange({
@@ -307,7 +248,7 @@ function SettingsSection({
           })}
         </List>
       )}
-      <AddSetting policies={policies} state={state} onChange={onChange} />
+      <AddSetting policies={policies} saves={saves} onChange={onChange} />
     </Section>
   );
 }
@@ -315,11 +256,11 @@ function SettingsSection({
 /** The form that adds a setting by name or pattern, narrowed where the admin chooses. */
 function AddSetting({
   policies,
-  state,
+  saves,
   onChange
 }: {
   policies: Policies;
-  state: ChangeState;
+  saves: RowSave;
   onChange(change: SetPolicySettingRequest): void;
 }) {
   const { t } = useTranslation();
@@ -395,11 +336,11 @@ function AddSetting({
           type="submit"
           size="sm"
           variant="secondary"
-          disabled={change.operation === "" || state.pending === key}
+          disabled={change.operation === "" || saves.stateOf(key).pending}
         >
           {t("policies.addAction")}
         </Button>
-        <ChangeNote id={key} state={state} />
+        <SaveNote state={saves.stateOf(key)} saved={t("policies.saved")} />
       </div>
     </form>
   );
@@ -407,11 +348,11 @@ function AddSetting({
 
 function LocksSection({
   policies,
-  state,
+  saves,
   onChange
 }: {
   policies: Policies;
-  state: ChangeState;
+  saves: RowSave;
   onChange(operation: string, locked: boolean): void;
 }) {
   const { t } = useTranslation();
@@ -432,7 +373,7 @@ function LocksSection({
             <LockRow
               key={`${lock.source}:${lock.operation}`}
               lock={lock}
-              state={state}
+              saves={saves}
               onChange={onChange}
             />
           ))}
@@ -458,11 +399,11 @@ function LocksSection({
           type="submit"
           size="sm"
           variant="secondary"
-          disabled={typed === "" || state.pending === lockKey(typed)}
+          disabled={typed === "" || saves.stateOf(lockKey(typed)).pending}
         >
           {t("policies.lockPattern")}
         </Button>
-        <ChangeNote id={lockKey(typed)} state={state} />
+        <SaveNote state={saves.stateOf(lockKey(typed))} saved={t("policies.saved")} />
       </form>
     </Section>
   );
@@ -470,11 +411,11 @@ function LocksSection({
 
 function LockRow({
   lock,
-  state,
+  saves,
   onChange
 }: {
   lock: AlwaysAllowLock;
-  state: ChangeState;
+  saves: RowSave;
   onChange(operation: string, locked: boolean): void;
 }) {
   const { t } = useTranslation();
@@ -489,7 +430,9 @@ function LockRow({
       description={
         <>
           <span className="block">{t(`policies.lockSource.${lock.source}`)}</span>
-          {lock.source === "instance" ? <ChangeNote id={key} state={state} /> : null}
+          {lock.source === "instance" ? (
+            <SaveNote state={saves.stateOf(key)} saved={t("policies.saved")} />
+          ) : null}
         </>
       }
       actionsVisible
@@ -498,7 +441,7 @@ function LockRow({
           <Button
             size="sm"
             variant="ghost"
-            disabled={state.pending === key}
+            disabled={saves.stateOf(key).pending}
             aria-label={t("policies.unlockLabel", { operation: lock.operation })}
             onClick={() => onChange(lock.operation, false)}
           >
@@ -512,12 +455,12 @@ function LockRow({
 
 function ActionsSection({
   policies,
-  state,
+  saves,
   onSetting,
   onLock
 }: {
   policies: Policies;
-  state: ChangeState;
+  saves: RowSave;
   onSetting(change: SetPolicySettingRequest): void;
   onLock(operation: string, locked: boolean): void;
 }) {
@@ -589,7 +532,7 @@ function ActionsSection({
                     key={operation.operation}
                     operation={operation}
                     policies={policies}
-                    state={state}
+                    saves={saves}
                     onSetting={onSetting}
                     onLock={onLock}
                   />
@@ -617,13 +560,13 @@ function summary(operation: PolicyOperation, t: Translate): string {
 function OperationRow({
   operation,
   policies,
-  state,
+  saves,
   onSetting,
   onLock
 }: {
   operation: PolicyOperation;
   policies: Policies;
-  state: ChangeState;
+  saves: RowSave;
   onSetting(change: SetPolicySettingRequest): void;
   onLock(operation: string, locked: boolean): void;
 }) {
@@ -670,7 +613,7 @@ function OperationRow({
           <Select
             className="w-full sm:w-72"
             value={own?.value ?? DEFAULT}
-            disabled={state.pending === key}
+            disabled={saves.stateOf(key).pending}
             onChange={(event) => {
               const next = choices.find((value) => value === event.target.value);
               onSetting({ operation: name, value: next ?? null });
@@ -686,13 +629,13 @@ function OperationRow({
             ))}
           </Select>
         </Field>
-        <ChangeNote id={key} state={state} />
+        <SaveNote state={saves.stateOf(key)} saved={t("policies.saved")} />
         {operation.effect === "changing" ? (
           <AlwaysAllowControl
             operation={operation}
             locks={policies.locks}
             alwaysAllowByClass={policies.alwaysAllowByClass}
-            state={state}
+            saves={saves}
             onLock={onLock}
           />
         ) : null}
@@ -709,13 +652,13 @@ function AlwaysAllowControl({
   operation,
   locks,
   alwaysAllowByClass,
-  state,
+  saves,
   onLock
 }: {
   operation: PolicyOperation;
   locks: readonly AlwaysAllowLock[];
   alwaysAllowByClass: Policies["alwaysAllowByClass"];
-  state: ChangeState;
+  saves: RowSave;
   onLock(operation: string, locked: boolean): void;
 }) {
   const { t } = useTranslation();
@@ -743,7 +686,7 @@ function AlwaysAllowControl({
         <Switch
           id={id}
           checked={operation.alwaysAllowLock === undefined}
-          disabled={byRelease || byPattern !== undefined || state.pending === key}
+          disabled={byRelease || byPattern !== undefined || saves.stateOf(key).pending}
           onCheckedChange={(checked) => onLock(name, !checked)}
         />
         <label htmlFor={id} className="text-body">
@@ -757,7 +700,7 @@ function AlwaysAllowControl({
             ? t("policies.lockedByPattern", { pattern: byPattern.operation })
             : t("policies.alwaysAllowHint")}
       </p>
-      <ChangeNote id={key} state={state} />
+      <SaveNote state={saves.stateOf(key)} saved={t("policies.saved")} />
     </div>
   );
 }

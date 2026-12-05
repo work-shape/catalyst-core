@@ -8,7 +8,8 @@ import {
   EmptyState,
   Field,
   FormNotice,
-  InlineError,
+  readOf,
+  ReadView,
   SkeletonList,
   Textarea,
   cn
@@ -224,26 +225,26 @@ export function ProjectInstructionsPanel({
           </EmptyState>
           {actions}
         </>
-      ) : text.isError ? (
-        <InlineError>{t("projectInstructions.loadFailed")}</InlineError>
-      ) : current === undefined ? (
-        <SkeletonList rows={3} />
       ) : (
-        <>
-          {instructionsTruncated(current) ? (
-            <Banner layout="line" tone="warning" data-testid="project-instructions-truncated">
-              {t("projectInstructions.truncated", {
-                max: PROJECT_INSTRUCTIONS_MAX_CHARS.toLocaleString()
-              })}
-            </Banner>
-          ) : null}
-          <StoredFileView
-            path={PROJECT_INSTRUCTIONS_PATH}
-            text={current}
-            className="max-h-[50dvh]"
-          />
-          {actions}
-        </>
+        <ReadView read={readOf(text)} error={t("projectInstructions.loadFailed")}>
+          {(written) => (
+            <>
+              {instructionsTruncated(written) ? (
+                <Banner layout="line" tone="warning" data-testid="project-instructions-truncated">
+                  {t("projectInstructions.truncated", {
+                    max: PROJECT_INSTRUCTIONS_MAX_CHARS.toLocaleString()
+                  })}
+                </Banner>
+              ) : null}
+              <StoredFileView
+                path={PROJECT_INSTRUCTIONS_PATH}
+                text={written}
+                className="max-h-[50dvh]"
+              />
+              {actions}
+            </>
+          )}
+        </ReadView>
       )}
       {file && !editing ? (
         <section className="grid gap-2">
@@ -399,13 +400,23 @@ function InstructionsChangesDialog({
     >
       <div className="grid gap-3" data-testid="project-instructions-changes">
         <p className="text-body text-muted-foreground">{lead}</p>
-        {before.isError || after.isError ? (
-          <InlineError>{t("projectInstructions.loadFailed")}</InlineError>
-        ) : beforeText === undefined || afterText === undefined ? (
-          <SkeletonList rows={3} />
-        ) : (
-          <InstructionsChangeView before={beforeText} after={afterText} />
-        )}
+        <ReadView
+          read={readOf({
+            data:
+              beforeText === undefined || afterText === undefined
+                ? undefined
+                : { before: beforeText, after: afterText },
+            isError: before.isError || after.isError,
+            refetch: () =>
+              Promise.all([
+                before.isError ? before.refetch() : undefined,
+                after.isError ? after.refetch() : undefined
+              ])
+          })}
+          error={t("projectInstructions.loadFailed")}
+        >
+          {(texts) => <InstructionsChangeView before={texts.before} after={texts.after} />}
+        </ReadView>
       </div>
     </Dialog>
   );

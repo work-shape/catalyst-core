@@ -9,12 +9,11 @@ import {
   Button,
   Checkbox,
   ConfirmDialog,
-  Dialog,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  FormNotice,
+  FormDialog,
   IconButton,
   List,
   ListRow,
@@ -97,9 +96,6 @@ export interface RolePageProps extends Pick<RoleWrites, "onUpdate" | "onReset" |
   people?: RolePeopleSource;
   /** What a right in one place is picked from; absent, the page adds none. */
   grantSource?: RoleGrantSource;
-  /** A write of the tab that failed, such as a delete. */
-  failure?: string;
-  onDismissFailure?(): void;
 }
 
 /**
@@ -122,9 +118,7 @@ export function RolePage({
   onDecide,
   dialogs,
   people,
-  grantSource,
-  failure,
-  onDismissFailure
+  grantSource
 }: RolePageProps) {
   const { t, locale } = useTranslation();
   const name = roleName(role, t);
@@ -133,10 +127,10 @@ export function RolePage({
   const [addingKind, setAddingKind] = useState<GrantKind | undefined>();
   const [removing, setRemoving] = useState<RoleGrant | undefined>();
   const [resetting, setResetting] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [deciding, setDeciding] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
-  const fail = (cause: unknown) => setError(roleFailureText(cause, t, instanceAdminName));
+  const failureText = (cause: unknown) => roleFailureText(cause, t, instanceAdminName);
+  const fail = (cause: unknown) => setError(failureText(cause));
   const areas = roleGrantsByArea(role.grants);
   const editableBuiltIn = role.builtIn && role.editable;
   const choiceAssets =
@@ -214,16 +208,10 @@ export function RolePage({
       ) : editableBuiltIn ? (
         <Banner layout="line">{t("access.roleBuiltInEffect")}</Banner>
       ) : null}
-      {[error, failure].map((text, index) =>
-        text === undefined ? null : (
-          <Banner
-            key={index}
-            tone="danger"
-            onDismiss={index === 0 ? () => setError(undefined) : onDismissFailure}
-          >
-            {text}
-          </Banner>
-        )
+      {error === undefined ? null : (
+        <Banner tone="danger" onDismiss={() => setError(undefined)}>
+          {error}
+        </Banner>
       )}
       <PendingActions
         role={role}
@@ -373,17 +361,12 @@ export function RolePage({
           open
           title={t(removing.effect === "deny" ? "access.revokeDenyTitle" : "access.revokeTitle")}
           confirmLabel={t(removing.effect === "deny" ? "access.revokeDeny" : "access.revoke")}
-          loading={busy}
-          onConfirm={() => {
-            setBusy(true);
-            setError(undefined);
-            onUpdate(role.id, { grants: withoutGrant(role.grants, removing) })
-              .catch(fail)
-              .finally(() => {
-                setBusy(false);
-                setRemoving(undefined);
-              });
-          }}
+          onConfirm={() =>
+            onUpdate(role.id, { grants: withoutGrant(role.grants, removing) }).then(
+              () => undefined,
+              failureText
+            )
+          }
           onClose={() => setRemoving(undefined)}
         >
           {t(
@@ -403,17 +386,7 @@ export function RolePage({
           open
           title={t("access.roleResetTitle", { name })}
           confirmLabel={t("access.roleResetToDefault")}
-          loading={busy}
-          onConfirm={() => {
-            setBusy(true);
-            setError(undefined);
-            onReset(role.id)
-              .catch(fail)
-              .finally(() => {
-                setBusy(false);
-                setResetting(false);
-              });
-          }}
+          onConfirm={() => onReset(role.id).then(() => undefined, failureText)}
           onClose={() => setResetting(false)}
         >
           {t("access.roleResetDescription")}
@@ -599,38 +572,19 @@ function AreaDialog({
   const [ticked, setTicked] = useState<string[]>(() =>
     choices.filter((choice) => choice.checked).map((choice) => choice.action)
   );
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string | undefined>();
   const areaName = t(rightAreaLabelKey(area));
 
-  const save = () => {
-    setSaving(true);
-    setFailure(undefined);
-    onSave(withAreaAllows(role.grants, area, ticked))
-      .then(onClose)
-      .catch((error: unknown) => setFailure(roleFailureText(error, t, instanceAdminName)))
-      .finally(() => setSaving(false));
-  };
-
   return (
-    <Dialog
+    <FormDialog
       open
       title={t("access.areaDialogTitle", { area: areaName, role: roleLabel })}
       description={t("access.areaDialogDescription")}
-      footer={
-        <>
-          {failure !== undefined ? (
-            <FormNotice tone="error" className="mr-auto">
-              {failure}
-            </FormNotice>
-          ) : null}
-          <Button variant="outline" disabled={saving} onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button loading={saving} onClick={save}>
-            {t("access.roleSaveRights")}
-          </Button>
-        </>
+      submitLabel={t("access.roleSaveRights")}
+      onSubmit={() =>
+        onSave(withAreaAllows(role.grants, area, ticked)).then(
+          () => undefined,
+          (error: unknown) => roleFailureText(error, t, instanceAdminName)
+        )
       }
       onClose={onClose}
     >
@@ -668,6 +622,6 @@ function AreaDialog({
           );
         })}
       </fieldset>
-    </Dialog>
+    </FormDialog>
   );
 }
