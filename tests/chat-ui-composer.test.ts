@@ -434,6 +434,27 @@ describe("composer submission before its next render", () => {
     });
   }
 
+  // Felix, 2026-12-07: the field holds what writes and sends the message. The model and the
+  // context ring stand in a row under the card, after send in the order of the keys.
+  it("puts the model picker and the context ring under the card, after send", () => {
+    const { form } = mountComposer({
+      selectableModels: [
+        { bindingId: "a", model: "model-a", selectableReasoningEfforts: [] },
+        { bindingId: "b", model: "model-b", selectableReasoningEfforts: [] }
+      ],
+      selectedModelBindingId: "a",
+      showContextIndicator: true,
+      contextSnapshot: { inputTokens: 1000, compactThresholdTokens: 10_000 }
+    });
+    const below = required(form.querySelector('[data-testid="composer-below"]'));
+    const stops = [...form.querySelectorAll("textarea, button")];
+    const inRow = stops.filter((stop) => below.contains(stop));
+    expect(inRow.map((stop) => stop.getAttribute("aria-label"))[0]).toBe("Select model");
+    expect(inRow).toHaveLength(2);
+    expect(stops.slice(-2)).toEqual(inRow);
+    expect(below.contains(form.querySelector("textarea"))).toBe(false);
+  });
+
   it("sends the current text on Enter and through the form", () => {
     const { composer, input, form, submitted } = mountComposer();
     act(() => {

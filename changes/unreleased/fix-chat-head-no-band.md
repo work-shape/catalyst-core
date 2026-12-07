@@ -11,5 +11,10 @@ section: Fixed
   close button is gone. Escape closes the card and the keyboard focus stays on the button.
 - **Chat:** the text of a conversation reaches the composer. The gap between the thread's short
   fade and the composer card is gone, so the fade ends at the card's top edge.
+- **Chat:** the model picker and the context ring stand in a small row under the composer card,
+  at its right end, on the start page and in a conversation. The field keeps attach, the text,
+  dictation and send. The keys reach the field and send first, then the model, then the context.
+- **Projects:** a project's own page no longer repeats the project's name on a chip in the
+  composer; the heading above it names the project.
 - **UI library:** `FloatingControl` is the opaque ground of one control that floats over
   scrolling content.

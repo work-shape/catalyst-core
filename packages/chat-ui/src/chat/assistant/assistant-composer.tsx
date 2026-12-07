@@ -508,25 +508,6 @@ export function AssistantComposer({
               composerExpanded ? grownRow : fieldRow
             )}
           >
-            {showContextIndicator && contextSnapshot ? (
-              // Pulled towards the model picker, whose own padding already sets them apart.
-              <div className="-mr-1.5 flex h-9 shrink-0 items-center">
-                <ContextIndicator
-                  inputTokens={contextSnapshot.inputTokens}
-                  compactThresholdTokens={contextSnapshot.compactThresholdTokens}
-                  costConversationId={costConversationId}
-                />
-              </div>
-            ) : null}
-            <ModelPicker
-              models={selectableModels}
-              personalData={personalData}
-              selectedModelBindingId={selectedModelBindingId}
-              reasoningEffort={selectedReasoningEffort}
-              disabled={conversationRunning}
-              onSelectModelBinding={onSelectModelBinding}
-              onSelectReasoningEffort={onSelectReasoningEffort}
-            />
             {offersDictation ? <DictationButton dictation={dictation} /> : null}
             <ComposerAction
               sendBlock={sendBlock}
@@ -552,6 +533,34 @@ export function AssistantComposer({
           </div>
         </ComposerFrame>
       </ComposerPrimitive.AttachmentDropzone>
+      {/*
+       * Under the card, at its right end and muted: which model answers and how full the
+       * context is. The field keeps what writes and sends the message: attach, the text,
+       * dictation and send. After the field in the document, so the keys reach the field and
+       * send first, then the model, then the context. The row is one line at every width: the
+       * model's name gives way. With neither to show it takes no room.
+       */}
+      <div
+        data-testid="composer-below"
+        className="-mt-1 -mb-2 flex min-w-0 items-center justify-end gap-0.5 px-1 empty:hidden"
+      >
+        <ModelPicker
+          models={selectableModels}
+          personalData={personalData}
+          selectedModelBindingId={selectedModelBindingId}
+          reasoningEffort={selectedReasoningEffort}
+          disabled={conversationRunning}
+          onSelectModelBinding={onSelectModelBinding}
+          onSelectReasoningEffort={onSelectReasoningEffort}
+        />
+        {showContextIndicator && contextSnapshot ? (
+          <ContextIndicator
+            inputTokens={contextSnapshot.inputTokens}
+            compactThresholdTokens={contextSnapshot.compactThresholdTokens}
+            costConversationId={costConversationId}
+          />
+        ) : null}
+      </div>
     </ComposerPrimitive.Root>
   );
 }
