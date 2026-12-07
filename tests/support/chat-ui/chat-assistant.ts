@@ -13,7 +13,8 @@ export {
 export {
   AssistantThread,
   ThreadStartBlock,
-  ThreadWelcomeHeading
+  ThreadWelcomeHeading,
+  threadFooterClassName
 } from "../../../packages/chat-ui/src/chat/assistant/assistant-thread";
 export {
   type AssistantUiApprovalDecision,

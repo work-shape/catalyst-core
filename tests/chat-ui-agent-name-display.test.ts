@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "./chat-ui-render-harness";
 import { describe, expect, it } from "vitest";
 import {
   ThreadWelcomeHeading,
+  threadFooterClassName,
   agentChangeLines,
   agentChipDisplayFor,
   agentPickerOptions,
@@ -162,6 +163,16 @@ describe("the header band (layout fixes 1fd4d1637, 511439423, 74dfab7a1, 836b811
       "group-has-[[data-subrail-title]]/workspace-content:bg-transparent"
     );
     expect(header(alone)).not.toMatch(/\bmd:hidden\b/u);
+  });
+});
+
+describe("the thread's foot", () => {
+  // Felix, 2026-12-07: the short fade stays and ends at the composer card's top edge. Padding
+  // above the card is an opaque gap in which the text stops too early.
+  it("fades into the composer card with no gap above it on a conversation", () => {
+    const foot = threadFooterClassName(false).split(" ");
+    expect(foot).toContain("before:bg-gradient-to-t");
+    expect(foot.filter((name) => /^(?:pt|py|p)-/u.test(name))).toEqual([]);
   });
 });
 

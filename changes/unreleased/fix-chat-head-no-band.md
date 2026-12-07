@@ -9,5 +9,7 @@ section: Fixed
 - **Chat:** one button shows and hides the Resources card and keeps its place. The card's top
   edge is level with the head's controls, its title stands left of the button, and its separate
   close button is gone. Escape closes the card and the keyboard focus stays on the button.
+- **Chat:** the text of a conversation reaches the composer. The gap between the thread's short
+  fade and the composer card is gone, so the fade ends at the card's top edge.
 - **UI library:** `FloatingControl` is the opaque ground of one control that floats over
   scrolling content.
