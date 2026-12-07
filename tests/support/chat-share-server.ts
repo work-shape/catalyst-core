@@ -184,7 +184,8 @@ export async function createRun(
     clientInstanceId,
     conversationId: asConversationId(conversationId),
     role: "user",
-    text: "a turn"
+    text: "a turn",
+    authorUserId: ownerUserId
   });
   const run = await app.stores.agentRuns.createAgentRun({
     id: createPlatformId<"AgentRunId">("run"),

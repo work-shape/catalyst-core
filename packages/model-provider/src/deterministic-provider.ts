@@ -4,6 +4,7 @@ import {
   isModelFunctionTool,
   modelContentImages,
   modelContentText,
+  modelContentWords,
   type ModelCapabilities,
   type ModelCompletion,
   type ModelCompletionRequest,
@@ -44,7 +45,7 @@ export class DeterministicModelProvider {
     // A message of several `/tool` lines is a run of several steps: each step makes the call of
     // the next line, after the call of the line before has its answer.
     const commands = toolCommandLines(
-      modelContentText(request.messages[lastUserIndex]?.content ?? "").trim()
+      modelContentWords(request.messages[lastUserIndex]?.content ?? "").trim()
     );
     const nextCommand = toolMessages.length > 0 ? commands[toolMessages.length] : undefined;
     const nextCall = nextCommand ? parseToolCommand(nextCommand, request.tools) : undefined;
@@ -70,7 +71,7 @@ export class DeterministicModelProvider {
     const lastUserMessage = [...request.messages]
       .reverse()
       .find((message) => message.role === "user");
-    const content = modelContentText(lastUserMessage?.content ?? "").trim();
+    const content = modelContentWords(lastUserMessage?.content ?? "").trim();
     if (isConversationTitleRequest(request)) {
       return {
         text: createDeterministicConversationTitle(content),
@@ -249,7 +250,7 @@ function retryAfterSignIn(
         message.role === "tool" && SIGN_IN_REFUSALS.test(modelContentText(message.content))
     );
   if (!refused) return undefined;
-  const command = modelContentText(earlier[commandIndex]?.content ?? "").trim();
+  const command = modelContentWords(earlier[commandIndex]?.content ?? "").trim();
   return parseToolCommand(command, request.tools);
 }
 

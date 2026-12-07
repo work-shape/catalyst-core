@@ -33,7 +33,6 @@ import {
 import {
   and,
   asc,
-  desc,
   eq,
   exists,
   gt,
@@ -51,6 +50,7 @@ import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection, type PostgresTransaction } from "./postgres-database";
 import { writeAssistantMessageContinuations } from "./postgres-model-provider-continuation-writes";
 import { mapAssetScope, mapConversation, mapMessage, type MessageRow } from "./rows";
+import { listRecentMessages, readMessages } from "./postgres-conversation-messages";
 import {
   addConversationPerson,
   conversationFields,
@@ -815,6 +815,7 @@ async function appendMessageRecord(
       clientInstanceId: input.clientInstanceId,
       conversationId: input.conversationId,
       role: input.role,
+      ...(input.authorUserId === undefined ? {} : { authorUserId: input.authorUserId }),
       text: input.text,
       createdAt,
       metadata: input.metadata ?? {}
@@ -833,76 +834,6 @@ async function appendMessageRecord(
     throw new AppError("INTERNAL", "Expected inserted message row");
   }
   return row;
-}
-
-async function readMessages(
-  db: PostgresConnection,
-  input: {
-    clientInstanceId: ClientInstanceId;
-    conversationId: ConversationId;
-  }
-): Promise<ChatMessage[]> {
-  const [conversation] = await db
-    .select({ status: conversations.status })
-    .from(conversations)
-    .where(
-      and(
-        eq(conversations.clientInstanceId, input.clientInstanceId),
-        eq(conversations.id, input.conversationId)
-      )
-    )
-    .limit(1);
-  if (!conversation || conversation.status !== "active") {
-    throw new AppError("NOT_FOUND", "Conversation is not available");
-  }
-
-  const rows = await db
-    .select()
-    .from(messages)
-    .where(
-      and(
-        eq(messages.clientInstanceId, input.clientInstanceId),
-        eq(messages.conversationId, input.conversationId)
-      )
-    )
-    .orderBy(asc(messages.createdAt), asc(messages.storageOrdinal));
-  return rows.map(mapMessage);
-}
-
-async function listRecentMessages(
-  db: PostgresConnection,
-  input: {
-    clientInstanceId: ClientInstanceId;
-    conversationId: ConversationId;
-    limit: number;
-  }
-): Promise<ChatMessage[]> {
-  const [conversation] = await db
-    .select({ status: conversations.status })
-    .from(conversations)
-    .where(
-      and(
-        eq(conversations.clientInstanceId, input.clientInstanceId),
-        eq(conversations.id, input.conversationId)
-      )
-    )
-    .limit(1);
-  if (!conversation || conversation.status !== "active") {
-    throw new AppError("NOT_FOUND", "Conversation is not available");
-  }
-
-  const rows = await db
-    .select()
-    .from(messages)
-    .where(
-      and(
-        eq(messages.clientInstanceId, input.clientInstanceId),
-        eq(messages.conversationId, input.conversationId)
-      )
-    )
-    .orderBy(desc(messages.createdAt), desc(messages.storageOrdinal))
-    .limit(input.limit);
-  return rows.map(mapMessage).reverse();
 }
 
 export async function touchConversation(

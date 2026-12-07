@@ -272,6 +272,22 @@ export function dropCurrentSubmittedMessage(
   return messages;
 }
 
+/**
+ * A person's turn with a marked first part that names its sender, where the thread names one: in
+ * a chat more than one person reads or wrote in, so the agent answers the right person (SPC-1).
+ * Inside the turn, never a system message: the name keeps its place in the thread and the
+ * prompt's cached start stays the same. A name never spans lines.
+ */
+export function withSenderPart(content: ModelContent, sender: string | undefined): ModelContent {
+  const name = sender?.replace(/\s+/gu, " ").trim();
+  if (!name) return content;
+  const part: ModelContentPart = { type: "text", text: `[From: ${name}]\n`, sender: true };
+  return [
+    part,
+    ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content)
+  ];
+}
+
 export async function createSubmittedUserMessageContent(
   text: string,
   attachmentManifest: AttachmentManifest | undefined,
@@ -297,10 +313,13 @@ async function toModelHistoryMessage(
       role: message.role,
       content:
         message.role === "user"
-          ? await createUserMessageContent(
-              message.text,
-              readUserAttachmentManifest(message.metadata),
-              options
+          ? withSenderPart(
+              await createUserMessageContent(
+                message.text,
+                readUserAttachmentManifest(message.metadata),
+                options
+              ),
+              message.author?.displayLabel
             )
           : message.text
     };

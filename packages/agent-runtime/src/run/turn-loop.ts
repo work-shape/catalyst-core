@@ -49,7 +49,8 @@ import { createSystemInstructions } from "../system-instructions";
 import {
   createAssistantFinalMetadata,
   createAssistantToolCallsMetadata,
-  createSubmittedUserMessageContent
+  createSubmittedUserMessageContent,
+  withSenderPart
 } from "../model-context-projection";
 import {
   describeAgentDataTools,
@@ -217,7 +218,10 @@ export class TurnLoop {
         }
       )
     };
-    const userMessage: ModelMessage = { role: "user", content: userContent };
+    const userMessage: ModelMessage = {
+      role: "user",
+      content: withSenderPart(userContent, input.message.sender)
+    };
     return {
       ...this.previewNotesOf(agent, input, context),
       modelSelection,
@@ -1076,10 +1080,14 @@ export class TurnLoop {
     for (const { message } of steered) {
       messages.push({
         role: "user",
-        content: await createSubmittedUserMessageContent(
-          message.text,
-          undefined,
-          this.modelInput.modelContextOptions(context)
+        // A steer is always the run's own person's: the turn's sender.
+        content: withSenderPart(
+          await createSubmittedUserMessageContent(
+            message.text,
+            undefined,
+            this.modelInput.modelContextOptions(context)
+          ),
+          input.message.sender
         )
       });
     }

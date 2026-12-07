@@ -54,6 +54,12 @@ export type ModelContentPart =
   | {
       type: "text";
       text: string;
+      /**
+       * The line before a person's turn that names its sender, in a chat more than one person
+       * reads or wrote in (SPC-1). Sent as text like any other; marked so a reader of what the
+       * person wrote can leave it out.
+       */
+      sender?: true;
     }
   | {
       type: "image";
@@ -309,6 +315,13 @@ export function modelContentText(content: ModelContent): string {
     .filter((part): part is Extract<ModelContentPart, { type: "text" }> => part.type === "text")
     .map((part) => part.text)
     .join("");
+}
+
+/** What the person wrote: the content's text without the line that names its sender. */
+export function modelContentWords(content: ModelContent): string {
+  return modelContentText(
+    typeof content === "string" ? content : content.filter((part) => !("sender" in part))
+  );
 }
 
 export function modelContentImages(

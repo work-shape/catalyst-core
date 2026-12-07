@@ -17,7 +17,7 @@ import {
 import {
   rateLimitContinueOffer,
   terminalRunNotice,
-  turnSenders,
+  messageSenders,
   withRunUnderway,
   type RunContinueOffer
 } from "./workspace-chat-state";
@@ -80,11 +80,7 @@ export function useChatRunStream({
     () => withRunUnderway(threadRunAgents ?? [], activeRunInput, activeRunAgent),
     [activeRunAgent, activeRunInput, threadRunAgents]
   );
-  const activeRunOwner = controller.activeRun?.run.ownerUserId;
-  const runSenders = useMemo(
-    () => turnSenders(threadRunAgents ?? [], activeRunInput, activeRunOwner),
-    [activeRunInput, activeRunOwner, threadRunAgents]
-  );
+  const runSenders = useMemo(() => messageSenders(messages), [messages]);
 
   const cancelRunMutation = useCancelRunMutation({
     collaborationWorkspaceId,

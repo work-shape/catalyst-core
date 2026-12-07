@@ -23,10 +23,47 @@ import {
   projectAgentVisibleHistory,
   selectRecentCompleteHistory
 } from "../packages/agent-runtime/src/model-context-projection";
-import { modelContentImages, modelContentText } from "@work-shape/catalyst-model-provider";
+import {
+  modelContentImages,
+  modelContentText,
+  modelContentWords
+} from "@work-shape/catalyst-model-provider";
 import { workspacePreviewImagesInputSchema } from "@work-shape/catalyst-tool-execution";
 
 describe("model context projection", () => {
+  // SPC-1: in a chat more than one person reads, the store names the sender of each person's
+  // message; elsewhere it names none.
+  it("names the sender in a marked first part of the person's turn, never in a system message", async () => {
+    const message = (id: string, text: string, author?: ChatMessage["author"]): ChatMessage => ({
+      id: asMessageId(id),
+      clientInstanceId: asClientInstanceId("client_senders"),
+      conversationId: asConversationId("conv_senders"),
+      role: "user",
+      text,
+      createdAt: "2026-12-07T10:00:00.000Z",
+      ...(author ? { author } : {})
+    });
+    const projected = await projectAgentVisibleHistory(
+      [
+        message("msg_1", "Can you check the totals?", {
+          userId: "user-jana",
+          displayLabel: "Jana\nWeber"
+        }),
+        message("msg_2", "Alone here.")
+      ],
+      { toolOutput: { maxTokens: 60000 } }
+    );
+    // Bedrock and Vertex move system messages into the system prompt: the name would leave the
+    // thread and change the cached prompt start every turn.
+    expect(projected.map((each) => each.role)).toEqual(["user", "user"]);
+    expect(projected[0]?.content).toEqual([
+      // A name never spans lines; what the person wrote stays apart from it.
+      { type: "text", text: "[From: Jana Weber]\n", sender: true },
+      { type: "text", text: "Can you check the totals?" }
+    ]);
+    expect(modelContentWords(projected[0]?.content ?? "")).toBe("Can you check the totals?");
+    expect(projected[1]?.content).toBe("Alone here.");
+  });
   it("keeps refusal codes out of the model's words while retaining the stored error", async () => {
     const result: ToolExecutionResult = {
       status: "failed",

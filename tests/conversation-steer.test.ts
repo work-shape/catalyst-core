@@ -13,7 +13,7 @@ import {
 } from "@work-shape/catalyst-core";
 import {
   DETERMINISTIC_CAPABILITIES,
-  modelContentText,
+  modelContentWords,
   type ModelAdapterFactory,
   type ModelAdapterRequest,
   type ModelCompletion
@@ -88,7 +88,7 @@ async function fixture() {
     const index = requests.length;
     requests.push(request);
     const lastUser = request.messages.findLastIndex((message) => message.role === "user");
-    const said = modelContentText(request.messages[lastUser]?.content ?? "");
+    const said = modelContentWords(request.messages[lastUser]?.content ?? "");
     const call = (toolName: string) => ({
       ...answer,
       toolCalls: [{ toolCallId: createPlatformId("toolcall"), toolName, input: {} }]
@@ -247,7 +247,7 @@ describe("steering a running turn", () => {
     // After the tool's result, never between two results of one step.
     const roles = required(f.requests[1]).messages.map((message) => message.role);
     expect(roles.slice(-3)).toEqual(["assistant", "tool", "user"]);
-    expect(modelContentText(required(required(f.requests[1]).messages.at(-1)).content)).toBe(
+    expect(modelContentWords(required(required(f.requests[1]).messages.at(-1)).content)).toBe(
       "Also check the attic"
     );
     expect(await f.followUp(steer.id)).toMatchObject({ status: "consumed" });
@@ -309,7 +309,7 @@ describe("steering a running turn", () => {
 
     await f.dispatch();
     await waitUntil(async () => f.requests.length === 3, "the steer started the next turn");
-    expect(modelContentText(required(required(f.requests[2]).messages.at(-1)).content)).toBe(
+    expect(modelContentWords(required(required(f.requests[2]).messages.at(-1)).content)).toBe(
       "One more thing"
     );
     const next = required((await f.followUp(steer.id))?.dispatchedRunId);
@@ -376,7 +376,7 @@ describe("steering a running turn", () => {
 
     f.releaseTool();
     await waitUntil(async () => f.requests.length === 2, "the next model call went out");
-    expect(modelContentText(required(required(f.requests[1]).messages.at(-1)).content)).toBe(
+    expect(modelContentWords(required(required(f.requests[1]).messages.at(-1)).content)).toBe(
       "Look at the cellar"
     );
     expect(await f.followUp(mine.id)).toMatchObject({ status: "consumed" });
@@ -405,7 +405,7 @@ describe("steering a running turn", () => {
     await waitUntil(async () => f.requests.length === 3, "the resumed step went out");
     const resumed = required(f.requests[2]).messages.map((message) => ({
       role: message.role,
-      text: message.role === "user" ? modelContentText(message.content) : undefined
+      text: message.role === "user" ? modelContentWords(message.content) : undefined
     }));
     // The resumed input is the input the run had: the steer stands before the confirmed call.
     expect(resumed.slice(-5)).toEqual([
@@ -442,10 +442,10 @@ describe("steering a running turn", () => {
     await waitUntil(async () => f.requests.length === 3, "the resumed step went out");
     const resumed = required(f.requests[2]).messages;
     expect(resumed.slice(-3).map((message) => message.role)).toEqual(["assistant", "tool", "user"]);
-    expect(modelContentText(required(resumed.at(-2)).content)).toContain(
+    expect(modelContentWords(required(resumed.at(-2)).content)).toContain(
       "sent a new message instead of confirming this call. Nothing ran."
     );
-    expect(modelContentText(required(resumed.at(-1)).content)).toBe("Leave it as it is");
+    expect(modelContentWords(required(resumed.at(-1)).content)).toBe("Leave it as it is");
     expect(await f.followUp(steer.id)).toMatchObject({ status: "consumed" });
     await f.release(2);
     await f.until(started.id, "completed");
@@ -475,7 +475,7 @@ describe("steering a running turn", () => {
     await waitUntil(async () => f.requests.length === 3, "the resumed step went out");
     const resumed = required(f.requests[2]).messages;
     expect(resumed.slice(-3).map((message) => message.role)).toEqual(["assistant", "tool", "user"]);
-    expect(modelContentText(required(resumed.at(-1)).content)).toBe("Then tell me");
+    expect(modelContentWords(required(resumed.at(-1)).content)).toBe("Then tell me");
     expect(await f.followUp(steer.id)).toMatchObject({ status: "consumed" });
     await f.release(2);
     await f.until(started.id, "completed");

@@ -78,7 +78,8 @@ export {
   outsideReaderNote,
   RATE_LIMIT_CONTINUE_WAIT_MS,
   rateLimitContinueOffer,
-  turnSenders
+  messageSenders,
+  senderTags
 } from "../../../packages/chat-ui/src/chat/workspace/workspace-chat-state";
 export { runNoticeOf } from "../../../packages/chat-ui/src/chat/workspace/chat-model-run-stream";
 export { createChatSend } from "../../../packages/chat-ui/src/chat/workspace/chat-model-send";
