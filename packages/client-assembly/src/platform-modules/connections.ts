@@ -17,6 +17,9 @@ export const connectionsModule = defineModule({
   operations: [
     "connections.mine",
     "connections.set_in_my_chats",
+    "connections.set_in_shared_chats",
+    "connections.shared_chat_limits",
+    "connections.set_shared_chat_limit",
     "connections.people",
     "connections.revoke_person",
     "connections.get",

@@ -5,6 +5,7 @@ import {
   type ConnectionProviderRevocation
 } from "@work-shape/catalyst-asset-schemas";
 import type { ClientInstanceId } from "./ids";
+import type { SharedChatLimit, SharedChatLimitKind, SharedChatUse } from "./shared-chat-use";
 
 export { CONNECTION_PROVIDER_REVOCATIONS };
 export type { ConnectionBindingState, ConnectionProviderRevocation };
@@ -322,6 +323,38 @@ export interface ConnectionBindingsStore {
     connectionAssetId: string;
     userId: string;
     inMyChats: boolean;
+  }): Promise<void>;
+  /**
+   * The personal Connections, by asset id, the person keeps out of chats others read: "Nicht
+   * verwenden" (SPC-2). Every other one is "Erst mir zeigen".
+   */
+  listConnectionSharedChatOptOuts(input: {
+    clientInstanceId: ClientInstanceId;
+    userId: string;
+  }): Promise<string[]>;
+  /**
+   * Sets the person's choice for one Connection in chats others read. The caller has checked
+   * that the person sets their own, on a personal Connection they may use.
+   */
+  setConnectionInSharedChats(input: {
+    clientInstanceId: ClientInstanceId;
+    connectionAssetId: string;
+    userId: string;
+    use: SharedChatUse;
+  }): Promise<void>;
+  /** The administration's limits on personal Connections in chats others read (SPC-2). */
+  listConnectionSharedChatLimits(input: {
+    clientInstanceId: ClientInstanceId;
+  }): Promise<SharedChatLimit[]>;
+  /**
+   * Sets one limit, or removes it with `use: null`, so the key's next level holds: a catalogue
+   * entry's type, or "show first". The caller has checked the right.
+   */
+  setConnectionSharedChatLimit(input: {
+    clientInstanceId: ClientInstanceId;
+    kind: SharedChatLimitKind;
+    key: string;
+    use: SharedChatUse | null;
   }): Promise<void>;
   /**
    * Writes a completed sign-in as a connected binding. `expectedRowVersion` is the version the

@@ -121,7 +121,7 @@ export function connectionExposureRefusal(
 /** One tool as the last discovery read it. Untrusted data. */
 export interface ConnectionCatalogEntry extends Omit<
   ConnectorOperationDescriptor,
-  "conversationFileFields" | "producesFiles" | "producesConversationFiles"
+  "conversationFileFields" | "producesFiles" | "producesConversationFiles" | "answersStatusOnly"
 > {
   /**
    * sha256, hex, over the canonical JSON of name, description, inputSchema, outputSchema and
@@ -163,6 +163,11 @@ export const CONNECTION_CALL_REASONS = {
   /** The Connection signs in at the outside system, and no sign-in is connected for it. */
   personal_connection_context: "FORBIDDEN",
   personal_connection_region: "FORBIDDEN",
+  /**
+   * In a chat others read, the person or the administration keeps the person's own Connection
+   * out (SPC-2). The details name who: `setBy` is `person` or `admin`.
+   */
+  shared_chat_not_used: "FORBIDDEN",
   connection_not_connected: "CONFLICT",
   /** The outside system refused the Connection's sign-in; someone has to sign in again. */
   connection_needs_reconnect: "CONFLICT",
@@ -282,6 +287,7 @@ const CONNECTION_CALL_MESSAGES: Record<ConnectionCallReason, string> = {
     "personal connections require an owner-authorized agent in an owner-only conversation",
   personal_connection_region:
     "personal connections require model routes in a region the instance allows for them",
+  shared_chat_not_used: "the personal connection is not used in chats others read",
   connection_not_connected: "nobody has signed in to the outside system for the Connection",
   connection_needs_reconnect: "the outside system refused the Connection's sign-in",
   test_target_missing:
@@ -400,6 +406,8 @@ const CONNECTION_CALL_SENTENCES: Record<
     "A personal connection needs an owner-authorized agent run in a conversation only that person can read.",
   personal_connection_region: () =>
     "This instance cannot use personal Connections with its model setup.",
+  shared_chat_not_used: () =>
+    "This personal connection is not used in chats others read. It works in the person's own chats.",
   connection_not_connected: (c) =>
     `${c} cannot be used because nobody has signed in to the outside system for it. Trying again will not help until an administrator signs in under ${WHERE}.`,
   connection_needs_reconnect: (c) =>

@@ -403,6 +403,57 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
       return switched;
     }
   });
+  route.operation(apiOperations["connections.set_in_shared_chats"], {
+    // The person's own choice on a Connection they may use; on an own server or mailbox only its
+    // owner holds the right (SPC-2).
+    authorize: (input, { access }) => authorizeOn(access, CONNECTION_ACTIONS.use, input.name),
+    resource: connectionResource,
+    module: CONNECTIONS_MODULE,
+    changeClass: "reversible",
+    execute: async (input, context) => {
+      // As "Use in my chats": the person themself, in their own signed-in browser.
+      if (!isPersonInOwnSession(context.actor) || context.origin.kind !== "user") {
+        throw new AppError(
+          "FORBIDDEN",
+          "user_only: a person sets their own Connections for chats others read in their own signed-in session",
+          { reason: "user_only" }
+        );
+      }
+      const userId = getSubjectUserId(context.actor);
+      const set = await required().setInSharedChats(input.name, userId, input.inSharedChats);
+      // Who set which Connection to what for chats others read, nothing else.
+      await context.audit.record("user.connection_in_shared_chats_changed", {
+        subject: userId,
+        payload: { connectionName: set.name, inSharedChats: set.inSharedChats }
+      });
+      return set;
+    }
+  });
+  route.operation(apiOperations["connections.shared_chat_limits"], {
+    // The administration's limits: a holder of `connection.write` at instance scope (SPC-2).
+    authorize: (_input, { access }) => instanceWrite(access),
+    module: CONNECTIONS_MODULE,
+    execute: () => (connections ? connections.sharedChatLimits() : { limits: [] })
+  });
+  route.operation(apiOperations["connections.set_shared_chat_limit"], {
+    authorize: (_input, { access }) => instanceWrite(access),
+    resource: (input) => ({
+      kind: CONNECTION_ASSET_KIND,
+      id: `${input.kind}:${input.key}`,
+      name: input.key
+    }),
+    module: CONNECTIONS_MODULE,
+    changeClass: "reversible",
+    execute: async (input, context) => {
+      const set = await required().setSharedChatLimit(input.kind, input.key, input.use);
+      // The key and the value, nothing else.
+      await context.audit.record("connection.shared_chat_limit_set", {
+        subject: `${set.kind}:${set.key}`,
+        payload: { kind: set.kind, key: set.key, use: set.use }
+      });
+      return set;
+    }
+  });
   route.operation(apiOperations["connections.remove_test_credential"], {
     authorize: (input, { access }) => authorizeOn(access, CONNECTION_ACTIONS.write, input.name),
     resource: connectionResource,
@@ -572,6 +623,17 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
           )
         : { types: [] }
   });
+}
+
+/**
+ * `connection.write` at instance scope: a grant on one Connection or in one workspace does not
+ * set what holds for everybody's own Connections.
+ */
+function instanceWrite(access: ActorAccess): OperationAuthorization {
+  const decision = access.authorize(CONNECTION_ACTIONS.write);
+  return decision.allowed
+    ? { allowed: true }
+    : { allowed: false, action: CONNECTION_ACTIONS.write, reason: decision.reason };
 }
 
 /** What the call touches, as its run and its events name it. */

@@ -88,6 +88,26 @@ export const connectionEvents = {
       }
     }
   },
+  // An administrator set or cleared the limit on people's own Connections in chats others read
+  // (SPC-2): the key it holds for and the value, never a person or a call.
+  "connection.shared_chat_limit_set": {
+    name: "connection.shared_chat_limit_set",
+    subject: "connection",
+    legacy: false,
+    audited: true,
+    phases: ["after"],
+    payload: {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "key", "use"],
+      properties: {
+        kind: { type: "string", enum: ["service", "connector_type"] },
+        key: { type: "string" },
+        // `null`: the limit was cleared, and the Connection type's (or no) limit holds.
+        use: { enum: ["show_first", "not_used", null] }
+      }
+    }
+  },
   // A shared Connection's test credential was set or rotated (ADR-0031, DT-3). The metadata
   // names its version, whether it replaced one, and the host of its own address where it has
   // one: never the value, a handle or the test account's name.

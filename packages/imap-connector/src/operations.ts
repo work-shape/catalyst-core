@@ -425,6 +425,9 @@ export const IMAP_OPERATIONS = defineConnectorOperations<ImapCall>((operation) =
     input: createDraftInputSchema,
     output: createDraftOutputSchema,
     proposedEffect: "changing",
+    // It answers the draft's or folder's id and nothing of the mailbox: a person's own mailbox
+    // may save it from a chat others read, after its sender's confirmation (SPC-2).
+    answersStatusOnly: true,
     conversationFileFields: ["attachments"],
     handler(input, call) {
       readDraftInput(call.settings, input);
@@ -477,6 +480,9 @@ export const IMAP_OPERATIONS = defineConnectorOperations<ImapCall>((operation) =
     input: createFolderInputSchema,
     output: createFolderOutputSchema,
     proposedEffect: "changing",
+    // It answers the draft's or folder's id and nothing of the mailbox: a person's own mailbox
+    // may save it from a chat others read, after its sender's confirmation (SPC-2).
+    answersStatusOnly: true,
     handler(input, call) {
       checkCreateFolder(call.settings);
       return withSession(call, (session) => createFolder(session, call.settings, input));

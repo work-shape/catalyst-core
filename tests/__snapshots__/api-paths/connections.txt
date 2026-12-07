@@ -14,11 +14,14 @@ connections.person_context  GET /api/v1/connections/:name/person-context
 connections.remove_test_credential  DELETE /api/v1/connections/:name/test-credential
 connections.revoke_person  DELETE /api/v1/connections/:name/people/:userId
 connections.set_in_my_chats  PUT /api/v1/me/connections/:name/in-my-chats
+connections.set_in_shared_chats  PUT /api/v1/me/connections/:name/in-shared-chats
 connections.set_oauth_app  PUT /api/v1/connections/:name/oauth-app
 connections.set_own_secret  PUT /api/v1/connections/:name/own-secret
 connections.set_person_context  PUT /api/v1/connections/:name/person-context
 connections.set_secret  PUT /api/v1/connections/:name/secret
+connections.set_shared_chat_limit  PUT /api/v1/connection-shared-chat-limits
 connections.set_test_credential  PUT /api/v1/connections/:name/test-credential
+connections.shared_chat_limits  GET /api/v1/connection-shared-chat-limits
 connections.source_folders  GET /api/v1/connections/:name/source-folders
 connections.test  POST /api/v1/connections/:name/test
 connections.try_call  POST /api/v1/connections/:name/operations/:operation/tries

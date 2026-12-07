@@ -27,7 +27,10 @@ import {
   type OperationResource,
   type OperationSource,
   ownerOnlyOwnerOf,
-  requireOwnServersOn
+  requireOwnServersOn,
+  inChatOthersRead,
+  POLICY_VALUES,
+  type PolicyValue
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import {
@@ -50,6 +53,7 @@ import {
   type StoredConnection
 } from "./connection-reads";
 import { ownServerPolicyFloor } from "./own-server-tools";
+import { sharedChatCallOf } from "./shared-chats";
 import { jsonSchemaAsZod, outsideJsonSchemaAsZod, outsideSchemaChecker } from "./schema-check";
 
 export type { ConnectionOperationSourceDeps } from "./connection-reads";
@@ -162,7 +166,8 @@ async function authorizeCall(
       ...deps,
       modelRoutes: context.modelRoutes,
       actor: context.actor,
-      origin: context.origin
+      origin: context.origin,
+      sharedChat: sharedChatCallOf(deps, connection, operation.name)
     });
   }
   const unexposed = connectionExposureDenial(operation, context.origin, context.actor);
@@ -294,6 +299,39 @@ function isCallable(connection: StoredConnection, state: ConnectionOperationStat
 }
 
 /**
+ * In a chat others read every changing call of a person's own Connection asks its sender, also
+ * where they chose "Always allow" for it (SPC-2): other people's messages are in the model's
+ * input. A floor, so no setting lowers it and the card does not offer "Always allow". A call
+ * whose person or chat cannot be read asks.
+ */
+async function sharedChatFloor(
+  deps: ConnectionOperationSourceDeps,
+  operation: Pick<ConnectionOperationConfig, "effect">,
+  origin: OperationOrigin,
+  actor: AuthenticatedIdentity | undefined
+): Promise<PolicyValue | undefined> {
+  if (operation.effect !== "changing" || origin.kind !== "agent") return undefined;
+  if (actor === undefined || isAuthenticatedServicePrincipal(actor)) return "confirm";
+  return (await inChatOthersRead(
+    deps.stores,
+    deps.clientInstanceId,
+    origin.conversationId,
+    getSubjectUserId(actor)
+  ))
+    ? "confirm"
+    : undefined;
+}
+
+function stricterFloor(
+  left: PolicyValue | undefined,
+  right: PolicyValue | undefined
+): PolicyValue | undefined {
+  if (left === undefined) return right;
+  if (right === undefined) return left;
+  return POLICY_VALUES.indexOf(right) > POLICY_VALUES.indexOf(left) ? right : left;
+}
+
+/**
  * The definition of one accepted operation. An operation that is not callable now still has
  * one, so that its call is authorized, recorded and refused with the reason. Such a
  * definition reads any input: a schema nobody accepted is never used to validate and never
@@ -365,29 +403,37 @@ function definitionOf(
     ...(ownerOnlyOwnerOf(connection.config) !== undefined
       ? {
           ownServerOwnerId: ownerOnlyOwnerOf(connection.config) ?? "",
-          policyFloorOf: (origin: OperationOrigin) =>
-            ownServerPolicyFloor(
-              deps,
-              connection.config.name,
-              operation,
-              origin,
-              connection.type?.catalog !== undefined
+          policyFloorOf: async (origin: OperationOrigin, _input: unknown, actor) =>
+            stricterFloor(
+              await ownServerPolicyFloor(
+                deps,
+                connection.config.name,
+                operation,
+                origin,
+                connection.type?.catalog !== undefined
+              ),
+              await sharedChatFloor(deps, operation, origin, actor)
             )
         }
-      : // An MCP read still sends its arguments to an outside host; readOnlyHint is no boundary.
-        connection.config.connectorType === "mcp" && connection.config.credentialMode !== "user"
+      : connection.config.credentialMode === "user"
         ? {
-            policyFloorOf: async (origin: OperationOrigin) =>
-              origin.kind === "agent" &&
-              (await personalDataConversation(
-                deps.stores,
-                deps.clientInstanceId,
-                origin.conversationId
-              ))
-                ? ("confirm" as const)
-                : undefined
+            policyFloorOf: (origin: OperationOrigin, _input: unknown, actor) =>
+              sharedChatFloor(deps, operation, origin, actor)
           }
-        : {}),
+        : // An MCP read still sends its arguments to an outside host; readOnlyHint is no boundary.
+          connection.config.connectorType === "mcp"
+          ? {
+              policyFloorOf: async (origin: OperationOrigin) =>
+                origin.kind === "agent" &&
+                (await personalDataConversation(
+                  deps.stores,
+                  deps.clientInstanceId,
+                  origin.conversationId
+                ))
+                  ? ("confirm" as const)
+                  : undefined
+            }
+          : {}),
     action: null,
     authorize: (_input, context) => authorizeCall(deps, connection, operation, context),
     scope: null,

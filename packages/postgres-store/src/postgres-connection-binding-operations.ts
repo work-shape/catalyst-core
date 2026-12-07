@@ -27,6 +27,8 @@ import {
   connectionBindings,
   connectionChatOptOuts,
   connectionSetupSessions,
+  connectionSharedChatLimits,
+  connectionSharedChatOptOuts,
   productUsers
 } from "./schema";
 
@@ -711,6 +713,72 @@ export function createPostgresConnectionBindingOperations(
         .insert(connectionChatOptOuts)
         .values({ clientInstanceId, connectionAssetId, userId, updatedAt: statementTime })
         .onConflictDoNothing();
+    },
+    async listConnectionSharedChatOptOuts({ clientInstanceId, userId }) {
+      const rows = await db
+        .select({ connectionAssetId: connectionSharedChatOptOuts.connectionAssetId })
+        .from(connectionSharedChatOptOuts)
+        .where(
+          and(
+            eq(connectionSharedChatOptOuts.clientInstanceId, clientInstanceId),
+            eq(connectionSharedChatOptOuts.userId, userId)
+          )
+        );
+      return rows.map((row) => row.connectionAssetId);
+    },
+    async setConnectionInSharedChats({ clientInstanceId, connectionAssetId, userId, use }) {
+      if (use === "show_first") {
+        await db
+          .delete(connectionSharedChatOptOuts)
+          .where(
+            and(
+              eq(connectionSharedChatOptOuts.clientInstanceId, clientInstanceId),
+              eq(connectionSharedChatOptOuts.connectionAssetId, connectionAssetId),
+              eq(connectionSharedChatOptOuts.userId, userId)
+            )
+          );
+        return;
+      }
+      await db
+        .insert(connectionSharedChatOptOuts)
+        .values({ clientInstanceId, connectionAssetId, userId, updatedAt: statementTime })
+        .onConflictDoNothing();
+    },
+    async listConnectionSharedChatLimits({ clientInstanceId }) {
+      return db
+        .select({
+          kind: connectionSharedChatLimits.kind,
+          key: connectionSharedChatLimits.key,
+          use: connectionSharedChatLimits.use
+        })
+        .from(connectionSharedChatLimits)
+        .where(eq(connectionSharedChatLimits.clientInstanceId, clientInstanceId))
+        .orderBy(asc(connectionSharedChatLimits.kind), asc(connectionSharedChatLimits.key));
+    },
+    async setConnectionSharedChatLimit({ clientInstanceId, kind, key, use }) {
+      if (use === null) {
+        await db
+          .delete(connectionSharedChatLimits)
+          .where(
+            and(
+              eq(connectionSharedChatLimits.clientInstanceId, clientInstanceId),
+              eq(connectionSharedChatLimits.kind, kind),
+              eq(connectionSharedChatLimits.key, key)
+            )
+          );
+        return;
+      }
+      await db
+        .insert(connectionSharedChatLimits)
+        .values({ clientInstanceId, kind, key, use, updatedAt: statementTime })
+        .onConflictDoUpdate({
+          target: [
+            connectionSharedChatLimits.clientInstanceId,
+            connectionSharedChatLimits.kind,
+            connectionSharedChatLimits.key
+          ],
+          set: { use, updatedAt: statementTime }
+        });
     },
     async sweepExpiredConnectionSetupSessions({ clientInstanceId }) {
       // Sessions are made by people who connect a Connection and live 15 minutes, so the

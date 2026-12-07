@@ -1,6 +1,7 @@
 import type {
   ConnectionDetail,
   PersonalConnections,
+  SharedChatLimits,
   ConnectionPeople,
   ConnectionPersonContext,
   ConnectionOAuthStart,
@@ -21,7 +22,9 @@ import type {
   DocumentSourceFolderPage,
   DocumentSourceFoldersInput,
   OperationResource,
-  PlatformStores
+  PlatformStores,
+  SharedChatLimitKind,
+  SharedChatUse
 } from "@work-shape/catalyst-core";
 
 /**
@@ -106,6 +109,19 @@ export interface ConnectionManagementPort {
     userId: string,
     inMyChats: boolean
   ): Promise<{ name: string; inMyChats: boolean }>;
+  /** The person's own choice "In geteilten Chats" on a personal Connection (SPC-2). */
+  setInSharedChats(
+    name: string,
+    userId: string,
+    inSharedChats: SharedChatUse
+  ): Promise<{ name: string; inSharedChats: SharedChatUse }>;
+  /** The administration's limits on people's own Connections in chats others read (SPC-2). */
+  sharedChatLimits(): Promise<SharedChatLimits>;
+  setSharedChatLimit(
+    kind: SharedChatLimitKind,
+    key: string,
+    use: SharedChatUse | null
+  ): Promise<{ kind: SharedChatLimitKind; key: string; use: SharedChatUse | null }>;
   connectionPeople(name: string): Promise<ConnectionPeople>;
   revokePerson(
     name: string,

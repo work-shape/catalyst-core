@@ -61,7 +61,8 @@ const ABOUT_THE_ASKER: ReadonlySet<string> = new Set<ConnectionCallReason>([
   "person_context_unmapped",
   "person_context_app_unavailable",
   "personal_connection_context",
-  "personal_connection_region"
+  "personal_connection_region",
+  "shared_chat_not_used"
 ]);
 
 /**

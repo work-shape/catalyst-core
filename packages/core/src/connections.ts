@@ -300,6 +300,14 @@ export interface ConnectorOperationDescriptor {
    * conversation is refused before the type runs.
    */
   producesConversationFiles?: true;
+  /**
+   * The operation's answer holds only status and ids the call itself made, nothing read from
+   * the outside system, such as a draft it saved (SPC-2). Such an operation of a person's own
+   * Connection runs in a chat others read, after its sender's confirmation. Only a release's
+   * static catalog is read for it: an operation an outside system or an admin described never
+   * carries it, because its answer can hold anything.
+   */
+  answersStatusOnly?: true;
 }
 
 /** The largest file one Connection call saves into a conversation's workspace (50 MiB). */

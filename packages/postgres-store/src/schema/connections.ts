@@ -18,7 +18,9 @@ import type {
   ConnectionBindingState,
   ConnectionHealth,
   JsonValue,
-  SecretSource
+  SecretSource,
+  SharedChatLimitKind,
+  SharedChatUse
 } from "@work-shape/catalyst-core";
 import { configAssets } from "./configAssets";
 import { productUsers } from "./users";
@@ -211,6 +213,61 @@ export const connectionChatOptOuts = pgTable(
       columns: [table.connectionAssetId, table.userId]
     }),
     index("connection_chat_opt_outs_user_idx").on(table.clientInstanceId, table.userId)
+  ]
+);
+
+/**
+ * The personal Connections a person keeps out of chats others read, "Nicht verwenden" (SPC-2):
+ * a row is "not used", no row is "show first". Keyed like `connection_chat_opt_outs`, so it
+ * outlasts a disconnect and a reconnect and goes with the Connection and the person's account.
+ */
+export const connectionSharedChatOptOuts = pgTable(
+  "connection_shared_chat_opt_outs",
+  {
+    connectionAssetId: text("connection_asset_id")
+      .notNull()
+      .references(() => configAssets.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => productUsers.id, { onDelete: "cascade" }),
+    clientInstanceId: text("client_instance_id").$type<ClientInstanceId>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull()
+  },
+  (table) => [
+    primaryKey({
+      name: "connection_shared_chat_opt_outs_pk",
+      columns: [table.connectionAssetId, table.userId]
+    }),
+    index("connection_shared_chat_opt_outs_user_idx").on(table.clientInstanceId, table.userId)
+  ]
+);
+
+/**
+ * The administration's limits on people's own Connections in chats others read (SPC-2), one
+ * per catalogue entry (`service`) or connector type. A key without a row has none.
+ */
+export const connectionSharedChatLimits = pgTable(
+  "connection_shared_chat_limits",
+  {
+    clientInstanceId: text("client_instance_id").$type<ClientInstanceId>().notNull(),
+    kind: text("kind").$type<SharedChatLimitKind>().notNull(),
+    key: text("key").notNull(),
+    use: text("use").$type<SharedChatUse>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull()
+  },
+  (table) => [
+    primaryKey({
+      name: "connection_shared_chat_limits_pk",
+      columns: [table.clientInstanceId, table.kind, table.key]
+    }),
+    check(
+      "connection_shared_chat_limits_kind_check",
+      sql`${table.kind} in ('service', 'connector_type')`
+    ),
+    check(
+      "connection_shared_chat_limits_use_check",
+      sql`${table.use} in ('show_first', 'not_used')`
+    )
   ]
 );
 
