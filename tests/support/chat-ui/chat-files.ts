@@ -30,6 +30,7 @@ export { ResourcesPanel } from "../../../packages/chat-ui/src/chat/files/resourc
 export {
   formatStructuredDataValue,
   groupConversationResources,
+  groupProjectContents,
   isResourcesPanelAvailable,
   resolveResourcesPanelOpen,
   structuredDataToTsv

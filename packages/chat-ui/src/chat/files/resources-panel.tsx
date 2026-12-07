@@ -1,12 +1,13 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { BarChart3, ChevronDown, Database, FolderInput, Library, X } from "lucide-react";
+import { BarChart3, ChevronDown, Database, Download, FolderInput, Library, X } from "lucide-react";
 import { useCallback, useState, type AnimationEventHandler, type ReactNode } from "react";
 import type {
   ApiClient,
   ConversationResourceListItem,
+  ProjectFileView,
   SubagentSummary
 } from "@work-shape/catalyst-api-client";
-import { cn, Spinner, IconButton, readOf, ReadView } from "@work-shape/catalyst-ui";
+import { Button, cn, Spinner, IconButton, readOf, ReadView } from "@work-shape/catalyst-ui";
 import { ArtifactFileIcon } from "./artifact-download-card";
 import {
   useConversationResourcesQuery,
@@ -20,10 +21,12 @@ import {
   type ConversationFileResource
 } from "./conversation-file-presentation";
 import { isToolDisplayPayload, ToolDisplayWidgetNode } from "../../shared/domain-ui-widgets";
-import { useTranslation } from "../../shared/i18n";
+import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import {
   groupConversationResources,
+  groupProjectContents,
   resolveResourcesPanelOpen,
+  type ProjectContentGroupType,
   type ResourceSectionType
 } from "./resources-panel-model";
 import { StructuredDataCopyAllButton, StructuredDataView } from "./structured-data-view";
@@ -35,9 +38,17 @@ import { getArtifactFileType } from "../tools/tool-artifacts";
 import { useWorkspacePreferences } from "../workspace/workspace-ui-state";
 import { SubagentsSection } from "../subagents/subagents-section";
 import { useSubagentsQuery } from "../subagents/subagent-queries";
-import { useProjectFilesQuery, useSaveToProjectMutation } from "../../shared/api/project-files";
-import { ProjectFilePanel } from "../projects/project-file-panel";
-import { ProjectFileTree } from "../projects/project-file-tree";
+import {
+  useConversationProjectInstructionsQuery,
+  useProjectFilesQuery,
+  useSaveToProjectMutation
+} from "../../shared/api/project-files";
+import { downloadProjectFile, ProjectFilePanel } from "../projects/project-file-panel";
+import {
+  formatProjectBytes,
+  projectFileName,
+  projectParentFolder
+} from "../projects/project-files-model";
 import { useInstance } from "../../shared/api/instance";
 
 const NO_SUBAGENTS: readonly SubagentSummary[] = [];
@@ -150,7 +161,7 @@ export function ResourcesPanel({
 }) {
   const { locale, t } = useTranslation();
   const displayPanel = useToolDisplayPanel();
-  const sections = groupConversationResources(resources);
+  const sections = groupConversationResources(resources, { inProject: Boolean(projectId) });
 
   const showEntry = useCallback((entry: Surface) => displayPanel.show(entry), [displayPanel]);
 
@@ -264,44 +275,32 @@ export function ResourcesPanel({
             ) : (
               <div className="grid gap-1">
                 <SubagentsSection conversationId={conversationId} subagents={subagents} />
-                {projectId ? <ProjectFilesResourceSection projectId={projectId} /> : null}
                 {sections.map((section) => (
-                  <Collapsible.Root key={section.type} defaultOpen>
-                    <Collapsible.Trigger className="group flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
-                      <ChevronDown
-                        size={14}
-                        className="transition-transform group-data-[state=closed]:-rotate-90"
-                        aria-hidden="true"
+                  <ResourceGroup
+                    key={section.type}
+                    label={sectionLabel(section.type, t)}
+                    count={section.resources.length}
+                  >
+                    {section.resources.map((resource) => (
+                      <ResourceRow
+                        key={resource.resourceId}
+                        client={client}
+                        conversationId={conversationId}
+                        resource={resource}
+                        onPreview={() => previewResource(resource)}
                       />
-                      <span className="min-w-0 flex-1 truncate">
-                        {sectionLabel(section.type, t)}
-                      </span>
-                      <span className="font-normal tabular-nums">{section.resources.length}</span>
-                    </Collapsible.Trigger>
-                    <Collapsible.Content className="grid gap-0.5 pb-1">
-                      {section.resources.map((resource) =>
-                        projectId && isConversationFileResource(resource) ? (
-                          <SavableResourceRow
-                            key={resource.resourceId}
-                            client={client}
-                            conversationId={conversationId}
-                            resource={resource}
-                            projectId={projectId}
-                            onPreview={() => previewResource(resource)}
-                          />
-                        ) : (
-                          <ResourceRow
-                            key={resource.resourceId}
-                            client={client}
-                            conversationId={conversationId}
-                            resource={resource}
-                            onPreview={() => previewResource(resource)}
-                          />
-                        )
-                      )}
-                    </Collapsible.Content>
-                  </Collapsible.Root>
+                    ))}
+                  </ResourceGroup>
                 ))}
+                {projectId ? (
+                  <ProjectContents
+                    client={client}
+                    conversationId={conversationId}
+                    projectId={projectId}
+                    resources={resources}
+                    onPreview={previewResource}
+                  />
+                ) : null}
               </div>
             )
           }
@@ -311,10 +310,96 @@ export function ResourcesPanel({
   );
 }
 
+/** A group of the panel under its heading, with how many rows it holds. */
+function ResourceGroup({
+  label,
+  count,
+  testId,
+  children
+}: {
+  label: string;
+  count: number;
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible.Root defaultOpen data-testid={testId}>
+      <Collapsible.Trigger className="group flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+        <ChevronDown
+          size={14}
+          className="transition-transform group-data-[state=closed]:-rotate-90"
+          aria-hidden="true"
+        />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="font-normal tabular-nums">{count}</span>
+      </Collapsible.Trigger>
+      <Collapsible.Content className="grid gap-0.5 pb-1">{children}</Collapsible.Content>
+    </Collapsible.Root>
+  );
+}
+
+/** The one row of the panel: an icon, a name over a muted line, and the row's actions. */
+function ContentRow({
+  icon,
+  title,
+  meta,
+  actions,
+  testId,
+  onOpen
+}: {
+  icon: ReactNode;
+  title: string;
+  meta: ReactNode;
+  actions?: ReactNode;
+  testId?: string;
+  onOpen(): void;
+}) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      data-testid={testId}
+      className="group flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      {icon}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{title}</span>
+        {meta}
+      </span>
+      {actions}
+    </div>
+  );
+}
+
+/** The muted line under a row's name; a file of this chat says so first. */
+function RowMeta({ thisChat = false, parts }: { thisChat?: boolean; parts: readonly string[] }) {
+  const { t } = useTranslation();
+  return (
+    <span className="block truncate text-xs text-muted-foreground">
+      {thisChat ? (
+        <span className="font-medium text-foreground" data-testid="resources-this-chat">
+          {t("projectFiles.thisChat")}
+          {parts.length > 0 ? " · " : ""}
+        </span>
+      ) : null}
+      {parts.join(" · ")}
+    </span>
+  );
+}
+
 function ResourceRow({
   client,
   conversationId,
   resource,
+  thisChat,
   note,
   saveAction,
   onPreview
@@ -322,6 +407,8 @@ function ResourceRow({
   client: ApiClient;
   conversationId: string;
   resource: ConversationResourceListItem;
+  /** In a project's list: the row is a file of this chat. */
+  thisChat?: boolean;
   /** Stands in place of the date, such as where a save to the project put the file. */
   note?: ReactNode;
   /** The row's "Save to project". */
@@ -331,39 +418,101 @@ function ResourceRow({
   const { locale } = useTranslation();
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      className="group flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
-      onClick={onPreview}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onPreview();
-        }
-      }}
-    >
-      <ResourceRowIcon resource={resource} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{resource.title}</span>
-        {note ?? (
-          <span className="block truncate text-xs text-muted-foreground">
-            {new Date(resource.createdAt).toLocaleDateString(locale, {
-              dateStyle: "medium"
-            })}
-          </span>
-        )}
-      </span>
-      {saveAction}
-      {isConversationFileResource(resource) ? (
-        <ConversationFileDownloadButton
-          client={client}
-          conversationId={conversationId}
-          file={conversationFileFromResource(resource)}
-          variant="icon"
+    <ContentRow
+      icon={<ResourceRowIcon resource={resource} />}
+      title={resource.title}
+      meta={
+        note ?? (
+          <RowMeta
+            thisChat={thisChat}
+            parts={[
+              new Date(resource.createdAt).toLocaleDateString(locale, { dateStyle: "medium" })
+            ]}
+          />
+        )
+      }
+      actions={
+        <>
+          {saveAction}
+          {isConversationFileResource(resource) ? (
+            <ConversationFileDownloadButton
+              client={client}
+              conversationId={conversationId}
+              file={conversationFileFromResource(resource)}
+              variant="icon"
+            />
+          ) : null}
+        </>
+      }
+      onOpen={onPreview}
+    />
+  );
+}
+
+/** A file of the project's folder, in the row every file of the panel has. */
+function ProjectFileRow({
+  client,
+  projectId,
+  file,
+  thisChat,
+  onOpen
+}: {
+  client: ApiClient;
+  projectId: string;
+  file: ProjectFileView;
+  thisChat: boolean;
+  onOpen(): void;
+}) {
+  const { locale, t } = useTranslation();
+  const [downloading, setDownloading] = useState(false);
+  const name = projectFileName(file.path);
+  const folder = projectParentFolder(file.path).replace(/\/$/u, "");
+  const label = t("downloadArtifact", { filename: name });
+  return (
+    <ContentRow
+      testId="project-file-row"
+      icon={
+        <ArtifactFileIcon
+          fileType={getArtifactFileType({
+            artifactId: "",
+            filename: name,
+            mimeType: file.mimeType
+          })}
         />
-      ) : null}
-    </div>
+      }
+      title={name}
+      meta={
+        <RowMeta
+          thisChat={thisChat}
+          parts={[
+            ...(folder ? [folder] : []),
+            new Date(file.updatedAt).toLocaleDateString(locale, { dateStyle: "medium" }),
+            formatProjectBytes(file.byteSize, locale)
+          ]}
+        />
+      }
+      actions={
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0 opacity-70 group-hover:opacity-100"
+          title={label}
+          aria-label={label}
+          disabled={downloading}
+          onClick={(event) => {
+            event.stopPropagation();
+            setDownloading(true);
+            downloadProjectFile(client, projectId, file.path)
+              .catch(() => undefined)
+              .finally(() => setDownloading(false));
+          }}
+        >
+          {downloading ? <Spinner size="sm" /> : <Download size={14} aria-hidden="true" />}
+        </Button>
+      }
+      onOpen={onOpen}
+    />
   );
 }
 
@@ -378,6 +527,7 @@ function SavableResourceRow({
   client: ApiClient;
   conversationId: string;
   resource: ConversationFileResource;
+  thisChat?: boolean;
   projectId: string;
   onPreview(): void;
 }) {
@@ -527,46 +677,100 @@ function sectionLabel(
   return t("resourcesUploadedFiles");
 }
 
-/** The files of the conversation's project, opened in the panel the project's page opens. */
-function ProjectFilesResourceSection({ projectId }: { projectId: string }) {
+const PROJECT_GROUP_LABELS: Record<ProjectContentGroupType, TranslationKey> = {
+  instructions: "projectFiles.groupInstructions",
+  notes: "projectFiles.groupNotes",
+  documents: "projectFiles.groupDocuments",
+  created: "projectFiles.groupCreated"
+};
+
+/**
+ * The one list of a chat in a project: the project's folder under the project's name, with the
+ * files of this chat that are not in it. A folder file opens in the panel the project's page
+ * opens; a file this chat made opens beside the chat as its other files do.
+ */
+function ProjectContents({
+  client,
+  conversationId,
+  projectId,
+  resources,
+  onPreview
+}: {
+  client: ApiClient;
+  conversationId: string;
+  projectId: string;
+  resources: readonly ConversationResourceListItem[];
+  onPreview(resource: ConversationResourceListItem): void;
+}) {
   const { t } = useTranslation();
   const files = useProjectFilesQuery(projectId);
+  const title = useConversationProjectInstructionsQuery(conversationId).data?.projectTitle;
   const [openPath, setOpenPath] = useState<string>();
+  const groups = groupProjectContents({
+    files: files.data?.items ?? [],
+    resources,
+    conversationId
+  });
   return (
-    <Collapsible.Root defaultOpen data-testid="resources-project-files">
-      <Collapsible.Trigger className="group flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
-        <ChevronDown
-          size={14}
-          className="transition-transform group-data-[state=closed]:-rotate-90"
-          aria-hidden="true"
-        />
-        <span className="min-w-0 flex-1 truncate">{t("projectFiles.projectSection")}</span>
-        {files.data ? (
-          <span className="font-normal tabular-nums">{files.data.items.length}</span>
-        ) : null}
-      </Collapsible.Trigger>
-      <Collapsible.Content className="grid gap-0.5 pb-1">
-        <ReadView
-          read={readOf(files, (data) => data.items)}
-          error={t("projectFiles.listFailed")}
-          empty={
-            <p className="px-2 py-2 text-xs text-muted-foreground">{t("projectFiles.empty")}</p>
-          }
-          loading={
-            <div className="flex justify-center py-3">
-              <Spinner size="sm" />
-            </div>
-          }
+    <section data-testid="resources-project-files" className="grid gap-1">
+      <div className="px-2 pt-2 pb-1">
+        <h3 className="truncate text-sm font-semibold">
+          {title ?? t("projectFiles.projectSection")}
+        </h3>
+        <p className="text-xs text-muted-foreground">{t("projectFiles.sharedHint")}</p>
+      </div>
+      {groups.map((group) => (
+        <ResourceGroup
+          key={group.type}
+          label={t(PROJECT_GROUP_LABELS[group.type])}
+          count={group.entries.length}
+          testId={`resources-project-group-${group.type}`}
         >
-          {(items) => (
-            <ProjectFileTree
-              files={items}
-              selectedPath={openPath}
-              onOpen={(file) => setOpenPath(file.path)}
-            />
-          )}
-        </ReadView>
-      </Collapsible.Content>
+          {group.entries.map((entry) => {
+            if (entry.kind === "chat_file") {
+              const { resource } = entry;
+              return (
+                <SavableResourceRow
+                  key={resource.resourceId}
+                  client={client}
+                  conversationId={conversationId}
+                  resource={resource}
+                  thisChat
+                  projectId={projectId}
+                  onPreview={() => onPreview(resource)}
+                />
+              );
+            }
+            const { file, chatFile } = entry;
+            return (
+              <ProjectFileRow
+                key={file.path}
+                client={client}
+                projectId={projectId}
+                file={file}
+                thisChat={entry.thisChat}
+                onOpen={() => (chatFile ? onPreview(chatFile) : setOpenPath(file.path))}
+              />
+            );
+          })}
+        </ResourceGroup>
+      ))}
+      {/* The chat's own files stand above whether or not the folder could be read. */}
+      <ReadView
+        read={readOf(files, (data) => data.items)}
+        error={t("projectFiles.listFailed")}
+        loading={
+          <div className="flex justify-center py-3">
+            <Spinner size="sm" />
+          </div>
+        }
+      >
+        {() =>
+          groups.length === 0 ? (
+            <p className="px-2 py-2 text-xs text-muted-foreground">{t("projectFiles.empty")}</p>
+          ) : null
+        }
+      </ReadView>
       <ProjectFilePanel
         projectId={projectId}
         path={openPath}
@@ -574,6 +778,6 @@ function ProjectFilesResourceSection({ projectId }: { projectId: string }) {
         onClose={() => setOpenPath(undefined)}
         onOpenPath={setOpenPath}
       />
-    </Collapsible.Root>
+    </section>
   );
 }
