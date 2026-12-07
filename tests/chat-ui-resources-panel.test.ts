@@ -13,6 +13,7 @@ import {
   groupProjectContents,
   isResourcesPanelAvailable,
   resolveResourcesPanelOpen,
+  ResourcesPanelToggle,
   structuredDataToTsv,
   conversationFileFromResource,
   createConversationFilePanelEntry,
@@ -435,6 +436,28 @@ describe("Resources panel model", () => {
 });
 
 describe("Resources panel rendering", () => {
+  // Felix, 2026-12-07: showing and hiding the card is one button in one place. Open or closed
+  // it is the same element with the same box; only its icon, its state and its shadow differ.
+  it("keeps one toggle in one place whether the card is open or closed", () => {
+    const toggle = (expanded: boolean) =>
+      renderToStaticMarkup(
+        createElement(
+          TranslationProvider,
+          { children: null, locale: "en" as const },
+          createElement(ResourcesPanelToggle, { expanded, onToggle: () => undefined })
+        )
+      );
+    const box = (markup: string) =>
+      markup
+        .replace(/<svg.*?<\/svg>/su, "")
+        .replace(/ aria-(?:expanded|controls)="[^"]*"/gu, "")
+        .replace(/ shadow-(?:overlay|control)\b/u, "");
+    expect(toggle(true)).toContain('aria-expanded="true"');
+    expect(toggle(false)).toContain('aria-expanded="false"');
+    expect(toggle(false)).toContain("shadow-overlay");
+    expect(box(toggle(true))).toBe(box(toggle(false)));
+  });
+
   it("renders cookie-authenticated source images through the browser-managed URL", () => {
     const client = createApiClient({ baseUrl: "https://example.test" });
     const markup = renderToStaticMarkup(

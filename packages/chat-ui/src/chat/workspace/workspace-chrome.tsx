@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
   cn,
+  FloatingControl,
   IconButton
 } from "@work-shape/catalyst-ui";
 import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
@@ -232,17 +233,21 @@ export function StagingBanner({ environment }: { environment: string }) {
 }
 
 /**
- * The header of the chat: the button that opens the rail's drawer under 768 px and the agent
- * selector. From 768 px up, on a conversation with no surface beside it, the header has no edge:
- * it is the page's background to below the controls and fades out under them, so a
- * scrolled message fades away under the controls and none reads behind, beside or between them.
- * Everywhere else it is a solid band, which ends where a surface beside it begins, so nothing
- * that scrolls passes under the controls. Outside a conversation it gives way to a pinned detail
- * head, which is a band of its own: the controls float over its start.
+ * The header of the chat: the button that opens the rail's drawer under 768 px, the agent
+ * selector and what stands at the head's end, such as Share.
  *
- * The solid band's fade reaches 1rem below it. At rest nothing stands under the band or a fade:
- * a thread starts 5rem down, and a page starts below the band in a narrow window. Only what has
- * scrolled up passes under them.
+ * A conversation with no surface beside it has NO band, at any width (spec
+ * `navigation-and-layout.md`, UXA-7; Felix, 2026-12-07; a band or fade came back twice, in #261
+ * and #442). The thread scrolls to the window's top edge. Each control stands on a
+ * `FloatingControl` of its own: an opaque ground in the control's shape. Do not add a
+ * full-width background, fade, gradient or blur here, and no square block around the controls.
+ *
+ * Beside a surface the header is a solid band, which ends where the surface begins. Outside a
+ * conversation it is a band under 768 px and gives way to a pinned detail head, which is a band
+ * of its own: the button floats over its start.
+ *
+ * The solid band's fade reaches 1rem below it. At rest nothing stands under a band or a
+ * control: a thread starts 5rem down, and a page starts below the band in a narrow window.
  */
 export function WorkspaceChrome({
   agentDisplay,
@@ -259,8 +264,8 @@ export function WorkspaceChrome({
   agentDisplay: AgentChipDisplay;
   agents: SafeConfig["agents"];
   /**
-   * True on a conversation: the band stands at phone width and beside a surface, whatever the
-   * surface shows; from 768 px up with nothing beside it the band fades out below the controls.
+   * True on a conversation: the header is a band only beside a surface, whatever the surface
+   * shows; with nothing beside it the controls float over the thread, each on its own ground.
    * Elsewhere the band gives way where the main area holds a pinned detail head.
    */
   conversation: boolean;
@@ -278,21 +283,21 @@ export function WorkspaceChrome({
 }) {
   const { t } = useTranslation();
   const besideSurface = surfaceBesideWidth > 0;
-  // A conversation alone in the main area: from 768 px up the band fades out below the controls.
+  // A conversation alone in the main area: no band, the controls float over the thread.
   const floating = conversation && !besideSurface;
 
   return (
     <header
       data-beside-surface={besideSurface ? "" : undefined}
       className={cn(
-        "pointer-events-none absolute top-0 left-0 z-40 flex h-(--layout-header) min-w-0 items-center gap-2 bg-background px-4 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-gradient-to-b after:from-background after:to-transparent after:content-['']",
+        "pointer-events-none absolute top-0 left-0 z-40 flex h-(--layout-header) min-w-0 items-center gap-2 px-4",
+        // A band: the page's background, and a fade that reaches 1rem below it.
+        !floating &&
+          "bg-background after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-gradient-to-b after:from-background after:to-transparent after:content-['']",
         // Outside a conversation the header holds only the button that opens the drawer, so
         // from 768 px up it holds nothing and is gone: a page's title line there is 56 px down,
         // where the band and its fade would cover it.
         !conversation && "md:hidden",
-        // From 768 px up a conversation alone has no band with an edge: the fade below stands in
-        // for it. At phone width the band stays, as the controls take most of the line there.
-        floating && "md:bg-transparent md:after:hidden",
         // A pinned detail head, and a sub-rail whose area name stands beside that button, are
         // bands of their own.
         !conversation &&
@@ -310,22 +315,12 @@ export function WorkspaceChrome({
       style={{ right: surfaceBesideWidth }}
       inert={covered}
     >
-      {/*
-       * The page's background to below the tallest control (the agent chip ends 3.375rem down;
-       * solid for 3.5rem), gone 1rem below the header, where the solid band's fade ends too: the
-       * thread fades out under the controls.
-       */}
-      {floating ? (
-        <div
-          data-header-fade=""
-          className="pointer-events-none absolute inset-x-0 top-0 -bottom-4 -z-10 bg-gradient-to-b from-background from-70% to-transparent max-md:hidden"
-          aria-hidden="true"
-        />
-      ) : null}
       <div data-header-controls="" className="pointer-events-auto flex min-w-0 items-center gap-2">
-        <IconButton className="md:hidden" label={t("openSidebar")} onClick={onOpenSidebar}>
-          <PanelLeft aria-hidden="true" />
-        </IconButton>
+        <FloatingControl className="md:hidden">
+          <IconButton label={t("openSidebar")} onClick={onOpenSidebar}>
+            <PanelLeft aria-hidden="true" />
+          </IconButton>
+        </FloatingControl>
         {showAgentSelector && agents.length > 0 ? (
           <AgentSelector
             agents={agents}

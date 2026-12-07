@@ -5,6 +5,11 @@ export {
   type IconButtonSize,
   type IconButtonVariant
 } from "./icon-button";
+export {
+  FloatingControl,
+  type FloatingControlProps,
+  type FloatingControlShape
+} from "./floating-control";
 export { FilePicker, type FilePickerProps } from "./file-picker";
 export { FileDropZone, type FileDropZoneProps } from "./file-drop-zone";
 export { TextLink, type TextLinkProps } from "./text-link";

@@ -26,7 +26,10 @@ export {
   partitionAttachments,
   planAttachmentGroup
 } from "../../../packages/chat-ui/src/chat/files/message-attachments";
-export { ResourcesPanel } from "../../../packages/chat-ui/src/chat/files/resources-panel";
+export {
+  ResourcesPanel,
+  ResourcesPanelToggle
+} from "../../../packages/chat-ui/src/chat/files/resources-panel";
 export {
   formatStructuredDataValue,
   groupConversationResources,

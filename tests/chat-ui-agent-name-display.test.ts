@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "./chat-ui-render-harness";
 import { describe, expect, it } from "vitest";
 import {
@@ -42,13 +42,15 @@ function renderHeader({
   showAgentName = true,
   showAgentSelector = true,
   surfaceBesideWidth = 0,
-  conversation = true
+  conversation = true,
+  trailing
 }: {
   agents?: typeof severalAgents;
   showAgentName?: boolean;
   showAgentSelector?: boolean;
   surfaceBesideWidth?: number;
   conversation?: boolean;
+  trailing?: ReactNode;
 } = {}) {
   return renderToStaticMarkup(
     createElement(
@@ -63,7 +65,8 @@ function renderHeader({
         selectedAgentName: "catalyst_assistant",
         showAgentSelector,
         onSelectAgent: noop,
-        onOpenSidebar: noop
+        onOpenSidebar: noop,
+        trailing
       })
     )
   );
@@ -125,18 +128,29 @@ describe("agent chip", () => {
 describe("the header band (layout fixes 1fd4d1637, 511439423, 74dfab7a1, 836b811e1)", () => {
   const header = (markup: string) => /<header[^>]*>/u.exec(markup)?.[0] ?? "";
 
-  it("is opaque beside a surface, fades out below the controls of a conversation alone from 768 px up, and leaves other pages", () => {
+  // Spec navigation-and-layout.md, UXA-7 (Felix, 2026-12-07): a conversation alone has no band,
+  // fade, gradient or blur at any width, and each control carries its own opaque ground. A band
+  // came back twice (#261, #442); this fails if one comes back a third time.
+  it("is a band beside a surface, is none over a conversation alone, where each control has its own ground, and leaves other pages", () => {
     const beside = header(renderHeader({ surfaceBesideWidth: 520 }));
-    expect(beside).toContain("bg-background");
-    expect(beside).not.toMatch(/\bmd:bg-transparent\b/u);
+    expect(beside).toMatch(/(?<![:\w-])bg-background\b/u);
 
-    // Scrolled text never reads behind, beside or between the controls: the whole width is the
-    // page's background down to their lower edge, and no control carries a block of its own.
-    const alone = renderHeader();
-    expect(header(alone)).toMatch(/\bmd:bg-transparent\b/u);
-    const fade = /<div[^>]*data-header-fade[^>]*>/u.exec(alone)?.[0] ?? "";
-    expect(fade).toMatch(/\bfrom-background\b/u);
-    expect(alone).not.toMatch(/\bmd:bg-background\b/u);
+    const alone = renderHeader({ trailing: createElement("button", null, "Share") });
+    const paint = /\b(?:bg-(?!transparent)|from-|via-|to-|backdrop-|mask-)/u;
+    // Nothing spans the head: the header paints nothing, and neither do the rows of controls.
+    expect(header(alone)).not.toMatch(paint);
+    for (const row of alone.matchAll(/<div[^>]*data-header-(?:controls|trailing)[^>]*>/gu)) {
+      expect(row[0]).not.toMatch(paint);
+    }
+    expect(alone).not.toContain("data-header-fade");
+    expect(alone).not.toContain("inset-x-0");
+    // The drawer button and the agent chip each stand on an opaque ground of their own shape.
+    const grounds = [...alone.matchAll(/<span[^>]*data-floating-control="(\w+)"[^>]*>/gu)];
+    expect(grounds.map((ground) => ground[1])).toEqual(["pill", "rounded"]);
+    for (const [ground] of grounds) {
+      expect(ground).toMatch(/(?<![:\w-])bg-background\b/u);
+      expect(ground).toMatch(/\brounded-(?:full|md)\b/u);
+    }
 
     // Outside a conversation it gives way to a pinned detail head and a sub-rail's area name.
     const elsewhere = header(renderHeader({ conversation: false, showAgentSelector: false }));

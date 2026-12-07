@@ -3,7 +3,8 @@ import {
   forwardRef,
   useContext,
   useState,
-  type ComponentPropsWithoutRef
+  type ComponentPropsWithoutRef,
+  type ReactElement
 } from "react";
 import { ChevronDown } from "lucide-react";
 import type { SafeConfig } from "@work-shape/catalyst-api-client";
@@ -11,6 +12,7 @@ import {
   Avatar,
   Button,
   cn,
+  FloatingControl,
   Picker,
   type PickerOption,
   type PickerOptionGroup
@@ -23,7 +25,10 @@ import { useTranslation } from "../../shared/i18n";
  */
 export const OwnAgentsElsewhereContext = createContext<SafeConfig["agents"]>([]);
 
-/** The start page introduces the agent; the header of a conversation only keeps its icon. */
+/**
+ * The start page introduces the agent; the header of a conversation only keeps its icon. In the
+ * header the chip floats over the thread, so it stands on an opaque ground of its own shape.
+ */
 type AgentChipPlacement = "header" | "start-page";
 
 /**
@@ -74,18 +79,20 @@ export function AgentSelector({
   const selectedAgent = agents.find((agent) => agent.name === selectedAgentName) ?? agents[0];
 
   const { showName } = display;
+  const ground = (chip: ReactElement) =>
+    placement === "header" ? <FloatingControl shape="rounded">{chip}</FloatingControl> : chip;
 
   if (!selectedAgent) {
     return null;
   }
   if (showName && agents.length === 1 && elsewhere.length === 0) {
-    return (
+    return ground(
       <div className={chipClassName(true)} title={selectedAgent.displayName}>
         <AgentChipContent agentLabel={selectedAgent.displayName} showName />
       </div>
     );
   }
-  return (
+  return ground(
     <Picker
       label={t("selectAgent")}
       options={[
