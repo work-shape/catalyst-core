@@ -649,6 +649,7 @@ describe("the Connection routes", () => {
         mark: { color: "#2f6f4f" },
         usedBy: ["Inbox helper"],
         inMyChats: true,
+        inSharedChats: "show_first",
         state: "not_connected"
       }
     ]);
