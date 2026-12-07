@@ -1214,6 +1214,7 @@ function createStrictUploadCapability(): ClientInstanceCapability {
                 id: createPlatformId<"ConversationAttachmentId">("att"),
                 clientInstanceId: context.clientInstanceId,
                 conversationId: input.conversationId,
+                ownerUserId: input.ownerUserId,
                 fileId,
                 filename: input.filename,
                 ...(input.mimeType ? { mimeType: input.mimeType } : {}),
