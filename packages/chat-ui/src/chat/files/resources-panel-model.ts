@@ -5,6 +5,7 @@ import type {
   ProjectFileView,
   StructuredDataResourceResponse
 } from "@work-shape/catalyst-api-client";
+import type { ConversationFileResource } from "./conversation-file-presentation";
 import type { ResourcesPanelPreference } from "../../shared/workspace-utils";
 
 const RESOURCE_SECTION_ORDER = [
@@ -48,18 +49,15 @@ export function groupConversationResources(
 }
 
 /** A file of the chat itself: one it was given, or one its agent made. */
-type ChatFileResource = Extract<
-  ConversationResourceListItem,
-  { resourceType: "source_file" | "generated_file" }
->;
+type ChatFileResource = ConversationFileResource;
 
 /** The groups of a project's list, in the order they stand in. */
-export const PROJECT_CONTENT_GROUPS = ["instructions", "notes", "documents", "created"] as const;
+const PROJECT_CONTENT_GROUPS = ["instructions", "notes", "documents", "created"] as const;
 
 export type ProjectContentGroupType = (typeof PROJECT_CONTENT_GROUPS)[number];
 
 /** One row of a project's list. */
-export type ProjectContentEntry =
+type ProjectContentEntry =
   | {
       kind: "project_file";
       file: ProjectFileView;
@@ -74,7 +72,7 @@ export type ProjectContentEntry =
   /** A file of this chat that is not in the project's folder. */
   | { kind: "chat_file"; resource: ChatFileResource; thisChat: true };
 
-export interface ProjectContentGroup {
+interface ProjectContentGroup {
   type: ProjectContentGroupType;
   entries: ProjectContentEntry[];
 }
