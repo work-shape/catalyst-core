@@ -4,6 +4,7 @@ import {
   PERSON_OWN_PURPOSES,
   USAGE_BREAKDOWN_DIMENSIONS,
   USAGE_PURPOSE_AGENT_KEY_PREFIX,
+  USAGE_UNOWNED_WORKSPACE_KEYS,
   type ModelUsageEventStore,
   type ModelUsageTotals,
   type UsageActivityCounts,
@@ -41,9 +42,22 @@ const ORIGIN = drizzleSql`case
   else 'conversation'
 end`;
 
+/**
+ * The workspace of a row of the daily sums. Usage no workspace owns is grouped by what it was
+ * for where that is known: indexing of a Knowledge Base, a Workflow, a guardrail check. Rows
+ * written before the events named their owner fall there too. Only the rest is unattributed.
+ */
+const WORKSPACE = drizzleSql`case
+  when workspace_key <> '' then workspace_key
+  when purpose in (${list(KNOWLEDGE_INGESTION_PURPOSES)}) then ${USAGE_UNOWNED_WORKSPACE_KEYS.knowledgeBases}::text
+  when workflow_name <> '' or purpose = 'workflow_step' then ${USAGE_UNOWNED_WORKSPACE_KEYS.workflows}::text
+  when purpose = 'guardrail_judge' then ${USAGE_UNOWNED_WORKSPACE_KEYS.guardrailChecks}::text
+  else ''
+end`;
+
 /** The value of each dimension on a row of the daily sums. */
 const DIMENSION: Record<UsageBreakdownDimension | "day" | "all", SQL> = {
-  workspace: drizzleSql`workspace_key`,
+  workspace: WORKSPACE,
   // A call no agent made is grouped by what it was made for, such as reading a Knowledge Base.
   agent: drizzleSql`case
     when agent_name <> '' or purpose = '' then agent_name

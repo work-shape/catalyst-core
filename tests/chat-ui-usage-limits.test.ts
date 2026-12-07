@@ -12,6 +12,7 @@ import {
   type UsageUsers
 } from "@work-shape/catalyst-api-client";
 import { apiOperations, safeConfigSchema } from "@work-shape/catalyst-api-contract";
+import { USAGE_UNOWNED_WORKSPACE_KEYS } from "@work-shape/catalyst-core";
 import { administration } from "@work-shape/catalyst-chat-ui/admin";
 import {
   UsageBreakdownPanel,
@@ -725,6 +726,20 @@ describe("Usage, the Breakdown", () => {
     expect(markup).not.toContain(">cws_team<");
     // The share of a row is of the whole period.
     expect(markup).toMatch(/60(\.|,)?0?\s?%/u);
+  });
+
+  // Fails without the change: indexing of a Knowledge Base no workspace owns read as unattributed.
+  it("names usage no workspace owns by what it was for", () => {
+    const unowned: UsageBreakdown = {
+      ...breakdown,
+      rows: [
+        { key: "", ...usageWindow(1, 400_000) },
+        { key: USAGE_UNOWNED_WORKSPACE_KEYS.knowledgeBases, ...usageWindow(9, 3_600_000) }
+      ]
+    };
+    const markup = renderBreakdown({ breakdown: unowned });
+    expect(markup).toContain(">Knowledge bases (indexing)<");
+    expect(markup).toContain(">Not attributed<");
   });
 
   it("opens a row into the next dimension, narrowed to it", async () => {

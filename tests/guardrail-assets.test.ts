@@ -515,12 +515,15 @@ describe("trying a guardrail before it enforces", () => {
 describe("the usage of a guardrail's judge", () => {
   // Acceptance check 57, usage. Fails without the change: a workspace guardrail's judge was
   // counted for the workspace of the event, or for none.
-  it("counts for the guardrail's scope: its workspace, or the instance", async () => {
+  // Fails without the change for the third call: an instance guardrail's judge of an event in a
+  // workspace counted for no workspace.
+  it("counts for a workspace guardrail's workspace, else for the workspace of what it judged", async () => {
     const t = await instance();
     const workspaceId = asCollaborationWorkspaceId(t.workspaceId);
     const { runner, complete } = runnerOf(t.stores, clientInstanceId, {});
     const judged = (
-      scope: { kind: "instance" } | { kind: "workspace"; workspaceId: CollaborationWorkspaceId }
+      scope: { kind: "instance" } | { kind: "workspace"; workspaceId: CollaborationWorkspaceId },
+      eventWorkspaceId?: CollaborationWorkspaceId
     ) =>
       runner.evaluate(
         {
@@ -540,7 +543,11 @@ describe("the usage of a guardrail's judge", () => {
           revision: 1
         },
         { name: "faq", content: "Herr Müller ruft an." },
-        { correlationId: "corr_usage", userId: t.kai.id }
+        {
+          correlationId: "corr_usage",
+          userId: t.kai.id,
+          ...(eventWorkspaceId ? { workspaceId: eventWorkspaceId } : {})
+        }
       );
     expect(await judged({ kind: "workspace", workspaceId })).toMatchObject({
       outcome: "warn",
@@ -549,7 +556,8 @@ describe("the usage of a guardrail's judge", () => {
       revision: 1
     });
     await judged({ kind: "instance" });
-    expect(complete).toHaveBeenCalledTimes(2);
+    await judged({ kind: "instance" }, workspaceId);
+    expect(complete).toHaveBeenCalledTimes(3);
     const rows = await withTestSql(
       (sql) => sql<{ workspace: string | null; purpose: string | null }[]>`
         select collaboration_workspace_id as workspace, purpose from model_usage_events
@@ -557,7 +565,8 @@ describe("the usage of a guardrail's judge", () => {
     );
     expect(rows).toEqual([
       { workspace: workspaceId, purpose: "guardrail_judge" },
-      { workspace: null, purpose: "guardrail_judge" }
+      { workspace: null, purpose: "guardrail_judge" },
+      { workspace: workspaceId, purpose: "guardrail_judge" }
     ]);
     // A judge's evaluation keeps no hit.
     expect(await hitsOf("privacy")).toBe(0);

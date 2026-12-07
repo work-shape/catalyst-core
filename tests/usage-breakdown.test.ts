@@ -7,6 +7,7 @@ import {
   asUserId,
   PERSONAL_WORKSPACES_KEY,
   USAGE_BREAKDOWN_DIMENSIONS,
+  USAGE_UNOWNED_WORKSPACE_KEYS,
   type ClientInstanceId,
   type ModelAttribution,
   type ModelSystemPurpose,
@@ -177,12 +178,12 @@ describe("usage breakdown", () => {
     const { clientInstanceId, shared } = await arrange("keys");
 
     const byWorkspace = await breakdown(clientInstanceId, "workspace");
-    expect(byWorkspace.map((row) => [row.key, row.modelCallCount])).toEqual(
-      [
-        ["", 1],
+    expect(new Map(byWorkspace.map((row) => [row.key, row.modelCallCount]))).toEqual(
+      new Map([
+        [USAGE_UNOWNED_WORKSPACE_KEYS.workflows, 1],
         [PERSONAL_WORKSPACES_KEY, 2],
         [shared, 5]
-      ].sort(([a], [b]) => String(a).localeCompare(String(b)))
+      ])
     );
     expect((await breakdown(clientInstanceId, "workflow")).map((row) => row.key)).toEqual([
       "",
@@ -251,6 +252,93 @@ describe("usage breakdown", () => {
     expect(
       (await breakdown(clientInstanceId, "origin")).map((row) => [row.key, row.modelCallCount])
     ).toEqual([["workflow", 1]]);
+  });
+
+  // Fails without the change: indexing, a Workflow and a guardrail check that no workspace owns
+  // stood under one unattributed row with what nobody can name.
+  it("groups usage no workspace owns by what it was for, and leaves only the unknown unattributed", async () => {
+    const clientInstanceId = db.clientInstance("unowned");
+    const workflowRunId = `wfrun_${randomUUID()}`;
+    await db.sql`
+      insert into workflow_runs (id, client_instance_id, workflow, definition_revision_id, mode,
+        trigger, status, definition, input, principal_id, principal_name, principal_label,
+        started_by, deadline_at, correlation_id, created_at, depth, root_run_id)
+      values (${workflowRunId}, ${clientInstanceId}, 'weekly-digest', 'rev', 'live', 'schedule',
+        'done', '{}', '{}', 'sp', 'sp', 'sp', '{}', now(), 'c', now(), 0, ${workflowRunId})`;
+    await record(clientInstanceId, systemCall("knowledge_page_reading"));
+    await record(clientInstanceId, systemCall("knowledge_embedding"));
+    await record(clientInstanceId, {
+      kind: "workflow_step",
+      workflowRunId,
+      conversationId: asConversationId(`conv_${randomUUID()}`),
+      runId: asAgentRunId(`run_${randomUUID()}`),
+      agentName: "digest_writer"
+    });
+    await record(clientInstanceId, systemCall("guardrail_judge"));
+    await record(clientInstanceId, systemCall("conversation_title"));
+
+    const byWorkspace = await breakdown(clientInstanceId, "workspace");
+    expect(new Map(byWorkspace.map((row) => [row.key, row.modelCallCount]))).toEqual(
+      new Map([
+        ["", 1],
+        [USAGE_UNOWNED_WORKSPACE_KEYS.guardrailChecks, 1],
+        [USAGE_UNOWNED_WORKSPACE_KEYS.knowledgeBases, 2],
+        [USAGE_UNOWNED_WORKSPACE_KEYS.workflows, 1]
+      ])
+    );
+    // A named row opens the same table narrowed to it.
+    expect(
+      (
+        await breakdown(clientInstanceId, "agent", {
+          workspace: USAGE_UNOWNED_WORKSPACE_KEYS.knowledgeBases
+        })
+      ).map((row) => row.key)
+    ).toEqual([":purpose:knowledge_embedding", ":purpose:knowledge_page_reading"]);
+  });
+
+  // Fails without the change: the call of a Workflow's step named no workspace, as its
+  // conversation names none.
+  it("records the workspace that owns the Workflow of a step's call", async () => {
+    const clientInstanceId = db.clientInstance("wfowner");
+    const anna = `${clientInstanceId}_anna`;
+    await ensureTestUser(clientInstanceId, anna);
+    const shared = await db.store.workspaces.createWorkspace({
+      clientInstanceId,
+      kind: "shared",
+      name: `team-${randomUUID().slice(0, 6)}`,
+      creatorUserId: asUserId(anna)
+    });
+    const workflowRunId = `wfrun_${randomUUID()}`;
+    await db.sql`
+      insert into config_assets (id, client_instance_id, kind, name, scope_kind, scope_id, status,
+        active_revision_id, created_at, updated_at)
+      values (${`asset_${randomUUID()}`}, ${clientInstanceId}, 'workflow', 'team-digest',
+        'workspace', ${shared.id}, 'active', 'rev', now(), now())`;
+    await db.sql`
+      insert into workflow_runs (id, client_instance_id, workflow, definition_revision_id, mode,
+        trigger, status, definition, input, principal_id, principal_name, principal_label,
+        started_by, deadline_at, correlation_id, created_at, depth, root_run_id)
+      values (${workflowRunId}, ${clientInstanceId}, 'team-digest', 'rev', 'live', 'schedule',
+        'done', '{}', '{}', 'sp', 'sp', 'sp', '{}', now(), 'c', now(), 0, ${workflowRunId})`;
+    try {
+      await record(clientInstanceId, {
+        kind: "workflow_step",
+        workflowRunId,
+        conversationId: asConversationId(`conv_${randomUUID()}`),
+        runId: asAgentRunId(`run_${randomUUID()}`),
+        agentName: "digest_writer"
+      });
+
+      const [event] = await db.sql<{ workspace: string | null }[]>`
+        select collaboration_workspace_id as workspace from model_usage_events
+        where client_instance_id = ${clientInstanceId}`;
+      expect(event?.workspace).toBe(shared.id);
+      expect(
+        (await breakdown(clientInstanceId, "workspace")).map((row) => [row.key, row.modelCallCount])
+      ).toEqual([[shared.id, 1]]);
+    } finally {
+      await db.sql`delete from config_assets where client_instance_id = ${clientInstanceId}`;
+    }
   });
 
   it("sums to the same total by every dimension (check 13)", async () => {

@@ -11,6 +11,7 @@ import {
   AppError,
   KNOWLEDGE_INGESTION_PURPOSES,
   PERSONAL_AGENTS_KEY,
+  WORKFLOW_ASSET_KIND,
   createPlatformId
 } from "@work-shape/catalyst-core";
 import type { StoreOperations } from "./bind-operations";
@@ -72,12 +73,24 @@ const COUNTER_START_ATTEMPTS = 3;
  * it is open, `attributed_workspace` the workspace while it is open.
  */
 function attribution(event: ModelUsageEventRecordInput): SQL {
+  const conversation = drizzleSql`(
+    select collaboration_workspace_id, workflow_run_id from conversations
+    where client_instance_id = ${event.clientInstanceId}
+      and id = ${event.conversationId ?? null}
+  )`;
+  // Where the event names none: the workspace of its conversation, else the owner of the
+  // Workflow whose run it counts to, as the event names that run or its conversation does.
   const workspace =
     event.collaborationWorkspaceId === undefined
-      ? drizzleSql`(
-          select collaboration_workspace_id from conversations
-          where client_instance_id = ${event.clientInstanceId}
-            and id = ${event.conversationId ?? null}
+      ? drizzleSql`coalesce(
+          (select collaboration_workspace_id from ${conversation} c),
+          (select a.scope_id from workflow_runs wr
+            join config_assets a on a.client_instance_id = wr.client_instance_id
+              and a.kind = ${WORKFLOW_ASSET_KIND} and a.name = wr.workflow
+            where wr.client_instance_id = ${event.clientInstanceId}
+              and wr.id = coalesce(
+                ${event.workflowRunId ?? null}::text,
+                (select workflow_run_id from ${conversation} c)))
         )`
       : drizzleSql`${event.collaborationWorkspaceId}`;
   return drizzleSql`
