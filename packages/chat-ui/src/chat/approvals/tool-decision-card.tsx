@@ -33,6 +33,7 @@ import {
 import { workspaceRoutePath } from "../../shared/routes";
 import { GuardrailAnswers } from "../guardrails/guardrail-answer";
 import { useApprovalRevisionHost } from "./approval-revision-host";
+import { useOtherDecider, type OtherDecider } from "./tool-decision-context";
 import { ApprovalRequestCard } from "./approval-request-card";
 import { formatApprovalDate } from "./approval-request-model";
 import { dataStoreRowChange } from "./data-store-row-change";
@@ -87,10 +88,47 @@ export function ToolDecisionCard({
   title: string;
   toolName: string;
 }) {
-  return decision.mode === "approval" ? (
-    <ToolApprovalWait decision={decision} />
-  ) : (
-    <ToolConfirmation decision={decision} title={title} toolName={toolName} />
+  const other = useOtherDecider();
+  if (decision.mode === "approval") return <ToolApprovalWait decision={decision} />;
+  // In a chat others read, the confirmation is its sender's alone (SPC-2).
+  if (other) return <ToolOthersConfirmationView decision={decision} title={title} other={other} />;
+  return <ToolConfirmation decision={decision} title={title} toolName={toolName} />;
+}
+
+/**
+ * Another person's confirmation, as a reader of their chat sees it: what waits, and for whom,
+ * without Allow or Deny (SPC-2).
+ */
+export function ToolOthersConfirmationView({
+  decision,
+  title,
+  other
+}: {
+  decision: Pick<ToolDecision, "expiresAt">;
+  title: string;
+  other: OtherDecider;
+}) {
+  const { locale, t } = useTranslation();
+  return (
+    <Card
+      className="grid min-w-0 gap-2 px-4 py-3 text-body"
+      role="group"
+      aria-label={t("toolDecisionLabel", { title })}
+      data-testid="tool-decision-card"
+      data-mode="others"
+    >
+      <div className="grid min-w-0 gap-0.5">
+        <p className="font-medium text-foreground wrap-anywhere">{title}</p>
+        <p className="text-caption text-muted-foreground">
+          {other.label
+            ? t("toolDecisionWaitsFor", { name: other.label })
+            : t("toolDecisionWaitsForSender")}
+        </p>
+      </div>
+      <span className="text-caption text-muted-foreground" data-testid="tool-decision-expires">
+        {t("toolDecisionExpires", { date: formatApprovalDate(decision.expiresAt, locale) })}
+      </span>
+    </Card>
   );
 }
 

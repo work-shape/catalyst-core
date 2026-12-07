@@ -292,7 +292,7 @@ describe("Always allow on the confirmation card (OP-6)", () => {
 describe("a tool call whose run waits for a decision", () => {
   function renderCall(
     parts: AgentRunProjection["parts"],
-    props: { result?: unknown; embedded?: boolean } = {}
+    props: { result?: unknown; embedded?: boolean; otherDecider?: { label?: string } } = {}
   ): string {
     const inSession = (node: ReactNode) =>
       props.embedded
@@ -311,6 +311,7 @@ describe("a tool call whose run waits for a decision", () => {
               null,
               createElement(ToolDecisionsProvider, {
                 parts,
+                ...(props.otherDecider ? { otherDecider: props.otherDecider } : {}),
                 children: createElement(ToolCallPart, {
                   toolName: TOOL,
                   toolCallId: "call_1",
@@ -356,6 +357,13 @@ describe("a tool call whose run waits for a decision", () => {
     expect(allow(renderCall([part]))).toContain('disabled=""');
     expect(allow(renderCall([part], { embedded: true }))).not.toContain('disabled=""');
     expect(allow(renderCall([part], { embedded: true }))).toContain("Allow");
+  });
+
+  it("shows another reader of the chat whom it waits for, without Allow or Deny (SPC-2)", () => {
+    const markup = renderCall([part], { otherDecider: { label: "Carol" } });
+    expect(markup).toContain('data-mode="others"');
+    expect(text(markup)).toContain("Waits for Carol.");
+    expect(markup).not.toMatch(/<button[^>]*>(Allow|Deny)<\/button>/u);
   });
 
   it("is the plain tool call once the call answered, and without a decision", () => {

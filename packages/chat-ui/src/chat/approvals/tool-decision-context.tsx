@@ -6,6 +6,14 @@ const NO_DECISIONS: ReadonlyMap<string, ToolDecision> = new Map();
 
 const ToolDecisionsContext = createContext<ReadonlyMap<string, ToolDecision>>(NO_DECISIONS);
 
+/** The person whose run waits, where that is not the viewer: their confirmation is theirs. */
+export interface OtherDecider {
+  /** Their name, where the thread names them. */
+  label?: string;
+}
+
+const OtherDeciderContext = createContext<OtherDecider | undefined>(undefined);
+
 /**
  * Gives the tool calls of the thread the decisions their run waits for. The run's projection
  * holds each from `tool_decision_requested` to `tool_decision_recorded`, and every tab applies
@@ -13,16 +21,29 @@ const ToolDecisionsContext = createContext<ReadonlyMap<string, ToolDecision>>(NO
  */
 export function ToolDecisionsProvider({
   parts,
+  otherDecider,
   children
 }: {
   /** The parts of the active run's projection. */
   parts: AgentRunProjection["parts"] | undefined;
+  /**
+   * The person the run acts for, where another person reads along (SPC-2): only they answer
+   * its confirmations, which every other reader sees without Allow or Deny.
+   */
+  otherDecider?: OtherDecider;
   children: ReactNode;
 }) {
   const decisions = useMemo(() => (parts ? readToolDecisions(parts) : NO_DECISIONS), [parts]);
   return (
-    <ToolDecisionsContext.Provider value={decisions}>{children}</ToolDecisionsContext.Provider>
+    <ToolDecisionsContext.Provider value={decisions}>
+      <OtherDeciderContext.Provider value={otherDecider}>{children}</OtherDeciderContext.Provider>
+    </ToolDecisionsContext.Provider>
   );
+}
+
+/** The person who answers the run's confirmations, where that is not the viewer. */
+export function useOtherDecider(): OtherDecider | undefined {
+  return useContext(OtherDeciderContext);
 }
 
 /** The decision the run waits for on this tool call. */

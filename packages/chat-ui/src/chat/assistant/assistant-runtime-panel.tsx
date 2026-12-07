@@ -67,8 +67,23 @@ export function AssistantRuntimePanel({ chat }: { chat: SelectedChatModel }) {
   // Outlives the keyed pane so the composer can settle from its start page position.
   const startComposerRef = useRef<StartComposerPosition | undefined>(undefined);
 
+  // In a chat others read, a run's confirmations are its sender's alone (SPC-2).
+  const viewerId = chat.followUpSource.currentUserId;
+  const runOwner = activeRun?.run.ownerUserId;
+  const runInput = activeRun?.run.inputMessageId;
+  const otherLabel = runInput === undefined ? undefined : chat.runSenders.get(runInput)?.label;
+  const otherDecider = useMemo(
+    () =>
+      runOwner !== undefined && viewerId !== undefined && runOwner !== viewerId
+        ? otherLabel === undefined
+          ? {}
+          : { label: otherLabel }
+        : undefined,
+    [otherLabel, runOwner, viewerId]
+  );
+
   return (
-    <ToolDecisionsProvider parts={activeRun?.projection.parts}>
+    <ToolDecisionsProvider parts={activeRun?.projection.parts} otherDecider={otherDecider}>
       <AssistantRuntimePane
         key={runtimeKey}
         chat={chat}
