@@ -387,6 +387,7 @@ export async function takeClaimedAgentRunSteers(
           clientInstanceId: input.clientInstanceId,
           conversationId: run.conversationId,
           role: "user",
+          authorUserId: steer.authorUserId,
           text: steer.text,
           metadata:
             createUserMessageMetadata({

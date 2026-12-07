@@ -185,34 +185,40 @@ export interface TurnSender {
 }
 
 /**
- * Who sent each turn, by the message that started its run, as the thread names them on a chat
- * that names people, with the run underway added (CHAT-SHARE-2).
+ * Who sent each person's message, in thread order, where the thread names them: in a chat more
+ * than one person reads (SPC-1).
  */
-export function turnSenders(
-  runAgents: ReadonlyArray<{
-    inputMessageId: string;
-    ownerUserId?: string;
-    ownerDisplayLabel?: string;
-  }>,
-  activeInputMessageId: string | undefined,
-  activeOwnerUserId: string | undefined
+export function messageSenders(
+  messages: ReadonlyArray<{
+    id: string;
+    role: string;
+    author?: { userId: string; displayLabel: string };
+  }>
 ): ReadonlyMap<string, TurnSender> {
   const senders = new Map<string, TurnSender>();
-  for (const run of runAgents) {
-    if (run.ownerUserId === undefined) continue;
-    senders.set(run.inputMessageId, {
-      userId: run.ownerUserId,
-      ...(run.ownerDisplayLabel === undefined ? {} : { label: run.ownerDisplayLabel })
-    });
-  }
-  if (
-    activeInputMessageId !== undefined &&
-    activeOwnerUserId !== undefined &&
-    !senders.has(activeInputMessageId)
-  ) {
-    senders.set(activeInputMessageId, { userId: activeOwnerUserId });
+  for (const message of messages) {
+    if (message.role !== "user" || message.author === undefined) continue;
+    senders.set(message.id, { userId: message.author.userId, label: message.author.displayLabel });
   }
   return senders;
+}
+
+/**
+ * The name tag above a person's message (SPC-1): another person's name where the sender changes
+ * from the person message before. None on the viewer's own messages.
+ */
+export function senderTags(
+  senders: ReadonlyMap<string, TurnSender>,
+  viewerId: string | undefined
+): ReadonlyMap<string, string> {
+  const tags = new Map<string, string>();
+  let previous: string | undefined;
+  for (const [messageId, sender] of senders) {
+    if (sender.userId !== previous && sender.userId !== viewerId && sender.label)
+      tags.set(messageId, sender.label);
+    previous = sender.userId;
+  }
+  return tags;
 }
 
 // The code a run is failed with when no worker took it within its queue limit.

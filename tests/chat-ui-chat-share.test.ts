@@ -28,7 +28,8 @@ import {
   noMatchWords,
   outsideReaderNote,
   shareRefusal,
-  turnSenders,
+  messageSenders,
+  senderTags,
   useChatShare,
   withoutMentions,
   InstanceProvider
@@ -158,20 +159,35 @@ describe("the composer of a reader from outside the workspace", () => {
   });
 });
 
+// SPC-1: the thread names the sender of each person's message only in a chat more than one
+// person reads; the tag stands above another person's message where the sender changes.
 describe("who sent each message", () => {
-  it("names the person of each turn, and the one under way", () => {
-    const senders = turnSenders(
-      [
-        { inputMessageId: "msg_1", ownerUserId: "user-ada", ownerDisplayLabel: "Ada" },
-        { inputMessageId: "msg_2" }
-      ],
-      "msg_3",
-      "user-ben"
-    );
-    expect([...senders]).toEqual([
-      ["msg_1", { userId: "user-ada", label: "Ada" }],
-      ["msg_3", { userId: "user-ben" }]
+  const ada = { userId: "user-ada", displayLabel: "Ada" };
+  const ben = { userId: "user-ben", displayLabel: "Ben" };
+
+  it("tags another person's message where the sender changes, never the viewer's own", () => {
+    const senders = messageSenders([
+      { id: "msg_1", role: "user", author: ada },
+      { id: "msg_2", role: "assistant" },
+      { id: "msg_3", role: "user", author: ada },
+      { id: "msg_4", role: "user", author: ben },
+      { id: "msg_5", role: "assistant" },
+      { id: "msg_6", role: "user", author: ada },
+      { id: "msg_7", role: "user", author: ben }
     ]);
+    expect([...senderTags(senders, ben.userId)]).toEqual([
+      ["msg_1", "Ada"],
+      ["msg_6", "Ada"]
+    ]);
+  });
+
+  it("tags nothing where the thread names no sender, as in a private chat", () => {
+    const senders = messageSenders([
+      { id: "msg_1", role: "user" },
+      { id: "msg_2", role: "assistant" },
+      { id: "msg_3", role: "user" }
+    ]);
+    expect(senderTags(senders, ben.userId).size).toBe(0);
   });
 });
 
@@ -297,7 +313,7 @@ function mount(input: {
   viewer?: { id: string; label: string };
   outside?: boolean;
   onLeft?: () => void;
-  runSenders?: ReadonlyMap<string, { userId: string; label?: string }>;
+  runSenders?: ReturnType<typeof messageSenders>;
   children: ReactNode;
 }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -585,68 +601,31 @@ describe("who reads the chat, in its head", () => {
     expect(changes()).toEqual(["remove user-ben"]);
   });
 
-  function Senders() {
-    const share = useChatShare();
-    return createElement(
-      "ul",
-      null,
-      ["msg_1", "msg_2", "msg_3", "msg_4"].map((id) =>
-        createElement("li", { key: id }, share?.senderOf(id) ?? "-")
-      )
-    );
-  }
-  const sendersShown = () => [...container.querySelectorAll("li")].map((item) => item.textContent);
-
-  it("names who wrote each message, also someone who has since left", async () => {
+  // A Shared Workspace chat names nobody and has no creator's name of its own: the name its
+  // messages carry is the creator's, never "Someone", also to a reader who is not the creator.
+  it("names the creator of a team chat from their messages, not as Someone", () => {
     const { client } = shareClient();
+    let share: ReturnType<typeof useChatShare> | undefined;
+    function Senders() {
+      share = useChatShare();
+      return null;
+    }
     mount({
       client,
-      conversation: shared,
-      runSenders: new Map([
-        ["msg_1", { userId: creator.id, label: creator.label }],
-        ["msg_2", { userId: "user-ben", label: "Ben (old name)" }],
-        ["msg_3", { userId: "user-dee", label: "Dee Park" }]
-      ]),
-      children: createElement(Senders)
-    });
-    expect(sendersShown()).toEqual(["You", "Ben Ito", "Dee Park", "-"]);
-  });
-
-  it("keeps the names once the last named person is gone, and shows none to one writer alone", async () => {
-    const { client } = shareClient();
-    mount({
-      client,
-      conversation: chat(),
-      runSenders: new Map([
-        ["msg_1", { userId: creator.id, label: creator.label }],
-        ["msg_2", { userId: "user-ben", label: "Ben Ito" }]
-      ]),
-      children: createElement(Senders)
-    });
-    expect(sendersShown()).toEqual(["You", "Ben Ito", "-", "-"]);
-
-    mount({
-      client,
-      conversation: chat(),
-      runSenders: new Map([["msg_1", { userId: creator.id }]]),
-      children: createElement(Senders)
-    });
-    expect(sendersShown()).toEqual(["-", "-", "-", "-"]);
-  });
-
-  it("names the creator of a chat that names nobody from their own turns, not as Someone", () => {
-    const { client } = shareClient();
-    mount({
-      client,
-      viewer: { id: "user-ben", label: "Ben Ito" },
+      viewer: { id: "user-root", label: "Root" },
       conversation: chat({ visibility: "workspace" }),
-      runSenders: new Map([
-        ["msg_1", { userId: creator.id, label: creator.label }],
-        ["msg_2", { userId: "user-ben", label: "Ben Ito" }]
+      runSenders: messageSenders([
+        { id: "msg_1", role: "user", author: { userId: creator.id, displayLabel: creator.label } },
+        { id: "msg_2", role: "assistant" },
+        { id: "msg_3", role: "user", author: { userId: "user-ben", displayLabel: "Ben Ito" } }
       ]),
       children: createElement(Senders)
     });
-    expect(sendersShown()).toEqual([creator.label, "You", "-", "-"]);
+    expect([share?.senderOf("msg_1"), share?.senderOf("msg_3")]).toEqual([
+      creator.label,
+      "Ben Ito"
+    ]);
+    expect(share?.readers[0]?.label).toBe(creator.label);
   });
 
   it("names the workspace to a reader from outside it, and offers them no share", () => {

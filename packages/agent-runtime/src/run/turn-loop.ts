@@ -49,7 +49,8 @@ import { createSystemInstructions } from "../system-instructions";
 import {
   createAssistantFinalMetadata,
   createAssistantToolCallsMetadata,
-  createSubmittedUserMessageContent
+  createSubmittedUserMessageContent,
+  senderNote
 } from "../model-context-projection";
 import {
   describeAgentDataTools,
@@ -217,7 +218,11 @@ export class TurnLoop {
         }
       )
     };
-    const userMessage: ModelMessage = { role: "user", content: userContent };
+    // The line naming the turn's sender goes before it, where the thread names one (SPC-1).
+    const userMessages: ModelMessage[] = [
+      ...senderNote(input.message.sender),
+      { role: "user", content: userContent }
+    ];
     return {
       ...this.previewNotesOf(agent, input, context),
       modelSelection,
@@ -231,7 +236,7 @@ export class TurnLoop {
       compactionEnabled,
       ...(fallback ? { fallback } : {}),
       systemMessage,
-      userMessage,
+      userMessages,
       maxSteps: agent.maxSteps ?? this.options.maxSteps ?? DEFAULT_MAX_STEPS
     };
   }
@@ -567,7 +572,7 @@ export class TurnLoop {
     setup: RunSetup,
     model: RunModel
   ): Promise<StepEntry> {
-    const { systemMessage, userMessage } = setup;
+    const { systemMessage, userMessages } = setup;
     // What a run on this model starts from: the history as that model's provider continues it.
     const historyFor = async (on: ModelSetup) => {
       const history = await this.modelInput.loadModelHistory(
@@ -580,7 +585,7 @@ export class TurnLoop {
         messages: [
           withHistoryPointer(systemMessage, history.historyCut, on),
           ...history.messages,
-          userMessage
+          ...userMessages
         ],
         providerContinuation: history.providerContinuation,
         ...(history.fromTurn ? { fromTurn: true as const } : {}),
@@ -633,7 +638,7 @@ export class TurnLoop {
           messages: [
             withHistoryPointer(systemMessage, rebuilt.historyCut, on),
             ...rebuilt.messages,
-            userMessage
+            ...userMessages
           ],
           providerContinuation: rebuilt.providerContinuation
         };
@@ -665,7 +670,7 @@ export class TurnLoop {
       provider: model.current.modelSelection.provider,
       compactionEnabled: model.current.compactionEnabled,
       systemMessage: setup.systemMessage,
-      userMessage: setup.userMessage,
+      userMessages: setup.userMessages,
       withPointer: (systemMessage, cut) => withHistoryPointer(systemMessage, cut, model.current)
     });
     const repeatedToolCalls = new Map(Object.entries(resume.repeatedToolCalls));
@@ -1074,7 +1079,8 @@ export class TurnLoop {
     if (context.signal?.aborted || isCancellationRequested(state.getStatus())) return;
     const steered = await this.options.takeSteers({ runId, conversationId: input.conversationId });
     for (const { message } of steered) {
-      messages.push({
+      // A steer is always the run's own person's: the turn's sender.
+      messages.push(...senderNote(input.message.sender), {
         role: "user",
         content: await createSubmittedUserMessageContent(
           message.text,
@@ -1109,7 +1115,8 @@ interface RunSetup extends ModelSetup {
   /** The binding's fallback, where the run may switch to it. */
   fallback?: ModelSetup;
   systemMessage: ModelMessage;
-  userMessage: ModelMessage;
+  /** The person's turn: their message, after the line that names its sender where one does. */
+  userMessages: ModelMessage[];
   maxSteps: number;
   /** Set where the run notes what its previews reported: whose browser's reports it reads. */
   previewNotes?: { viewer: PreviewViewerKey | undefined };

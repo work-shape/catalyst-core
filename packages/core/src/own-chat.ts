@@ -30,6 +30,21 @@ export function chatReadOnlyBy(
 }
 
 /**
+ * Whether more than one person reads the chat: a chat of a Shared Workspace its members read, or
+ * one that names people (CHAT-SHARE). There each person's message shows its sender, and the agent
+ * is told who sent each turn (SPC-1). A run thread, and a chat of a Personal Workspace that names
+ * nobody, are read by one person.
+ */
+export function chatReadByMany(
+  conversation: Pick<Conversation, "kind" | "visibility"> & { people: readonly unknown[] },
+  workspace: Pick<ChatWorkspace, "kind"> | undefined
+): boolean {
+  if (conversation.kind !== "chat") return false;
+  if (conversation.people.length > 0) return true;
+  return conversation.visibility === "workspace" && workspace?.kind === "shared";
+}
+
+/**
  * Whether the caller acts as themself in an active chat, whoever else reads it: the person, neither
  * a service principal, a key nor an embedding host acting for them. What may be offered there
  * shows nobody anything of theirs, such as the proposal of their own MCP server (PMCP-CHAT-2).

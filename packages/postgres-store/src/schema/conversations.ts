@@ -130,6 +130,10 @@ export const messages = pgTable(
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
     role: text("role").$type<ChatMessage["role"]>().notNull(),
+    // The person who sent it, on a person's message; null on every other message, and on a
+    // person's message no run names its sender for (SPC-1). No foreign key: the message stays
+    // when the account goes.
+    authorUserId: text("author_user_id"),
     text: text("text").notNull(),
     storageOrdinal: bigserial("storage_ordinal", { mode: "number" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),

@@ -519,14 +519,10 @@ describe("CHAT-SHARE-1: named people on a private chat", () => {
     await app.close();
   });
 
-  it("names who started each turn on a shared chat, also once that person was removed", async () => {
+  it("names who sent each turn on a shared chat, also once that person was removed", async () => {
     const { app, ids, workspaceId, conversationId } = await createFixture();
     type Thread = {
-      runAgents: Array<{
-        inputMessageId: string;
-        ownerUserId?: string;
-        ownerDisplayLabel?: string;
-      }>;
+      messages: Array<{ text: string; author?: { userId: string; displayLabel: string } }>;
     };
     const sendersFor = async (actor: string, id = conversationId) => {
       const thread = await app.call(
@@ -535,10 +531,13 @@ describe("CHAT-SHARE-1: named people on a private chat", () => {
         as(actor)
       );
       expect(thread.statusCode).toBe(200);
-      return thread.json<Thread>().runAgents.map(({ ownerUserId, ownerDisplayLabel }) => ({
-        ownerUserId,
-        ownerDisplayLabel
-      }));
+      return thread
+        .json<Thread>()
+        .messages.filter((message) => message.text === "a turn")
+        .map(({ author }) => ({
+          ownerUserId: author?.userId,
+          ownerDisplayLabel: author?.displayLabel
+        }));
     };
 
     // A chat that names nobody says nothing about who sent its turns.

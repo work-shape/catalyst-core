@@ -16,6 +16,7 @@ import { useInstance } from "../../shared/api/instance";
 import { retryUnlessRefused } from "../../shared/api/workspace-queries";
 import { mentionsName, withoutMentions } from "./mention-trigger";
 import { shareRefusal, type ShareRefusal } from "./share-words";
+import { senderTags } from "../workspace/workspace-chat-state";
 
 // One private chat shared with named people (CHAT-SHARE-2), members of its workspace or, from
 // CHAT-SHARE-6, anyone active on the instance, who then reads it from outside. The provider
@@ -91,7 +92,10 @@ export interface ChatShareValue {
   remove(person: { userId: string; label: string }): Promise<ShareRefusal | undefined>;
   panelOpen: boolean;
   setPanelOpen(open: boolean): void;
-  /** Who wrote a message of a chat that names people: "You" or their name. */
+  /**
+   * The name tag above a person's message in a chat more than one person reads: another
+   * person's name where the sender changes (SPC-1). Nothing on the viewer's own messages.
+   */
   senderOf(messageId: string): string | undefined;
   /** What the composer's open @ searches, or nothing while it is closed. */
   searchMenu(query: string | undefined): void;
@@ -161,7 +165,7 @@ export interface ChatShareProviderProps {
   /** Opens the dialog that moves the chat to another workspace, where the person may. */
   onMove?(conversation: Conversation): void;
   onLeft(): void;
-  /** Who sent each message that started a turn, by the message's id. */
+  /** Who sent each person's message, in thread order, by the message's id. */
   runSenders?: ReadonlyMap<string, { userId: string; label?: string }>;
   /** The rail's "Share…" asked for the open chat's panel. */
   panelRequested?: boolean;
@@ -449,25 +453,11 @@ function useChatShareValue({
     [menuSearch.data, menuSearch.error, menuSearch.isFetching]
   );
 
-  // A chat more than one person reads or wrote in says who wrote each message, so the turns of
-  // someone who left never read as another's. One person alone sees no names.
-  const namesSenders = useMemo(
-    () =>
-      readers.length > 1 ||
-      new Set(Array.from(runSenders?.values() ?? [], (sender) => sender.userId)).size > 1,
-    [readers.length, runSenders]
-  );
-  const senderOf = useCallback(
-    (messageId: string) => {
-      if (!namesSenders) return undefined;
-      const sender = runSenders?.get(messageId);
-      if (!sender) return undefined;
-      if (sender.userId === viewerId) return t("chatShare.senderYou");
-      // Someone who left or was removed keeps their name on what they wrote.
-      return readers.find((each) => each.userId === sender.userId)?.label ?? sender.label;
-    },
-    [namesSenders, readers, runSenders, t, viewerId]
-  );
+  // The thread names senders only in a chat more than one person reads or wrote in (SPC-1), so
+  // the turns of someone who left never read as another's. The name is the one the message
+  // carries: no fallback of the panel stands in for it.
+  const tags = useMemo(() => senderTags(runSenders ?? new Map(), viewerId), [runSenders, viewerId]);
+  const senderOf = useCallback((messageId: string) => tags.get(messageId), [tags]);
 
   return useMemo(
     (): ChatShareValue | undefined =>

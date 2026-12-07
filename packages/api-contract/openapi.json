@@ -55483,12 +55483,6 @@
                 },
                 "agentName": {
                   "type": "string"
-                },
-                "ownerUserId": {
-                  "type": "string"
-                },
-                "ownerDisplayLabel": {
-                  "type": "string"
                 }
               },
               "required": [
@@ -57594,6 +57588,21 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/MessageMetadata"
+          },
+          "author": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "displayLabel": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "userId",
+              "displayLabel"
+            ]
           }
         },
         "required": [

@@ -83,13 +83,11 @@ export async function projectAgentVisibleHistory(
   options: ModelContextProjectionOptions
 ): Promise<ModelMessage[]> {
   const projected = await Promise.all(
-    orderApprovalDecisionsForModel(messages).map((message) =>
-      toModelHistoryMessage(message, options)
+    orderApprovalDecisionsForModel(messages).map(async (message) =>
+      withSender(message, await toModelHistoryMessage(message, options))
     )
   );
-  return removeIncompleteToolContext(
-    projected.filter((message): message is ModelMessage => message !== undefined)
-  );
+  return removeIncompleteToolContext(projected.flat());
 }
 
 /**
@@ -130,7 +128,10 @@ export async function projectRunOwnMessages(
       return toModelHistoryMessage(message, options);
     })
   );
-  return projected.filter((message): message is ModelMessage => message !== undefined);
+  return projected.flatMap((each, index) => {
+    const message = messages[index];
+    return message ? withSender(message, each) : [];
+  });
 }
 
 /** Decisions are asynchronous observations, first consumed by the following user turn.
@@ -270,6 +271,25 @@ export function dropCurrentSubmittedMessage(
     return messages.slice(0, -1);
   }
   return messages;
+}
+
+/**
+ * The line before a person's turn that names its sender, where the thread names one: in a chat
+ * more than one person reads or wrote in, so the agent answers the right person (SPC-1). A note
+ * of its own, never part of what the person wrote, so their words cannot pass for it. A name
+ * never spans lines.
+ */
+export function senderNote(sender: string | undefined): ModelMessage[] {
+  const name = sender?.replace(/\s+/gu, " ").trim();
+  return name ? [{ role: "system", content: `The next message is from ${name}.` }] : [];
+}
+
+/** A stored person's message with the line naming its sender before it. */
+function withSender(message: ChatMessage, projected: ModelMessage | undefined): ModelMessage[] {
+  if (!projected) return [];
+  return message.role === "user" && projected.role === "user"
+    ? [...senderNote(message.author?.displayLabel), projected]
+    : [projected];
 }
 
 export async function createSubmittedUserMessageContent(

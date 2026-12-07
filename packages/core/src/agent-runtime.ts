@@ -67,6 +67,8 @@ export interface StartAgentRunInput {
     text: string;
     files?: ManagedFileRef[];
     attachmentManifest?: AttachmentManifest;
+    /** Its sender's name, in a chat more than one person reads (SPC-1). */
+    sender?: string;
   };
   /** Set where the run waited for a decision and goes on where it stopped. */
   resume?: AgentRunResume;
@@ -555,10 +557,6 @@ export interface ConversationRunAgent {
   runId: AgentRunId;
   inputMessageId: MessageId;
   agentName: string;
-  /** The person the run acts for: who sent its message, in a chat more than one reads. */
-  ownerUserId?: string;
-  /** That person's name as it stands now, while their account exists. */
-  ownerDisplayLabel?: string;
 }
 
 export interface AgentRunStore {

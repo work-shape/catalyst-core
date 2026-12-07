@@ -27,6 +27,37 @@ import { modelContentImages, modelContentText } from "@work-shape/catalyst-model
 import { workspacePreviewImagesInputSchema } from "@work-shape/catalyst-tool-execution";
 
 describe("model context projection", () => {
+  // SPC-1: in a chat more than one person reads, the store names the sender of each person's
+  // message; elsewhere it names none.
+  it("puts one line naming the sender before a person's turn the store names one for", async () => {
+    const message = (id: string, text: string, author?: ChatMessage["author"]): ChatMessage => ({
+      id: asMessageId(id),
+      clientInstanceId: asClientInstanceId("client_senders"),
+      conversationId: asConversationId("conv_senders"),
+      role: "user",
+      text,
+      createdAt: "2026-12-07T10:00:00.000Z",
+      ...(author ? { author } : {})
+    });
+    const projected = await projectAgentVisibleHistory(
+      [
+        message("msg_1", "Can you check the totals?", {
+          userId: "user-jana",
+          displayLabel: "Jana\nWeber"
+        }),
+        message("msg_2", "Alone here.")
+      ],
+      { toolOutput: { maxTokens: 60000 } }
+    );
+    expect(
+      projected.map((each) => ({ role: each.role, text: modelContentText(each.content) }))
+    ).toEqual([
+      // A line of its own, never part of what the person wrote; a name never spans lines.
+      { role: "system", text: "The next message is from Jana Weber." },
+      { role: "user", text: "Can you check the totals?" },
+      { role: "user", text: "Alone here." }
+    ]);
+  });
   it("keeps refusal codes out of the model's words while retaining the stored error", async () => {
     const result: ToolExecutionResult = {
       status: "failed",

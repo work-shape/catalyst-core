@@ -244,9 +244,10 @@ describe("steering a running turn", () => {
 
     f.releaseTool();
     await waitUntil(async () => f.requests.length === 2, "the next model call went out");
-    // After the tool's result, never between two results of one step.
+    // After the tool's result, never between two results of one step. The chat is a team's, so
+    // a line naming its sender comes before it (SPC-1).
     const roles = required(f.requests[1]).messages.map((message) => message.role);
-    expect(roles.slice(-3)).toEqual(["assistant", "tool", "user"]);
+    expect(roles.slice(-4)).toEqual(["assistant", "tool", "system", "user"]);
     expect(modelContentText(required(required(f.requests[1]).messages.at(-1)).content)).toBe(
       "Also check the attic"
     );
@@ -408,9 +409,10 @@ describe("steering a running turn", () => {
       text: message.role === "user" ? modelContentText(message.content) : undefined
     }));
     // The resumed input is the input the run had: the steer stands before the confirmed call.
-    expect(resumed.slice(-5)).toEqual([
+    expect(resumed.slice(-6)).toEqual([
       { role: "assistant", text: undefined },
       { role: "tool", text: undefined },
+      { role: "system", text: undefined },
       { role: "user", text: "Change it" },
       { role: "assistant", text: undefined },
       { role: "tool", text: undefined }
@@ -441,8 +443,13 @@ describe("steering a running turn", () => {
     expect(call.decision?.comment).toBeUndefined();
     await waitUntil(async () => f.requests.length === 3, "the resumed step went out");
     const resumed = required(f.requests[2]).messages;
-    expect(resumed.slice(-3).map((message) => message.role)).toEqual(["assistant", "tool", "user"]);
-    expect(modelContentText(required(resumed.at(-2)).content)).toContain(
+    expect(resumed.slice(-4).map((message) => message.role)).toEqual([
+      "assistant",
+      "tool",
+      "system",
+      "user"
+    ]);
+    expect(modelContentText(required(resumed.at(-3)).content)).toContain(
       "sent a new message instead of confirming this call. Nothing ran."
     );
     expect(modelContentText(required(resumed.at(-1)).content)).toBe("Leave it as it is");
@@ -474,7 +481,12 @@ describe("steering a running turn", () => {
     await f.dispatch();
     await waitUntil(async () => f.requests.length === 3, "the resumed step went out");
     const resumed = required(f.requests[2]).messages;
-    expect(resumed.slice(-3).map((message) => message.role)).toEqual(["assistant", "tool", "user"]);
+    expect(resumed.slice(-4).map((message) => message.role)).toEqual([
+      "assistant",
+      "tool",
+      "system",
+      "user"
+    ]);
     expect(modelContentText(required(resumed.at(-1)).content)).toBe("Then tell me");
     expect(await f.followUp(steer.id)).toMatchObject({ status: "consumed" });
     await f.release(2);

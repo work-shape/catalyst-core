@@ -147,7 +147,14 @@ test(TITLE, async ({ page, browser, baseURL, pageErrors }) => {
     readerPage.locator('[data-role="user"]').filter({ hasText: "the numbers" })
   ).toBeVisible();
   await send(readerPage, "The numbers look right.");
-  await expect(readerPage.getByTestId("message-sender").last()).toHaveText("You");
+  // The reader sees who wrote the creator's message, and no tag on their own.
+  await expect(readerPage.getByTestId("message-sender")).toHaveCount(1);
+  await expect(
+    readerPage
+      .locator('[data-role="user"]')
+      .filter({ hasText: "The numbers look right." })
+      .getByTestId("message-sender")
+  ).toHaveCount(0);
   await page.reload();
   await expect(
     page.locator('[data-role="user"]').filter({ hasText: "The numbers look right." })

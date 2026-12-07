@@ -308,6 +308,18 @@ export interface ChatMessage {
   text: string;
   createdAt: ISODateString;
   metadata?: JsonObject;
+  /**
+   * Who sent a person's message, with their name as the instance holds it now, in a chat more
+   * than one person reads (`chatReadByMany`) or more than one person wrote in (SPC-1): so a
+   * turn of someone who left or was removed never reads as another's. Missing everywhere else.
+   */
+  author?: MessageAuthor;
+}
+
+/** The sender of a person's message: their id and name. */
+export interface MessageAuthor {
+  userId: string;
+  displayLabel: string;
 }
 
 export type ConversationUserState = Narrowed<
@@ -361,6 +373,8 @@ export interface CreateMessageInput {
   role: ChatMessageRole;
   text: string;
   metadata?: JsonObject;
+  /** The person who sent it, on a person's message (SPC-1). */
+  authorUserId?: string;
 }
 
 export interface AppendAssistantMessageInput {
