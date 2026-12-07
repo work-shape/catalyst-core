@@ -16,6 +16,7 @@ import {
   type OperationResource,
   type OwnMailboxServer,
   type PersonalConnectionsSetting,
+  sharedChatServiceOf,
   type SharedChatLimitKind,
   type SharedChatUse
 } from "@work-shape/catalyst-core";
@@ -335,10 +336,12 @@ export function createPersonalConnectionManagement(
       ) {
         types.add(OWN_MAILBOX_CONNECTOR_TYPE);
       }
+      // A service a person wrote on a Connection they added themselves is not a catalogue entry.
       const services = new Set(
-        ownAccounts.flatMap((connection) =>
-          connection.config.service === undefined ? [] : [connection.config.service]
-        )
+        ownAccounts.flatMap((connection) => {
+          const service = sharedChatServiceOf(connection.config);
+          return service === undefined ? [] : [service];
+        })
       );
       for (const limit of limits) {
         (limit.kind === "service" ? services : types).add(limit.key);
@@ -361,8 +364,9 @@ export function createPersonalConnectionManagement(
           ...[...services].sort().map((key) => {
             const use = limitOf("service", key);
             // The connector type the entry's Connections are of, whose limit holds without one.
-            const typeKey = ownAccounts.find((connection) => connection.config.service === key)
-              ?.config.connectorType;
+            const typeKey = ownAccounts.find(
+              (connection) => sharedChatServiceOf(connection.config) === key
+            )?.config.connectorType;
             const entry = entryOf(key);
             return {
               kind: "service" as const,

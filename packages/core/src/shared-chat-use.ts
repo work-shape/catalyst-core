@@ -23,12 +23,28 @@ export interface SharedChatLimit {
 /** Who keeps a Connection out of chats others read. */
 export type SharedChatSetBy = "person" | "admin";
 
+/** What a limit is looked up by: a Connection's catalogue entry and connector type. */
+export interface SharedChatLimitSubject {
+  service?: string;
+  connectorType: string;
+  ownerOnly?: boolean;
+}
+
+/**
+ * The catalogue entry an administrator's limit may be keyed by. A Connection a person added for
+ * themselves (`ownerOnly`) has none: they wrote its `service`, and could pick a laxer entry's
+ * limit with it. Its connector type's limit holds.
+ */
+export function sharedChatServiceOf(connection: SharedChatLimitSubject): string | undefined {
+  return connection.ownerOnly === true ? undefined : connection.service;
+}
+
 /**
  * The administrator's limit on one Connection: its catalogue entry's, else its connector type's,
  * else "show first".
  */
 export function sharedChatLimitOf(
-  connection: { service?: string; connectorType: string },
+  connection: SharedChatLimitSubject,
   limits: readonly SharedChatLimit[]
 ): SharedChatUse {
   const of = (kind: SharedChatLimitKind, key: string | undefined) =>
@@ -36,7 +52,7 @@ export function sharedChatLimitOf(
       ? undefined
       : limits.find((limit) => limit.kind === kind && limit.key === key)?.use;
   return (
-    of("service", connection.service) ??
+    of("service", sharedChatServiceOf(connection)) ??
     of("connector_type", connection.connectorType) ??
     "show_first"
   );
@@ -49,7 +65,7 @@ export function sharedChatLimitOf(
  */
 export function effectiveSharedChatUse(input: {
   person: SharedChatUse;
-  connection: { service?: string; connectorType: string };
+  connection: SharedChatLimitSubject;
   limits: readonly SharedChatLimit[];
 }): { use: "show_first" } | { use: "not_used"; setBy: SharedChatSetBy } {
   if (sharedChatLimitOf(input.connection, input.limits) === "not_used") {

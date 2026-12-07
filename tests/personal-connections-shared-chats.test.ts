@@ -365,6 +365,43 @@ describe("who sets what holds in shared chats", () => {
     ]);
   });
 
+  it("keys no limit by a service a person wrote on a Connection they added themselves", async () => {
+    const t = await managed();
+    const own = { service: "laxer-entry", connectorType: "mcp", ownerOnly: true };
+    await applyAtCurrentRevisions(t.stores.configAssets, {
+      clientInstanceId,
+      mutations: [
+        {
+          type: "upsert",
+          kind: "connection",
+          name: "own",
+          config: connection("own", {
+            ...own,
+            authScheme: "none",
+            credentialMode: "user",
+            ownerPrincipalId: `user:${t.kai.id}`,
+            secretHandle: undefined,
+            settings: { url: "https://own.example.com/mcp" },
+            operations: []
+          })
+        }
+      ]
+    });
+    const listed = await t.call(t.admin.id, "connections.shared_chat_limits");
+    expect(listed.json()).toEqual({
+      limits: expect.not.arrayContaining([expect.objectContaining({ key: "laxer-entry" })])
+    });
+    // Its connector type's limit holds over that entry's laxer one.
+    const limits: SharedChatLimit[] = [
+      { kind: "connector_type", key: "mcp", use: "not_used" },
+      { kind: "service", key: "laxer-entry", use: "show_first" }
+    ];
+    expect(effectiveSharedChatUse({ person: "show_first", connection: own, limits })).toEqual({
+      use: "not_used",
+      setBy: "admin"
+    });
+  });
+
   it("lets the person set their own choice only themself, signed in, and never with a key", async () => {
     const t = await managed();
     await t.grant(t.kai.id, "connection.use", { assetId: await t.assetId("connection", MAIL) });

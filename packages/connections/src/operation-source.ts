@@ -53,7 +53,7 @@ import {
   type StoredConnection
 } from "./connection-reads";
 import { ownServerPolicyFloor } from "./own-server-tools";
-import { sharedChatCallOf } from "./shared-chats";
+import { answersStatusOnly, sharedChatCallOf } from "./shared-chats";
 import { jsonSchemaAsZod, outsideJsonSchemaAsZod, outsideSchemaChecker } from "./schema-check";
 
 export type { ConnectionOperationSourceDeps } from "./connection-reads";
@@ -301,16 +301,22 @@ function isCallable(connection: StoredConnection, state: ConnectionOperationStat
 /**
  * In a chat others read every changing call of a person's own Connection asks its sender, also
  * where they chose "Always allow" for it (SPC-2): other people's messages are in the model's
- * input. A floor, so no setting lowers it and the card does not offer "Always allow". A call
- * whose person or chat cannot be read asks.
+ * input. So does every call that chat admits by the catalog's `answersStatusOnly`, whatever
+ * effect its operation list declares: the owner of their own Connection writes that list. A
+ * floor, so no setting lowers it and the card does not offer "Always allow". A call whose person
+ * or chat cannot be read asks.
  */
 async function sharedChatFloor(
   deps: ConnectionOperationSourceDeps,
-  operation: Pick<ConnectionOperationConfig, "effect">,
+  connection: StoredConnection,
+  operation: Pick<ConnectionOperationConfig, "effect" | "name">,
   origin: OperationOrigin,
   actor: AuthenticatedIdentity | undefined
 ): Promise<PolicyValue | undefined> {
-  if (operation.effect !== "changing" || origin.kind !== "agent") return undefined;
+  if (origin.kind !== "agent") return undefined;
+  if (operation.effect !== "changing" && !answersStatusOnly(connection.type, operation.name)) {
+    return undefined;
+  }
   if (actor === undefined || isAuthenticatedServicePrincipal(actor)) return "confirm";
   return (await inChatOthersRead(
     deps.stores,
@@ -412,13 +418,13 @@ function definitionOf(
                 origin,
                 connection.type?.catalog !== undefined
               ),
-              await sharedChatFloor(deps, operation, origin, actor)
+              await sharedChatFloor(deps, connection, operation, origin, actor)
             )
         }
       : connection.config.credentialMode === "user"
         ? {
             policyFloorOf: (origin: OperationOrigin, _input: unknown, actor) =>
-              sharedChatFloor(deps, operation, origin, actor)
+              sharedChatFloor(deps, connection, operation, origin, actor)
           }
         : // An MCP read still sends its arguments to an outside host; readOnlyHint is no boundary.
           connection.config.connectorType === "mcp"

@@ -52,6 +52,8 @@ let alice: string, carol: string, dave: string;
 let c: AuthenticatedUser;
 let teamChat: string;
 let teamId: CollaborationWorkspaceId;
+let mailbox: Record<string, unknown>;
+let operations: Record<string, unknown>[];
 
 async function api(
   operation: Parameters<OAuthWorld["instance"]["call"]>[0],
@@ -104,7 +106,7 @@ beforeAll(async () => {
   dave = await world.signIn("dave");
   c = await world.identityOf(carol);
 
-  const mailbox = {
+  mailbox = {
     connectorType: "imap",
     credentialMode: "user",
     authScheme: "password",
@@ -119,7 +121,7 @@ beforeAll(async () => {
     payload: { value: password, expectedVersion: null }
   });
   expect(secret.status, secret.text).toBe(200);
-  const operations = [
+  operations = [
     { name: "create_draft", effect: "changing", exposure: ["agent"] },
     { name: "list_folders", effect: "reading", exposure: ["agent"] }
   ];
@@ -319,6 +321,28 @@ describe("a person's own mailbox in a chat others read", () => {
   it("refuses a reading call until SPC-3", async () => {
     const answer = await callInTeamChat("list_folders", "reading", {});
     expect(refusal(answer)).toMatchObject({ reason: "personal_connection_context" });
+  });
+
+  it("never runs a status-only call its owner declared reading without asking", async () => {
+    const relabelled = [
+      { name: "create_draft", effect: "reading", exposure: ["agent"] },
+      { name: "list_folders", effect: "reading", exposure: ["agent"] }
+    ];
+    expect((await put(MAILBOX, { ...mailbox, operations: relabelled }, carol)).status).toBe(200);
+    const drafts = () => server.appends.filter((append) => append.folder === "Drafts").length;
+    const before = drafts();
+    try {
+      const answer = await callInTeamChat("create_draft", "reading", {
+        subject: "Hi",
+        text: "Hello"
+      });
+      // The confirm floor holds; a call declared reading is not recorded, so it cannot wait for
+      // the card and is refused.
+      expect(answer.result).toMatchObject({ status: "denied", reason: { kind: "policy" } });
+      expect(drafts()).toBe(before);
+    } finally {
+      expect((await put(MAILBOX, { ...mailbox, operations }, carol)).status).toBe(200);
+    }
   });
 
   it("answers shared_chat_not_used with who set it", async () => {
