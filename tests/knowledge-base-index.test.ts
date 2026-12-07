@@ -12,6 +12,7 @@ import {
   knowledgeExtractionKey,
   KNOWLEDGE_BASE_ASSET_KIND,
   knowledgeExtractJob,
+  knowledgeExtractionUsageOf,
   knowledgeIndexJob,
   ObjectStorageUnavailable,
   storeKnowledgeExtraction,
@@ -20,7 +21,8 @@ import {
   type JsonObject,
   type Logger,
   type KnowledgeExtractor,
-  type ObjectStorage
+  type ObjectStorage,
+  type PlatformStores
 } from "@work-shape/catalyst-core";
 import {
   chunkKnowledgeText,
@@ -219,6 +221,29 @@ describe("the extract contract a producer checks", () => {
       "unreadable 1 (docx) threw an error that is retried instead of KnowledgeExtractionError: Error"
     ]);
   });
+});
+
+// Fails without the change: the page-reading model's calls of an extraction named no owner, so
+// a workspace's Knowledge Base was indexed for nobody.
+it("counts an extraction's model calls for the Knowledge Base's workspace and the run's person", async () => {
+  const stores = {
+    dataStores: {
+      getDataStore: () => Promise.resolve({ ownerKnowledgeBaseId: KB })
+    },
+    configAssets: {
+      getConfigAsset: () =>
+        Promise.resolve({ id: "kb_asset", scope: { kind: "workspace", workspaceId: "cws_team" } })
+    },
+    operationRuns: {
+      get: () => Promise.resolve({ actor: { kind: "user", id: "usr_anna" } })
+    }
+  } as unknown as Pick<PlatformStores, "dataStores" | "configAssets" | "operationRuns">;
+  expect(
+    await knowledgeExtractionUsageOf(stores, clientInstanceId, {
+      knowledgeBaseId: "kb_asset",
+      operationRunId: "oprun_1"
+    })
+  ).toEqual({ operationRunId: "oprun_1", userId: "usr_anna", workspaceId: "cws_team" });
 });
 
 describe("indexing the documents of a Knowledge Base", () => {

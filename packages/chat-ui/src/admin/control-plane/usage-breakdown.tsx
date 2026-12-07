@@ -20,7 +20,10 @@ import {
   TableRow,
   readOf
 } from "@work-shape/catalyst-ui";
-import { USAGE_BREAKDOWN_DIMENSIONS } from "@work-shape/catalyst-core";
+import {
+  USAGE_BREAKDOWN_DIMENSIONS,
+  USAGE_UNOWNED_WORKSPACE_KEYS
+} from "@work-shape/catalyst-core";
 import { Download } from "lucide-react";
 import {
   useTranslation,
@@ -52,6 +55,13 @@ const ORIGIN_LABELS: Record<string, TranslationKey> = {
   workflow: "usageReports.originWorkflow",
   knowledge_base: "usageReports.originKnowledgeBase",
   system: "usageReports.originSystem"
+};
+
+/** The rows of usage no workspace owns, named by what it was for. */
+const UNOWNED_WORKSPACE_LABELS: Record<string, TranslationKey> = {
+  [USAGE_UNOWNED_WORKSPACE_KEYS.knowledgeBases]: "usageReports.unownedKnowledgeBases",
+  [USAGE_UNOWNED_WORKSPACE_KEYS.workflows]: "usageReports.originWorkflow",
+  [USAGE_UNOWNED_WORKSPACE_KEYS.guardrailChecks]: "usageReports.unownedGuardrailChecks"
 };
 
 const USAGE_PERIODS = [
@@ -145,9 +155,12 @@ function usageBreakdownLabel(
 ): string {
   if (row.key === "") return t("usageReports.notAttributed");
   switch (dimension) {
-    case "workspace":
+    case "workspace": {
       if (row.key === breakdown.personalWorkspacesKey) return t("usageReports.personalWorkspaces");
+      const unowned = UNOWNED_WORKSPACE_LABELS[row.key];
+      if (unowned) return t(unowned);
       return row.name ?? t("usageReports.deletedWorkspace");
+    }
     case "agent":
       return row.name ?? usageAgentLabel(row.key, t, agentLabel);
     case "origin": {

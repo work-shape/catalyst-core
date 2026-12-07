@@ -516,12 +516,11 @@ export class GuardrailRunner implements BeforeActionCheck {
         ],
         reasoningEffort: "configured",
         ...(context.userId ? { userId: context.userId } : {}),
-        // A published guardrail's usage is its scope's: a workspace guardrail's is that
-        // workspace's, an instance guardrail's the instance's. The floor's follows the event.
-        ...(entry.asset
-          ? entry.asset.scope.kind === "workspace"
-            ? { workspaceId: entry.asset.scope.workspaceId }
-            : {}
+        // A workspace guardrail's usage is that workspace's. Any other check's is the
+        // workspace of what it judged: the event's, else its conversation's or its Workflow's,
+        // which the usage record reads from the ids below.
+        ...(entry.asset?.scope.kind === "workspace"
+          ? { workspaceId: entry.asset.scope.workspaceId }
           : context.workspaceId
             ? { workspaceId: context.workspaceId }
             : {}),

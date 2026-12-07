@@ -7,6 +7,7 @@ import {
   USAGE_COST_STATUSES,
   USAGE_ORIGINS,
   USAGE_PURPOSE_AGENT_KEY_PREFIX,
+  USAGE_UNOWNED_WORKSPACE_KEYS,
   USAGE_SPEND_LIMIT_LEVELS
 } from "@work-shape/catalyst-asset-schemas";
 import type {
@@ -480,7 +481,8 @@ export {
   PERSONAL_WORKSPACES_KEY,
   USAGE_BREAKDOWN_DIMENSIONS,
   USAGE_ORIGINS,
-  USAGE_PURPOSE_AGENT_KEY_PREFIX
+  USAGE_PURPOSE_AGENT_KEY_PREFIX,
+  USAGE_UNOWNED_WORKSPACE_KEYS
 };
 export type UsageBreakdownDimension = (typeof USAGE_BREAKDOWN_DIMENSIONS)[number];
 export type UsageOrigin = (typeof USAGE_ORIGINS)[number];

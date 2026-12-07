@@ -10,6 +10,7 @@ import { asManagedFileId, type ClientInstanceId } from "./ids";
 import { defineJobHandler, type RegisteredJobHandler } from "./job-handlers";
 import {
   enqueueKnowledgeIndex,
+  KNOWLEDGE_BASE_ASSET_KIND,
   KNOWLEDGE_FILE_MAX_BYTES_CEILING,
   type KnowledgeBuiltinProcessor,
   KNOWLEDGE_MAX_PAGES_PER_DOCUMENT,
@@ -86,7 +87,22 @@ export class KnowledgeExtractionError extends AppError {
   }
 }
 
-/** What the capability that reads PDF, DOCX, XLSX and PPTX gives the platform. It calls no model. */
+/**
+ * Who the model calls of one extraction count for, as the embedding of its passages does: the
+ * run that caused it, its person, and the workspace that owns the Knowledge Base (none for one
+ * the instance owns). An extractor that calls a model, such as a page-reading model (KB-10),
+ * names them on each call.
+ */
+export interface KnowledgeExtractionUsage {
+  operationRunId: string;
+  userId?: string;
+  workspaceId?: string;
+}
+
+/**
+ * What the capability that reads PDF, DOCX, XLSX and PPTX gives the platform. A model it calls
+ * is the instance's page-reading model alone, and it names `usage` on those calls.
+ */
 export interface KnowledgeExtractor {
   /**
    * The revision of the extraction, a whole number from 1. A new one means text extracted with
@@ -105,6 +121,7 @@ export interface KnowledgeExtractor {
     readByModel?: boolean;
     maxPages: number;
     signal: AbortSignal;
+    usage?: KnowledgeExtractionUsage;
   }): Promise<KnowledgeProcessorOutput>;
   /**
    * The text of the file by page, numbered from 1 in ascending order. A file without pages
@@ -117,6 +134,7 @@ export interface KnowledgeExtractor {
     format: KnowledgeExtractedFormat;
     maxPages: number;
     signal: AbortSignal;
+    usage?: KnowledgeExtractionUsage;
   }): Promise<KnowledgeExtractedPages>;
 }
 
@@ -161,6 +179,7 @@ export async function runKnowledgeExtraction(input: {
   maxPages: number;
   readFile(): Promise<Uint8Array | undefined>;
   signal: AbortSignal;
+  usage?: KnowledgeExtractionUsage;
 }): Promise<KnowledgeExtractionResult> {
   const bytes = await input.readFile();
   if (!bytes) return { status: "failed", code: "knowledge_file_missing" };
@@ -181,7 +200,8 @@ export async function runKnowledgeExtraction(input: {
           processor: input.processor ?? "text",
           ...(input.readByModel ? { readByModel: true } : {}),
           maxPages: input.maxPages,
-          signal: input.signal
+          signal: input.signal,
+          ...(input.usage ? { usage: input.usage } : {})
         }),
         { maxPages: input.maxPages }
       );
@@ -197,7 +217,8 @@ export async function runKnowledgeExtraction(input: {
       bytes,
       format: input.format,
       maxPages: input.maxPages,
-      signal: input.signal
+      signal: input.signal,
+      ...(input.usage ? { usage: input.usage } : {})
     });
   } catch (error) {
     if (error instanceof KnowledgeExtractionError && !input.signal.aborted) {
@@ -261,6 +282,34 @@ function indexPayloadOf(payload: KnowledgeContentJobPayload): KnowledgeContentJo
   return { knowledgeBaseId, contentSha256, fileId, operationRunId };
 }
 
+/** Who the model calls of the extraction of `payload` count for. */
+export async function knowledgeExtractionUsageOf(
+  stores: Pick<PlatformStores, "dataStores" | "configAssets" | "operationRuns">,
+  clientInstanceId: ClientInstanceId,
+  payload: Pick<KnowledgeContentJobPayload, "knowledgeBaseId" | "operationRunId">
+): Promise<KnowledgeExtractionUsage> {
+  const record = await stores.dataStores.getDataStore({
+    clientInstanceId,
+    id: payload.knowledgeBaseId
+  });
+  const asset =
+    record?.ownerKnowledgeBaseId === undefined
+      ? undefined
+      : await stores.configAssets.getConfigAsset({
+          clientInstanceId,
+          kind: KNOWLEDGE_BASE_ASSET_KIND,
+          name: record.ownerKnowledgeBaseId
+        });
+  const scope = asset?.id === payload.knowledgeBaseId ? asset.scope : undefined;
+  const run = await stores.operationRuns.get({ clientInstanceId, id: payload.operationRunId });
+  return {
+    operationRunId: payload.operationRunId,
+    // A service principal's call has no person; its run names it.
+    ...(run?.actor.kind === "user" ? { userId: run.actor.id } : {}),
+    ...(scope?.kind === "workspace" ? { workspaceId: scope.workspaceId } : {})
+  };
+}
+
 /** The bytes of a copy the Knowledge Base of `payload` owns. Nothing where it is gone. */
 async function readOwnedCopy(
   stores: Pick<PlatformStores, "files">,
@@ -319,6 +368,9 @@ export function defineKnowledgeExtractHandler(input: {
         );
         return;
       }
+      const usage = await control.transaction((stores) =>
+        knowledgeExtractionUsageOf(stores, clientInstanceId, payload)
+      );
       const result = await runKnowledgeExtraction({
         format: payload.format,
         ...(payload.processor ? { processor: payload.processor } : {}),
@@ -327,6 +379,7 @@ export function defineKnowledgeExtractHandler(input: {
         extractor,
         maxPages,
         signal: control.signal,
+        usage,
         readFile: () =>
           control.transaction((stores) => readOwnedCopy(stores, objects, clientInstanceId, payload))
       });
