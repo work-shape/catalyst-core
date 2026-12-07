@@ -362,12 +362,7 @@ export function AssistantThread({
             {/* The one composer: the start page only changes where it sits. */}
             <ThreadPrimitive.ViewportFooter
               data-testid="thread-footer"
-              className={cn(
-                "z-10 shrink-0 pb-4 pt-2",
-                startPage
-                  ? "relative"
-                  : "sticky bottom-0 mt-auto bg-background before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent before:content-['']"
-              )}
+              className={threadFooterClassName(startPage)}
             >
               <div ref={composerRef} className="relative z-10">
                 {/* Above the entire footer, including notices and queued follow-ups. */}
@@ -517,6 +512,21 @@ export function AssistantThread({
         </ThreadPrimitive.Viewport>
       </ThreadPrimitive.Root>
     </section>
+  );
+}
+
+/**
+ * The foot of the thread, which holds the composer. On a conversation it stays at the lower
+ * edge: opaque from the composer card's top edge down, with a 1rem fade above it. It has no
+ * padding above the card, so the fade ends exactly at the card's top edge and the text reaches
+ * the card (Felix, 2026-12-07: with a gap there the text stopped 8 px too early).
+ */
+export function threadFooterClassName(startPage: boolean): string {
+  return cn(
+    "z-10 shrink-0 pb-4",
+    startPage
+      ? "relative pt-2"
+      : "sticky bottom-0 mt-auto bg-background before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent before:content-['']"
   );
 }
 

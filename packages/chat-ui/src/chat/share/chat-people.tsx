@@ -8,6 +8,7 @@ import {
   Chip,
   ConfirmDialog,
   Dialog,
+  FloatingControl,
   FormNotice,
   Input,
   ListRow,
@@ -24,7 +25,8 @@ import { listNames, noMatchWords, shareRefusal } from "./share-words";
 // Who reads the open chat (CHAT-SHARE-2): a row of avatars in the chat's head and, for its
 // creator, a Share button. Both open the panel "Who can see this chat": the creator, each person
 // named with Remove or Leave, and for the creator "Add person" with the same people the @ menu
-// offers. A reader from outside the chat's workspace sees the workspace's name on a chip before
+// offers. Each stands on a ground of its own, as the head of a conversation alone has no band.
+// A reader from outside the chat's workspace sees the workspace's name on a chip before
 // the avatars (CHAT-SHARE-6), and nothing else of it.
 
 /** The chat head's people, at its end. Nothing on a chat no one else reads and no one shares. */
@@ -39,8 +41,8 @@ export function ChatPeopleHead() {
   return (
     <>
       {share.chat.outside ? (
-        <span
-          className="inline-flex min-w-0 max-w-48"
+        <FloatingControl
+          className="max-w-48"
           data-testid="chat-outside-workspace"
           title={t("chatShare.outsideChipLabel", { workspace })}
         >
@@ -48,35 +50,39 @@ export function ChatPeopleHead() {
             <span className="sr-only">{t("chatShare.outsideChipLabel", { workspace })}</span>
             <span aria-hidden="true">{workspace}</span>
           </Chip>
-        </span>
+        </FloatingControl>
       ) : null}
       {shared ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="px-1.5"
-          aria-label={t("chatShare.peopleLabel", { names: listNames(others, t) })}
-          data-testid="chat-people"
-          onClick={() => share.setPanelOpen(true)}
-        >
-          <AvatarStack
-            people={share.readers.map((reader) => ({ id: reader.userId, name: reader.label }))}
-            size="xs"
-          />
-        </Button>
+        <FloatingControl>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-1.5"
+            aria-label={t("chatShare.peopleLabel", { names: listNames(others, t) })}
+            data-testid="chat-people"
+            onClick={() => share.setPanelOpen(true)}
+          >
+            <AvatarStack
+              people={share.readers.map((reader) => ({ id: reader.userId, name: reader.label }))}
+              size="xs"
+            />
+          </Button>
+        </FloatingControl>
       ) : null}
       {share.canAdd ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t("chatShare.shareLabel")}
-          data-testid="chat-share-button"
-          onClick={() => share.setPanelOpen(true)}
-        >
-          <Users aria-hidden="true" />
-          {/* In a narrow window the head keeps the icon alone; the button's name stays. */}
-          <span className="max-md:hidden">{t("chatShare.share")}</span>
-        </Button>
+        <FloatingControl>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t("chatShare.shareLabel")}
+            data-testid="chat-share-button"
+            onClick={() => share.setPanelOpen(true)}
+          >
+            <Users aria-hidden="true" />
+            {/* In a narrow window the head keeps the icon alone; the button's name stays. */}
+            <span className="max-md:hidden">{t("chatShare.share")}</span>
+          </Button>
+        </FloatingControl>
       ) : null}
       <ChatPeoplePanel />
     </>

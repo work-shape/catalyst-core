@@ -10,7 +10,11 @@ export interface ChatStart {
   heading?: ReactNode;
   /** Stands under the composer in place of the starters. */
   below?: ReactNode;
-  /** A chip in the composer's frame that says where the new chat goes. */
+  /**
+   * A chip in the composer's frame that says where the new chat goes, for a place whose page
+   * does not already say it. A project's own page names the project in its heading, so it
+   * gives none.
+   */
   composerChip?: ReactNode;
   /** The composer field's accessible name, which names where the new chat goes. */
   composerLabel?: string;

@@ -649,11 +649,13 @@ function ChatWorkspaceContent({
     collaborationWorkspace.outsideChat.conversationId === chat.selectedConversationId
       ? collaborationWorkspace.outsideChat.offer.workspace
       : undefined;
+  // One button shows and hides the card and keeps its place. Under a surface the open card is
+  // out of reach, and so is its button.
   const resourcesToggleShown =
     resourcesAvailable &&
     Boolean(resourcesConversationId) &&
     resourcesPanel.hasResources &&
-    !resourcesShown;
+    !(resourcesShown && displayPanel.open);
 
   const dockConversationId = dock.conversationId;
   // The dock names its conversation by the loaded thread, and by its row until then.
@@ -995,8 +997,15 @@ function ChatWorkspaceContent({
                 onOpenSidebar={model.chrome.openSidebarDrawer}
                 trailing={
                   onStartPage ? undefined : (
-                    // Clear of the Resources button, which stands at the same end.
-                    <div className={cn("flex items-center gap-1", resourcesToggleShown && "mr-12")}>
+                    // Clear of the Resources button, which stands at the same end, and of the
+                    // open card where the card stands beside the thread.
+                    <div
+                      className={cn(
+                        "flex items-center gap-1",
+                        resourcesToggleShown && "mr-12",
+                        resourcesInset && "mr-[22.25rem]"
+                      )}
+                    >
                       <ChatPeopleHead />
                     </div>
                   )
@@ -1111,12 +1120,15 @@ function ChatWorkspaceContent({
                                                   {chatDrop?.draggingFiles ? (
                                                     <ChatDropOverlay />
                                                   ) : null}
-                                                  {resourcesAvailable &&
-                                                  resourcesConversationId &&
-                                                  resourcesPanel.hasResources &&
-                                                  !resourcesShown ? (
+                                                  {resourcesToggleShown ? (
                                                     <ResourcesPanelToggle
-                                                      onOpen={() => {
+                                                      expanded={resourcesShown}
+                                                      onCard={resourcesShown && roomBeside}
+                                                      onToggle={() => {
+                                                        if (resourcesShown) {
+                                                          resourcesPanel.close();
+                                                          return;
+                                                        }
                                                         displayPanel.close();
                                                         resourcesPanel.openExplicitly();
                                                       }}
@@ -1145,6 +1157,7 @@ function ChatWorkspaceContent({
                                                 open
                                                 leaving={resourcesExit.leaving}
                                                 covered={displayPanel.open}
+                                                beside={roomBeside}
                                                 onAnimationEnd={resourcesExit.onAnimationEnd}
                                               />
                                             ) : null}

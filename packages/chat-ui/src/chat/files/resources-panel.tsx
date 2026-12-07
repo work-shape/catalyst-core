@@ -104,22 +104,49 @@ export function useResourcesPanelState({
   };
 }
 
+const RESOURCES_TOGGLE_ID = "resources-panel-toggle";
+const RESOURCES_PANEL_ID = "resources-panel";
+
 /**
- * The button that opens the Resources card. It is a control of the chat's header: it stands in
- * the header's row at the right end of the conversation, where no message rests.
+ * The button that shows and hides the Resources card. It is a control of the chat's header: it
+ * stands in the header's row at the right end of the conversation, where no message rests.
+ *
+ * It is one element in one place whether the card is open or not. The open card comes in under
+ * it, with the card's title row around it, so the place that opened the card closes it and the
+ * keyboard focus stays on the button. Only its icon and its shadow change.
  */
-export function ResourcesPanelToggle({ onOpen }: { onOpen(): void }) {
+export function ResourcesPanelToggle({
+  expanded,
+  onCard = expanded,
+  onToggle
+}: {
+  /** The card is open: the button closes it. */
+  expanded: boolean;
+  /**
+   * The open card stands under the button, as it does beside the thread. Over a narrow
+   * conversation the card starts below the head and the button goes on floating.
+   */
+  onCard?: boolean;
+  onToggle(): void;
+}) {
   const { t } = useTranslation();
   return (
-    <div className="absolute top-0 right-4 z-[45] grid h-(--layout-header) place-items-center">
+    <div className="absolute top-0 right-4 z-[46] grid h-(--layout-header) place-items-center">
       <IconButton
+        id={RESOURCES_TOGGLE_ID}
         variant="outline"
         size="lg"
-        className="bg-popover shadow-overlay"
+        // Over the thread it floats as a card of its own; in the open card it stands on the card.
+        className={cn("bg-popover", !onCard && "shadow-overlay")}
         label={t("resourcesToggle")}
-        onClick={onOpen}
+        aria-expanded={expanded}
+        aria-controls={expanded ? RESOURCES_PANEL_ID : undefined}
+        onClick={onToggle}
+        onKeyDown={(event) => {
+          if (expanded && event.key === "Escape") onToggle();
+        }}
       >
-        <Library size={16} aria-hidden="true" />
+        {expanded ? <X size={16} aria-hidden="true" /> : <Library size={16} aria-hidden="true" />}
       </IconButton>
     </div>
   );
@@ -135,6 +162,7 @@ export function ResourcesPanel({
   open,
   leaving = false,
   covered = false,
+  beside = false,
   onAnimationEnd,
   resources,
   subagents = NO_SUBAGENTS,
@@ -152,6 +180,11 @@ export function ResourcesPanel({
   leaving?: boolean;
   /** A surface stands over the card, so it is out of reach until the surface closes. */
   covered?: boolean;
+  /**
+   * The card has room beside the thread. Without it the card lies over the conversation and
+   * starts below the head's row.
+   */
+  beside?: boolean;
   onAnimationEnd?: AnimationEventHandler<HTMLElement>;
   resources: ConversationResourceListItem[];
   /** The conversation's subagents, the panel's first section (CR-1). */
@@ -237,20 +270,43 @@ export function ResourcesPanel({
 
   return (
     <aside
+      id={RESOURCES_PANEL_ID}
       aria-label={t("resourcesTitle")}
       inert={covered || leaving}
       onAnimationEnd={onAnimationEnd}
+      onKeyDown={(event) => {
+        // Escape from inside the card closes it and hands the focus to the button that shows
+        // it again. A dialog the card opened is outside it in the document and keeps its key.
+        if (event.key !== "Escape") return;
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        onClose();
+        document.getElementById(RESOURCES_TOGGLE_ID)?.focus();
+      }}
       className={cn(
+        // A floating card like the head's controls, with no band behind it. It ends 7rem above
+        // the lower edge, clear of the composer and the row under it.
         // It comes in from the right edge and leaves to it, across its width and its gap.
-        "absolute top-20 right-6 z-[45] flex max-h-[calc(100%-10rem)] w-[min(22rem,calc(100%-3rem))] flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg [--panel-shift:calc(100%+1.5rem)]",
+        "absolute right-2.5 z-[45] flex w-[min(22rem,calc(100%-1.25rem))] flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg [--panel-shift:calc(100%+0.625rem)]",
+        beside
+          ? // Beside the thread its top edge is level with the head's controls: the title row
+            // is centred on the header's row (0.5rem + 3rem / 2 is half of `--layout-header`),
+            // and the toggle, which is not part of the card, stands in the row's end,
+            // 0.375rem from the card's top and right edges.
+            "top-2 max-h-[calc(100%-7.5rem)]"
+          : // Over a narrow conversation it starts below the head's row, so the head's
+            // controls stay in reach: the sidebar button, the agent chip, Share and the toggle.
+            "top-(--layout-header) max-h-[calc(100%-var(--layout-header)-7rem)]",
         leaving ? "motion-safe:animate-panel-out" : "motion-safe:animate-panel-in"
       )}
     >
-      <div className="flex h-11 shrink-0 items-center justify-between border-b px-3">
-        <h2 className="text-sm font-semibold">{t("resourcesTitle")}</h2>
-        <IconButton size="sm" label={t("resourcesClose")} onClick={onClose}>
-          <X size={15} aria-hidden="true" />
-        </IconButton>
+      {/* Beside the thread the row's end is the toggle's place: 2.25rem, 0.375rem from the edge. */}
+      <div
+        className={cn(
+          "flex shrink-0 items-center pl-3",
+          beside ? "h-12 pr-[3.125rem]" : "h-11 pr-3"
+        )}
+      >
+        <h2 className="min-w-0 truncate text-sm font-semibold">{t("resourcesTitle")}</h2>
       </div>
       <div className="min-h-0 overflow-y-auto p-2">
         <ReadView

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button, type ButtonSize, type ButtonVariant } from "../actions/button";
 import { FileDropZone } from "../actions/file-drop-zone";
 import { FilePicker } from "../actions/file-picker";
+import { FloatingControl } from "../actions/floating-control";
 import { IconButton, type IconButtonSize } from "../actions/icon-button";
 import { RunLiveOnce, type RunLiveOnceState } from "../actions/run-live-once";
 import { TextLink } from "../actions/text-link";
@@ -182,6 +183,25 @@ export const actionsGallery: GalleryGroup = {
             </IconButton>
           </Samples>
         </>
+      )
+    },
+    {
+      name: "FloatingControl",
+      components: ["FloatingControl"],
+      render: (text) => (
+        // On the muted ground the page-coloured ground of each control shows.
+        <div className="flex items-center gap-3 rounded-md bg-muted p-4">
+          <FloatingControl>
+            <IconButton label={text.settings}>
+              <Settings aria-hidden="true" />
+            </IconButton>
+          </FloatingControl>
+          <FloatingControl shape="rounded">
+            <Button variant="ghost" className="rounded-md">
+              {text.addItem}
+            </Button>
+          </FloatingControl>
+        </div>
       )
     },
     {

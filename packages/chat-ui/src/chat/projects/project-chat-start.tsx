@@ -4,7 +4,6 @@ import type { ProjectView } from "@work-shape/catalyst-api-client";
 import {
   Banner,
   Button,
-  Chip,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -195,16 +194,6 @@ export function ProjectChatStart({
         : {
             heading: <ProjectStartHeading project={project} workspace={workspace} />,
             composerLabel: t("projects.composerLabel", { title: project.title }),
-            composerChip: (
-              <span className="inline-flex max-w-full min-w-0" data-testid="project-composer-chip">
-                <Chip
-                  size="sm"
-                  leading={<Folder aria-hidden="true" className="text-muted-foreground" />}
-                >
-                  {project.title}
-                </Chip>
-              </span>
-            ),
             below: (
               <ProjectStartBelow
                 project={project}
