@@ -61,15 +61,15 @@ type ProjectContentEntry =
   | {
       kind: "project_file";
       file: ProjectFileView;
-      /** Whether the file is of this chat: its upload or its agent made it, or the chat holds it. */
+      /** Whether this chat made the folder's current version: its upload, its agent or a save. */
       thisChat: boolean;
       /**
-       * The chat's own file of the same name, where this chat made the folder's current
-       * version: the two are the same file, so the chat's preview shows it.
+       * The upload of this chat that the folder's current version is. The row's date and download
+       * are the folder's; the chat's preview shows the same bytes.
        */
       chatFile?: ChatFileResource;
     }
-  /** A file of this chat that is not in the project's folder. */
+  /** A file of this chat that the project's folder does not hold as it is. */
   | { kind: "chat_file"; resource: ChatFileResource; thisChat: true };
 
 interface ProjectContentGroup {
@@ -101,56 +101,80 @@ function entryName(entry: ProjectContentEntry): string {
     : entry.resource.download.filename;
 }
 
+/** The name an upload had before the folder numbered it: `report (2).pdf` was `report.pdf`. */
+function unnumbered(name: string): string {
+  return name.replace(/ \(\d+\)(?=(\.[^.]*)?$)/u, "");
+}
+
 /**
- * The one list of a chat in a project: the project's folder, and the files of this chat that are
- * not in it. A chat file whose name is in the folder is the folder's file and stands once. Each
- * file is in one group; within a group this chat's files come first, then the newest.
+ * The one list of a chat in a project: the project's folder, and the files of this chat that the
+ * folder does not hold as they are. A folder row is always the folder's current version. A chat
+ * file stands in for no row of its own only where this chat made a folder version of its name
+ * that is not older than it; a newer one of the chat is a draft with its own row. Of the files an
+ * agent made under one name, the newest draft shows. Each file is in one group; within a group
+ * this chat's files come first, then the newest.
  */
 export function groupProjectContents(input: {
   files: readonly ProjectFileView[];
   resources: readonly ConversationResourceListItem[];
   conversationId: string;
 }): ProjectContentGroup[] {
-  const chatFiles = new Map<string, ChatFileResource>();
-  for (const resource of input.resources) {
-    if (isChatFile(resource) && !chatFiles.has(resource.download.filename)) {
-      chatFiles.set(resource.download.filename, resource);
-    }
-  }
+  const chatFiles = input.resources.filter(isChatFile);
   const grouped = new Map<ProjectContentGroupType, ProjectContentEntry[]>();
   const add = (type: ProjectContentGroupType, entry: ProjectContentEntry) =>
     grouped.set(type, [...(grouped.get(type) ?? []), entry]);
 
-  const inFolder = new Set<string>();
+  const inFolder = new Set<ChatFileResource>();
   for (const file of input.files) {
     const name = fileNameOf(file.path);
-    const sameName = chatFiles.get(name);
-    const madeHere = file.conversationId === input.conversationId;
-    inFolder.add(name);
+    const thisChat = file.conversationId === input.conversationId;
+    // The chat's files this version covers: of its name, and not newer than it.
+    const covered = thisChat
+      ? chatFiles
+          .filter(
+            (resource) =>
+              (resource.download.filename === name ||
+                resource.download.filename === unnumbered(name)) &&
+              Date.parse(resource.createdAt) <= Date.parse(file.updatedAt)
+          )
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      : [];
+    for (const resource of covered) inFolder.add(resource);
+    const upload =
+      file.origin === "upload"
+        ? covered.find((resource) => resource.resourceType === "source_file")
+        : undefined;
     const type: ProjectContentGroupType =
       file.path === PROJECT_INSTRUCTIONS_PATH
         ? "instructions"
         : isMarkdown(name) && file.origin !== "upload"
           ? "notes"
-          : file.origin === "agent" || sameName?.resourceType === "generated_file"
+          : file.origin === "agent" ||
+              covered.some((resource) => resource.resourceType === "generated_file")
             ? "created"
             : "documents";
-    add(type, {
-      kind: "project_file",
-      file,
-      thisChat: madeHere || sameName !== undefined,
-      ...(madeHere && sameName ? { chatFile: sameName } : {})
-    });
+    add(type, { kind: "project_file", file, thisChat, ...(upload ? { chatFile: upload } : {}) });
   }
-  for (const resource of input.resources) {
-    if (!isChatFile(resource) || inFolder.has(resource.download.filename)) continue;
-    const type: ProjectContentGroupType =
-      resource.resourceType === "source_file"
-        ? "documents"
-        : isMarkdown(resource.download.filename)
-          ? "notes"
-          : "created";
-    add(type, { kind: "chat_file", resource, thisChat: true });
+
+  const newestMade = new Map<string, ChatFileResource>();
+  for (const resource of chatFiles) {
+    if (resource.resourceType !== "generated_file" || inFolder.has(resource)) continue;
+    const newest = newestMade.get(resource.download.filename);
+    if (!newest || Date.parse(resource.createdAt) > Date.parse(newest.createdAt)) {
+      newestMade.set(resource.download.filename, resource);
+    }
+  }
+  for (const resource of chatFiles) {
+    if (inFolder.has(resource)) continue;
+    if (resource.resourceType === "source_file") {
+      add("documents", { kind: "chat_file", resource, thisChat: true });
+    } else if (newestMade.get(resource.download.filename) === resource) {
+      add(isMarkdown(resource.download.filename) ? "notes" : "created", {
+        kind: "chat_file",
+        resource,
+        thisChat: true
+      });
+    }
   }
 
   return PROJECT_CONTENT_GROUPS.flatMap((type) => {

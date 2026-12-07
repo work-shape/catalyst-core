@@ -251,11 +251,63 @@ describe("Resources panel model", () => {
         ]
       );
 
-    it("shows a chat file that is in the folder once, and one that is not in its group", () => {
+    it("shows a chat file once where this chat made the folder's version of it", () => {
       expect(
-        rows([projectFile("Input.pdf", "upload", { conversationId: "conversation_1" })])
+        rows([
+          projectFile("Input.pdf", "upload", {
+            conversationId: "conversation_1",
+            updatedAt: "2026-07-30T08:00:01.000Z"
+          })
+        ])
       ).toEqual([
         ["documents", ["Input.pdf"]],
+        ["created", ["chat:Report.pdf"]]
+      ]);
+    });
+
+    it("keeps a newer draft of the chat beside the folder's version, the newest per name", () => {
+      const made = (resourceId: string, createdAt: string): ConversationResourceListItem => ({
+        resourceId,
+        resourceType: "generated_file",
+        title: resourceId,
+        createdAt,
+        updatedAt: createdAt,
+        preview: { kind: "artifact", artifactId: resourceId },
+        download: { kind: "artifact", artifactId: resourceId, filename: "Offer.docx" }
+      });
+      const [created] = groupProjectContents({
+        files: [
+          projectFile("Offer.docx", "agent", {
+            conversationId: "conversation_1",
+            updatedAt: "2026-07-30T09:00:00.000Z"
+          })
+        ],
+        resources: [
+          made("first", "2026-07-30T09:00:00.000Z"),
+          made("second", "2026-07-30T10:00:00.000Z"),
+          made("third", "2026-07-30T11:00:00.000Z")
+        ],
+        conversationId: "conversation_1"
+      });
+      expect(
+        created?.entries.map((entry) =>
+          entry.kind === "project_file"
+            ? [entry.file.path, entry.chatFile?.resourceId]
+            : `chat:${entry.resource.resourceId}`
+        )
+      ).toEqual(["chat:third", ["Offer.docx", undefined]]);
+    });
+
+    it("does not merge a chat file with another chat's folder file of its name", () => {
+      expect(
+        rows([
+          projectFile("archive/Input.pdf", "upload", {
+            conversationId: "conversation_2",
+            updatedAt: "2026-07-31T08:00:00.000Z"
+          })
+        ])
+      ).toEqual([
+        ["documents", ["chat:Input.pdf", "archive/Input.pdf"]],
         ["created", ["chat:Report.pdf"]]
       ]);
     });

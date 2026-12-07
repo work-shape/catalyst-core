@@ -706,6 +706,11 @@ function ProjectContents({
   const files = useProjectFilesQuery(projectId);
   const title = useConversationProjectInstructionsQuery(conversationId).data?.projectTitle;
   const [openPath, setOpenPath] = useState<string>();
+  const groups = groupProjectContents({
+    files: files.data?.items ?? [],
+    resources,
+    conversationId
+  });
   return (
     <section data-testid="resources-project-files" className="grid gap-1">
       <div className="px-2 pt-2 pb-1">
@@ -714,55 +719,56 @@ function ProjectContents({
         </h3>
         <p className="text-xs text-muted-foreground">{t("projectFiles.sharedHint")}</p>
       </div>
+      {groups.map((group) => (
+        <ResourceGroup
+          key={group.type}
+          label={t(PROJECT_GROUP_LABELS[group.type])}
+          count={group.entries.length}
+          testId={`resources-project-group-${group.type}`}
+        >
+          {group.entries.map((entry) => {
+            if (entry.kind === "chat_file") {
+              const { resource } = entry;
+              return (
+                <SavableResourceRow
+                  key={resource.resourceId}
+                  client={client}
+                  conversationId={conversationId}
+                  resource={resource}
+                  thisChat
+                  projectId={projectId}
+                  onPreview={() => onPreview(resource)}
+                />
+              );
+            }
+            const { file, chatFile } = entry;
+            return (
+              <ProjectFileRow
+                key={file.path}
+                client={client}
+                projectId={projectId}
+                file={file}
+                thisChat={entry.thisChat}
+                onOpen={() => (chatFile ? onPreview(chatFile) : setOpenPath(file.path))}
+              />
+            );
+          })}
+        </ResourceGroup>
+      ))}
+      {/* The chat's own files stand above whether or not the folder could be read. */}
       <ReadView
-        read={readOf(files, (data) =>
-          groupProjectContents({ files: data.items, resources, conversationId })
-        )}
+        read={readOf(files, (data) => data.items)}
         error={t("projectFiles.listFailed")}
-        empty={<p className="px-2 py-2 text-xs text-muted-foreground">{t("projectFiles.empty")}</p>}
         loading={
           <div className="flex justify-center py-3">
             <Spinner size="sm" />
           </div>
         }
       >
-        {(groups) =>
-          groups.map((group) => (
-            <ResourceGroup
-              key={group.type}
-              label={t(PROJECT_GROUP_LABELS[group.type])}
-              count={group.entries.length}
-              testId={`resources-project-group-${group.type}`}
-            >
-              {group.entries.map((entry) => {
-                if (entry.kind === "chat_file") {
-                  const { resource } = entry;
-                  return (
-                    <SavableResourceRow
-                      key={resource.resourceId}
-                      client={client}
-                      conversationId={conversationId}
-                      resource={resource}
-                      thisChat
-                      projectId={projectId}
-                      onPreview={() => onPreview(resource)}
-                    />
-                  );
-                }
-                const { file, chatFile } = entry;
-                return (
-                  <ProjectFileRow
-                    key={file.path}
-                    client={client}
-                    projectId={projectId}
-                    file={file}
-                    thisChat={entry.thisChat}
-                    onOpen={() => (chatFile ? onPreview(chatFile) : setOpenPath(file.path))}
-                  />
-                );
-              })}
-            </ResourceGroup>
-          ))
+        {() =>
+          groups.length === 0 ? (
+            <p className="px-2 py-2 text-xs text-muted-foreground">{t("projectFiles.empty")}</p>
+          ) : null
         }
       </ReadView>
       <ProjectFilePanel
