@@ -117,10 +117,16 @@ const RESOURCES_PANEL_ID = "resources-panel";
  */
 export function ResourcesPanelToggle({
   expanded,
+  onCard = expanded,
   onToggle
 }: {
   /** The card is open: the button closes it. */
   expanded: boolean;
+  /**
+   * The open card stands under the button, as it does beside the thread. Over a narrow
+   * conversation the card starts below the head and the button goes on floating.
+   */
+  onCard?: boolean;
   onToggle(): void;
 }) {
   const { t } = useTranslation();
@@ -131,7 +137,7 @@ export function ResourcesPanelToggle({
         variant="outline"
         size="lg"
         // Over the thread it floats as a card of its own; in the open card it stands on the card.
-        className={cn("bg-popover", !expanded && "shadow-overlay")}
+        className={cn("bg-popover", !onCard && "shadow-overlay")}
         label={t("resourcesToggle")}
         aria-expanded={expanded}
         aria-controls={expanded ? RESOURCES_PANEL_ID : undefined}
@@ -156,6 +162,7 @@ export function ResourcesPanel({
   open,
   leaving = false,
   covered = false,
+  beside = false,
   onAnimationEnd,
   resources,
   subagents = NO_SUBAGENTS,
@@ -173,6 +180,11 @@ export function ResourcesPanel({
   leaving?: boolean;
   /** A surface stands over the card, so it is out of reach until the surface closes. */
   covered?: boolean;
+  /**
+   * The card has room beside the thread. Without it the card lies over the conversation and
+   * starts below the head's row.
+   */
+  beside?: boolean;
   onAnimationEnd?: AnimationEventHandler<HTMLElement>;
   resources: ConversationResourceListItem[];
   /** The conversation's subagents, the panel's first section (CR-1). */
@@ -271,17 +283,29 @@ export function ResourcesPanel({
         document.getElementById(RESOURCES_TOGGLE_ID)?.focus();
       }}
       className={cn(
-        // A floating card like the head's controls, with no band behind it. Its top edge is
-        // level with them: the title row is centred on the header's row (0.5rem + 3rem / 2 is
-        // half of `--layout-header`), and the toggle, which is not part of the card, stands in
-        // the row's end, 0.375rem from the card's top and right edges.
+        // A floating card like the head's controls, with no band behind it. It ends 7rem above
+        // the lower edge, clear of the composer and the row under it.
         // It comes in from the right edge and leaves to it, across its width and its gap.
-        "absolute top-2 right-2.5 z-[45] flex max-h-[calc(100%-5.5rem)] w-[min(22rem,calc(100%-1.25rem))] flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg [--panel-shift:calc(100%+0.625rem)]",
+        "absolute right-2.5 z-[45] flex w-[min(22rem,calc(100%-1.25rem))] flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg [--panel-shift:calc(100%+0.625rem)]",
+        beside
+          ? // Beside the thread its top edge is level with the head's controls: the title row
+            // is centred on the header's row (0.5rem + 3rem / 2 is half of `--layout-header`),
+            // and the toggle, which is not part of the card, stands in the row's end,
+            // 0.375rem from the card's top and right edges.
+            "top-2 max-h-[calc(100%-7.5rem)]"
+          : // Over a narrow conversation it starts below the head's row, so the head's
+            // controls stay in reach: the sidebar button, the agent chip, Share and the toggle.
+            "top-(--layout-header) max-h-[calc(100%-var(--layout-header)-7rem)]",
         leaving ? "motion-safe:animate-panel-out" : "motion-safe:animate-panel-in"
       )}
     >
-      {/* The row's end is the toggle's place: 2.25rem wide, 0.375rem from the edge. */}
-      <div className="flex h-12 shrink-0 items-center pr-[3.125rem] pl-3">
+      {/* Beside the thread the row's end is the toggle's place: 2.25rem, 0.375rem from the edge. */}
+      <div
+        className={cn(
+          "flex shrink-0 items-center pl-3",
+          beside ? "h-12 pr-[3.125rem]" : "h-11 pr-3"
+        )}
+      >
         <h2 className="min-w-0 truncate text-sm font-semibold">{t("resourcesTitle")}</h2>
       </div>
       <div className="min-h-0 overflow-y-auto p-2">

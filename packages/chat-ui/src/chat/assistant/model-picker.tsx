@@ -1,7 +1,15 @@
 import { MODEL_USAGE_TIERS } from "@work-shape/catalyst-core";
 import { cn, LevelMeter, Popover, PopoverContent, PopoverTrigger } from "@work-shape/catalyst-ui";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject
+} from "react";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { modelDisplayLabel } from "../../shared/model-label";
 import { reasoningEffortLabel } from "../../shared/reasoning-effort-label";
@@ -63,6 +71,9 @@ function placementOf(trigger: HTMLElement | null): Placement {
   };
 }
 
+/** The gap between the menu and what it opens above, in pixels. */
+const MENU_OFFSET = 8;
+
 const surfaceClassName = "rounded-xl border bg-popover text-popover-foreground shadow-lg";
 
 /**
@@ -77,6 +88,7 @@ export function ModelPicker({
   selectedModelBindingId,
   reasoningEffort,
   disabled,
+  above,
   onSelectModelBinding,
   onSelectReasoningEffort
 }: {
@@ -91,6 +103,11 @@ export function ModelPicker({
   /** The effort a run with the selected model would use. */
   reasoningEffort: ReasoningEffort | undefined;
   disabled?: boolean;
+  /**
+   * What the menu opens above where the trigger stands under it, such as the composer's card:
+   * the menu clears its top edge and covers none of it.
+   */
+  above?: RefObject<HTMLElement | null>;
   onSelectModelBinding: (modelBindingId: string) => void;
   onSelectReasoningEffort: (modelBindingId: string, effort: ReasoningEffort) => void;
 }) {
@@ -100,6 +117,7 @@ export function ModelPicker({
   const [previewedModel, setPreviewedModel] = useState<AgentSelectableModel | undefined>();
   const [placement, setPlacement] = useState<Placement>({ beside: false, opensRight: false });
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [menuOffset, setMenuOffset] = useState(MENU_OFFSET);
   const panelRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>({});
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -155,6 +173,9 @@ export function ModelPicker({
     clearTimeout(hoverTimer.current);
     if (nextOpen) {
       setPlacement(placementOf(triggerRef.current));
+      const trigger = triggerRef.current?.getBoundingClientRect();
+      const clear = above?.current?.getBoundingClientRect();
+      setMenuOffset(MENU_OFFSET + Math.max(0, trigger && clear ? trigger.top - clear.top : 0));
       setPanel(undefined);
       setPreviewedModel(undefined);
     }
@@ -306,7 +327,7 @@ export function ModelPicker({
         size="fit"
         side="top"
         align="end"
-        sideOffset={8}
+        sideOffset={menuOffset}
         reserve={
           besideMenu ? (opensRight ? { right: PANEL_ROOM } : { left: PANEL_ROOM }) : undefined
         }

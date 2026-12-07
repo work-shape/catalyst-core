@@ -1123,6 +1123,7 @@ function ChatWorkspaceContent({
                                                   {resourcesToggleShown ? (
                                                     <ResourcesPanelToggle
                                                       expanded={resourcesShown}
+                                                      onCard={resourcesShown && roomBeside}
                                                       onToggle={() => {
                                                         if (resourcesShown) {
                                                           resourcesPanel.close();
@@ -1156,6 +1157,7 @@ function ChatWorkspaceContent({
                                                 open
                                                 leaving={resourcesExit.leaving}
                                                 covered={displayPanel.open}
+                                                beside={roomBeside}
                                                 onAnimationEnd={resourcesExit.onAnimationEnd}
                                               />
                                             ) : null}

@@ -550,6 +550,7 @@ export function AssistantComposer({
           selectedModelBindingId={selectedModelBindingId}
           reasoningEffort={selectedReasoningEffort}
           disabled={conversationRunning}
+          above={composerShellRef}
           onSelectModelBinding={onSelectModelBinding}
           onSelectReasoningEffort={onSelectReasoningEffort}
         />
