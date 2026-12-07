@@ -3,6 +3,9 @@ import {
   AppError,
   ATTACHMENT_IMAGE_VIEW_ARTIFACT_REF,
   asArtifactPreviewContractReady,
+  attachmentPreviewSourceArtifactId,
+  ensureAttachmentPreviewSource,
+  rendersAttachmentPreviewPages,
   asConversationAttachmentId,
   asManagedArtifactId,
   asManagedFileId,
@@ -21,11 +24,6 @@ import {
   requireFileSeen,
   sentConversationAttachment
 } from "../conversations/conversation-access";
-import {
-  attachmentPreviewSourceArtifactId,
-  ensureAttachmentPreviewSource,
-  rendersAttachmentPreviewPages
-} from "../conversations/attachment-preview";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import { displaysInline } from "../http/download";
 import type { Route } from "../http/route";
@@ -206,7 +204,7 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
     if (!rendersAttachmentPreviewPages(attachment)) {
       throw new AppError("VALIDATION_FAILED", "This attachment uses its native preview path");
     }
-    const source = await ensureAttachmentPreviewSource(options, attachment);
+    const source = await ensureAttachmentPreviewSource(options.stores.files, attachment);
     const preview = source
       ? await readArtifactPreviewState(options.stores.files, source)
       : ({
@@ -225,7 +223,7 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
       if (!rendersAttachmentPreviewPages(attachment)) {
         throw new AppError("VALIDATION_FAILED", "This attachment uses its native preview path");
       }
-      const source = await ensureAttachmentPreviewSource(options, attachment, true);
+      const source = await ensureAttachmentPreviewSource(options.stores.files, attachment, true);
       if (!source) throw new AppError("INTERNAL", "Preview source was not created");
       const preview = await startArtifactPreviewState(options.stores.files, source);
       void reply.header("cache-control", "private, no-store, max-age=0");

@@ -3,7 +3,9 @@ import {
   artifactPreviewJobDedupeKey,
   asManagedFileId,
   createPlatformId,
+  queueAttachmentPreview,
   renderArtifactPreviewJob,
+  rendersAttachmentPreviewPages,
   type ArtifactPreviewJobRecord,
   type ArtifactPreviewManifest,
   type ClaimArtifactPreviewJobInput,
@@ -795,7 +797,25 @@ class PostgresPlatformFileStore implements PlatformFileStore {
     warnings: ConversationAttachment["warnings"];
     completedAt: string;
   }): Promise<ConversationAttachment> {
-    return completeClaimedConversationAttachment(this.db, input);
+    const ready = await completeClaimedConversationAttachment(this.db, input);
+    await this.queueReadyAttachmentPreview(ready);
+    return ready;
+  }
+
+  /**
+   * An Office attachment that a capability prepared turns ready here, after its upload answered,
+   * so its page preview is queued here: the panel opened later finds it running or done. In a
+   * savepoint of its own and never failing the completion; the panel starts it otherwise.
+   */
+  private async queueReadyAttachmentPreview(attachment: ConversationAttachment): Promise<void> {
+    if (!rendersAttachmentPreviewPages(attachment)) return;
+    try {
+      await this.db.transaction((tx) =>
+        queueAttachmentPreview(new PostgresPlatformFileStore(tx, this.callbacks), attachment)
+      );
+    } catch {
+      // The panel queues the preview when it opens.
+    }
   }
 
   async failClaimedConversationAttachment(input: {

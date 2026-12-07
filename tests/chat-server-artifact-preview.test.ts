@@ -204,6 +204,66 @@ describe("artifact preview routes", () => {
       }
     });
 
+    it("queues the preview of an attachment a capability prepares when it turns ready", async () => {
+      const { clientInstanceId, owner, server, store } = await createPreviewServer();
+      try {
+        const conversation = await store.createConversationForTesting({
+          clientInstanceId,
+          createdByUserId: owner.id,
+          createdByExternalUserId: owner.externalUserId,
+          title: "Prepared upload",
+          retainedUntil: "2030-01-01T00:00:00.000Z"
+        });
+        const file = await store.files.createManagedFile({
+          clientInstanceId,
+          ownerUserId: owner.id,
+          filename: "deck.pptx",
+          mimeType: PPTX_MIME_TYPE,
+          byteSize: 256,
+          checksum: "sha256:prepared-deck",
+          objectKey: "documents/private/prepared-deck.pptx"
+        });
+        const attachment = await store.files.createConversationAttachment({
+          clientInstanceId,
+          conversationId: conversation.id,
+          fileId: file.id,
+          filename: file.filename,
+          mimeType: file.mimeType,
+          byteSize: file.byteSize,
+          checksum: file.checksum,
+          status: "queued",
+          format: "pptx"
+        });
+        const sourceArtifactId = asManagedArtifactId(`art_attachment_preview_${attachment.id}`);
+        const claim = await store.files.claimConversationAttachmentForPreprocessing({
+          clientInstanceId,
+          attachmentId: attachment.id,
+          leaseOwnerId: "test-worker",
+          leaseToken: "lease_prepared_deck",
+          leaseMs: 60_000
+        });
+        expect(claim.status).toBe("claimed");
+        await expect(
+          store.files.getArtifactPreviewJob({ clientInstanceId, sourceArtifactId })
+        ).resolves.toBeUndefined();
+
+        await store.files.completeClaimedConversationAttachment({
+          clientInstanceId,
+          attachmentId: attachment.id,
+          leaseToken: "lease_prepared_deck",
+          artifactRefs: {},
+          warnings: [],
+          completedAt: "2026-12-07T10:00:00.000Z"
+        });
+
+        await expect(
+          store.files.getArtifactPreviewJob({ clientInstanceId, sourceArtifactId })
+        ).resolves.toMatchObject({ status: "pending" });
+      } finally {
+        await server.close();
+      }
+    });
+
     const PPTX_MIME_TYPE =
       "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
