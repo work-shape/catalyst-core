@@ -7,6 +7,66 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.58 — 2026-12-07
+
+### Added
+
+- **Chat:** a person's message stores who sent it. In a chat more than one person reads (a Shared Workspace chat its members read, or a chat that names people) or more than one person wrote in, a small muted name tag stands above another person's message where the sender changes from the person message before. None on your own messages, none in a private chat. The agent reads each person's turn there with a marked first line that names its sender ("[From: …]"), so it answers the right person; the person's own words and the system prompt are unchanged. Model text parts gain an optional `sender` marker, and `modelContentWords` reads a turn without it. The thread's messages carry `author` (`userId`, `displayLabel`) in those chats alone, and the tags read it: `runAgents[].ownerUserId` and `ownerDisplayLabel` are gone from the thread, and the "You" label on your own messages is gone.
+- **Connections:** a person's own Connections in chats others read (SPC-2). In a team chat, an
+  agent run the sender started themself is offered the operations of their own Connections that
+  answer only status and ids, such as saving a draft in their own mailbox. Each call asks with
+  the confirmation card, which only the sender decides; "Always allow" does not apply there, and
+  the call sets no personal-data mark on the chat. Reading operations stay limited to chats one
+  person reads. Each own Connection gets "In shared chats" ("Show me first" or "Not used") on
+  "My connections", and a holder of `connection.write` at instance scope sets an upper limit per
+  catalogue entry or connector type on the Manage tab, audited as
+  `connection.shared_chat_limit_set`. A call kept out answers `shared_chat_not_used` with who
+  set it. A connector catalog in the release marks such operations `answersStatusOnly`; the own
+  mailbox's `create_draft` and `create_folder` do.
+
+### Changed
+
+- **Chat contents in a project:** the contents panel of a chat in a project shows one list under the project's name, with the line "Every chat in this project sees these files". The project's folder and the chat's files are no longer separate sections that repeat each other: a file stands once, in one of the groups Instructions (`AGENTS.md`), Notes (Markdown an agent keeps), Documents (uploads) and Created (other files an agent made). Empty groups are hidden. Every row has the type icon, the name, the date and size, and the download; files of this chat are marked "This chat" and come first in their group. A chat outside a project is unchanged.
+- **Chat interface:** the page preview of an attached presentation or document is made as soon as the file is attached, not first when someone opens it in the side panel; the panel finds the running or finished render. While the preview is still being made, the panel says so and that a large presentation can take up to 2 minutes.
+- **Chat interface:** the pages of an App, a Workflow and a Build asset read how a save, a discard, a publish, a restore or a delete went from one module, `studio/asset-lifecycle`: made, held for an approver, in conflict with somebody's newer revision, or refused. It keeps what is held, what stands between the page and the instance, and the way to the newer version. Each kind keeps the changes it sends and the words of its refusals. What the pages show is unchanged.
+- **Chat interface:** the model of the workspace chat is composed of parts behind the same hook, `useWorkspaceChatModel`: the session, the areas beside the chat, the run stream of the open conversation, the rail's conversation list, the agent and model of the composer, the draft's attachments, the dock's chat and what follows a sent message (`chat/workspace/chat-model-*.ts`). What the chat shows and does is unchanged.
+
+### Fixed
+
+- **Chat:** in a Shared Workspace chat that names nobody, the messages of the chat's creator showed "Someone" ("Jemand") to another reader instead of her name. The tag now shows the name the message carries and never falls back.
+- **Chat:** a conversation has no band at its head, at any width. The thread scrolls to the
+  window's top edge, and the sidebar button, the agent picker and Share each stand on an opaque,
+  rounded background of their own shape, so no message reads through them. The fade below the
+  controls is gone, and so is the band at phone width. Beside a surface the head stays a band.
+- **Chat:** one button shows and hides the Resources card and keeps its place. The card's top
+  edge is level with the head's controls, its title stands left of the button, and its separate
+  close button is gone. Escape closes the card and the keyboard focus stays on the button. Over
+  a narrow conversation the card starts below the head, so the head's controls stay in reach,
+  and it ends above the composer.
+- **Chat:** the text of a conversation reaches the composer. The gap between the thread's short
+  fade and the composer card is gone, so the fade ends at the card's top edge.
+- **Chat:** the model picker and the context ring stand in a small row under the composer card,
+  at its right end, on the start page and in a conversation. The field keeps attach, the text,
+  dictation and send. The keys reach the field and send first, then the model, then the context.
+  The model menu opens above the card.
+- **Projects:** a project's own page no longer repeats the project's name on a chip in the
+  composer; the heading above it names the project.
+- **UI library:** `FloatingControl` is the opaque ground of one control that floats over
+  scrolling content.
+- **Chats:** a file in someone's composer that is not sent yet is theirs alone. In a chat several people read, nobody else sees it in their composer, opens or downloads it, saves it to a project, hands it to a Connection or Knowledge Base, retries it or removes it, and a message another person sends or queues no longer takes it along. Once sent, the file follows its message as before.
+- **Usage:** the Breakdown by workspace no longer puts indexing, Workflows and guardrail checks under "Not attributed". Usage no workspace owns is grouped by what it was for: "Knowledge bases (indexing)", "Workflows" and "Guardrail checks"; only what has no known purpose stays unattributed. The CSV follows the table, and the totals are unchanged. Rows already written are read this way too; none is rewritten.
+- **Usage:** a Workflow step's model call now counts for the workspace that owns the Workflow, and a guardrail check outside a workspace guardrail for the workspace of what it judged. The extraction of a Knowledge Base's documents hands its extractor the owning workspace, the run and its person, so the page-reading model's calls can name them.
+- **Workspace switcher:** the menu no longer fades out its last workspace while the window has room. Its list had a fixed height of its own, which seven workspaces already exceeded by a few pixels. Now the list is as tall as its workspaces, the menu ends just above the window's lower edge, and the list scrolls and fades only when workspaces are hidden below.
+
+### Database
+
+- **Chat:** migration 0214 `message_author` adds the nullable column `messages.author_user_id`, set on a person's message when they send it. It fills it for existing person messages from the owner of the run that took them (its input, the follow-ups dispatched with it, the steers it took in); a subagent's task and a Workflow step's input stay null. A rollback leaves the column unused.
+- **Connections:** migration 0215 `connection_shared_chats` adds two tables:
+  `connection_shared_chat_opt_outs`, one row per person and Connection they set to "Not used" in
+  shared chats, and `connection_shared_chat_limits`, the administration's limit per catalogue
+  entry or connector type. Both start empty, so nothing changes for existing chats. New tables
+  only, under a 5 s `lock_timeout`. A rollback leaves the tables unused.
+
 ## 0.8.0-rc.57 — 2026-12-05
 
 ### Added
