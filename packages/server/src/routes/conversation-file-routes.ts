@@ -18,6 +18,7 @@ import {
 } from "@work-shape/catalyst-core";
 import {
   conversationArtifact,
+  requireFileSeen,
   sentConversationAttachment
 } from "../conversations/conversation-access";
 import {
@@ -74,6 +75,8 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
         user
       );
       const conversationId = conversation.id;
+      // Another person's draft attachment reads as none; a sent one follows its message.
+      await requireFileSeen(options, conversation, asManagedFileId(fileIdParam(params)), user);
       const service = attachments(options);
       const download = query.download === "true";
       const sentAttachment = download

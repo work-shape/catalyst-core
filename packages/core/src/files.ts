@@ -325,6 +325,11 @@ export interface ConversationAttachment {
 
 export type DraftAttachment = ConversationAttachment & {
   messageId?: undefined;
+  /**
+   * The person who uploaded it, the owner of its file. Until it is sent a draft is theirs
+   * alone, whoever else reads the conversation.
+   */
+  ownerUserId: string;
 };
 
 export interface AttachmentModelContextHint {

@@ -236,6 +236,7 @@ export function createTestAttachmentService(
         id: createPlatformId<"ConversationAttachmentId">("att"),
         clientInstanceId: context.clientInstanceId,
         conversationId: input.conversationId,
+        ownerUserId: input.ownerUserId,
         fileId,
         filename: input.filename,
         mimeType: input.mimeType,

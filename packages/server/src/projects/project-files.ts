@@ -4,6 +4,7 @@ import {
   AppError,
   asConversationId,
   asManagedArtifactId,
+  asManagedFileId,
   asUserId,
   authenticatedUserFromRecord,
   DEFAULT_PROJECT_FILE_LIMITS,
@@ -35,6 +36,7 @@ import {
 } from "@work-shape/catalyst-core";
 import {
   requireChatConversationAccess,
+  requireFileSeen,
   type CheckedConversation
 } from "../conversations/conversation-access";
 import type { ChatServerOptions } from "../types";
@@ -329,7 +331,7 @@ export class ProjectFileService implements ProjectFolderPort, ProjectCommandFold
       );
     }
     const project = await this.readable(user, conversation.projectId);
-    const file = await this.conversationFile(conversation, input.source);
+    const file = await this.conversationFile(conversation, user, input.source);
     if (input.path !== undefined) {
       return this.changeOrRefuse(project, {
         path: requirePath(input.path),
@@ -833,10 +835,12 @@ export class ProjectFileService implements ProjectFolderPort, ProjectCommandFold
 
   private async conversationFile(
     conversation: CheckedConversation,
+    user: AuthenticatedUser,
     source: { fileId: string } | { artifactId: string }
   ): Promise<{ filename: string; mimeType?: string; bytes: Uint8Array }> {
     if ("fileId" in source) {
       if (!this.options.attachments) throw fileNotAvailable();
+      await requireFileSeen(this.options, conversation, asManagedFileId(source.fileId), user);
       const file = await this.options.attachments.readConversationFile({
         conversationId: conversation.id,
         fileId: source.fileId

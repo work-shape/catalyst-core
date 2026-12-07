@@ -42,7 +42,12 @@ if (!inject("sharedPostgresHooks")) registerFollowUpHooks();
 /** One gate per actual model turn, so dispatch cannot finish a second turn in the assertions. */
 export async function followUpFixture(
   separate = false,
-  selection: { defaultEffortOnly?: boolean; attachments?: boolean; streaming?: boolean } = {}
+  selection: {
+    defaultEffortOnly?: boolean;
+    attachments?: boolean;
+    streaming?: boolean;
+    projects?: boolean;
+  } = {}
 ) {
   const modelInputs: ModelAdapterRequest[] = [];
   const gates: Array<ReturnType<typeof deferred<void>>> = [];
@@ -132,6 +137,14 @@ export async function followUpFixture(
     agentUserSelectableModelBindingIds: ["first", "picked"]
   });
   config.conversationTitles.enabled = false;
+  if (selection.projects && objectRoot) {
+    // A project keeps its files in the instance's files store.
+    config.modules = { ...config.modules, projects: { enabled: true } };
+    config.infrastructure.objectStorage = {
+      ...config.infrastructure.objectStorage,
+      files: { provider: "filesystem", root: join(objectRoot, "files") }
+    };
+  }
   config.infrastructure.models = { local: { provider: "follow-up-test", model: "local" } };
   const app = await createTestInstance({
     config,

@@ -1263,7 +1263,8 @@ describe("Collaboration Workspace API", () => {
       "direct"
     );
     expect(destinationFiles.statusCode).toBe(200);
-    expect(destinationFiles.json().items).toContainEqual(expect.objectContaining({ fileId }));
+    // The owner's unsent file stays the owner's.
+    expect(destinationFiles.json().items).not.toContainEqual(expect.objectContaining({ fileId }));
     expect(
       (
         await app.call(

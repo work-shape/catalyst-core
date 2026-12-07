@@ -28,7 +28,7 @@ import {
   type RunObservation
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
-import { lockActiveConversation } from "./postgres-conversation-operations";
+import { attachmentUploadedBy, lockActiveConversation } from "./postgres-conversation-operations";
 import { declineConfirmationsForSteer } from "./postgres-agent-run-decision-operations";
 import { mapConversationAttachment } from "./rows";
 import {
@@ -285,7 +285,8 @@ export async function queueFollowUp(
     })
     .returning();
   if (!row) throw new AppError("INTERNAL", "Follow-up was not stored");
-  // Every ready draft is claimed here, even when no optional manifest handler recognizes it.
+  // Every ready draft of its author is claimed here, even when no optional manifest handler
+  // recognizes it. Another reader's drafts stay theirs.
   await db
     .update(conversationAttachments)
     .set({ followUpId: row.id, updatedAt: now })
@@ -295,7 +296,8 @@ export async function queueFollowUp(
         eq(conversationAttachments.conversationId, input.conversationId),
         eq(conversationAttachments.status, "ready"),
         isNull(conversationAttachments.messageId),
-        isNull(conversationAttachments.followUpId)
+        isNull(conversationAttachments.followUpId),
+        attachmentUploadedBy(db, input.ownerUserId)
       )
     );
   if (input.runStartCommand) {

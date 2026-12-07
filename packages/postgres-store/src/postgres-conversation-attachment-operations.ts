@@ -111,8 +111,15 @@ export async function listDraftAttachments(
   }
 ): Promise<DraftAttachment[]> {
   const rows = await db
-    .select()
+    .select({ attachment: conversationAttachments, ownerUserId: managedFiles.ownerUserId })
     .from(conversationAttachments)
+    .innerJoin(
+      managedFiles,
+      and(
+        eq(managedFiles.clientInstanceId, conversationAttachments.clientInstanceId),
+        eq(managedFiles.id, conversationAttachments.fileId)
+      )
+    )
     .where(
       and(
         eq(conversationAttachments.clientInstanceId, input.clientInstanceId),
@@ -123,7 +130,10 @@ export async function listDraftAttachments(
       )
     )
     .orderBy(asc(conversationAttachments.createdAt), asc(conversationAttachments.id));
-  return rows.map(mapConversationAttachment) as DraftAttachment[];
+  return rows.map(
+    ({ attachment, ownerUserId }) =>
+      ({ ...mapConversationAttachment(attachment), ownerUserId }) as DraftAttachment
+  );
 }
 
 export async function listSentConversationAttachments(

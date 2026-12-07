@@ -55,6 +55,7 @@ import {
 } from "../workspaces/agent-availability";
 import type { ChatInputCheckView } from "@work-shape/catalyst-api-contract";
 import { createEmptyAttachmentManifest } from "./attachments";
+import { ownDraftAttachments } from "./conversation-access";
 import { checkChatInput } from "./chat-input-check";
 import { monitorRunLifecycle } from "./run-lifecycle-monitor";
 import { createConversationTitle } from "./conversation-title";
@@ -406,9 +407,10 @@ export class RunStartWorkflow {
         { conversation, conversationId }
       );
       const attachments = this.options.attachments;
+      // Only the sender's own drafts go with their message: another reader's are theirs.
       const pendingDraftAttachments =
         !command.dispatchFollowUpId && attachments
-          ? await attachments.listDraftAttachments(conversationId)
+          ? ownDraftAttachments(await attachments.listDraftAttachments(conversationId), user)
           : [];
       const draftAttachments = pendingDraftAttachments.filter(
         (attachment): attachment is typeof attachment & { messageId?: undefined } =>
