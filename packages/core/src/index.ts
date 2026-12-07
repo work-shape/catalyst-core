@@ -13,6 +13,7 @@ export * from "./asset-address";
 export * from "./asset-move";
 export * from "./asset-owner-reach";
 export * from "./attached-file-titles";
+export * from "./attachment-preview";
 export * from "./before-action-check";
 export { boundedActorAccess } from "./bounded-actor-access";
 export * from "./capability-records";
