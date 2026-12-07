@@ -4,11 +4,13 @@ import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harn
 import {
   createApiClient,
   type ConversationResourceListItem,
+  type ProjectFileView,
   type StructuredDataResourceResponse
 } from "@work-shape/catalyst-api-client";
 import {
   formatStructuredDataValue,
   groupConversationResources,
+  groupProjectContents,
   isResourcesPanelAvailable,
   resolveResourcesPanelOpen,
   structuredDataToTsv,
@@ -211,6 +213,88 @@ describe("Resources panel model", () => {
       "analysis-new",
       "analysis-old"
     ]);
+  });
+
+  it("keeps the file sections of a chat outside a project and drops them in a project", () => {
+    expect(groupConversationResources(resources).map((section) => section.type)).toEqual([
+      "structured_data",
+      "structured_result",
+      "generated_file",
+      "source_file"
+    ]);
+    expect(
+      groupConversationResources(resources, { inProject: true }).map((section) => section.type)
+    ).toEqual(["structured_data", "structured_result"]);
+  });
+
+  describe("the one list of a chat in a project", () => {
+    const projectFile = (
+      path: string,
+      origin: ProjectFileView["origin"],
+      rest: Partial<ProjectFileView> = {}
+    ): ProjectFileView => ({
+      path,
+      version: 1,
+      byteSize: 1200,
+      mimeType: "application/octet-stream",
+      origin,
+      updatedAt: "2026-07-30T08:00:00.000Z",
+      ...rest
+    });
+    const rows = (files: ProjectFileView[], chat = resources) =>
+      groupProjectContents({ files, resources: chat, conversationId: "conversation_1" }).map(
+        (group) => [
+          group.type,
+          group.entries.map((entry) =>
+            entry.kind === "project_file" ? entry.file.path : `chat:${entry.resource.title}`
+          )
+        ]
+      );
+
+    it("shows a chat file that is in the folder once, and one that is not in its group", () => {
+      expect(
+        rows([projectFile("Input.pdf", "upload", { conversationId: "conversation_1" })])
+      ).toEqual([
+        ["documents", ["Input.pdf"]],
+        ["created", ["chat:Report.pdf"]]
+      ]);
+    });
+
+    it("groups instructions, notes, documents and created files in that order", () => {
+      expect(
+        rows(
+          [
+            projectFile("Offer.docx", "agent"),
+            projectFile("Scan.pdf", "upload"),
+            projectFile("Readme.md", "upload"),
+            projectFile("notes/Findings.md", "agent"),
+            projectFile("AGENTS.md", "person")
+          ],
+          []
+        )
+      ).toEqual([
+        ["instructions", ["AGENTS.md"]],
+        ["notes", ["notes/Findings.md"]],
+        ["documents", ["Readme.md", "Scan.pdf"]],
+        ["created", ["Offer.docx"]]
+      ]);
+    });
+
+    it("puts this chat's files first in a group and marks them, then the newest", () => {
+      const [documents] = groupProjectContents({
+        files: [
+          projectFile("Newest.pdf", "upload", { updatedAt: "2026-08-02T08:00:00.000Z" }),
+          projectFile("Older.pdf", "upload", { updatedAt: "2026-08-01T08:00:00.000Z" }),
+          projectFile("Mine.pdf", "upload", { conversationId: "conversation_1" })
+        ],
+        resources: [],
+        conversationId: "conversation_1"
+      });
+      expect(documents?.entries.map((entry) => entry.thisChat)).toEqual([true, false, false]);
+      expect(
+        documents?.entries.map((entry) => (entry.kind === "project_file" ? entry.file.path : ""))
+      ).toEqual(["Mine.pdf", "Newest.pdf", "Older.pdf"]);
+    });
   });
 
   it("opens only populated panels while respecting explicit preferences", () => {
