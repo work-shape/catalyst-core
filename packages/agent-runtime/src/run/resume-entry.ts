@@ -49,7 +49,7 @@ export async function resumedModelMessages(input: {
   provider: ModelProviderConfig;
   compactionEnabled: boolean;
   systemMessage: ModelMessage;
-  userMessages: ModelMessage[];
+  userMessage: ModelMessage;
   /** The system message with the pointer to the earlier messages, where the history is cut. */
   withPointer(systemMessage: ModelMessage, historyCut: MessageId | undefined): ModelMessage;
 }): Promise<{ messages: ModelMessage[]; historyCut?: MessageId }> {
@@ -95,7 +95,7 @@ export async function resumedModelMessages(input: {
     messages: [
       input.withPointer(input.systemMessage, history.historyCut),
       ...history.messages,
-      ...input.userMessages,
+      input.userMessage,
       ...(await projectRunOwnMessages(own, options))
     ],
     ...(history.historyCut ? { historyCut: history.historyCut } : {})

@@ -4,7 +4,8 @@ SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 ALTER TABLE "messages" ADD COLUMN "author_user_id" text;--> statement-breakpoint
 -- Existing person messages take the owner of the run that took them: its input message, the
 -- follow-ups dispatched with it (written at the run's start), and the steers it took in. A
--- subagent's task and a Workflow step's input are no person's message and stay without one.
+-- Workflow step a tester ran takes the tester; a subagent's task and a step of a Workflow run
+-- with no owner (scheduled or triggered) stay without one.
 UPDATE "messages" AS m
 SET "author_user_id" = r."owner_user_id"
 FROM "agent_runs" AS r

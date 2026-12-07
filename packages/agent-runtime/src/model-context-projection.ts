@@ -83,11 +83,13 @@ export async function projectAgentVisibleHistory(
   options: ModelContextProjectionOptions
 ): Promise<ModelMessage[]> {
   const projected = await Promise.all(
-    orderApprovalDecisionsForModel(messages).map(async (message) =>
-      withSender(message, await toModelHistoryMessage(message, options))
+    orderApprovalDecisionsForModel(messages).map((message) =>
+      toModelHistoryMessage(message, options)
     )
   );
-  return removeIncompleteToolContext(projected.flat());
+  return removeIncompleteToolContext(
+    projected.filter((message): message is ModelMessage => message !== undefined)
+  );
 }
 
 /**
@@ -128,10 +130,7 @@ export async function projectRunOwnMessages(
       return toModelHistoryMessage(message, options);
     })
   );
-  return projected.flatMap((each, index) => {
-    const message = messages[index];
-    return message ? withSender(message, each) : [];
-  });
+  return projected.filter((message): message is ModelMessage => message !== undefined);
 }
 
 /** Decisions are asynchronous observations, first consumed by the following user turn.
@@ -274,22 +273,19 @@ export function dropCurrentSubmittedMessage(
 }
 
 /**
- * The line before a person's turn that names its sender, where the thread names one: in a chat
- * more than one person reads or wrote in, so the agent answers the right person (SPC-1). A note
- * of its own, never part of what the person wrote, so their words cannot pass for it. A name
- * never spans lines.
+ * A person's turn with a marked first part that names its sender, where the thread names one: in
+ * a chat more than one person reads or wrote in, so the agent answers the right person (SPC-1).
+ * Inside the turn, never a system message: the name keeps its place in the thread and the
+ * prompt's cached start stays the same. A name never spans lines.
  */
-export function senderNote(sender: string | undefined): ModelMessage[] {
+export function withSenderPart(content: ModelContent, sender: string | undefined): ModelContent {
   const name = sender?.replace(/\s+/gu, " ").trim();
-  return name ? [{ role: "system", content: `The next message is from ${name}.` }] : [];
-}
-
-/** A stored person's message with the line naming its sender before it. */
-function withSender(message: ChatMessage, projected: ModelMessage | undefined): ModelMessage[] {
-  if (!projected) return [];
-  return message.role === "user" && projected.role === "user"
-    ? [...senderNote(message.author?.displayLabel), projected]
-    : [projected];
+  if (!name) return content;
+  const part: ModelContentPart = { type: "text", text: `[From: ${name}]\n`, sender: true };
+  return [
+    part,
+    ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content)
+  ];
 }
 
 export async function createSubmittedUserMessageContent(
@@ -317,10 +313,13 @@ async function toModelHistoryMessage(
       role: message.role,
       content:
         message.role === "user"
-          ? await createUserMessageContent(
-              message.text,
-              readUserAttachmentManifest(message.metadata),
-              options
+          ? withSenderPart(
+              await createUserMessageContent(
+                message.text,
+                readUserAttachmentManifest(message.metadata),
+                options
+              ),
+              message.author?.displayLabel
             )
           : message.text
     };
