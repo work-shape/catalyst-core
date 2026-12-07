@@ -23,12 +23,18 @@ export function SharedChatLimitsSection() {
   const [failed, setFailed] = useState(false);
   const rows = limits.data?.limits;
   if (rows === undefined || rows.length === 0) return null;
+  // A type without a form title of its own: MCP servers are the one people add themselves.
+  const untitled = (key: string) => (key === "mcp" ? t("sharedChatLimits.mcp") : key);
   const typeTitle = (key: string) => {
     const type = rows.find((row) => row.kind === "connector_type" && row.key === key);
-    return type?.title === undefined ? key : offerText(type.title, locale);
+    return type?.title === undefined ? untitled(key) : offerText(type.title, locale);
   };
   const titleOf = (row: Limit) =>
-    row.title === undefined ? row.key : offerText(row.title, locale);
+    row.title !== undefined
+      ? offerText(row.title, locale)
+      : row.kind === "connector_type"
+        ? untitled(row.key)
+        : row.key;
   const change = (row: Limit, value: string) => {
     const use = value === "not_used" ? "not_used" : value === "show_first" ? "show_first" : null;
     setFailed(false);
