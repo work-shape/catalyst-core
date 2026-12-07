@@ -12,8 +12,10 @@ import {
   type ConversationAttachment,
   type ConversationAttachmentId,
   type ConversationId,
+  type DraftAttachment,
   type ManagedArtifactId,
-  type ManagedArtifactRecord
+  type ManagedArtifactRecord,
+  type ManagedFileId
 } from "@work-shape/catalyst-core";
 import type { ChatServerOptions } from "../types";
 import { requireWorkspaceToWorkIn } from "../workspaces/workspace-access";
@@ -221,6 +223,75 @@ export async function readsChatFromOutside(
     userId: asUserId(userId)
   });
   return membership === undefined;
+}
+
+/**
+ * Whether `user` sees an attachment of a conversation they read. One sent with a message, or
+ * queued with one, follows that message. A draft, not sent yet, is its uploader's alone,
+ * whoever else reads the chat.
+ */
+export async function seesAttachment(
+  options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
+  attachment: Pick<ConversationAttachment, "id" | "conversationId">,
+  user: AuthenticatedUser
+): Promise<boolean> {
+  const draft = (
+    await options.stores.files.listDraftAttachments({
+      clientInstanceId: options.clientInstanceId,
+      conversationId: attachment.conversationId
+    })
+  ).find((candidate) => candidate.id === attachment.id);
+  return draft === undefined || draft.ownerUserId === getSubjectUserId(user);
+}
+
+/** The draft attachments among `attachments` that `user` uploaded: another reader's are theirs. */
+export function ownDraftAttachments(
+  attachments: readonly DraftAttachment[],
+  user: AuthenticatedUser
+): DraftAttachment[] {
+  const userId = getSubjectUserId(user);
+  return attachments.filter((attachment) => attachment.ownerUserId === userId);
+}
+
+/**
+ * Refuses an attachment of a checked conversation, by its id, that `user` does not see: another
+ * person's draft reads as one that does not exist. What is left, the attachment handler checks.
+ */
+export async function requireAttachmentSeen(
+  options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
+  conversation: CheckedConversation,
+  attachmentId: ConversationAttachmentId,
+  user: AuthenticatedUser
+): Promise<void> {
+  const attachment = await options.stores.files.getConversationAttachment({
+    clientInstanceId: options.clientInstanceId,
+    conversationId: conversation.id,
+    attachmentId
+  });
+  if (attachment && !(await seesAttachment(options, attachment, user))) {
+    throw new AppError("NOT_FOUND", "Draft attachment is not available");
+  }
+}
+
+/**
+ * Refuses a file of a checked conversation that belongs to another person's draft attachment,
+ * as `conversations.files.get_content` and every other reader of a conversation's file by its
+ * id read it. A file of no attachment is left to the reader's own checks.
+ */
+export async function requireFileSeen(
+  options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
+  conversation: CheckedConversation,
+  fileId: ManagedFileId,
+  user: AuthenticatedUser
+): Promise<void> {
+  const attachment = await options.stores.files.findConversationAttachmentByFile({
+    clientInstanceId: options.clientInstanceId,
+    conversationId: conversation.id,
+    fileId
+  });
+  if (attachment && !(await seesAttachment(options, attachment, user))) {
+    throw new AppError("NOT_FOUND", "Attachment is not available in this conversation");
+  }
 }
 
 /**

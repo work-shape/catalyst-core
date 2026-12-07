@@ -58,7 +58,7 @@ import {
   withFollowUpAuthorLabels
 } from "./postgres-follow-up-operations";
 import { enqueueJob } from "./jobs/store";
-import { lockActiveConversation } from "./postgres-conversation-operations";
+import { attachmentUploadedBy, lockActiveConversation } from "./postgres-conversation-operations";
 import type { StoreOperations } from "./bind-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { mapAgentRun, mapMessage, mapRunObservation } from "./rows";
@@ -195,7 +195,8 @@ async function steersInto(
         eq(conversationAttachments.conversationId, input.conversationId),
         eq(conversationAttachments.status, "ready"),
         isNull(conversationAttachments.messageId),
-        isNull(conversationAttachments.followUpId)
+        isNull(conversationAttachments.followUpId),
+        attachmentUploadedBy(tx, input.ownerUserId)
       )
     )
     .limit(1);
@@ -317,7 +318,10 @@ async function prepareConversationRunStart(
               isNull(conversationAttachments.messageId),
               accepted.followUpId
                 ? eq(conversationAttachments.followUpId, accepted.followUpId)
-                : isNull(conversationAttachments.followUpId)
+                : and(
+                    isNull(conversationAttachments.followUpId),
+                    attachmentUploadedBy(tx, input.ownerUserId)
+                  )
             )
           );
       }

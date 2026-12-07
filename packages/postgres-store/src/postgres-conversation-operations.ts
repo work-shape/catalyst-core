@@ -30,7 +30,21 @@ import {
   type SetConversationSubjectInput,
   type UserId
 } from "@work-shape/catalyst-core";
-import { and, asc, desc, eq, gt, inArray, isNull, ne, not, notExists, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  ne,
+  not,
+  notExists,
+  or,
+  sql
+} from "drizzle-orm";
 import { lockWorkspaceProject } from "./postgres-project-operations";
 import { isPrunedRunThread } from "./postgres-pruned-run";
 import type { StoreOperations } from "./bind-operations";
@@ -56,6 +70,7 @@ import {
   conversationDataStores,
   conversationAttachments,
   conversations,
+  managedFiles,
   messages,
   productUsers
 } from "./schema";
@@ -181,6 +196,26 @@ export function conversationDraftAttachments(db: PostgresConnection) {
         ne(conversationAttachments.status, "deleted")
       )
     );
+}
+
+/**
+ * The condition of the enclosing statement over conversation attachments that `ownerUserId`
+ * uploaded the attachment's file. A draft is its uploader's alone: a send in a chat that
+ * several people read claims only its sender's own.
+ */
+export function attachmentUploadedBy(db: PostgresConnection, ownerUserId: string) {
+  return exists(
+    db
+      .select({ id: managedFiles.id })
+      .from(managedFiles)
+      .where(
+        and(
+          eq(managedFiles.clientInstanceId, conversationAttachments.clientInstanceId),
+          eq(managedFiles.id, conversationAttachments.fileId),
+          eq(managedFiles.ownerUserId, ownerUserId)
+        )
+      )
+  );
 }
 
 async function listPrivateConversationsCreatedByUser(

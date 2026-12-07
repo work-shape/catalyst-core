@@ -3,16 +3,20 @@ import { apiOperations } from "@work-shape/catalyst-api-contract";
 import { createHash } from "node:crypto";
 import {
   AppError,
+  asConversationAttachmentId,
   getSubjectUserId,
   mayUseOwnInChat,
   type ActorAccess,
   type AuthenticatedUser,
+  type ConversationId,
   type JsonObject,
   type LocaleCode
 } from "@work-shape/catalyst-core";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import {
+  ownDraftAttachments,
   readsChatFromOutside,
+  requireAttachmentSeen,
   type CheckedConversation
 } from "../conversations/conversation-access";
 import { readMultipartFile, stageMultipartFile } from "../http/multipart-upload";
@@ -25,10 +29,12 @@ import type { ChatServerOptions } from "../types";
 export function registerDraftAttachmentRoutes(route: Route, options: ChatServerOptions): void {
   const conversations = new ConversationWorkflow(options);
 
+  // A draft attachment is its uploader's alone, whoever else reads the chat: every path here
+  // lists, retries and removes only the caller's own.
   route(apiOperations["conversations.draft_attachments.list"], async ({ user, params }) => {
     const conversationId = conversationIdParam(params);
     await conversations.requireConversationAccess(conversationId, user);
-    return listed(await attachments(options).listDraftAttachments(conversationId));
+    return listed(await ownDrafts(options, conversationId, user));
   });
 
   route(
@@ -87,7 +93,7 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
             : undefined;
         return {
           attachment: withoutNullError(attachment),
-          attachments: listed(await service.listDraftAttachments(conversationId)),
+          attachments: listed(await ownDrafts(options, conversationId, user)),
           outcome,
           ...(projectFile ? { projectFile } : {})
         };
@@ -99,26 +105,36 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
 
   route(apiOperations["conversations.draft_attachments.retry"], async ({ user, params }) => {
     const conversationId = conversationIdParam(params);
-    await conversations.requireConversationAccess(conversationId, user);
-    const service = attachments(options);
-    const attachment = await service.retryDraftAttachment({
+    const conversation = await conversations.requireConversationAccess(conversationId, user);
+    const attachmentId = attachmentIdParam(params);
+    await requireAttachmentSeen(
+      options,
+      conversation,
+      asConversationAttachmentId(attachmentId),
+      user
+    );
+    const attachment = await attachments(options).retryDraftAttachment({
       conversationId,
-      attachmentId: attachmentIdParam(params)
+      attachmentId
     });
     return {
       attachment: withoutNullError(attachment),
-      attachments: listed(await service.listDraftAttachments(conversationId))
+      attachments: listed(await ownDrafts(options, conversationId, user))
     };
   });
 
   route(apiOperations["conversations.draft_attachments.delete"], async ({ user, params }) => {
     const conversationId = conversationIdParam(params);
-    await conversations.requireConversationAccess(conversationId, user);
+    const conversation = await conversations.requireConversationAccess(conversationId, user);
+    const attachmentId = attachmentIdParam(params);
+    await requireAttachmentSeen(
+      options,
+      conversation,
+      asConversationAttachmentId(attachmentId),
+      user
+    );
     return withoutNullError(
-      await attachments(options).deleteDraftAttachment({
-        conversationId,
-        attachmentId: attachmentIdParam(params)
-      })
+      await attachments(options).deleteDraftAttachment({ conversationId, attachmentId })
     );
   });
 }
@@ -210,9 +226,18 @@ export async function addDraftAttachmentFromBytes(
   });
   return {
     attachment: withoutNullError(attachment),
-    attachments: listed(await service.listDraftAttachments(input.conversation.id)),
+    attachments: listed(await ownDrafts(options, input.conversation.id, input.user)),
     outcome
   };
+}
+
+/** The draft attachments of a conversation the caller uploaded: another person's are theirs. */
+async function ownDrafts(
+  options: ChatServerOptions,
+  conversationId: ConversationId,
+  user: AuthenticatedUser
+) {
+  return ownDraftAttachments(await attachments(options).listDraftAttachments(conversationId), user);
 }
 
 async function readAll(stream: AsyncIterable<Uint8Array>): Promise<Uint8Array> {

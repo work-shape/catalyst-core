@@ -1,5 +1,9 @@
 import { createUploadFileContent } from "@work-shape/catalyst-capability-sdk";
-import { requireConversationAccess, type ChatAttachmentService } from "@work-shape/catalyst-server";
+import {
+  requireConversationAccess,
+  seesAttachment,
+  type ChatAttachmentService
+} from "@work-shape/catalyst-server";
 import type { WorkspaceCommandService } from "@work-shape/catalyst-tool-execution";
 import {
   asAgentRunId,
@@ -53,7 +57,9 @@ async function openConversationFile(
   });
   if (
     !attachment ||
-    (attachment.status !== "ready" && !(unsupported && attachment.status === "unsupported"))
+    (attachment.status !== "ready" && !(unsupported && attachment.status === "unsupported")) ||
+    // Another person's draft attachment, not sent yet, is theirs alone.
+    !(await seesAttachment({ clientInstanceId, stores }, attachment, actor))
   ) {
     return undefined;
   }
