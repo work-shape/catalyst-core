@@ -2,8 +2,6 @@ import { apiOperations, type ArtifactPreviewResponse } from "@work-shape/catalys
 import {
   AppError,
   ATTACHMENT_IMAGE_VIEW_ARTIFACT_REF,
-  ATTACHMENT_PREVIEW_SOURCE_ARTIFACT_KIND,
-  ATTACHMENT_PREVIEW_SOURCE_ARTIFACT_REF,
   asArtifactPreviewContractReady,
   asConversationAttachmentId,
   asManagedArtifactId,
@@ -22,6 +20,11 @@ import {
   conversationArtifact,
   sentConversationAttachment
 } from "../conversations/conversation-access";
+import {
+  attachmentPreviewSourceArtifactId,
+  ensureAttachmentPreviewSource,
+  rendersAttachmentPreviewPages
+} from "../conversations/attachment-preview";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import { displaysInline } from "../http/download";
 import type { Route } from "../http/route";
@@ -197,7 +200,7 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
 
   route(apiOperations["conversations.attachments.get_preview"], async ({ user, params, reply }) => {
     const attachment = await checkedAttachment(user, params);
-    if (!isOfficePagePreviewCapability(resolveFilePreviewCapability(attachment))) {
+    if (!rendersAttachmentPreviewPages(attachment)) {
       throw new AppError("VALIDATION_FAILED", "This attachment uses its native preview path");
     }
     const source = await ensureAttachmentPreviewSource(options, attachment);
@@ -216,7 +219,7 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
     apiOperations["conversations.attachments.start_preview"],
     async ({ user, params, reply }) => {
       const attachment = await checkedAttachment(user, params);
-      if (!isOfficePagePreviewCapability(resolveFilePreviewCapability(attachment))) {
+      if (!rendersAttachmentPreviewPages(attachment)) {
         throw new AppError("VALIDATION_FAILED", "This attachment uses its native preview path");
       }
       const source = await ensureAttachmentPreviewSource(options, attachment, true);
@@ -237,12 +240,6 @@ export function registerConversationFileRoutes(route: Route, options: ChatServer
   });
 }
 
-function isOfficePagePreviewCapability(
-  capability: ReturnType<typeof resolveFilePreviewCapability>
-): boolean {
-  return capability === "office_document_pages" || capability === "office_presentation_pages";
-}
-
 function attachments(options: ChatServerOptions) {
   if (!options.attachments) {
     throw new AppError("VALIDATION_FAILED", "Attachment handling is not configured");
@@ -260,86 +257,6 @@ function artifactIdParam(params: { artifactId: string }): string {
 
 function attachmentIdParam(params: { attachmentId: string }): string {
   return requirePathParam(params.attachmentId, "Missing attachment id");
-}
-
-async function ensureAttachmentPreviewSource(
-  options: ChatServerOptions,
-  attachment: ConversationAttachment,
-  create = false
-): Promise<ManagedArtifactRecord | undefined> {
-  const referencedId = attachment.artifactRefs[ATTACHMENT_PREVIEW_SOURCE_ARTIFACT_REF];
-  if (referencedId) {
-    const referenced = await options.stores.files.getManagedArtifact({
-      clientInstanceId: options.clientInstanceId,
-      conversationId: attachment.conversationId,
-      artifactId: referencedId
-    });
-    if (referenced?.sourceFileId === attachment.fileId && referenced.status === "available") {
-      return referenced;
-    }
-  }
-
-  const existing = (
-    await options.stores.files.listManagedArtifactsForFile({
-      clientInstanceId: options.clientInstanceId,
-      conversationId: attachment.conversationId,
-      fileId: attachment.fileId,
-      kind: ATTACHMENT_PREVIEW_SOURCE_ARTIFACT_KIND
-    })
-  ).find((artifact) => artifact.metadata.sourceAttachmentId === attachment.id);
-  if (existing) {
-    if (create) await rememberAttachmentPreviewSource(options, attachment, existing);
-    return existing;
-  }
-
-  if (!create) return undefined;
-
-  const file = await options.stores.files.getManagedFile({
-    clientInstanceId: options.clientInstanceId,
-    fileId: attachment.fileId
-  });
-  if (!file || file.status !== "available" || file.checksum !== attachment.checksum) {
-    throw new AppError("NOT_FOUND", "Attachment source file is not available");
-  }
-  const source = await options.stores.files.ensureManagedArtifact({
-    id: attachmentPreviewSourceArtifactId(attachment),
-    clientInstanceId: options.clientInstanceId,
-    conversationId: attachment.conversationId,
-    sourceFileId: attachment.fileId,
-    kind: ATTACHMENT_PREVIEW_SOURCE_ARTIFACT_KIND,
-    objectKey: file.objectKey,
-    filename: attachment.filename,
-    mimeType: attachment.mimeType ?? "application/octet-stream",
-    byteSize: attachment.byteSize,
-    checksum: attachment.checksum,
-    metadata: {
-      source: "conversation_attachment",
-      sourceAttachmentId: attachment.id
-    }
-  });
-  await rememberAttachmentPreviewSource(options, attachment, source);
-  return source;
-}
-
-function attachmentPreviewSourceArtifactId(
-  attachment: ConversationAttachment
-): ManagedArtifactRecord["id"] {
-  return asManagedArtifactId(`art_attachment_preview_${attachment.id}`);
-}
-
-async function rememberAttachmentPreviewSource(
-  options: ChatServerOptions,
-  attachment: ConversationAttachment,
-  source: ManagedArtifactRecord
-): Promise<void> {
-  await options.stores.files.updateConversationAttachment({
-    clientInstanceId: options.clientInstanceId,
-    attachmentId: attachment.id,
-    artifactRefs: {
-      ...attachment.artifactRefs,
-      [ATTACHMENT_PREVIEW_SOURCE_ARTIFACT_REF]: source.id
-    }
-  });
 }
 
 export function contentDisposition(disposition: "attachment" | "inline", filename: string): string {

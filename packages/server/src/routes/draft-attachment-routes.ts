@@ -10,6 +10,7 @@ import {
   type JsonObject,
   type LocaleCode
 } from "@work-shape/catalyst-core";
+import { startAttachmentPreviewAtUpload } from "../conversations/attachment-preview";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import {
   readsChatFromOutside,
@@ -77,6 +78,8 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
           mimeType: file.mimetype,
           content: staged.content
         });
+        // The render takes up to minutes; it starts now and the upload does not wait for it.
+        startAttachmentPreviewAtUpload(options, attachment);
         const projectFile =
           conversation.projectId !== undefined && attachment.status !== "failed"
             ? await projectFiles.landUpload(conversation, user, {
@@ -208,6 +211,7 @@ export async function addDraftAttachmentFromBytes(
       openStream: () => Readable.from([bytes])
     }
   });
+  startAttachmentPreviewAtUpload(options, attachment);
   return {
     attachment: withoutNullError(attachment),
     attachments: listed(await service.listDraftAttachments(input.conversation.id)),

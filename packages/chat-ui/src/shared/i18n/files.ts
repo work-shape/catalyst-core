@@ -3,6 +3,7 @@ import { defineTranslations } from "./translation-area";
 export const files = defineTranslations({
   en: {
     addAttachment: "Add attachment",
+    artifactPreviewCreating: "Creating the preview – large presentations can take up to 2 minutes",
     artifactPreviewFailed: "Preview failed",
     artifactPreviewLoading: "Loading preview",
     artifactPreviewPartial: "Showing the first {shown} of {total} pages.",
@@ -85,6 +86,8 @@ export const files = defineTranslations({
   },
   de: {
     addAttachment: "Anhang hinzufügen",
+    artifactPreviewCreating:
+      "Vorschau wird erstellt – bei großen Präsentationen kann das bis zu 2 Minuten dauern",
     artifactPreviewFailed: "Vorschau fehlgeschlagen",
     artifactPreviewLoading: "Vorschau wird geladen",
     artifactPreviewPartial: "Die ersten {shown} von {total} Seiten werden angezeigt.",

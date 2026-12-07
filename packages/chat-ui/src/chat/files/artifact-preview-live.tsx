@@ -316,7 +316,7 @@ export function LiveArtifactPreview({
     return (
       <ArtifactPreviewMessage
         fileType={fileType}
-        title={t("artifactPreviewLoading")}
+        title={t(view.kind === "pending" ? "artifactPreviewCreating" : "artifactPreviewLoading")}
         detail={artifactDisplayFilename(artifact)}
       />
     );
