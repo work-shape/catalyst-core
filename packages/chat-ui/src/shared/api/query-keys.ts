@@ -161,6 +161,8 @@ export function createQueryKeys(apiBaseUrl: string) {
     connectCode: (userCode: string) => ["connect-code", apiBaseUrl, userCode] as const,
     /** The person's own connections and which of them their chats use. */
     personalConnections: () => ["personal-connections", apiBaseUrl] as const,
+    /** The administration's limits on people's own Connections in chats others read. */
+    sharedChatLimits: () => ["shared-chat-limits", apiBaseUrl] as const,
     /** The guardrail rules in force where the person works. */
     rulesInForce: () => ["rules-in-force", apiBaseUrl] as const,
     ownFeedback: (conversationId: string) =>

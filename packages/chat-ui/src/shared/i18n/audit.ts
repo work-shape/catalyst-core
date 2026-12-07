@@ -68,6 +68,8 @@ export const audit = defineTranslations({
     "audit.event.connection.binding_needs_reconnect":
       "The outside system of a Connection refused its sign-in",
     "audit.event.connection.binding_revoked": "Ended the sign-in of a Connection",
+    "audit.event.connection.shared_chat_limit_set":
+      "Set the limit on personal Connections in shared chats",
     "audit.event.connection.discovered": "Read the operations of a Connection",
     "audit.event.connection.discovery_failed": "Reading the operations of a Connection failed",
     "audit.event.connection.oauth_client_registered":
@@ -218,6 +220,7 @@ export const audit = defineTranslations({
     "audit.event.user.operation_setting_changed": "Changed a confirmation setting",
     "audit.event.user.chat_skill_changed": "Switched a skill for their own chats",
     "audit.event.user.connection_in_my_chats_changed": "Switched a Connection for their own chats",
+    "audit.event.user.connection_in_shared_chats_changed": "Set a Connection for chats others read",
     "audit.event.user.password_changed": "Changed a password",
     "audit.event.user.password_reset": "Reset a password",
     "audit.event.user.password_reset_requested": "Asked for a password reset email",
@@ -395,6 +398,8 @@ export const audit = defineTranslations({
     "audit.event.connection.binding_needs_reconnect":
       "Das externe System einer Verbindung hat die Anmeldung abgelehnt",
     "audit.event.connection.binding_revoked": "Anmeldung einer Verbindung beendet",
+    "audit.event.connection.shared_chat_limit_set":
+      "Grenze für persönliche Verbindungen in geteilten Chats gesetzt",
     "audit.event.connection.discovered": "Operationen einer Verbindung gelesen",
     "audit.event.connection.discovery_failed":
       "Lesen der Operationen einer Verbindung fehlgeschlagen",
@@ -561,6 +566,8 @@ export const audit = defineTranslations({
     "audit.event.user.operation_setting_changed": "Bestätigungseinstellung geändert",
     "audit.event.user.chat_skill_changed": "Skill für eigene Chats umgeschaltet",
     "audit.event.user.connection_in_my_chats_changed": "Verbindung für eigene Chats umgeschaltet",
+    "audit.event.user.connection_in_shared_chats_changed":
+      "Verbindung für geteilte Chats eingestellt",
     "audit.event.user.password_changed": "Passwort geändert",
     "audit.event.user.password_reset": "Passwort zurückgesetzt",
     "audit.event.user.password_reset_requested":

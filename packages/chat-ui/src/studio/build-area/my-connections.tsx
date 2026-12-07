@@ -20,6 +20,7 @@ import {
 } from "./connection-people";
 import type { SignInBrowser } from "./connection-sign-in";
 import { useInMyChatsSwitch } from "./in-my-chats-switch";
+import { useInSharedChatsSelect } from "./in-shared-chats-select";
 import { offerText } from "./connection-typed-model";
 import { markArt, myConnectionCards } from "./my-connections-model";
 import { OwnMailboxAddDialog, OwnMailboxCard } from "./own-mailbox";
@@ -234,6 +235,7 @@ function AccountCard({
   const facts = usePersonalSignInFacts()(connection);
   const controls = useOwnConnectionControls({ ...connection, title }, browser);
   const inMyChats = useInMyChatsSwitch(connection);
+  const inSharedChats = useInSharedChatsSelect(connection);
   const agents = connection.usedBy ?? [];
   return (
     <Card
@@ -266,13 +268,16 @@ function AccountCard({
                     agents: new Intl.ListFormat(locale, { type: "conjunction" }).format(agents)
                   })}
           </span>
+          {inSharedChats.note}
         </div>
         <span className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
           {inMyChats.control}
+          {inSharedChats.control}
           {controls.buttons}
         </span>
       </div>
       {inMyChats.problem}
+      {inSharedChats.problem}
       {controls.below}
     </Card>
   );
