@@ -220,7 +220,9 @@ export function CollaborationWorkspaceSelectorMenu({
     <div
       role="dialog"
       aria-label={t("collaborationWorkspaceSelectorLabel")}
-      className="absolute left-0 top-[calc(100%+0.5rem)] z-50 grid w-[min(19rem,calc(100vw-3rem))] gap-1 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg"
+      // The menu opens under the trigger at the head of the rail, 3.625rem down the window, and
+      // may reach to just above the window's lower edge. The list inside takes what is left.
+      className="absolute left-0 top-[calc(100%+0.5rem)] z-50 flex max-h-[calc(100dvh-4.5rem)] w-[min(19rem,calc(100vw-3rem))] flex-col gap-1 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg"
     >
       {clientBrandingHeader}
       {loadFailed ? (
@@ -234,8 +236,10 @@ export function CollaborationWorkspaceSelectorMenu({
       ) : (
         <>
           {/*
-            A long workspace list scrolls here instead of running off the
-            viewport, and the create/browse footer below stays reachable. The
+            The list is as tall as its workspaces. Only when the menu reaches
+            its limit, the height of the window, does the list scroll, and the
+            create/browse footer below stays reachable. A fixed height here cut
+            a list of seven a few pixels short while the window had room. The
             negative margin plus padding leaves room for the row focus rings,
             which the scroll container would otherwise clip, and the edge fade
             shows when more workspaces are hidden past the cut.
@@ -243,7 +247,7 @@ export function CollaborationWorkspaceSelectorMenu({
           <div
             ref={fade.ref}
             style={fade.style}
-            className="-mx-1 grid max-h-[min(22rem,50vh)] auto-rows-max gap-1 overflow-y-auto px-1"
+            className="-mx-1 grid min-h-0 auto-rows-max gap-1 overflow-y-auto px-1"
             onScroll={fade.onScroll}
           >
             {personalCollaborationWorkspace ? (
@@ -288,7 +292,7 @@ export function CollaborationWorkspaceSelectorMenu({
             ))}
           </div>
 
-          <div className="mt-2 grid grid-cols-2 gap-1 border-t pt-2">
+          <div className="mt-2 grid shrink-0 grid-cols-2 gap-1 border-t pt-2">
             <Button
               type="button"
               variant="ghost"

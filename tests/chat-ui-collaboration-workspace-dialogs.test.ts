@@ -292,6 +292,18 @@ describe("collaboration workspace selector", () => {
     expect(renderMenu([personalCollaborationWorkspace])).not.toContain("Weitere Arbeitsbereiche");
   });
 
+  it("bounds the menu by the window and leaves the list as tall as its workspaces", () => {
+    const markup = renderMenu([personalCollaborationWorkspace, sharedWorkspace({ id: "cw_a" })]);
+    const classOf = (pattern: RegExp) => pattern.exec(markup)?.[1] ?? "";
+    const menu = classOf(/role="dialog"[^>]*class="([^"]*)"/u);
+    const list = classOf(/<div[^>]*class="([^"]*overflow-y-auto[^"]*)"/u);
+
+    expect(menu).toContain("max-h-[calc(100dvh-4.5rem)]");
+    // A height of its own made the list scroll, and fade its last row, in a window with room.
+    expect(list).toContain("min-h-0");
+    expect(list).not.toContain("max-h-");
+  });
+
   it("reports a failed workspace load instead of an empty list", () => {
     expect(renderMenu([], { loadFailed: true })).toContain(
       "Arbeitsbereiche konnten nicht geladen werden."
