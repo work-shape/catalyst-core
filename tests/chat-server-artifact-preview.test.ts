@@ -7,7 +7,10 @@ import {
   ATTACHMENT_PREVIEW_SOURCE_ARTIFACT_REF,
   NoopAuditRecorder,
   asClientInstanceId,
+  asConversationAttachmentId,
+  asConversationId,
   asManagedArtifactId,
+  asManagedFileId,
   asMessageId,
   type AgentRuntime,
   type AuthenticatedUser,
@@ -18,6 +21,11 @@ import {
 import { parseClientInstanceConfig } from "@work-shape/catalyst-config-schema";
 import type { FakeModelProvider as ModelProvider } from "./support/model-gateway";
 import { ModelUsageGovernance } from "@work-shape/catalyst-usage-governance";
+import {
+  createManagedObjectTestAttachmentCapability,
+  createMultipartFilePayload
+} from "./support/chat-server-attachment-harness";
+import { createTestConfig } from "./support/fixtures";
 
 describe("artifact preview routes", () => {
   it("creates one hidden preview source for a sent Office attachment and reuses it", async () => {
@@ -130,6 +138,125 @@ describe("artifact preview routes", () => {
       ).resolves.toHaveLength(1);
     } finally {
       await server.close();
+    }
+  });
+
+  describe("at upload", () => {
+    it("queues one preview job for an Office attachment", async () => {
+      const { app, upload } = await createUploadServer();
+      try {
+        const attachment = await upload("deck.pptx", PPTX_MIME_TYPE);
+        const job = await waitForPreviewJob(app, attachment.id);
+        expect(job).toMatchObject({ status: "pending" });
+        await expect(
+          app.stores.files.listManagedArtifactsForFile({
+            clientInstanceId: asClientInstanceId("demo-local"),
+            conversationId: attachment.conversationId,
+            fileId: attachment.fileId,
+            kind: "preview.source_attachment"
+          })
+        ).resolves.toHaveLength(1);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it("queues nothing for a PDF, which the browser shows itself", async () => {
+      const { app, upload } = await createUploadServer();
+      try {
+        const enqueue = vi.spyOn(app.stores.files, "enqueueArtifactPreviewJob");
+        const ensure = vi.spyOn(app.stores.files, "ensureManagedArtifact");
+        await upload("report.pdf", "application/pdf");
+        expect(ensure).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
+      } finally {
+        await app.close();
+      }
+    });
+
+    it("is the job the panel finds when it opens later", async () => {
+      const { app, upload } = await createUploadServer();
+      try {
+        const attachment = await upload("deck.pptx", PPTX_MIME_TYPE);
+        const job = await waitForPreviewJob(app, attachment.id);
+        await claimAttachmentsForStoredMessage(app.stores, {
+          clientInstanceId: asClientInstanceId("demo-local"),
+          conversationId: attachment.conversationId,
+          messageId: asMessageId("msg_preview_at_upload"),
+          claimedAt: "2026-12-07T10:00:00.000Z"
+        });
+        const ensure = vi.spyOn(app.stores.files, "ensureManagedArtifact");
+        const enqueue = vi.spyOn(app.stores.files, "enqueueArtifactPreviewJob");
+
+        const opened = await app.call("conversations.attachments.start_preview", {
+          params: { conversationId: attachment.conversationId, attachmentId: attachment.id }
+        });
+
+        expect(opened.json()).toMatchObject({
+          status: "pending",
+          artifactId: `art_attachment_preview_${attachment.id}`,
+          queuedAt: job.nextAttemptAt
+        });
+        expect(ensure).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
+      } finally {
+        await app.close();
+      }
+    });
+
+    const PPTX_MIME_TYPE =
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+
+    async function createUploadServer() {
+      const attachments = createManagedObjectTestAttachmentCapability();
+      const app = await createTestInstance({
+        config: createTestConfig(),
+        env: {},
+        capabilities: [attachments.capability],
+        tools: []
+      });
+      const created = await app.call("conversations.create", { payload: { title: "Upload" } });
+      const conversationId = created.json<{ id: string }>().id;
+      return {
+        app,
+        async upload(filename: string, contentType: string) {
+          const body = createMultipartFilePayload({
+            fieldName: "file",
+            filename,
+            contentType,
+            content: `${filename} bytes`
+          });
+          const uploaded = await app.call("conversations.draft_attachments.upload", {
+            params: { conversationId },
+            headers: body.headers,
+            payload: body.payload
+          });
+          expect(uploaded.statusCode).toBe(200);
+          const { attachment } = uploaded.json<{
+            attachment: { id: string; fileId: string };
+          }>();
+          return {
+            id: asConversationAttachmentId(attachment.id),
+            fileId: asManagedFileId(attachment.fileId),
+            conversationId: asConversationId(conversationId)
+          };
+        }
+      };
+    }
+
+    // The upload answers before its preview is queued, so the job is awaited.
+    async function waitForPreviewJob(
+      app: Awaited<ReturnType<typeof createTestInstance>>,
+      attachmentId: string
+    ) {
+      return vi.waitFor(async () => {
+        const job = await app.stores.files.getArtifactPreviewJob({
+          clientInstanceId: asClientInstanceId("demo-local"),
+          sourceArtifactId: asManagedArtifactId(`art_attachment_preview_${attachmentId}`)
+        });
+        if (!job) throw new Error("No preview job yet");
+        return job;
+      });
     }
   });
 
