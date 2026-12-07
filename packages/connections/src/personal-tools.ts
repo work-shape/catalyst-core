@@ -10,6 +10,7 @@ import {
 } from "./connection-reads";
 import { takesOwnSecret } from "./connector-context";
 import { atCurrentOrigin } from "./personal-management";
+import { sharedChatOfferOf, type SharedChatOffer } from "./shared-chats";
 
 // A person's own Connections follow the person, not the agent (PCONN-FOLLOW, connection
 // catalogue section 14): a run its person starts in their own private chat is offered the tools
@@ -39,6 +40,11 @@ export interface PersonalConnectionTools {
    * for them, also where an agent lists them.
    */
   switchedOffOf(userId: string): Promise<ReadonlySet<string>>;
+  /**
+   * What a chat others read may offer of the person's own Connections (SPC-2): the tools that
+   * answer status and ids alone, and the Connections the person or the administration keeps out.
+   */
+  sharedChatOf(userId: string): Promise<SharedChatOffer>;
 }
 
 export function createPersonalConnectionTools(
@@ -104,6 +110,19 @@ export function createPersonalConnectionTools(
           )
           .map((connection) => connection.config.name)
       );
+    },
+    async sharedChatOf(userId) {
+      const [connections, personOff, limits] = await Promise.all([
+        readConnections(deps),
+        deps.stores.connections.listConnectionSharedChatOptOuts({
+          clientInstanceId: deps.clientInstanceId,
+          userId
+        }),
+        deps.stores.connections.listConnectionSharedChatLimits({
+          clientInstanceId: deps.clientInstanceId
+        })
+      ]);
+      return sharedChatOfferOf(connections, personOff, limits);
     }
   };
 }

@@ -2,7 +2,10 @@ import { CONNECTION_CALL_REASONS, connectionCallSentence } from "./connection-op
 import { AppError, PersonalDataModelRegionError } from "./errors";
 import { chatReadOnlyBy } from "./own-chat";
 import { getSubjectUserId, isPersonInOwnSession, type AuthenticatedIdentity } from "./identity";
-import type { AgentRunId, ClientInstanceId, ConversationId } from "./ids";
+import { asUserId, type AgentRunId, type ClientInstanceId, type ConversationId } from "./ids";
+import type { AgentRun } from "./agent-runtime";
+import type { Conversation } from "./conversation";
+import type { SharedChatSetBy } from "./shared-chat-use";
 import type { OperationCallRuntime, OperationOrigin } from "./operations";
 import type { PlatformStores } from "./platform-store";
 
@@ -134,9 +137,27 @@ export async function requirePersonalDataModelRoute(input: {
   if (await input.marked()) throw new PersonalDataModelRegionError(input.allowed);
 }
 
-/** Owner-bound admission, independent of roles, grants and the current browser session. */
+/**
+ * What a call of a person's own Connection says of itself, so that it may run in a chat others
+ * read (SPC-2): whether the operation answers only status and ids, and who keeps the Connection
+ * out of such chats for the person, if anybody. A call that leaves it out runs only in a chat
+ * its person alone reads.
+ */
+export interface SharedChatCall {
+  /** The operation answers only status and ids the call made, by a release's catalog. */
+  answersStatusOnly: boolean;
+  /** Who keeps the Connection out of chats others read for this person, or nothing. */
+  notUsedBy(userId: string): Promise<SharedChatSetBy | undefined>;
+}
+
+/**
+ * Owner-bound admission, independent of roles, grants and the current browser session. Answers
+ * the root chat, and whether others read it: a call there was admitted under SPC-2 and marks
+ * nothing.
+ */
 export async function requirePersonalConnectionContext(input: {
-  stores: Pick<PlatformStores, "conversations" | "agentRuns" | "workspaces">;
+  stores: Pick<PlatformStores, "conversations" | "agentRuns" | "workspaces"> &
+    Partial<Pick<PlatformStores, "scheduledStarts">>;
   clientInstanceId: ClientInstanceId;
   actor: AuthenticatedIdentity | undefined;
   origin: OperationOrigin | undefined;
@@ -144,7 +165,9 @@ export async function requirePersonalConnectionContext(input: {
   modelRoutes?: OperationCallRuntime["modelRoutes"];
   /** `modules.connections.personalModelRegions`; left out, `DEFAULT_PERSONAL_MODEL_REGIONS`. */
   personalModelRegions?: readonly string[];
-}) {
+  /** Where the call may run in a chat others read (SPC-2); left out, it may not. */
+  sharedChat?: SharedChatCall;
+}): Promise<{ conversation: Conversation; sharedChat: boolean }> {
   const { actor, origin, stores, clientInstanceId } = input;
   if (!origin || origin.kind !== "agent" || origin.boundBy || input.byAppAction) {
     throw personalConnectionContextError(
@@ -177,24 +200,19 @@ export async function requirePersonalConnectionContext(input: {
   }
   // Workflow run threads are deliberately absent from the person-facing conversation store.
   const conversation = await rootConversationOf(stores, clientInstanceId, origin.conversationId);
-  if (
-    !conversation ||
-    conversation.kind !== "chat" ||
-    conversation.status !== "active" ||
-    conversation.createdByUserId !== owner
-  ) {
+  if (!conversation || conversation.kind !== "chat" || conversation.status !== "active") {
     throw personalConnectionContextError(
-      "the root must be an active chat conversation created by this person, outside a Workflow run"
+      "the root must be an active chat conversation, outside a Workflow run"
     );
   }
   const workspace = await stores.workspaces.getWorkspace(
     clientInstanceId,
     conversation.collaborationWorkspaceId
   );
-  // Only its creator reads it: no team, and no person named on it (CHAT-SHARE).
-  if (!chatReadOnlyBy(conversation, workspace, owner)) {
-    throw personalConnectionContextError("only its creator may read the conversation");
-  }
+  // Only its creator reads it: no team, and no person named on it (CHAT-SHARE). Any other chat
+  // admits only what SPC-2 does.
+  const sharedChat = !chatReadOnlyBy(conversation, workspace, owner);
+  if (sharedChat) await requireSharedChatTurn(input, { run, conversation, owner });
   const allowed = input.personalModelRegions ?? DEFAULT_PERSONAL_MODEL_REGIONS;
   if (
     !input.modelRoutes?.length ||
@@ -202,7 +220,92 @@ export async function requirePersonalConnectionContext(input: {
   ) {
     throw personalConnectionRegionError(allowed);
   }
-  return conversation;
+  return { conversation, sharedChat };
+}
+
+/**
+ * A call of a person's own Connection in a chat others read (SPC-2): only in a turn its sender
+ * started themself in the chat they read, never in a subagent's thread or a scheduled start;
+ * only where neither the person nor the administration keeps the Connection out of such chats;
+ * and, until private parts are built (SPC-3), only an operation that answers status and ids.
+ * Everything else is refused before the credential is resolved.
+ */
+async function requireSharedChatTurn(
+  input: Parameters<typeof requirePersonalConnectionContext>[0],
+  turn: { run: AgentRun; conversation: Conversation; owner: string }
+): Promise<void> {
+  const { stores, clientInstanceId, sharedChat } = input;
+  const { run, conversation, owner } = turn;
+  if (sharedChat === undefined) {
+    throw personalConnectionContextError("only its creator may read the conversation");
+  }
+  if (run.parentRunId !== undefined || run.conversationId !== conversation.id) {
+    throw personalConnectionContextError(
+      "in a chat others read, only the sender's own turn may use it, never a subagent"
+    );
+  }
+  const scheduled = stores.scheduledStarts
+    ? await stores.scheduledStarts.isScheduledAgentRun({ clientInstanceId, runId: run.id })
+    : true;
+  if (scheduled !== undefined) {
+    throw personalConnectionContextError(
+      "in a chat others read, only a turn its sender started themself may use it"
+    );
+  }
+  if (!(await readsChat(stores, clientInstanceId, conversation, owner))) {
+    throw personalConnectionContextError("the sender must read the conversation");
+  }
+  const notUsedBy = await sharedChat.notUsedBy(owner);
+  if (notUsedBy !== undefined) throw sharedChatNotUsedError(notUsedBy);
+  if (!sharedChat.answersStatusOnly) {
+    throw personalConnectionContextError(
+      "in a chat others read, only an operation that answers status and ids may run; reading the person's own data works in their own chats"
+    );
+  }
+}
+
+/**
+ * Whether the person reads the chat: named on it, its creator, or a member of the workspace a
+ * chat for the workspace is in.
+ */
+async function readsChat(
+  stores: Pick<PlatformStores, "workspaces">,
+  clientInstanceId: ClientInstanceId,
+  conversation: Conversation,
+  person: string
+): Promise<boolean> {
+  if (conversation.people.some((named) => named.userId === person)) return true;
+  if (conversation.createdByUserId === person) return true;
+  if (conversation.visibility !== "workspace") return false;
+  const membership = await stores.workspaces.getMembership({
+    clientInstanceId,
+    collaborationWorkspaceId: conversation.collaborationWorkspaceId,
+    userId: asUserId(person)
+  });
+  return membership !== undefined;
+}
+
+/**
+ * Whether the conversation a call is made from is one others read than `person`: its root chat
+ * is not theirs alone. A conversation that cannot be read counts as one.
+ */
+export async function inChatOthersRead(
+  stores: Pick<PlatformStores, "conversations" | "workspaces">,
+  clientInstanceId: ClientInstanceId,
+  conversationId: ConversationId,
+  person: string
+): Promise<boolean> {
+  try {
+    const conversation = await rootConversationOf(stores, clientInstanceId, conversationId);
+    if (!conversation) return true;
+    const workspace = await stores.workspaces.getWorkspace(
+      clientInstanceId,
+      conversation.collaborationWorkspaceId
+    );
+    return !chatReadOnlyBy(conversation, workspace, person);
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -258,6 +361,17 @@ export function personalConversationPrivateError(): AppError {
     "VALIDATION_FAILED",
     "A conversation containing personal data must stay private",
     { reason: "personal_conversation_private" },
+    { exposeMessage: true }
+  );
+}
+
+/** The refusal of a call kept out of chats others read: who set it, nothing of the call. */
+export function sharedChatNotUsedError(setBy: SharedChatSetBy): AppError {
+  const who = setBy === "admin" ? "the administration" : "the person";
+  return new AppError(
+    CONNECTION_CALL_REASONS.shared_chat_not_used,
+    `${connectionCallSentence("shared_chat_not_used", undefined)} It was turned off for chats others read by ${who}. Tell the person it works in their own chats.`,
+    { reason: "shared_chat_not_used", setBy },
     { exposeMessage: true }
   );
 }

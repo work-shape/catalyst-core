@@ -60,6 +60,15 @@ export const userEvents = {
     audited: true,
     phases: ["after"]
   },
+  // A person set one of their own Connections for chats others read (SPC-2): the Connection's
+  // name and the choice, nothing of its data.
+  "user.connection_in_shared_chats_changed": {
+    name: "user.connection_in_shared_chats_changed",
+    subject: "user",
+    legacy: false,
+    audited: true,
+    phases: ["after"]
+  },
   // Two-factor sign-in (TWO-FACTOR-1): the event and the person, never a secret or a code.
   "user.two_factor_enabled": {
     name: "user.two_factor_enabled",

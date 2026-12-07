@@ -97,6 +97,9 @@ export const tools = defineTranslations({
     toolDecisionMailSkippedOne: "1 recipient has no e-mail address and gets no mail.",
     toolDecisionMailSkipped: "{count} recipients have no e-mail address and get no mail.",
     toolDecisionInInbox: "Waits for you in your Inbox. Only you can answer it, and only there.",
+    toolDecisionWaitsFor: "Waits for {name}. Only they can allow it.",
+    toolDecisionWaitsForSender:
+      "Waits for the person who sent the message. Only they can allow it.",
     toolDecisionOpenInInbox: "Open in Inbox",
     toolDetails: "Technical details",
     toolFailed: "Failed",
@@ -214,6 +217,9 @@ export const tools = defineTranslations({
       "{count} Empfänger haben keine E-Mail-Adresse und bekommen keine Mail.",
     toolDecisionInInbox:
       "Wartet in deinem Eingang auf dich. Nur du kannst antworten, und nur dort.",
+    toolDecisionWaitsFor: "Wartet auf {name}. Nur diese Person kann es erlauben.",
+    toolDecisionWaitsForSender:
+      "Wartet auf die Person, die die Nachricht geschickt hat. Nur sie kann es erlauben.",
     toolDecisionOpenInInbox: "Im Eingang öffnen",
     toolDetails: "Technische Details",
     toolFailed: "Fehlgeschlagen",

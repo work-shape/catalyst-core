@@ -14,7 +14,7 @@ export const connections = defineTranslations({
     "connections.new": "New connection",
     "myConnections.title": "My connections",
     "myConnections.description":
-      "Your own accounts with other services. Only you use them, and agents only in your private chats.",
+      "Your own accounts with other services. Only you use them. Agents read them only in your private chats.",
     "myConnections.addOwn": "Add your own server",
     "myConnections.addOwnMailbox": "Add your own mailbox",
     "myConnections.empty":
@@ -27,6 +27,22 @@ export const connections = defineTranslations({
     "myConnections.inMyChats": "Use in my chats",
     "myConnections.inMyChatsOff": "Switched off for your chats. No agent uses it there.",
     "myConnections.inMyChatsFailed": "The switch could not be saved. Try again.",
+    "myConnections.inSharedChats": "In shared chats",
+    "myConnections.inSharedChats.showFirst": "Show me first",
+    "myConnections.inSharedChats.notUsed": "Not used",
+    "myConnections.inSharedChatsLocked": "Turned off for shared chats by your administration.",
+    "myConnections.inSharedChatsFailed": "The setting could not be saved. Try again.",
+    "sharedChatLimits.title": "Personal connections in shared chats",
+    "sharedChatLimits.text":
+      "In a chat others read, an agent may save a draft or take a similar step in a person's own account, after that person confirms it. Here you can turn that off for everyone, by service or kind of connection.",
+    "sharedChatLimits.typeLine": "Every personal connection of this kind",
+    "sharedChatLimits.mcp": "Own MCP servers",
+    "sharedChatLimits.entryLine": "Personal connections to this service",
+    "sharedChatLimits.entryOfTypeLine": "Personal connections to this service, otherwise as {type}",
+    "sharedChatLimits.inherit": "As its kind",
+    "sharedChatLimits.showFirst": "Show the person first",
+    "sharedChatLimits.notUsed": "Not used",
+    "sharedChatLimits.failed": "The limit could not be saved. Try again.",
     "myConnections.connectLabel": "Connect {title}",
     "myConnections.noToolsYet":
       "No tools chosen yet. Under “Change tools”, pick what your agents may use.",
@@ -375,7 +391,7 @@ export const connections = defineTranslations({
     "connections.new": "Neue Verbindung",
     "myConnections.title": "Meine Verbindungen",
     "myConnections.description":
-      "Deine eigenen Konten bei anderen Diensten. Nur du nutzt sie, und Agenten nur in deinen privaten Chats.",
+      "Deine eigenen Konten bei anderen Diensten. Nur du nutzt sie. Agenten lesen sie nur in deinen privaten Chats.",
     "myConnections.addOwn": "Eigenen Server hinzufügen",
     "myConnections.addOwnMailbox": "Eigenes Postfach hinzufügen",
     "myConnections.empty":
@@ -389,6 +405,26 @@ export const connections = defineTranslations({
     "myConnections.inMyChatsOff": "Für deine Chats ausgeschaltet. Dort nutzt sie kein Agent.",
     "myConnections.inMyChatsFailed":
       "Der Schalter konnte nicht gespeichert werden. Versuch es noch einmal.",
+    "myConnections.inSharedChats": "In geteilten Chats",
+    "myConnections.inSharedChats.showFirst": "Erst mir zeigen",
+    "myConnections.inSharedChats.notUsed": "Nicht verwenden",
+    "myConnections.inSharedChatsLocked":
+      "Von deiner Administration für geteilte Chats ausgeschaltet.",
+    "myConnections.inSharedChatsFailed":
+      "Die Einstellung konnte nicht gespeichert werden. Versuch es noch einmal.",
+    "sharedChatLimits.title": "Persönliche Verbindungen in geteilten Chats",
+    "sharedChatLimits.text":
+      "In einem Chat, den andere lesen, darf ein Agent im eigenen Konto einer Person einen Entwurf speichern oder Ähnliches tun, nachdem diese Person es bestätigt hat. Hier schaltest du das für alle aus, je Dienst oder Art der Verbindung.",
+    "sharedChatLimits.typeLine": "Jede persönliche Verbindung dieser Art",
+    "sharedChatLimits.mcp": "Eigene MCP-Server",
+    "sharedChatLimits.entryLine": "Persönliche Verbindungen zu diesem Dienst",
+    "sharedChatLimits.entryOfTypeLine":
+      "Persönliche Verbindungen zu diesem Dienst, sonst wie {type}",
+    "sharedChatLimits.inherit": "Wie die Art",
+    "sharedChatLimits.showFirst": "Erst der Person zeigen",
+    "sharedChatLimits.notUsed": "Nicht verwenden",
+    "sharedChatLimits.failed":
+      "Die Grenze konnte nicht gespeichert werden. Versuch es noch einmal.",
     "myConnections.connectLabel": "{title} verbinden",
     "myConnections.noToolsYet":
       "Noch keine Tools ausgewählt. Wähl unter „Tools ändern“, was deine Agenten nutzen dürfen.",

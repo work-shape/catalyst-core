@@ -60,6 +60,7 @@
 {"name":"connection.oauth_client_registered","legacy":false,"audited":true,"phases":["after"]}
 {"name":"connection.oauth_refused","legacy":false,"audited":true,"phases":["after"]}
 {"name":"connection.person_context_set","legacy":false,"audited":true,"phases":["after"]}
+{"name":"connection.shared_chat_limit_set","legacy":false,"audited":true,"phases":["after"]}
 {"name":"connection.test_credential_removed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"connection.test_credential_set","legacy":false,"audited":true,"phases":["after"]}
 {"name":"conversation.cleanup_completed","legacy":true,"audited":true,"phases":["after"]}
@@ -176,6 +177,7 @@
 {"name":"transcription.completed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"user.chat_skill_changed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"user.connection_in_my_chats_changed","legacy":false,"audited":true,"phases":["after"]}
+{"name":"user.connection_in_shared_chats_changed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"user.created","legacy":true,"audited":true,"phases":["after"]}
 {"name":"user.deleted","legacy":true,"audited":true,"phases":["after"]}
 {"name":"user.deletion_requested","legacy":true,"audited":true,"phases":["after"]}

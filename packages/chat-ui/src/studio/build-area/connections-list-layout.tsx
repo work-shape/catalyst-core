@@ -7,6 +7,7 @@ import { serviceCards } from "./connection-services-model";
 import { useConnectionSource } from "./connection-source";
 import { MyConnectionsSection } from "./my-connections";
 import { hiddenFromConnectionList } from "./my-connections-model";
+import { SharedChatLimitsSection } from "./shared-chat-limits";
 
 /** The two views of the page for who manages Connections. */
 const TABS = ["mine", "manage"] as const;
@@ -87,6 +88,7 @@ function InstanceConnections({
           {list}
         </Section>
         <InstallableServices rows={rows} hrefOf={hrefOf} open={open} create={create} />
+        <SharedChatLimitsSection />
         {aside}
       </TabsContent>
     </Tabs>

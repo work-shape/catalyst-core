@@ -32,6 +32,7 @@ import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { useSettingsPage } from "../../shared/settings-page-context";
 import { readRefusalDetails } from "./build-refusals";
 import { useInMyChatsSwitch } from "./in-my-chats-switch";
+import { useInSharedChatsSelect } from "./in-shared-chats-select";
 import { markArt } from "./my-connections-model";
 import { ConnectionApprovalList, useApprovalChoice } from "./connection-approval";
 import {
@@ -185,6 +186,7 @@ export function OwnServerCard({
   // its tools say something only once there is a sign-in behind them.
   const before = view !== "off" && row.state === "not_connected";
   const inMyChats = useInMyChatsSwitch(row);
+  const inSharedChats = useInSharedChatsSelect(row);
 
   /** Ends the person's sign-in, then deletes the server: one confirmation for both. */
   const remove = async (): Promise<string | undefined> => {
@@ -253,9 +255,11 @@ export function OwnServerCard({
               {t("myConnections.noToolsYet")}
             </span>
           ) : null}
+          {inSharedChats.note}
         </div>
         <span className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
           {inMyChats.control}
+          {inSharedChats.control}
           <span className="flex flex-wrap items-center gap-2">
             {signIn.state.phase === "waiting" ? (
               <Button size="sm" variant="outline" data-sign-in-cancel="" onClick={signIn.cancel}>
@@ -307,6 +311,7 @@ export function OwnServerCard({
         </span>
       </div>
       {inMyChats.problem}
+      {inSharedChats.problem}
       {signIn.state.phase === "waiting" || signIn.state.phase === "failed" ? (
         <SignInBody signIn={signIn} />
       ) : null}

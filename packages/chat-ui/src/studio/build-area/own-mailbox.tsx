@@ -19,6 +19,7 @@ import { useSettingsPage } from "../../shared/settings-page-context";
 import { ConnectionApprovalList, useApprovalChoice } from "./connection-approval";
 import { selectedCandidates, type ApprovalCandidate } from "./connection-approval-model";
 import { useInMyChatsSwitch } from "./in-my-chats-switch";
+import { useInSharedChatsSelect } from "./in-shared-chats-select";
 import { OwnMailboxFields, useOwnMailboxAdd } from "./own-mailbox-add";
 import {
   OWN_MAILBOX_PORT,
@@ -214,6 +215,7 @@ export function OwnMailboxCard({ row }: { row: OwnServerRow }) {
   const view = ownMailboxViewOf(row);
   const tools = row.ownServer.tools;
   const inMyChats = useInMyChatsSwitch(row);
+  const inSharedChats = useInSharedChatsSelect(row);
 
   /** Deletes the mailbox here, and with it the password. Nothing changes at the mail server. */
   const remove = async (): Promise<string | undefined> => {
@@ -272,9 +274,11 @@ export function OwnMailboxCard({ row }: { row: OwnServerRow }) {
               {t("myConnections.inMyChatsOff")}
             </span>
           ) : null}
+          {inSharedChats.note}
         </div>
         <span className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
           {inMyChats.control}
+          {inSharedChats.control}
           <span className="flex flex-wrap items-center gap-2">
             {view === "off" ? null : (
               <Button
@@ -298,6 +302,7 @@ export function OwnMailboxCard({ row }: { row: OwnServerRow }) {
         </span>
       </div>
       {inMyChats.problem}
+      {inSharedChats.problem}
       <ConfirmDialog
         open={asking}
         tone="danger"

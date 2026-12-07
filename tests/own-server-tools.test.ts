@@ -378,7 +378,8 @@ describe("the tools of a person's own MCP server", () => {
     const floorOf = async (name: string, origin: OperationOrigin) => {
       const definition = await source.resolve(name);
       if (!definition) throw new Error(`No operation '${name}'`);
-      return definition.policyFloorOf?.(origin, {}, undefined);
+      // Kai's own call, in his own chat: a call whose person is unknown always asks.
+      return definition.policyFloorOf?.(origin, {}, personOf(t.kai));
     };
     const record = async (
       operation: string,

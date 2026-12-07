@@ -15,7 +15,10 @@ import {
   type ConnectionBindingRecord,
   type OperationResource,
   type OwnMailboxServer,
-  type PersonalConnectionsSetting
+  type PersonalConnectionsSetting,
+  sharedChatServiceOf,
+  type SharedChatLimitKind,
+  type SharedChatUse
 } from "@work-shape/catalyst-core";
 import {
   connectionResourceOf,
@@ -26,6 +29,7 @@ import {
 } from "./connection-reads";
 import { connectionOriginOf, connectionTargetOriginOf, takesOwnSecret } from "./connector-context";
 import type { CatalogueEntryView, OwnServerEntryView } from "./catalogue/catalogue";
+import { sharedChatRowOf } from "./shared-chats";
 
 /** An agent that lists tools, as far as the caller may read it. */
 interface ListedAgent {
@@ -138,7 +142,7 @@ export function createPersonalConnectionManagement(
       agents: readonly ListedAgent[] = [],
       email?: string
     ) {
-      const [connections, bindings, ownSecrets, optOuts] = await Promise.all([
+      const [connections, bindings, ownSecrets, optOuts, sharedOff, limits] = await Promise.all([
         readConnections(deps),
         deps.stores.connections.listConnectionBindings({
           clientInstanceId: deps.clientInstanceId,
@@ -151,9 +155,17 @@ export function createPersonalConnectionManagement(
         deps.stores.connections.listConnectionChatOptOuts({
           clientInstanceId: deps.clientInstanceId,
           userId
+        }),
+        deps.stores.connections.listConnectionSharedChatOptOuts({
+          clientInstanceId: deps.clientInstanceId,
+          userId
+        }),
+        deps.stores.connections.listConnectionSharedChatLimits({
+          clientInstanceId: deps.clientInstanceId
         })
       ]);
       const outOfChats = new Set(optOuts);
+      const outOfSharedChats = new Set(sharedOff);
       const byConnection = new Map(
         bindings
           .filter((binding) => binding.subject === `user:${userId}`)
@@ -212,6 +224,9 @@ export function createPersonalConnectionManagement(
               // A person's own server names no agent: its tools go to every agent that allows them.
               ...(ownServer === undefined ? { usedBy } : {}),
               inMyChats: !outOfChats.has(connection.assetId),
+              // "In geteilten Chats" (SPC-2): the person's choice, and the administration's
+              // "not used", which locks it.
+              ...sharedChatRowOf(connection, outOfSharedChats, limits),
               ...displayBinding(
                 takesOwnSecret(connection.config)
                   ? token
@@ -275,6 +290,104 @@ export function createPersonalConnectionManagement(
         inMyChats
       });
       return { name: connection.config.name, inMyChats };
+    },
+    /**
+     * The person's own choice "In geteilten Chats" on one personal Connection, their own MCP
+     * servers and mailboxes included (SPC-2). The caller has checked that the person sets it
+     * themself and may use the Connection; another person's own server answers as missing.
+     */
+    async setInSharedChats(name: string, userId: string, inSharedChats: SharedChatUse) {
+      const connection = await personal(name);
+      if (
+        ownerOnlyOwnerOf(connection.config) !== undefined &&
+        !isOwnServerOwner({ id: userId }, connection.config)
+      ) {
+        throw new AppError("NOT_FOUND", `Connection '${name}' does not exist`);
+      }
+      await deps.stores.connections.setConnectionInSharedChats({
+        clientInstanceId: deps.clientInstanceId,
+        connectionAssetId: connection.assetId,
+        userId,
+        use: inSharedChats
+      });
+      return { name: connection.config.name, inSharedChats };
+    },
+    /**
+     * The administration's limits on people's own Connections in chats others read (SPC-2):
+     * one row per connector type and per catalogue entry people's own Connections are of, or
+     * may be added as, and every key that has a limit.
+     */
+    async sharedChatLimits() {
+      const [connections, limits] = await Promise.all([
+        readConnections(deps),
+        deps.stores.connections.listConnectionSharedChatLimits({
+          clientInstanceId: deps.clientInstanceId
+        })
+      ]);
+      const ownAccounts = connections.filter(
+        (connection) => connection.config.credentialMode === "user"
+      );
+      const types = new Set(ownAccounts.map((connection) => connection.config.connectorType));
+      const switchOn = ownServersOn(deps.ownServers);
+      if (switchOn) types.add("mcp");
+      if (
+        switchOn &&
+        ((deps.ownMailboxes?.servers.length ?? 0) > 0 || deps.ownMailboxes?.otherServers === true)
+      ) {
+        types.add(OWN_MAILBOX_CONNECTOR_TYPE);
+      }
+      // A service a person wrote on a Connection they added themselves is not a catalogue entry.
+      const services = new Set(
+        ownAccounts.flatMap((connection) => {
+          const service = sharedChatServiceOf(connection.config);
+          return service === undefined ? [] : [service];
+        })
+      );
+      for (const limit of limits) {
+        (limit.kind === "service" ? services : types).add(limit.key);
+      }
+      const limitOf = (kind: SharedChatLimitKind, key: string) =>
+        limits.find((limit) => limit.kind === kind && limit.key === key)?.use;
+      const entryOf = (key: string) => entries.find((entry) => entry.id === key);
+      return {
+        limits: [
+          ...[...types].sort().map((key) => {
+            const use = limitOf("connector_type", key);
+            const title = deps.connectorTypes.get(key)?.form?.title;
+            return {
+              kind: "connector_type" as const,
+              key,
+              ...(title === undefined ? {} : { title }),
+              ...(use === undefined ? {} : { use })
+            };
+          }),
+          ...[...services].sort().map((key) => {
+            const use = limitOf("service", key);
+            // The connector type the entry's Connections are of, whose limit holds without one.
+            const typeKey = ownAccounts.find(
+              (connection) => sharedChatServiceOf(connection.config) === key
+            )?.config.connectorType;
+            const entry = entryOf(key);
+            return {
+              kind: "service" as const,
+              key,
+              ...(entry === undefined ? {} : { title: entry.title, mark: entry.mark }),
+              ...(typeKey === undefined ? {} : { connectorType: typeKey }),
+              ...(use === undefined ? {} : { use })
+            };
+          })
+        ]
+      };
+    },
+    /** Sets one limit of the administration, or removes it with `null` (SPC-2). */
+    async setSharedChatLimit(kind: SharedChatLimitKind, key: string, use: SharedChatUse | null) {
+      await deps.stores.connections.setConnectionSharedChatLimit({
+        clientInstanceId: deps.clientInstanceId,
+        kind,
+        key,
+        use
+      });
+      return { kind, key, use };
     },
     async connectionPeople(name: string) {
       const connection = await personal(name);

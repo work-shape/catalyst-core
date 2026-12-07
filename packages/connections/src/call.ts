@@ -41,6 +41,7 @@ import {
   type ConnectionOperationSourceDeps,
   type StoredConnection
 } from "./connection-reads";
+import { sharedChatCallOf } from "./shared-chats";
 import { takesOwnSecret, type OpenConnectorContextInput } from "./connector-context";
 import { connectorTimeLimitMs, invokeConnector, lacksScope } from "./invoke";
 import { ownTokenRefusedError, refuseOwnToken } from "./own-secret-refusal";
@@ -711,6 +712,7 @@ function inSentence(error: unknown, named: Named): unknown {
     reason === undefined ||
     reason === "personal_connection_context" ||
     reason === "personal_connection_region" ||
+    reason === "shared_chat_not_used" ||
     !isAppError(error)
   )
     return error;
@@ -973,7 +975,8 @@ async function call(
       modelRoutes: context.runtime.modelRoutes,
       actor: context.actor,
       origin: context.origin,
-      byAppAction: context.byAppAction
+      byAppAction: context.byAppAction,
+      sharedChat: sharedChatCallOf(deps, first.connection, target.operationName)
     });
   }
 
@@ -1026,17 +1029,21 @@ async function call(
             ...(connectionCallsArePersonal(connection.config, type)
               ? {
                   personalCall: async () => {
-                    const root = await requirePersonalConnectionContext({
+                    const admitted = await requirePersonalConnectionContext({
                       ...deps,
                       modelRoutes: context.runtime.modelRoutes,
                       actor: context.actor,
                       origin: context.origin,
-                      byAppAction: context.byAppAction
+                      byAppAction: context.byAppAction,
+                      sharedChat: sharedChatCallOf(deps, connection, target.operationName)
                     });
+                    // A call in a chat others read answers status and ids alone and marks
+                    // nothing (SPC-2): the mark would keep the chat from its readers.
+                    if (admitted.sharedChat) return;
                     await deps.stores.conversations.markPersonalData({
                       clientInstanceId: deps.clientInstanceId,
-                      conversationId: root.id,
-                      userId: root.createdByUserId,
+                      conversationId: admitted.conversation.id,
+                      userId: admitted.conversation.createdByUserId,
                       at: new Date().toISOString()
                     });
                   }

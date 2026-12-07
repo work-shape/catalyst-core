@@ -113,9 +113,9 @@ const outputSchema = z.object({
 
 type Output = z.infer<typeof outputSchema>;
 
-/** What the answer tells the agent in a chat others read, as PMCP-CHAT-2. */
+/** What the answer tells the agent in a chat others read, as PMCP-CHAT-2 and SPC-2. */
 const SHARED_CHAT_NOTE =
-  "Others read this chat: the person's own connections work only in their private chats, never here. Say so in one sentence.";
+  "Others read this chat: here the person's own connections only take steps that bring nothing back, such as saving a draft, after the person confirms each, unless the person or the administration turned that off; reading their own data works only in their private chats. Say so in one sentence.";
 
 const NOT_OFFERED =
   "A person connects their own account only in a chat they started this turn in themselves. Tell them to ask you in their own chat.";

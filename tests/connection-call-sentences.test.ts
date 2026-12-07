@@ -77,7 +77,12 @@ const CALLED_REASONS: ConnectionCallReason[] = [
 describe("the sentence of a reason", () => {
   it("exists for every reason the call path can end with, without the machinery", () => {
     expect(
-      [...REASONS, "personal_connection_context", "personal_connection_region"].sort()
+      [
+        ...REASONS,
+        "personal_connection_context",
+        "personal_connection_region",
+        "shared_chat_not_used"
+      ].sort()
     ).toEqual(Object.keys(CONNECTION_CALL_REASONS).sort());
     for (const reason of REASONS) {
       const sentence = connectionCallSentence(reason, "Sample business");

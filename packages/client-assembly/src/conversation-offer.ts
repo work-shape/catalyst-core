@@ -13,7 +13,8 @@ import {
   HTTP_API_CONNECTOR_TYPE,
   type Catalogue,
   type OwnServerTools,
-  type PersonalConnectionTools
+  type PersonalConnectionTools,
+  type SharedChatOffer
 } from "@work-shape/catalyst-connections";
 import {
   ASK_QUESTION_TOOL_NAME,
@@ -175,6 +176,11 @@ interface ConversationOfferInput {
     workspaces?: Pick<PlatformStores["workspaces"], "getWorkspace">;
     /** A person's own settings: a tool they set to Never is not offered to their runs (OP-6). */
     userOperationSettings?: Pick<PlatformStores["userOperationSettings"], "list">;
+    /**
+     * Whether a run is a scheduled start's: it is offered none of its person's own Connections in
+     * a chat others read (SPC-2). Missing, a chat others read offers none.
+     */
+    scheduledStarts?: Pick<PlatformStores["scheduledStarts"], "isScheduledAgentRun">;
   };
   modules: ModuleSnapshot;
   /** Attached after module startup; the source drops draft and unavailable stores. */
@@ -355,8 +361,54 @@ async function ownServerToolNames(
   conversation: OfferedConversation
 ): Promise<string[]> {
   if (request.agentOwnServers !== true || !input.ownServerTools) return [];
-  const person = await ownRunPerson(input, request, conversation);
-  return person === undefined ? [] : input.ownServerTools.toolNamesOf(person);
+  const run = await personalToolsRunOf(input, request, conversation);
+  if (run === undefined) return [];
+  return inSharedChatOffer(run, await input.ownServerTools.toolNamesOf(run.person));
+}
+
+/**
+ * The person whose own Connections a run may be offered: as `ownRunPerson` in a chat no one else
+ * reads; in a chat others read (SPC-2), the sender of a turn they started themself that is no
+ * scheduled start's, with what such a chat may offer of their Connections. Nothing else.
+ */
+async function personalToolsRunOf(
+  input: ConversationOfferInput,
+  request: OfferRequest,
+  conversation: OfferedConversation
+): Promise<{ person: string; sharedChat?: SharedChatOffer } | undefined> {
+  const run = await firstPartyRunOf(input, request, conversation);
+  if (run === undefined) return undefined;
+  if (run.privateChat) return { person: run.person };
+  const scheduledStarts = input.stores.scheduledStarts;
+  if (!scheduledStarts || !input.personalConnectionTools || !request.runId) return undefined;
+  const scheduled = await scheduledStarts.isScheduledAgentRun({
+    clientInstanceId: request.clientInstanceId,
+    runId: request.runId
+  });
+  if (scheduled !== undefined) return undefined;
+  return {
+    person: run.person,
+    sharedChat: await input.personalConnectionTools.sharedChatOf(run.person)
+  };
+}
+
+/**
+ * Of a person's own tools, those a run may be offered: all in a chat no one else reads; in a chat
+ * others read (SPC-2) only an operation that answers status and ids alone, of a Connection
+ * neither the person nor the administration keeps out. Reading operations follow with SPC-3.
+ */
+function inSharedChatOffer(
+  run: { sharedChat?: SharedChatOffer },
+  toolNames: readonly string[]
+): string[] {
+  const shared = run.sharedChat;
+  if (shared === undefined) return [...toolNames];
+  return toolNames.filter((toolName) => {
+    const connection = parseConnectionOperationName(toolName)?.connection;
+    return (
+      connection !== undefined && !shared.notUsed.has(connection) && shared.statusOnly.has(toolName)
+    );
+  });
 }
 
 /**
@@ -376,18 +428,21 @@ async function personalConnectionToolNames(
   const authorizer = input.authorizer?.();
   if (setting === undefined || setting === "none" || !input.personalConnectionTools) return [];
   if (!request.user || !authorizer) return [];
-  const person = await ownRunPerson(input, request, conversation);
-  if (person === undefined) return [];
-  const sets = (await input.personalConnectionTools.toolsOf(person)).filter((set) =>
+  const run = await personalToolsRunOf(input, request, conversation);
+  if (run === undefined) return [];
+  const sets = (await input.personalConnectionTools.toolsOf(run.person)).filter((set) =>
     personalConnectionLetIn(setting, set.connection)
   );
   if (sets.length === 0) return [];
   const access = await authorizer.forActor(request.user, {
     workspaceId: conversation.collaborationWorkspaceId
   });
-  return sets
-    .filter((set) => access.authorize(CONNECTION_ACTIONS.use, set.resource).allowed)
-    .flatMap((set) => set.toolNames);
+  return inSharedChatOffer(
+    run,
+    sets
+      .filter((set) => access.authorize(CONNECTION_ACTIONS.use, set.resource).allowed)
+      .flatMap((set) => set.toolNames)
+  );
 }
 
 /**
