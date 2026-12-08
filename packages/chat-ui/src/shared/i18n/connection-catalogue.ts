@@ -55,7 +55,26 @@ export const connectionCatalogue = defineTranslations({
     "connectionCatalogue.updateKeeps":
       "The update takes the settings of version {to}. The tools stay as they are. Everyone stays signed in, unless version {to} signs in at other addresses: then each person connects again.",
     "connectionCatalogue.updateApply": "Update to version {version}",
-    "connectionCatalogue.updateChanges": "Settings that change"
+    "connectionCatalogue.updateChanges": "Settings that change",
+    "catalogueBrowse.search": "Search services",
+    "catalogueBrowse.searchPlaceholder": "Search, e.g. invoices or calendar",
+    "catalogueBrowse.category.mail": "Mail & calendar",
+    "catalogueBrowse.category.files": "Files & documents",
+    "catalogueBrowse.category.notes": "Notes & knowledge",
+    "catalogueBrowse.category.projects": "Projects & tasks",
+    "catalogueBrowse.category.crm": "CRM & sales",
+    "catalogueBrowse.category.accounting": "Finance & accounting",
+    "catalogueBrowse.category.payments": "Payments & banking",
+    "catalogueBrowse.category.databases": "Databases",
+    "catalogueBrowse.category.other": "Other",
+    "catalogueBrowse.noneOwn":
+      "No service matches “{search}”. If your service offers an MCP server, you can add it by its address.",
+    "catalogueBrowse.noneOwnHere":
+      "No service matches “{search}”. If your service offers an MCP server, enter its address below.",
+    "catalogueBrowse.noneManage":
+      "No service matches “{search}”. You can connect any other service as an MCP server or a REST API.",
+    "catalogueBrowse.offersTitle": "Connect a service",
+    "catalogueBrowse.offersText": "Pick your service and sign in with your own account."
   },
   de: {
     "connectionCatalogue.installTitle": "Dienste hinzufügen",
@@ -110,6 +129,25 @@ export const connectionCatalogue = defineTranslations({
     "connectionCatalogue.updateKeeps":
       "Die Aktualisierung übernimmt die Einstellungen von Version {to}. Die Tools bleiben, wie sie sind. Alle bleiben angemeldet, außer Version {to} meldet über andere Adressen an: Dann verbindet sich jede Person neu.",
     "connectionCatalogue.updateApply": "Auf Version {version} aktualisieren",
-    "connectionCatalogue.updateChanges": "Einstellungen, die sich ändern"
+    "connectionCatalogue.updateChanges": "Einstellungen, die sich ändern",
+    "catalogueBrowse.search": "Dienste durchsuchen",
+    "catalogueBrowse.searchPlaceholder": "Suchen, z. B. Rechnungen oder Kalender",
+    "catalogueBrowse.category.mail": "E-Mail & Kalender",
+    "catalogueBrowse.category.files": "Dateien & Dokumente",
+    "catalogueBrowse.category.notes": "Notizen & Wissen",
+    "catalogueBrowse.category.projects": "Projekte & Aufgaben",
+    "catalogueBrowse.category.crm": "CRM & Vertrieb",
+    "catalogueBrowse.category.accounting": "Finanzen & Buchhaltung",
+    "catalogueBrowse.category.payments": "Zahlungen & Banking",
+    "catalogueBrowse.category.databases": "Datenbanken",
+    "catalogueBrowse.category.other": "Sonstiges",
+    "catalogueBrowse.noneOwn":
+      "Kein Dienst passt zu „{search}“. Bietet dein Dienst einen MCP-Server an, kannst du ihn über seine Adresse hinzufügen.",
+    "catalogueBrowse.noneOwnHere":
+      "Kein Dienst passt zu „{search}“. Bietet dein Dienst einen MCP-Server an, gib unten seine Adresse ein.",
+    "catalogueBrowse.noneManage":
+      "Kein Dienst passt zu „{search}“. Jeden anderen Dienst kannst du als MCP-Server oder REST-API verbinden.",
+    "catalogueBrowse.offersTitle": "Dienst verbinden",
+    "catalogueBrowse.offersText": "Wähl deinen Dienst und melde dich mit deinem eigenen Konto an."
   }
 });

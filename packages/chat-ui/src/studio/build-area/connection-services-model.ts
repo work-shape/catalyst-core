@@ -32,11 +32,17 @@ export interface ServiceCard {
   title: CatalogueEntryOffer["title"];
   description: CatalogueEntryOffer["description"];
   mark: CatalogueEntryOffer["mark"];
+  /** The heading the card stands under. */
+  category: CatalogueEntryOffer["category"];
+  /** The `service` of its Connections, which a search finds it by as well. */
+  service: string;
   /** What the entry brings. */
   parts: readonly CataloguePartName[];
   status: ServiceCardStatus;
   /** Absent for an entry that opens nothing. */
   action?: ServiceCardAction;
+  /** It opens nothing, so it stands after the cards of its heading that do. */
+  last?: true;
 }
 
 /** A Connection of the list, as far as a card reads it. */
@@ -67,12 +73,14 @@ export function serviceCards(input: {
       title: entry.title,
       description: entry.description,
       mark: entry.mark,
+      category: entry.category,
+      service: entry.service,
       parts: entry.parts.map((part) => part.part)
     };
     if (installed) {
       return { ...shown, status: "installed", action: { kind: "open", name: installed.name } };
     }
-    if (!entry.offered) return { ...shown, status: "not-offered" };
+    if (!entry.offered) return { ...shown, status: "not-offered", last: true };
     return { ...shown, status: "start", action: { kind: "install", entry: entry.id } };
   });
   return [

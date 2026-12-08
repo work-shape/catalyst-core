@@ -10249,7 +10249,11 @@
                             "enum": [
                               "mail",
                               "files",
+                              "notes",
+                              "projects",
+                              "crm",
                               "accounting",
+                              "payments",
                               "databases",
                               "other"
                             ]
@@ -32930,6 +32934,20 @@
                                       }
                                     }
                                   }
+                                ]
+                              },
+                              "category": {
+                                "type": "string",
+                                "enum": [
+                                  "mail",
+                                  "files",
+                                  "notes",
+                                  "projects",
+                                  "crm",
+                                  "accounting",
+                                  "payments",
+                                  "databases",
+                                  "other"
                                 ]
                               },
                               "mark": {

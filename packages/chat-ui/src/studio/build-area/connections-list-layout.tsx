@@ -114,6 +114,8 @@ function InstallableServices({
         if (action.kind === "open") open(action.name);
         else create(action.entry);
       }}
+      // No entry named: the dialog starts at its choice of types.
+      onOther={() => create("")}
     />
   );
 }
