@@ -57,6 +57,36 @@ function entryAt(base: string): CatalogueEntry {
   return { ...parsed, ownServer: { ...parsed.ownServer!, url: `${base}/registered/mcp` } };
 }
 
+/**
+ * An entry that names its authorization server, as Google's do: their servers answer without a
+ * challenge. The address here has no server at all, so only the entry's issuer can sign in.
+ */
+function issuerEntryAt(base: string): CatalogueEntry {
+  const parsed = parseCatalogueEntry(
+    JSON.stringify({
+      id: "sample-files",
+      version: 1,
+      service: "sample-files",
+      title: { en: "Sample files", de: "Beispieldateien" },
+      description: { en: "Your files.", de: "Deine Dateien." },
+      category: "other",
+      examplePrompts: [{ en: "Find my files.", de: "Finde meine Dateien." }],
+      mark: { color: "#325676" },
+      ownServer: {
+        url: "https://files.example.com/mcp",
+        signIn: "oauth",
+        managedClient: "sample",
+        issuer: "https://accounts.example.com"
+      }
+    }),
+    "sample-files/entry.yaml"
+  );
+  return {
+    ...parsed,
+    ownServer: { ...parsed.ownServer!, url: `${base}/silent/mcp`, issuer: `${base}/registered` }
+  };
+}
+
 let world: OAuthWorld;
 let carol: string;
 
@@ -64,7 +94,7 @@ beforeAll(async () => {
   world = await createOAuthWorld({
     plainPeople: true,
     managedClient: "sample",
-    catalogue: (base) => [entryAt(base)]
+    catalogue: (base) => [entryAt(base), issuerEntryAt(base)]
   });
   carol = await world.signIn("carol");
 }, 60_000);
@@ -153,6 +183,32 @@ describe("an own server on the operator's managed client", () => {
       subject: `user:${userId}`
     });
     expect(binding?.state).toBe("needs_reconnect");
+  });
+
+  it("signs in at the entry's authorization server where the server names none", async () => {
+    const url = `${world.sample}/silent/mcp`;
+    const added = await put("carol-files", {
+      ...own("carol-files", url),
+      service: "sample-files",
+      settings: { url, oauth: { managedClient: "sample", issuer: `${world.sample}/registered` } }
+    });
+    expect(added.statusCode, added.body).toBe(200);
+
+    const started = await world.start("carol-files", carol);
+    expect(started.status, JSON.stringify(started.body)).toBe(200);
+    const authorizationUrl = new URL(startSchema.parse(started.body).authorizationUrl);
+    expect(authorizationUrl.pathname).toBe("/registered/authorize");
+    expect(authorizationUrl.searchParams.get("client_id")).toBe(REST_CLIENT_ID);
+    expect(authorizationUrl.searchParams.get("resource")).toBe(url);
+  });
+
+  it("refuses an issuer or endpoint hosts on an own server without the managed client", async () => {
+    const url = `${world.sample}/silent/mcp`;
+    const answer = await put("carol-loose", {
+      ...own("carol-loose", url),
+      settings: { url, oauth: { issuer: `${world.sample}/registered` } }
+    });
+    expect(answer.statusCode).toBe(422);
   });
 
   it("refuses the managed client at another address than the entry's", async () => {

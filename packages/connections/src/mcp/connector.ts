@@ -31,6 +31,8 @@ import { resourceAllowed } from "../oauth/checks";
 import { createOAuthFetch } from "../oauth/fetch";
 import {
   NO_MANAGED_OAUTH_CLIENTS,
+  oauthEndpointHostSchema,
+  oauthIssuerSchema,
   refuseUnavailableManagedClient,
   type ManagedOAuthClients
 } from "../oauth/managed-clients";
@@ -89,7 +91,9 @@ export const MCP_OAUTH_MAX_SCOPES = 64;
  * The sign-in of the auth scheme `oauth`. `clientId` is a client the provider issued
  * (pre-registered), `managedClient` the operator's managed client of that id (MS-APP-1); with
  * neither the platform registers one where the server offers that. `scopes` are the scopes
- * asked for; without them those the server names.
+ * asked for; without them those the server names. Only with a managed client, `issuer` is the
+ * authorization server, taken without discovery, and `endpointHosts` the further hosts its
+ * token and revocation endpoints may be on (CATX-8).
  */
 const oauthSettingsSchema = z
   .object({
@@ -109,13 +113,24 @@ const oauthSettingsSchema = z
           .regex(/^[\x21\x23-\x5b\x5d-\x7e]+$/u, "must be a scope name without spaces or quotes")
       )
       .max(MCP_OAUTH_MAX_SCOPES)
-      .optional()
+      .optional(),
+    issuer: oauthIssuerSchema.optional(),
+    endpointHosts: z.array(oauthEndpointHostSchema).min(1).max(4).optional()
   })
   .strict()
   .refine((oauth) => oauth.clientId === undefined || oauth.managedClient === undefined, {
     message: "A sign-in names a client id or a managed client, not both",
     path: ["managedClient"]
-  });
+  })
+  .refine(
+    (oauth) =>
+      oauth.managedClient !== undefined ||
+      (oauth.issuer === undefined && oauth.endpointHosts === undefined),
+    {
+      message: "An issuer and endpoint hosts go with a managed client",
+      path: ["issuer"]
+    }
+  );
 
 /**
  * `headerName` is the header the key goes into under the auth scheme `header`. `oauth` is the

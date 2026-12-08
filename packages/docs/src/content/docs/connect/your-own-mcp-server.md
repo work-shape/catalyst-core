@@ -151,8 +151,12 @@ ownServer:
   signIn: oauth
   managedClient: drive # a key of infrastructure.oauthClients
   scopes: [drive.readonly] # optional; left out, those the server names
+  issuer: https://accounts.example.com # optional; the sign-in goes there without discovery
+  endpointHosts: [oauth2.example.com] # optional; further hosts of its token and revocation endpoints
 ```
 
-Each person signs in with that client; the client's redirect URI is the instance's one callback, `<publicUrl>/api/v1/connections/oauth/callback`. An instance without the client does not show the tile. A person's server names the client only at the entry's address and scopes.
+Each person signs in with that client; the client's redirect URI is the instance's one callback, `<publicUrl>/api/v1/connections/oauth/callback`. An instance without the client does not show the tile. A person's server names the client only at the entry's address, scopes, issuer and hosts.
+
+`issuer` is for a server that answers without asking for a sign-in, so nothing points to its authorization server: the person still signs in, at that issuer. The token and revocation endpoints must be on the server's host, the issuer's, or a host `endpointHosts` names. Both go only with `managedClient`, and every request still passes the egress rules.
 
 The entry is a starting point for the person, nothing more. It holds no credential and adds no host to `egress.allow`: the rules above judge its address like any other. It grants no right and sets no **Always allow**. `effect: changing` makes a tool the server calls read-only start as changing and unticked. `effect: reading` never ticks a tool the server does not mark read-only: it stays changing and unticked, with a note, and the person chooses. Each server a person adds from a tile is still theirs alone, under every rule on this page.

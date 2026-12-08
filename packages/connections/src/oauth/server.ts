@@ -52,6 +52,11 @@ export async function checkedServer(input: {
   issuer: string;
   /** The origin of the Connection's server: scheme, host and port. */
   connectionOrigin: string;
+  /**
+   * Further https hosts the token and revocation endpoints may be on: only those a managed
+   * client's settings name, which an entry fixes (Google's are on `oauth2.googleapis.com`).
+   */
+  endpointHosts?: readonly string[];
   fetch: OAuthFetch;
 }): Promise<OAuthServerMetadata> {
   const { port, issuer, fetch } = input;
@@ -77,7 +82,12 @@ export async function checkedServer(input: {
       "the authorization server offers no authorization code"
     );
   }
-  if (serverEndpointsOutside(server, [input.connectionOrigin, issuer]) !== undefined) {
+  const origins = [
+    input.connectionOrigin,
+    issuer,
+    ...(input.endpointHosts ?? []).map((host) => `https://${host}`)
+  ];
+  if (serverEndpointsOutside(server, origins) !== undefined) {
     throw connectionOAuthError(
       "oauth_discovery_failed",
       "the authorization server names a token, registration or revocation endpoint on another host than its own or the Connection's"

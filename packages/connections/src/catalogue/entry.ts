@@ -25,6 +25,7 @@ import {
 import { z } from "zod";
 import { oauthEntrySchema, oauthScopesSchema } from "../http-api/oauth-settings";
 import { MCP_TRANSPORT_HEADER_NAMES } from "../mcp/client";
+import { oauthEndpointHostSchema, oauthIssuerSchema } from "../oauth/managed-clients";
 
 // A catalogue entry (CAT-1): data about one outside service, with up to two parts, `tools` for
 // agents and `source` for a Knowledge Base. Each part installs one ordinary Connection. An
@@ -415,6 +416,12 @@ const ownServerSchema = z
     signIn: z.enum(OWN_SERVER_SIGN_INS),
     managedClient: z.string().regex(MANAGED_OAUTH_CLIENT_PATTERN).optional(),
     scopes: oauthScopesSchema.optional(),
+    /**
+     * Only with a managed client: the authorization server, for a server that answers without
+     * a challenge (Google's), and the further hosts its token and revocation endpoints are on.
+     */
+    issuer: oauthIssuerSchema.optional(),
+    endpointHosts: z.array(oauthEndpointHostSchema).min(1).max(4).optional(),
     /** Only with `token`: where the person gets one, and the header it goes in. */
     token: z
       .object({
@@ -470,7 +477,13 @@ const ownServerSchema = z
   .refine((part) => part.scopes === undefined || part.managedClient !== undefined, {
     message: "Fixed scopes go with a managed OAuth client",
     path: ["scopes"]
-  });
+  })
+  .refine(
+    (part) =>
+      part.managedClient !== undefined ||
+      (part.issuer === undefined && part.endpointHosts === undefined),
+    { message: "An issuer and endpoint hosts go with a managed OAuth client", path: ["issuer"] }
+  );
 
 export const catalogueEntrySchema = z
   .object({

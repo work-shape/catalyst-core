@@ -32996,6 +32996,15 @@
                                     "items": {
                                       "type": "string"
                                     }
+                                  },
+                                  "issuer": {
+                                    "type": "string"
+                                  },
+                                  "endpointHosts": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
                                   }
                                 },
                                 "required": [

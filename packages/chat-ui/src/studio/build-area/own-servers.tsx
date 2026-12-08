@@ -536,6 +536,9 @@ export function OwnServerAddDialog({
     }
     // An entry that takes a token goes to it once the host answered and is admitted.
     if (entryToken && (step === "sign_in" || step === "no_sign_in")) step = "token";
+    // An entry on the operator's managed client signs in, though the server answered without
+    // asking for it: Google's servers answer the probe and refuse only the calls.
+    if (entry?.oauth !== undefined && step === "no_sign_in") step = "sign_in";
     if (step !== "sign_in" && step !== "token") {
       await discard();
       setAddressError(t(PROBE_REFUSALS[step], { host }));

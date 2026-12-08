@@ -280,9 +280,16 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
   function serverOf(
     asked: string,
     connectionOrigin: string,
-    fetch: OAuthFetch
+    fetch: OAuthFetch,
+    endpointHosts?: readonly string[]
   ): Promise<OAuthServerMetadata> {
-    return checkedServer({ port, issuer: asked, connectionOrigin, fetch });
+    return checkedServer({
+      port,
+      issuer: asked,
+      connectionOrigin,
+      ...(endpointHosts === undefined ? {} : { endpointHosts }),
+      fetch
+    });
   }
 
   async function refused(
@@ -391,8 +398,20 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
     const { connection, keyring, origin, resourceUrl, fetch } = starting;
     const { signIn, settings, target, redirect, publicUrl, audit, userId, signal } = input;
     const chosen = signIn.oauthSettings(settings);
-    const challenge = await signIn.challenge({ target, settings, signal });
     const connectionOrigin = new URL(resourceUrl).origin;
+    // A managed client's entry names its authorization server (Google's servers answer without
+    // a challenge): nothing is discovered, and the client is the operator's.
+    if (chosen.issuer !== undefined && chosen.clientId !== undefined) {
+      const server = await serverOf(chosen.issuer, connectionOrigin, fetch, chosen.endpointHosts);
+      return {
+        server,
+        scopes: [...(chosen.scopes ?? [])],
+        client: { clientId: chosen.clientId },
+        resource: resourceUrl,
+        sendsResource: true
+      };
+    }
+    const challenge = await signIn.challenge({ target, settings, signal });
     // The challenge is the server's answer, so the metadata it names is on the server's origin.
     if (
       challenge?.resourceMetadataUrl !== undefined &&
