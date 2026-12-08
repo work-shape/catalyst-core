@@ -65,10 +65,16 @@ export const DRAFT_ATTACHMENTS_MAX_BYTES = 25 * 1024 * 1024;
 const SECTION = /^[1-9]\d{0,4}(?:\.[1-9]\d{0,4}){0,9}$/u;
 
 const PRINTABLE = /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u;
+/**
+ * Checked in code, not as a JSON Schema `pattern`: OpenAI's function schemas refuse `\p{…}`
+ * classes, and a refused schema fails every turn that offers the tool.
+ */
+const printable = (value: string) => PRINTABLE.test(value);
+const PRINTABLE_MESSAGE = { message: "No control character or line break" };
 const DAY = /^\d{4}-\d{2}-\d{2}(?:T[0-9:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/u;
 const HANDLE = /^[A-Za-z0-9_-]+$/u;
 
-const term = z.string().min(1).max(SEARCH_TERM_MAX_CHARS).regex(PRINTABLE);
+const term = z.string().min(1).max(SEARCH_TERM_MAX_CHARS).refine(printable, PRINTABLE_MESSAGE);
 const day = z
   .string()
   .regex(DAY)
@@ -80,7 +86,7 @@ const searchInputSchema = z.strictObject({
     .string()
     .min(1)
     .max(200)
-    .regex(PRINTABLE)
+    .refine(printable, PRINTABLE_MESSAGE)
     .optional()
     .describe("One of the Connection's folders. The first one where left out."),
   from: term.optional().describe("Text the sender's name or address contains."),
@@ -138,7 +144,7 @@ const createDraftInputSchema = z.strictObject({
     .string()
     .min(1)
     .max(SUBJECT_MAX_CHARS)
-    .regex(PRINTABLE)
+    .refine(printable, PRINTABLE_MESSAGE)
     .optional()
     .describe(
       "The subject. Needed for a new draft; left out, a reply is Re: and a forward Fwd: with the original's subject."
@@ -196,7 +202,7 @@ const moveInputSchema = z.strictObject({
     .string()
     .min(1)
     .max(FOLDER_NAME_MAX_CHARS)
-    .regex(PRINTABLE)
+    .refine(printable, PRINTABLE_MESSAGE)
     .describe("The folder to move it to, as list_folders names it.")
 });
 
@@ -215,7 +221,7 @@ const createFolderInputSchema = z.strictObject({
     .string()
     .min(1)
     .max(FOLDER_NAME_MAX_CHARS)
-    .regex(PRINTABLE)
+    .refine(printable, PRINTABLE_MESSAGE)
     .refine((name) => name.trim() === name && !/[*%]/u.test(name), {
       message: "One folder name, without * or % and without a space at its start or end"
     })
@@ -224,7 +230,7 @@ const createFolderInputSchema = z.strictObject({
     .string()
     .min(1)
     .max(FOLDER_NAME_MAX_CHARS)
-    .regex(PRINTABLE)
+    .refine(printable, PRINTABLE_MESSAGE)
     .optional()
     .describe("The folder to create it in, as list_folders names it. Left out, at the top.")
 });
