@@ -7,6 +7,13 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.59 — 2026-12-08
+
+### Fixed
+
+- **Connections:** a mailbox Connection's tools work with OpenAI and Azure OpenAI models. Their inputs no longer carry `\p{…}` patterns, which those providers refuse, so every turn that offered the tools failed.
+- **Chat interface:** the page preview of an attached presentation or document that a capability prepares first (document processing) now starts when the attachment turns ready. Before, the upload answered while the attachment was still being prepared, so no preview started until the side panel opened.
+
 ## 0.8.0-rc.58 — 2026-12-07
 
 ### Added
