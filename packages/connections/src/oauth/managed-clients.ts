@@ -39,7 +39,7 @@ export interface ManagedOAuthClients {
 
 /**
  * The authorization server a managed client's entry names (CATX-8), as its metadata's
- * `issuer` says it, such as `https://accounts.google.com`: an `https` address, or plain `http`
+ * `issuer` says it: an `https` address, or plain `http`
  * on the machine itself as a local server under test, with no user, query, fragment or
  * trailing slash.
  */
@@ -57,15 +57,15 @@ export const oauthIssuerSchema = z
       url.search === "" &&
       url.hash === ""
     );
-  }, "must be the issuer's https address, such as https://accounts.google.com, without a trailing slash");
+  }, "must be the issuer's https address, without a trailing slash");
 
-/** A further host a managed client's token and revocation endpoints are on, such as `oauth2.googleapis.com`. */
+/** A further host a managed client's token and revocation endpoints are on, such as `oauth2.example.com`. */
 export const oauthEndpointHostSchema = z
   .string()
   .max(253)
   .regex(
     /^(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u,
-    "must be a lower-case host name such as oauth2.googleapis.com"
+    "must be a lower-case host name such as oauth2.example.com"
   );
 
 /** An instance without managed clients: every part installs with the customer's own app. */
