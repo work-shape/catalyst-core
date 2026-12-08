@@ -38,6 +38,9 @@ export function jobAdminQueryPlanTests(volume: 50_000 | 500_000) {
         // not written it yet when the vacuum below runs, so it would leave every page unmarked,
         // and the planner then counts from the table. The rows are committed synchronously here.
         await sql`set synchronous_commit = on`;
+        // The reset between tests deletes rows and keeps a table's pages; vacuum would count
+        // the earlier tests' pages here. The queue starts from fresh files, as in production.
+        await sql`truncate platform_jobs`;
         // Mostly succeeded jobs, as after a week of work, over ten kinds.
         await sql`
         insert into platform_jobs (
