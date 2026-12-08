@@ -12,8 +12,10 @@ import {
   toAiSdkMessageRepository,
   toAttachmentFilePart,
   toUiMessages,
-  type AssistantUiActiveRun
+  type AssistantUiActiveRun,
+  type PrivatePartsView
 } from "./assistant-ui-adapter";
+import { useEmbeddedSession } from "../../shared/embedded-session";
 import { createToolSurfacePanelEntry } from "../tools/tool-surface-card";
 import { useToolDisplayPanel } from "../tools/tool-display-panel";
 import { dedupeToolSurfaceRefs, readToolSurfaceRefs } from "../tools/tool-surfaces";
@@ -55,23 +57,44 @@ import { QueuedSendBridge } from "./queued-send-bridge";
 
 export function AssistantRuntimePanel({ chat }: { chat: SelectedChatModel }) {
   const { activeRun, completedRunProjections, messages, selectedConversationId } = chat;
+  const viewerId = chat.followUpSource.currentUserId;
+  const runOwner = activeRun?.run.ownerUserId;
+  const runInput = activeRun?.run.inputMessageId;
+  const runSenderLabel = runInput === undefined ? undefined : chat.runSenders.get(runInput)?.label;
+  // In a chat others read, what a run brings back from its sender's own Connections is shown
+  // to the sender alone, in their own session, until they share it (SPC-3).
+  const ownSession = !useEmbeddedSession();
+  const privateParts = useMemo(
+    (): PrivatePartsView => ({
+      parts: chat.privateParts,
+      viewerId,
+      ownSession,
+      ...(runOwner === undefined
+        ? {}
+        : {
+            activeRunSender: {
+              userId: runOwner,
+              ...(runSenderLabel === undefined ? {} : { label: runSenderLabel })
+            }
+          })
+    }),
+    [chat.privateParts, ownSession, runOwner, runSenderLabel, viewerId]
+  );
   const initialMessages = useMemo(
-    () => toUiMessages(messages ?? [], activeRun, completedRunProjections),
-    [activeRun, completedRunProjections, messages]
+    () => toUiMessages(messages ?? [], activeRun, completedRunProjections, privateParts),
+    [activeRun, completedRunProjections, messages, privateParts]
   );
   const messageSnapshotKey = useMemo(
-    () => createMessageSnapshotKey(messages ?? [], activeRun, completedRunProjections),
-    [activeRun, completedRunProjections, messages]
+    () =>
+      createMessageSnapshotKey(messages ?? [], activeRun, completedRunProjections, privateParts),
+    [activeRun, completedRunProjections, messages, privateParts]
   );
   const runtimeKey = selectedConversationId ?? "new";
   // Outlives the keyed pane so the composer can settle from its start page position.
   const startComposerRef = useRef<StartComposerPosition | undefined>(undefined);
 
   // In a chat others read, a run's confirmations are its sender's alone (SPC-2).
-  const viewerId = chat.followUpSource.currentUserId;
-  const runOwner = activeRun?.run.ownerUserId;
-  const runInput = activeRun?.run.inputMessageId;
-  const otherLabel = runInput === undefined ? undefined : chat.runSenders.get(runInput)?.label;
+  const otherLabel = runSenderLabel;
   const otherDecider = useMemo(
     () =>
       runOwner !== undefined && viewerId !== undefined && runOwner !== viewerId

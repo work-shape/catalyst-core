@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ApiClient,
   ConversationThreadSnapshot,
@@ -10,6 +10,7 @@ import {
   controllerStateForConversation,
   createControllerStateFromSnapshot,
   createInitialControllerState,
+  ownPrivatePartMayHaveOpened,
   resolveRunConnectionTarget,
   staleThreadReread,
   type ConversationControllerState,
@@ -26,6 +27,11 @@ export interface UseConversationControllerInput {
   snapshotLoading: boolean;
   snapshotError: unknown;
   refreshSnapshot: (conversationId: string) => Promise<unknown>;
+  /**
+   * The viewer, in a chat others read: their own run there may open a private part (SPC-3),
+   * which the thread is read again for. Nothing in a chat one person reads.
+   */
+  ownPrivatePartsOf?: string | undefined;
   onTerminalObservation?: (observation: RunObservation) => void;
   onToolCallCompleted?: (conversationId: string) => void;
   onConversationRenamed?: (conversationId: string) => void;
@@ -39,6 +45,7 @@ export function useConversationController({
   snapshotLoading,
   snapshotError,
   refreshSnapshot,
+  ownPrivatePartsOf,
   onTerminalObservation,
   onToolCallCompleted,
   onConversationRenamed
@@ -100,6 +107,12 @@ export function useConversationController({
     }
   }, [conversationId, enabled, snapshot, snapshotError, snapshotLoading, snapshotRunKey]);
 
+  // What the stream's handler reads of the page's state as it stands now.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const ownPrivatePartsOfRef = useRef(ownPrivatePartsOf);
+  ownPrivatePartsOfRef.current = ownPrivatePartsOf;
+
   const activeRunConnection = useMemo<RunConnectionTarget | undefined>(
     () => resolveRunConnectionTarget({ conversationId, enabled, snapshot, state }),
     [conversationId, enabled, snapshotRunKey, state.activeRun?.run.id, state.activeRun?.run.status]
@@ -121,6 +134,12 @@ export function useConversationController({
         }));
       },
       applyObservation: (observation) => {
+        if (
+          ownPrivatePartMayHaveOpened(stateRef.current, observation, ownPrivatePartsOfRef.current)
+        ) {
+          // The stream goes on; the thread says whether, and where, the part began.
+          refreshSnapshot(observation.conversationId).catch(() => undefined);
+        }
         let refreshRequired = false;
         setState((current) => {
           const applied = applyRunObservationToControllerState(current, observation);

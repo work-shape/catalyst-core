@@ -37,6 +37,7 @@ export {
   stabilizeThreadListState,
   useCatalystChatRuntime
 } from "../../../packages/chat-ui/src/chat/assistant/chat-runtime";
+export { privatePartOf } from "../../../packages/chat-ui/src/chat/assistant/private-part-view";
 export { useComposerFocusRequest } from "../../../packages/chat-ui/src/chat/assistant/composer-focus-request";
 export { ContextIndicator } from "../../../packages/chat-ui/src/chat/assistant/context-indicator";
 export { QueuedSendBridge } from "../../../packages/chat-ui/src/chat/assistant/queued-send-bridge";
