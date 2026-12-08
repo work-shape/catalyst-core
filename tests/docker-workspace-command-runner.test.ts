@@ -26,6 +26,7 @@ import {
   RUNNER_USER_ID,
   WorkspaceCommandService,
   WRITE_QUOTA_COPIER_SCRIPT,
+  WRITE_QUOTA_FILL_SCRIPT,
   workspaceWriteQuota,
   type DockerCommandClient,
   type DockerCommandRunInput,
@@ -144,7 +145,7 @@ describe("a command with a write quota", () => {
   const quota = { bytes: 10 * 1024 * 1024, inodes: 1_000 };
   const user = { uid: RUNNER_USER_ID, gid: RUNNER_GROUP_ID, receivesWorkspace: false };
   const volumeMount = (target: string) =>
-    `type=volume,source=cmd-quota,target=${target},volume-driver=local,volume-opt=type=tmpfs,volume-opt=device=tmpfs,"volume-opt=o=size=10485760,nr_inodes=1000,uid=${RUNNER_USER_ID},gid=${RUNNER_GROUP_ID},mode=0700,nosuid,nodev"`;
+    `type=volume,source=cmd-quota,target=${target},volume-driver=local,volume-opt=type=tmpfs,volume-opt=device=tmpfs,volume-nocopy,"volume-opt=o=size=10485760,nr_inodes=1000,uid=${RUNNER_USER_ID},gid=${RUNNER_GROUP_ID},mode=0700,nosuid,nodev"`;
 
   it("writes its workspace and project folder to a volume in memory of the quota's size, and nothing of the worker's disk", () => {
     const input = dockerProcessInput({
@@ -158,10 +159,22 @@ describe("a command with a write quota", () => {
     );
 
     expect(invocation.quotaVolume).toBe("cmd-quota");
-    expect(mountsOf(invocation.args)).toEqual([volumeMount("/workspace")]);
-    expect(invocation.args.join("\n")).not.toContain("/host/");
+    // The worker's directories only read-only: the command copies them in as its own process,
+    // so what the volume holds counts against the command's memory.
+    expect(mountsOf(invocation.args)).toEqual([
+      volumeMount("/workspace"),
+      "type=bind,source=/host/workspace,target=/catalyst-source/workspace,readonly",
+      "type=bind,source=/host/project-snapshot,target=/catalyst-source/project,readonly"
+    ]);
+    expect(invocation.args.slice(-4)).toEqual([
+      "-c",
+      WRITE_QUOTA_FILL_SCRIPT,
+      input.command.command,
+      "/workspace"
+    ]);
+    expect(invocation.args[invocation.args.indexOf("--workdir") + 1]).toBe("/workspace");
 
-    // The copier alone binds the worker's directories, to fill the volume and empty it.
+    // The copier alone writes the worker's directories, to empty them and copy the volume back.
     const copier = createDockerCopierInvocation(
       input,
       { image: "runner:test", runnerUser: user },
@@ -186,6 +199,8 @@ describe("a command with a write quota", () => {
         `${RUNNER_USER_ID}:${RUNNER_GROUP_ID}`
       ])
     );
+    // It writes nothing into the volume, so its memory does not grow with the quota.
+    expect(copier.args[copier.args.indexOf("--memory") + 1]).toBe(String(256 * 1024 * 1024));
     expect(copier.args.at(-1)).toBe(WRITE_QUOTA_COPIER_SCRIPT);
 
     // A command with limits of its own keeps its scratch directory and has no volume.
@@ -222,7 +237,7 @@ describe("a command with a write quota", () => {
     expect(engine.removedVolumes).toEqual(["cmd-quota"]);
   });
 
-  it("does not start a command whose workspace does not fit the quota", async () => {
+  it("does not start a command whose copier does not ask for it", async () => {
     const engine = new QuotaEngine({ copierExit: 3, askToRun: false });
     const result = await engine.executor().execute(dockerProcessInput({ writeQuota: quota }));
 
@@ -230,6 +245,16 @@ describe("a command with a write quota", () => {
     expect(result.spawnError?.message).toContain(
       "could not be placed in the command's write limit"
     );
+    expect(engine.removedVolumes).toEqual(["cmd-quota"]);
+  });
+
+  it("keeps nothing of a command whose workspace was not copied in whole", async () => {
+    const engine = new QuotaEngine({ copierExit: 6, commandExit: 1 });
+    const result = await engine.executor().execute(dockerProcessInput({ writeQuota: quota }));
+
+    expect(engine.started).toEqual(["cmd-quota-copy", "cmd"]);
+    expect(result.exitCode).toBe(1);
+    expect(result.spawnError?.message).toContain("nothing the command wrote was kept");
     expect(engine.removedVolumes).toEqual(["cmd-quota"]);
   });
 
@@ -560,7 +585,9 @@ class QuotaEngine implements DockerCommandClient {
   readonly started: string[] = [];
   readonly removedVolumes: string[] = [];
 
-  constructor(private readonly options: { copierExit: number; askToRun?: boolean }) {}
+  constructor(
+    private readonly options: { copierExit: number; askToRun?: boolean; commandExit?: number }
+  ) {}
 
   executor(): DockerWorkspaceCommandProcessExecutor {
     return new DockerWorkspaceCommandProcessExecutor({
@@ -573,7 +600,9 @@ class QuotaEngine implements DockerCommandClient {
 
   async run(input: DockerCommandRunInput): Promise<ProcessResult> {
     this.started.push(input.containerName);
-    if (!input.requests) return processResult({ exitCode: 0, stdoutPreview: "ran" });
+    if (!input.requests) {
+      return processResult({ exitCode: this.options.commandExit ?? 0, stdoutPreview: "ran" });
+    }
     if (this.options.askToRun ?? true) {
       expect(await input.requests.answer("ready")).toBe("copy");
     }
@@ -626,7 +655,56 @@ describe.skipIf(!runnerImage)("a command in the runner image", () => {
     expect(file.output?.contentPreview?.trim()).toBe(String(expected.uid));
     // And removed it: nothing of the command is left under the worker's directory.
     expect(await readdir(harness.commandsDirectory)).toEqual([]);
+
+    // The next command finds the file in its copy of the workspace, in the directory it names,
+    // and the mark of a whole copy never becomes a workspace file.
+    const again = await harness.exec("cat who.txt && touch more.txt", { cwd: "reports" });
+    if (again.status !== "success" || !again.output) {
+      throw new Error(`The second command did not run: ${JSON.stringify(again)}`);
+    }
+    expect(again.output).toMatchObject({ status: "completed", exitCode: 0 });
+    expect(again.output.stdoutPreview.trim()).toBe(String(expected.uid));
+    const more = await harness.service.readFile({ path: "reports/more.txt" }, harness.context);
+    expect(more.status).toBe("success");
+    const mark = await harness.service.readFile(
+      { path: ".catalyst-workspace-copied" },
+      harness.context
+    );
+    expect(mark.status).not.toBe("success");
   }, 120_000);
+
+  it("holds the workspace it copies in to the command's memory, and keeps nothing where it does not fit", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "catalyst-quota-memory-"));
+    cleanupDirectories.push(directory);
+    // Larger than the command's memory and the same again of swap, which the engine allows.
+    const large = Buffer.alloc(200 * 1024 * 1024, 1);
+    await writeFile(join(directory, "large.bin"), large);
+    const executor = new DockerWorkspaceCommandProcessExecutor({
+      image: runnerImage ?? "",
+      networkMode: "none",
+      memoryBytes: 64 * 1024 * 1024
+    });
+
+    const result = await executor.execute({
+      command: {
+        id: "quota-memory",
+        command: "echo ran > ran.txt && echo ran",
+        limits: { timeoutSeconds: 120 }
+      },
+      workspaceDirectory: directory,
+      workspaceCwd: ".",
+      cwd: directory,
+      tempDirectory: join(directory, "tmp"),
+      env: {},
+      writeQuota: { bytes: 512 * 1024 * 1024, inodes: 1_000 }
+    });
+
+    expect(result.stdoutPreview).not.toContain("ran");
+    expect(result.spawnError?.message).toContain("nothing the command wrote was kept");
+    // The worker's directory is as the worker left it.
+    expect((await readdir(directory)).sort()).toEqual(["large.bin"]);
+    expect((await readFile(join(directory, "large.bin"))).equals(large)).toBe(true);
+  }, 180_000);
 
   it("cannot write past its write quota while it runs, and another workspace keeps working", async () => {
     const container = runnerContainer(runnerImage ?? "");
@@ -730,8 +808,8 @@ async function createDockerHarness(input: {
     context,
     fakeDocker,
     commandsDirectory,
-    async exec(command: string) {
-      return service.exec({ command }, context);
+    async exec(command: string, options: { cwd?: string } = {}) {
+      return service.exec({ command, ...options }, context);
     },
     /** A second chat of the same instance, with a workspace of its own. */
     async otherChat() {
