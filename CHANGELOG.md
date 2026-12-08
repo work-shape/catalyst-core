@@ -7,6 +7,12 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.61 — 2026-12-08
+
+### Fixed
+
+- **Workspace commands:** the command's container now copies its workspace into its write quota itself, from a read-only view, so the files count against the command's own memory limit and the host's memory budget for commands holds. In 0.8.0-rc.60 the copier held them outside that budget. A workspace that does not fit ends the command before it runs and keeps nothing; the copier copies back only a workspace that was copied in whole, and has 256 MiB of memory.
+
 ## 0.8.0-rc.60 — 2026-12-08
 
 ### Fixed
