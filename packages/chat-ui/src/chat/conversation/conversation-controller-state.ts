@@ -423,9 +423,11 @@ function withPrivatePartRead(
 }
 
 /**
- * Whether the run's private part may have just opened, unseen by its sender's page: a call of
- * a Connection starts in the viewer's own run, in a chat others read, and no part is known. A
- * run opens its part before the first reading call of its sender's own Connection.
+ * Whether the run's private part may have opened, unseen by its sender's page: the viewer's
+ * own run, in a chat others read, with no part known, where a call of a Connection starts (a
+ * run opens its part before the first reading call of its sender's own Connection) or the
+ * chat holds a pending part of theirs, whose next run is private from its start and may call
+ * no Connection at all.
  */
 export function ownPrivatePartMayHaveOpened(
   state: ConversationControllerState,
@@ -434,13 +436,20 @@ export function ownPrivatePartMayHaveOpened(
 ): boolean {
   const event = observation.payload;
   const run = state.activeRun;
+  if (
+    viewerId === undefined ||
+    run?.run.id !== observation.runId ||
+    run.run.ownerUserId !== viewerId ||
+    run.projection.privatePart !== undefined
+  ) {
+    return false;
+  }
   return (
-    viewerId !== undefined &&
-    event.type === "tool_call_started" &&
-    event.toolName.startsWith(CONNECTION_OPERATION_PREFIX) &&
-    run?.run.id === observation.runId &&
-    run.run.ownerUserId === viewerId &&
-    run.projection.privatePart === undefined
+    (event.type === "tool_call_started" &&
+      event.toolName.startsWith(CONNECTION_OPERATION_PREFIX)) ||
+    (state.privateParts ?? []).some(
+      (part) => part.state === "pending" && part.owner.userId === viewerId
+    )
   );
 }
 

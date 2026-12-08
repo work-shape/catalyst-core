@@ -112,6 +112,7 @@ export function useConversationController({
   stateRef.current = state;
   const ownPrivatePartsOfRef = useRef(ownPrivatePartsOf);
   ownPrivatePartsOfRef.current = ownPrivatePartsOf;
+  const partReadUnderway = useRef(false);
 
   const activeRunConnection = useMemo<RunConnectionTarget | undefined>(
     () => resolveRunConnectionTarget({ conversationId, enabled, snapshot, state }),
@@ -135,10 +136,17 @@ export function useConversationController({
       },
       applyObservation: (observation) => {
         if (
+          !partReadUnderway.current &&
           ownPrivatePartMayHaveOpened(stateRef.current, observation, ownPrivatePartsOfRef.current)
         ) {
-          // The stream goes on; the thread says whether, and where, the part began.
-          refreshSnapshot(observation.conversationId).catch(() => undefined);
+          // The stream goes on; the thread says whether, and where, the part began. One
+          // reading at a time: until it names the part, every event of the run asks again.
+          partReadUnderway.current = true;
+          refreshSnapshot(observation.conversationId)
+            .catch(() => undefined)
+            .finally(() => {
+              partReadUnderway.current = false;
+            });
         }
         let refreshRequired = false;
         setState((current) => {
