@@ -139,6 +139,16 @@ export interface RunOperationDeps {
     /** Includes a subagent's root conversation. Rechecked whenever policy is resolved. */
     personalConversation?(id: ConversationId, runId?: AgentRunId): Promise<boolean>;
     /**
+     * Whether the agent run holds a private part (SPC-3): a call there that needs another
+     * person's approval is refused, since its payload would show them the data.
+     */
+    privatePart?(runId: AgentRunId): Promise<boolean>;
+    /**
+     * Whether the agent run holds a private part (SPC-3): a call there that needs another
+     * person's approval is refused, since its payload would show them the data.
+     */
+    privatePart?(runId: AgentRunId): Promise<boolean>;
+    /**
      * A person's own setting for an operation (OP-6), read for each call that acts for them.
      * Without it no person's setting applies.
      */

@@ -120,6 +120,11 @@ export interface ConversationOffer {
    * chat they alone read. Each search still asks the person's `knowledge_base.use`.
    */
   knowledgeBases?: readonly string[];
+  /**
+   * The run is offered its sender's own Connections in a chat others read (SPC-3): what they
+   * bring back, and everything after it, is shown to the sender alone until they share it.
+   */
+  privateParts?: true;
 }
 
 /** The release skill containing this instance's product documentation. */

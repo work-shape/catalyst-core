@@ -5,6 +5,7 @@ import {
   isModelBindingUserSelectableForAgent,
   reasoningEffortChoiceForBinding,
   getRuntimeSubjectUserId,
+  modelReaderOf,
   requirePersonalDataModelRoute,
   type AgentConfig,
   type AssetScope,
@@ -196,7 +197,8 @@ export class ModelInput {
   }> {
     const persistedMessages = await this.options.conversationHistory.listMessages({
       clientInstanceId: context.clientInstanceId,
-      conversationId: input.conversationId
+      conversationId: input.conversationId,
+      reader: modelReaderOf(context)
     });
     const history = orderApprovalDecisionsForModel(
       dropCurrentSubmittedMessage(persistedMessages, input.message.text, input.inputMessageId)

@@ -250,8 +250,8 @@ export async function requirePersonalConnectionContext(input: {
  * A call of a person's own Connection in a chat others read (SPC-2): only in a turn its sender
  * started themself in the chat they read, never in a subagent's thread or a scheduled start;
  * only where neither the person nor the administration keeps the Connection out of such chats;
- * and, until private parts are built (SPC-3), only an operation that answers status and ids.
- * Everything else is refused before the credential is resolved.
+ * an operation that answers status and ids in the open, any other only inside the run's
+ * pending private part (SPC-3). Everything else is refused before the credential is resolved.
  */
 async function requireSharedChatTurn(
   input: Parameters<typeof requirePersonalConnectionContext>[0],

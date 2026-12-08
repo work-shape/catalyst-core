@@ -118,6 +118,24 @@ export interface LocalAgentRuntimeOptions {
     personalConversation(conversationId: ConversationId, runId: AgentRunId): Promise<boolean>;
     operations: Pick<OperationRegistry, "resolve">;
   };
+  /**
+   * Private parts (SPC-3): in a chat others read, the sender's turn opens its part before it
+   * writes anything a reading call of the sender's own Connection shapes. Asked before the
+   * run's first model request without tool names (a run whose input holds a pending part of its
+   * sender is private from its start; a resumed run keeps its part), and before each step's
+   * message with the step's calls. Answers whether the run has a part. Without it no run opens
+   * one, and a reading call in a chat others read is refused at admission.
+   */
+  privateParts?: {
+    open(input: {
+      runId: AgentRunId;
+      conversationId: ConversationId;
+      context: RuntimeCallContext;
+      toolNames?: readonly string[];
+    }): Promise<boolean>;
+    /** Whether a call of the tool is refused inside a part: it writes where others read. */
+    refuses(toolName: string): Promise<boolean>;
+  };
   agentSkillChangesEnabled?: boolean;
   historyMessageLimit?: number;
   maxSteps?: number;

@@ -125,7 +125,33 @@ export class TurnLoop {
       : await this.startEntry(runId, input, context, setup, model);
     // The run's calls know where its history starts: the history tools reach what is before.
     if (entry?.historyCut) context = { ...context, historyCut: { messageId: entry.historyCut } };
-    if (entry) await this.runSteps(state, runId, input, context, setup, model, entry);
+    if (!entry) return;
+    await this.openPrivatePart(state, runId, input, context);
+    await this.runSteps(state, runId, input, context, setup, model, entry);
+  }
+
+  /**
+   * Opens the run's private part where it has to be (SPC-3): before the first model request
+   * of a run private from its start, and before the message of a step whose calls read the
+   * sender's own Connection in a chat others read.
+   */
+  private async openPrivatePart(
+    state: RunState,
+    runId: AgentRunId,
+    input: StartAgentRunInput,
+    context: RuntimeCallContext,
+    toolNames?: readonly string[]
+  ): Promise<void> {
+    const parts = this.options.privateParts;
+    if (!parts || state.holdsPrivatePart()) return;
+    if (toolNames?.length === 0) return;
+    const opened = await parts.open({
+      runId,
+      conversationId: input.conversationId,
+      context,
+      ...(toolNames ? { toolNames } : {})
+    });
+    if (opened) state.notePrivatePart();
   }
 
   /** What every step of the run uses: its agent, model, tools and the start of its input. */
@@ -214,6 +240,7 @@ export class TurnLoop {
           ...(offer?.orientation ? { orientation: offer.orientation } : {}),
           ...(offer?.subject ? { subject: { ...offer, subject: offer.subject } } : {}),
           ...(offer?.projectFolder ? { projectFolder: offer.projectFolder } : {}),
+          ...(offer?.privateParts ? { privateParts: true as const } : {}),
           ...(projectInstructions ? { projectInstructions } : {})
         }
       )
@@ -976,6 +1003,14 @@ export class TurnLoop {
         content: completion.text,
         toolCalls
       });
+      // The step's message names its calls: a part they open holds it already.
+      await this.openPrivatePart(
+        state,
+        runId,
+        input,
+        context,
+        toolCalls.map((call) => call.toolName)
+      );
       await this.runEvents.beforeEffect("assistant_message", runId);
       const stepMessage = await this.options.conversationHistory.appendAssistantMessage({
         clientInstanceId: context.clientInstanceId,

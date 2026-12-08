@@ -1,5 +1,11 @@
 import { AppError } from "./errors";
-import { isPersonInOwnSession, getSubjectUserId, type AuthenticatedUser } from "./identity";
+import {
+  getRuntimeSubjectUserId,
+  getSubjectUserId,
+  isPersonInOwnSession,
+  type AuthenticatedUser,
+  type RuntimeCallContext
+} from "./identity";
 import { asMessageId, type AgentRunId, type ClientInstanceId, type ConversationId } from "./ids";
 import { MESSAGE_METADATA_VERSION, readAssistantFinalMetadata } from "./message-metadata";
 import type { AgentRuntimeEvent, RunObservation } from "./agent-runtime";
@@ -70,6 +76,11 @@ export function privatePartReaderOf(identity: AuthenticatedUser): PrivatePartRea
     userId: getSubjectUserId(identity),
     firstParty: isPersonInOwnSession(identity)
   };
+}
+
+/** The view a run's model input is built from: its own person's (SPC-3, point 5). */
+export function modelReaderOf(context: RuntimeCallContext): PrivatePartReader {
+  return { kind: "model", userId: getRuntimeSubjectUserId(context) };
 }
 
 /** Whether the reader sees every row of the part, its calls and results included. */

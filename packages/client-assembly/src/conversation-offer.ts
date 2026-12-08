@@ -394,8 +394,9 @@ async function personalToolsRunOf(
 
 /**
  * Of a person's own tools, those a run may be offered: all in a chat no one else reads; in a chat
- * others read (SPC-2) only an operation that answers status and ids alone, of a Connection
- * neither the person nor the administration keeps out. Reading operations follow with SPC-3.
+ * others read those of a Connection neither the person nor the administration keeps out. A
+ * status-only call there runs in the open (SPC-2), a reading call in the run's private part
+ * (SPC-3).
  */
 function inSharedChatOffer(
   run: { sharedChat?: SharedChatOffer },
@@ -405,9 +406,7 @@ function inSharedChatOffer(
   if (shared === undefined) return [...toolNames];
   return toolNames.filter((toolName) => {
     const connection = parseConnectionOperationName(toolName)?.connection;
-    return (
-      connection !== undefined && !shared.notUsed.has(connection) && shared.statusOnly.has(toolName)
-    );
+    return connection !== undefined && !shared.notUsed.has(connection);
   });
 }
 
@@ -645,6 +644,11 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
       const knowledgeBases = await projectKnowledgeBaseNames(input, request, conversation);
       const ownServerNames = await ownServerToolNames(input, request, conversation);
       const personalNames = await personalConnectionToolNames(input, request, conversation);
+      // Where the sender's own tools are offered in a chat others read, the agent is told what
+      // their results become (SPC-3).
+      const privateParts =
+        (personalNames.length > 0 || ownServerNames.length > 0) &&
+        (await personalToolsRunOf(input, request, conversation))?.sharedChat !== undefined;
       // An agent without the platform's tools is offered the proposal for its own-server
       // mode alone, where that is allowed; the tool refuses it every other mode.
       // Every agent shows its person the Connect card of what they may connect themself
@@ -736,7 +740,8 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         ...(ownSkillNames.length > 0 ? { personalSkillNames: ownSkillNames } : {}),
         ...(holds ? { orientation: PLATFORM_ORIENTATION } : {}),
         ...(folder ? { projectFolder: folder } : {}),
-        ...(knowledgeBases.length > 0 ? { knowledgeBases } : {})
+        ...(knowledgeBases.length > 0 ? { knowledgeBases } : {}),
+        ...(privateParts ? { privateParts: true as const } : {})
       };
     },
     projectInstructionsOf: (request) => projectInstructionsOf(input, request)

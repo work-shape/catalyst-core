@@ -175,6 +175,17 @@ export async function resolveGuardedPolicy(context: OperationPolicyContext): Pro
   const shown = shownGuardrailAnswers(answers);
   const withShown = shown.length > 0 ? { shown } : {};
   if (confirmsFirst(context, before, policy)) return { policy: before, ...withShown };
+  // Inside a private part (SPC-3) no approval request opens: the approver would see its data.
+  if (
+    policy.next === "await_approval" &&
+    context.call.origin.kind === "agent" &&
+    (await context.deps.policy.privatePart?.(context.call.origin.agentRunId))
+  ) {
+    return {
+      policy,
+      denial: { kind: "policy", operation: definition.name, reason: "private_part" }
+    };
+  }
   if (policy.next !== "refuse") {
     const asking = policy.source === "guardrail" ? approvalAskedBy(answers) : undefined;
     // The card offers "Always allow" only where it would let this call run: the admin

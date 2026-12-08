@@ -62,6 +62,10 @@ export function denialText(denial: OperationDenial, names: ToolCallNames): strin
           ? "Diese Aktion braucht die Freigabe einer anderen Person. Hier kann sie nicht auf die Freigabe warten. Es wurde nichts ausgeführt."
           : "This action needs another person's approval and cannot wait for it here. Nothing ran."
       );
+    if (denial.reason === "private_part")
+      return de
+        ? "Diese Aktion braucht die Freigabe einer anderen Person, die dabei die eigenen Daten der Person sähe, die diese Antwort enthält. Es wurde nichts ausgeführt. Das geht im eigenen Chat der Person oder nachdem sie die Antwort geteilt hat."
+        : "This action needs another person's approval, who would see the person's own data this answer holds. Nothing ran. It works in the person's own chat, or after they share the answer.";
     if (denial.reason === "workflow_deleted")
       return withHelp(
         de

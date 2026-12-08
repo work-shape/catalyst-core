@@ -76,7 +76,13 @@ export interface CreateSystemInstructionsOptions {
    * them, so they stay in the part a provider caches.
    */
   projectInstructions?: Pick<ProjectInstructions, "title" | "text" | "truncated">;
+  /** The run is offered its sender's own Connections in a chat others read (SPC-3). */
+  privateParts?: true;
 }
+
+/** What the agent is told where its sender's own Connections are offered in a shared chat. */
+export const PRIVATE_PART_INSTRUCTION =
+  "Others read this chat. Results of the person's own connections, and everything you write after them in this turn, are shown to that person alone until they share it, so write that answer for them.";
 
 /** The sentence layer 4 opens with: the project's instructions add, and never outrank. */
 function projectInstructionsSection(
@@ -149,6 +155,10 @@ export function createSystemInstructions(
 
   if (options.subject) {
     sections.push(`Subject of this conversation:\n${createSubjectContext(options.subject)}`);
+  }
+
+  if (options.privateParts) {
+    sections.push(`Private answers:\n${PRIVATE_PART_INSTRUCTION}`);
   }
 
   if (options.projectFolder) {

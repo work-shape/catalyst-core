@@ -79,6 +79,7 @@ export class RunState {
   private webAccessOff = false;
   /** The root chat carries the personal-data mark; read once seen, as the mark is permanent. */
   private personalData = false;
+  private privatePart = false;
   private sequence: number;
   private resumeState: AgentRunResumeState | undefined;
   private closed = false;
@@ -119,6 +120,16 @@ export class RunState {
 
   holdsPersonalData(): boolean {
     return this.personalData;
+  }
+
+  /** The run opened its private part (SPC-3), or holds one since its start or resume. */
+  notePrivatePart(): void {
+    this.privatePart = true;
+    this.notePersonalData();
+  }
+
+  holdsPrivatePart(): boolean {
+    return this.privatePart;
   }
 
   getStatus(): AgentRunStatus {
