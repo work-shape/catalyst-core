@@ -263,10 +263,12 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
   /**
    * An agent's command with a write quota works in a file system in memory of the quota's size,
    * a volume of the engine, and never on the worker's disk. A second container, the copier,
-   * holds the volume for the whole command: it copies what the worker filled in, waits while
-   * the command runs, then replaces the worker's directories with what the volume holds. So
-   * the command can write no more than the quota while it runs, and the worker reads back no
-   * more than that. The copier runs fixed shell text and never what the command wrote.
+   * holds the volume for the whole command. The command's container first copies what the
+   * worker filled in from a read-only view, so those files count against the command's own
+   * memory limit and the host's memory budget holds. When the command has ended, the copier
+   * replaces the worker's directories with what the volume holds. So the command can write no
+   * more than the quota while it runs, and the worker reads back no more than that. The copier
+   * runs fixed shell text and never what the command wrote.
    */
   private async executeWithinQuota(
     input: WorkspaceCommandProcessInput,
@@ -323,8 +325,8 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
       await commandClient.removeVolume?.(volume);
     }
     if (!commandRun) {
-      // The command never started: what the worker filled did not fit, or the copier did not
-      // start. The worker's directories are as the worker left them.
+      // The command never started: the copier did not start or did not ask. The worker's
+      // directories are as the worker left them.
       const detail = (copied.spawnError?.message ?? copied.stderrPreview).trim().slice(0, 500);
       return {
         exitCode: 1,
@@ -338,6 +340,17 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
       };
     }
     const result = await commandRun;
+    if (copied.exitCode === WRITE_QUOTA_NOT_FILLED_EXIT_CODE && !copied.spawnError) {
+      // The worker's directories are as the worker left them, and the command's writes are gone.
+      const detail = result.stderrPreview.trim().slice(0, 500);
+      return {
+        ...result,
+        exitCode: result.exitCode === 0 ? 1 : result.exitCode,
+        spawnError: new Error(
+          `The workspace was not copied whole into the command's write limit of ${String(quota.bytes)} bytes and ${String(quota.inodes)} files, so nothing the command wrote was kept: ${detail}`
+        )
+      };
+    }
     if (copied.exitCode !== 0 || copied.spawnError || copied.timeoutKind || copied.cancelled) {
       // The worker's directories may hold part of what the command left: none of it is read.
       throw new WorkspaceRunnerFailure(
@@ -428,7 +441,8 @@ export function createDockerRunInvocation(
   >,
   /**
    * The command's write quota: its workspace and project folder are then a volume in memory of
-   * that size, which its copier fills and empties. Ignored for a command with limits of its own.
+   * that size, which the command fills from a read-only view of the worker's directories before
+   * it runs, and its copier empties. Ignored for a command with limits of its own.
    */
   writeQuota?: WorkspaceWriteQuota
 ): DockerRunInvocation {
@@ -479,10 +493,19 @@ export function createDockerRunInvocation(
     `/var/tmp:rw,nosuid,nodev,size=64m,uid=${user.uid},gid=${user.gid}`,
     ...(quotaVolume && writeQuota
       ? [
-          // The workspace and the project folder in it are memory of the quota's size, which
-          // the command's copier filled. Nothing of the worker's disk is writable here.
+          // The workspace and the project folder in it are memory of the quota's size, filled
+          // from the worker's directories, which are read-only here. Nothing of the worker's
+          // disk is writable.
           "--mount",
-          writeQuotaVolumeMount(quotaVolume, writeQuota, user, "/workspace")
+          writeQuotaVolumeMount(quotaVolume, writeQuota, user, "/workspace"),
+          "--mount",
+          `type=bind,source=${input.workspaceDirectory},target=${QUOTA_SOURCE_WORKSPACE},readonly`,
+          ...(input.projectDirectory
+            ? [
+                "--mount",
+                `type=bind,source=${input.projectDirectory},target=${QUOTA_SOURCE_PROJECT},readonly`
+              ]
+            : [])
         ]
       : scratch === undefined
         ? ["--mount", `type=bind,source=${input.workspaceDirectory},target=/workspace`]
@@ -512,7 +535,9 @@ export function createDockerRunInvocation(
         ]
       : []),
     "--workdir",
-    containerWorkspaceCwd(input.workspaceCwd)
+    // The volume is empty when the container starts: the command enters its directory once
+    // the workspace is copied in.
+    quotaVolume ? "/workspace" : containerWorkspaceCwd(input.workspaceCwd)
   ];
   if (options.readOnlyRootFilesystem ?? true) {
     args.push("--read-only");
@@ -522,7 +547,18 @@ export function createDockerRunInvocation(
   )) {
     args.push("--env", `${key}=${value}`);
   }
-  args.push(options.image, DEFAULT_WORKSPACE_COMMAND_SHELL, "-c", input.command.command);
+  if (quotaVolume) {
+    args.push(
+      options.image,
+      DEFAULT_WORKSPACE_COMMAND_SHELL,
+      "-c",
+      WRITE_QUOTA_FILL_SCRIPT,
+      input.command.command,
+      containerWorkspaceCwd(input.workspaceCwd)
+    );
+  } else {
+    args.push(options.image, DEFAULT_WORKSPACE_COMMAND_SHELL, "-c", input.command.command);
+  }
   return {
     args,
     containerName,
@@ -531,9 +567,12 @@ export function createDockerRunInvocation(
   };
 }
 
-/** How long a copier may take beyond its command's timeout, to copy in and out. */
+/** How long a copier may take beyond its command's timeout, to copy what the command wrote. */
 const WRITE_QUOTA_COPY_SECONDS = 300;
-/** The copier's memory beyond the quota, which the files it copies in are counted against. */
+/**
+ * The copier's memory. It writes nothing into the volume: what the volume holds counts against
+ * the memory of the command that wrote it, and the copier only reads it back to the disk.
+ */
 const WRITE_QUOTA_COPIER_MEMORY_BYTES = 256 * 1024 * 1024;
 const WRITE_QUOTA_READY = "ready";
 const WRITE_QUOTA_COPY = "copy";
@@ -541,24 +580,51 @@ const WRITE_QUOTA_DROP = "drop";
 const COPIER_SCRATCH = "/scratch";
 const COPIER_WORKSPACE = "/host/workspace";
 const COPIER_PROJECT = "/host/project";
+/** The mark of a workspace copied in whole, which the copier removes again. */
+const WRITE_QUOTA_FILLED = ".catalyst-workspace-copied";
+/** What the copier exits with where the command's workspace was not copied in whole. */
+const WRITE_QUOTA_NOT_FILLED_EXIT_CODE = 6;
+/** Where a command with a write quota sees the worker's directories, read-only. */
+const QUOTA_SOURCE_WORKSPACE = "/catalyst-source/workspace";
+const QUOTA_SOURCE_PROJECT = "/catalyst-source/project";
 
 /**
- * What the copier runs. It copies what the worker filled into the volume, asks whether the
- * command ran, and if so empties the worker's directories and copies the volume back: the
- * workspace without its `project` folder, and that folder into the project's directory. Links
- * are copied as links and never followed, so the worker's scan refuses them as before. The
- * owner may read and write all it made, so a file the command locked away is copied too.
+ * What a command with a write quota runs first, as the command's own process: it copies the
+ * worker's directories into the volume, enters the command's directory and replaces itself
+ * with the command, which is `$0`; `$1` is the directory. The files it copies count against
+ * the command's memory. A workspace that does not fit ends the command before it runs.
+ */
+export const WRITE_QUOTA_FILL_SCRIPT = [
+  "fill() {",
+  `  cp -a ${QUOTA_SOURCE_WORKSPACE}/. /workspace/ || return 1`,
+  `  [ -d ${QUOTA_SOURCE_PROJECT} ] || return 0`,
+  `  rm -rf /workspace/project && mkdir /workspace/project && cp -a ${QUOTA_SOURCE_PROJECT}/. /workspace/project/`,
+  "}",
+  // The copier copies back only where this mark is: never a workspace copied in part.
+  `if ! fill 2>/dev/null || ! rm -f /workspace/${WRITE_QUOTA_FILLED} || ! : > /workspace/${WRITE_QUOTA_FILLED}; then`,
+  `  rm -f /workspace/${WRITE_QUOTA_FILLED} 2>/dev/null`,
+  '  echo "The workspace does not fit in the command\'s write limit or memory." >&2',
+  "  exit 1",
+  "fi",
+  'mkdir -p -- "$1" && cd -- "$1" || exit 1',
+  `exec ${DEFAULT_WORKSPACE_COMMAND_SHELL} -c "$0"`
+].join("\n");
+
+/**
+ * What the copier runs. It asks whether the command ran, and if so empties the worker's
+ * directories and copies the volume back: the workspace without its `project` folder, and that
+ * folder into the project's directory. Links are copied as links and never followed, so the
+ * worker's scan refuses them as before. The owner may read and write all it made, so a file
+ * the command locked away is copied too.
  */
 export const WRITE_QUOTA_COPIER_SCRIPT = [
   "set -u",
   "shopt -s dotglob nullglob",
-  `cp -a ${COPIER_WORKSPACE}/. ${COPIER_SCRATCH}/ || exit 3`,
-  `if [ -d ${COPIER_PROJECT} ]; then`,
-  `  rm -rf ${COPIER_SCRATCH}/project && mkdir ${COPIER_SCRATCH}/project && cp -a ${COPIER_PROJECT}/. ${COPIER_SCRATCH}/project/ || exit 3`,
-  "fi",
   `printf '%s\\n' ${WRITE_QUOTA_READY}`,
   "IFS= read -r reply || exit 4",
   `[ "$reply" = ${WRITE_QUOTA_COPY} ] || exit 0`,
+  `[ -f ${COPIER_SCRATCH}/${WRITE_QUOTA_FILLED} ] || exit ${String(WRITE_QUOTA_NOT_FILLED_EXIT_CODE)}`,
+  `rm -f ${COPIER_SCRATCH}/${WRITE_QUOTA_FILLED} || exit 5`,
   `chmod -R u+rwX ${COPIER_SCRATCH} 2>/dev/null`,
   `find ${COPIER_WORKSPACE} -mindepth 1 -delete || exit 5`,
   `for entry in ${COPIER_SCRATCH}/*; do`,
@@ -593,6 +659,8 @@ function writeQuotaVolumeMount(
     "volume-driver=local",
     "volume-opt=type=tmpfs",
     "volume-opt=device=tmpfs",
+    // Never filled from what the image holds at the target.
+    "volume-nocopy",
     // One field of the option list, quoted, since it holds commas itself.
     `"volume-opt=o=size=${String(bytes)},nr_inodes=${String(inodes)},uid=${String(user.uid)},gid=${String(user.gid)},mode=0700,nosuid,nodev"`
   ].join(",");
@@ -622,7 +690,7 @@ export function createDockerCopierInvocation(
     "--cpus",
     "1",
     "--memory",
-    String(Math.floor(quota.bytes) + WRITE_QUOTA_COPIER_MEMORY_BYTES),
+    String(WRITE_QUOTA_COPIER_MEMORY_BYTES),
     "--pids-limit",
     "32",
     "--user",
