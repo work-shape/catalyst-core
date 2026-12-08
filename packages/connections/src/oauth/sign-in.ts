@@ -191,6 +191,14 @@ export function registersOwnClient(
   );
 }
 
+/**
+ * The name a client registered by DCR carries, such as `Workshape Catalyst chat-example-com`:
+ * letters, digits, hyphens and spaces only, since some servers refuse any other character.
+ */
+export function registrationClientName(publicUrl: string): string {
+  return `Workshape Catalyst ${new URL(publicUrl).host.replace(/[^A-Za-z0-9-]/gu, "-")}`;
+}
+
 /** The in-app address after a callback. It holds the outcome and the name, nothing else. */
 export function signInLandingUrl(
   publicUrl: string,
@@ -433,7 +441,7 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
             server,
             origin,
             redirectUri: redirect,
-            clientName: `Workshape Catalyst (${new URL(publicUrl).host})`,
+            clientName: registrationClientName(publicUrl),
             preregisteredId: chosen.clientId,
             scope,
             fetch,

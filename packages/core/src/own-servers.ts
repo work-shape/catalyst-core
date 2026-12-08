@@ -28,7 +28,7 @@ export const OWN_SERVER_REFUSALS = {
  */
 export const DEFAULT_OWN_SERVERS = Object.freeze({
   enabled: true,
-  perPerson: 10,
+  perPerson: 25,
   publicHttps: true
 });
 

@@ -85,7 +85,9 @@ export class OAuthPortError extends Error {
 export interface OAuthPort {
   /**
    * The protected resource metadata of `resourceUrl`: at `resourceMetadataUrl` where the
-   * challenge named one, else at the path well-known, else at the root well-known.
+   * challenge named one, else at the path well-known, else at the root well-known. Where the
+   * challenge named none and neither well-known answers, the server's own origin is its
+   * authorization server if it serves server metadata (MCP specification of 2025-03-26).
    */
   discoverResource(input: {
     resourceUrl: string;

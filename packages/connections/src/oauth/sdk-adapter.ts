@@ -152,15 +152,30 @@ export function createSdkOAuthPort(): OAuthPort {
           if (connectionCallReasonOf(error) !== undefined) throw error;
         }
       }
-      return step("no_resource_metadata", async () =>
-        resourceOf(
-          await discoverOAuthProtectedResourceMetadata(
-            resourceUrl,
-            { protocolVersion: PROTOCOL_VERSION },
-            fetchLike(fetch)
+      try {
+        return await step("no_resource_metadata", async () =>
+          resourceOf(
+            await discoverOAuthProtectedResourceMetadata(
+              resourceUrl,
+              { protocolVersion: PROTOCOL_VERSION },
+              fetchLike(fetch)
+            )
           )
-        )
+        );
+      } catch (error) {
+        if (resourceMetadataUrl !== undefined || !(error instanceof OAuthPortError)) throw error;
+      }
+      // A server of the MCP specification of 2025-03-26 publishes no resource metadata: its
+      // own origin is the authorization server, where that origin serves server metadata.
+      const origin = new URL(resourceUrl).origin;
+      const metadata = await step("no_resource_metadata", () =>
+        discoverAuthorizationServerMetadata(origin, {
+          fetchFn: fetchLike(fetch),
+          protocolVersion: PROTOCOL_VERSION
+        })
       );
+      if (metadata === undefined) throw new OAuthPortError("no_resource_metadata");
+      return { resource: resourceUrl, authorizationServers: [origin] };
     },
     async discoverServer({ issuer, fetch }) {
       const metadata = await step("no_server_metadata", () =>
