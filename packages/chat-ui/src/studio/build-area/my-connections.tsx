@@ -167,7 +167,6 @@ export function MyConnectionsSection({
                       }
                     })
                   }
-                  onOther={() => openAdd()}
                 />
               )}
             </div>
@@ -300,12 +299,10 @@ function AccountCard({
  */
 function OfferedServices({
   entries,
-  onConnect,
-  onOther
+  onConnect
 }: {
   entries: readonly OwnServerEntry[];
   onConnect(entry: OwnServerEntry): void;
-  onOther(): void;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -322,16 +319,11 @@ function OfferedServices({
         <p className="text-caption text-muted-foreground">{t("catalogueBrowse.offersText")}</p>
       </div>
       <CatalogueBrowser
+        // A service connected leaves the offers: what was typed to find it goes with it.
+        key={entries.map((entry) => entry.id).join(" ")}
         items={entries}
-        none={(search) => ({
-          text: t("catalogueBrowse.noneOwn", { search }),
-          action: (
-            <Button size="sm" variant="outline" data-my-connection-other="" onClick={onOther}>
-              <Plus aria-hidden="true" />
-              {t("myConnections.addOwn")}
-            </Button>
-          )
-        })}
+        // "Eigenen Server hinzufügen" above is the one action; the sentence names it.
+        none={(search) => ({ text: t("catalogueBrowse.noneOwn", { search }) })}
       >
         {(listed, category) => (
           <ul

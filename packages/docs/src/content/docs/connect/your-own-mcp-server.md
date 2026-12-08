@@ -120,7 +120,7 @@ Each named server is admitted as its exact `host:port` pattern would be, to publ
 
 ### Services to pick
 
-A catalogue entry with an `ownServer` part shows as a tile on the add screen once `catalogue.entries` names it:
+A catalogue entry with an `ownServer` part shows as a tile under "My connections" once `catalogue.entries` names it:
 
 ```yaml
 id: notes
@@ -143,7 +143,7 @@ ownServer:
     - { name: delete_note, effect: changing }
 ```
 
-`category` is one of `mail`, `files`, `notes`, `projects`, `crm`, `accounting`, `payments`, `databases` and `other`. The add screen and "Add services" show the services under these headings, in this order, and from eight services on with a search that finds a service by its name, its description and its heading, in English and German.
+`category` is one of `mail`, `files`, `notes`, `projects`, `crm`, `accounting`, `payments`, `databases` and `other`. "My connections" and "Add services" show the services under these headings, in this order, and from eight services on with a search that finds a service by its name, its description and its heading, in English and German.
 
 A server that registers no clients itself takes a client registered with the vendor beforehand. The entry then names the operator's managed client, declared under `infrastructure.oauthClients` with its secret on the host, and may fix the scopes asked for:
 

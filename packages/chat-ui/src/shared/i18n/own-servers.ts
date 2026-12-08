@@ -78,8 +78,7 @@ export const ownServers = defineTranslations({
     "ownServers.setToken": "Set token",
     "ownServers.replaceToken": "Replace token",
     "ownServers.stateNoToken": "Token missing",
-    "ownServers.entriesLabel": "Services",
-    "ownServers.entriesHint": "Choose a service, or enter another server's address below.",
+    "ownServers.entriesLabel": "Service",
     "ownServers.otherAddress": "Other address",
     "ownServers.entryAddressHint":
       "The address of {title}. Choose Other address for another server.",
@@ -171,9 +170,7 @@ export const ownServers = defineTranslations({
     "ownServers.setToken": "Token setzen",
     "ownServers.replaceToken": "Token ersetzen",
     "ownServers.stateNoToken": "Token fehlt",
-    "ownServers.entriesLabel": "Dienste",
-    "ownServers.entriesHint":
-      "Wähl einen Dienst oder gib unten die Adresse eines anderen Servers ein.",
+    "ownServers.entriesLabel": "Dienst",
     "ownServers.otherAddress": "Andere Adresse",
     "ownServers.entryAddressHint":
       "Die Adresse von {title}. Für einen anderen Server wähl Andere Adresse.",

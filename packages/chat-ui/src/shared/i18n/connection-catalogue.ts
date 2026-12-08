@@ -57,7 +57,7 @@ export const connectionCatalogue = defineTranslations({
     "connectionCatalogue.updateApply": "Update to version {version}",
     "connectionCatalogue.updateChanges": "Settings that change",
     "catalogueBrowse.search": "Search services",
-    "catalogueBrowse.searchPlaceholder": "Search, e.g. invoices or calendar",
+    "catalogueBrowse.searchPlaceholder": "e.g. invoices, calendar",
     "catalogueBrowse.category.mail": "Mail & calendar",
     "catalogueBrowse.category.files": "Files & documents",
     "catalogueBrowse.category.notes": "Notes & knowledge",
@@ -68,9 +68,7 @@ export const connectionCatalogue = defineTranslations({
     "catalogueBrowse.category.databases": "Databases",
     "catalogueBrowse.category.other": "Other",
     "catalogueBrowse.noneOwn":
-      "No service matches “{search}”. If your service offers an MCP server, you can add it by its address.",
-    "catalogueBrowse.noneOwnHere":
-      "No service matches “{search}”. If your service offers an MCP server, enter its address below.",
+      "No service matches “{search}”. If your service offers an MCP server, add it by its address with “Add your own server”.",
     "catalogueBrowse.noneManage":
       "No service matches “{search}”. You can connect any other service as an MCP server or a REST API.",
     "catalogueBrowse.offersTitle": "Connect a service",
@@ -131,7 +129,7 @@ export const connectionCatalogue = defineTranslations({
     "connectionCatalogue.updateApply": "Auf Version {version} aktualisieren",
     "connectionCatalogue.updateChanges": "Einstellungen, die sich ändern",
     "catalogueBrowse.search": "Dienste durchsuchen",
-    "catalogueBrowse.searchPlaceholder": "Suchen, z. B. Rechnungen oder Kalender",
+    "catalogueBrowse.searchPlaceholder": "z. B. Rechnungen, Kalender",
     "catalogueBrowse.category.mail": "E-Mail & Kalender",
     "catalogueBrowse.category.files": "Dateien & Dokumente",
     "catalogueBrowse.category.notes": "Notizen & Wissen",
@@ -142,9 +140,7 @@ export const connectionCatalogue = defineTranslations({
     "catalogueBrowse.category.databases": "Datenbanken",
     "catalogueBrowse.category.other": "Sonstiges",
     "catalogueBrowse.noneOwn":
-      "Kein Dienst passt zu „{search}“. Bietet dein Dienst einen MCP-Server an, kannst du ihn über seine Adresse hinzufügen.",
-    "catalogueBrowse.noneOwnHere":
-      "Kein Dienst passt zu „{search}“. Bietet dein Dienst einen MCP-Server an, gib unten seine Adresse ein.",
+      "Kein Dienst passt zu „{search}“. Bietet dein Dienst einen MCP-Server an, füg ihn über „Eigenen Server hinzufügen“ mit seiner Adresse hinzu.",
     "catalogueBrowse.noneManage":
       "Kein Dienst passt zu „{search}“. Jeden anderen Dienst kannst du als MCP-Server oder REST-API verbinden.",
     "catalogueBrowse.offersTitle": "Dienst verbinden",
