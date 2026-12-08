@@ -24,7 +24,11 @@ import { holdsCredential } from "../connector-context";
 import { egressTargetOfUrl } from "../egress";
 import { hostHeaderOf, oneRequestAgent, sendPinnedRequest } from "../pinned-request";
 import { httpApiDeclaredOperations, isDotSegment, pathPlaceholders } from "./declaration";
-import { NO_MANAGED_OAUTH_CLIENTS, type ManagedOAuthClients } from "../oauth/managed-clients";
+import {
+  NO_MANAGED_OAUTH_CLIENTS,
+  refuseUnavailableManagedClient,
+  type ManagedOAuthClients
+} from "../oauth/managed-clients";
 
 // The Connector type `http_api`, first cut (CS-5a): a REST interface reached by GET. Each
 // Connection declares its operations itself (`./declaration`). A call sends the declared path
@@ -511,14 +515,7 @@ export function createHttpApiConnectorType(
   // A managed client this instance does not have makes the settings unreadable: the
   // Connection is not configured here, and a write that names one is refused.
   const typeSettingsSchema = settingsSchema.superRefine((settings, context) => {
-    const managed = settings.oauth?.managedClient;
-    if (managed !== undefined && managedClients.get(managed) === undefined) {
-      context.addIssue({
-        code: "custom",
-        path: ["oauth", "managedClient"],
-        message: `${CONNECTION_REFUSALS.managedClientUnavailable}: this instance has no managed OAuth client '${managed}'. An operator declares it under 'infrastructure.oauthClients' in release config and sets its secret on the host`
-      });
-    }
+    refuseUnavailableManagedClient(managedClients, settings.oauth?.managedClient, context);
   });
   const endpointsOf = (settings: JsonObject) =>
     oauthEndpointsOf(settingsOf(settings), managedClients);
@@ -539,7 +536,13 @@ export function createHttpApiConnectorType(
         const endpoints = endpointsOf(settings);
         return endpoints === undefined
           ? {}
-          : { clientId: endpoints.clientId, scopes: endpoints.scopes };
+          : {
+              clientId: endpoints.clientId,
+              ...(endpoints.managedClient === undefined
+                ? {}
+                : { managedClient: endpoints.managedClient }),
+              scopes: endpoints.scopes
+            };
       },
       challenge: () => Promise.resolve(undefined)
     },

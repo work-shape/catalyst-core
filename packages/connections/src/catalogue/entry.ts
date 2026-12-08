@@ -405,12 +405,16 @@ const httpsLinkSchema = z
  * The own-server part (PMCP-CAT): a remote MCP server each person adds for themselves on their
  * own add screen, under every rule of a self-added server. It names the address, how the
  * person signs in and, only where the service's documentation names its tools, an effect per
- * tool. Never a token, a client, a scope, an exposure or an accepted tool.
+ * tool. Never a token, a client id, an exposure or an accepted tool. A server that takes only
+ * clients registered with it names the operator's managed client (`managedClient`) and may fix
+ * the scopes asked for; an instance without that client does not offer the entry.
  */
 const ownServerSchema = z
   .object({
     url: ownServerUrlSchema,
     signIn: z.enum(OWN_SERVER_SIGN_INS),
+    managedClient: z.string().regex(MANAGED_OAUTH_CLIENT_PATTERN).optional(),
+    scopes: oauthScopesSchema.optional(),
     /** Only with `token`: where the person gets one, and the header it goes in. */
     token: z
       .object({
@@ -458,6 +462,14 @@ const ownServerSchema = z
   .refine((part) => (part.signIn === "token") === (part.token !== undefined), {
     message: "An entry that takes a token says where the person gets it, and only that one",
     path: ["token"]
+  })
+  .refine((part) => part.managedClient === undefined || part.signIn === "oauth", {
+    message: "A managed OAuth client is for an entry that signs in with OAuth",
+    path: ["managedClient"]
+  })
+  .refine((part) => part.scopes === undefined || part.managedClient !== undefined, {
+    message: "Fixed scopes go with a managed OAuth client",
+    path: ["scopes"]
   });
 
 export const catalogueEntrySchema = z

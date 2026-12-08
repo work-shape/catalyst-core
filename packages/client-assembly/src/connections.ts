@@ -246,7 +246,7 @@ async function buildInstanceConnections(
     logger
   });
   const connectorTypes = createConnectorTypeRegistry([
-    createMcpConnectorType({ logger }),
+    createMcpConnectorType({ logger, managedClients }),
     createHttpApiConnectorType(resultShapers, managedClients),
     // A functional mailbox (MBX). Nothing connects without an `imaps` entry of the egress list.
     createImapConnectorType(),

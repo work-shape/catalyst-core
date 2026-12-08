@@ -32831,6 +32831,23 @@
                                   "help"
                                 ]
                               },
+                              "oauth": {
+                                "type": "object",
+                                "properties": {
+                                  "managedClient": {
+                                    "type": "string"
+                                  },
+                                  "scopes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "managedClient"
+                                ]
+                              },
                               "tools": {
                                 "type": "array",
                                 "items": {

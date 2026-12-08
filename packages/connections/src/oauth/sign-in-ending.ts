@@ -160,6 +160,7 @@ export function createSignInEnding(deps: SignInEndingDeps): ConnectionSignInEndi
       catalog: undefined
     };
     const endpoints = type.oauthEndpoints?.(settings.data);
+    const chosen = type.signIn.oauthSettings(settings.data);
     const client = await clientOfSession(
       {
         clientInstanceId,
@@ -173,8 +174,8 @@ export function createSignInEnding(deps: SignInEndingDeps): ConnectionSignInEndi
         connection,
         origin,
         clientId: tokenSet.clientId,
-        preregisteredId: type.signIn.oauthSettings(settings.data).clientId,
-        managedClient: endpoints?.managedClient,
+        preregisteredId: chosen.clientId,
+        managedClient: chosen.managedClient,
         endpoints
       }
     );
