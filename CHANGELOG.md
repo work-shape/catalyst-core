@@ -7,6 +7,48 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.62 — 2026-12-08
+
+### Added
+
+- **Own MCP servers on a managed OAuth client:** a catalogue entry's `ownServer` part may name `managedClient: <id>` and optionally fixed `scopes`, for a vendor server that takes only clients registered with it. Each person then signs in with the operator's client from `infrastructure.oauthClients.<id>` instead of registering one, on the instance's one callback; the server's authorization server is discovered as before. Without that client the instance does not offer the entry, and a Connection names the client only at the address and scopes of an offered entry that asks for it. Where the entry later moves, goes or drops the client, the next start sets those sign-ins to reconnect and a new sign-in is refused; a save that keeps the Connection's settings (switch-off, tools, name) still goes through.
+- **Connections:** private parts in chats others read (SPC-3a). In a team chat, a turn its sender
+  started themself may now also read the sender's own Connections. The run opens its private
+  part before the first such call: that call, its result and everything the run writes after it
+  are shown to the sender alone, in their own session. Everyone else, and the sender through a
+  key or an embedding host, gets a placeholder in its place, live while the run streams; their
+  runs' model input holds one line instead. The sender decides once with
+  `conversations.private_parts.share` (everyone reads the answer text and its displays; the
+  calls and results stay the sender's) or `conversations.private_parts.discard` (its messages,
+  run events and the conversation's provider continuations are deleted), audited as
+  `conversation.private_part_shared` and `conversation.private_part_discarded`. A sender who
+  stops reading the chat, or whose account is deleted, has their pending parts discarded by the
+  system. Search and recall never match an unshared part. Inside a part web access is off, model
+  requests keep to the personal-data regions, a call that needs another person's approval is
+  refused with `private_part`, and so are renaming the chat, subagents, Workflow and scheduled
+  starts, workspace writes, `structured_data.publish` and operations that produce files. A run
+  with a private part gives no feedback exchange copy, and only its sender reports it as a
+  platform problem. The frame with Share and Discard in the chat follows (SPC-3b).
+- **Chat:** the private part of a turn in a chat others read is now shown in the thread
+  (SPC-3b). Its sender, in their own session, sees what the run brought back from their own
+  Connection in a frame marked "Only visible to you", from where the part begins, with "Share in
+  chat" and "Discard" at its end once the run has ended. Everyone else, and the sender through
+  an embedding host, sees one muted line in its place: "An answer from Kai's own data, not
+  shared yet." After Share the answer stands under "Shared from
+  Kai's own data" for everyone; after Discard everyone, the sender too, reads "An answer from
+  Kai's own data was not shared." The sender reads "your own data" in these lines.
+- **Chat:** a run's projection keeps the text of its private part apart from the text before
+  it, so a shared answer no longer runs into what the run said before the part for the readers
+  who were not given the calls between them.
+
+### Database
+
+- **Conversations:** migration 0216 `private_parts` adds the table `conversation_private_parts`
+  (one row per run with a private part: sender, state, opened and decided at) and a nullable
+  `private_part_id` on `messages` and `agent_run_observations`. The table starts empty and the
+  columns are null on every existing row, so nothing is rewritten and nothing changes for
+  existing chats. Under a 5 s `lock_timeout`. A rollback leaves the table and columns unused.
+
 ## 0.8.0-rc.61 — 2026-12-08
 
 ### Fixed
