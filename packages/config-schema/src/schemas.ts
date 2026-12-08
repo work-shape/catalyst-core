@@ -347,7 +347,7 @@ const moduleSwitchSchema = z.object({ enabled: z.boolean() }).strict();
  * `modules.connections.ownServers` governs a person's own MCP server (PMCP): `enabled` (default
  * on) lets a holder of `connection.add_own` add one, and off stops
  * every self-added server, its calls, tests, discovery and sign-in, without deleting it;
- * `perPerson` (default 10) bounds how many one person adds; `publicHttps` (default on) lets a
+ * `perPerson` (default 25) bounds how many one person adds; `publicHttps` (default on) lets a
  * self-added server reach a public `https` host on port 443 without an entry of `egress.allow`.
  * Off, only a `public` entry admits one; a `private` entry never does.
  *

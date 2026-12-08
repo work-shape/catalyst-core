@@ -85,11 +85,15 @@ export class OAuthPortError extends Error {
 export interface OAuthPort {
   /**
    * The protected resource metadata of `resourceUrl`: at `resourceMetadataUrl` where the
-   * challenge named one, else at the path well-known, else at the root well-known.
+   * challenge named one, else at the path well-known, else at the root well-known. With
+   * `originFallback`, where the challenge named none and every well-known answered 404, the
+   * server's own origin is its authorization server if it serves server metadata (MCP
+   * specification of 2025-03-26).
    */
   discoverResource(input: {
     resourceUrl: string;
     resourceMetadataUrl?: string;
+    originFallback?: boolean;
     fetch: OAuthFetch;
   }): Promise<OAuthResourceMetadata>;
   /** The metadata of the authorization server `issuer`, in the MCP specification's order. */

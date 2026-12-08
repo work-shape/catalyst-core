@@ -81,7 +81,7 @@ modules:
     enabled: true
     ownServers:
       enabled: true # default; false stops every self-added server without deleting it
-      perPerson: 10 # default; how many servers one person adds
+      perPerson: 25 # default; how many servers one person adds
       publicHttps: true # default; false admits only hosts a `public` entry of egress.allow names
 ```
 
