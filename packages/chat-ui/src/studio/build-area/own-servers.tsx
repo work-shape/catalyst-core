@@ -790,7 +790,8 @@ export function OwnServerAddDialog({
         return (
           <div className="grid min-w-0 gap-3">
             <SignInBody signIn={signIn} />
-            {signIn.state.phase === "waiting" ? null : (
+            {/* An entry on the operator's managed client signs in only with that client. */}
+            {signIn.state.phase === "waiting" || entry?.oauth !== undefined ? null : (
               <Button
                 className="justify-self-start"
                 size="sm"
