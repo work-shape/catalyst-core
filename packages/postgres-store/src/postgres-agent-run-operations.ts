@@ -69,12 +69,13 @@ import {
   agentRuns,
   conversationFollowUps,
   conversationAttachments,
+  conversationPrivateParts,
   conversations,
   messages,
   platformJobs,
   runStartCommands
 } from "./schema";
-import { privatePartOfEvent, privatePartOperations } from "./postgres-private-parts";
+import { mapPart, privatePartOfEvent } from "./postgres-private-parts";
 
 async function claimRunStartCommand(
   db: PostgresConnection,
@@ -673,9 +674,18 @@ async function listRunObservations(
     reader?: PrivatePartReader;
   }
 ): Promise<RunObservation[]> {
+  // The run's private part comes in the same read: its events are shown as the reader reads
+  // them (SPC-3).
   const query = db
-    .select()
+    .select({ observation: agentRunObservations, part: conversationPrivateParts })
     .from(agentRunObservations)
+    .leftJoin(
+      conversationPrivateParts,
+      and(
+        eq(conversationPrivateParts.clientInstanceId, agentRunObservations.clientInstanceId),
+        eq(conversationPrivateParts.runId, agentRunObservations.runId)
+      )
+    )
     .where(
       and(
         eq(agentRunObservations.clientInstanceId, input.clientInstanceId),
@@ -689,11 +699,10 @@ async function listRunObservations(
   const observations = await withFollowUpAuthorLabels(
     db,
     input.clientInstanceId,
-    rows.map(mapRunObservation)
+    rows.map((row) => mapRunObservation(row.observation))
   );
-  // The events of the run's private part, as the reader reads them (SPC-3).
-  const part = await privatePartOperations.getRunPrivatePart(db, input);
-  return part ? observationsInView(observations, [part], input.reader) : observations;
+  const part = rows[0]?.part;
+  return part ? observationsInView(observations, [mapPart(part)], input.reader) : observations;
 }
 
 async function getRunStartCommand(

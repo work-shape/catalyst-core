@@ -40,7 +40,7 @@ type PartRow = typeof conversationPrivateParts.$inferSelect;
 
 const SYSTEM_ACTOR = { displayLabel: "System", roles: [] };
 
-function mapPart(row: PartRow, label?: string | null): ConversationPrivatePart {
+export function mapPart(row: PartRow, label?: string | null): ConversationPrivatePart {
   return {
     id: row.id,
     clientInstanceId: asClientInstanceId(row.clientInstanceId),
