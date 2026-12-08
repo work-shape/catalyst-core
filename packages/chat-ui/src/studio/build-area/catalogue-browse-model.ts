@@ -40,7 +40,8 @@ const CATEGORY_TERMS: Record<BrowseCategory, string> = {
   projects: "tasks todo to-do tickets board kanban planung planning issues",
   crm: "kunden customers kontakte contacts leads deals sales",
   accounting: "rechnungen invoices belege receipts steuer tax finance bookkeeping angebote",
-  payments: "bank konto account zahlung payments transaktionen transactions umsätze karte card",
+  payments:
+    "bank bankkonto konto account zahlung payments transaktionen transactions umsätze karte card",
   databases: "daten data sql tabellen tables",
   other: ""
 };
@@ -99,12 +100,21 @@ function searchedText(item: BrowseItem): string {
   );
 }
 
-/** Whether a service matches what was typed: each typed word is somewhere in its text. */
+/**
+ * Whether a service matches what was typed: each typed word starts a word of its text, so
+ * "bank" finds a bank and not "Datenbanken". A word starts the text or follows a space, a
+ * hyphen, a slash, an ampersand or a parenthesis.
+ */
 export function matchesSearch(item: BrowseItem, search: string): boolean {
   const words = plain(search).split(/\s+/u).filter(Boolean);
   if (words.length === 0) return true;
   const text = searchedText(item);
-  return words.every((word) => text.includes(word));
+  return words.every((word) => {
+    for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+      if (at === 0 || " -/&(".includes(text.charAt(at - 1))) return true;
+    }
+    return false;
+  });
 }
 
 /**

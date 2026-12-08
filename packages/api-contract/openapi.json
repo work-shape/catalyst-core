@@ -10245,18 +10245,7 @@
                             ]
                           },
                           "category": {
-                            "type": "string",
-                            "enum": [
-                              "mail",
-                              "files",
-                              "notes",
-                              "projects",
-                              "crm",
-                              "accounting",
-                              "payments",
-                              "databases",
-                              "other"
-                            ]
+                            "type": "string"
                           },
                           "examplePrompts": {
                             "type": "array",
@@ -32937,18 +32926,7 @@
                                 ]
                               },
                               "category": {
-                                "type": "string",
-                                "enum": [
-                                  "mail",
-                                  "files",
-                                  "notes",
-                                  "projects",
-                                  "crm",
-                                  "accounting",
-                                  "payments",
-                                  "databases",
-                                  "other"
-                                ]
+                                "type": "string"
                               },
                               "mark": {
                                 "type": "object",

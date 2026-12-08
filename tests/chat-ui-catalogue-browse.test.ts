@@ -30,6 +30,10 @@ describe("finding a service in the catalogue", () => {
     // Every typed word has to be found; case and accents do not matter.
     expect(matchesSearch(ledger, "LEDGER beleg")).toBe(true);
     expect(matchesSearch(ledger, "ledger kanban")).toBe(false);
+    // A typed word starts a word: "bank" is not found inside "Datenbanken".
+    expect(matchesSearch({ ...board, category: "databases" }, "bank")).toBe(false);
+    expect(matchesSearch({ ...board, category: "payments" }, "bank")).toBe(true);
+    expect(matchesSearch(ledger, "one")).toBe(true);
     expect(matchesSearch(board, "aufgaben")).toBe(true);
     expect(matchesSearch(board, "ledger")).toBe(false);
   });
