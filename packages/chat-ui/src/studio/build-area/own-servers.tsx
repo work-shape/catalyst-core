@@ -469,14 +469,6 @@ export function OwnServerAddDialog({
     return { problem: t("ownServers.failed") };
   };
 
-  /** A tile: the entry's address and name, the address locked. */
-  const chooseEntry = (chosen: OwnServerEntry) => {
-    setEntry(chosen);
-    setAddress(chosen.url);
-    setTitle(offerText(chosen.title, locale));
-    setAddressError(undefined);
-    setProblem(undefined);
-  };
   /** "Andere Adresse": the free field again, empty. */
   const otherAddress = () => {
     setEntry(undefined);

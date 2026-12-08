@@ -1317,7 +1317,8 @@ describe("The Connections page (CONN-IA)", () => {
           cards,
           hrefOf: (action) =>
             action.kind === "open" ? `/build/connections/${action.name}` : undefined,
-          onAct() {}
+          onAct() {},
+          onOther() {}
         })
       })
     );
