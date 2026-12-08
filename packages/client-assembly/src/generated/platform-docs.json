@@ -4987,6 +4987,18 @@
         "    - { name: delete_note, effect: changing }",
         "```",
         "",
+        "A server that registers no clients itself takes a client registered with the vendor beforehand. The entry then names the operator's managed client, declared under `infrastructure.oauthClients` with its secret on the host, and may fix the scopes asked for:",
+        "",
+        "```yaml",
+        "ownServer:",
+        "  url: https://drive.example.com/mcp",
+        "  signIn: oauth",
+        "  managedClient: drive # a key of infrastructure.oauthClients",
+        "  scopes: [drive.readonly] # optional; left out, those the server names",
+        "```",
+        "",
+        "Each person signs in with that client; the client's redirect URI is the instance's one callback, `<publicUrl>/api/v1/connections/oauth/callback`. An instance without the client does not show the tile. A person's server names the client only at the entry's address and scopes.",
+        "",
         "The entry is a starting point for the person, nothing more. It holds no credential and adds no host to `egress.allow`: the rules above judge its address like any other. It grants no right and sets no **Always allow**. `effect: changing` makes a tool the server calls read-only start as changing and unticked. `effect: reading` never ticks a tool the server does not mark read-only: it stays changing and unticked, with a note, and the person chooses. Each server a person adds from a tile is still theirs alone, under every rule on this page."
       ]
     },
