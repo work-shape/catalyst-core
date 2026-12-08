@@ -10,6 +10,8 @@ conversations.list  GET /api/v1/conversations
 conversations.messages.list  GET /api/v1/conversations/:conversationId/messages
 conversations.messages.search  GET /api/v1/conversations/:conversationId/messages/search
 conversations.move  POST /api/v1/conversations/:conversationId/move
+conversations.private_parts.discard  POST /api/v1/conversations/:conversationId/private-parts/:partId/discard
+conversations.private_parts.share  POST /api/v1/conversations/:conversationId/private-parts/:partId/share
 conversations.reader_offer.get  GET /api/v1/conversations/:conversationId/reader-offer
 conversations.remove_person  DELETE /api/v1/conversations/:conversationId/people/:userId
 conversations.rename  PATCH /api/v1/conversations/:conversationId/title

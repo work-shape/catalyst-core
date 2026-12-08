@@ -14,6 +14,7 @@ import {
   type FeedbackAsset,
   type FeedbackAssetKind,
   personalConversationPrivateError,
+  privatePartReaderOf,
   rootConversationOf,
   FEEDBACK_REVIEW_ACTION,
   FEEDBACK_REVIEW_KIND,
@@ -208,12 +209,22 @@ export class FeedbackWorkflow {
         reason: "answer_not_finished"
       });
     }
+    const copiesExchange = input.includeExchange && this.options.config.feedback.exchangeSnapshot;
+    // A run with a private part, shared or not, gives no copy of its exchange (SPC-3).
+    if (
+      copiesExchange &&
+      (await stores.conversations.getRunPrivatePart({
+        clientInstanceId: this.clientInstanceId,
+        runId: run.id
+      }))
+    ) {
+      throw personalConversationPrivateError();
+    }
     const messages = await stores.conversations.listMessages({
       clientInstanceId: this.clientInstanceId,
       conversationId: conversation.id,
-      ...(input.includeExchange && this.options.config.feedback.exchangeSnapshot
-        ? { forSharing: true as const }
-        : {})
+      reader: privatePartReaderOf(user),
+      ...(copiesExchange ? { forSharing: true as const } : {})
     });
     const answer = messages.find(
       (message) =>
@@ -605,6 +616,15 @@ export class FeedbackWorkflow {
       clientInstanceId: this.clientInstanceId,
       runId: asAgentRunId(record.agentRunId)
     });
+    // A run with a private part, shared or not, gives no copy of its exchange (SPC-3).
+    if (
+      await stores.conversations.getRunPrivatePart({
+        clientInstanceId: this.clientInstanceId,
+        runId: asAgentRunId(record.agentRunId)
+      })
+    ) {
+      throw personalConversationPrivateError();
+    }
     const messages = await stores.conversations.listMessages({
       clientInstanceId: this.clientInstanceId,
       conversationId: asConversationId(record.conversationId),

@@ -84,6 +84,14 @@
       "class": "conversation",
       "reason": "The Agent Run is the record for this operation."
     },
+    "conversations.private_parts.discard": {
+      "class": "conversation",
+      "reason": "A first-party session alone calls it, never an agent or a key; conversation.private_part_discarded records it."
+    },
+    "conversations.private_parts.share": {
+      "class": "conversation",
+      "reason": "A first-party session alone calls it, never an agent or a key; conversation.private_part_shared records it."
+    },
     "conversations.remove_person": {
       "class": "conversation",
       "reason": "A first-party session alone calls it, never an agent or a key; conversation.person_added or person_removed records it."
@@ -193,6 +201,8 @@
     "conversations.messages.list": "conversation_access",
     "conversations.messages.search": "conversation_access",
     "conversations.move": "conversation_access",
+    "conversations.private_parts.discard": "conversation_access",
+    "conversations.private_parts.share": "conversation_access",
     "conversations.project_instructions.get": "conversation_access",
     "conversations.reader_offer.get": "conversation_access",
     "conversations.remove_person": "conversation_access",

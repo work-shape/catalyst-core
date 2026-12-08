@@ -9,6 +9,7 @@ import {
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   isPersonInOwnSession,
+  privatePartReaderOf,
   isPlatformRunFailureCode,
   platformToolFailure,
   readToolResultMetadata,
@@ -145,13 +146,20 @@ export class PlatformReportWorkflow {
       runId: asAgentRunId(runId)
     });
     if (!run) throw new AppError("NOT_FOUND", "The run was not found");
+    // A report reads the run's tool names and error codes: of a run with a private part only its
+    // sender reports it (SPC-3), and others are told it is not there.
+    const part = await stores.conversations.getRunPrivatePart({ clientInstanceId, runId: run.id });
+    if (part && !(part.ownerUserId === getSubjectUserId(user) && isPersonInOwnSession(user))) {
+      throw new AppError("NOT_FOUND", "The run was not found");
+    }
     const failure = runPlatformFailure(
       run,
       run.status === "failed" && isPlatformRunFailureCode(run.error?.code)
         ? []
         : await stores.conversations.listMessages({
             clientInstanceId,
-            conversationId: conversation.id
+            conversationId: conversation.id,
+            reader: privatePartReaderOf(user)
           })
     );
     if (!failure) {

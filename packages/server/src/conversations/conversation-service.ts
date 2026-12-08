@@ -3,7 +3,8 @@ import {
   conversationHasPeopleError,
   conversationShareRefusal,
   dataStoreConversationPrivateError,
-  isPersonInOwnSession
+  isPersonInOwnSession,
+  privatePartReaderOf
 } from "@work-shape/catalyst-core";
 import {
   AppError,
@@ -473,7 +474,8 @@ export class ConversationWorkflow {
     const conversationId = conversation.id;
     const messages = await this.options.stores.conversations.listMessages({
       clientInstanceId: this.options.clientInstanceId,
-      conversationId
+      conversationId,
+      reader: privatePartReaderOf(user)
     });
     const runIds = messages.flatMap((message) => {
       const result = readToolResultMetadata(message.metadata);

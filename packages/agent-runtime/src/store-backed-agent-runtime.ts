@@ -1,6 +1,7 @@
 import {
   AppError,
   ENDED_AGENT_RUN_STATUSES,
+  privatePartReaderOf,
   type AgentRun,
   type AgentRunId,
   type AgentRunStatus,
@@ -115,7 +116,9 @@ export class StoreBackedAgentRuntime implements AgentRuntime {
           clientInstanceId: context.clientInstanceId,
           runId,
           afterSequence: sequence,
-          limit: OBSERVATION_BATCH_SIZE
+          limit: OBSERVATION_BATCH_SIZE,
+          // A private part's events reach its sender alone (SPC-3).
+          reader: privatePartReaderOf(context.user)
         });
         for (const observation of observations) {
           sequence = observation.sequence;

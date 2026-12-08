@@ -557,7 +557,6 @@ export interface ConversationStore extends ConversationHistoryStore {
     partId: string;
     userId: string;
     decision: "share" | "discard";
-    correlationId: string;
   }): Promise<ConversationPrivatePart>;
   /** Locks and rechecks owner-only readership before marking. Never clears or replaces the mark. */
   markPersonalData(input: {

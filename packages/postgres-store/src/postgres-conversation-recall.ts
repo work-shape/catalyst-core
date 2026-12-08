@@ -43,9 +43,18 @@ interface MessageRow extends Record<string, unknown> {
   run_id: string | null;
 }
 
-/** What was said: the user's and the agent's messages that hold text. */
+/**
+ * A private part's rows are never matched or read, by its sender neither (SPC-3); of a shared
+ * part its answer is, as text its sender wrote into the chat.
+ */
+const sharedOrOpen = (alias: string) =>
+  `(${alias}.private_part_id is null or (${alias}.metadata->'agentRuntime'->>'kind' = 'assistant_final' and exists (select 1 from conversation_private_parts p where p.id = ${alias}.private_part_id and p.state = 'shared')))`;
+
+/** What was said: the user's and the agent's messages that hold text, as everyone reads it. */
 const said = (alias: string) =>
-  drizzleSql.raw(`${alias}.role in ('user', 'assistant') and ${alias}.text <> ''`);
+  drizzleSql.raw(
+    `${alias}.role in ('user', 'assistant') and ${alias}.text <> '' and ${sharedOrOpen(alias)}`
+  );
 
 /** The order messages were stored in, as the conversation shows them. */
 const position = (alias: string) =>
@@ -309,6 +318,7 @@ async function toolsOfRuns(
     where m.client_instance_id = ${input.clientInstanceId}
       and m.conversation_id = ${input.conversationId}
       and m.metadata->'agentRuntime'->>'kind' = 'assistant_tool_calls'
+      and m.private_part_id is null
       and m.metadata->'agentRuntime'->>'runId' = any(${runIds})
     order by m.created_at, m.storage_ordinal
   `);

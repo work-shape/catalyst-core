@@ -8,6 +8,8 @@ import {
   readApprovalDecisionMetadata,
   projectAgentRun,
   personalDataConversation,
+  privatePartReaderOf,
+  privatePartSummaryOf,
   readAssistantFinalMetadata,
   withoutAssistantProviderContinuation,
   withoutAgentPreviewConfig,
@@ -24,6 +26,7 @@ import {
   type ConversationId,
   type ConversationThreadSnapshot,
   type PlatformStores,
+  type PrivatePartReader,
   type RuntimeCallContext
 } from "@work-shape/catalyst-core";
 import type { ChatServerOptions } from "../types";
@@ -46,7 +49,8 @@ export class RunObservationWorkflow {
     await this.conversations.requireConversationAccess(conversationId, user);
     const messages = await this.options.stores.conversations.listMessages({
       clientInstanceId: this.options.clientInstanceId,
-      conversationId
+      conversationId,
+      reader: privatePartReaderOf(user)
     });
     return (
       await withDecidersNamedNow(this.options.stores, this.options.clientInstanceId, messages)
@@ -69,7 +73,14 @@ export class RunObservationWorkflow {
         conversationId,
         user
       );
+      // Each reader reads the private parts of the chat as they may (SPC-3).
+      const reader = privatePartReaderOf(user);
       const messages = await stores.conversations.listMessages({
+        clientInstanceId,
+        conversationId,
+        reader
+      });
+      const privateParts = await stores.conversations.listPrivateParts({
         clientInstanceId,
         conversationId
       });
@@ -96,7 +107,8 @@ export class RunObservationWorkflow {
         stores,
         conversationId,
         messages,
-        runForSnapshot?.id
+        runForSnapshot?.id,
+        reader
       );
 
       return {
@@ -107,11 +119,14 @@ export class RunObservationWorkflow {
           toPublicChatMessage
         ),
         ...(Object.keys(completedRunProjections).length > 0 ? { completedRunProjections } : {}),
+        ...(privateParts.length > 0
+          ? { privateParts: privateParts.map(privatePartSummaryOf) }
+          : {}),
         ...(runForSnapshot
           ? {
               activeRun: {
                 run: toActiveRunSummary(runForSnapshot),
-                projection: await this.createRunProjection(stores, runForSnapshot)
+                projection: await this.createRunProjection(stores, runForSnapshot, reader)
               }
             }
           : {}),
@@ -152,7 +167,8 @@ export class RunObservationWorkflow {
     stores: PlatformStores,
     conversationId: ConversationId,
     messages: ChatMessage[],
-    activeRunId: AgentRunId | undefined
+    activeRunId: AgentRunId | undefined,
+    reader: PrivatePartReader
   ): Promise<Record<string, AgentRunProjection>> {
     const runIds = Array.from(
       new Set(
@@ -177,7 +193,8 @@ export class RunObservationWorkflow {
       }
       const observations = await stores.agentRuns.listRunObservations({
         clientInstanceId: this.options.clientInstanceId,
-        runId
+        runId,
+        reader
       });
       if (observations.length === 0) {
         continue;
@@ -205,12 +222,15 @@ export class RunObservationWorkflow {
     }
     await this.conversations.requireConversationAccess(persistedRun.conversationId, context.user);
 
+    // A private part's events reach its sender alone (SPC-3).
+    const reader = privatePartReaderOf(context.user);
     let lastSequence = options.afterSequence ?? 0;
     const readStored = () =>
       this.options.stores.agentRuns.listRunObservations({
         clientInstanceId: this.options.clientInstanceId,
         runId,
-        afterSequence: lastSequence
+        afterSequence: lastSequence,
+        reader
       });
     for (const observation of await readStored()) {
       lastSequence = Math.max(lastSequence, observation.sequence);
@@ -277,12 +297,14 @@ export class RunObservationWorkflow {
 
   private async createRunProjection(
     stores: PlatformStores,
-    run: AgentRun
+    run: AgentRun,
+    reader: PrivatePartReader
   ): Promise<AgentRunProjection> {
     const observations = await stores.agentRuns.listRunObservations({
       clientInstanceId: this.options.clientInstanceId,
       runId: run.id,
-      afterSequence: 0
+      afterSequence: 0,
+      reader
     });
     return projectAgentRun(run, observations);
   }

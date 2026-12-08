@@ -15,9 +15,10 @@ import type { z } from "zod";
 // keeps with fields the wire leaves out or adds when it is read, so core declares them itself;
 // apart from the fields named here they hold the wire's fields, each as the wire accepts it.
 
-it("keeps a stored run observation to the wire's but for the owner it reads from the run", () => {
+it("keeps a stored run observation to the wire's but for the owner and its private part", () => {
   // The route sets `ownerUserId` from the run; an observation stored without it is answered.
-  type Stored = Omit<RunObservation, "ownerUserId">;
+  // The private part an event belongs to stays in the store: a reader gets its view (SPC-3).
+  type Stored = Omit<RunObservation, "ownerUserId" | "privatePartId">;
   type Wire = Omit<z.input<typeof runObservationSchema>, "ownerUserId">;
   expectTypeOf<keyof Stored>().toEqualTypeOf<keyof Wire>();
   expectTypeOf<Stored>().toExtend<Wire>();
