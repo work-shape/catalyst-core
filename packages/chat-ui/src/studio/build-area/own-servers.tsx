@@ -31,6 +31,8 @@ import { useInvalidatePersonalConnections } from "../../shared/api/personal-conn
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { useSettingsPage } from "../../shared/settings-page-context";
 import { readRefusalDetails } from "./build-refusals";
+import { CatalogueBrowser } from "./catalogue-browser";
+import { BROWSE_CATEGORY_LABELS, BROWSE_SEARCH_FROM } from "./catalogue-browse-model";
 import { useInMyChatsSwitch } from "./in-my-chats-switch";
 import { useInSharedChatsSelect } from "./in-shared-chats-select";
 import { markArt } from "./my-connections-model";
@@ -702,28 +704,49 @@ export function OwnServerAddDialog({
             }}
           >
             {entries.length === 0 ? null : (
-              <div className="grid min-w-0 gap-2" data-own-server-entries="">
-                <ChoiceList label={t("ownServers.entriesLabel")}>
-                  {entries.map((candidate) => (
-                    <Choice
-                      key={candidate.id}
-                      title={offerText(candidate.title, locale)}
-                      hint={offerText(candidate.description, locale)}
-                      chosen={entry?.id === candidate.id}
-                      disabled={busy}
-                      leading={
-                        <ServiceMark
-                          name={offerText(candidate.title, locale)}
-                          size="md"
-                          showName={false}
-                          {...markArt(candidate.mark)}
+              <div
+                className="@container grid min-w-0 gap-2"
+                role="group"
+                aria-label={t("ownServers.entriesLabel")}
+                data-own-server-entries=""
+              >
+                <CatalogueBrowser
+                  // A service chosen: it alone stays, above its address, until "Andere Adresse".
+                  items={entry ? [entry] : entries}
+                  disabled={busy}
+                  none={(search) => ({ text: t("catalogueBrowse.noneOwnHere", { search }) })}
+                >
+                  {(listed, category) => (
+                    <ChoiceList
+                      label={t(BROWSE_CATEGORY_LABELS[category])}
+                      className={entry ? undefined : "@xl:grid-cols-2"}
+                    >
+                      {listed.map((candidate) => (
+                        <Choice
+                          key={candidate.id}
+                          title={offerText(candidate.title, locale)}
+                          hint={
+                            <span className="line-clamp-2">
+                              {offerText(candidate.description, locale)}
+                            </span>
+                          }
+                          chosen={entry?.id === candidate.id}
+                          disabled={busy}
+                          leading={
+                            <ServiceMark
+                              name={offerText(candidate.title, locale)}
+                              size="md"
+                              showName={false}
+                              {...markArt(candidate.mark)}
+                            />
+                          }
+                          data-own-server-entry={candidate.id}
+                          onClick={() => chooseEntry(candidate)}
                         />
-                      }
-                      data-own-server-entry={candidate.id}
-                      onClick={() => chooseEntry(candidate)}
-                    />
-                  ))}
-                </ChoiceList>
+                      ))}
+                    </ChoiceList>
+                  )}
+                </CatalogueBrowser>
                 {entry ? null : (
                   <p className="text-caption text-muted-foreground">
                     {t("ownServers.entriesHint")}
@@ -951,7 +974,14 @@ export function OwnServerAddDialog({
   })();
 
   return (
-    <Dialog open title={heading} onClose={close} footer={footer}>
+    <Dialog
+      open
+      title={heading}
+      onClose={close}
+      footer={footer}
+      // Many services to pick from take the room for two columns of tiles.
+      size={entries.length >= BROWSE_SEARCH_FROM ? "lg" : "md"}
+    >
       <div className="grid min-w-0 gap-4" data-own-server-dialog="">
         {body}
         {problem ? (

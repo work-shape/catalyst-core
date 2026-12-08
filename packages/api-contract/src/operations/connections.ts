@@ -741,6 +741,8 @@ export const personalConnectionsSchema = z.object({
             service: z.string(),
             title: localizedTextSchema,
             description: localizedTextSchema,
+            /** Where the add screen files the tile. Left out, as an earlier server answers: other. */
+            category: z.enum(CATALOGUE_CATEGORIES).optional(),
             mark: z.object({ color: z.string().optional(), logo: z.string().optional() }),
             url: z.string(),
             signIn: z.enum(OWN_SERVER_SIGN_INS),

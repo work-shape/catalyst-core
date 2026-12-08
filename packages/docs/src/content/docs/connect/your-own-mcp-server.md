@@ -128,7 +128,7 @@ version: 1
 service: notes
 title: { en: Notes, de: Notizen }
 description: { en: Your notes for your agents., de: Deine Notizen für deine Agenten. }
-category: other
+category: notes # the heading its tile stands under
 examplePrompts:
   - { en: "What did I note yesterday?", de: "Was habe ich gestern notiert?" }
 mark: { color: "#3a5f8a" }
@@ -142,6 +142,8 @@ ownServer:
   tools: # optional
     - { name: delete_note, effect: changing }
 ```
+
+`category` is one of `mail`, `files`, `notes`, `projects`, `crm`, `accounting`, `payments`, `databases` and `other`. The add screen and "Add services" show the services under these headings, in this order, and from eight services on with a search that finds a service by its name, its description and its heading, in English and German.
 
 A server that registers no clients itself takes a client registered with the vendor beforehand. The entry then names the operator's managed client, declared under `infrastructure.oauthClients` with its secret on the host, and may fix the scopes asked for:
 

@@ -48,6 +48,7 @@ export { CatalogueInstall } from "./connection-catalogue-install";
 export * from "./connection-catalogue-model";
 export * from "./connection-catalogue-oauth";
 export { CatalogueServices } from "./connection-catalogue-services";
+export * from "./catalogue-browse-model";
 export * from "./connection-services-model";
 export * from "./connection-catalogue-update-model";
 export * from "./connection-connect";

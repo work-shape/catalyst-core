@@ -112,6 +112,8 @@ export interface OwnServerEntryView {
   service: string;
   title: LocalizedStringConfig;
   description: LocalizedStringConfig;
+  /** Where the add screen files the tile. */
+  category: CatalogueCategory;
   mark: { color?: string; logo?: string };
   url: string;
   signIn: OwnServerSignIn;
@@ -511,6 +513,7 @@ export function createCatalogue(input: {
         service: entry.service,
         title: entry.title,
         description: entry.description,
+        category: entry.category,
         mark:
           entry.mark.logo === undefined ? { color: entry.mark.color } : { logo: entry.mark.logo },
         url,

@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Plus } from "lucide-react";
 import type { PersonalConnections } from "@work-shape/catalyst-api-client";
 import {
   Button,
   Card,
+  CardTarget,
   EmptyState,
   ReadView,
   readOf,
@@ -19,6 +20,8 @@ import {
   usePersonalSignInFacts
 } from "./connection-people";
 import type { SignInBrowser } from "./connection-sign-in";
+import { CatalogueBrowser } from "./catalogue-browser";
+import { BROWSE_CATEGORY_LABELS } from "./catalogue-browse-model";
 import { useInMyChatsSwitch } from "./in-my-chats-switch";
 import { useInSharedChatsSelect } from "./in-shared-chats-select";
 import { offerText } from "./connection-typed-model";
@@ -128,41 +131,48 @@ export function MyConnectionsSection({
           </EmptyState>
         }
       >
-        {(listed) => (
-          <ul className="grid min-w-0 gap-3" aria-label={t("myConnections.title")}>
-            {listed.map((card) => (
-              <li
-                key={card.kind === "offer" ? `offer:${card.entry.id}` : card.row.name}
-                className="min-w-0"
-              >
-                {card.kind === "account" ? (
-                  <AccountCard connection={card.row} {...(browser ? { browser } : {})} />
-                ) : card.kind === "mailbox" ? (
-                  <OwnMailboxCard row={card.row} />
-                ) : card.kind === "own" ? (
-                  <OwnServerCard
-                    row={card.row}
-                    entry={card.entry}
-                    {...(browser ? { browser } : {})}
-                  />
-                ) : (
-                  <OfferCard
-                    entry={card.entry}
-                    onConnect={() =>
-                      openAdd({
-                        initial: {
-                          url: card.entry.url,
-                          title: offerText(card.entry.title, locale),
-                          entry: card.entry.id
-                        }
-                      })
-                    }
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        {(listed) => {
+          const offers = listed.flatMap((card) => (card.kind === "offer" ? [card.entry] : []));
+          const mine = listed.filter((card) => card.kind !== "offer");
+          return (
+            <div className="grid min-w-0 gap-6">
+              {mine.length === 0 ? null : (
+                <ul className="grid min-w-0 gap-3" aria-label={t("myConnections.title")}>
+                  {mine.map((card) => (
+                    <li key={card.row.name} className="min-w-0">
+                      {card.kind === "account" ? (
+                        <AccountCard connection={card.row} {...(browser ? { browser } : {})} />
+                      ) : card.kind === "mailbox" ? (
+                        <OwnMailboxCard row={card.row} />
+                      ) : (
+                        <OwnServerCard
+                          row={card.row}
+                          entry={card.entry}
+                          {...(browser ? { browser } : {})}
+                        />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {offers.length === 0 ? null : (
+                <OfferedServices
+                  entries={offers}
+                  onConnect={(entry) =>
+                    openAdd({
+                      initial: {
+                        url: entry.url,
+                        title: offerText(entry.title, locale),
+                        entry: entry.id
+                      }
+                    })
+                  }
+                  onOther={() => openAdd()}
+                />
+              )}
+            </div>
+          );
+        }}
       </ReadView>
       {adding ? (
         <OwnServerAddDialog
@@ -283,30 +293,88 @@ function AccountCard({
   );
 }
 
-/** A service the person could connect themselves: its mark, one sentence, and Connect. */
+/**
+ * The services the person could still connect themselves (PMCP-CAT), under the work they are
+ * for and with one search once there are many. A search without a match says how any other
+ * service is added.
+ */
+function OfferedServices({
+  entries,
+  onConnect,
+  onOther
+}: {
+  entries: readonly OwnServerEntry[];
+  onConnect(entry: OwnServerEntry): void;
+  onOther(): void;
+}) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  return (
+    <section
+      className="@container grid min-w-0 gap-3"
+      aria-labelledby={headingId}
+      data-my-connection-offers=""
+    >
+      <div className="grid min-w-0 gap-1">
+        <h3 id={headingId} className="text-heading">
+          {t("catalogueBrowse.offersTitle")}
+        </h3>
+        <p className="text-caption text-muted-foreground">{t("catalogueBrowse.offersText")}</p>
+      </div>
+      <CatalogueBrowser
+        items={entries}
+        none={(search) => ({
+          text: t("catalogueBrowse.noneOwn", { search }),
+          action: (
+            <Button size="sm" variant="outline" data-my-connection-other="" onClick={onOther}>
+              <Plus aria-hidden="true" />
+              {t("myConnections.addOwn")}
+            </Button>
+          )
+        })}
+      >
+        {(listed, category) => (
+          <ul
+            className="grid min-w-0 grid-cols-1 gap-3 @2xl:grid-cols-2 @6xl:grid-cols-3"
+            aria-label={t(BROWSE_CATEGORY_LABELS[category])}
+          >
+            {listed.map((entry) => (
+              <li key={entry.id} className="flex min-w-0">
+                <OfferCard entry={entry} onConnect={() => onConnect(entry)} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </CatalogueBrowser>
+    </section>
+  );
+}
+
+/**
+ * A service the person could connect themselves: its mark, one sentence, and Connect. The
+ * whole card starts the same add as its button.
+ */
 function OfferCard({ entry, onConnect }: { entry: OwnServerEntry; onConnect(): void }) {
   const { locale, t } = useTranslation();
   const title = offerText(entry.title, locale);
   return (
-    <Card padding="md" className="grid min-w-0 gap-3 p-3" data-my-connection-offer={entry.id}>
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <ServiceMark name={title} size="lg" showName={false} {...markArt(entry.mark)} />
-        <div className="grid min-w-0 flex-1 basis-48 gap-1">
-          <span className="text-label wrap-anywhere">{title}</span>
-          <span className="text-caption text-muted-foreground">
-            {offerText(entry.description, locale)}
-          </span>
-        </div>
-        <Button
-          size="sm"
-          variant="primary"
-          aria-label={t("myConnections.connectLabel", { title })}
-          data-my-connection-connect=""
-          onClick={onConnect}
-        >
+    <Card
+      padding="md"
+      className="flex w-full min-w-0 items-center gap-3 p-3"
+      data-my-connection-offer={entry.id}
+    >
+      <ServiceMark name={title} size="lg" showName={false} {...markArt(entry.mark)} />
+      <div className="grid min-w-0 flex-1 gap-0.5">
+        <span className="text-label wrap-anywhere">{title}</span>
+        <span className="line-clamp-2 text-caption text-muted-foreground">
+          {offerText(entry.description, locale)}
+        </span>
+      </div>
+      <CardTarget label={t("myConnections.connectLabel", { title })}>
+        <Button size="sm" variant="outline" data-my-connection-connect="" onClick={onConnect}>
           {t("personalConnections.connect")}
         </Button>
-      </div>
+      </CardTarget>
     </Card>
   );
 }
