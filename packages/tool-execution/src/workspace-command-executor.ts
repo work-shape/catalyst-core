@@ -38,6 +38,15 @@ export interface SandboxCommandLimits {
   scratchBytes?: number;
 }
 
+/**
+ * What a command may hold in its workspace while it runs: bytes, and files and folders. Both
+ * count what the worker filled as well as what the command writes.
+ */
+export interface WorkspaceWriteQuota {
+  bytes: number;
+  inodes: number;
+}
+
 /** Where a command with a scratch directory finds the directory its worker filled. */
 export const SANDBOX_SOURCE_DIRECTORY = "/code";
 
@@ -108,6 +117,13 @@ export interface WorkspaceCommandProcessInput {
   skillFolders?: readonly SandboxSkillFolder[];
   /** A command's writable snapshot, mounted at /workspace/project by a sandbox with mounts. */
   projectDirectory?: string;
+  /**
+   * The most an agent's command may hold in `/workspace`, its project folder included, while
+   * it runs. A sandbox that mounts folders holds the command to it as it writes, so a command
+   * cannot fill the worker's disk before the scan after it checks the workspace's own limit.
+   * A sandbox that runs commands as processes of its worker cannot: it is for development only.
+   */
+  writeQuota?: WorkspaceWriteQuota;
   workspaceDirectory: string;
   workspaceCwd: string;
   cwd: string;
