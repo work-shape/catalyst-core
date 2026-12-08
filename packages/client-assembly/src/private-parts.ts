@@ -59,9 +59,9 @@ export function createPrivatePartHooks(deps: {
       const opens =
         toolNames === undefined
           ? // Its input holds a pending part of its sender: private from its start.
-            (await stores.conversations.listPrivateParts({ clientInstanceId, conversationId })).some(
-              (part) => part.state === "pending" && part.ownerUserId === owner
-            )
+            (
+              await stores.conversations.listPrivateParts({ clientInstanceId, conversationId })
+            ).some((part) => part.state === "pending" && part.ownerUserId === owner)
           : (await Promise.all(toolNames.map((name) => operations.resolve(name)))).some(
               (definition) => definition?.inSharedChat === "private_part"
             );

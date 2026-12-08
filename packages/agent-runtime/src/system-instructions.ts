@@ -81,7 +81,7 @@ export interface CreateSystemInstructionsOptions {
 }
 
 /** What the agent is told where its sender's own Connections are offered in a shared chat. */
-export const PRIVATE_PART_INSTRUCTION =
+const PRIVATE_PART_INSTRUCTION =
   "Others read this chat. Results of the person's own connections, and everything you write after them in this turn, are shown to that person alone until they share it, so write that answer for them.";
 
 /** The sentence layer 4 opens with: the project's instructions add, and never outrank. */

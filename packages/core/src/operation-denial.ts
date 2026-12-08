@@ -40,8 +40,8 @@ export type OperationDenial =
        * Workflow whose `confirm` its publish approved, and the Workflow was deleted since.
        * `confirmation_required`: the call needs a person's confirmation or approval and a
        * subagent made it, which never waits for a decision (CR-1); its parent makes it instead.
-   * `private_part`: the call needs another person's approval and was made inside a private part
-   * (SPC-3), whose data the approver would see.
+       * `private_part`: the call needs another person's approval and was made inside a private part
+       * (SPC-3), whose data the approver would see.
        * Without a reason the policy refuses the call itself.
        */
       reason?:

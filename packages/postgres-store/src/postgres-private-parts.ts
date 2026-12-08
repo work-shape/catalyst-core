@@ -3,6 +3,7 @@ import {
   AppError,
   OUTSIDE_PRIVATE_PART_EVENTS,
   asAgentRunId,
+  asClientInstanceId,
   asConversationId,
   createPlatformId,
   personalConnectionContextError,
@@ -42,7 +43,7 @@ const SYSTEM_ACTOR = { displayLabel: "System", roles: [] };
 function mapPart(row: PartRow, label?: string | null): ConversationPrivatePart {
   return {
     id: row.id,
-    clientInstanceId: row.clientInstanceId as ClientInstanceId,
+    clientInstanceId: asClientInstanceId(row.clientInstanceId),
     conversationId: asConversationId(row.conversationId),
     runId: asAgentRunId(row.runId),
     ownerUserId: row.ownerUserId,

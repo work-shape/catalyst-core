@@ -31,7 +31,11 @@ export async function readMessages(
   input: MessagesOf
 ): Promise<ChatMessage[]> {
   const named = await namesSenders(db, input);
-  return inView(db, input, withSenders(await selectMessages(db, input, { newestFirst: false }), named));
+  return inView(
+    db,
+    input,
+    withSenders(await selectMessages(db, input, { newestFirst: false }), named)
+  );
 }
 
 /** The latest `limit` messages of an active conversation, oldest first. */

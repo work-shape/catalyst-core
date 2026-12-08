@@ -5,6 +5,7 @@ import {
   privatePartSummaryOf,
   type AuthenticatedUser,
   type ConversationId,
+  type PrivatePartDecision,
   type PrivatePartSummary
 } from "@work-shape/catalyst-core";
 import type { ResolvedChatServerOptions } from "../types";
@@ -22,7 +23,7 @@ export async function decidePrivatePart(
   options: ResolvedChatServerOptions,
   user: AuthenticatedUser,
   context: { correlationId: string },
-  input: { conversationId: ConversationId; partId: string; decision: "share" | "discard" }
+  input: { conversationId: ConversationId; partId: string; decision: PrivatePartDecision }
 ): Promise<{ part: PrivatePartSummary }> {
   const conversation = await requireChatConversationAccess(options, input.conversationId, user);
   if (!isPersonInOwnSession(user)) {

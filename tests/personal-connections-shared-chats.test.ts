@@ -263,10 +263,12 @@ function chatOf(
 }
 
 describe("a person's own Connections in a chat others read", () => {
-  it("offers the sender's own run only what answers status alone", async () => {
+  it("offers the sender's own run their own tools, reading ones too", async () => {
     const { t, teamChat, record, offered } = await setup();
-    // Before SPC-3 no reading operation.
-    expect(await offered(record(runOf(teamChat, t.kai)), t.kai)).toEqual([DRAFT]);
+    // A reading call runs in the run's private part (SPC-3).
+    expect((await offered(record(runOf(teamChat, t.kai)), t.kai)).sort()).toEqual(
+      [DRAFT, READ].sort()
+    );
   });
 
   it("offers none of them to another reader's run, a subagent, a scheduled start or a Workflow step", async () => {

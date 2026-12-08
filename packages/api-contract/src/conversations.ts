@@ -3,6 +3,7 @@ import {
   CONVERSATION_TITLE_MAX_CHARS,
   FOLLOW_UP_MODES,
   FOLLOW_UP_STATUSES,
+  PRIVATE_PART_STATES,
   TOOL_DECISION_MODES,
   TOOL_DECISION_OUTCOMES
 } from "@work-shape/catalyst-asset-schemas";
@@ -356,7 +357,7 @@ export const messageSchema = z.object({
 });
 
 /** What became of a private part: waiting for its sender, shared, or discarded (SPC-3). */
-export const privatePartStateSchema = z.enum(["pending", "shared", "discarded"]);
+export const privatePartStateSchema = z.enum(PRIVATE_PART_STATES);
 
 /**
  * A run's private part in a chat others read (SPC-3): what the run brought back from its

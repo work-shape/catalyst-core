@@ -30,6 +30,7 @@ import type { JsonObject, JsonValue } from "./json";
 import type { StorePage } from "./paging";
 import type {
   ConversationPrivatePart,
+  PrivatePartDecision,
   PrivatePartReader,
   PrivatePartSummary
 } from "./private-parts";
@@ -556,7 +557,7 @@ export interface ConversationStore extends ConversationHistoryStore {
     conversationId: ConversationId;
     partId: string;
     userId: string;
-    decision: "share" | "discard";
+    decision: PrivatePartDecision;
   }): Promise<ConversationPrivatePart>;
   /** Locks and rechecks owner-only readership before marking. Never clears or replaces the mark. */
   markPersonalData(input: {
