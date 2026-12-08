@@ -109,6 +109,9 @@ export class TurnLoop {
     context: RuntimeCallContext
   ): Promise<void> {
     if (input.preview) context = { ...context, agentPreview: input.preview };
+    // Before anything reads the history: the sender's pending parts are in it in full, so a run
+    // that may read them is private from its start (SPC-3).
+    await this.openPrivatePart(state, runId, input, context);
     const setup = await this.prepareRun(runId, input, context);
     // A subagent's routes include those of the runs above it (MODEL-REGION-3): mail it reads
     // reaches its parent's model too, so a personal call needs every one of them allowed.
@@ -125,9 +128,7 @@ export class TurnLoop {
       : await this.startEntry(runId, input, context, setup, model);
     // The run's calls know where its history starts: the history tools reach what is before.
     if (entry?.historyCut) context = { ...context, historyCut: { messageId: entry.historyCut } };
-    if (!entry) return;
-    await this.openPrivatePart(state, runId, input, context);
-    await this.runSteps(state, runId, input, context, setup, model, entry);
+    if (entry) await this.runSteps(state, runId, input, context, setup, model, entry);
   }
 
   /**

@@ -23,6 +23,7 @@ import {
   toolRequestFromOperationCall,
   unknownToJsonValue,
   type ClientInstanceId,
+  type AgentRunId,
   type ConversationId,
   type DataToolDescriptor,
   type DataToolSource,
@@ -75,8 +76,11 @@ export const TOOL_OPERATION_TIMEOUT_MS = 60 * 60 * 1000;
 export const OPERATION_CALL_APPROVAL_KIND = "operation_call";
 
 export interface ToolOperationOptions {
-  /** Server-side privacy decision, re-read when a view is made. Missing readers close scripts. */
-  personalConversation?(id: ConversationId): Promise<boolean>;
+  /**
+   * Server-side privacy decision, re-read when a view is made. Missing readers close scripts.
+   * Asked with the run, so a view a private part makes (SPC-3) is static too.
+   */
+  personalConversation?(id: ConversationId, runId?: AgentRunId): Promise<boolean>;
   clientInstanceId: ClientInstanceId;
   /** Receives the full error of a handler whose failure the model only sees as a reference. */
   logger?: Logger;
@@ -185,7 +189,8 @@ export function toolOperation(
         if (
           result.status === "success" &&
           result.display?.kind === "html.rendered" &&
-          ((await options.personalConversation?.(request.conversationId)) ?? true)
+          ((await options.personalConversation?.(request.conversationId, request.agentRunId)) ??
+            true)
         ) {
           result.display = { ...result.display, kind: "private_hydrated_view" };
         }

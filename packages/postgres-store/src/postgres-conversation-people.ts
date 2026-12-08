@@ -341,11 +341,14 @@ export async function removePersonFromWorkspaceConversations(
         )
       )
       .returning({ conversationId: conversationPeople.conversationId });
-    // Their private parts go with their access; with no workspace the account itself is going.
+    // Their private parts go with their access, all of them in that workspace, their own chats'
+    // too; with no workspace the account itself is going.
     await discardPartsOfAbsentSenders(tx, {
       clientInstanceId: input.clientInstanceId,
       ownerUserId: input.userId,
-      ...(input.collaborationWorkspaceId === undefined ? { accountDeleted: true as const } : {})
+      ...(input.collaborationWorkspaceId === undefined
+        ? { accountDeleted: true as const }
+        : { leftWorkspace: input.collaborationWorkspaceId })
     });
     return removed.map((row) => asConversationId(row.conversationId)).sort();
   });

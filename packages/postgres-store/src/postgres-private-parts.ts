@@ -320,10 +320,11 @@ function senderReads(): SQL {
 }
 
 /**
- * Discards the pending parts whose sender no longer reads their chat, or, with
- * `accountDeleted`, every pending part of that person: by the system, in the transaction that
- * ended their access. Each is audited without content. Narrowed to the chats of `conversationIds`
- * or the parts of `ownerUserId` where given.
+ * Discards the pending parts whose sender no longer reads their chat: by the system, in the
+ * transaction that ended their access. With `accountDeleted` every pending part of that person
+ * goes, with `leftWorkspace` every one of theirs in that workspace's chats, whatever else they
+ * still reach there. Each is audited without content. Narrowed to the chats of
+ * `conversationIds` or the parts of `ownerUserId` where given.
  */
 export async function discardPartsOfAbsentSenders(
   tx: PostgresTransaction,
@@ -332,6 +333,7 @@ export async function discardPartsOfAbsentSenders(
     conversationIds?: readonly string[];
     ownerUserId?: string;
     accountDeleted?: true;
+    leftWorkspace?: string;
   }
 ): Promise<void> {
   if (input.conversationIds?.length === 0) return;
@@ -355,7 +357,12 @@ export async function discardPartsOfAbsentSenders(
         input.ownerUserId === undefined
           ? undefined
           : eq(conversationPrivateParts.ownerUserId, input.ownerUserId),
-        input.accountDeleted ? undefined : sql`not ${senderReads()}`
+        input.leftWorkspace === undefined
+          ? undefined
+          : eq(conversations.collaborationWorkspaceId, input.leftWorkspace),
+        input.accountDeleted || input.leftWorkspace !== undefined
+          ? undefined
+          : sql`not ${senderReads()}`
       )
     )
     .orderBy(asc(conversationPrivateParts.id))

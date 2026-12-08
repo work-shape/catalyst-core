@@ -121,9 +121,9 @@ export interface LocalAgentRuntimeOptions {
   /**
    * Private parts (SPC-3): in a chat others read, the sender's turn opens its part before it
    * writes anything a reading call of the sender's own Connection shapes. Asked before the
-   * run's first model request without tool names (a run whose input holds a pending part of its
-   * sender is private from its start; a resumed run keeps its part), and before each step's
-   * message with the step's calls. Answers whether the run has a part. Without it no run opens
+   * run reads its history, without tool names (a run whose input holds a pending part of its
+   * sender in full is private from its start; a resumed run keeps its part), and before each
+   * step's message with the step's calls. Answers whether the run has a part. Without it no run opens
    * one, and a reading call in a chat others read is refused at admission.
    */
   privateParts?: {
