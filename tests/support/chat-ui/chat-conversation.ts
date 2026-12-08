@@ -13,6 +13,7 @@ export {
   controllerStateForConversation,
   createControllerStateFromSnapshot,
   createInitialControllerState,
+  ownPrivatePartMayHaveOpened,
   resolveRunConnectionTarget,
   staleThreadReread
 } from "../../../packages/chat-ui/src/chat/conversation/conversation-controller-state";

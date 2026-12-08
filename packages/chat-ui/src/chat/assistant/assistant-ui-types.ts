@@ -22,6 +22,24 @@ export interface AssistantUiMessageCustomMetadata {
   approvalDecision?: AssistantUiApprovalDecision;
   /** A tool of the finished run failed for a platform reason (PLATFORM-REPORT). */
   platformFailure?: PlatformFailure;
+  /** The message stands for, or belongs to, a run's private part (SPC-3). */
+  privatePart?: AssistantUiPrivatePart;
+}
+
+/**
+ * How a run's private part reaches the viewer (SPC-3). `frame`: their own pending part, which
+ * only they see, with Share and Discard. `shared`: the answer its sender shared. `pending` and
+ * `discarded`: the one line everyone else reads in its place, and the sender too once discarded.
+ */
+export interface AssistantUiPrivatePart {
+  partId: string;
+  show: "frame" | "shared" | "pending" | "discarded";
+  /** The sender's name, where the thread gives it. */
+  ownerLabel?: string;
+  /** The viewer is the part's sender. */
+  own?: true;
+  /** The part's last piece in the thread: the frame's Share and Discard stand at its end. */
+  last?: true;
 }
 
 /** An Approval Request decision in the history: a status line, never a chat message. */

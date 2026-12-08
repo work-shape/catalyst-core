@@ -55,6 +55,8 @@ import {
   type MessageFeedbackSetup
 } from "../feedback/message-feedback";
 import { PlatformReportAction, type PlatformReportSetup } from "../platform-report/platform-report";
+import { PrivatePartFrame, PrivatePartLine } from "./private-part";
+import { isPrivatePartLine } from "./private-part-view";
 
 export function ThreadMessage({
   conversationRunning,
@@ -70,13 +72,18 @@ export function ThreadMessage({
   platformReport?: PlatformReportSetup;
 }) {
   const role = useAuiState((state) => state.message.role);
+  const privatePart = usePrivatePart();
 
   if (role === "user") {
     return <UserMessage />;
   }
 
   if (role === "system") {
-    return <ApprovalDecisionMessage />;
+    return isPrivatePartLine(privatePart) ? (
+      <PrivatePartLineMessage />
+    ) : (
+      <ApprovalDecisionMessage />
+    );
   }
 
   return (
@@ -110,6 +117,28 @@ function ApprovalDecisionMessage() {
       data-role="system"
     >
       <ApprovalDecisionLine decision={decision} showSummary={decision.ambiguous} />
+    </MessagePrimitive.Root>
+  );
+}
+
+/** How the message's private part, if it belongs to one, reaches the viewer (SPC-3). */
+function usePrivatePart() {
+  return useAuiState(
+    (state) =>
+      (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)?.privatePart
+  );
+}
+
+/**
+ * The line in place of a private part the viewer does not read: no answer, so no bubble and no
+ * actions.
+ */
+function PrivatePartLineMessage() {
+  const privatePart = usePrivatePart();
+  if (!privatePart) return null;
+  return (
+    <MessagePrimitive.Root className="mx-auto w-full max-w-5xl px-1 pt-5" data-role="system">
+      <PrivatePartLine shown={privatePart} />
     </MessagePrimitive.Root>
   );
 }
@@ -166,6 +195,12 @@ function AssistantMessage({
       (state.message.status?.type === "running" || activeRunMessage)
   );
   const finalTextIndex = findFinalAssistantTextPartIndex(messageParts);
+  const privatePart = usePrivatePart();
+  const framed = privatePart?.show === "frame";
+  // The frame of a part whose run left nothing holds only the sender's decision.
+  const nothingToCopy =
+    privatePart !== undefined &&
+    messageParts.every((part) => part.type === "text" && part.text.trim().length === 0);
   // Only a finished run's answer takes feedback: it names the run the comment is about.
   const messageFeedback = useMessageFeedback(feedback, messageRunning ? undefined : completedRunId);
   // A finished answer whose run hit a platform failure offers a report (PLATFORM-REPORT).
@@ -249,49 +284,59 @@ function AssistantMessage({
           <span>{t("contextAutomaticallyCompacted")}</span>
         </div>
       ) : null}
-      <div className="min-w-0 rounded-md px-1 pb-1 pt-5 text-sm leading-6">
-        <CopyFenceWritingProvider value={messageRunning}>
-          {completedWorkSummary ? (
-            <>
-              <AssistantWorkGroup
-                count={completedWorkStepCount}
-                summary
-                durationMs={runDurationMs}
-                autoCollapse={autoCollapseCompletedWorkSummary}
-                stopped={stoppedByGuardrail(messageParts, completedWorkIndices)}
-              >
-                <AssistantWorkTimeline
-                  items={completedWorkTimelineItems}
-                  partComponents={completedWorkPartComponents}
-                />
-              </AssistantWorkGroup>
-              {visibleFinalPartIndices
-                .filter((index) => !isKnowledgeCitationPart(messageParts[index]))
-                .map((index) => (
-                  <MessagePrimitive.PartByIndex
-                    key={`part-${index}`}
-                    index={index}
-                    components={assistantPartComponents}
-                  />
-                ))}
-            </>
-          ) : (
-            <MessagePrimitive.GroupedParts groupBy={groupBy}>
-              {({ part, children }) =>
-                renderAssistantGroupedPart({
-                  part,
-                  children,
-                  autoPreviewSurfaces,
-                  assistantPartComponents,
-                  messageParts
-                })
-              }
-            </MessagePrimitive.GroupedParts>
+      {privatePart?.show === "shared" ? (
+        <PrivatePartLine shown={privatePart} className="px-1 pt-5" />
+      ) : null}
+      <PrivatePartFrame shown={framed ? privatePart : undefined} running={messageRunning}>
+        <div
+          className={cn(
+            "min-w-0 rounded-md px-1 pb-1 text-sm leading-6",
+            privatePart ? "pt-2" : "pt-5"
           )}
-          <AssistantKnowledgeSources citations={knowledgeCitations} />
-          <MessageError />
-        </CopyFenceWritingProvider>
-      </div>
+        >
+          <CopyFenceWritingProvider value={messageRunning}>
+            {completedWorkSummary ? (
+              <>
+                <AssistantWorkGroup
+                  count={completedWorkStepCount}
+                  summary
+                  durationMs={runDurationMs}
+                  autoCollapse={autoCollapseCompletedWorkSummary}
+                  stopped={stoppedByGuardrail(messageParts, completedWorkIndices)}
+                >
+                  <AssistantWorkTimeline
+                    items={completedWorkTimelineItems}
+                    partComponents={completedWorkPartComponents}
+                  />
+                </AssistantWorkGroup>
+                {visibleFinalPartIndices
+                  .filter((index) => !isKnowledgeCitationPart(messageParts[index]))
+                  .map((index) => (
+                    <MessagePrimitive.PartByIndex
+                      key={`part-${index}`}
+                      index={index}
+                      components={assistantPartComponents}
+                    />
+                  ))}
+              </>
+            ) : (
+              <MessagePrimitive.GroupedParts groupBy={groupBy}>
+                {({ part, children }) =>
+                  renderAssistantGroupedPart({
+                    part,
+                    children,
+                    autoPreviewSurfaces,
+                    assistantPartComponents,
+                    messageParts
+                  })
+                }
+              </MessagePrimitive.GroupedParts>
+            )}
+            <AssistantKnowledgeSources citations={knowledgeCitations} />
+            <MessageError />
+          </CopyFenceWritingProvider>
+        </div>
+      </PrivatePartFrame>
       {modelFallback && !messageRunning ? (
         <p className="px-1 text-caption text-muted-foreground" data-testid="model-fallback-line">
           {t(
@@ -305,7 +350,7 @@ function AssistantMessage({
           )}
         </p>
       ) : null}
-      {!messageRunning ? (
+      {!messageRunning && !nothingToCopy ? (
         <div
           className={cn(
             "mt-1 flex min-h-8 flex-wrap items-center gap-1 opacity-100",

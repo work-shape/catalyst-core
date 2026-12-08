@@ -33,11 +33,11 @@ export function applyAgentRunObservation(
 
   if (event.type === "message_delta") {
     text += event.delta;
-    appendText(parts, event.delta);
+    appendText(parts, event.delta, privatePart?.fromPart);
   }
   if (event.type === "message_completed") {
     text = event.message.text;
-    reconcileCompletedText(parts, text);
+    reconcileCompletedText(parts, text, privatePart?.fromPart);
   }
   let hold = projection.hold;
   if (event.type === "message_held") hold = { state: "held" };
@@ -233,19 +233,27 @@ function cloneParts(projection: AgentRunProjection): AgentRunProjection["parts"]
   return parts;
 }
 
-function appendText(parts: AgentRunProjection["parts"], delta: string): void {
+/**
+ * `privateFrom` is where the run's private part begins: its text never joins the text before
+ * it, which everyone reads, whatever of the part between them a reader was not given.
+ */
+function appendText(parts: AgentRunProjection["parts"], delta: string, privateFrom?: number): void {
   if (delta.length === 0) {
     return;
   }
   const lastPart = parts.at(-1);
-  if (lastPart?.type === "text") {
+  if (lastPart?.type === "text" && (privateFrom === undefined || parts.length > privateFrom)) {
     lastPart.text += delta;
     return;
   }
   parts.push({ type: "text", text: delta });
 }
 
-function reconcileCompletedText(parts: AgentRunProjection["parts"], completedText: string): void {
+function reconcileCompletedText(
+  parts: AgentRunProjection["parts"],
+  completedText: string,
+  privateFrom?: number
+): void {
   const observedText = parts
     .filter(
       (part): part is Extract<AgentRunProjectionPart, { type: "text" }> => part.type === "text"
@@ -265,9 +273,9 @@ function reconcileCompletedText(parts: AgentRunProjection["parts"], completedTex
     return;
   }
   if (completedText.startsWith(observedText)) {
-    appendText(parts, completedText.slice(observedText.length));
+    appendText(parts, completedText.slice(observedText.length), privateFrom);
   } else if (completedText.length > 0) {
-    appendText(parts, completedText);
+    appendText(parts, completedText, privateFrom);
   }
 }
 

@@ -46,6 +46,14 @@ import type {
   AssistantUiApprovalDecision,
   AssistantUiMessageMetadata
 } from "./assistant-ui-types";
+import {
+  privatePartOf,
+  privatePartRow,
+  shownPrivatePart,
+  withPrivatePartsApart,
+  withPrivatePartShown,
+  type PrivatePartsView
+} from "./private-part-view";
 export { toAttachmentFilePart } from "./assistant-ui-parts";
 export type {
   AssistantUiActiveRun,
@@ -53,6 +61,7 @@ export type {
   AssistantUiMessageCustomMetadata,
   AssistantUiMessageMetadata
 } from "./assistant-ui-types";
+export type { PrivatePartsView } from "./private-part-view";
 
 interface AiSdkMessageFormatRepository {
   headId: string | null;
@@ -93,21 +102,27 @@ export function toAiSdkMessageRepository(messages: UIMessage[]): AiSdkMessageFor
 export function toUiMessages(
   messages: Message[],
   activeRun?: AssistantUiActiveRun,
-  completedRunProjections: Record<string, AgentRunProjection> = {}
+  completedRunProjections: Record<string, AgentRunProjection> = {},
+  privateParts?: PrivatePartsView
 ): UIMessage[] {
   const visibleMessages = activeRun
     ? withoutRunResponseMessages(messages, activeRun.run.id)
     : messages;
   const projectedMessages = withPlatformFailures(
-    toPersistedUiMessages(visibleMessages, completedRunProjections),
+    toPersistedUiMessages(
+      visibleMessages,
+      completedRunProjections,
+      privateParts,
+      activeRun?.run.id
+    ),
     visibleMessages
   );
-  const activeRunMessages = activeRun ? toActiveRunUiMessages(activeRun) : [];
+  const activeRunMessages = activeRun ? toActiveRunUiMessages(activeRun, privateParts) : [];
   const activeRunMessage = activeRunMessages.at(-1);
   if (!activeRunMessage || leftNothingToShow(activeRun, activeRunMessage)) {
-    return [...projectedMessages, ...activeRunMessages.slice(0, -1)];
+    return withPrivatePartsApart([...projectedMessages, ...activeRunMessages.slice(0, -1)]);
   }
-  return [...projectedMessages, ...activeRunMessages];
+  return withPrivatePartsApart([...projectedMessages, ...activeRunMessages]);
 }
 
 /**
@@ -151,6 +166,8 @@ function leftNothingToShow(
   const status = activeRun?.projection.status;
   return (
     (status === "failed" || status === "cancelled") &&
+    // The row of a private part says the part is there, though it holds no text.
+    privatePartOf(message) === undefined &&
     message.parts.every((part) => part.type === "text" && part.text.trim().length === 0)
   );
 }
@@ -158,7 +175,8 @@ function leftNothingToShow(
 export function createMessageSnapshotKey(
   messages: Message[],
   activeRun?: AssistantUiActiveRun,
-  completedRunProjections: Record<string, AgentRunProjection> = {}
+  completedRunProjections: Record<string, AgentRunProjection> = {},
+  privateParts?: PrivatePartsView
 ): string {
   return JSON.stringify({
     messages: messages.map((message) => ({
@@ -173,13 +191,16 @@ export function createMessageSnapshotKey(
           projection: activeRun.projection
         }
       : undefined,
-    completedRunProjections
+    completedRunProjections,
+    privateParts
   });
 }
 
 function toPersistedUiMessages(
   messages: Message[],
-  completedRunProjections: Record<string, AgentRunProjection>
+  completedRunProjections: Record<string, AgentRunProjection>,
+  privateParts: PrivatePartsView | undefined,
+  activeRunId: string | undefined
 ): UIMessage[] {
   const toolResultsByToolCallId = new Map<string, PersistedToolResult>();
   const surfacedArtifactsByRunId = new Map<string, ToolArtifactDownloadRef[]>();
@@ -222,7 +243,7 @@ function toPersistedUiMessages(
 
   const runEnds = readRunEnds(messages, toolResultsByToolCallId);
   const assistantRunMessageGroups = createAssistantRunMessageGroups(messages, runEnds);
-  return messages.flatMap((message): UIMessage[] => {
+  const shown = (message: Message): UIMessage[] => {
     if (message.role === "system") {
       // The stored text is a note for the model. Only a decision has a place
       // in the thread, and it is rendered from its metadata.
@@ -255,9 +276,18 @@ function toPersistedUiMessages(
         message,
         completedRunProjection,
         surfacedArtifactsByRunId,
-        surfacedSurfacesByRunId
+        surfacedSurfacesByRunId,
+        privateParts
       );
     }
+    // A run read from its stored messages: those of its private part carry the part.
+    const inPart = (piece: UIMessage, from: readonly Message[]): UIMessage[] => {
+      const partId = from.find((each) => each.privatePartId !== undefined)?.privatePartId;
+      return withPrivatePartShown(
+        [{ message: piece, inPrivatePart: partId !== undefined }],
+        partId === undefined ? undefined : shownPrivatePart(privateParts, partId)
+      );
+    };
 
     const runGroup = runId ? assistantRunMessageGroups.get(runId) : undefined;
     if (runGroup?.messageIds.has(message.id)) {
@@ -265,27 +295,66 @@ function toPersistedUiMessages(
       if (!segment) {
         return [];
       }
-      return [
+      return inPart(
         toCombinedAssistantRunUiMessage(
           runGroup,
           segment,
           toolResultsByToolCallId,
           surfacedArtifactsByRunId,
           surfacedSurfacesByRunId
-        )
-      ];
+        ),
+        segment
+      );
     }
 
-    return [
+    return inPart(
       toPersistedUiMessage(
         message,
         toolResultsByToolCallId,
         surfacedArtifactsByRunId,
         surfacedSurfacesByRunId,
         runEnds.get(message.id)
-      )
-    ];
-  });
+      ),
+      [message]
+    );
+  };
+
+  const partRows = privatePartRows(messages, privateParts, activeRunId);
+  const rows = messages.flatMap((message): UIMessage[] => [
+    ...partRows.before(message),
+    ...shown(message)
+  ]);
+  return [...rows, ...partRows.rest()];
+}
+
+/**
+ * The rows of the private parts no message of the thread stands for, each where its part
+ * opened: the line of a part the viewer does not read, or of a discarded one, and the frame of
+ * the viewer's own pending part whose run left nothing. The live run shows its own part.
+ */
+function privatePartRows(
+  messages: Message[],
+  privateParts: PrivatePartsView | undefined,
+  activeRunId: string | undefined
+) {
+  const held = new Set(messages.flatMap((message) => message.privatePartId ?? []));
+  let waiting = (privateParts?.parts ?? [])
+    .filter((part) => part.runId !== activeRunId && !held.has(part.id))
+    .map((part) => ({
+      openedAt: Date.parse(part.openedAt),
+      shown: shownPrivatePart(privateParts, part.id)
+    }))
+    // A shared part nothing of which is left has nothing to say.
+    .filter((row) => row.shown.show !== "shared");
+  return {
+    before(message: Message): UIMessage[] {
+      const at = Date.parse(message.createdAt);
+      const due = waiting.filter((row) => row.openedAt < at);
+      waiting = waiting.filter((row) => row.openedAt >= at);
+      return due.map((row) => privatePartRow(row.shown));
+    },
+    rest: (): UIMessage[] => waiting.map((row) => privatePartRow(row.shown))
+  };
 }
 
 function toApprovalDecisionUiMessage(
@@ -402,26 +471,32 @@ function toCompletedRunProjectionUiMessages(
   finalMessage: Message,
   projection: AgentRunProjection,
   surfacedArtifactsByRunId: Map<string, ToolArtifactDownloadRef[]>,
-  surfacedSurfacesByRunId: Map<string, ToolSurfaceRef[]>
+  surfacedSurfacesByRunId: Map<string, ToolSurfaceRef[]>,
+  privateParts: PrivatePartsView | undefined
 ): UIMessage[] {
   const segments = splitProjectionAtSteers(projection);
-  return segments.map((segment, index): UIMessage => {
-    if (segment.kind === "steer") return toSteeredUiMessage(segment);
-    if (index === segments.length - 1) {
-      return toCompletedRunProjectionUiMessage(
-        finalMessage,
-        projection,
-        segment.projection,
-        surfacedArtifactsByRunId,
-        surfacedSurfacesByRunId
-      );
-    }
-    return {
-      id: `${finalMessage.id}:${index}`,
-      role: "assistant",
-      parts: toProjectionUiMessageParts(segment.projection)
-    };
-  });
+  const partId = projection.privatePart?.id;
+  return withPrivatePartShown(
+    segments.map((segment, index) => {
+      if (segment.kind === "steer") return { message: toSteeredUiMessage(segment) };
+      const message: UIMessage =
+        index === segments.length - 1
+          ? toCompletedRunProjectionUiMessage(
+              finalMessage,
+              projection,
+              segment.projection,
+              surfacedArtifactsByRunId,
+              surfacedSurfacesByRunId
+            )
+          : {
+              id: `${finalMessage.id}:${index}`,
+              role: "assistant",
+              parts: toProjectionUiMessageParts(segment.projection)
+            };
+      return { message, inPrivatePart: segment.inPrivatePart === true };
+    }),
+    partId === undefined ? undefined : shownPrivatePart(privateParts, partId)
+  );
 }
 
 function toCompletedRunProjectionUiMessage(

@@ -37,6 +37,7 @@ import { type WorkspaceDock } from "./use-workspace-dock";
 import type { WorkspaceView } from "./workspace-rail";
 import type { PlatformFailure } from "../platform-report/platform-report";
 import type { RunContinueOffer, TurnSender } from "./workspace-chat-state";
+import type { PrivatePartSummary } from "../assistant/private-part-view";
 import type { NewConversationPrivacy } from "./workspace-conversation-actions";
 
 export interface WorkspaceChatModelInput {
@@ -372,6 +373,8 @@ export interface SelectedChatModel {
    * (CHAT-SHARE-2): the run underway too. Empty on every other conversation.
    */
   runSenders: ReadonlyMap<string, TurnSender>;
+  /** The private parts of the open conversation's runs, as its thread names them (SPC-3). */
+  privateParts: readonly PrivatePartSummary[];
   /** The open conversation's queue of follow-up messages. */
   followUpSource: FollowUpSource;
   sendBlock: SendBlock | undefined;

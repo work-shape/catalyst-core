@@ -10,6 +10,7 @@ import type {
 } from "@work-shape/catalyst-api-client";
 import {
   ACTIVE_AGENT_RUN_STATUSES,
+  CONNECTION_OPERATION_PREFIX,
   applyAgentRunObservation,
   type AgentRunProjection as CoreAgentRunProjection,
   type ModelUsageRefusal,
@@ -34,6 +35,8 @@ export interface ConversationControllerState {
   /** The pending follow-up messages, oldest first. */
   followUps: ConversationFollowUp[];
   completedRunProjections?: Record<string, AgentRunProjection>;
+  /** The thread's private parts, as the same reading named them (SPC-3). */
+  privateParts?: ConversationThreadSnapshot["privateParts"];
   activeRun?: {
     run: ConversationControllerRunSummary;
     projection: AgentRunProjection;
@@ -182,6 +185,7 @@ export function createControllerStateFromSnapshot(
     messages: snapshot.messages,
     followUps: sortFollowUps(snapshot.followUps ?? []),
     completedRunProjections: snapshot.completedRunProjections,
+    ...(snapshot.privateParts ? { privateParts: snapshot.privateParts } : {}),
     ...(snapshotRun
       ? {
           activeRun: {
@@ -384,7 +388,10 @@ function activeRunForSnapshot(
       (seen.lastAppliedSequence > snapshot.activeRun.projection.lastSequence ||
         (!isLiveRunStatus(seen.run.status) && isLiveRunStatus(snapshot.activeRun.run.status)))
     ) {
-      return { run: seen.run, projection: seen.projection };
+      return {
+        run: seen.run,
+        projection: withPrivatePartRead(seen.projection, snapshot.activeRun.projection)
+      };
     }
     return snapshot.activeRun;
   }
@@ -402,6 +409,48 @@ function activeRunForSnapshot(
     run: previousState.activeRun.run,
     projection: previousState.activeRun.projection
   };
+}
+
+/**
+ * The stream of a private part's own sender carries the part's events as they are, so it does
+ * not say where the part begins (SPC-3). The thread does: what the page has seen keeps that.
+ */
+function withPrivatePartRead(
+  seen: AgentRunProjection,
+  read: AgentRunProjection
+): AgentRunProjection {
+  return seen.privatePart || !read.privatePart ? seen : { ...seen, privatePart: read.privatePart };
+}
+
+/**
+ * Whether the run's private part may have opened, unseen by its sender's page: the viewer's
+ * own run, in a chat others read, with no part known, where a call of a Connection starts (a
+ * run opens its part before the first reading call of its sender's own Connection) or the
+ * chat holds a pending part of theirs, whose next run is private from its start and may call
+ * no Connection at all.
+ */
+export function ownPrivatePartMayHaveOpened(
+  state: ConversationControllerState,
+  observation: RunObservation,
+  viewerId: string | undefined
+): boolean {
+  const event = observation.payload;
+  const run = state.activeRun;
+  if (
+    viewerId === undefined ||
+    run?.run.id !== observation.runId ||
+    run.run.ownerUserId !== viewerId ||
+    run.projection.privatePart !== undefined
+  ) {
+    return false;
+  }
+  return (
+    (event.type === "tool_call_started" &&
+      event.toolName.startsWith(CONNECTION_OPERATION_PREFIX)) ||
+    (state.privateParts ?? []).some(
+      (part) => part.state === "pending" && part.owner.userId === viewerId
+    )
+  );
 }
 
 function isUserVisibleTerminalRunStatus(status: AgentRun["status"]): boolean {

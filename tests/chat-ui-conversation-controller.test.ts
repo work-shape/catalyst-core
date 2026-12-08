@@ -13,6 +13,7 @@ import {
   createControllerStateFromSnapshot,
   createInitialControllerState,
   isConversationGone,
+  ownPrivatePartMayHaveOpened,
   resolveRunConnectionTarget,
   staleThreadReread,
   terminalRunNotice
@@ -853,6 +854,42 @@ describe("chat UI conversation controller", () => {
     expect(
       resolveRunConnectionTarget({ conversationId: "conv_1", enabled: false, snapshot, state })
     ).toBeUndefined();
+  });
+
+  it("reads the thread again for the sender's own run where a private part may have opened", () => {
+    // SPC-3: the sender's stream does not say where their part begins; unread, the answer
+    // would stream without its frame and look posted to everyone.
+    const snapshot = createSnapshot({ lastSequence: 0, text: "" });
+    const run = required(snapshot.activeRun);
+    const state = createControllerStateFromSnapshot({
+      ...snapshot,
+      activeRun: { ...run, run: { ...run.run, ownerUserId: "user_1" } }
+    });
+    const text = createObservation({ sequence: 1, type: "message_delta", payload: { delta: "A" } });
+    const call = createObservation({
+      sequence: 1,
+      type: "tool_call_started",
+      payload: { toolCallId: "call_1", toolName: "connection.mail.search", input: {} }
+    });
+    expect(ownPrivatePartMayHaveOpened(state, text, "user_1")).toBe(false);
+    expect(ownPrivatePartMayHaveOpened(state, call, "user_1")).toBe(true);
+    expect(ownPrivatePartMayHaveOpened(state, call, "user_2")).toBe(false);
+
+    // A pending part of theirs makes their next run private from its start, call or not.
+    const pending = {
+      ...state,
+      privateParts: [
+        {
+          id: "part_0",
+          runId: "run_0",
+          owner: { userId: "user_1" },
+          state: "pending" as const,
+          openedAt: "2026-06-26T09:00:00.000Z"
+        }
+      ]
+    };
+    expect(ownPrivatePartMayHaveOpened(pending, text, "user_1")).toBe(true);
+    expect(ownPrivatePartMayHaveOpened(pending, text, "user_2")).toBe(false);
   });
 });
 

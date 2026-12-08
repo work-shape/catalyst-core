@@ -33,6 +33,7 @@ import {
   type PersistedToolResult
 } from "./assistant-message-compat";
 import type { AssistantUiActiveRun, AssistantUiMessageMetadata } from "./assistant-ui-types";
+import { shownPrivatePart, withPrivatePartShown, type PrivatePartsView } from "./private-part-view";
 import { toolAnswer } from "../conversation/subject-run";
 import { readAskedQuestion } from "../questions/question";
 
@@ -88,24 +89,33 @@ export function toAttachmentFilePart(
 
 /** One piece of a run as the thread shows it: an answer, or a message steered into it. */
 export type ProjectionSegment =
-  | { kind: "answer"; projection: AgentRunProjection }
+  | {
+      kind: "answer";
+      projection: AgentRunProjection;
+      /** The answer belongs to the run's private part (SPC-3). */
+      inPrivatePart?: true;
+    }
   | { kind: "steer"; messageId: string; text: string };
 
 /**
- * A run's projection cut at the messages its person steered into it (FU-2): the answer before
- * a steer, the steer, and the answer after it, in the order the run took them. Each answer
- * holds only its own parts. An earlier answer is done; the last one carries the run's state.
- * A run without a steer is one answer, unchanged.
+ * A run's projection cut at the messages its person steered into it (FU-2) and where its
+ * private part begins (SPC-3): the answer before a cut, a steer, and the answer after, in the
+ * order the run took them. Each answer holds only its own parts. An earlier answer is done; the
+ * last one carries the run's state. A run without a steer or a private part is one answer,
+ * unchanged.
  */
 export function splitProjectionAtSteers(projection: AgentRunProjection): ProjectionSegment[] {
   const parts = projection.parts ?? [];
-  if (!parts.some((part) => part.type === "user_message")) {
+  const privateFrom = projection.privatePart?.fromPart;
+  if (privateFrom === undefined && !parts.some((part) => part.type === "user_message")) {
     return [{ kind: "answer", projection }];
   }
   const segments: ProjectionSegment[] = [];
   let current: AgentRunProjection["parts"] = [];
+  let inPrivatePart = false;
   const answer = (answerParts: AgentRunProjection["parts"], last: boolean): ProjectionSegment => ({
     kind: "answer",
+    ...(inPrivatePart ? { inPrivatePart } : {}),
     projection: {
       ...projection,
       ...(last ? {} : { status: "completed" as const, preparingTool: undefined }),
@@ -115,15 +125,24 @@ export function splitProjectionAtSteers(projection: AgentRunProjection): Project
       activeToolCalls: []
     }
   });
-  for (const part of parts) {
+  // What the run showed before its part stays one answer of its own, read by everyone.
+  const enterPrivatePart = () => {
+    if (current.length > 0) segments.push(answer(current, false));
+    current = [];
+    inPrivatePart = true;
+  };
+  parts.forEach((part, index) => {
+    if (index === privateFrom) enterPrivatePart();
     if (part.type !== "user_message") {
       current.push(part);
-      continue;
+      return;
     }
     if (current.length > 0) segments.push(answer(current, false));
     segments.push({ kind: "steer", messageId: part.messageId, text: part.text });
     current = [];
-  }
+  });
+  // A part nothing of which reached this reader begins where the run's parts end.
+  if (privateFrom !== undefined && !inPrivatePart) enterPrivatePart();
   // The last answer stays, empty or not: the run goes on in it.
   segments.push(answer(current, true));
   return segments;
@@ -142,19 +161,27 @@ export function toSteeredUiMessage(segment: { messageId: string; text: string })
  * The active run as the thread shows it: one assistant message, or, where its person steered
  * it, its answers with the steered messages between them. The last answer keeps the run's id.
  */
-export function toActiveRunUiMessages(activeRun: AssistantUiActiveRun): UIMessage[] {
+export function toActiveRunUiMessages(
+  activeRun: AssistantUiActiveRun,
+  privateParts?: PrivatePartsView
+): UIMessage[] {
   const segments = splitProjectionAtSteers(activeRun.projection);
-  return segments.map((segment, index): UIMessage => {
-    if (segment.kind === "steer") return toSteeredUiMessage(segment);
-    if (index === segments.length - 1) {
-      return toActiveRunUiMessage(activeRun, segment.projection);
-    }
-    return {
-      id: `${activeRun.run.id}:${index}`,
-      role: "assistant",
-      parts: toProjectionUiMessageParts(segment.projection, activeRun)
-    };
-  });
+  const partId = activeRun.projection.privatePart?.id;
+  return withPrivatePartShown(
+    segments.map((segment, index) => {
+      if (segment.kind === "steer") return { message: toSteeredUiMessage(segment) };
+      const message: UIMessage =
+        index === segments.length - 1
+          ? toActiveRunUiMessage(activeRun, segment.projection)
+          : {
+              id: `${activeRun.run.id}:${index}`,
+              role: "assistant",
+              parts: toProjectionUiMessageParts(segment.projection, activeRun)
+            };
+      return { message, inPrivatePart: segment.inPrivatePart === true };
+    }),
+    partId === undefined ? undefined : shownPrivatePart(privateParts, partId, { live: true })
+  );
 }
 
 /**

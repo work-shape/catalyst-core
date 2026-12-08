@@ -10,6 +10,7 @@ import type { TranslationContextValue } from "../../shared/i18n";
 import { isLiveRunStatus } from "../conversation/conversation-controller-state";
 import { useConversationController } from "../conversation/use-conversation-controller";
 import { useFollowUpSource } from "../conversation/use-follow-up-queue";
+import type { PrivatePartSummary } from "../assistant/private-part-view";
 import {
   platformFailureOfRunError,
   type PlatformFailure
@@ -21,6 +22,8 @@ import {
   withRunUnderway,
   type RunContinueOffer
 } from "./workspace-chat-state";
+
+const NO_PRIVATE_PARTS: readonly PrivatePartSummary[] = [];
 
 // The run of the conversation on screen: its stream and the projection read from it, the
 // follow-ups queued behind it, who each turn is by, and the notice of a run that ended.
@@ -55,6 +58,10 @@ export function useChatRunStream({
     snapshotLoading: threadQuery.isLoading,
     snapshotError: threadQuery.error,
     refreshSnapshot: workspaceCache.refreshThreadSnapshot,
+    // The thread names senders only in a chat more than one person reads (SPC-1).
+    ownPrivatePartsOf: threadQuery.data?.messages.some((message) => message.author !== undefined)
+      ? user?.id
+      : undefined,
     onToolCallCompleted: workspaceCache.invalidateConversationResources,
     onConversationRenamed: workspaceCache.invalidateConversationStarted,
     onTerminalObservation: workspaceCache.invalidateTerminalRunObservation
@@ -81,6 +88,9 @@ export function useChatRunStream({
     [activeRunAgent, activeRunInput, threadRunAgents]
   );
   const runSenders = useMemo(() => messageSenders(messages), [messages]);
+  // From the reading the messages came from: a part and its messages change together.
+  const privateParts =
+    (selectedConversationId ? controller.privateParts : undefined) ?? NO_PRIVATE_PARTS;
 
   const cancelRunMutation = useCancelRunMutation({
     collaborationWorkspaceId,
@@ -117,6 +127,7 @@ export function useChatRunStream({
     messagesLoaded,
     runAgents,
     runSenders,
+    privateParts,
     cancelSelectedRun,
     streamError
   };

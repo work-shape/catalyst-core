@@ -823,6 +823,7 @@ export function useWorkspaceChatModel({
       activeRun: controller.activeRun,
       runAgents: stream.runAgents,
       runSenders: stream.runSenders,
+      privateParts: stream.privateParts,
       followUpSource: stream.followUpSource,
       sendBlock: workspaceSendBlock({
         attachmentBlockedReason: attachments.sendBlockedReason,
