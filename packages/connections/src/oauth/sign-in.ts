@@ -410,6 +410,7 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
         ...(challenge?.resourceMetadataUrl === undefined
           ? {}
           : { resourceMetadataUrl: challenge.resourceMetadataUrl }),
+        originFallback: true,
         fetch
       });
     } catch (error) {

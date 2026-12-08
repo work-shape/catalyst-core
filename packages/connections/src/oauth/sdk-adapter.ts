@@ -136,7 +136,7 @@ const fetchLike = (fetch: OAuthFetch) => (url: string | URL, init?: RequestInit)
 /** The OAuth port over the MCP SDK's auth functions. */
 export function createSdkOAuthPort(): OAuthPort {
   return {
-    async discoverResource({ resourceUrl, resourceMetadataUrl, fetch }) {
+    async discoverResource({ resourceUrl, resourceMetadataUrl, originFallback, fetch }) {
       // The challenge's address first. Where it names none, or nothing is there, the
       // well-known places of the resource, path first and root second.
       if (resourceMetadataUrl !== undefined) {
@@ -152,18 +152,32 @@ export function createSdkOAuthPort(): OAuthPort {
           if (connectionCallReasonOf(error) !== undefined) throw error;
         }
       }
+      // The status of every well-known lookup: only a server that answered 404 to each has no
+      // resource metadata. A 5xx, a network failure or malformed metadata stays a failure.
+      const statuses: number[] = [];
+      const recording: OAuthFetch = async (input, init) => {
+        const response = await fetch(input, init);
+        statuses.push(response.status);
+        return response;
+      };
       try {
         return await step("no_resource_metadata", async () =>
           resourceOf(
             await discoverOAuthProtectedResourceMetadata(
               resourceUrl,
               { protocolVersion: PROTOCOL_VERSION },
-              fetchLike(fetch)
+              fetchLike(recording)
             )
           )
         );
       } catch (error) {
-        if (resourceMetadataUrl !== undefined || !(error instanceof OAuthPortError)) throw error;
+        const allNotFound = statuses.length > 0 && statuses.every((status) => status === 404);
+        const fallback =
+          originFallback === true &&
+          resourceMetadataUrl === undefined &&
+          allNotFound &&
+          error instanceof OAuthPortError;
+        if (!fallback) throw error;
       }
       // A server of the MCP specification of 2025-03-26 publishes no resource metadata: its
       // own origin is the authorization server, where that origin serves server metadata.

@@ -48,14 +48,36 @@ describe("an own server's sign-in", () => {
       }
     });
     await expect(
-      createSdkOAuthPort().discoverResource({ resourceUrl: SERVER, fetch })
+      createSdkOAuthPort().discoverResource({ resourceUrl: SERVER, originFallback: true, fetch })
     ).resolves.toEqual({ resource: SERVER, authorizationServers: ["https://mcp.example.com"] });
+  });
+
+  it("does not fall back where the resource metadata failed for another reason", async () => {
+    const { fetch } = serving({
+      "/.well-known/oauth-authorization-server": {
+        issuer: "https://mcp.example.com",
+        authorization_endpoint: "https://mcp.example.com/v1/authorize",
+        token_endpoint: "https://mcp.example.com/v1/token",
+        response_types_supported: ["code"],
+        code_challenge_methods_supported: ["S256"]
+      }
+    });
+    const failing: OAuthFetch = (input, init) =>
+      new URL(String(input)).pathname.startsWith("/.well-known/oauth-protected-resource")
+        ? Promise.resolve(new Response("Bad Gateway", { status: 502 }))
+        : fetch(input, init);
+    const refusal = await createSdkOAuthPort()
+      .discoverResource({ resourceUrl: SERVER, originFallback: true, fetch: failing })
+      .catch((error: unknown) => error);
+    expect(refusal instanceof OAuthPortError ? refusal.failure : refusal).toBe(
+      "no_resource_metadata"
+    );
   });
 
   it("finds no sign-in where the origin serves no authorization server either", async () => {
     const { fetch } = serving({});
     const refusal = await createSdkOAuthPort()
-      .discoverResource({ resourceUrl: SERVER, fetch })
+      .discoverResource({ resourceUrl: SERVER, originFallback: true, fetch })
       .catch((error: unknown) => error);
     expect(refusal instanceof OAuthPortError ? refusal.failure : refusal).toBe(
       "no_resource_metadata"
