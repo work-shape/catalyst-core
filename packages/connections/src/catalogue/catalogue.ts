@@ -142,14 +142,16 @@ export interface Catalogue {
    * Apply consent scopes whenever a linked Connection's enabled operations change. Refuses a
    * Connection that names a managed OAuth client its catalogue part does not hand it.
    */
-  prepareConnection(config: Record<string, unknown>): Record<string, unknown>;
+  prepareConnection(config: Record<string, unknown>, stored?: unknown): Record<string, unknown>;
   /**
    * Why a Connection may not sign in with the managed OAuth client its settings name, or
    * nothing (also where it names none). The managed client is only for a Connection installed
    * from an offered part that asks for it, at that part's fixed name, which is the one
-   * redirect URI the operator registered.
+   * redirect URI the operator registered. A person's own server is held to the address and
+   * scopes of an offered entry that asks for it; a write that keeps the `stored` settings, such
+   * as a switch-off or a change of its tools, passes, since its sign-in is checked again.
    */
-  managedClientIssue(config: Record<string, unknown>): string | undefined;
+  managedClientIssue(config: Record<string, unknown>, stored?: unknown): string | undefined;
 }
 
 /** The managed OAuth client a Connection's settings name, as written, or nothing. */
@@ -554,7 +556,10 @@ export function createCatalogue(input: {
     });
   }
   const entries = Object.freeze(views);
-  function managedClientIssue(config: Record<string, unknown>): string | undefined {
+  function managedClientIssue(
+    config: Record<string, unknown>,
+    stored?: unknown
+  ): string | undefined {
     const managed = managedClientOfSettings(config.settings);
     if (managed === undefined) return undefined;
     const refusal = (why: string) =>
@@ -562,13 +567,21 @@ export function createCatalogue(input: {
     // A person's own server (PMCP-CAT): only at the address and scopes of an offered entry on
     // this client, so the client's secret goes only to the server the entry names.
     if (config.ownerOnly === true) {
-      const fits = ownServers.some(
-        (entry) =>
-          entry.oauth?.managedClient === managed &&
-          config.authScheme === "oauth" &&
-          sameJson(config.settings, ownServerSettings(entry))
-      );
-      return fits
+      const fits =
+        config.authScheme === "oauth" &&
+        ownServers.some(
+          (entry) =>
+            entry.oauth?.managedClient === managed &&
+            sameJson(config.settings, ownServerSettings(entry))
+        );
+      // Its settings unchanged: the write may go, and its sign-in start is refused instead.
+      const unchanged =
+        typeof stored === "object" &&
+        stored !== null &&
+        Reflect.get(stored, "ownerOnly") === true &&
+        Reflect.get(stored, "authScheme") === config.authScheme &&
+        sameJson(Reflect.get(stored, "settings"), config.settings);
+      return fits || unchanged
         ? undefined
         : refusal(
             "signs in a person's own server only at the address and scopes of an offered entry that asks for it"
@@ -627,8 +640,8 @@ export function createCatalogue(input: {
     ownServers: Object.freeze(ownServers),
     egress: Object.freeze(egress),
     managedClientIssue,
-    prepareConnection(config: Record<string, unknown>): Record<string, unknown> {
-      const managedIssue = managedClientIssue(config);
+    prepareConnection(config: Record<string, unknown>, stored?: unknown): Record<string, unknown> {
+      const managedIssue = managedClientIssue(config, stored);
       if (managedIssue !== undefined) {
         throw new AppError("VALIDATION_FAILED", managedIssue, {
           reason: managedIssue.startsWith(`${CONNECTION_REFUSALS.catalogueUpdateRequired}:`)

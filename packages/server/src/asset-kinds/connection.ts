@@ -88,7 +88,8 @@ export interface ConnectionAssetKindOptions {
    */
   catalogue?: {
     linkIssue(link: ConnectionCatalogueLink, connectorType: string): string | undefined;
-    prepareConnection?(config: Record<string, unknown>): Record<string, unknown>;
+    /** `stored`: the Connection as it stands before the write, where it exists. */
+    prepareConnection?(config: Record<string, unknown>, stored?: unknown): Record<string, unknown>;
     /**
      * The entries by id, with what a list shows of the service behind a Connection installed
      * from one: its name and its mark.
@@ -603,7 +604,7 @@ export function createConnectionAssetKind(options: ConnectionAssetKindOptions): 
     prepareInteractiveUpsert: ({ current, next, principalId }) => {
       assertCatalogueLink(options, current, next);
       const config = withServerFields(current, next, principalId);
-      return options.catalogue?.prepareConnection?.(config) ?? config;
+      return options.catalogue?.prepareConnection?.(config, current) ?? config;
     },
     // An earlier revision may name a handle the Connection no longer has: its secret is stored
     // under the one the Connection holds now, and a call resolves the handle of the revision.
@@ -620,7 +621,7 @@ export function createConnectionAssetKind(options: ConnectionAssetKindOptions): 
               restored,
               principalId
             );
-      return options.catalogue?.prepareConnection?.(config) ?? config;
+      return options.catalogue?.prepareConnection?.(config, current) ?? config;
     },
     missingUpsertRight: () => undefined,
     writeDecision: ownServerWriteDecision,

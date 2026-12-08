@@ -7,7 +7,7 @@ import {
   type Logger,
   type PlatformStores
 } from "@work-shape/catalyst-core";
-import { managedClientOfSettings } from "../catalogue/catalogue";
+import { managedClientOfSettings, type Catalogue } from "../catalogue/catalogue";
 import { readConnections } from "../connection-reads";
 import { connectionOriginOf } from "../connector-context";
 import { bindingAuditSubject } from "../personal-bindings";
@@ -35,6 +35,11 @@ export async function endStaleManagedSignIns(deps: {
   /** The instance's managed clients. Left out, every client the type lacks ends its sign-ins. */
   managedClients?: Pick<ManagedOAuthClients, "awaitingSecret">;
   logger: Pick<Logger, "info" | "warn">;
+  /**
+   * The instance's catalogue: a person's own server whose entry no longer offers its managed
+   * client at its address and scopes ends its sign-ins too.
+   */
+  catalogue?: Pick<Catalogue, "managedClientIssue">;
 }): Promise<{ ended: number }> {
   const { clientInstanceId, stores } = deps;
   let ended = 0;
@@ -46,12 +51,17 @@ export async function endStaleManagedSignIns(deps: {
     const origin = connection.type
       ? connectionOriginOf(connection.type, connection.config)
       : undefined;
+    // A person's own server whose entry moved, went or dropped the client (PMCP-CAT): its
+    // sign-ins were made for an address the operator's client no longer serves.
+    const entryMoved =
+      connection.config.ownerOnly === true &&
+      deps.catalogue?.managedClientIssue({ ...connection.config }) !== undefined;
     const bindings = await stores.connections.listConnectionBindings({
       clientInstanceId,
       connectionAssetId: connection.assetId
     });
     for (const binding of bindings) {
-      if (binding.state !== "connected" || binding.origin === origin) continue;
+      if (binding.state !== "connected" || (binding.origin === origin && !entryMoved)) continue;
       const changed = await stores.transaction(async (tx) => {
         const moved = await tx.connections.changeConnectionBindingState({
           clientInstanceId,

@@ -48,6 +48,7 @@ import {
 import { createOAuthFetch, type OAuthFetch } from "./fetch";
 import type { OAuthClient, OAuthPort, OAuthServerMetadata } from "./port";
 import { adminConsentUrl, asksAdminConsent } from "./admin-consent";
+import type { Catalogue } from "../catalogue/catalogue";
 import { createSdkOAuthPort } from "./sdk-adapter";
 import { checkedServer, portFailure } from "./server";
 import { signInServerOf, staticServerOf, withAuthorizationParams } from "./static-server";
@@ -131,6 +132,11 @@ export interface ConnectionSignInDeps extends ConnectionOperationSourceDeps {
   /** The OAuth port. Left out, the adapter over the MCP SDK. */
   oauth?: OAuthPort;
   now?: () => Date;
+  /**
+   * Why a Connection may not sign in with the managed OAuth client its settings name. Asked
+   * at a start of a person's own server: its entry may have moved since it was saved.
+   */
+  catalogue?: Partial<Pick<Catalogue, "managedClientIssue">>;
 }
 
 export interface ConnectionSignIn {
@@ -750,6 +756,14 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
           throw personalConnectionBrowserError();
         }
         requireOwnServersOn(connection.config, deps.ownServers);
+        if (connection.config.ownerOnly === true) {
+          const issue = deps.catalogue?.managedClientIssue?.({ ...connection.config });
+          if (issue !== undefined) {
+            throw new AppError("VALIDATION_FAILED", issue, {
+              reason: CONNECTION_REFUSALS.managedClientUnavailable
+            });
+          }
+        }
         return await start(connection, starter, audit, step.actor.userId, deadline(signal));
       } catch (error) {
         await refused(audit, "start", error, connection, step.actor.userId);

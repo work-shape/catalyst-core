@@ -1,7 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { parseCatalogueEntry, type CatalogueEntry } from "@work-shape/catalyst-connections";
-import type { JsonObject } from "@work-shape/catalyst-core";
+import {
+  createCatalogue,
+  createMcpConnectorType,
+  endStaleManagedSignIns,
+  parseCatalogueEntry,
+  type CatalogueEntry,
+  type ManagedOAuthClients
+} from "@work-shape/catalyst-connections";
+import {
+  asClientInstanceId,
+  createConnectorTypeRegistry,
+  type JsonObject
+} from "@work-shape/catalyst-core";
 import {
   INSTANCE_REDIRECT_URI,
   REST_CLIENT_ID,
@@ -9,6 +20,7 @@ import {
   landingOf,
   type OAuthWorld
 } from "./support/oauth-sign-in-world";
+import { required } from "./support/assertions";
 
 // A person's own server from a catalogue entry on the operator's managed OAuth client
 // (PMCP-CAT, catalogue spec section 12): for a vendor server that registers no clients itself.
@@ -100,6 +112,47 @@ describe("an own server on the operator's managed client", () => {
     const back = await world.authorize(authorizationUrl.href);
     const landed = await world.callback(back, { cookie: carol });
     expect(landingOf(landed.location)).toEqual({ signIn: "connected", connection: "carol-drive" });
+  });
+
+  it("ends the sign-ins at the next start once the entry no longer offers its address", async () => {
+    // The same client, so only the entry's move tells the sign-in is stale.
+    const managedClients: ManagedOAuthClients = {
+      get: (id) => (id === "sample" ? { id, clientId: REST_CLIENT_ID } : undefined),
+      secret: () => Promise.reject(new Error("not read here")),
+      awaitingSecret: () => false
+    };
+    const connectorTypes = createConnectorTypeRegistry([
+      createMcpConnectorType({ managedClients })
+    ]);
+    const startWith = (entryBase: string) =>
+      endStaleManagedSignIns({
+        clientInstanceId: asClientInstanceId("demo-local"),
+        stores: world.instance.stores,
+        connectorTypes,
+        managedClients,
+        catalogue: createCatalogue({
+          entries: [entryAt(entryBase)],
+          named: ["sample-drive"],
+          connectorTypes,
+          managedClients
+        }),
+        logger: { info: vi.fn(), warn: vi.fn() }
+      });
+    expect(await startWith(world.sample)).toEqual({ ended: 0 });
+    expect(await startWith(`${world.sample}/moved`)).toEqual({ ended: 1 });
+    const userId = await world.userIdOf(carol);
+    const binding = await world.instance.stores.connections.getConnectionBinding({
+      clientInstanceId: asClientInstanceId("demo-local"),
+      connectionAssetId: required(
+        await world.instance.stores.configAssets.getConfigAsset({
+          clientInstanceId: asClientInstanceId("demo-local"),
+          kind: "connection",
+          name: "carol-drive"
+        })
+      ).id,
+      subject: `user:${userId}`
+    });
+    expect(binding?.state).toBe("needs_reconnect");
   });
 
   it("refuses the managed client at another address than the entry's", async () => {
