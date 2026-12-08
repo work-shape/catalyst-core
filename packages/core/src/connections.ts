@@ -1002,8 +1002,16 @@ export interface ConnectorSignInChallenge {
 export interface ConnectorSignIn {
   /** The protected resource the sign-in is for, read from settings its schema accepted. */
   resourceUrl(settings: JsonObject): string;
-  /** The Connection's OAuth settings: a pre-registered client id and the scopes chosen. */
-  oauthSettings(settings: JsonObject): { clientId?: string; scopes?: readonly string[] };
+  /**
+   * The Connection's OAuth settings: a pre-registered client id and the scopes chosen. Where
+   * the client is the operator's managed one (MS-APP-1), `managedClient` names it and
+   * `clientId` is its client id.
+   */
+  oauthSettings(settings: JsonObject): {
+    clientId?: string;
+    managedClient?: string;
+    scopes?: readonly string[];
+  };
   /**
    * Asks the server at the checked target, sending no credential, which sign-in it wants.
    * Nothing where it names none or cannot be asked.

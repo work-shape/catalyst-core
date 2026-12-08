@@ -107,7 +107,9 @@ describe("what an own-server entry may hold", () => {
           ]
         }
       ],
-      ["effect", { tools: [{ name: "list_notes", effect: "always" }] }]
+      ["effect", { tools: [{ name: "list_notes", effect: "always" }] }],
+      ["managedClient", { signIn: "token", token: TOKEN, managedClient: "drive" }],
+      ["scopes", { scopes: ["drive.read"] }]
     ] as const) {
       expect(refusalOf(entry(ownServer)), JSON.stringify(ownServer)).not.toBe("");
       expect(refusalOf(entry(ownServer)), JSON.stringify(ownServer)).toContain(field);
@@ -155,6 +157,31 @@ describe("the catalogue's own-server entries", () => {
       connectorTypes: registry()
     });
     expect(both.ownServers.find((view) => view.id === "other")?.token).toEqual(TOKEN);
+  });
+
+  it("offers an entry on a managed client only where the instance has that client", () => {
+    const managed = (): CatalogueEntry[] => [
+      parseCatalogueEntry(
+        JSON.stringify(entry({ managedClient: "drive", scopes: ["drive.read"] })),
+        "notes/entry.yaml"
+      )
+    ];
+    const without = createCatalogue({
+      entries: managed(),
+      named: ["notes"],
+      connectorTypes: registry()
+    });
+    expect(without.ownServers).toEqual([]);
+    const withClient = createCatalogue({
+      entries: managed(),
+      named: ["notes"],
+      connectorTypes: registry(),
+      managedClients: { get: (id) => (id === "drive" ? { id, clientId: "drive-app" } : undefined) }
+    });
+    expect(withClient.ownServers[0]?.oauth).toEqual({
+      managedClient: "drive",
+      scopes: ["drive.read"]
+    });
   });
 });
 

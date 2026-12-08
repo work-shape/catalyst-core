@@ -503,7 +503,8 @@ export function OwnServerAddDialog({
       name: nextName,
       url: address,
       title: startTitle,
-      ...(entry ? { service: entry.service } : {})
+      ...(entry ? { service: entry.service } : {}),
+      ...(entry?.oauth === undefined ? {} : { oauth: entry.oauth })
     });
     try {
       const { revision } = completedOutput(

@@ -1,4 +1,10 @@
-import { connectionCallError, type Logger, type SecretResolver } from "@work-shape/catalyst-core";
+import {
+  CONNECTION_REFUSALS,
+  connectionCallError,
+  type Logger,
+  type SecretResolver
+} from "@work-shape/catalyst-core";
+import type { z } from "zod";
 
 // The operator's managed OAuth clients (MS-APP-1): apps the operator registered once at a
 // provider and declared in release config under `infrastructure.oauthClients`. A catalogue
@@ -43,6 +49,23 @@ function unavailable(): Error {
     "connection_not_configured",
     "this instance has no managed OAuth client of that id, or its secret is not set on the host"
   );
+}
+
+/**
+ * Refuses settings that name a managed client this instance does not have: the Connection is
+ * then not configured here, and a write that names one is refused.
+ */
+export function refuseUnavailableManagedClient(
+  managedClients: Pick<ManagedOAuthClients, "get">,
+  managed: string | undefined,
+  context: z.RefinementCtx
+): void {
+  if (managed === undefined || managedClients.get(managed) !== undefined) return;
+  context.addIssue({
+    code: "custom",
+    path: ["oauth", "managedClient"],
+    message: `${CONNECTION_REFUSALS.managedClientUnavailable}: this instance has no managed OAuth client '${managed}'. An operator declares it under 'infrastructure.oauthClients' in release config and sets its secret on the host`
+  });
 }
 
 /** One client as release config declares it. */

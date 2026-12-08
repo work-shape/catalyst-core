@@ -1,0 +1,110 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { parseCatalogueEntry, type CatalogueEntry } from "@work-shape/catalyst-connections";
+import type { JsonObject } from "@work-shape/catalyst-core";
+import {
+  INSTANCE_REDIRECT_URI,
+  REST_CLIENT_ID,
+  createOAuthWorld,
+  landingOf,
+  type OAuthWorld
+} from "./support/oauth-sign-in-world";
+
+// A person's own server from a catalogue entry on the operator's managed OAuth client
+// (PMCP-CAT, catalogue spec section 12): for a vendor server that registers no clients itself.
+// The person signs in with the client release config names, and its secret goes only to the
+// server at the entry's address. The stand-in is the sample's `registered` mode, which offers
+// no registration.
+
+// The sample listens on 127.0.0.1 over plain http, which a person's own server reaches only
+// under the operator's rule (PMCP-3); the own rule is tests/own-server-egress.test.ts.
+vi.mock("@work-shape/catalyst-core", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  egressRuleOf: () => "operator"
+}));
+
+const PUBLIC_URL = "http://localhost:5173";
+const startSchema = z.object({ authorizationUrl: z.string().url() });
+
+/** The entry at the sample's address: a reviewed entry is https on 443, the sample is not. */
+function entryAt(base: string): CatalogueEntry {
+  const parsed = parseCatalogueEntry(
+    JSON.stringify({
+      id: "sample-drive",
+      version: 1,
+      service: "sample-drive",
+      title: { en: "Sample drive", de: "Beispiellaufwerk" },
+      description: { en: "Your files.", de: "Deine Dateien." },
+      category: "other",
+      examplePrompts: [{ en: "Find my files.", de: "Finde meine Dateien." }],
+      mark: { color: "#325676" },
+      ownServer: { url: "https://drive.example.com/mcp", signIn: "oauth", managedClient: "sample" }
+    }),
+    "sample-drive/entry.yaml"
+  );
+  return { ...parsed, ownServer: { ...parsed.ownServer!, url: `${base}/registered/mcp` } };
+}
+
+let world: OAuthWorld;
+let carol: string;
+
+beforeAll(async () => {
+  world = await createOAuthWorld({
+    plainPeople: true,
+    managedClient: "sample",
+    catalogue: (base) => [entryAt(base)]
+  });
+  carol = await world.signIn("carol");
+}, 60_000);
+afterAll(async () => {
+  await world?.close();
+});
+
+/** What the add screen writes for a tile on the managed client. */
+function own(name: string, url: string): JsonObject {
+  return {
+    name,
+    service: "sample-drive",
+    connectorType: "mcp",
+    credentialMode: "user",
+    authScheme: "oauth",
+    displayName: "My drive",
+    settings: { url, oauth: { managedClient: "sample" } },
+    operations: [],
+    enabled: true,
+    ownerOnly: true
+  };
+}
+
+async function put(name: string, config: JsonObject) {
+  return world.instance.call(
+    "assets.put",
+    { params: { kind: "connection", name }, payload: { config, expectedRevision: null } },
+    { headers: { cookie: carol, origin: PUBLIC_URL } }
+  );
+}
+
+describe("an own server on the operator's managed client", () => {
+  it("signs the person in with the managed client where the server registers none", async () => {
+    const added = await put("carol-drive", own("carol-drive", `${world.sample}/registered/mcp`));
+    expect(added.statusCode, added.body).toBe(200);
+
+    const started = await world.start("carol-drive", carol);
+    expect(started.status, JSON.stringify(started.body)).toBe(200);
+    const authorizationUrl = new URL(startSchema.parse(started.body).authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe(REST_CLIENT_ID);
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(INSTANCE_REDIRECT_URI);
+
+    // The sample refuses the code to the client without its secret: connected means the
+    // exchange sent the managed client's secret from the host.
+    const back = await world.authorize(authorizationUrl.href);
+    const landed = await world.callback(back, { cookie: carol });
+    expect(landingOf(landed.location)).toEqual({ signIn: "connected", connection: "carol-drive" });
+  });
+
+  it("refuses the managed client at another address than the entry's", async () => {
+    const answer = await put("carol-other", own("carol-other", `${world.sample}/dcr/mcp`));
+    expect(answer.statusCode).toBe(422);
+    expect(answer.body).toContain("managed_client_unavailable");
+  });
+});

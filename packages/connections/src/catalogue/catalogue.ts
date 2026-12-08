@@ -117,6 +117,11 @@ export interface OwnServerEntryView {
   signIn: OwnServerSignIn;
   /** Only where the person pastes a token: where they get it, and the header it goes in. */
   token?: { help: LocalizedStringConfig; link?: string; header?: string };
+  /**
+   * Only where the person signs in with the operator's managed client (MS-APP-1): the OAuth
+   * settings their Connection takes, the client by its id and the scopes the entry fixes.
+   */
+  oauth?: { managedClient: string; scopes?: string[] };
   /** What the service's documentation says the named tools do. */
   tools: { name: string; effect: CatalogueEntryOperation["effect"] }[];
 }
@@ -169,6 +174,14 @@ export function managedPartSettings(
   const { clientId: _clientId, ...rest } =
     typeof oauth === "object" && oauth !== null && !Array.isArray(oauth) ? oauth : {};
   return { ...settings, oauth: { ...rest, managedClient } };
+}
+
+/** The settings of a person's own server added from an entry (PMCP-CAT). */
+export function ownServerSettings(entry: Pick<OwnServerEntryView, "url" | "oauth">): JsonObject {
+  return {
+    url: entry.url,
+    ...(entry.oauth === undefined ? {} : { oauth: structuredClone(entry.oauth) })
+  };
 }
 
 /** Settings without the consent scopes, which follow from the enabled operations. */
@@ -481,8 +494,15 @@ export function createCatalogue(input: {
           )
             egress.push(host);
     }
-    if (offered && entry.ownServer !== undefined) {
-      const { url, signIn, token, tools } = entry.ownServer;
+    // An entry on a managed client this instance does not have is not offered: its sign-in
+    // has no client to use.
+    if (
+      offered &&
+      entry.ownServer !== undefined &&
+      (entry.ownServer.managedClient === undefined ||
+        input.managedClients?.get(entry.ownServer.managedClient) !== undefined)
+    ) {
+      const { url, signIn, token, tools, managedClient, scopes } = entry.ownServer;
       ownServers.push({
         id: entry.id,
         version: entry.version,
@@ -502,6 +522,9 @@ export function createCatalogue(input: {
                 ...(token.header === undefined ? {} : { header: token.header })
               }
             }),
+        ...(managedClient === undefined
+          ? {}
+          : { oauth: { managedClient, ...(scopes === undefined ? {} : { scopes: [...scopes] }) } }),
         tools: tools.map((tool) => ({ name: tool.name, effect: tool.effect }))
       });
     }
@@ -536,6 +559,21 @@ export function createCatalogue(input: {
     if (managed === undefined) return undefined;
     const refusal = (why: string) =>
       `${CONNECTION_REFUSALS.managedClientUnavailable}: the managed OAuth client '${managed}' ${why}`;
+    // A person's own server (PMCP-CAT): only at the address and scopes of an offered entry on
+    // this client, so the client's secret goes only to the server the entry names.
+    if (config.ownerOnly === true) {
+      const fits = ownServers.some(
+        (entry) =>
+          entry.oauth?.managedClient === managed &&
+          config.authScheme === "oauth" &&
+          sameJson(config.settings, ownServerSettings(entry))
+      );
+      return fits
+        ? undefined
+        : refusal(
+            "signs in a person's own server only at the address and scopes of an offered entry that asks for it"
+          );
+    }
     const link = config.catalogue;
     if (typeof link !== "object" || link === null) {
       return refusal("signs in only a Connection installed from a catalogue part that asks for it");

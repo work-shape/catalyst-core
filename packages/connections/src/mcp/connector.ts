@@ -4,6 +4,7 @@ import {
   connectionCallError,
   connectionCallReasonOf,
   isJsonObject,
+  MANAGED_OAUTH_CLIENT_PATTERN,
   unknownToJsonValue,
   type ConnectorContext,
   type ConnectorTestStatus,
@@ -28,6 +29,11 @@ import { holdsCredential } from "../connector-context";
 import type { BearerChallenge } from "../oauth/challenge";
 import { resourceAllowed } from "../oauth/checks";
 import { createOAuthFetch } from "../oauth/fetch";
+import {
+  NO_MANAGED_OAUTH_CLIENTS,
+  refuseUnavailableManagedClient,
+  type ManagedOAuthClients
+} from "../oauth/managed-clients";
 import { createSdkOAuthPort } from "../oauth/sdk-adapter";
 import { mcpToolResult } from "./result";
 
@@ -81,8 +87,9 @@ export const MCP_OAUTH_MAX_SCOPES = 64;
 
 /**
  * The sign-in of the auth scheme `oauth`. `clientId` is a client the provider issued
- * (pre-registered); without it the platform registers one where the server offers that.
- * `scopes` are the scopes asked for; without them those the server names.
+ * (pre-registered), `managedClient` the operator's managed client of that id (MS-APP-1); with
+ * neither the platform registers one where the server offers that. `scopes` are the scopes
+ * asked for; without them those the server names.
  */
 const oauthSettingsSchema = z
   .object({
@@ -92,6 +99,7 @@ const oauthSettingsSchema = z
       .max(256)
       .regex(/^[\x21-\x7e]+$/u, "must be printable characters without spaces")
       .optional(),
+    managedClient: z.string().regex(MANAGED_OAUTH_CLIENT_PATTERN).optional(),
     scopes: z
       .array(
         z
@@ -103,7 +111,11 @@ const oauthSettingsSchema = z
       .max(MCP_OAUTH_MAX_SCOPES)
       .optional()
   })
-  .strict();
+  .strict()
+  .refine((oauth) => oauth.clientId === undefined || oauth.managedClient === undefined, {
+    message: "A sign-in names a client id or a managed client, not both",
+    path: ["managedClient"]
+  });
 
 /**
  * `headerName` is the header the key goes into under the auth scheme `header`. `oauth` is the
@@ -225,6 +237,8 @@ function insufficientScopeOf(
 export interface McpConnectorOptions {
   /** Told how many tools a discovery left out, by reason. Never a name, a schema or a value. */
   logger?: Logger;
+  /** The operator's managed OAuth clients. Left out, a Connection may name none. */
+  managedClients?: ManagedOAuthClients;
 }
 
 /**
@@ -233,6 +247,15 @@ export interface McpConnectorOptions {
  */
 export function createMcpConnectorType(options: McpConnectorOptions = {}): ConnectorTypeDefinition {
   const sockets = createMcpSocketPool();
+  const managedClients = options.managedClients ?? NO_MANAGED_OAUTH_CLIENTS;
+  // The client id of a managed client is release config's; the schema refused one it lacks.
+  const oauthSettingsOf = (settings: JsonObject) => {
+    const oauth = settingsOf(settings).oauth ?? {};
+    if (oauth.managedClient === undefined) return oauth;
+    const managed = managedClients.get(oauth.managedClient);
+    if (managed === undefined) throw connectionCallError("connection_not_configured");
+    return { ...oauth, clientId: managed.clientId };
+  };
   const session = (context: ConnectorContext) => ({
     context,
     sockets,
@@ -242,7 +265,9 @@ export function createMcpConnectorType(options: McpConnectorOptions = {}): Conne
   return {
     type: MCP_CONNECTOR_TYPE,
     description: "A remote MCP server over Streamable HTTP.",
-    settingsSchema,
+    settingsSchema: settingsSchema.superRefine((settings, context) => {
+      refuseUnavailableManagedClient(managedClients, settings.oauth?.managedClient, context);
+    }),
     authSchemes: ["none", "bearer", "header", "oauth"],
     secretFields: ["key"],
     target: (settings) => egressTargetOfUrl(settingsOf(settings).url),
@@ -258,7 +283,7 @@ export function createMcpConnectorType(options: McpConnectorOptions = {}): Conne
 
     signIn: {
       resourceUrl: (settings) => settingsOf(settings).url,
-      oauthSettings: (settings) => settingsOf(settings).oauth ?? {},
+      oauthSettings: oauthSettingsOf,
       challenge: ({ target, settings, signal }) =>
         readMcpChallenge({ target, url: settingsOf(settings).url, signal })
     },

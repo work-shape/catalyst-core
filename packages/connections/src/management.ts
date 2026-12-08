@@ -627,7 +627,7 @@ export function createConnectionManagement(
     const approval = adminConsentUrl(named, redirectUri);
     return {
       registration:
-        named?.managedClient !== undefined
+        chosen.managedClient !== undefined
           ? "managed"
           : chosen.clientId === undefined
             ? "dcr"

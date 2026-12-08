@@ -418,18 +418,22 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
     // The admin's choice, else the challenge's scopes, else all the server lists, else none.
     const scopes = [...(chosen.scopes ?? challenge?.scopes ?? resource.scopesSupported ?? [])];
     const scope = scopes.length > 0 ? scopes.join(" ") : undefined;
-    const client = await clientForSignIn(registration(keyring), {
-      connection,
-      server,
-      origin,
-      redirectUri: redirect,
-      clientName: `Workshape Catalyst (${new URL(publicUrl).host})`,
-      preregisteredId: chosen.clientId,
-      scope,
-      fetch,
-      audit,
-      userId
-    });
+    // The operator's managed client names its id only: its secret is read at the exchange.
+    const client =
+      chosen.managedClient !== undefined && chosen.clientId !== undefined
+        ? { clientId: chosen.clientId }
+        : await clientForSignIn(registration(keyring), {
+            connection,
+            server,
+            origin,
+            redirectUri: redirect,
+            clientName: `Workshape Catalyst (${new URL(publicUrl).host})`,
+            preregisteredId: chosen.clientId,
+            scope,
+            fetch,
+            audit,
+            userId
+          });
     return { server, scopes, client, resource: resource.resource, sendsResource: true };
   }
 
@@ -606,12 +610,13 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
     if (opened === undefined) throw connectionOAuthError("oauth_state_invalid");
     const codeVerifier = opened.toString("utf8");
     opened.fill(0);
+    const chosen = signIn.oauthSettings(settings);
     const client = await clientOfSession(registration(keyring), {
       connection,
       origin,
       clientId: session.clientId,
-      preregisteredId: signIn.oauthSettings(settings).clientId,
-      managedClient: endpoints?.managedClient,
+      preregisteredId: chosen.clientId,
+      managedClient: chosen.managedClient,
       endpoints
     });
     let tokens;

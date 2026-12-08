@@ -195,6 +195,8 @@ export function ownServerConfig(input: {
   title: string;
   /** The service of the catalogue entry it is added from, which picks its card's mark. */
   service?: string;
+  /** The entry's sign-in on the operator's managed client, where it names one. */
+  oauth?: { managedClient: string; scopes?: string[] };
 }): Record<string, unknown> {
   return {
     name: input.name,
@@ -203,7 +205,10 @@ export function ownServerConfig(input: {
     credentialMode: "user",
     authScheme: "oauth",
     displayName: input.title,
-    settings: { url: input.url.trim() },
+    settings: {
+      url: input.url.trim(),
+      ...(input.oauth === undefined ? {} : { oauth: input.oauth })
+    },
     operations: [],
     enabled: true,
     ownerOnly: true

@@ -322,6 +322,7 @@ export function createSignInTokens(deps: SignInTokensDeps): SignInTokens {
         connectionOrigin: new URL(connection.type.signIn.resourceUrl(settings.data)).origin,
         fetch
       });
+      const chosen = connection.type.signIn.oauthSettings(settings.data);
       const client = await clientOfSession(
         {
           clientInstanceId,
@@ -335,8 +336,8 @@ export function createSignInTokens(deps: SignInTokensDeps): SignInTokens {
           connection,
           origin,
           clientId,
-          preregisteredId: connection.type.signIn.oauthSettings(settings.data).clientId,
-          managedClient: endpoints?.managedClient,
+          preregisteredId: chosen.clientId,
+          managedClient: chosen.managedClient,
           endpoints
         }
       );
