@@ -1,12 +1,15 @@
 import { lt } from "drizzle-orm";
 import type { AppendAssistantMessageInput } from "@work-shape/catalyst-core";
 import type { PostgresTransaction } from "./postgres-database";
+import { holdsPendingPart } from "./postgres-private-parts";
 import { modelProviderContinuations, modelProviderTurnContinuations } from "./schema";
 
 /**
  * Stores the continuations an assistant message is written with, in its transaction: the
  * checkpoint where the conversation's history starts and the continuation its run ended with.
- * Each is replaced only by one of a later message.
+ * Each is replaced only by one of a later message. None is written while the conversation holds
+ * a pending private part (SPC-3): its runs read different views of it, and a continuation is
+ * used only where the view it was built from is the reader's. A decision on the part drops them.
  */
 export async function writeAssistantMessageContinuations(
   tx: PostgresTransaction,
@@ -19,6 +22,8 @@ export async function writeAssistantMessageContinuations(
     createdAt: Date;
   }
 ): Promise<void> {
+  if (!input.providerContinuation && !input.turnContinuation) return;
+  if (await holdsPendingPart(tx, row.clientInstanceId, row.conversationId)) return;
   const source = {
     sourceMessageId: row.id,
     sourceStorageOrdinal: row.storageOrdinal,

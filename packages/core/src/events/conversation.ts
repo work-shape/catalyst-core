@@ -105,6 +105,45 @@ export const conversationEvents = {
       }
     }
   },
+  // The sender of a private part (SPC-3) shared it with everyone who reads the chat, or it was
+  // discarded: by them, or by the system as their access ended or their account went. Ids only:
+  // never text, a Connection, a tool or a result.
+  "conversation.private_part_shared": {
+    name: "conversation.private_part_shared",
+    subject: "conversation",
+    legacy: false,
+    audited: true,
+    phases: ["after"],
+    payload: {
+      type: "object",
+      additionalProperties: false,
+      required: ["workspaceId", "runId", "partId"],
+      properties: {
+        workspaceId: { type: "string" },
+        runId: { type: "string" },
+        partId: { type: "string" }
+      }
+    }
+  },
+  "conversation.private_part_discarded": {
+    name: "conversation.private_part_discarded",
+    subject: "conversation",
+    legacy: false,
+    audited: true,
+    phases: ["after"],
+    payload: {
+      type: "object",
+      additionalProperties: false,
+      required: ["workspaceId", "runId", "partId"],
+      properties: {
+        workspaceId: { type: "string" },
+        runId: { type: "string" },
+        partId: { type: "string" },
+        /** Set where the system discarded it. */
+        reason: { type: "string", enum: ["access_ended", "account_deleted"] }
+      }
+    }
+  },
   "conversation.project_set": {
     name: "conversation.project_set",
     subject: "conversation",

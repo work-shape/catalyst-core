@@ -25,6 +25,8 @@ import {
   ACTIVE_AGENT_RUN_STATUSES,
   ENDED_AGENT_RUN_STATUSES,
   AppError,
+  observationsInView,
+  type PrivatePartReader,
   type AgentRun,
   type AgentRunId,
   type AppendRunObservationInput,
@@ -72,6 +74,7 @@ import {
   platformJobs,
   runStartCommands
 } from "./schema";
+import { privatePartOfEvent, privatePartOperations } from "./postgres-private-parts";
 
 async function claimRunStartCommand(
   db: PostgresConnection,
@@ -641,7 +644,8 @@ async function appendRunObservation(
         sequence: input.event.sequence,
         type: input.event.type,
         payload: input.event,
-        createdAt: new Date(input.event.createdAt)
+        createdAt: new Date(input.event.createdAt),
+        privatePartId: privatePartOfEvent(input.clientInstanceId, input.runId, input.event)
       })
       .returning();
 
@@ -666,6 +670,7 @@ async function listRunObservations(
     runId: AgentRunId;
     afterSequence?: number;
     limit?: number;
+    reader?: PrivatePartReader;
   }
 ): Promise<RunObservation[]> {
   const query = db
@@ -681,7 +686,14 @@ async function listRunObservations(
     .orderBy(asc(agentRunObservations.sequence));
   const rows = input.limit === undefined ? await query : await query.limit(input.limit);
   // Both live runtime batches and completed-run replay resolve names against current access.
-  return withFollowUpAuthorLabels(db, input.clientInstanceId, rows.map(mapRunObservation));
+  const observations = await withFollowUpAuthorLabels(
+    db,
+    input.clientInstanceId,
+    rows.map(mapRunObservation)
+  );
+  // The events of the run's private part, as the reader reads them (SPC-3).
+  const part = await privatePartOperations.getRunPrivatePart(db, input);
+  return part ? observationsInView(observations, [part], input.reader) : observations;
 }
 
 async function getRunStartCommand(

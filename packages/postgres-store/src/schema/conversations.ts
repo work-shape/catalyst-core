@@ -134,6 +134,10 @@ export const messages = pgTable(
     // person's message no run names its sender for (SPC-1). No foreign key: the message stays
     // when the account goes.
     authorUserId: text("author_user_id"),
+    // The private part of a run in a chat others read that the message belongs to (SPC-3):
+    // shown to the part's sender alone until they share or discard it. Null on every other
+    // message, and never set on a person's message.
+    privatePartId: text("private_part_id"),
     text: text("text").notNull(),
     storageOrdinal: bigserial("storage_ordinal", { mode: "number" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),

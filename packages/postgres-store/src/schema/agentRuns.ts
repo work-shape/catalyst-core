@@ -13,6 +13,7 @@ import {
 import type {
   AgentRun,
   AgentRunResumeState,
+  PrivatePartState,
   RunObservation,
   RunStartCommand
 } from "@work-shape/catalyst-core";
@@ -130,6 +131,8 @@ export const agentRunObservations = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     // Null on the events of an agent step's run, which acts for no person.
     ownerUserId: text("owner_user_id"),
+    // The run's private part the event belongs to (SPC-3); null on every other event.
+    privatePartId: text("private_part_id"),
     sequence: integer("sequence").notNull(),
     type: text("type").$type<RunObservation["type"]>().notNull(),
     payload: jsonb("payload").$type<RunObservation["payload"]>().notNull(),
@@ -151,6 +154,51 @@ export const agentRunObservations = pgTable(
       table.ownerUserId,
       table.createdAt
     )
+  ]
+);
+
+/**
+ * The private part of a run in a chat others read (SPC-3, connections-and-secrets.md, "Personal
+ * Connections in shared chats", point 4): from the run's first reading call on its sender's own
+ * Connection to its end. Its messages and events carry its id. Only the sender decides it, once:
+ * shared, or discarded with its content. The row stays until the conversation goes.
+ */
+export const conversationPrivateParts = pgTable(
+  "conversation_private_parts",
+  {
+    id: text("id").primaryKey(),
+    clientInstanceId: text("client_instance_id").notNull(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    runId: text("run_id")
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: "cascade" }),
+    // The sender. No foreign key: the row outlives the account as an id.
+    ownerUserId: text("owner_user_id").notNull(),
+    state: text("state").$type<PrivatePartState>().notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true })
+  },
+  (table) => [
+    check(
+      "conversation_private_parts_state_check",
+      sql`${table.state} in ('pending', 'shared', 'discarded')`
+    ),
+    check(
+      "conversation_private_parts_decided_check",
+      sql`(${table.state} = 'pending') = (${table.decidedAt} is null)`
+    ),
+    // A run has at most one.
+    uniqueIndex("conversation_private_parts_run_idx").on(table.runId),
+    index("conversation_private_parts_conversation_idx").on(
+      table.clientInstanceId,
+      table.conversationId
+    ),
+    // What ends when a sender stops reading a chat: their pending parts.
+    index("conversation_private_parts_pending_owner_idx")
+      .on(table.clientInstanceId, table.ownerUserId)
+      .where(sql`${table.state} = 'pending'`)
   ]
 );
 

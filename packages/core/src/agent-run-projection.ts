@@ -25,6 +25,11 @@ export function applyAgentRunObservation(
   let text = projection.text;
   let error = projection.error;
   let preparingTool = projection.preparingTool ? { ...projection.preparingTool } : undefined;
+  // Where the run's private part begins (SPC-3): its first event, or its first placeholder.
+  const partId = event.type === "private_part" ? event.partId : observation.privatePartId;
+  const privatePart =
+    projection.privatePart ??
+    (partId === undefined ? undefined : { id: partId, fromPart: projection.parts.length });
 
   if (event.type === "message_delta") {
     text += event.delta;
@@ -183,6 +188,7 @@ export function applyAgentRunObservation(
   return {
     ...unheld,
     ...(hold ? { hold } : {}),
+    ...(privatePart ? { privatePart } : {}),
     lastSequence: Math.max(projection.lastSequence, observation.sequence),
     status: statusAfterEvent(projection.status, event),
     parts,
@@ -342,6 +348,8 @@ function statusAfterEvent(
   currentStatus: AgentRun["status"],
   event: AgentRuntimeEvent
 ): AgentRun["status"] {
+  // A placeholder says nothing of the run: what it stands for may have been a wait.
+  if (event.type === "private_part") return currentStatus;
   if (event.type === "run_completed") {
     return "completed";
   }

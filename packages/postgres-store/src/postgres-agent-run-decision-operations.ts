@@ -21,6 +21,7 @@ import type { PostgresConnection } from "./postgres-database";
 import { mapOperationRun } from "./postgres-operation-run-operations";
 import { mapAgentRun } from "./rows";
 import { agentRunObservations, agentRuns, operationRuns } from "./schema";
+import { privatePartOfEvent } from "./postgres-private-parts";
 
 // A person's decision on a call an Agent Run waits on (EW-2a): recorded on the call's
 // Operation Run and as an event of the run, and the run queued again once nothing it waits on
@@ -200,7 +201,8 @@ export async function decideWaitingToolCall(
       sequence: event.sequence,
       type: event.type,
       payload: event,
-      createdAt: decidedAt
+      createdAt: decidedAt,
+      privatePartId: privatePartOfEvent(run.clientInstanceId, run.id, event)
     });
     const agentRun = mapAgentRun(run);
     if (resumes) {

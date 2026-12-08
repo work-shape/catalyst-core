@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 import type { PostgresConnection, PostgresTransaction } from "./postgres-database";
 import { mapAgentRun } from "./rows";
 import { agentRunObservations, agentRuns, operationRuns } from "./schema";
+import { privatePartOfEvent } from "./postgres-private-parts";
 
 /** Stop settles an unowned run here; only a running worker needs a cancellation signal. */
 export async function requestAgentRunCancellation(
@@ -72,7 +73,8 @@ export async function requestAgentRunCancellation(
           sequence: payload.sequence,
           type: payload.type,
           payload,
-          createdAt: requestedAt
+          createdAt: requestedAt,
+          privatePartId: privatePartOfEvent(run.clientInstanceId, input.runId, payload)
         }))
       );
       await settleEndedAgentRuns(tx, input.clientInstanceId, [run], requestedAt);

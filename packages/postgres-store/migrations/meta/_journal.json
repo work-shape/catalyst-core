@@ -1513,6 +1513,13 @@
       "when": 1796655770192,
       "tag": "0215_connection_shared_chats",
       "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1796722316163,
+      "tag": "0216_private_parts",
+      "breakpoints": true
     }
   ]
 }

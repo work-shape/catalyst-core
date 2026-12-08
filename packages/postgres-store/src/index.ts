@@ -5,6 +5,7 @@ import { createPostgresProjectStore } from "./postgres-project-operations";
 import { bindOperations } from "./bind-operations";
 import { conversationListOperations } from "./postgres-conversation-list-operations";
 import { recallOperations } from "./postgres-conversation-recall";
+import { privatePartOperations } from "./postgres-private-parts";
 import { fileSearchOperations } from "./postgres-file-search-operations";
 import { modelProviderContinuationOperations } from "./postgres-model-provider-continuation-operations";
 import { workspaceDeletionOperations } from "./postgres-workspace-deletion";
@@ -164,6 +165,7 @@ function bindStores(
       ...conversationListOperations,
       ...fileSearchOperations,
       ...recallOperations,
+      ...privatePartOperations,
       ...modelProviderContinuationOperations,
       ...conversationExpiryOperations
     }),

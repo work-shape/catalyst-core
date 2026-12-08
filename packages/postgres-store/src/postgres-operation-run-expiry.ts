@@ -11,6 +11,7 @@ import { enqueueJob } from "./jobs/store";
 import type { PostgresConnection, PostgresTransaction } from "./postgres-database";
 import { mapAgentRun } from "./rows";
 import { agentRunObservations, agentRuns, operationRuns } from "./schema";
+import { privatePartOfEvent } from "./postgres-private-parts";
 
 /** Expiry, its observations and the resume job commit together, including across a restart. */
 export async function expireOperationRunsAndResumeAgents(
@@ -139,7 +140,8 @@ async function resumeAfterExpiry(
       sequence: payload.sequence,
       type: payload.type,
       payload,
-      createdAt: new Date(payload.createdAt)
+      createdAt: new Date(payload.createdAt),
+      privatePartId: privatePartOfEvent(run.clientInstanceId, run.id, payload)
     }))
   );
   if (resumes) {

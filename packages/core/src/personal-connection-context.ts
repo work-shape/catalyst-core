@@ -1,6 +1,7 @@
 import { CONNECTION_CALL_REASONS, connectionCallSentence } from "./connection-operations";
 import { AppError, PersonalDataModelRegionError } from "./errors";
 import { chatReadOnlyBy } from "./own-chat";
+import { privatePartError } from "./private-parts";
 import { getSubjectUserId, isPersonInOwnSession, type AuthenticatedIdentity } from "./identity";
 import { asUserId, type AgentRunId, type ClientInstanceId, type ConversationId } from "./ids";
 import type { AgentRun } from "./agent-runtime";
@@ -22,10 +23,16 @@ export async function rootConversationOf(
   return thread;
 }
 
-/** Unknown roots and failed reads are restricted; a known Workflow run cannot read personal Connections. */
+/**
+ * Unknown roots and failed reads are restricted; a known Workflow run cannot read personal
+ * Connections. A run with a private part (SPC-3) holds personal data too, in a chat others read
+ * that carries no mark: web access goes, every model request keeps to the allowed regions and a
+ * change asks its person.
+ */
 export async function personalDataConversation(
   stores: Parameters<typeof rootConversationOf>[0] & {
     agentRuns?: Pick<PlatformStores["agentRuns"], "getAgentRun">;
+    conversations: Partial<Pick<PlatformStores["conversations"], "getRunPrivatePart">>;
   },
   clientInstanceId: ClientInstanceId,
   conversationId: ConversationId,
@@ -33,8 +40,14 @@ export async function personalDataConversation(
 ): Promise<boolean> {
   try {
     const conversation = await rootConversationOf(stores, clientInstanceId, conversationId);
-    if (conversation)
-      return conversation.kind !== "chat" || conversation.personalDataAt !== undefined;
+    if (conversation) {
+      if (conversation.kind !== "chat" || conversation.personalDataAt !== undefined) return true;
+      if (runId === undefined || conversation.id !== conversationId) return false;
+      if (!stores.conversations.getRunPrivatePart) return false;
+      return (
+        (await stores.conversations.getRunPrivatePart({ clientInstanceId, runId })) !== undefined
+      );
+    }
     // Workflow threads are deliberately absent from getConversation. Only matching, recorded
     // run provenance may admit them; an existing conversation's mark always takes precedence.
     const run = runId && (await stores.agentRuns?.getAgentRun({ clientInstanceId, runId }));
@@ -84,6 +97,16 @@ export async function requireUnmarkedConversation(
       origin.kind === "agent" ? origin.agentRunId : undefined
     ))
   ) {
+    // A run with a private part (SPC-3) starts nothing others read, a chat others read nothing.
+    if (
+      origin.kind === "agent" &&
+      (await stores.conversations.getRunPrivatePart?.({
+        clientInstanceId,
+        runId: origin.agentRunId
+      })) !== undefined
+    ) {
+      throw privatePartError("This action");
+    }
     throw new AppError(
       "FORBIDDEN",
       "This action cannot start from a conversation containing personal data",
@@ -257,9 +280,13 @@ async function requireSharedChatTurn(
   }
   const notUsedBy = await sharedChat.notUsedBy(owner);
   if (notUsedBy !== undefined) throw sharedChatNotUsedError(notUsedBy);
-  if (!sharedChat.answersStatusOnly) {
+  if (sharedChat.answersStatusOnly) return;
+  // A reading call runs only inside the run's private part, which the run opens before the
+  // call (SPC-3): what it brings back is its sender's alone until they share it.
+  const part = await stores.conversations.getRunPrivatePart({ clientInstanceId, runId: run.id });
+  if (part?.state !== "pending" || part.ownerUserId !== owner) {
     throw personalConnectionContextError(
-      "in a chat others read, only an operation that answers status and ids may run; reading the person's own data works in their own chats"
+      "in a chat others read, a reading call runs only in its run's private part; reading the person's own data works in their own chats"
     );
   }
 }

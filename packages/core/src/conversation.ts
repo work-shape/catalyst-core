@@ -28,6 +28,11 @@ import type {
 } from "./ids";
 import type { JsonObject, JsonValue } from "./json";
 import type { StorePage } from "./paging";
+import type {
+  ConversationPrivatePart,
+  PrivatePartReader,
+  PrivatePartSummary
+} from "./private-parts";
 import type { ISODateString } from "./time";
 
 export type ConversationStatus = "active" | "deleted" | "retention_expired";
@@ -314,6 +319,8 @@ export interface ChatMessage {
    * turn of someone who left or was removed never reads as another's. Missing everywhere else.
    */
   author?: MessageAuthor;
+  /** The private part of a run the message belongs to (SPC-3, `messagesInView`). */
+  privatePartId?: string;
 }
 
 /** The sender of a person's message: their id and name. */
@@ -339,6 +346,8 @@ export interface ConversationThreadSnapshot {
   conversation: Conversation;
   messages: ChatMessage[];
   completedRunProjections?: Record<string, AgentRunProjection>;
+  /** The private parts of its runs, oldest first, as `PrivatePartSummary` (SPC-3). */
+  privateParts?: PrivatePartSummary[];
   activeRun?: {
     run: ActiveRunSummary;
     projection: AgentRunProjection;
@@ -508,6 +517,43 @@ export interface ConversationStore extends ConversationHistoryStore {
     clientInstanceId: ClientInstanceId;
     userId: string;
   }): Promise<Conversation[]>;
+  /**
+   * Opens the run's private part (SPC-3) in an active chat, or answers the one it has: a run
+   * has at most one. Its messages and events from then on carry it. Refused where the run is
+   * not its owner's going run in this chat.
+   */
+  openPrivatePart(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    runId: AgentRunId;
+    ownerUserId: string;
+  }): Promise<ConversationPrivatePart>;
+  /** The run's private part, whatever became of it. */
+  getRunPrivatePart(input: {
+    clientInstanceId: ClientInstanceId;
+    runId: AgentRunId;
+  }): Promise<ConversationPrivatePart | undefined>;
+  /** The private parts of a conversation's runs, oldest first, with their senders' names. */
+  listPrivateParts(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+  }): Promise<ConversationPrivatePart[]>;
+  /**
+   * The sender's one decision on their pending part, under the conversation's row lock and a
+   * compare-and-swap on its state: shared, or discarded with every message row, run event and
+   * provider continuation built over it deleted in the same transaction. Either drops the
+   * conversation's provider continuations, built over a view that no longer holds. Refused with
+   * `private_part_decided` where it is decided already or another person's, and while its run
+   * goes. Audited with the sender as actor.
+   */
+  decidePrivatePart(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    partId: string;
+    userId: string;
+    decision: "share" | "discard";
+    correlationId: string;
+  }): Promise<ConversationPrivatePart>;
   /** Locks and rechecks owner-only readership before marking. Never clears or replaces the mark. */
   markPersonalData(input: {
     clientInstanceId: ClientInstanceId;
@@ -661,11 +707,18 @@ export interface ConversationHistoryReader {
     conversationId: ConversationId;
     /** A transcript copy for other readers: atomically refuse personal data before reading. */
     forSharing?: true;
+    /**
+     * Who reads, for the rows of private parts (SPC-3, `messagesInView`). Without it the
+     * messages are as everyone reads them: no part's content but a shared part's answer.
+     */
+    reader?: PrivatePartReader;
   }): Promise<ChatMessage[]>;
   listRecentMessages(input: {
     clientInstanceId: ClientInstanceId;
     conversationId: ConversationId;
     limit: number;
+    /** As `listMessages`. */
+    reader?: PrivatePartReader;
   }): Promise<ChatMessage[]>;
 }
 
