@@ -248,7 +248,8 @@ export function mapMessage(row: MessageRow | undefined): ChatMessage {
     role: row.role,
     text: row.text,
     createdAt: row.createdAt.toISOString(),
-    metadata: row.metadata
+    metadata: row.metadata,
+    ...(row.privatePartId === null ? {} : { privatePartId: row.privatePartId })
   };
 }
 
@@ -311,7 +312,8 @@ export function mapRunObservation(row: RunObservationRow | undefined): RunObserv
     sequence: row.sequence,
     type: row.type,
     payload: row.payload,
-    createdAt: row.createdAt.toISOString()
+    createdAt: row.createdAt.toISOString(),
+    ...(row.privatePartId === null ? {} : { privatePartId: row.privatePartId })
   };
 }
 

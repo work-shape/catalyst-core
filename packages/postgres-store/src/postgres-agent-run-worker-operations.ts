@@ -39,6 +39,7 @@ import { resumeAgentRunAfterApproval } from "./postgres-agent-run-approval-resum
 import { requireActiveConversationLock } from "./postgres-conversation-operations";
 import type { PostgresConnection, PostgresTransaction } from "./postgres-database";
 import { writeAssistantMessageContinuations } from "./postgres-model-provider-continuation-writes";
+import { privatePartOfEvent, privatePartOfRunMessage } from "./postgres-private-parts";
 import { withdrawUnclaimedWorkspaceCommandsOfRuns } from "./postgres-execution-workspace-operations";
 import { mapAgentRun, mapMessage, mapRunObservation } from "./rows";
 import { appendAuditEvent } from "./postgres-audit-usage-operations";
@@ -250,7 +251,8 @@ async function insertClaimedRunObservation(
       sequence: event.sequence,
       type: event.type,
       payload: event,
-      createdAt: new Date(event.createdAt)
+      createdAt: new Date(event.createdAt),
+      privatePartId: privatePartOfEvent(run.clientInstanceId, run.id, event)
     })
     .returning();
   // A decision may finish before the worker stored its wait: an approval, or a confirmation
@@ -518,7 +520,8 @@ async function insertClaimedAgentRunMessage(
       role: message.role,
       text: message.text,
       metadata: message.metadata ?? {},
-      createdAt
+      createdAt,
+      privatePartId: privatePartOfRunMessage(claim.clientInstanceId, run.id, message.role)
     })
     .returning();
   if (!row) throw new AppError("INTERNAL", "Agent run message was not persisted");

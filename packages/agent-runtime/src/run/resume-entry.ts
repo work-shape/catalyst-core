@@ -2,6 +2,7 @@ import {
   AppError,
   asMessageId,
   asToolCallId,
+  modelReaderOf,
   readAgentRuntimeMessageMetadata,
   readUserMessageMetadata,
   type AgentRunId,
@@ -56,7 +57,8 @@ export async function resumedModelMessages(input: {
   const { context, startInput, resume } = input;
   const persisted = await input.conversationHistory.listMessages({
     clientInstanceId: context.clientInstanceId,
-    conversationId: startInput.conversationId
+    conversationId: startInput.conversationId,
+    reader: modelReaderOf(context)
   });
   const inputIndex = persisted.findIndex((message) => message.id === startInput.inputMessageId);
   if (inputIndex < 0) {

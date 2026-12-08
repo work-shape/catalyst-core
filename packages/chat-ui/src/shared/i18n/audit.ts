@@ -89,6 +89,10 @@ export const audit = defineTranslations({
     "audit.event.conversation.moved": "Moved a conversation",
     "audit.event.conversation.person_added": "Shared a private chat with a person",
     "audit.event.conversation.person_removed": "A person lost access to a shared chat",
+    "audit.event.conversation.private_part_discarded":
+      "Discarded an answer from a person's own data in a shared chat",
+    "audit.event.conversation.private_part_shared":
+      "Shared an answer from a person's own data in a shared chat",
     "audit.event.conversation.project_set": "Moved a conversation into or out of a project",
     "audit.event.conversation.renamed": "Renamed a conversation",
     "audit.event.conversation.retention_expiration_failed":
@@ -425,6 +429,10 @@ export const audit = defineTranslations({
     "audit.event.conversation.person_added": "Privaten Chat mit einer Person geteilt",
     "audit.event.conversation.person_removed":
       "Eine Person hat den Zugang zu einem geteilten Chat verloren",
+    "audit.event.conversation.private_part_discarded":
+      "Antwort aus den eigenen Daten einer Person in einem geteilten Chat verworfen",
+    "audit.event.conversation.private_part_shared":
+      "Antwort aus den eigenen Daten einer Person in einem geteilten Chat geteilt",
     "audit.event.conversation.project_set":
       "Unterhaltung in ein Projekt verschoben oder herausgenommen",
     "audit.event.conversation.renamed": "Unterhaltung umbenannt",

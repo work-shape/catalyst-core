@@ -1,5 +1,6 @@
 import {
   isJsonObject,
+  modelReaderOf,
   unknownToJsonValue,
   readToolResultMetadata,
   type ConversationHistoryStore,
@@ -65,7 +66,9 @@ export function createToolResultReader(
     if (typeof input === "string") return refused(input);
     const messages = await history.listMessages({
       clientInstanceId: context.clientInstanceId,
-      conversationId: request.conversationId
+      conversationId: request.conversationId,
+      // The calling run's own view (SPC-3): a result of a part it may not read is not there.
+      reader: modelReaderOf(context)
     });
     let result: ToolExecutionResult | undefined;
     for (const message of messages) {

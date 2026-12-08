@@ -136,6 +136,7 @@ export class ToolDispatch {
       const webRefusal = await this.webFetchRefusal(runId, toolCall.toolName, state, input);
       const refusal =
         webRefusal ??
+        (await this.privatePartRefusal(toolCall.toolName, state)) ??
         (isRunAgentCall(toolCall.toolName)
           ? stepLimitRefusal(startedInStep + subagents.length)
           : undefined);
@@ -213,6 +214,25 @@ export class ToolDispatch {
             "Web access is off in this conversation because it holds data from a personal connection"
         }
       : undefined;
+  }
+
+  /**
+   * Inside a private part (SPC-3) a call that writes where the chat's other readers read is
+   * refused: the part's content would reach them without the sender's decision.
+   */
+  async privatePartRefusal(
+    toolName: string,
+    state: RunState
+  ): Promise<ToolExecutionError | undefined> {
+    if (!state.holdsPrivatePart() || !(await this.options.privateParts?.refuses(toolName))) {
+      return undefined;
+    }
+    return {
+      code: "not_allowed",
+      message:
+        "This cannot run while the answer holds the person's own data, which only they see. Do it in their own chat, or after they share the answer.",
+      details: { reason: "private_part" }
+    };
   }
 
   /** Set before dispatch, independent of validation, authorization or the call's outcome. */

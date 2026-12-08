@@ -2,7 +2,11 @@ import {
   apiOperations,
   type StructuredDataResourceResponse
 } from "@work-shape/catalyst-api-contract";
-import { AppError, asStructuredDataResourceId } from "@work-shape/catalyst-core";
+import {
+  AppError,
+  asStructuredDataResourceId,
+  privatePartReaderOf
+} from "@work-shape/catalyst-core";
 import { listConversationResources } from "../conversations/conversation-resources";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import type { Route } from "../http/route";
@@ -22,7 +26,8 @@ export function registerConversationResourceRoutes(route: Route, options: ChatSe
       await listConversationResources({
         store: options.stores,
         clientInstanceId: options.clientInstanceId,
-        conversationId: conversation.id
+        conversationId: conversation.id,
+        reader: privatePartReaderOf(user)
       })
     ).items;
   });

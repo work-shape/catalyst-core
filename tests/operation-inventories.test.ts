@@ -78,8 +78,15 @@ describe("a changing operation is registered or named as plain", () => {
     "conversations.add_person",
     "conversations.remove_person"
   ]);
+  // SPC-3a approves Share and Discard of a private part as plain operations: the sender's own
+  // step in their own session, never an Operation Run an agent or a key could make, with
+  // `conversation.private_part_shared` and `conversation.private_part_discarded` as their record.
+  const approvedPrivatePartControls = new Set<string>([
+    "conversations.private_parts.share",
+    "conversations.private_parts.discard"
+  ]);
   it("keeps the approved share controls changing, plain and conversation-authorized", () => {
-    for (const name of approvedShareControls) {
+    for (const name of [...approvedShareControls, ...approvedPrivatePartControls]) {
       expect(list.changing[name]).toMatchObject({ class: "conversation" });
       expect(list.rightDecidedBy[name]).toBe("conversation_access");
       expect(plainChanging).toContain(name);
@@ -108,7 +115,8 @@ describe("a changing operation is registered or named as plain", () => {
         entry.class === kind &&
         !approvedFollowUpControls.has(name) &&
         !approvedRunStarts.has(name) &&
-        !approvedShareControls.has(name)
+        !approvedShareControls.has(name) &&
+        !approvedPrivatePartControls.has(name)
     ).length;
     const recorded = baseline.entries
       .filter((entry) => entry.target === "operations" && entry.rule === "plain-changing")

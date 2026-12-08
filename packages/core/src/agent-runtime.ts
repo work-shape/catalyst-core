@@ -225,6 +225,8 @@ export interface RunObservation {
   type: AgentRuntimeEvent["type"];
   payload: AgentRuntimeEvent;
   createdAt: ISODateString;
+  /** The run's private part the event belongs to (SPC-3, `observationsInView`). */
+  privatePartId?: string;
 }
 
 export type RunStartCommandKind = "start_conversation_run" | "create_conversation_run";
@@ -710,5 +712,10 @@ export interface RunObservationStore {
     runId: AgentRunId;
     afterSequence?: number;
     limit?: number;
+    /**
+     * Who reads, for the events of a private part (SPC-3, `observationsInView`). Without it the
+     * events are as everyone reads them.
+     */
+    reader?: import("./private-parts").PrivatePartReader;
   }): Promise<RunObservation[]>;
 }

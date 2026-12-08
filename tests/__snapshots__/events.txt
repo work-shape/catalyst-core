@@ -72,6 +72,8 @@
 {"name":"conversation.moved","legacy":true,"audited":true,"phases":["after"]}
 {"name":"conversation.person_added","legacy":false,"audited":true,"phases":["after"]}
 {"name":"conversation.person_removed","legacy":false,"audited":true,"phases":["after"]}
+{"name":"conversation.private_part_discarded","legacy":false,"audited":true,"phases":["after"]}
+{"name":"conversation.private_part_shared","legacy":false,"audited":true,"phases":["after"]}
 {"name":"conversation.project_set","legacy":false,"audited":true,"phases":["after"]}
 {"name":"conversation.renamed","legacy":true,"audited":true,"phases":["after"]}
 {"name":"conversation.retention_expiration_failed","legacy":true,"audited":true,"phases":["after"]}

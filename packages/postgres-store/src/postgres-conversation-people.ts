@@ -28,6 +28,7 @@ import {
   type ConversationShareCandidate
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
+import { discardPartsOfAbsentSenders } from "./postgres-private-parts";
 import { prefixPattern } from "./like-pattern";
 import { lockActiveConversation } from "./postgres-conversation-lifecycle";
 import { conversationFields } from "./postgres-conversation-fields";
@@ -308,6 +309,11 @@ export async function removeConversationPerson(
         )
       )
       .returning({ userId: conversationPeople.userId });
+    await discardPartsOfAbsentSenders(tx, {
+      clientInstanceId: input.clientInstanceId,
+      conversationIds: [input.conversationId],
+      ownerUserId: input.userId
+    });
     return removed.length > 0;
   });
 }
@@ -324,17 +330,28 @@ export async function removePersonFromWorkspaceConversations(
     input.collaborationWorkspaceId === undefined
       ? sql`true`
       : sql`${conversationPeople.conversationId} in (select ${conversations.id} from ${conversations} where ${conversations.clientInstanceId} = ${input.clientInstanceId} and ${conversations.collaborationWorkspaceId} = ${input.collaborationWorkspaceId})`;
-  const removed = await db
-    .delete(conversationPeople)
-    .where(
-      and(
-        eq(conversationPeople.clientInstanceId, input.clientInstanceId),
-        eq(conversationPeople.userId, input.userId),
-        inWorkspace
+  return db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(conversationPeople)
+      .where(
+        and(
+          eq(conversationPeople.clientInstanceId, input.clientInstanceId),
+          eq(conversationPeople.userId, input.userId),
+          inWorkspace
+        )
       )
-    )
-    .returning({ conversationId: conversationPeople.conversationId });
-  return removed.map((row) => asConversationId(row.conversationId)).sort();
+      .returning({ conversationId: conversationPeople.conversationId });
+    // Their private parts go with their access, all of them in that workspace, their own chats'
+    // too; with no workspace the account itself is going.
+    await discardPartsOfAbsentSenders(tx, {
+      clientInstanceId: input.clientInstanceId,
+      ownerUserId: input.userId,
+      ...(input.collaborationWorkspaceId === undefined
+        ? { accountDeleted: true as const }
+        : { leftWorkspace: input.collaborationWorkspaceId })
+    });
+    return removed.map((row) => asConversationId(row.conversationId)).sort();
+  });
 }
 
 /** Deletes the named people of a moved chat in the move's transaction; answers who they were. */

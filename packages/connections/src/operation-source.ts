@@ -288,6 +288,12 @@ function stateOf(
   });
 }
 
+/** Whether the operation saves files into the calling conversation, by its release catalog. */
+function producesFiles(connection: StoredConnection, operationName: string): boolean {
+  const descriptor = connection.type?.catalog?.find((entry) => entry.name === operationName);
+  return descriptor?.producesFiles === true || descriptor?.producesConversationFiles === true;
+}
+
 /** Whether a call of the operation can reach the outside system now. */
 function isCallable(connection: StoredConnection, state: ConnectionOperationState): boolean {
   return (
@@ -386,6 +392,15 @@ function definitionOf(
     ...(connectionCallsArePersonal(connection.config, connection.type)
       ? { personalConnection: true as const }
       : {}),
+    // A person's own Connection runs in a chat others read by `sharedChatCallOf`'s rule.
+    ...(connection.config.credentialMode === "user"
+      ? {
+          inSharedChat: answersStatusOnly(connection.type, operation.name)
+            ? ("open" as const)
+            : ("private_part" as const)
+        }
+      : {}),
+    ...(producesFiles(connection, operation.name) ? { producesFiles: true as const } : {}),
     // A shared Connection's test credential is its test target (ADR-0031, DT-3): where one is
     // set, every call of a draft goes there, reading and changing alike. Asked only for a draft.
     // A type whose results are private has none: no draft App or Workflow reaches it.

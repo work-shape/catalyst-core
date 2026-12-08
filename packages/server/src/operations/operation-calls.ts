@@ -119,6 +119,9 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
   const policy: RunOperationDeps["policy"] = {
     personalConversation: (id, runId) =>
       personalDataConversation(options.stores, clientInstanceId, id, runId),
+    privatePart: async (runId) =>
+      (await options.stores.conversations.getRunPrivatePart({ clientInstanceId, runId })) !==
+      undefined,
     instanceDefaults: options.config.policy.defaults,
     centralSettings: () => readCentralPolicySettings(options),
     // Read for each call that acts for a person, so a value set a moment ago holds at once.

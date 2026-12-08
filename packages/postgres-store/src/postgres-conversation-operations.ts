@@ -51,6 +51,7 @@ import { type PostgresConnection, type PostgresTransaction } from "./postgres-da
 import { writeAssistantMessageContinuations } from "./postgres-model-provider-continuation-writes";
 import { mapAssetScope, mapConversation, mapMessage, type MessageRow } from "./rows";
 import { listRecentMessages, readMessages } from "./postgres-conversation-messages";
+import { discardPartsOfAbsentSenders, privatePartOfMessage } from "./postgres-private-parts";
 import {
   addConversationPerson,
   conversationFields,
@@ -291,7 +292,13 @@ async function moveConversation(
         .limit(1);
       if (used) throw dataStoreConversationPrivateError();
     }
-    return moveLockedConversation(tx, input);
+    const moved = await moveLockedConversation(tx, input);
+    // A sender who no longer reads the chat in its new place loses their private parts.
+    await discardPartsOfAbsentSenders(tx, {
+      clientInstanceId: input.clientInstanceId,
+      conversationIds: [input.conversationId]
+    });
+    return moved;
   });
 }
 
@@ -415,6 +422,10 @@ async function setConversationProject(
         )
       )
       .returning(conversationFields);
+    await discardPartsOfAbsentSenders(tx, {
+      clientInstanceId: input.clientInstanceId,
+      conversationIds: [input.conversationId]
+    });
     return mapConversation(row);
   });
 }
@@ -818,7 +829,8 @@ async function appendMessageRecord(
       ...(input.authorUserId === undefined ? {} : { authorUserId: input.authorUserId }),
       text: input.text,
       createdAt,
-      metadata: input.metadata ?? {}
+      metadata: input.metadata ?? {},
+      privatePartId: privatePartOfMessage(input)
     })
     .returning();
   await tx

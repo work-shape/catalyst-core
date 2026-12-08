@@ -25,6 +25,8 @@ import {
   ACTIVE_AGENT_RUN_STATUSES,
   ENDED_AGENT_RUN_STATUSES,
   AppError,
+  observationsInView,
+  type PrivatePartReader,
   type AgentRun,
   type AgentRunId,
   type AppendRunObservationInput,
@@ -67,11 +69,13 @@ import {
   agentRuns,
   conversationFollowUps,
   conversationAttachments,
+  conversationPrivateParts,
   conversations,
   messages,
   platformJobs,
   runStartCommands
 } from "./schema";
+import { mapPart, privatePartOfEvent } from "./postgres-private-parts";
 
 async function claimRunStartCommand(
   db: PostgresConnection,
@@ -641,7 +645,8 @@ async function appendRunObservation(
         sequence: input.event.sequence,
         type: input.event.type,
         payload: input.event,
-        createdAt: new Date(input.event.createdAt)
+        createdAt: new Date(input.event.createdAt),
+        privatePartId: privatePartOfEvent(input.clientInstanceId, input.runId, input.event)
       })
       .returning();
 
@@ -666,11 +671,21 @@ async function listRunObservations(
     runId: AgentRunId;
     afterSequence?: number;
     limit?: number;
+    reader?: PrivatePartReader;
   }
 ): Promise<RunObservation[]> {
+  // The run's private part comes in the same read: its events are shown as the reader reads
+  // them (SPC-3).
   const query = db
-    .select()
+    .select({ observation: agentRunObservations, part: conversationPrivateParts })
     .from(agentRunObservations)
+    .leftJoin(
+      conversationPrivateParts,
+      and(
+        eq(conversationPrivateParts.clientInstanceId, agentRunObservations.clientInstanceId),
+        eq(conversationPrivateParts.runId, agentRunObservations.runId)
+      )
+    )
     .where(
       and(
         eq(agentRunObservations.clientInstanceId, input.clientInstanceId),
@@ -681,7 +696,13 @@ async function listRunObservations(
     .orderBy(asc(agentRunObservations.sequence));
   const rows = input.limit === undefined ? await query : await query.limit(input.limit);
   // Both live runtime batches and completed-run replay resolve names against current access.
-  return withFollowUpAuthorLabels(db, input.clientInstanceId, rows.map(mapRunObservation));
+  const observations = await withFollowUpAuthorLabels(
+    db,
+    input.clientInstanceId,
+    rows.map((row) => mapRunObservation(row.observation))
+  );
+  const part = rows[0]?.part;
+  return part ? observationsInView(observations, [mapPart(part)], input.reader) : observations;
 }
 
 async function getRunStartCommand(

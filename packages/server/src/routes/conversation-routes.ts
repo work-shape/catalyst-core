@@ -10,6 +10,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { ConversationPeopleWorkflow } from "../conversations/conversation-people-service";
 import { ConversationWorkflow } from "../conversations/conversation-service";
+import { decidePrivatePart } from "../conversations/private-part-service";
 import { RunObservationWorkflow } from "../conversations/run-observation-service";
 import type { Route } from "../http/route";
 import { conversationReaderOffer } from "../conversations/reader-offer";
@@ -151,6 +152,23 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
 
   route(apiOperations["conversations.remove_person"], ({ user, context, params }) =>
     people.removePerson(conversationIdParam(params), user, context, params.userId)
+  );
+
+  // The sender's decision on their private part (SPC-3). Plain routes, no agent tool.
+  route(apiOperations["conversations.private_parts.share"], ({ user, context, params }) =>
+    decidePrivatePart(options, user, context, {
+      conversationId: conversationIdParam(params),
+      partId: params.partId,
+      decision: "share"
+    })
+  );
+
+  route(apiOperations["conversations.private_parts.discard"], ({ user, context, params }) =>
+    decidePrivatePart(options, user, context, {
+      conversationId: conversationIdParam(params),
+      partId: params.partId,
+      decision: "discard"
+    })
   );
 
   route(apiOperations["conversations.share_candidates"], ({ user, params, query }) =>

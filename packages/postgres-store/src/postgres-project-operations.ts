@@ -26,6 +26,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { markLockedConversationTreeDeleted } from "./postgres-conversation-lifecycle";
 import type { PostgresConnection, PostgresTransaction } from "./postgres-database";
+import { discardPartsOfAbsentSenders } from "./postgres-private-parts";
 import {
   collaborationWorkspaces,
   configAssetRevisions,
@@ -377,6 +378,11 @@ export function createPostgresProjectStore(db: PostgresConnection): ProjectStore
                 inArray(conversations.parentConversationId, movedIds)
               )
             );
+          // A sender who does not reach the chats in their new workspace loses their parts there.
+          await discardPartsOfAbsentSenders(tx, {
+            clientInstanceId: input.clientInstanceId,
+            conversationIds: movedIds
+          });
         }
         // A deleted chat stays in its workspace and leaves the project: a project is its
         // workspace's alone.
@@ -823,6 +829,11 @@ async function setChatVisibility(
           inArray(conversations.parentConversationId, ids)
         )
       );
+    // A sender who no longer reads a chat of the narrowed audience loses their parts there.
+    await discardPartsOfAbsentSenders(tx, {
+      clientInstanceId: input.clientInstanceId,
+      conversationIds: ids
+    });
   }
   return ids.length;
 }

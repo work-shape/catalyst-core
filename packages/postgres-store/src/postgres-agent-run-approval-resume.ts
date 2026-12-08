@@ -13,6 +13,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { enqueueJob } from "./jobs/store";
 import type { PostgresConnection } from "./postgres-database";
 import { agentRunObservations, agentRuns, operationRuns } from "./schema";
+import { privatePartOfEvent } from "./postgres-private-parts";
 
 /**
  * An approval decision, rejection or expiry decides its Operation Run before waking the
@@ -86,7 +87,8 @@ export async function resumeAgentRunAfterApproval(
       sequence: event.sequence,
       type: event.type,
       payload: event,
-      createdAt: new Date(event.createdAt)
+      createdAt: new Date(event.createdAt),
+      privatePartId: privatePartOfEvent(run.clientInstanceId, run.id, event)
     });
   }
   await tx

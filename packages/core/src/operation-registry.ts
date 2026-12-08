@@ -262,6 +262,17 @@ interface OperationDefinitionBase<Input, Output> {
   /** Personal connection calls retain metadata only, including while waiting. */
   personalConnection?: true;
   /**
+   * How a call of a person's own Connection runs in a chat others read: in the open, since it
+   * answers status and ids alone (SPC-2), or inside its run's private part (SPC-3). Absent, no
+   * call of it runs there.
+   */
+  inSharedChat?: "open" | "private_part";
+  /**
+   * The operation saves files into the calling conversation (a release catalog's
+   * `producesFiles` or `producesConversationFiles`): refused inside a private part (SPC-3).
+   */
+  producesFiles?: true;
+  /**
    * The operation can hand its rows over through a cursor, so a Workflow step that names
    * `dataset` reads its whole result into a dataset instead of ending at a row cap, and it is
    * not paged. Reserved: the slice that brings datasets reads it.

@@ -15,6 +15,7 @@ import {
   type ConversationAttachment,
   type ConversationId,
   type ManagedArtifactRecord,
+  type PrivatePartReader,
   type StructuredDataResourceRecord
 } from "@work-shape/catalyst-core";
 
@@ -36,11 +37,17 @@ export async function listConversationResources(input: {
   store: Pick<PlatformStores, "files" | "conversations" | "structuredData">;
   clientInstanceId: ClientInstanceId;
   conversationId: ConversationId;
+  /** Who reads: a structured result of a private part reaches its sender alone (SPC-3). */
+  reader?: PrivatePartReader;
 }): Promise<ConversationResourceListResponse> {
   const [attachments, artifacts, messages, structuredData] = await Promise.all([
     input.store.files.listSentConversationAttachments(input),
     input.store.files.listConversationManagedArtifacts(input),
-    input.store.conversations.listMessages(input),
+    input.store.conversations.listMessages({
+      clientInstanceId: input.clientInstanceId,
+      conversationId: input.conversationId,
+      ...(input.reader ? { reader: input.reader } : {})
+    }),
     input.store.structuredData.listStructuredDataResources(input)
   ]);
   const artifactsById = new Map(artifacts.map((artifact) => [artifact.id, artifact]));

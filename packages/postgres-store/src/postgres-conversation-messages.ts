@@ -1,23 +1,28 @@
 import {
   AppError,
   chatReadByMany,
+  messagesInView,
   type ChatMessage,
   type ClientInstanceId,
-  type ConversationId
+  type ConversationId,
+  type PrivatePartReader
 } from "@work-shape/catalyst-core";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { PostgresConnection } from "./postgres-database";
+import { listPrivateParts } from "./postgres-private-parts";
 import { mapMessage } from "./rows";
 import { collaborationWorkspaces, conversations, messages, productUsers } from "./schema";
 
 // The messages of a conversation as its readers and its agent read them. A person's message
 // carries its sender's name as the instance holds it now (SPC-1) in a chat more than one person
 // reads, or more than one person wrote in: a turn of someone who left or was removed never reads
-// as another's. A chat only one person reads and wrote in carries none.
+// as another's. A chat only one person reads and wrote in carries none. The rows of a private
+// part (SPC-3) are as `reader` reads them; without one, as everyone does.
 
 interface MessagesOf {
   clientInstanceId: ClientInstanceId;
   conversationId: ConversationId;
+  reader?: PrivatePartReader;
 }
 
 /** Every message of an active conversation, oldest first. */
@@ -26,7 +31,11 @@ export async function readMessages(
   input: MessagesOf
 ): Promise<ChatMessage[]> {
   const named = await namesSenders(db, input);
-  return withSenders(await selectMessages(db, input, { newestFirst: false }), named);
+  return inView(
+    db,
+    input,
+    withSenders(await selectMessages(db, input, { newestFirst: false }), named)
+  );
 }
 
 /** The latest `limit` messages of an active conversation, oldest first. */
@@ -36,7 +45,16 @@ export async function listRecentMessages(
 ): Promise<ChatMessage[]> {
   const named = await namesSenders(db, input);
   const recent = await selectMessages(db, input, { newestFirst: true, limit: input.limit });
-  return withSenders(recent.reverse(), named);
+  return inView(db, input, withSenders(recent.reverse(), named));
+}
+
+async function inView(
+  db: PostgresConnection,
+  input: MessagesOf,
+  read: ChatMessage[]
+): Promise<ChatMessage[]> {
+  const parts = await listPrivateParts(db, input);
+  return parts.length === 0 ? read : messagesInView(read, parts, input.reader);
 }
 
 /**

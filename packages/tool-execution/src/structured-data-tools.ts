@@ -1,6 +1,7 @@
 import {
   STRUCTURED_DATA_RESOURCE_DISPLAY_KIND,
   currentStructuredResults,
+  modelReaderOf,
   type PlatformStores,
   type StructuredDataFieldSource,
   type StructuredDataPublicationReviewer,
@@ -191,7 +192,8 @@ export function createStructuredDataToolDefinitions(input: {
                     state,
                     messages: await input.store.conversations.listMessages({
                       clientInstanceId: context.clientInstanceId,
-                      conversationId
+                      conversationId,
+                      reader: modelReaderOf(context)
                     }),
                     attachments: (await getSentAttachments()).map(({ id, fileId, filename }) => ({
                       id,
@@ -362,7 +364,9 @@ export function createStructuredDataToolDefinitions(input: {
         const current = currentStructuredResults(
           await input.store.conversations.listMessages({
             clientInstanceId: context.clientInstanceId,
-            conversationId
+            conversationId,
+            // The calling run's own view (SPC-3).
+            reader: modelReaderOf(context)
           })
         ).find((resource) => resource.key === toolInput.resourceKey);
         if (!current) {

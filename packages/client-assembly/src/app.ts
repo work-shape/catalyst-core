@@ -96,6 +96,7 @@ import {
 } from "./assembly-validation";
 import { withBuiltInCapabilities } from "./built-in-capabilities";
 import { createInstanceModels } from "./capability-models";
+import { createPrivatePartHooks } from "./private-parts";
 import { createConfigAssetSource } from "./config-asset-source";
 import { createInstanceAgentTools, createInstanceOperationCalls } from "./operation-calls";
 import { createClientInstanceAuth } from "./auth";
@@ -1023,6 +1024,13 @@ export async function createClientInstanceExecutionAssembly(
         (await operationCalls.deps.policy.personalConversation?.(id, runId)) ?? true,
       operations: operationCalls.registry
     },
+    // SPC-3: a sender's turn in a chat others read opens its private part before a reading
+    // call of their own Connection, and refuses what would write where others read.
+    privateParts: createPrivatePartHooks({
+      clientInstanceId,
+      stores: store,
+      operations: operationCalls.registry
+    }),
     agentSkillChangesEnabled: skillPolicy.enabled,
     maxSteps: config.runtime.maxSteps,
     repeatedToolCallLimit: config.runtime.repeatedToolCallLimit,
