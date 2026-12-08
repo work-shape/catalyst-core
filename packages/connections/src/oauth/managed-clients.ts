@@ -4,7 +4,7 @@ import {
   type Logger,
   type SecretResolver
 } from "@work-shape/catalyst-core";
-import type { z } from "zod";
+import { z } from "zod";
 
 // The operator's managed OAuth clients (MS-APP-1): apps the operator registered once at a
 // provider and declared in release config under `infrastructure.oauthClients`. A catalogue
@@ -36,6 +36,37 @@ export interface ManagedOAuthClients {
    */
   awaitingSecret(id: string): boolean;
 }
+
+/**
+ * The authorization server a managed client's entry names (CATX-8), as its metadata's
+ * `issuer` says it: an `https` address, or plain `http`
+ * on the machine itself as a local server under test, with no user, query, fragment or
+ * trailing slash.
+ */
+export const oauthIssuerSchema = z
+  .string()
+  .max(256)
+  .refine((value) => {
+    if (!URL.canParse(value) || value.endsWith("/")) return false;
+    const url = new URL(value);
+    const local = url.hostname === "localhost" || /^127(?:\.\d{1,3}){3}$/u.test(url.hostname);
+    return (
+      (url.protocol === "https:" || (url.protocol === "http:" && local)) &&
+      url.username === "" &&
+      url.password === "" &&
+      url.search === "" &&
+      url.hash === ""
+    );
+  }, "must be the issuer's https address, without a trailing slash");
+
+/** A further host a managed client's token and revocation endpoints are on, such as `oauth2.example.com`. */
+export const oauthEndpointHostSchema = z
+  .string()
+  .max(253)
+  .regex(
+    /^(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u,
+    "must be a lower-case host name such as oauth2.example.com"
+  );
 
 /** An instance without managed clients: every part installs with the customer's own app. */
 export const NO_MANAGED_OAUTH_CLIENTS: ManagedOAuthClients = Object.freeze({

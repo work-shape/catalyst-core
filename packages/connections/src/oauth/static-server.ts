@@ -69,11 +69,13 @@ export async function signInServerOf(input: {
     }
     return { server: staticServerOf(endpoints), endpoints };
   }
+  const endpointHosts = input.type.signIn?.oauthSettings(input.settings).endpointHosts;
   return {
     server: await checkedServer({
       port: input.port,
       issuer: input.issuer,
       connectionOrigin: input.connectionOrigin,
+      ...(endpointHosts === undefined ? {} : { endpointHosts }),
       fetch: input.fetch
     })
   };

@@ -1005,12 +1005,16 @@ export interface ConnectorSignIn {
   /**
    * The Connection's OAuth settings: a pre-registered client id and the scopes chosen. Where
    * the client is the operator's managed one (MS-APP-1), `managedClient` names it and
-   * `clientId` is its client id.
+   * `clientId` is its client id. Only with a managed client, `issuer` is the authorization
+   * server the sign-in goes to without discovery, and `endpointHosts` are further hosts its
+   * token and revocation endpoints may be on.
    */
   oauthSettings(settings: JsonObject): {
     clientId?: string;
     managedClient?: string;
     scopes?: readonly string[];
+    issuer?: string;
+    endpointHosts?: readonly string[];
   };
   /**
    * Asks the server at the checked target, sending no credential, which sign-in it wants.

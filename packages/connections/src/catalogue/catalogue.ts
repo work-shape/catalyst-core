@@ -123,7 +123,12 @@ export interface OwnServerEntryView {
    * Only where the person signs in with the operator's managed client (MS-APP-1): the OAuth
    * settings their Connection takes, the client by its id and the scopes the entry fixes.
    */
-  oauth?: { managedClient: string; scopes?: string[] };
+  oauth?: {
+    managedClient: string;
+    scopes?: string[];
+    issuer?: string;
+    endpointHosts?: string[];
+  };
   /** What the service's documentation says the named tools do. */
   tools: { name: string; effect: CatalogueEntryOperation["effect"] }[];
 }
@@ -506,7 +511,8 @@ export function createCatalogue(input: {
       (entry.ownServer.managedClient === undefined ||
         input.managedClients?.get(entry.ownServer.managedClient) !== undefined)
     ) {
-      const { url, signIn, token, tools, managedClient, scopes } = entry.ownServer;
+      const { url, signIn, token, tools, managedClient, scopes, issuer, endpointHosts } =
+        entry.ownServer;
       ownServers.push({
         id: entry.id,
         version: entry.version,
@@ -529,7 +535,14 @@ export function createCatalogue(input: {
             }),
         ...(managedClient === undefined
           ? {}
-          : { oauth: { managedClient, ...(scopes === undefined ? {} : { scopes: [...scopes] }) } }),
+          : {
+              oauth: {
+                managedClient,
+                ...(scopes === undefined ? {} : { scopes: [...scopes] }),
+                ...(issuer === undefined ? {} : { issuer }),
+                ...(endpointHosts === undefined ? {} : { endpointHosts: [...endpointHosts] })
+              }
+            }),
         tools: tools.map((tool) => ({ name: tool.name, effect: tool.effect }))
       });
     }

@@ -761,7 +761,12 @@ export const personalConnectionsSchema = z.object({
               })
               .optional(),
             oauth: z
-              .object({ managedClient: z.string(), scopes: z.array(z.string()).optional() })
+              .object({
+                managedClient: z.string(),
+                scopes: z.array(z.string()).optional(),
+                issuer: z.string().optional(),
+                endpointHosts: z.array(z.string()).optional()
+              })
               .optional(),
             tools: z.array(z.object({ name: z.string(), effect: connectionOperationEffectSchema }))
           })
