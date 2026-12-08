@@ -33,6 +33,11 @@ export class ProjectFolderMounts {
     this.cacheDirectory = join(options.rootDirectory, CACHE_DIRECTORY);
   }
 
+  /** The caps the project's files are held to when a command's changes are saved. */
+  get limits(): ProjectCommandFolderPort["limits"] {
+    return this.options.port.limits;
+  }
+
   async prepare(
     command: WorkspaceCommand,
     directory: string,

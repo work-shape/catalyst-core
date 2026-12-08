@@ -159,6 +159,17 @@ interface Started {
 function recordingDocker(started: Started[]) {
   return {
     async run(input: DockerCommandRunInput): Promise<ProcessResult> {
+      // The copier of the command's write quota: it asks to run the command, then exits.
+      if (input.requests) {
+        await input.requests.answer("ready");
+        return {
+          exitCode: 0,
+          stdoutPreview: "",
+          stderrPreview: "",
+          truncated: { stdout: false, stderr: false },
+          durationMs: 1
+        };
+      }
       const binds = input.args.flatMap((arg, at) =>
         arg === "--mount" ? [input.args[at + 1] ?? ""] : []
       );

@@ -37,7 +37,8 @@ import {
   LocalWorkspaceCommandProcessExecutor,
   type ProcessResult,
   type SandboxSkillFolder,
-  type WorkspaceCommandProcessExecutor
+  type WorkspaceCommandProcessExecutor,
+  type WorkspaceWriteQuota
 } from "./workspace-command-executor";
 import {
   ensureStandardWorkspaceDirectories,
@@ -57,6 +58,32 @@ import { putWorkspaceFile, upsertStoredWorkspaceFile } from "./workspace-file-by
 import { normalizeWorkspaceDirectory, resolveWorkspaceFilesystemPath } from "./workspace-paths";
 
 const DEFAULT_MAX_PATH_LENGTH = 512;
+const DEFAULT_MAX_WORKSPACE_BYTES = 100 * 1024 * 1024;
+/**
+ * Room in a command's write quota beyond the bytes its files may hold: a file in memory takes
+ * at least one page, and every folder takes one too.
+ */
+const WRITE_QUOTA_SLACK_BYTES = 64 * 1024 * 1024;
+/** Files and folders a workspace may hold while a command runs, apart from its project. */
+const WORKSPACE_WRITE_QUOTA_INODES = 50_000;
+
+/**
+ * What a command may hold while it runs: the workspace's limit, and the project's where the
+ * command has the project's folder. The scans after the command hold each to its own limit.
+ */
+export function workspaceWriteQuota(
+  maxWorkspaceBytes: number | undefined,
+  project?: { maxProjectBytes: number; maxFiles: number }
+): WorkspaceWriteQuota {
+  return {
+    bytes:
+      (maxWorkspaceBytes ?? DEFAULT_MAX_WORKSPACE_BYTES) +
+      (project?.maxProjectBytes ?? 0) +
+      WRITE_QUOTA_SLACK_BYTES,
+    // A project's files, and as many folders again.
+    inodes: WORKSPACE_WRITE_QUOTA_INODES + (project ? project.maxFiles * 2 : 0)
+  };
+}
 
 export interface LocalWorkspaceCommandRunnerOptions {
   store: Pick<PlatformStores, "files" | "executionWorkspaces">;
@@ -307,7 +334,11 @@ export class LocalWorkspaceCommandRunner {
         skillFolders,
         projectMount && this.processExecutor.mountsProjectFolder
           ? projectMount.directory
-          : undefined
+          : undefined,
+        workspaceWriteQuota(
+          command.limits.maxWorkspaceBytes,
+          projectMount ? this.projectFolders?.limits : undefined
+        )
       );
       const scannedFiles = await this.scanWorkspaceFiles(hydrated.workspaceDirectory, command);
       const syncedFiles = await this.syncChangedFiles(
@@ -471,7 +502,8 @@ export class LocalWorkspaceCommandRunner {
     tempDirectory: string,
     signal?: AbortSignal,
     skillFolders: readonly SandboxSkillFolder[] = [],
-    projectDirectory?: string
+    projectDirectory?: string,
+    writeQuota?: WorkspaceWriteQuota
   ): Promise<ProcessResult> {
     const normalizedCwd = command.cwd
       ? normalizeWorkspaceDirectory(command.cwd, { maxPathLength: this.maxPathLength })
@@ -503,11 +535,14 @@ export class LocalWorkspaceCommandRunner {
       tempDirectory,
       ...(skillFolders.length > 0 ? { skillFolders } : {}),
       ...(projectDirectory ? { projectDirectory } : {}),
+      ...(writeQuota ? { writeQuota } : {}),
       env: {
         HOME: workspaceDirectory,
         PATH: readToolExecutionEnv().path,
         TMPDIR: tempDirectory,
-        CATALYST_MAX_WORKSPACE_BYTES: String(command.limits.maxWorkspaceBytes ?? 100 * 1024 * 1024),
+        CATALYST_MAX_WORKSPACE_BYTES: String(
+          command.limits.maxWorkspaceBytes ?? DEFAULT_MAX_WORKSPACE_BYTES
+        ),
         WORKSPACE_DIR: workspaceDirectory
       },
       signal

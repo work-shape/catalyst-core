@@ -16,6 +16,7 @@ import {
 } from "@work-shape/catalyst-core";
 
 import {
+  createDockerCopierInvocation,
   createDockerRunInvocation,
   DockerWorkspaceCommandProcessExecutor,
   LocalWorkspaceCommandRunner,
@@ -24,6 +25,8 @@ import {
   RUNNER_GROUP_ID,
   RUNNER_USER_ID,
   WorkspaceCommandService,
+  WRITE_QUOTA_COPIER_SCRIPT,
+  workspaceWriteQuota,
   type DockerCommandClient,
   type DockerCommandRunInput,
   type ProcessResult,
@@ -134,6 +137,109 @@ describe("a runner container that could not be started", () => {
 
     expect(result.spawnError).toBeUndefined();
     expect(result.exitCode).toBe(125);
+  });
+});
+
+describe("a command with a write quota", () => {
+  const quota = { bytes: 10 * 1024 * 1024, inodes: 1_000 };
+  const user = { uid: RUNNER_USER_ID, gid: RUNNER_GROUP_ID, receivesWorkspace: false };
+  const volumeMount = (target: string) =>
+    `type=volume,source=cmd-quota,target=${target},volume-driver=local,volume-opt=type=tmpfs,volume-opt=device=tmpfs,"volume-opt=o=size=10485760,nr_inodes=1000,uid=${RUNNER_USER_ID},gid=${RUNNER_GROUP_ID},mode=0700,nosuid,nodev"`;
+
+  it("writes its workspace and project folder to a volume in memory of the quota's size, and nothing of the worker's disk", () => {
+    const input = dockerProcessInput({
+      projectDirectory: "/host/project-snapshot",
+      writeQuota: quota
+    });
+    const invocation = createDockerRunInvocation(
+      input,
+      { image: "runner:test", runnerUser: user, createContainerName: () => "cmd" },
+      quota
+    );
+
+    expect(invocation.quotaVolume).toBe("cmd-quota");
+    expect(mountsOf(invocation.args)).toEqual([volumeMount("/workspace")]);
+    expect(invocation.args.join("\n")).not.toContain("/host/");
+
+    // The copier alone binds the worker's directories, to fill the volume and empty it.
+    const copier = createDockerCopierInvocation(
+      input,
+      { image: "runner:test", runnerUser: user },
+      quota,
+      "cmd-quota"
+    );
+    expect(copier.containerName).toBe("cmd-quota-copy");
+    expect(mountsOf(copier.args)).toEqual([
+      volumeMount("/scratch"),
+      "type=bind,source=/host/workspace,target=/host/workspace",
+      "type=bind,source=/host/project-snapshot,target=/host/project"
+    ]);
+    expect(copier.args).toEqual(
+      expect.arrayContaining([
+        "--interactive",
+        "--network",
+        "none",
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--user",
+        `${RUNNER_USER_ID}:${RUNNER_GROUP_ID}`
+      ])
+    );
+    expect(copier.args.at(-1)).toBe(WRITE_QUOTA_COPIER_SCRIPT);
+
+    // A command with limits of its own keeps its scratch directory and has no volume.
+    const own = createDockerRunInvocation(
+      {
+        ...input,
+        sandboxLimits: { cpuCount: 1, memoryBytes: 1 << 30, pidsLimit: 8, scratchBytes: 1 << 20 }
+      },
+      { image: "runner:test", runnerUser: user, createContainerName: () => "cmd" },
+      quota
+    );
+    expect(own.quotaVolume).toBeUndefined();
+  });
+
+  it("is as large as the workspace's limit, and the project's where the command has its folder", () => {
+    const plain = workspaceWriteQuota(100 * 1024 * 1024);
+    const withProject = workspaceWriteQuota(100 * 1024 * 1024, {
+      maxProjectBytes: 2 * 1024 * 1024 * 1024,
+      maxFiles: 500
+    });
+    expect(plain.bytes).toBeGreaterThan(100 * 1024 * 1024);
+    expect(plain.bytes).toBeLessThan(200 * 1024 * 1024);
+    expect(withProject.bytes - plain.bytes).toBe(2 * 1024 * 1024 * 1024);
+    expect(withProject.inodes - plain.inodes).toBe(1_000);
+  });
+
+  it("runs the command while its copier holds the volume, and removes the volume after", async () => {
+    const engine = new QuotaEngine({ copierExit: 0 });
+    const result = await engine.executor().execute(dockerProcessInput({ writeQuota: quota }));
+
+    expect(engine.started).toEqual(["cmd-quota-copy", "cmd"]);
+    expect(result).toMatchObject({ exitCode: 0, stdoutPreview: "ran" });
+    expect(result.spawnError).toBeUndefined();
+    expect(engine.removedVolumes).toEqual(["cmd-quota"]);
+  });
+
+  it("does not start a command whose workspace does not fit the quota", async () => {
+    const engine = new QuotaEngine({ copierExit: 3, askToRun: false });
+    const result = await engine.executor().execute(dockerProcessInput({ writeQuota: quota }));
+
+    expect(engine.started).toEqual(["cmd-quota-copy"]);
+    expect(result.spawnError?.message).toContain(
+      "could not be placed in the command's write limit"
+    );
+    expect(engine.removedVolumes).toEqual(["cmd-quota"]);
+  });
+
+  it("reads nothing back when the copier could not copy what the command wrote", async () => {
+    const engine = new QuotaEngine({ copierExit: 5 });
+    await expect(
+      engine.executor().execute(dockerProcessInput({ writeQuota: quota }))
+    ).rejects.toMatchObject({ code: "WORKSPACE_COMMAND_COPY_FAILED" });
+    expect(engine.started).toEqual(["cmd-quota-copy", "cmd"]);
+    expect(engine.removedVolumes).toEqual(["cmd-quota"]);
   });
 });
 
@@ -444,6 +550,41 @@ describe("docker workspace command runner", () => {
   });
 });
 
+/** The `--mount` values of a `docker run`, in order. */
+function mountsOf(args: string[]): string[] {
+  return args.flatMap((arg, at) => (arg === "--mount" ? [args[at + 1] ?? ""] : []));
+}
+
+/** An engine that plays a copier and its command: the copier asks once, then exits. */
+class QuotaEngine implements DockerCommandClient {
+  readonly started: string[] = [];
+  readonly removedVolumes: string[] = [];
+
+  constructor(private readonly options: { copierExit: number; askToRun?: boolean }) {}
+
+  executor(): DockerWorkspaceCommandProcessExecutor {
+    return new DockerWorkspaceCommandProcessExecutor({
+      image: "runner:test",
+      commandClient: this,
+      createContainerName: () => "cmd",
+      runnerUser: { uid: RUNNER_USER_ID, gid: RUNNER_GROUP_ID, receivesWorkspace: false }
+    });
+  }
+
+  async run(input: DockerCommandRunInput): Promise<ProcessResult> {
+    this.started.push(input.containerName);
+    if (!input.requests) return processResult({ exitCode: 0, stdoutPreview: "ran" });
+    if (this.options.askToRun ?? true) {
+      expect(await input.requests.answer("ready")).toBe("copy");
+    }
+    return processResult({ exitCode: this.options.copierExit });
+  }
+
+  async removeVolume(name: string): Promise<void> {
+    this.removedVolumes.push(name);
+  }
+}
+
 // The same with a Docker engine and the runner image of a release. It runs only where an image
 // is named, and must run once on Linux as root, which is what the worker of a deployment is:
 // CATALYST_RUNNER_IMAGE=<image> pnpm exec vitest run tests/docker-workspace-command-runner.test.ts
@@ -486,6 +627,54 @@ describe.skipIf(!runnerImage)("a command in the runner image", () => {
     // And removed it: nothing of the command is left under the worker's directory.
     expect(await readdir(harness.commandsDirectory)).toEqual([]);
   }, 120_000);
+
+  it("cannot write past its write quota while it runs, and another workspace keeps working", async () => {
+    const container = runnerContainer(runnerImage ?? "");
+    const filling = await createDockerHarness({ executor: container.executor });
+    const other = await filling.otherChat();
+    const quota = workspaceWriteQuota(undefined);
+
+    const [filled, worked] = await Promise.all([
+      filling.exec(
+        [
+          "set -u",
+          // Three times the quota in bytes, then more files than it has room for.
+          `dd if=/dev/zero of=big bs=1M count=${String(Math.ceil((3 * quota.bytes) / (1 << 20)))} 2>/tmp/dd.txt; echo "dd=$?"`,
+          "grep -c 'No space left on device' /tmp/dd.txt",
+          'echo "big=$(stat -c %s big)"',
+          "rm -f big",
+          "mkdir many && cd many",
+          `for i in $(seq 1 ${String(quota.inodes + 1_000)}); do : > "f$i" 2>/dev/null || { echo "files=$i"; break; }; done`,
+          "cd .. && rm -rf many && echo done > kept.txt"
+        ].join("\n")
+      ),
+      other.exec("sleep 2 && echo works > other.txt")
+    ]);
+
+    if (filled.status !== "success" || !filled.output) {
+      throw new Error(`The command did not run: ${JSON.stringify(filled)}`);
+    }
+    const stdout = filled.output.stdoutPreview;
+    expect(stdout).not.toContain("dd=0");
+    expect(stdout).toMatch(/^1$/mu);
+    const big = Number(/big=(\d+)/u.exec(stdout)?.[1]);
+    expect(big).toBeGreaterThan(0);
+    expect(big).toBeLessThanOrEqual(quota.bytes);
+    const files = Number(/files=(\d+)/u.exec(stdout)?.[1]);
+    expect(files).toBeGreaterThan(0);
+    expect(files).toBeLessThanOrEqual(quota.inodes);
+    expect(filled.output).toMatchObject({ status: "completed", exitCode: 0 });
+    const kept = await filling.service.readFile({ path: "kept.txt" }, filling.context);
+    expect(kept.status === "success" && kept.output?.contentPreview?.trim()).toBe("done");
+
+    if (worked.status !== "success" || !worked.output) {
+      throw new Error(`The other command did not run: ${JSON.stringify(worked)}`);
+    }
+    expect(worked.output).toMatchObject({ status: "completed", exitCode: 0 });
+    const file = await filling.service.readFile({ path: "other.txt" }, other.context);
+    expect(file.status === "success" && file.output?.contentPreview?.trim()).toBe("works");
+    expect(await readdir(filling.commandsDirectory)).toEqual([]);
+  }, 180_000);
 });
 
 async function createDockerHarness(input: {
@@ -518,7 +707,9 @@ async function createDockerHarness(input: {
       new DockerWorkspaceCommandProcessExecutor({
         image: "runner:test",
         commandClient: fakeDocker,
-        createContainerName: () => "fake-container"
+        createContainerName: () => "fake-container",
+        // The stand-in engine writes to the worker's directory itself.
+        writeQuota: false
       })
   });
   const service = new WorkspaceCommandService({
@@ -541,6 +732,25 @@ async function createDockerHarness(input: {
     commandsDirectory,
     async exec(command: string) {
       return service.exec({ command }, context);
+    },
+    /** A second chat of the same instance, with a workspace of its own. */
+    async otherChat() {
+      const other = await store.createConversationForTesting({
+        clientInstanceId,
+        createdByUserId: ownerUserId,
+        createdByExternalUserId: ownerUserId,
+        title: "Docker workspace runner test, second chat",
+        retainedUntil: "2026-07-29T00:00:00.000Z"
+      });
+      const otherContext = createToolContext(
+        clientInstanceId,
+        other,
+        (await store.createAgentRunForTesting(other)).id
+      );
+      return {
+        context: otherContext,
+        exec: (command: string) => service.exec({ command }, otherContext)
+      };
     }
   };
 }

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lchown, readdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isMountableSkillName, SKILL_MOUNT_ROOT } from "@work-shape/catalyst-core";
+import { WorkspaceRunnerFailure } from "./workspace-command-errors";
 import {
   DEFAULT_WORKSPACE_COMMAND_SHELL,
   DEFAULT_WORKSPACE_COMMAND_PATH,
@@ -11,7 +12,8 @@ import {
   type ProcessResult,
   type SandboxSkillFolder,
   type WorkspaceCommandProcessExecutor,
-  type WorkspaceCommandProcessInput
+  type WorkspaceCommandProcessInput,
+  type WorkspaceWriteQuota
 } from "./workspace-command-executor";
 
 const SANDBOX_ENV_KEYS = new Set([
@@ -100,6 +102,12 @@ export interface DockerWorkspaceCommandProcessExecutorOptions {
   createContainerName?: (input: WorkspaceCommandProcessInput) => string;
   /** Who commands are in the container. Absent means `resolveRunnerUser()`. Root is refused. */
   runnerUser?: RunnerUser;
+  /**
+   * Whether an agent's command that comes with a `writeQuota` writes into a file system in
+   * memory of that size instead of the worker's directories. On by default. Off only for tests
+   * whose stand-in engine writes to the worker's directory itself.
+   */
+  writeQuota?: boolean;
 }
 
 export interface DockerCommandClient {
@@ -114,6 +122,8 @@ export interface DockerCommandClient {
   listContainers?(namePrefix: string): Promise<DockerContainerListing[]>;
   /** Whether the engine answers. A client without it is taken to answer. */
   engineAnswers?(signal: AbortSignal): Promise<boolean>;
+  /** Removes a volume, and nothing when there is none or a container still uses it. */
+  removeVolume?(name: string): Promise<void>;
 }
 
 export interface DockerContainerListing {
@@ -135,6 +145,8 @@ export interface DockerRunInvocation {
   args: string[];
   containerName: string;
   environment: Record<string, string>;
+  /** The volume the command writes its workspace to, where it has a write quota. */
+  quotaVolume?: string;
 }
 
 export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandProcessExecutor {
@@ -152,6 +164,7 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
       | "memoryBytes"
       | "pidsLimit"
       | "containerNamePrefix"
+      | "writeQuota"
     >
   > & {
     commandClient: DockerCommandClient;
@@ -176,7 +189,8 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
           endpoint: options.endpoint
         }),
       createContainerName: options.createContainerName,
-      runnerUser: options.runnerUser ?? resolveRunnerUser()
+      runnerUser: options.runnerUser ?? resolveRunnerUser(),
+      writeQuota: options.writeQuota ?? true
     };
     assertNotRoot(this.options.runnerUser);
   }
@@ -186,7 +200,8 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
    * here, so both run as the runner's user.
    */
   async execute(input: WorkspaceCommandProcessInput): Promise<ProcessResult> {
-    const invocation = createDockerRunInvocation(input, this.options);
+    const quota = this.options.writeQuota && !input.sandboxLimits ? input.writeQuota : undefined;
+    const invocation = createDockerRunInvocation(input, this.options, quota);
     if (this.options.runnerUser.receivesWorkspace) {
       const startedAt = Date.now();
       try {
@@ -217,6 +232,9 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
         };
       }
     }
+    if (quota && invocation.quotaVolume) {
+      return this.executeWithinQuota(input, invocation, quota);
+    }
     const result = dockerStartFailure(
       await this.options.commandClient.run({
         args: invocation.args,
@@ -240,6 +258,96 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
       : undefined;
     await this.options.commandClient.removeContainer?.(invocation.containerName);
     return { ...result, ...(outOfMemory === undefined ? {} : { outOfMemory }) };
+  }
+
+  /**
+   * An agent's command with a write quota works in a file system in memory of the quota's size,
+   * a volume of the engine, and never on the worker's disk. A second container, the copier,
+   * holds the volume for the whole command: it copies what the worker filled in, waits while
+   * the command runs, then replaces the worker's directories with what the volume holds. So
+   * the command can write no more than the quota while it runs, and the worker reads back no
+   * more than that. The copier runs fixed shell text and never what the command wrote.
+   */
+  private async executeWithinQuota(
+    input: WorkspaceCommandProcessInput,
+    invocation: DockerRunInvocation,
+    quota: WorkspaceWriteQuota
+  ): Promise<ProcessResult> {
+    const { commandClient } = this.options;
+    const volume = invocation.quotaVolume;
+    if (!volume) throw new Error("A command within its write quota needs its volume.");
+    const copier = createDockerCopierInvocation(input, this.options, quota, volume);
+    let commandRun: Promise<ProcessResult> | undefined;
+    let copied: ProcessResult;
+    try {
+      copied = dockerStartFailure(
+        await commandClient.run({
+          args: copier.args,
+          containerName: copier.containerName,
+          command: {
+            id: `${input.command.id}-copy`,
+            command: WRITE_QUOTA_COPIER_SCRIPT,
+            limits: {
+              timeoutSeconds: input.command.limits.timeoutSeconds + WRITE_QUOTA_COPY_SECONDS,
+              maxStdoutBytes: 4 * 1024,
+              maxStderrBytes: 16 * 1024
+            }
+          },
+          requests: {
+            endMark: `catalyst-copier-${randomUUID()}`,
+            maxLineBytes: 64,
+            maxLines: 1,
+            answer: async (line) => {
+              if (line !== WRITE_QUOTA_READY || commandRun) return WRITE_QUOTA_DROP;
+              commandRun = commandClient
+                .run({
+                  args: invocation.args,
+                  containerName: invocation.containerName,
+                  command: input.command,
+                  signal: input.signal
+                })
+                .then(dockerStartFailure);
+              await commandRun;
+              return WRITE_QUOTA_COPY;
+            },
+            refuse: () => WRITE_QUOTA_DROP
+          }
+        })
+      );
+    } finally {
+      // The command's own container ends with it; the copier's volume once neither uses it.
+      const ran = await commandRun?.catch(() => undefined);
+      if (ran?.cancelled || ran?.timeoutKind) {
+        await commandClient.removeContainer?.(invocation.containerName);
+      }
+      await commandClient.removeVolume?.(volume);
+    }
+    if (!commandRun) {
+      // The command never started: what the worker filled did not fit, or the copier did not
+      // start. The worker's directories are as the worker left them.
+      const detail = (copied.spawnError?.message ?? copied.stderrPreview).trim().slice(0, 500);
+      return {
+        exitCode: 1,
+        stdoutPreview: "",
+        stderrPreview: "",
+        truncated: { stdout: false, stderr: false },
+        durationMs: copied.durationMs,
+        spawnError: new Error(
+          `The workspace could not be placed in the command's write limit of ${String(quota.bytes)} bytes and ${String(quota.inodes)} files: ${detail}`
+        )
+      };
+    }
+    const result = await commandRun;
+    if (copied.exitCode !== 0 || copied.spawnError || copied.timeoutKind || copied.cancelled) {
+      // The worker's directories may hold part of what the command left: none of it is read.
+      throw new WorkspaceRunnerFailure(
+        "WORKSPACE_COMMAND_COPY_FAILED",
+        "What the command wrote could not be brought back from its write limit.",
+        "runner_error",
+        { exitCode: copied.exitCode }
+      );
+    }
+    return result;
   }
 
   /** Whether the Docker engine answers. It asks for the engine's version and starts nothing. */
@@ -317,7 +425,12 @@ export function createDockerRunInvocation(
     | "containerNamePrefix"
     | "createContainerName"
     | "runnerUser"
-  >
+  >,
+  /**
+   * The command's write quota: its workspace and project folder are then a volume in memory of
+   * that size, which its copier fills and empties. Ignored for a command with limits of its own.
+   */
+  writeQuota?: WorkspaceWriteQuota
 ): DockerRunInvocation {
   const user = options.runnerUser ?? resolveRunnerUser();
   assertNotRoot(user);
@@ -328,6 +441,8 @@ export function createDockerRunInvocation(
   const environment = filterDockerSandboxEnvironment(input.env);
   const own = input.sandboxLimits;
   const scratch = own?.scratchBytes;
+  const quotaVolume =
+    writeQuota && !own ? sanitizeDockerName(`${containerName.slice(0, 120)}-quota`) : undefined;
   const args = [
     "run",
     // A command with a request channel reads its answers on its input stream.
@@ -362,20 +477,27 @@ export function createDockerRunInvocation(
     `/tmp:rw,nosuid,nodev,size=64m,uid=${user.uid},gid=${user.gid}`,
     "--tmpfs",
     `/var/tmp:rw,nosuid,nodev,size=64m,uid=${user.uid},gid=${user.gid}`,
-    ...(scratch === undefined
-      ? ["--mount", `type=bind,source=${input.workspaceDirectory},target=/workspace`]
-      : [
-          // Nothing the command writes reaches the worker's disk: what the worker filled is
-          // read-only, and the working directory is memory of a stated size.
+    ...(quotaVolume && writeQuota
+      ? [
+          // The workspace and the project folder in it are memory of the quota's size, which
+          // the command's copier filled. Nothing of the worker's disk is writable here.
           "--mount",
-          `type=bind,source=${input.workspaceDirectory},target=${SANDBOX_SOURCE_DIRECTORY},readonly`,
-          "--tmpfs",
-          `/workspace:rw,nosuid,nodev,size=${String(scratch)},uid=${user.uid},gid=${user.gid}`
-        ]),
+          writeQuotaVolumeMount(quotaVolume, writeQuota, user, "/workspace")
+        ]
+      : scratch === undefined
+        ? ["--mount", `type=bind,source=${input.workspaceDirectory},target=/workspace`]
+        : [
+            // Nothing the command writes reaches the worker's disk: what the worker filled is
+            // read-only, and the working directory is memory of a stated size.
+            "--mount",
+            `type=bind,source=${input.workspaceDirectory},target=${SANDBOX_SOURCE_DIRECTORY},readonly`,
+            "--tmpfs",
+            `/workspace:rw,nosuid,nodev,size=${String(scratch)},uid=${user.uid},gid=${user.gid}`
+          ]),
     // The folder of each skill of the command's agent run, read-only, on either path. The
     // change scan reads `/workspace` alone, so nothing here becomes a workspace file.
     ...skillFolderMounts(input.skillFolders ?? []),
-    ...(input.projectDirectory
+    ...(input.projectDirectory && !quotaVolume
       ? ["--mount", `type=bind,source=${input.projectDirectory},target=/workspace/project`]
       : []),
     // Only a command with limits of its own is handed data directories: what its worker wrote
@@ -404,8 +526,133 @@ export function createDockerRunInvocation(
   return {
     args,
     containerName,
-    environment
+    environment,
+    ...(quotaVolume ? { quotaVolume } : {})
   };
+}
+
+/** How long a copier may take beyond its command's timeout, to copy in and out. */
+const WRITE_QUOTA_COPY_SECONDS = 300;
+/** The copier's memory beyond the quota, which the files it copies in are counted against. */
+const WRITE_QUOTA_COPIER_MEMORY_BYTES = 256 * 1024 * 1024;
+const WRITE_QUOTA_READY = "ready";
+const WRITE_QUOTA_COPY = "copy";
+const WRITE_QUOTA_DROP = "drop";
+const COPIER_SCRATCH = "/scratch";
+const COPIER_WORKSPACE = "/host/workspace";
+const COPIER_PROJECT = "/host/project";
+
+/**
+ * What the copier runs. It copies what the worker filled into the volume, asks whether the
+ * command ran, and if so empties the worker's directories and copies the volume back: the
+ * workspace without its `project` folder, and that folder into the project's directory. Links
+ * are copied as links and never followed, so the worker's scan refuses them as before. The
+ * owner may read and write all it made, so a file the command locked away is copied too.
+ */
+export const WRITE_QUOTA_COPIER_SCRIPT = [
+  "set -u",
+  "shopt -s dotglob nullglob",
+  `cp -a ${COPIER_WORKSPACE}/. ${COPIER_SCRATCH}/ || exit 3`,
+  `if [ -d ${COPIER_PROJECT} ]; then`,
+  `  rm -rf ${COPIER_SCRATCH}/project && mkdir ${COPIER_SCRATCH}/project && cp -a ${COPIER_PROJECT}/. ${COPIER_SCRATCH}/project/ || exit 3`,
+  "fi",
+  `printf '%s\\n' ${WRITE_QUOTA_READY}`,
+  "IFS= read -r reply || exit 4",
+  `[ "$reply" = ${WRITE_QUOTA_COPY} ] || exit 0`,
+  `chmod -R u+rwX ${COPIER_SCRATCH} 2>/dev/null`,
+  `find ${COPIER_WORKSPACE} -mindepth 1 -delete || exit 5`,
+  `for entry in ${COPIER_SCRATCH}/*; do`,
+  '  [ "${entry##*/}" = project ] && continue',
+  `  cp -a -- "$entry" ${COPIER_WORKSPACE}/ || exit 5`,
+  "done",
+  `if [ -d ${COPIER_PROJECT} ]; then`,
+  `  find ${COPIER_PROJECT} -mindepth 1 -delete || exit 5`,
+  `  if [ -d ${COPIER_SCRATCH}/project ] && [ ! -L ${COPIER_SCRATCH}/project ]; then`,
+  `    cp -a ${COPIER_SCRATCH}/project/. ${COPIER_PROJECT}/ || exit 5`,
+  "  fi",
+  "fi"
+].join("\n");
+
+/**
+ * A volume of the engine in memory: at most `bytes` and `inodes`, owned by the runner's user.
+ * The engine makes it with the first container that names it and drops its files when the
+ * last container that uses it ends.
+ */
+function writeQuotaVolumeMount(
+  volume: string,
+  quota: WorkspaceWriteQuota,
+  user: RunnerUser,
+  target: string
+): string {
+  const bytes = Math.max(1, Math.floor(quota.bytes));
+  const inodes = Math.max(1, Math.floor(quota.inodes));
+  return [
+    "type=volume",
+    `source=${volume}`,
+    `target=${target}`,
+    "volume-driver=local",
+    "volume-opt=type=tmpfs",
+    "volume-opt=device=tmpfs",
+    // One field of the option list, quoted, since it holds commas itself.
+    `"volume-opt=o=size=${String(bytes)},nr_inodes=${String(inodes)},uid=${String(user.uid)},gid=${String(user.gid)},mode=0700,nosuid,nodev"`
+  ].join(",");
+}
+
+/**
+ * The copier of a command with a write quota: the runner's user, no network, no capabilities,
+ * the command's volume and the worker's directories of the command, and nothing else.
+ */
+export function createDockerCopierInvocation(
+  input: WorkspaceCommandProcessInput,
+  options: Pick<DockerWorkspaceCommandProcessExecutorOptions, "image" | "runnerUser">,
+  quota: WorkspaceWriteQuota,
+  volume: string
+): DockerRunInvocation {
+  const user = options.runnerUser ?? resolveRunnerUser();
+  assertNotRoot(user);
+  const containerName = sanitizeDockerName(`${volume.slice(0, 120)}-copy`);
+  const args = [
+    "run",
+    "--interactive",
+    "--rm",
+    "--name",
+    containerName,
+    "--network",
+    "none",
+    "--cpus",
+    "1",
+    "--memory",
+    String(Math.floor(quota.bytes) + WRITE_QUOTA_COPIER_MEMORY_BYTES),
+    "--pids-limit",
+    "32",
+    "--user",
+    `${user.uid}:${user.gid}`,
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges",
+    "--ipc",
+    "none",
+    "--read-only",
+    "--tmpfs",
+    `/tmp:rw,nosuid,nodev,size=16m,uid=${user.uid},gid=${user.gid}`,
+    "--mount",
+    writeQuotaVolumeMount(volume, quota, user, COPIER_SCRATCH),
+    "--mount",
+    `type=bind,source=${input.workspaceDirectory},target=${COPIER_WORKSPACE}`,
+    ...(input.projectDirectory
+      ? ["--mount", `type=bind,source=${input.projectDirectory},target=${COPIER_PROJECT}`]
+      : []),
+    "--env",
+    "PATH=" + DEFAULT_WORKSPACE_COMMAND_PATH,
+    "--workdir",
+    "/tmp",
+    options.image,
+    DEFAULT_WORKSPACE_COMMAND_SHELL,
+    "-c",
+    WRITE_QUOTA_COPIER_SCRIPT
+  ];
+  return { args, containerName, environment: { PATH: DEFAULT_WORKSPACE_COMMAND_PATH } };
 }
 
 export function filterDockerSandboxEnvironment(
@@ -500,6 +747,16 @@ class DockerCliCommandClient implements DockerCommandClient {
     await runSpawnedProcess({
       executable: this.options.dockerPath,
       args: [...this.endpointArgs, "rm", "-f", name],
+      timeoutSeconds: 10,
+      maxStdoutBytes: 1024,
+      maxStderrBytes: 1024
+    });
+  }
+
+  async removeVolume(name: string): Promise<void> {
+    await runSpawnedProcess({
+      executable: this.options.dockerPath,
+      args: [...this.endpointArgs, "volume", "rm", "-f", name],
       timeoutSeconds: 10,
       maxStdoutBytes: 1024,
       maxStderrBytes: 1024
