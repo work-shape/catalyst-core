@@ -464,6 +464,7 @@ async function buildInstanceConnections(
           stores,
           connectorTypes,
           managedClients,
+          catalogue,
           logger
         });
       } catch (error) {

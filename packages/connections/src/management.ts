@@ -513,7 +513,8 @@ export function createConnectionManagement(
        * The catalogue's entries, which New connection shows in "Dienste", and those a person
        * adds as their own server, which their add screen shows.
        */
-      catalogue?: Pick<Catalogue, "entries"> & Partial<Pick<Catalogue, "ownServers">>;
+      catalogue?: Pick<Catalogue, "entries"> &
+        Partial<Pick<Catalogue, "ownServers" | "managedClientIssue">>;
       now?: () => Date;
     }
 ): ConnectionManagement {
