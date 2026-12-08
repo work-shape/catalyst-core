@@ -7,6 +7,13 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.60 — 2026-12-08
+
+### Fixed
+
+- **Workspace commands:** an agent's command in the Docker sandbox now works in a volume in memory of a fixed size, its project folder included, so it can no longer fill the worker's disk past `maxWorkspaceBytes` before the scan after it. A command that writes more reads "No space left on device" while it runs; other workspaces keep working. A copier container fills the volume before the command and copies it back after it. See Operate > Runner security > Write quota.
+- **Dependencies:** cross-spawn 7.1.2 and DOMPurify 3.5.1, for their security advisories.
+
 ## 0.8.0-rc.59 — 2026-12-08
 
 ### Fixed
