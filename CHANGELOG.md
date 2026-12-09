@@ -7,6 +7,17 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.64 — 2026-12-09
+
+### Changed
+
+- **Connections:** The mail server of a person's own mailbox is the administration's. A person without `connection.write` on the instance adds a mailbox only on a server named under `modules.connections.ownMailboxes.servers` and cannot move theirs to another host or port: `assets.put` refuses both with `own_mailbox_server_fixed` (403). User name, title, tools and password stay theirs. "Another mail server" in "Add your own mailbox" and the generic own-mailbox row of `platform.connections.connect_mine` are offered only to who holds that right (`connections.mine` answers `ownMailboxes.otherServers: false` for everyone else), so an instance with patterns under `hosts` and no named server offers its people no mailbox until a server is named. The add dialog and the mailbox card in a chat show a named server as text, its label and host ("Company mailbox · imap.example.com"), with no field; a card for a server the person may not type says the administration sets it up.
+
+### Fixed
+
+- **Own mailbox in shared chats:** after a person connects their own account in a chat others read, the agent no longer tells them that reading works only in private chats, and checks whether an account is connected before saying it is not.
+- **Calls of a person's own Connections in words:** a tool call of the viewer's own Connection, such as their own mailbox, now reads like a call of an agent's Connection: its name for people, its icon and whether it read or changed, instead of the Connection's id and "Used … : create draft". `connections.mine` names each row's Connector type and its tools with their effect for this. Mailbox operations have their own sentences in English and German ("Speichert einen Entwurf in …"), and the confirmation card asks in the same words ("Entwurf in … speichern").
+
 ## 0.8.0-rc.63 — 2026-12-09
 
 ### Added
