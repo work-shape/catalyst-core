@@ -1,6 +1,8 @@
 import type { SafeConfig } from "@work-shape/catalyst-api-client";
 import { OPERATION_EFFECTS } from "@work-shape/catalyst-core";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { useMyConnectionsForToolCalls } from "../../shared/api/personal-connections";
+import { useEmbeddedSession } from "../../shared/embedded-session";
 import {
   connectionCategory,
   connectionNameOfTool,
@@ -10,6 +12,8 @@ import {
 /** What a tool call of a Connection touched, as the conversation says it. */
 export interface ConnectionToolSubject {
   connection: ConnectionFacts;
+  /** The Connector type, for the words of an operation the interface knows. */
+  connectorType?: string;
   /** Whether the call reads or changes. Unknown for a tool no listed agent holds any more. */
   effect?: (typeof OPERATION_EFFECTS)[number];
 }
@@ -21,7 +25,8 @@ const ToolSubjectsContext = createContext<ReadonlyMap<string, ConnectionToolSubj
 
 /**
  * Tells the tool calls below it what they touch: the Connections the listed agents' tools
- * reach, by tool name, as the instance names them for those agents.
+ * reach, by tool name, as the instance names them for those agents, and the person's own
+ * Connections, which reach their runs without an agent listing them.
  */
 export function ToolSubjectsProvider({
   agents,
@@ -30,18 +35,24 @@ export function ToolSubjectsProvider({
   agents: Agents;
   children: ReactNode;
 }) {
+  // An embedding host's session has no own Connections to ask for.
+  const embedded = useEmbeddedSession();
+  const mine = useMyConnectionsForToolCalls(!embedded);
   const subjects = useMemo(() => {
     const byToolName = new Map<string, ConnectionToolSubject>();
-    for (const agent of agents) {
-      for (const { name, title, service, connectorType, tools } of agent.connections ?? []) {
-        const connection = { name, title, service, category: connectionCategory(connectorType) };
-        for (const tool of tools) {
-          byToolName.set(tool.toolName, { connection, effect: tool.effect });
-        }
+    const connections = [
+      ...agents.flatMap((agent) => agent.connections ?? []),
+      ...(mine ?? []).map((own) => ({ ...own, tools: own.tools ?? [] }))
+    ];
+    for (const { name, title, service, connectorType, tools } of connections) {
+      const connection = { name, title, service, category: connectionCategory(connectorType) };
+      for (const tool of tools) {
+        if (byToolName.has(tool.toolName)) continue;
+        byToolName.set(tool.toolName, { connection, connectorType, effect: tool.effect });
       }
     }
     return byToolName;
-  }, [agents]);
+  }, [agents, mine]);
   return <ToolSubjectsContext value={subjects}>{children}</ToolSubjectsContext>;
 }
 

@@ -644,6 +644,8 @@ describe("the Connection routes", () => {
       {
         name: "mailbox",
         title: "Connection mailbox",
+        connectorType: "mcp",
+        tools: [{ toolName: "connection.mailbox.echo", effect: "reading" }],
         catalogue: { entry: "mail", part: "tools", version: 1 },
         serviceTitle: { en: "Mail", de: "Post" },
         mark: { color: "#2f6f4f" },

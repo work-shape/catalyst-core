@@ -32746,6 +32746,31 @@
                           "service": {
                             "type": "string"
                           },
+                          "connectorType": {
+                            "type": "string"
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "toolName": {
+                                  "type": "string"
+                                },
+                                "effect": {
+                                  "type": "string",
+                                  "enum": [
+                                    "reading",
+                                    "changing"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "toolName",
+                                "effect"
+                              ]
+                            }
+                          },
                           "catalogue": {
                             "type": "object",
                             "properties": {
