@@ -7,6 +7,18 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.63 — 2026-12-09
+
+### Added
+
+- **Own MCP servers on a managed client:** a catalogue entry's `ownServer` may name the authorization server (`issuer`) and further hosts of its token and revocation endpoints (`endpointHosts`), both only with `managedClient`. The sign-in then goes to that issuer without discovery, and the add dialog signs in for such an entry even where the server answered without asking for it, and offers no pasted token there. Every request still passes the own-server egress rule.
+
+### Changed
+
+- **Knowledge Bases beside the model:** the empty chat names the Knowledge Bases an agent answers from in the row under the composer, at its left end opposite the model picker, and no longer in a centred row of their own above the starters. The row stays one line at every width: the Knowledge Bases without room stand behind "+3", then the model's name gives way.
+- **Finding a service among many:** a catalogue entry's `category` gains `notes`, `projects`, `crm` and `payments` beside `mail`, `files`, `accounting`, `databases` and `other`; entries written with the earlier values load unchanged. "My connections" and "Add services" file the services under these headings, each heading's services by name, and show one search from eight services on. The search finds a service by a word of its name, its description and its heading in English and German, and by common words for the kind of service such as "invoices" or "Rechnungen". A search without a match says how any other service is connected. The services a person can still connect stand under "Connect a service", below the connections they already have. "Add your own server" opens at the address alone, and from a service's tile with that service above its address; it no longer lists the services a second time. `connections.mine` names each own-server entry's `category`, and both it and `connections.connector_types` answer the category as a string, so a client keeps reading a server that knows a newer one.
+- **Own MCP servers:** a client the instance registers by Dynamic Client Registration is named `Workshape Catalyst <host>` with dots and colons as hyphens, since some servers accept only letters, digits, hyphens and spaces. A server that names no protected-resource metadata in its challenge and answers 404 at each of its well-known addresses signs in at its own origin's authorization server metadata, as the MCP specification of 2025-03-26 had it; every request still passes the own-server egress rule. `modules.connections.ownServers.perPerson` defaults to 25 instead of 10.
+
 ## 0.8.0-rc.62 — 2026-12-08
 
 ### Added

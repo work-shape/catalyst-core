@@ -1,5 +1,0 @@
----
-section: Changed
----
-
-- **Finding a service among many:** a catalogue entry's `category` gains `notes`, `projects`, `crm` and `payments` beside `mail`, `files`, `accounting`, `databases` and `other`; entries written with the earlier values load unchanged. "My connections" and "Add services" file the services under these headings, each heading's services by name, and show one search from eight services on. The search finds a service by a word of its name, its description and its heading in English and German, and by common words for the kind of service such as "invoices" or "Rechnungen". A search without a match says how any other service is connected. The services a person can still connect stand under "Connect a service", below the connections they already have. "Add your own server" opens at the address alone, and from a service's tile with that service above its address; it no longer lists the services a second time. `connections.mine` names each own-server entry's `category`, and both it and `connections.connector_types` answer the category as a string, so a client keeps reading a server that knows a newer one.
