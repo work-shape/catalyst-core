@@ -4,11 +4,11 @@ import {
   useComposerRuntime,
   useThreadRuntime
 } from "@assistant-ui/react";
-import { AlertCircle, FolderCheck, Paperclip, RotateCcw, X } from "lucide-react";
+import { AlertCircle, FolderCheck, Library, Paperclip, RotateCcw, X } from "lucide-react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { DraftAttachment } from "@work-shape/catalyst-api-client";
-import { Button, ComposerFrame, cn, Spinner } from "@work-shape/catalyst-ui";
+import { Button, Chip, ChipList, ComposerFrame, cn, Spinner } from "@work-shape/catalyst-ui";
 import { scrollEdgeFadeStyle, useScrollEdgeFade } from "@work-shape/catalyst-ui";
 import type { AgentSelectableModel, ReasoningEffort } from "../workspace/agent-model-selection";
 import { AttachmentPreview } from "../files/attachment-preview";
@@ -76,6 +76,7 @@ export function AssistantComposer({
   onSubmitMessage,
   chip,
   inputLabel,
+  knowledgeBases = [],
   dictation: dictationPlace
 }: {
   attachments: DraftAttachment[];
@@ -119,6 +120,8 @@ export function AssistantComposer({
   chip?: ReactNode;
   /** The field's accessible name where the chip says more than the placeholder. */
   inputLabel?: string;
+  /** The Knowledge Bases the agent answers from that the person may read, named under the card. */
+  knowledgeBases?: ReadonlyArray<{ name: string; title: string; description?: string }>;
   /**
    * Set where the instance turns speech into text (STT-1): the microphone left of Send, for
    * the chat it names or a new one.
@@ -534,16 +537,43 @@ export function AssistantComposer({
         </ComposerFrame>
       </ComposerPrimitive.AttachmentDropzone>
       {/*
-       * Under the card, at its right end and muted: which model answers and how full the
-       * context is. The field keeps what writes and sends the message: attach, the text,
-       * dictation and send. After the field in the document, so the keys reach the field and
-       * send first, then the model, then the context. The row is one line at every width: the
-       * model's name gives way. With neither to show it takes no room.
+       * Under the card, in one row and muted: at the left what the agent answers from, at the
+       * right which model answers and how full the context is. The field keeps what writes and
+       * sends the message: attach, the text, dictation and send. After the field in the
+       * document, so the keys reach the field and send first, then the Knowledge Bases, the
+       * model and the context. The row is one line at every width: the Knowledge Bases without
+       * room stand behind "+3", then the model's name gives way. With nothing to show it takes
+       * no room.
        */}
       <div
         data-testid="composer-below"
         className="-mt-1 -mb-2 flex min-w-0 items-center justify-end gap-0.5 px-1 empty:hidden"
       >
+        {knowledgeBases.length === 0 ? null : (
+          // The labels send nothing, and each says on hover or focus what it holds.
+          <div className="mr-2 min-w-28 flex-1 basis-0">
+            <ChipList
+              label={t("chatKnowledge")}
+              size="sm"
+              tone="quiet"
+              moreLabel={(count) => t("chatKnowledgeMore", { count })}
+            >
+              {knowledgeBases.map((knowledgeBase) => (
+                <Chip
+                  key={knowledgeBase.name}
+                  size="sm"
+                  tone="quiet"
+                  className="max-w-[min(100%,14rem)]"
+                  leading={<Library aria-hidden="true" />}
+                  description={knowledgeBase.description}
+                  accessibleLabel={t("chatKnowledgeTag", { title: knowledgeBase.title })}
+                >
+                  {knowledgeBase.title}
+                </Chip>
+              ))}
+            </ChipList>
+          </div>
+        )}
         <ModelPicker
           models={selectableModels}
           personalData={personalData}
