@@ -455,6 +455,27 @@ describe("composer submission before its next render", () => {
     expect(below.contains(form.querySelector("textarea"))).toBe(false);
   });
 
+  // The Knowledge Bases the agent answers from stand in the same row, left of the model.
+  it("names the agent's Knowledge Bases under the card, before the model picker", () => {
+    const { form } = mountComposer({
+      selectableModels: [
+        { bindingId: "a", model: "model-a", selectableReasoningEfforts: [] },
+        { bindingId: "b", model: "model-b", selectableReasoningEfforts: [] }
+      ],
+      selectedModelBindingId: "a",
+      knowledgeBases: [
+        { name: "handbook", title: "Product handbook", description: "Every product." },
+        { name: "prices", title: "Price list" }
+      ]
+    });
+    const below = required(form.querySelector('[data-testid="composer-below"]'));
+    const list = required(below.querySelector('ul[aria-label="Knowledge"]'));
+    expect(list.textContent).toContain("Product handbook");
+    expect(list.textContent).toContain("Price list");
+    const model = required(below.querySelector('button[aria-label="Select model"]'));
+    expect(list.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("sends the current text on Enter and through the form", () => {
     const { composer, input, form, submitted } = mountComposer();
     act(() => {
