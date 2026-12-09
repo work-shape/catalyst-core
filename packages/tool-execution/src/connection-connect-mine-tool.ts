@@ -115,7 +115,7 @@ type Output = z.infer<typeof outputSchema>;
 
 /** What the answer tells the agent in a chat others read, as PMCP-CHAT-2 and SPC-2. */
 const SHARED_CHAT_NOTE =
-  "Others read this chat. Once connected, you use the person's own connection here too: what you read from it is shown to them alone until they share it, and steps that bring nothing back, such as saving a draft, wait for them to confirm each unless they or the administration turned that off. Do not send them to a private chat.";
+  "Others read this chat. Once connected, you use the person's own connection here too wherever its tools are offered to you: what you read from it is shown to them alone until they share it, and steps that bring nothing back, such as saving a draft, wait for them to confirm each. Only where they or the administration turned it off for shared chats are its tools missing here; then say in one sentence that it works in their private chats.";
 
 const NOT_OFFERED =
   "A person connects their own account only in a chat they started this turn in themselves. Tell them to ask you in their own chat.";
