@@ -260,9 +260,12 @@ describe("a person's own mailbox (MBX-P1)", () => {
             username: USERNAME
           }
         ],
-        // A pattern still lets a person type any other server of it.
-        otherServers: true
+        // A server of the pattern is typed only by who administers Connections.
+        otherServers: false
       }
+    });
+    expect(JSON.parse((await api("connections.mine", alice)).text)).toMatchObject({
+      ownMailboxes: { otherServers: true }
     });
     // A mailbox on it is marked as on it.
     expect((await put("carol-company", own(), carol)).status).toBe(200);
@@ -274,6 +277,30 @@ describe("a person's own mailbox (MBX-P1)", () => {
         })
       ])
     });
+  });
+
+  it("keeps the mail server the administration's: a person adds a mailbox only on a named server and never moves it", async () => {
+    // The pattern would admit this host, but a person without the write right types no server.
+    const elsewhere = { host: "imap.mail.example.test", port: 993 };
+    const typed = await put("carol-elsewhere", own({}, elsewhere), carol);
+    expect(typed.status, typed.text).toBe(403);
+    expect(typed.reason).toBe("own_mailbox_server_fixed");
+
+    expect((await put("carol-fixed", own(), carol)).status).toBe(200);
+    const moved = await put("carol-fixed", own({}, elsewhere), carol);
+    expect(moved.status, moved.text).toBe(403);
+    expect(moved.reason).toBe("own_mailbox_server_fixed");
+    const stored = await world.instance.stores.configAssets.getConfigAsset({
+      clientInstanceId,
+      kind: "connection",
+      name: "carol-fixed"
+    });
+    expect(stored?.config).toMatchObject({ settings: { host: HOST, port: server.port } });
+
+    // Who holds `connection.write` on the instance is not held to the named servers.
+    expect((await put("alice-elsewhere", own({}, elsewhere), alice)).reason).not.toBe(
+      "own_mailbox_server_fixed"
+    );
   });
 
   it("is refused in the mode user unless a person adds it for themselves", async () => {

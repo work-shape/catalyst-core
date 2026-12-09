@@ -100,7 +100,7 @@ modules:
         - imap.example.org:993
 ```
 
-A pattern is `host:port` or `*.domain:port` in lower case, with the port, never 143; `*` stands for one whole label in front of a domain of at least two labels. The list holds at most 50 patterns and is empty by default, so nobody can add a mailbox until the operator names a provider. A `public` `imaps` entry of `egress.allow` admits its exact host too. The patterns admit no shared mailbox an administrator sets up, and every address a host resolves to must be public.
+A pattern is `host:port` or `*.domain:port` in lower case, with the port, never 143; `*` stands for one whole label in front of a domain of at least two labels. The list holds at most 50 patterns and is empty by default, so nobody can add a mailbox until the operator names a provider. A pattern opens a server somebody types, and only who administers Connections (`connection.write` on the instance) types one: everyone else adds a mailbox on a named server, below. A `public` `imaps` entry of `egress.allow` admits its exact host too. The patterns admit no shared mailbox an administrator sets up, and every address a host resolves to must be public.
 
 Where everyone's mailbox is on one known server, name it, so a person enters only their user name and password:
 
@@ -116,7 +116,9 @@ modules:
           usernameHint: example.com # optional
 ```
 
-Each named server is admitted as its exact `host:port` pattern would be, to public addresses only. It shows under its label in "Add your own mailbox" and as its own row when a person asks an agent to connect their mailbox; the server and port are shown, not typed. The user name starts as the person's e-mail address where its domain is `usernameHint`, or always where the server names none. Once servers are named, a mailbox on any other server is offered only while `hosts` holds a pattern.
+Each named server is admitted as its exact `host:port` pattern would be, to public addresses only. It shows under its label in "Add your own mailbox" and as its own row when a person asks an agent to connect their mailbox; the server and port are shown, not typed. The user name starts as the person's e-mail address where its domain is `usernameHint`, or always where the server names none. Once servers are named, a mailbox on any other server is offered only while `hosts` holds a pattern, and only to who administers Connections.
+
+The server of a mailbox is the administration's. A person sees which mailbox it is, its label and host, and enters only their own user name and password. They cannot add a mailbox on a server that is not named, or move theirs to another host or port: the instance refuses that write with `own_mailbox_server_fixed`. A different provider is one more entry of `servers`.
 
 ### Services to pick
 

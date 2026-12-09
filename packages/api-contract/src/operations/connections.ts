@@ -810,7 +810,10 @@ export const personalConnectionsSchema = z.object({
           })
         )
         .optional(),
-      /** A mailbox on a server the caller types is offered too, beside the named ones. */
+      /**
+       * A mailbox on a server the caller types is offered too, beside the named ones: only to
+       * a caller who holds `connection.write` on the instance.
+       */
       otherServers: z.boolean().optional(),
       /**
        * The operations of a mailbox, listed while the caller may add one: the add dialog's

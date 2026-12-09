@@ -29,6 +29,8 @@ import {
   DEFAULT_OWN_SERVERS,
   isFirstPartyPerson,
   operationDenialError,
+  namesOwnMailboxServerFreely,
+  ownMailboxServerFixedError,
   ownServersLimitError,
   ownServersOffError,
   ownServersOn,
@@ -54,6 +56,7 @@ import {
   type EgressChecker,
   type EgressTarget,
   type OperationAuthorization,
+  type OwnMailboxServer,
   type OwnServersSettings,
   isRecord
 } from "@work-shape/catalyst-core";
@@ -105,6 +108,11 @@ export interface ConnectionAssetKindOptions {
    * each. Left out, the release default.
    */
   ownServers?: Pick<OwnServersSettings, "enabled" | "perPerson">;
+  /**
+   * `modules.connections.ownMailboxes.servers`: the mail servers a person's own mailbox is set
+   * up for. Whoever holds no `connection.write` on the instance adds a mailbox on these only.
+   */
+  ownMailboxes?: { servers: readonly Pick<OwnMailboxServer, "host" | "port">[] };
 }
 
 /**
@@ -476,31 +484,52 @@ function switchesOffOnly(current: unknown, next: Record<string, unknown>): boole
  * create asks `connection.add_own`, never the write right; a change asks the owner, and of
  * anyone else, an instance admin, a switch-off and nothing more. Nothing for any other write.
  */
-function ownServerWriteDecision(input: {
-  access: ActorAccess;
-  resource: AccessResource;
-  current: unknown;
-  next: unknown;
-}): OperationAuthorization | undefined {
+function ownServerWriteDecision(
+  options: Pick<ConnectionAssetKindOptions, "ownMailboxes">,
+  input: {
+    access: ActorAccess;
+    resource: AccessResource;
+    current: unknown;
+    next: unknown;
+  }
+): OperationAuthorization | undefined {
   const { access, resource, current, next } = input;
   if (!isRecord(next)) return undefined;
   const definition = next;
+  // The mail server of an own mailbox is the instance's to name (MBX-P-SRV): only who holds
+  // `connection.write` on the instance, asked without a resource, types or changes one.
+  const refuseMailServer = () => {
+    if (
+      namesOwnMailboxServerFreely({
+        current,
+        next: definition,
+        servers: options.ownMailboxes?.servers ?? []
+      }) &&
+      !access.authorize(CONNECTION_ACTIONS.write).allowed
+    ) {
+      throw ownMailboxServerFixedError();
+    }
+  };
   if (current === undefined) {
     if (definition.ownerOnly !== true) return undefined;
     // Asked without a resource: the right to add one's own server is the instance's.
     const decision = access.authorize(CONNECTION_ACTIONS.addOwn);
-    return decision.allowed
-      ? { allowed: true }
-      : { allowed: false, action: CONNECTION_ACTIONS.addOwn, reason: decision.reason };
+    if (!decision.allowed) {
+      return { allowed: false, action: CONNECTION_ACTIONS.addOwn, reason: decision.reason };
+    }
+    refuseMailServer();
+    return { allowed: true };
   }
   if (ownerOnlyOwnerOf(current) === undefined) return undefined;
   const decision = access.authorize(CONNECTION_ACTIONS.write, resource);
   if (!decision.allowed) {
     return { allowed: false, action: CONNECTION_ACTIONS.write, reason: decision.reason };
   }
-  if (decision.source === "owner" || switchesOffOnly(current, definition)) {
+  if (decision.source === "owner") {
+    refuseMailServer();
     return { allowed: true };
   }
+  if (switchesOffOnly(current, definition)) return { allowed: true };
   return { allowed: false, action: CONNECTION_ACTIONS.write, reason: "not_owner" };
 }
 
@@ -624,7 +653,7 @@ export function createConnectionAssetKind(options: ConnectionAssetKindOptions): 
       return options.catalogue?.prepareConnection?.(config, current) ?? config;
     },
     missingUpsertRight: () => undefined,
-    writeDecision: ownServerWriteDecision,
+    writeDecision: (input) => ownServerWriteDecision(options, input),
     // The self-add create (PMCP): only a person in their own session on the instance adds one,
     // while the operator lets people, and it brings no tool yet.
     assertPutBy({ actor, current, next }) {

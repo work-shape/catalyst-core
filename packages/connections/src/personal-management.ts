@@ -135,13 +135,16 @@ export function createPersonalConnectionManagement(
      * Connection names those that carry one of its tools or let it in. `inMyChats` on each is
      * the person's own switch "Use in my chats" (PCONN-FOLLOW), on unless they turned it off.
      * `email` is the person's address: a named mail server's user name starts as it.
+     * `namesMailServers` is whether they hold `connection.write` on the instance: only then is
+     * a mailbox on a server they type offered beside the named ones.
      */
     async myConnections(
       userId: string,
       usable: (resource: OperationResource) => boolean,
       mayAddOwn = false,
       agents: readonly ListedAgent[] = [],
-      email?: string
+      email?: string,
+      namesMailServers = false
     ) {
       const [connections, bindings, ownSecrets, optOuts, sharedOff, limits] = await Promise.all([
         readConnections(deps),
@@ -179,7 +182,8 @@ export function createPersonalConnectionManagement(
       );
       const switchOn = ownServersOn(deps.ownServers);
       const mailServers = deps.ownMailboxes?.servers ?? [];
-      const otherMailServers = deps.ownMailboxes?.otherServers === true;
+      // A server a person types is the instance's to name: offered to who administers Connections.
+      const otherMailServers = namesMailServers && deps.ownMailboxes?.otherServers === true;
       const mayAddMailbox = mayAddOwn && switchOn && (mailServers.length > 0 || otherMailServers);
       return {
         connections: connections

@@ -12,9 +12,10 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.hostHint":
       "The IMAP server's host name, such as imap.example.com, without imaps:// or a port.",
     "ownMailbox.hostPlaceholder": "imap.example.com",
-    "ownMailbox.serverLabel": "Mail server",
     "ownMailbox.serverHint":
-      "{label}, set up by your administration. You enter only user name and password.",
+      "Set up by your administration. You enter only your user name and password.",
+    "ownMailbox.serverFixed":
+      "Your administration sets the mail server. Ask an admin to set this mailbox up.",
     "ownMailbox.placeLabel": "Mailbox",
     "ownMailbox.placeOther": "Another mail server",
     "ownMailbox.placeOtherText": "You enter the server yourself.",
@@ -75,9 +76,10 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.hostHint":
       "Der Hostname des IMAP-Servers, etwa imap.example.com, ohne imaps:// und ohne Port.",
     "ownMailbox.hostPlaceholder": "imap.example.com",
-    "ownMailbox.serverLabel": "Mailserver",
     "ownMailbox.serverHint":
-      "{label}, von deiner Administration eingerichtet. Du gibst nur Benutzername und Passwort ein.",
+      "Von deiner Administration eingerichtet. Du gibst nur deinen Benutzernamen und dein Passwort ein.",
+    "ownMailbox.serverFixed":
+      "Den Mailserver legt deine Administration fest. Bitte einen Admin, dieses Postfach einzurichten.",
     "ownMailbox.placeLabel": "Postfach",
     "ownMailbox.placeOther": "Anderer Mailserver",
     "ownMailbox.placeOtherText": "Du gibst den Server selbst ein.",

@@ -229,22 +229,30 @@ function OwnMailboxConnectCard({
     server === undefined
       ? undefined
       : query.data?.ownMailboxes?.servers?.find((candidate) => candidate.id === server.id);
+  // The server is the administration's to name: the form types one only for whoever the list
+  // offers any other server, and a card of a named server never falls back to a typed one.
+  const offered =
+    query.data === undefined
+      ? undefined
+      : server === undefined
+        ? query.data.ownMailboxes?.otherServers === true
+        : preset !== undefined;
   return (
     <ConnectionConnectCardView
       title={server?.label ?? t("ownMailbox.cardName")}
       name=""
       state="connect"
       mark={<MailboxMark />}
-      text={t("ownMailbox.intro")}
+      text={t(offered === false ? "ownMailbox.serverFixed" : "ownMailbox.intro")}
       action={
-        card.open ? null : (
+        card.open || offered !== true ? null : (
           <Button size="sm" data-own-mailbox-card-open="" onClick={() => keep({ open: true })}>
             {t("personalConnections.connect")}
           </Button>
         )
       }
     >
-      {card.open ? (
+      {card.open && offered === true ? (
         <OwnMailboxCardForm
           key={preset?.id ?? "any"}
           host={host}

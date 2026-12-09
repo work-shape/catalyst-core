@@ -1,0 +1,5 @@
+---
+section: Changed
+---
+
+- **Connections:** The mail server of a person's own mailbox is the administration's. A person without `connection.write` on the instance adds a mailbox only on a server named under `modules.connections.ownMailboxes.servers` and cannot move theirs to another host or port: `assets.put` refuses both with `own_mailbox_server_fixed` (403). User name, title, tools and password stay theirs. "Another mail server" in "Add your own mailbox" and the generic own-mailbox row of `platform.connections.connect_mine` are offered only to who holds that right (`connections.mine` answers `ownMailboxes.otherServers: false` for everyone else), so an instance with patterns under `hosts` and no named server offers its people no mailbox until a server is named. The add dialog and the mailbox card in a chat show a named server as text, its label and host ("Company mailbox · imap.example.com"), with no field; a card for a server the person may not type says the administration sets it up.

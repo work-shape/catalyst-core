@@ -51,6 +51,7 @@ import {
   type ModuleSnapshot,
   type OperationRegistry,
   type OperationSource,
+  type OwnMailboxServer,
   type OwnServersSettings,
   type PlatformStores,
   type ResultShaper,
@@ -93,6 +94,8 @@ export interface InstanceConnections {
   readonly reconnectNotice?: ApprovalRequestHandler;
   /** `modules.connections.ownServers`: people's own MCP servers (PMCP). */
   readonly ownServers: OwnServersSettings;
+  /** `modules.connections.ownMailboxes.servers`: the mail servers an own mailbox is set up for. */
+  readonly ownMailboxes: { servers: readonly OwnMailboxServer[] };
   /**
    * Makes the stored release Connections equal to release config, then queues one discovery
    * for every Connection that reads its operations from its outside system. The API process
@@ -413,6 +416,7 @@ async function buildInstanceConnections(
       boundAttachments = attachments;
     },
     ownServers,
+    ownMailboxes: { servers: ownMailboxServers },
     operationSource: createConnectionOperationSource(operations, slots),
     toolSource: createConnectionToolSource(operations),
     ownServerTools: createOwnServerTools(operations),
