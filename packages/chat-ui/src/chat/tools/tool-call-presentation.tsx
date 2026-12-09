@@ -14,6 +14,7 @@ import { useTranslation } from "../../shared/i18n";
 import { useConnectionToolSubject, type ConnectionToolSubject } from "../assistant/tool-subjects";
 import { assetToolSentence, type AssetToolCall } from "../conversation/asset-tool-lines";
 import { ToolArtifactList } from "../files/artifact-download-card";
+import { connectionOperationWords } from "./connection-operation-words";
 import { type ToolArtifactDownloadRef } from "./tool-artifacts";
 import {
   readConnectionOperationLabel,
@@ -379,12 +380,18 @@ function ConnectionCallLine({
 }) {
   const { t } = useTranslation();
   const { connection, effect } = subject;
-  const operation = readConnectionOperationLabel(toolName, effect);
+  // An operation of a type the interface knows has its own words: "Speichert einen Entwurf in
+  // Firmenpostfach", "Nachrichten aus Firmenpostfach gelesen".
+  const words = connectionOperationWords(subject.connectorType, toolName);
+  const operation =
+    words && "object" in words ? t(words.object) : readConnectionOperationLabel(toolName, effect);
   // A read whose operation names nothing ("search", "get_me") names the Connection alone.
   const sentences =
-    operation === undefined && effect === "reading"
-      ? PLAIN_READ_SENTENCES
-      : CONNECTION_SENTENCES[effect ?? "unknown"];
+    words && "sentences" in words
+      ? words.sentences
+      : operation === undefined && effect === "reading"
+        ? PLAIN_READ_SENTENCES
+        : CONNECTION_SENTENCES[effect ?? "unknown"];
   // The name is set apart in the sentence, wherever the language puts it.
   const [rawBefore = "", after = ""] = t(sentences[state], {
     name: NAME_MARK,

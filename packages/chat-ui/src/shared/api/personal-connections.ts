@@ -1,11 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useContext } from "react";
+import {
+  QueryClient,
+  QueryClientContext,
+  useMutation,
+  useQuery,
+  useQueryClient
+} from "@tanstack/react-query";
 import {
   completedOutput,
   type PersonalConnections,
   type SharedChatLimits
 } from "@work-shape/catalyst-api-client";
 import { retryUnlessRefused } from "./workspace-queries";
-import { useInstance } from "./instance";
+import { useInstance, useOptionalInstance } from "./instance";
 
 // The person's own sign-ins on personal Connections (`connections.mine`), read by You >
 // Connections, the sign-in section of a personal Connection's page and the New connection
@@ -21,6 +28,36 @@ export function usePersonalConnectionsQuery(input: { enabled?: boolean }) {
     retry: retryUnlessRefused,
     enabled: input.enabled ?? true
   });
+}
+
+/**
+ * The person's own Connections where a conversation names what a tool call touched. Drawn
+ * outside an instance or without a query client, as a part alone, it asks nothing.
+ */
+export function useMyConnectionsForToolCalls(
+  enabled: boolean
+): PersonalConnections["connections"] | undefined {
+  const { client, keys } = useOptionalInstance();
+  const queryClient = useContext(QueryClientContext);
+  return useQuery(
+    {
+      queryKey: keys.personalConnections(),
+      queryFn: ({ signal }) => {
+        // Never asked without a client: the query is off then.
+        if (!client) throw new Error("No instance to read the person's own Connections from");
+        return client.connections.mine({ signal });
+      },
+      retry: retryUnlessRefused,
+      enabled: enabled && Boolean(queryClient && client)
+    },
+    queryClient ?? detachedQueryClient()
+  ).data?.connections;
+}
+
+let detached: QueryClient | undefined;
+function detachedQueryClient(): QueryClient {
+  detached ??= new QueryClient();
+  return detached;
 }
 
 /** Reads the list again: after a sign-in, a disconnect or a revoke. */

@@ -1,8 +1,11 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { ToolCallPart, ToolSubjectsProvider } from "@work-shape/catalyst-chat-ui/tool-call";
 import { ToolDisplayPanelProvider } from "@work-shape/catalyst-chat-ui/tool-display-panel";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
+import { createQueryKeys, InstanceProvider } from "./support/chat-ui";
+import { recordedApiClient } from "./support/recorded-api-client";
 
 // A tool call of a Connection in a conversation. It reads as what was done and with what,
 // beside the Connection's icon on its tile. The name the agent called stays under the
@@ -84,5 +87,66 @@ describe("a tool call of a Connection in a conversation", () => {
     const markup = render(READ, { known: false });
     expect(sentence(markup)).toBe("Used sample-business: revenue by month · 0 rows");
     expect(markup).toContain('data-connection-icon="generic"');
+  });
+
+  it("names a call of the person's own mailbox as the agent's own Connections, in words", () => {
+    const toolName = "connection.mailbox-7x2k.create_draft";
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(createQueryKeys("https://chat.example").personalConnections(), {
+      connections: [
+        {
+          name: "mailbox-7x2k",
+          title: "Firmenpostfach",
+          connectorType: "imap",
+          tools: [{ toolName, effect: "changing" }],
+          state: "connected",
+          inMyChats: true
+        }
+      ]
+    });
+    const line = (running: boolean) =>
+      sentence(
+        renderToStaticMarkup(
+          createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            createElement(
+              InstanceProvider,
+              {
+                apiBaseUrl: "https://chat.example",
+                client: recordedApiClient(() => ({})).client
+              },
+              createElement(
+                TranslationProvider,
+                { children: null, locale: "de" },
+                createElement(
+                  ToolDisplayPanelProvider,
+                  null,
+                  createElement(
+                    ToolSubjectsProvider,
+                    { agents: [], children: null },
+                    createElement(ToolCallPart, {
+                      toolName,
+                      toolCallId: "call_1",
+                      args: { text: "Hallo" },
+                      argsText: '{"text":"Hallo"}',
+                      result: running ? undefined : { id: "draft_1" },
+                      type: "tool-call" as const,
+                      status: running
+                        ? { type: "running" as const }
+                        : { type: "complete" as const },
+                      addResult: () => undefined,
+                      resume: () => undefined,
+                      respondToApproval: () => undefined
+                    })
+                  )
+                )
+              )
+            )
+          )
+        )
+      );
+    expect(line(true)).toBe("Speichert einen Entwurf in Firmenpostfach");
+    expect(line(false)).toBe("Entwurf in Firmenpostfach gespeichert");
   });
 });

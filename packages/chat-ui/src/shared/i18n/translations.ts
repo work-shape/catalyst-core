@@ -61,6 +61,7 @@ import { operations } from "./operations";
 import { pages } from "./pages";
 import { personalApiKeys } from "./personal-api-keys";
 import { ownMailbox } from "./own-mailbox";
+import { mailboxOperations } from "./mailbox-operations";
 import { ownServers } from "./own-servers";
 import { personalConnections } from "./personal-connections";
 import { projectFiles } from "./project-files";
@@ -159,6 +160,7 @@ export const translations = combineTranslations(common)
   .and(personalConnections)
   .and(ownServers)
   .and(ownMailbox)
+  .and(mailboxOperations)
   .and(projects)
   .and(projectFiles)
   .and(projectInstructions)

@@ -54,6 +54,7 @@ import {
 import { ApprovalRequestCard } from "../approvals/approval-request-card";
 import { readApprovalRequestDisplay } from "../approvals/approval-request-model";
 import { useConnectionToolSubject } from "../assistant/tool-subjects";
+import { connectionOperationWords } from "./connection-operation-words";
 import { AssetOpenedLine } from "../conversation/conversation-subject";
 import { ProjectFileChangeLine, readProjectFileChange } from "../projects/project-file-change-line";
 import { appSavedByCall, standingAssetOpen } from "../conversation/subject-run";
@@ -199,9 +200,15 @@ export function ToolCallPart({
 
   // The run waits for a decision on this call, or took one and the call has not answered yet.
   if (decision && state === "running") {
+    // An operation the interface knows asks in its own words: "Entwurf in Firmenpostfach speichern".
+    const words = subject && connectionOperationWords(subject.connectorType, toolName);
+    const decisionTitle =
+      subject && words && "title" in words
+        ? t(words.title, { name: subject.connection.title })
+        : toolDisplay.title;
     return (
       <div className="chat-tool-part my-3 max-w-3xl" data-testid="tool-call-card">
-        <ToolDecisionCard decision={decision} title={toolDisplay.title} toolName={toolName} />
+        <ToolDecisionCard decision={decision} title={decisionTitle} toolName={toolName} />
       </div>
     );
   }

@@ -1,6 +1,7 @@
 import {
   AppError,
   asUserId,
+  connectionOperationName,
   endConnectionOwnSecrets,
   endConnectionSignIn,
   isOwnServerOwner,
@@ -217,6 +218,14 @@ export function createPersonalConnectionManagement(
               ...(connection.config.service === undefined
                 ? {}
                 : { service: connection.config.service }),
+              connectorType: connection.config.connectorType,
+              // What a conversation names a call of it by: the tool and whether it changes.
+              tools: connection.config.operations
+                .filter((operation) => operation.enabled && operation.exposure.includes("agent"))
+                .map((operation) => ({
+                  toolName: connectionOperationName(connection.config.name, operation.name),
+                  effect: operation.effect
+                })),
               ...(connection.config.catalogue === undefined
                 ? {}
                 : { catalogue: connection.config.catalogue }),
