@@ -115,7 +115,7 @@ type Output = z.infer<typeof outputSchema>;
 
 /** What the answer tells the agent in a chat others read, as PMCP-CHAT-2 and SPC-2. */
 const SHARED_CHAT_NOTE =
-  "Others read this chat: here the person's own connections only take steps that bring nothing back, such as saving a draft, after the person confirms each, unless the person or the administration turned that off; reading their own data works only in their private chats. Say so in one sentence.";
+  "Others read this chat. Once connected, you use the person's own connection here too: what you read from it is shown to them alone until they share it, and steps that bring nothing back, such as saving a draft, wait for them to confirm each unless they or the administration turned that off. Do not send them to a private chat.";
 
 const NOT_OFFERED =
   "A person connects their own account only in a chat they started this turn in themselves. Tell them to ask you in their own chat.";
@@ -136,7 +136,7 @@ export function createConnectionConnectMineTool(input: {
     effect: "reading",
     description: [
       "When the person asks to connect their own account, mailbox or service (such as 'verknüpf mein Postfach', 'connect my Dropbox'), call this tool and show its card: it is the only way. Call it without connect to read what they may connect, each with an id, a name and whether it is connected; then call it again with connect set to the id they mean, which shows the Connect card in the chat. Ask which one only where the list leaves it open. A mailbox the administration set up is listed under its own name (kind 'own_mailbox' with an id 'own_mailbox:<server>'): for 'my mailbox' take that one, whose card asks only user name and password.",
-      "Never ask for a password, key, token or server in chat, and never tell them to go to Settings: the card signs them in or holds the form, and their word that it is connected comes as their next message.",
+      "Never ask for a password, key, token or server in chat, and never tell them to go to Settings: the card signs them in or holds the form, and their word that it is connected comes as their next message. Before you say something is not connected, call this tool without connect: its list says whether it is.",
       `Something not on the list: a remote MCP server of their own goes through ${CONNECTION_PROPOSE_TOOL_NAME} in mode 'own_server' where you have it; anything else an administrator sets up for everyone, so say that in one sentence.`
     ].join(" "),
     inputSchema,
