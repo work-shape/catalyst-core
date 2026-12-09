@@ -7,7 +7,7 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.add": "Add your own mailbox",
     "ownMailbox.cardName": "your own mailbox",
     "ownMailbox.intro":
-      "Your agents read and sort this mailbox in your private chats. They send nothing and delete nothing.",
+      "Your agents read and sort this mailbox for you. They send nothing and delete nothing.",
     "ownMailbox.hostLabel": "Server",
     "ownMailbox.hostHint":
       "The IMAP server's host name, such as imap.example.com, without imaps:// or a port.",
@@ -52,7 +52,7 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.nameLabel": "Name",
     "ownMailbox.nameHint": "What you and your agents call this mailbox.",
     "ownMailbox.toolsText":
-      "Choose what your agents may do in this mailbox in your private chats. Everything is ticked, because the mailbox is yours alone.",
+      "Choose what your agents may do in this mailbox. Everything is ticked, because the mailbox is yours alone.",
     "ownMailbox.done": "Done",
     "ownMailbox.saveFailed": "Saving did not work.",
     "ownMailbox.statePassword": "Enter password again",
@@ -71,7 +71,7 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.add": "Eigenes Postfach hinzufügen",
     "ownMailbox.cardName": "Eigenes Postfach",
     "ownMailbox.intro":
-      "Deine Agenten lesen und sortieren dieses Postfach in deinen privaten Chats. Sie senden nichts und löschen nichts.",
+      "Deine Agenten lesen und sortieren dieses Postfach für dich. Sie senden nichts und löschen nichts.",
     "ownMailbox.hostLabel": "Server",
     "ownMailbox.hostHint":
       "Der Hostname des IMAP-Servers, etwa imap.example.com, ohne imaps:// und ohne Port.",
@@ -116,7 +116,7 @@ export const ownMailbox = defineTranslations({
     "ownMailbox.nameLabel": "Name",
     "ownMailbox.nameHint": "So heißt das Postfach für dich und deine Agenten.",
     "ownMailbox.toolsText":
-      "Wähle, was deine Agenten in deinen privaten Chats in diesem Postfach tun dürfen. Alles ist angehakt, weil das Postfach nur dir gehört.",
+      "Wähle, was deine Agenten in diesem Postfach tun dürfen. Alles ist angehakt, weil das Postfach nur dir gehört.",
     "ownMailbox.done": "Fertig",
     "ownMailbox.saveFailed": "Das Speichern hat nicht geklappt.",
     "ownMailbox.statePassword": "Passwort neu eingeben",

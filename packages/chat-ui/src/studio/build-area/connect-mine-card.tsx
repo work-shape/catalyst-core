@@ -187,7 +187,7 @@ function OwnMailboxConnectCard({
   server
 }: {
   host: ConnectionDraftHost;
-  /** Others read the chat: the mailbox works only in the person's private chats. */
+  /** Others read the chat: only the person sees what their agents read from the mailbox (SPC). */
   privateChat: boolean;
   toolCallId: string;
   /** The mail server the operator named, where the card is for one. */
@@ -362,7 +362,7 @@ function OwnMailboxCardForm({
         </Button>
         {privateChat ? null : (
           <span className="min-w-0 text-caption text-muted-foreground">
-            {t("ownServers.proposalPrivateOnly")}
+            {t("ownServers.proposalSharedChat")}
           </span>
         )}
       </div>

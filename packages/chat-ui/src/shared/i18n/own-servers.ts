@@ -28,7 +28,7 @@ export const ownServers = defineTranslations({
     "ownServers.nameLabel": "Name",
     "ownServers.nameHint": "What you and your agents call this server.",
     "ownServers.toolsText":
-      "Choose what your agents may use in your private chats. A tool that changes something asks you before each call.",
+      "Choose what your agents may use. A tool that changes something asks you before each call.",
     "ownServers.noTools": "The server names no tools.",
     "ownServers.toolsLate":
       "The tools have not come in yet. Choose them later with Change tools on the server's card.",
@@ -53,7 +53,8 @@ export const ownServers = defineTranslations({
     "ownServers.proposalNote":
       "You connect, sign in and choose its tools there. Nothing is saved before.",
     "ownServers.proposalReader": "Only the person who asked adds their own MCP server.",
-    "ownServers.proposalPrivateOnly": "Works only in your private chats.",
+    "ownServers.proposalSharedChat":
+      "In this chat, only you see what your agents read from it until you share it.",
     "ownServers.proposalStartPrivate": "Start private chat",
     "ownServers.toldTools": "I added my MCP server {title}. {count} tools accepted: {tools}.",
     "ownServers.toldOne": "I added my MCP server {title}. 1 tool accepted: {tools}.",
@@ -112,7 +113,7 @@ export const ownServers = defineTranslations({
     "ownServers.nameLabel": "Name",
     "ownServers.nameHint": "So heißt der Server für dich und deine Agents.",
     "ownServers.toolsText":
-      "Wähle, was deine Agents in deinen privaten Chats nutzen dürfen. Ein Tool, das etwas ändert, fragt dich vor jedem Aufruf.",
+      "Wähle, was deine Agents nutzen dürfen. Ein Tool, das etwas ändert, fragt dich vor jedem Aufruf.",
     "ownServers.noTools": "Der Server nennt keine Tools.",
     "ownServers.toolsLate":
       "Die Tools sind noch nicht da. Wähle sie später mit Tools ändern auf der Karte des Servers.",
@@ -138,7 +139,8 @@ export const ownServers = defineTranslations({
       "Dort verbindest du, meldest dich an und wählst die Tools. Vorher wird nichts gespeichert.",
     "ownServers.proposalReader":
       "Nur die Person, die danach gefragt hat, fügt ihren eigenen MCP-Server hinzu.",
-    "ownServers.proposalPrivateOnly": "Funktioniert nur in deinen privaten Chats.",
+    "ownServers.proposalSharedChat":
+      "In diesem Chat siehst nur du, was deine Agents daraus lesen, bis du es teilst.",
     "ownServers.proposalStartPrivate": "Privaten Chat starten",
     "ownServers.toldTools":
       "Ich habe meinen MCP-Server {title} hinzugefügt. {count} Tools akzeptiert: {tools}.",

@@ -23,7 +23,7 @@ export const personalConnections = defineTranslations({
     "personalConnections.providerKept":
       "Disconnected. The provider did not confirm that it withdrew the access: remove it in your account there.",
     "personalConnections.signInText":
-      "You sign in with your own account. Only you read and act through it, in your private chats.",
+      "You sign in with your own account. Only you read and act through it.",
     "personalConnections.sectionDescription":
       "Your own account at the provider. Each person connects their own, and nobody else uses yours.",
     "personalConnections.mayNotConnect": "You may not use this connection, so you cannot connect.",
@@ -45,12 +45,12 @@ export const personalConnections = defineTranslations({
     "personalConnections.modeSharedText": "One account for everyone who may use the connection.",
     "personalConnections.modePersonal": "Personal",
     "personalConnections.modePersonalText":
-      "Each person connects their own account. Its tools work only in their private chats.",
+      "Each person connects their own account. In shared chats, only that person sees what is read until they share it.",
     "personalConnections.modeLocked":
       "Set when the connection was made. For the other choice, make a new connection.",
     "personalConnections.chip": "Personal",
     "personalConnections.chipTooltip":
-      "Each person uses their own account. These tools work only in their private chats."
+      "Each person uses their own account. In shared chats, only that person sees what is read until they share it."
   },
   de: {
     "settings.personalConnections": "Verbindungen",
@@ -71,7 +71,7 @@ export const personalConnections = defineTranslations({
     "personalConnections.providerKept":
       "Getrennt. Der Anbieter hat nicht bestätigt, dass er den Zugang widerrufen hat: Entferne ihn dort in deinem Konto.",
     "personalConnections.signInText":
-      "Du meldest dich mit deinem eigenen Konto an. Nur du liest und handelst darüber, in deinen privaten Chats.",
+      "Du meldest dich mit deinem eigenen Konto an. Nur du liest und handelst darüber.",
     "personalConnections.sectionDescription":
       "Dein eigenes Konto beim Anbieter. Jede Person verbindet ihr eigenes, und niemand sonst nutzt deins.",
     "personalConnections.mayNotConnect":
@@ -95,11 +95,11 @@ export const personalConnections = defineTranslations({
     "personalConnections.modeSharedText": "Ein Konto für alle, die die Verbindung nutzen dürfen.",
     "personalConnections.modePersonal": "Persönlich",
     "personalConnections.modePersonalText":
-      "Jede Person verbindet ihr eigenes Konto. Die Tools funktionieren nur in ihren privaten Chats.",
+      "Jede Person verbindet ihr eigenes Konto. In geteilten Chats sieht nur sie, was gelesen wird, bis sie es teilt.",
     "personalConnections.modeLocked":
       "Bei der Anlage festgelegt. Für die andere Wahl leg eine neue Verbindung an.",
     "personalConnections.chip": "Persönlich",
     "personalConnections.chipTooltip":
-      "Jede Person nutzt ihr eigenes Konto. Diese Tools funktionieren nur in ihren privaten Chats."
+      "Jede Person nutzt ihr eigenes Konto. In geteilten Chats sieht nur sie, was gelesen wird, bis sie es teilt."
   }
 });

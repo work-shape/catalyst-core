@@ -1,9 +1,9 @@
 ---
 title: Add your own MCP server
-description: Add an MCP server for yourself under You > Connections, sign in to it or paste its token, choose its tools, and use them in your private chats.
+description: Add an MCP server for yourself under You > Connections, sign in to it or paste its token, choose its tools, and use them in your chats.
 ---
 
-You can add an MCP server that only you use, such as a notes service you have an account with. Its tools then join your agents in your private chats. Nobody else uses it, sees its tools or reaches your account there.
+You can add an MCP server that only you use, such as a notes service you have an account with. Its tools then join your agents in your chats. Nobody else uses it or reaches your account there. In a chat others read, only you see what your agents read from it until you share it.
 
 The German interface shows the labels in quotes.
 
@@ -36,23 +36,23 @@ A service tile that takes a token goes straight to this step. It says where you 
 
 The token is stored encrypted and is never shown again, to you or anyone. It is sent only to the address you added: a redirect to another host never gets it. If the server refuses it, the dialog asks for it again. Your agents never see it.
 
-The server now shows as a card with its host, its state and how many tools you chose. From your next message on, your agents can use those tools in your private chats, in a group of their own.
+The server now shows as a card with its host, its state and how many tools you chose. From your next message on, your agents can use those tools in your chats, in a group of their own.
 
 If the address is refused, the dialog says why at the field: it is not a web address, holds a name or password, is not reached by the instance, or answers as no MCP server. A refused server is not kept.
 
 ## Let an agent start it in a chat
 
-In a chat only you read, you can ask any agent to set up your server, such as "add my notes service". The agent answers with a card **Add MCP server** ("MCP-Server hinzufügen") that names the server and its host. **Open** ("Öffnen") takes you to **Connections** with the add dialog filled with the name and address; while you watch the agent's answer, it opens by itself, with the chat beside it. From there you go on as above: nothing is saved before you click **Connect**, and the sign-in, the tools and **Done** are yours. Once you click **Done**, the chat gets a message from you with the server's name and the tools you chose, and the agent can use them from your next message.
+In a chat, you can ask any agent to set up your server, such as "add my notes service". The agent answers with a card **Add MCP server** ("MCP-Server hinzufügen") that names the server and its host. **Open** ("Öffnen") takes you to **Connections** with the add dialog filled with the name and address; while you watch the agent's answer, it opens by itself, with the chat beside it. From there you go on as above: nothing is saved before you click **Connect**, and the sign-in, the tools and **Done** are yours. Once you click **Done**, the chat gets a message from you with the server's name and the tools you chose, and the agent can use them from your next message. In a chat others read, the card also says that only you see what your agents read from the server there, and offers **Start private chat** ("Privaten Chat starten") with the agent.
 
 Where the instance offers a tile for your service, the agent names that tile instead of an address, such as for "connect my notes service": the card shows the service's mark and **Connect …** ("… verbinden"), and the dialog opens at that tile. The address is then always the instance's, never one the agent wrote. When it is unclear which service you mean, the agent asks.
 
 You can also ask any agent in a chat to connect something of your own, such as "connect my mailbox" or "connect my files account": it answers with a card in the chat that signs your own account in, opens the add dialog for your server, or holds the form for your own mailbox, and you never type a password or a token into a message.
 
-The agent never sees a sign-in or a token, never saves the server and never chooses its tools. It offers this only where you may add a server yourself, never in a chat others read, a Workflow or a run started with a key. An agent whose publisher turned own servers off for it does not offer it.
+The agent never sees a sign-in or a token, never saves the server and never chooses its tools. It offers this only where you may add a server yourself, never in a Workflow or a run started with a key. An agent whose publisher turned own servers off for it does not offer it.
 
 ## Each change asks first
 
-A tool that only reads runs when an agent calls it. A tool that changes something asks you before each call, with the card you know from other tools. Choose **Always allow** ("Immer erlauben") on that card to let it run without asking, for you alone.
+A tool that only reads runs when an agent calls it. A tool that changes something asks you before each call, with the card you know from other tools. Choose **Always allow** ("Immer erlauben") on that card to let it run without asking, for you alone. In a chat others read, a changing tool asks every time, whatever you chose.
 
 A chat in which a tool of another Connection ran asks again, whatever you chose. So does a tool whose description or input changed since you chose it, until you accept the new one under **Change tools**.
 
@@ -68,6 +68,8 @@ On the server's card:
 **Switched off** ("Abgeschaltet") means an administrator or the operator stopped the server. Its tools are not used, and nothing is contacted. You can still remove it.
 
 ## What others see
+
+In a chat others read, your agents use the server only in a turn you sent yourself. What a tool reads there is shown to you alone, until you share or discard it; the chat's other readers do not see it. Under **In shared chats** ("In geteilten Chats") on the server's card, **Show me first** ("Erst mir zeigen") is the default and **Not used** ("Nicht verwenden") keeps the server out of such chats. An administrator can also turn own MCP servers off for shared chats.
 
 An administrator sees that you added a server, with its host, and can switch it off or delete it. They never see what your agents sent to it or what it answered, and cannot use it. The audit log keeps what was decided, such as the adding, the sign-in, a token set or refused and your Always allow, never a token or what a call carried.
 

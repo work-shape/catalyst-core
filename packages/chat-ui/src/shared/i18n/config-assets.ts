@@ -257,10 +257,10 @@ export const configAssets = defineTranslations({
       "Finds and edits agents, Workflows and Apps with the rights of the person it works for.",
     configOwnServers: "Your MCP servers",
     configOwnServersText:
-      "In a private chat of their own, the person chatting can use the MCP servers they added for themselves. Each change asks them first.",
+      "The person chatting may use the MCP servers they added themselves. Each change asks them first. In a shared chat, only they see what is read until they share it.",
     configPersonalConnections: "Personal connections",
     configPersonalConnectionsText:
-      "In a private chat of their own, the agent may use the accounts the person chatting connected themselves.",
+      "The agent may use the accounts the person chatting connected themselves. In a shared chat, only they see what is read until they share it.",
     configPersonalConnectionsAll: "All",
     configPersonalConnectionsNone: "None",
     configPersonalConnectionsSelected: "Selected",
@@ -538,10 +538,10 @@ export const configAssets = defineTranslations({
       "Findet und bearbeitet Agenten, Workflows und Apps mit den Rechten der Person, für die er arbeitet.",
     configOwnServers: "Deine MCP-Server",
     configOwnServersText:
-      "In einem eigenen privaten Chat kann die Person, die chattet, die MCP-Server nutzen, die sie selbst hinzugefügt hat. Jede Änderung fragt sie vorher.",
+      "Die Person, die chattet, darf die MCP-Server nutzen, die sie selbst hinzugefügt hat. Jede Änderung fragt sie vorher. In einem geteilten Chat sieht nur sie, was gelesen wird, bis sie es teilt.",
     configPersonalConnections: "Persönliche Verbindungen",
     configPersonalConnectionsText:
-      "In einem eigenen privaten Chat darf der Agent die Konten nutzen, die die Person, die chattet, selbst verbunden hat.",
+      "Der Agent darf die Konten nutzen, die die Person, die chattet, selbst verbunden hat. In einem geteilten Chat sieht nur sie, was gelesen wird, bis sie es teilt.",
     configPersonalConnectionsAll: "Alle",
     configPersonalConnectionsNone: "Keine",
     configPersonalConnectionsSelected: "Ausgewählte",
