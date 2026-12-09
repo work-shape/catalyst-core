@@ -106,6 +106,8 @@ export function ownMailboxConfig(input: {
 /** Why the instance refused to save the mailbox, at a field or under the form. */
 export type OwnMailboxSaveRefusal =
   | { at: "host"; why: "egress" | "invalid" }
+  /** The server is the administration's to name: the person typed one, or changed theirs. */
+  | { at: "form"; why: "serverFixed" }
   | { at: "port" | "username"; why: "invalid" }
   | { at: "form"; why: "limit"; limit: number }
   | { at: "form"; why: "off" | "failed" };
@@ -121,6 +123,9 @@ export function ownMailboxSaveRefusal(
     return { at: "form", why: "limit", limit: details.limit ?? 0 };
   }
   if (details.reason === OWN_SERVER_REFUSALS.off) return { at: "form", why: "off" };
+  if (details.reason === OWN_SERVER_REFUSALS.mailboxServerFixed) {
+    return { at: "form", why: "serverFixed" };
+  }
   if (
     details.reason === EGRESS_DENIED ||
     details.issues.some((issue) => issue.code === EGRESS_DENIED)

@@ -92,13 +92,16 @@ export interface ConnectionManagementPort {
    * `mayAddOwn`: the caller holds `connection.add_own` in a first-party session. `agents`: the
    * agents the caller may read, of which each Connection names those that carry its tools.
    * `email`: the caller's address, which a named mail server's user name starts as.
+   * `namesMailServers`: the caller holds `connection.write` on the instance, and so may add a
+   * mailbox on a server they type.
    */
   myConnections(
     userId: string,
     usable: (resource: OperationResource) => boolean,
     mayAddOwn?: boolean,
     agents?: readonly { title: string; toolNames: readonly string[] }[],
-    email?: string
+    email?: string,
+    namesMailServers?: boolean
   ): Promise<PersonalConnections>;
   /**
    * The person's own switch "Use in my chats" on a personal Connection (PCONN-FOLLOW). The

@@ -19,7 +19,12 @@ export const OWN_SERVER_REFUSALS = {
   /** The right is the owner's alone, and the caller is somebody else. */
   notOwner: "not_owner",
   /** A proposal names an own-server catalogue entry the instance does not offer (PMCP-CAT). */
-  entryUnknown: "own_server_entry_unknown"
+  entryUnknown: "own_server_entry_unknown",
+  /**
+   * A person without `connection.write` on the instance names a mail server for their own
+   * mailbox that the operator did not name, or moves a mailbox they added to another server.
+   */
+  mailboxServerFixed: "own_mailbox_server_fixed"
 } as const;
 
 /**
@@ -180,6 +185,54 @@ export function ownMailboxUsernameFor(
   if (server.usernameHint === undefined) return address;
   const domain = address.slice(address.lastIndexOf("@") + 1).toLowerCase();
   return domain === server.usernameHint.toLowerCase() ? address : undefined;
+}
+
+/**
+ * The mail server the definition of a mailbox names: its host in lower case and its port, 993
+ * where it names none. Nothing for a definition of another type or without a host.
+ */
+export function ownMailboxTargetOf(config: unknown): { host: string; port: number } | undefined {
+  if (typeof config !== "object" || config === null) return undefined;
+  if (Reflect.get(config, "connectorType") !== OWN_MAILBOX_CONNECTOR_TYPE) return undefined;
+  const settings: unknown = Reflect.get(config, "settings");
+  if (typeof settings !== "object" || settings === null) return undefined;
+  const host: unknown = Reflect.get(settings, "host");
+  const port: unknown = Reflect.get(settings, "port");
+  if (typeof host !== "string") return undefined;
+  return {
+    host: host.trim().toLowerCase(),
+    port: typeof port === "number" ? port : OWN_MAILBOX_DEFAULT_PORT
+  };
+}
+
+/**
+ * Whether a write of a person's own mailbox names a mail server its writer may not choose
+ * (MBX-P-SRV): whoever does not hold `connection.write` on the instance adds a mailbox only on
+ * a server the operator named, and never moves one they added to another host or port. User
+ * name, title and tools stay theirs to change.
+ */
+export function namesOwnMailboxServerFreely(input: {
+  /** The stored definition, `undefined` for a create. */
+  current: unknown;
+  next: unknown;
+  servers: readonly Pick<OwnMailboxServer, "host" | "port">[];
+}): boolean {
+  const next = ownMailboxTargetOf(input.next);
+  if (next === undefined) return false;
+  const same = (server: { host: string; port: number }) =>
+    server.host === next.host && server.port === next.port;
+  if (input.current === undefined) return !input.servers.some(same);
+  const current = ownMailboxTargetOf(input.current);
+  return current !== undefined && !same(current);
+}
+
+export function ownMailboxServerFixedError(): AppError {
+  return new AppError(
+    "FORBIDDEN",
+    `${OWN_SERVER_REFUSALS.mailboxServerFixed}: an admin sets the mail server of a person's own mailbox. Add the mailbox on a server the instance names, with your own user name and password`,
+    { reason: OWN_SERVER_REFUSALS.mailboxServerFixed },
+    { exposeMessage: true }
+  );
 }
 
 /** Whether people's own servers are on: the operator's switch, or the release default. */

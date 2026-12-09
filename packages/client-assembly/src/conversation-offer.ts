@@ -906,7 +906,11 @@ async function proposalAccessOf(
 type MyConnections = (
   userId: string,
   usable: (resource: OperationResource) => boolean,
-  mayAddOwn: boolean
+  mayAddOwn: boolean,
+  /** Neither is read for a card: the agents that use a Connection and the user name to start with. */
+  agents?: undefined,
+  email?: undefined,
+  namesMailServers?: boolean
 ) => Promise<PersonalConnections>;
 
 /**
@@ -957,7 +961,11 @@ async function connectablesOf(
   const mine = await myConnections(
     run.person,
     (resource) => access.authorize(CONNECTION_ACTIONS.use, resource).allowed,
-    access.authorize(CONNECTION_ACTIONS.addOwn).allowed
+    access.authorize(CONNECTION_ACTIONS.addOwn).allowed,
+    undefined,
+    undefined,
+    // A mailbox on a server the person types is offered only to who administers Connections.
+    access.authorize(CONNECTION_ACTIONS.write).allowed
   );
   // The mail servers the operator named (MBX-P): each is a row of its own under its label, the
   // person's mailbox on it where they added one.
@@ -1180,11 +1188,14 @@ export function createPlatformTools(
                       of: (context) =>
                         connectablesOf(
                           offerInput,
-                          (userId, usable, mayAddOwn) =>
+                          (userId, usable, mayAddOwn, _agents, _email, namesMailServers) =>
                             input.connections?.management?.myConnections(
                               userId,
                               usable,
-                              mayAddOwn
+                              mayAddOwn,
+                              undefined,
+                              undefined,
+                              namesMailServers
                             ) ?? Promise.resolve({ connections: [] }),
                           context
                         )

@@ -5,6 +5,7 @@ import {
   DisclosureContent,
   DisclosureTrigger,
   Field,
+  FormNotice,
   Input,
   Spinner
 } from "@work-shape/catalyst-ui";
@@ -178,7 +179,13 @@ export function useOwnMailboxAdd(
             setProblem(
               refused.why === "limit"
                 ? t("ownMailbox.limit", { limit: refused.limit })
-                : t(refused.why === "off" ? "ownMailbox.off" : "ownMailbox.failed")
+                : t(
+                    refused.why === "off"
+                      ? "ownMailbox.off"
+                      : refused.why === "serverFixed"
+                        ? "ownMailbox.serverFixed"
+                        : "ownMailbox.failed"
+                  )
             );
           } else {
             setErrors({
@@ -290,19 +297,18 @@ export function OwnMailboxFields({
           placeholder: t("ownMailbox.hostPlaceholder")
         })
       ) : (
-        <Field
-          label={t("ownMailbox.serverLabel")}
-          hint={t("ownMailbox.serverHint", { label: server.label })}
-          error={errors.host}
-        >
-          <Input
-            className="font-mono"
-            readOnly
-            tabIndex={-1}
-            value={ownMailboxShownHost(`${server.host}:${server.port}`)}
-            data-own-mailbox-server={server.id}
-          />
-        </Field>
+        // Which mailbox it is, as text: the server is the administration's, never a field here.
+        <div className="grid min-w-0 gap-1" data-own-mailbox-server={server.id}>
+          <span className="text-label wrap-anywhere">
+            {[server.label, ownMailboxShownHost(`${server.host}:${server.port}`)].join(" · ")}
+          </span>
+          <span className="text-caption text-muted-foreground">{t("ownMailbox.serverHint")}</span>
+          {errors.host ? (
+            <FormNotice tone="error" data-own-mailbox-server-problem="">
+              {errors.host}
+            </FormNotice>
+          ) : null}
+        </div>
       )}
       {field("username", "ownMailbox.usernameLabel", "ownMailbox.usernameHint", {
         ...(server?.usernameHint === undefined
