@@ -462,8 +462,8 @@ async function switchedOffConnections(
  * servers in, the operator's switch is on, the person started the run themself in a chat
  * (`firstPartyRunOf`) and holds `connection.add_own`. Any agent may, not only one that holds the
  * platform's tools. Also in a chat others read (PMCP-CHAT-2): adding a server shows nobody
- * anything of the person's, and the answer says the server's tools work only in their private
- * chats. Nothing where the run may not propose one.
+ * anything of the person's, and the answer says what the chat's other readers do not see of
+ * its tools (SPC). Nothing where the run may not propose one.
  */
 async function ownServerProposalOf(
   input: ConversationOfferInput,

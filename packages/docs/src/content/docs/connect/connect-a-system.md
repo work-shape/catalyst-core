@@ -131,9 +131,11 @@ Owner Disconnect deletes the token set and asks the provider to revoke its grant
 
 The personal sign-in lifecycle is separate from the conversation isolation gate and Settings interface.
 
-### Every agent in the person's private chats
+### Every agent in the person's chats
 
-A person's connected personal Connections follow the person, not the agent. A run the person starts themself in a chat only they read is offered the agent-exposed, switched-on operations of every switched-on personal Connection they connected at its current address and hold `connection.use` on, whether or not the agent lists them. A person's own MCP server keeps its own agent field `ownServers`. A shared chat, another person's chat, a subagent, a Workflow step, a key and a service principal get none of them beyond the tools an agent lists, and a changing operation still asks.
+A person's connected personal Connections follow the person, not the agent. A run the person starts themself in a chat only they read is offered the agent-exposed, switched-on operations of every switched-on personal Connection they connected at its current address and hold `connection.use` on, whether or not the agent lists them. A person's own MCP server keeps its own agent field `ownServers`.
+
+In a chat others read, a turn the person sent themself is offered the same, except a Connection that they or the administration set to **Not used** ("Nicht verwenden") under **In shared chats** ("In geteilten Chats"). A reading call there runs in the turn's private part: what it brings back is shown to that person alone until they share or discard it. Every changing call there asks them first, also where they chose Always allow. Another person's turn, a scheduled start in such a chat, a subagent, a Workflow step, a key and a service principal get none of them beyond the tools an agent lists, and a changing operation still asks.
 
 An agent's `personalConnections` sets what it lets in: `all` (the default when unset), `none`, or a list of Connection names. It governs only this offer: a tool the agent lists is offered as before. The person's list under Settings > You > Verbindungen names as using a Connection the agents that list it or let it in.
 

@@ -270,7 +270,7 @@ describe("an agent's proposal of a person's own MCP server", () => {
     );
   });
 
-  it("answers in a team chat that the server's tools work only in private chats", async () => {
+  it("answers in a team chat that others read it", async () => {
     const { t, runs, tool } = await setup();
     const team = await t.sharedWorkspace("Team");
     for (const user of [t.kai, t.lena]) {

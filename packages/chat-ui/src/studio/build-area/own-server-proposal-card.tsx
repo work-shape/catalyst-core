@@ -11,8 +11,8 @@ import { ownServerHostOf, type OwnServerEntry, type OwnServerProposal } from "./
 // with the name and the address; nothing is saved before the person presses Connect there. Only
 // the person whose message the run answered gets the buttons. A proposal of a catalogue entry
 // (PMCP-CAT) shows the service's mark and "Connect <service>", read from the person's own list
-// of entries. In a chat others read (PMCP-CHAT-2) it says that the server's tools work only in
-// the person's private chats and offers to start one.
+// of entries. In a chat others read (PMCP-CHAT-2) it says that only the person sees what their
+// agents read from it there until they share it (SPC), and offers to start a private chat.
 
 export function OwnServerProposalCard({
   proposal,
@@ -64,7 +64,7 @@ function ProposalCardView({
 }) {
   const { locale, t } = useTranslation();
   const openOwnServer = host?.openOwnServer;
-  // Proposed in a chat others read: the server's tools will not run here.
+  // Proposed in a chat others read: only the person sees what the server's tools read here.
   const elsewhere = proposal.privateChat === false;
   const startPrivateChat = elsewhere ? host?.startPrivateChat : undefined;
   const entryTitle = entry ? offerText(entry.title, locale) : undefined;
@@ -136,7 +136,7 @@ function ProposalCardView({
                   className="min-w-0 text-caption text-muted-foreground"
                   data-own-server-proposal-private-only=""
                 >
-                  {t("ownServers.proposalPrivateOnly")}
+                  {t("ownServers.proposalSharedChat")}
                 </span>
               ) : null}
             </>

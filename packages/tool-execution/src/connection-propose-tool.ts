@@ -265,9 +265,9 @@ const ownServerOutputSchema = z.object({
   note: z.string().optional()
 });
 
-/** What the answer tells the agent in a chat others read (PMCP-CHAT-2). */
+/** What the answer tells the agent in a chat others read (PMCP-CHAT-2, SPC). */
 const OWN_SERVER_SHARED_CHAT_NOTE =
-  "Others read this chat, so the server's tools will work only in the person's private chats, never here. Tell them in one sentence: once it is added, they use it in a private chat; the card offers to start one with you.";
+  "Others read this chat. Once it is added, you use the server's tools here too wherever they are offered to you: what you read from it is shown to the person alone until they share it, and each step that changes something waits for them to confirm it. Only where they or the administration turned it off for shared chats are its tools missing here; then say in one sentence that it works in their private chats, and that the card offers to start one with you.";
 
 /**
  * A catalogue entry a person adds as their own server (PMCP-CAT), as the instance offers it:

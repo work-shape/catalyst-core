@@ -33,7 +33,7 @@ export const connectionCatalogue = defineTranslations({
     "connectionCatalogue.signInAsks": "The sign-in asks for: {groups}",
     "connectionCatalogue.providerScopes": "Permissions at the provider",
     "connectionCatalogue.personalText":
-      "Each person connects their own account under Settings > You > Connections. Agents read with it only in that person's private chats.",
+      "Each person connects their own account under Settings > You > Connections. In shared chats, only that person sees what agents read with it until they share it.",
     "connectionCatalogue.ownOptional": "Optional: your own account, which only you use.",
     "connectionCatalogue.connectOwn": "Connect your account now",
     "connectionCatalogue.ownConnected": "Your account is connected.",
@@ -104,7 +104,7 @@ export const connectionCatalogue = defineTranslations({
     "connectionCatalogue.signInAsks": "Die Anmeldung fragt nach: {groups}",
     "connectionCatalogue.providerScopes": "Berechtigungen beim Anbieter",
     "connectionCatalogue.personalText":
-      "Jede Person verbindet ihr eigenes Konto unter Einstellungen > Du > Verbindungen. Agenten lesen damit nur in den privaten Chats dieser Person.",
+      "Jede Person verbindet ihr eigenes Konto unter Einstellungen > Du > Verbindungen. In geteilten Chats sieht nur sie, was Agenten damit lesen, bis sie es teilt.",
     "connectionCatalogue.ownOptional": "Optional: dein eigenes Konto, das nur du nutzt.",
     "connectionCatalogue.connectOwn": "Jetzt mit deinem Konto verbinden",
     "connectionCatalogue.ownConnected": "Dein Konto ist verbunden.",
