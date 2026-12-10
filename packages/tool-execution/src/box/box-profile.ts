@@ -6,9 +6,10 @@ export interface BoxProfile {
   /** Bumped when what the profile fixes changes: a warm pool's key. */
   revision: number;
   cpu: number;
+  /** The box's memory limit, which its file systems in memory share with its processes. */
   memoryBytes: number;
   pids: number;
-  /** The size of each of the box's file systems in memory, `/workspace` and `$HOME`. */
+  /** The size of the workspace, `/workspace`, a file system in the box's memory. */
   diskBytes: number;
   /** The longest one command may run. */
   commandTimeoutSeconds: number;
@@ -22,7 +23,7 @@ const GIB = 1024 * 1024 * 1024;
 
 export const STANDARD_BOX_PROFILE: BoxProfile = {
   name: "standard",
-  revision: 1,
+  revision: 2,
   cpu: 1,
   memoryBytes: 4 * GIB,
   pids: 128,
@@ -33,27 +34,25 @@ export const STANDARD_BOX_PROFILE: BoxProfile = {
 };
 
 /** How many boxes run at once per instance where the sandbox entry names no `boxSlots`. */
-export const DEFAULT_BOX_SLOTS = 2;
+export const DEFAULT_BOX_SLOTS = 1;
 
-/** The box's other file systems, all tmpfs beside the workspace's disk. */
-export const BOX_HOME_BYTES = 512 * 1024 * 1024;
-export const BOX_TMP_BYTES = 256 * 1024 * 1024;
-export const BOX_SKILLS_BYTES = 256 * 1024 * 1024;
+const MIB = 1024 * 1024;
+
+/** The box's other file systems, all tmpfs and small: they live in the box's memory. */
+export const BOX_HOME_BYTES = 256 * MIB;
+export const BOX_TMP_BYTES = 128 * MIB;
+export const BOX_SKILLS_BYTES = 128 * MIB;
 
 /**
- * What a box may hold in memory: its processes' memory and every file system it has, all
- * tmpfs, whose pages the kernel charges to the box. It is the container's memory limit, so
- * files never take the memory of the box's commands, and what the startup check of the host's
- * memory counts for each box slot.
+ * The standard profile within an instance's sandbox memory (`infrastructure.sandbox.memoryBytes`):
+ * the box's memory limit is that memory, and its file systems, all tmpfs whose pages the kernel
+ * charges to the box, live inside it. The workspace takes at most half of it, so a box's files
+ * never add memory beyond what each sandbox gets.
  */
-export function boxMemoryBytes(
-  resources: Pick<BoxProfile, "memoryBytes" | "diskBytes"> = STANDARD_BOX_PROFILE
-): number {
-  return (
-    resources.memoryBytes +
-    resources.diskBytes +
-    BOX_HOME_BYTES +
-    2 * BOX_TMP_BYTES +
-    BOX_SKILLS_BYTES
-  );
+export function boxProfileWithin(memoryBytes: number): BoxProfile {
+  return {
+    ...STANDARD_BOX_PROFILE,
+    memoryBytes,
+    diskBytes: Math.min(STANDARD_BOX_PROFILE.diskBytes, Math.floor(memoryBytes / 2))
+  };
 }

@@ -2,11 +2,7 @@ import { totalmem } from "node:os";
 import { AppError, type Logger, type ModuleSnapshot } from "@work-shape/catalyst-core";
 import type { ClientInstanceConfig } from "@work-shape/catalyst-config-schema";
 import type { ClientInstanceEnv } from "./env";
-import {
-  boxMemoryBytes,
-  DEFAULT_BOX_SLOTS,
-  STANDARD_BOX_PROFILE
-} from "@work-shape/catalyst-tool-execution";
+import { DEFAULT_BOX_SLOTS } from "@work-shape/catalyst-tool-execution";
 import { TOOL_CODE_CALL_SLOTS } from "./tool-code-calls";
 
 // The command worker starts every sandbox of an instance: the containers of agent commands,
@@ -51,7 +47,7 @@ export function runsAgentStepsInBoxes(
   return modules.isEnabled("workflows") && (provider === "docker" || provider === "local");
 }
 
-/** The slots of the boxes of agent steps: `infrastructure.sandbox.boxSlots`, or two. */
+/** The slots of the boxes of agent steps: `infrastructure.sandbox.boxSlots`, or one. */
 function boxSlotsOf(config: ClientInstanceConfig): number {
   const slots = config.infrastructure.sandbox?.boxSlots;
   return typeof slots === "number" && Number.isInteger(slots) && slots > 0
@@ -102,11 +98,12 @@ export function sandboxMemoryTerms(input: {
     });
   }
   if (runsAgentStepsInBoxes(config, modules)) {
+    // A box's files live in its memory limit, the sandbox's memory: nothing on top of it.
     terms.push({
       kind: "boxes of agent steps",
       slots: boxSlotsOf(config),
-      memoryBytes: boxMemoryBytes(STANDARD_BOX_PROFILE),
-      settings: ["infrastructure.sandbox.boxSlots", "the standard box profile's memory and disk"]
+      memoryBytes: commandMemory,
+      settings: ["infrastructure.sandbox.boxSlots", "infrastructure.sandbox.memoryBytes"]
     });
   }
   // Tools belong to no module: the worker always serves code tools, with a code step's memory.

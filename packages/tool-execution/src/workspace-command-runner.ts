@@ -21,6 +21,7 @@ import { lstat, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "no
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { BoxCommands } from "./box/box-commands";
+import { boxProfileWithin } from "./box/box-profile";
 import { readToolExecutionEnv } from "./env";
 import { ProjectFolderMounts, type PreparedProjectFolder } from "./project-folder-mount";
 import {
@@ -196,6 +197,7 @@ export class LocalWorkspaceCommandRunner {
             provider: sandboxBoxes.provider,
             slots: sandboxBoxes.slots,
             image: sandboxBoxes.image,
+            profile: boxProfileWithin(sandboxBoxes.memoryBytes),
             telemetry: this.telemetry,
             now: this.now
           })

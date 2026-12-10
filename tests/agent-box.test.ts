@@ -91,7 +91,12 @@ async function createBoxHarness(input: { provider: BoxProvider; image: string; s
   const tempRoot = await mkdtemp(join(tmpdir(), "agent-box-"));
   const auditRecorder = new StoreBackedAuditRecorder({ clientInstanceId, store: stores.audit });
   const sandbox: WorkspaceCommandProcessExecutor = {
-    boxes: { provider: input.provider, slots: input.slots ?? 2, image: input.image },
+    boxes: {
+      provider: input.provider,
+      slots: input.slots ?? 2,
+      image: input.image,
+      memoryBytes: 4 * 1024 * 1024 * 1024
+    },
     execute: () => Promise.reject(new Error("A step's command never runs on its own."))
   };
   const runner = new LocalWorkspaceCommandRunner({
