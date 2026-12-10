@@ -8,7 +8,7 @@ import { createTestInstance, getTestConfig } from "./support/test-instance";
 
 const asUser = { headers: { "x-dev-user-id": "user-1" } };
 
-function createInstance(usageNotice?: { version: string; text: string }) {
+function createInstance(usageNotice?: { version: string; text: string; acknowledgement?: string }) {
   return createTestInstance({
     config: {
       ...createTestConfig({
@@ -42,11 +42,19 @@ function createInstance(usageNotice?: { version: string; text: string }) {
 
 describe("usage notice", () => {
   it("holds a person until they accept the current version, and again after a new one", async () => {
-    const app = await createInstance({ version: "1", text: "Chats may be **read**." });
+    const app = await createInstance({
+      version: "1",
+      text: "Chats may be **read**.",
+      acknowledgement: "I know my chats may be read."
+    });
 
     const before = await app.call("me.get", asUser);
     expect(before.json()).toMatchObject({
-      usageNotice: { version: "1", text: "Chats may be **read**." }
+      usageNotice: {
+        version: "1",
+        text: "Chats may be **read**.",
+        acknowledgement: "I know my chats may be read."
+      }
     });
     const held = await app.call("config.get", asUser);
     expect(held.statusCode).toBe(403);

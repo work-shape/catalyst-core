@@ -102,10 +102,13 @@ export const apiUserSchema = z.object({
   /**
    * The instance's usage notice, set while the person has not accepted its current version
    * (USAGE-NOTICE-1): they accept it with `me.usage_notice.accept` before any other call is
-   * answered. `text` is Markdown in the person's language. Left out once accepted, on an
-   * instance without a notice, and for every caller that is not a person in their own session.
+   * answered. `text` is Markdown in the person's language; `acknowledgement` is the instance's
+   * own sentence beside the checkbox, where it names one. Left out once accepted, on an instance
+   * without a notice, and for every caller that is not a person in their own session.
    */
-  usageNotice: z.object({ version: z.string(), text: z.string() }).optional()
+  usageNotice: z
+    .object({ version: z.string(), text: z.string(), acknowledgement: z.string().optional() })
+    .optional()
 });
 
 export const issueSessionTokenRequestSchema = z.object({

@@ -1,11 +1,17 @@
 import type { SafeConfig } from "@work-shape/catalyst-api-client";
+import { USAGE_NOTICE_REQUIRED_REASON } from "@work-shape/catalyst-api-contract";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import {
   useWorkspaceConfigQuery,
   useWorkspaceMeQuery,
   useWorkspaceModelPreferenceQuery
 } from "../../shared/api/workspace-queries";
-import { applyFavicon, createEnvironmentDocumentTitle } from "../../shared/workspace-utils";
+import {
+  apiErrorReason,
+  applyFavicon,
+  createEnvironmentDocumentTitle
+} from "../../shared/workspace-utils";
 import { useAccountLocale } from "./account-locale";
 import type { useWorkspacePreferences } from "./workspace-ui-state";
 
@@ -72,6 +78,35 @@ export function useChatSession({
     retryConfig,
     modelPreferenceQuery
   };
+}
+
+/**
+ * USAGE-NOTICE-1. A call refused for the usage notice means the notice changed while this tab
+ * was open: the person is read again, and their record brings the notice to show.
+ */
+export function useUsageNoticeRefusals(invalidateCurrentUser: () => void): void {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const refused = (error: unknown) => {
+      if (apiErrorReason(error) === USAGE_NOTICE_REQUIRED_REASON) {
+        invalidateCurrentUser();
+      }
+    };
+    const stopQueries = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error") {
+        refused(event.action.error);
+      }
+    });
+    const stopMutations = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error") {
+        refused(event.action.error);
+      }
+    });
+    return () => {
+      stopQueries();
+      stopMutations();
+    };
+  }, [invalidateCurrentUser, queryClient]);
 }
 
 /** The tab's title and icon, where the shell leaves them to the chat. */

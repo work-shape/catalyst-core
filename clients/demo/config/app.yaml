@@ -62,6 +62,10 @@ usageNotice:
         Beispiel um häufige Fragen zu sammeln und die Agenten zu verbessern.
       - **Geh sorgfältig mit vertraulichen Daten um.** Gib nur ein, was du weitergeben darfst,
         und nichts Vertrauliches, das die Aufgabe nicht braucht.
+  # The sentence beside the checkbox. Left out, the interface's own sentence stands there.
+  acknowledgement:
+    en: I have read this notice. I know that my chats in this demo may be read and analysed.
+    de: Ich habe den Hinweis gelesen. Mir ist bekannt, dass meine Chats in dieser Demo gelesen und ausgewertet werden können.
 retention:
   conversationDays: 30
   auditDays: 365

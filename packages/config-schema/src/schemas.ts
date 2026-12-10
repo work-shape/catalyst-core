@@ -612,12 +612,14 @@ export const clientInstanceConfigSchema = z.object({
    * A notice every person accepts once before they use the instance (USAGE-NOTICE-1): what the
    * operator tells them about how their chats are handled. Left out, nobody is asked. `text` is
    * Markdown. A person who accepted another `version` is asked again, so the operator changes
-   * it whenever the text changes in a way people must read.
+   * it whenever the text changes in a way people must read. `acknowledgement` is the sentence
+   * beside the checkbox; left out, the interface's own sentence stands there.
    */
   usageNotice: z
     .object({
       version: z.string().trim().min(1).max(64),
-      text: localizedStringSchema
+      text: localizedStringSchema,
+      acknowledgement: localizedStringSchema.optional()
     })
     .optional(),
   retention: z

@@ -24,7 +24,7 @@ export function UsageNoticeScreen({
   onDone,
   onSignOut
 }: {
-  notice: { version: string; text: string };
+  notice: { version: string; text: string; acknowledgement?: string };
   accountName: string;
   signingOut: boolean;
   onDone(): void;
@@ -60,7 +60,7 @@ export function UsageNoticeScreen({
                 setRead(checked);
                 accept.reset();
               }}
-              label={t("usageNoticeAccept")}
+              label={notice.acknowledgement ?? t("usageNoticeAccept")}
             />
             {accept.isError ? <FormNotice tone="error">{t("usageNoticeFailed")}</FormNotice> : null}
             <Button type="submit" loading={accept.isPending} disabled={!read}>
