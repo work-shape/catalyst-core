@@ -1,7 +1,6 @@
 # The check every pull request runs before it merges, on GitHub-hosted runners (free for a public
 # repository). No workflow of this repository runs on a paid runner. A pull request runs the tests
 # its change reaches; a push to main and a manual run run every test.
-# The full browser suite, images, compatibility and scale tests run in nightly.yml instead.
 name: PR
 on:
   pull_request:
@@ -24,8 +23,6 @@ permissions:
 concurrency:
   group: pr-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
-env:
-  CATALYST_SCALE_TESTS: "0"
 defaults:
   run:
     shell: bash
@@ -44,13 +41,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Runner
-        run: |
-          uname -mrs
-          nproc
-          free --bytes
-          uptime
-          docker info --format 'docker {{.ServerVersion}}: {{.NCPU}} CPUs, {{.MemTotal}} bytes, {{.ContainersRunning}} containers running'
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Lint
@@ -70,13 +60,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Runner
-        run: |
-          uname -mrs
-          nproc
-          free --bytes
-          uptime
-          docker info --format 'docker {{.ServerVersion}}: {{.NCPU}} CPUs, {{.MemTotal}} bytes, {{.ContainersRunning}} containers running'
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Package types
@@ -98,13 +81,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Runner
-        run: |
-          uname -mrs
-          nproc
-          free --bytes
-          uptime
-          docker info --format 'docker {{.ServerVersion}}: {{.NCPU}} CPUs, {{.MemTotal}} bytes, {{.ContainersRunning}} containers running'
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Changes
@@ -155,13 +131,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Runner
-        run: |
-          uname -mrs
-          nproc
-          free --bytes
-          uptime
-          docker info --format 'docker {{.ServerVersion}}: {{.NCPU}} CPUs, {{.MemTotal}} bytes, {{.ContainersRunning}} containers running'
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Build
@@ -210,13 +179,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Runner
-        run: |
-          uname -mrs
-          nproc
-          free --bytes
-          uptime
-          docker info --format 'docker {{.ServerVersion}}: {{.NCPU}} CPUs, {{.MemTotal}} bytes, {{.ContainersRunning}} containers running'
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Select tests
@@ -257,13 +219,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Runner
-        run: |
-          uname -mrs
-          nproc
-          free --bytes
-          uptime
-          docker info --format 'docker {{.ServerVersion}}: {{.NCPU}} CPUs, {{.MemTotal}} bytes, {{.ContainersRunning}} containers running'
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Database

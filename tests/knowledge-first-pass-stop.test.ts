@@ -19,8 +19,7 @@ import {
 // KB-ISO-1b, Data Stores And Knowledge Bases check 99: a source's first pass above the stop
 // fetches and indexes up to it, waits as "Wartet auf Bestätigung" with count, size and the
 // estimated cost, and goes on after a holder of `knowledge_base.publish` confirms. A smaller
-// source never waits. The stop here is 150 instead of 10,000, so a small fixture crosses it;
-// the scale suite crosses the real one.
+// source never waits. The stop here is 150 instead of 10,000, so a small fixture crosses it.
 
 const KB = "sync-test";
 const SOURCE = "source";

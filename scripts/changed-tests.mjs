@@ -20,7 +20,7 @@
 // --check names packages by folder, not with pnpm's `[BASE]` selector: that one resolves changed
 // paths against the first `.git` folder above the workspace, which in a worktree inside another
 // repository is the wrong one.
-// The release Check and the nightly run the whole suite and use neither list.
+// The release Check runs the whole suite and uses neither list.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";

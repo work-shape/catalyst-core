@@ -16,7 +16,7 @@ import { ended, openProbeWorld, waitFor, type ProbeWorld } from "./support/workf
 
 // The Data Store's one real kill probe ends the worker after the store committed its rows,
 // before the platform kept the Operation Run's outcome. Recovery must replay the answer under
-// the same key without adding the rows twice. workflow-worker-kill covers an in-flight kill.
+// the same key without adding the rows twice.
 
 const MINUTE_MS = 60_000;
 const ROWS = 1_000;

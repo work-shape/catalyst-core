@@ -126,7 +126,7 @@ export function jobAdminQueryPlanTests(volume: 50_000 | 500_000) {
       });
       // Every read of the table goes through the claim index, by kind and status. What it
       // finds is sorted, so the pages read grow with the failed and dead jobs and stay
-      // below the page ceiling even at the nightly volume.
+      // below the page ceiling.
       const listScans = listNodes.filter(
         (node) => node["Relation Name"] === "platform_jobs" || node["Index Name"] !== undefined
       );
