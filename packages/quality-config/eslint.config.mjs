@@ -57,14 +57,15 @@ const processLocalTimers = [
 const workspacePackages = new Map();
 
 /**
- * The workspace package that owns a file. Root files (tests, scripts) have none.
+ * The workspace package that owns a file, for the rules on product code. Root files (tests,
+ * scripts) have none, and neither do a package's own tests in its `test/` folder.
  * @param {string} filename
  * @returns {WorkspacePackage | undefined}
  */
 const packageAt = (filename) => {
-  const directory = relative(root, filename)
-    .replaceAll("\\", "/")
-    .match(/^(?:packages|clients)\/[^/]+(?=\/)/)?.[0];
+  const path = relative(root, filename).replaceAll("\\", "/");
+  if (/^packages\/[^/]+\/test\//.test(path)) return undefined;
+  const directory = path.match(/^(?:packages|clients)\/[^/]+(?=\/)/)?.[0];
   if (!directory) return undefined;
   let found = workspacePackages.get(directory);
   if (!found) {
