@@ -72,5 +72,19 @@ export const executionProfileSchema = z.object({
   updatedAt: timestampSchema.optional()
 });
 
+/**
+ * What the release decides about every profile of the instance, for whoever writes one: the
+ * images by key, and what holds for a profile with network. The ceilings of the limits are the
+ * limits of `standard`.
+ */
+export const executionProfileReleaseSchema = z.object({
+  images: z.array(z.string()),
+  /** Boxes with network run without the sandboxed runtime: a development machine's setting. */
+  networkWithoutSandboxedRuntime: z.boolean(),
+  /** Why no profile of this instance may have network, where none may. */
+  networkRefusal: z.enum(["separate_host_required"]).optional()
+});
+
 export type ExecutionProfileInput = z.input<typeof executionProfileInputSchema>;
 export type ExecutionProfileView = z.infer<typeof executionProfileSchema>;
+export type ExecutionProfileReleaseView = z.infer<typeof executionProfileReleaseSchema>;

@@ -27,7 +27,13 @@ afterEach(async () => {
   );
 });
 
-async function setup(input: { module?: boolean; holdsProductionDataOnThisHost?: boolean } = {}) {
+async function setup(
+  input: {
+    module?: boolean;
+    holdsProductionDataOnThisHost?: boolean;
+    networkWithoutSandboxedRuntime?: boolean;
+  } = {}
+) {
   const t = await setupAccessInstance({
     modules: {
       workflows: { enabled: true },
@@ -38,7 +44,8 @@ async function setup(input: { module?: boolean; holdsProductionDataOnThisHost?: 
         standard: boxProfileWithin(4 * GIB),
         ...(input.holdsProductionDataOnThisHost
           ? { networkRefusal: "separate_host_required" as const }
-          : {})
+          : {}),
+        ...(input.networkWithoutSandboxedRuntime ? { networkWithoutSandboxedRuntime: true } : {})
       })
     })
   });
@@ -198,6 +205,32 @@ describe("execution profiles", () => {
     await t.expectOk(t.admin.id, "execution_profiles.put", {
       params: { name: "quiet" },
       payload: { limits: { memoryBytes: GIB } }
+    });
+    // The list says so before anyone writes a profile with network (AW-5b).
+    const listed = await t.expectOk(t.admin.id, "execution_profiles.list");
+    expect(listed.json().release).toEqual({
+      images: ["runner"],
+      networkWithoutSandboxedRuntime: false,
+      networkRefusal: "separate_host_required"
+    });
+  });
+
+  it("tells with the list what the release decides: its images and the development switch", async () => {
+    const plain = await setup();
+    expect(
+      (await plain.expectOk(plain.admin.id, "execution_profiles.list")).json().release
+    ).toEqual({ images: ["runner"], networkWithoutSandboxedRuntime: false });
+    const development = await setup({ networkWithoutSandboxedRuntime: true });
+    const listed = await development.expectOk(development.admin.id, "execution_profiles.list");
+    expect(listed.json().release).toEqual({
+      images: ["runner"],
+      networkWithoutSandboxedRuntime: true
+    });
+    // `standard` carries the ceilings: the release's limits within this instance.
+    expect(listed.json().items[0]).toMatchObject({
+      name: "standard",
+      fromRelease: true,
+      limits: { memoryBytes: 4 * GIB }
     });
   });
 

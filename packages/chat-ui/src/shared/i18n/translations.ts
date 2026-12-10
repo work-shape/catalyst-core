@@ -43,6 +43,7 @@ import { connections } from "./connections";
 import { conversation } from "./conversation";
 import { dataStores } from "./data-stores";
 import { dock } from "./dock";
+import { executionProfiles } from "./execution-profiles";
 import { feedback } from "./feedback";
 import { files } from "./files";
 import { guardrailAnswers } from "./guardrail-answers";
@@ -140,6 +141,7 @@ export const translations = combineTranslations(access)
   .and(conversation)
   .and(dataStores)
   .and(dock)
+  .and(executionProfiles)
   .and(feedback)
   .and(files)
   .and(guardrailAnswers)
