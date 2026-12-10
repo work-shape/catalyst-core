@@ -4,6 +4,7 @@ import {
   JobLeaseLostError,
   JobWithdrawnError,
   StoreBackedAuditRecorder,
+  asRuntimeUnitId,
   asWorkspaceCommandId,
   claimSubjectRow,
   defineJobHandler,
@@ -27,6 +28,7 @@ import {
   runWorkspaceCommandJob,
   workspaceCommandJobOptions
 } from "./workspace-command-kind";
+import { sweepRuntimeUnitsJob, sweepRuntimeUnitsSchedule } from "./box/runtime-unit-sweep";
 import type { LocalWorkspaceCommandRunner } from "./workspace-command-runner";
 import {
   emitWorkspaceCommandTelemetry,
@@ -70,7 +72,7 @@ export interface WorkspaceCommandJobs {
   schedules: JobSchedule[];
 }
 
-type CommandJob = Job<{ commandId: string }>;
+type CommandJob = Job<{ commandId: string; unitId?: string }>;
 
 /**
  * The command worker's side of the job executor. `workspace.command` takes its row by id, runs
@@ -82,6 +84,7 @@ export function createWorkspaceCommandJobs(
   options: WorkspaceCommandJobsOptions
 ): WorkspaceCommandJobs {
   const commands = new WorkspaceCommandJobRun(options);
+  const { boxes } = options.runner;
   return {
     handlers: [
       defineJobHandler({
@@ -125,14 +128,29 @@ export function createWorkspaceCommandJobs(
         kind: cleanWorkspaceCommandTempStateJob,
         slots: 1,
         run: (job) => commands.cleanTempState(job)
-      })
+      }),
+      // This worker alone holds the engine of the boxes, so it is the one that sweeps them.
+      ...(boxes
+        ? [
+            defineJobHandler({
+              kind: sweepRuntimeUnitsJob,
+              slots: 1,
+              async run(job, control) {
+                const swept = await boxes.sweep(job.clientInstanceId, control.logger);
+                if (swept.ended + swept.stopped + swept.strays + swept.failed > 0)
+                  control.logger.info({ ...swept }, "Swept the boxes of agent steps");
+              }
+            })
+          ]
+        : [])
     ],
     schedules: [
       adoptWorkspaceCommandsSchedule,
       defineSchedule({
         kind: cleanWorkspaceCommandTempStateJob,
         every: options.tempStateCleanupIntervalMs ?? DEFAULT_TEMP_STATE_CLEANUP_INTERVAL_MS
-      })
+      }),
+      ...(boxes ? [sweepRuntimeUnitsSchedule] : [])
     ]
   };
 }
@@ -192,7 +210,7 @@ class WorkspaceCommandJobRun {
         return;
       }
       await this.recordRunningCommand(command);
-      await this.runUntilEnded(command, control);
+      await this.runUntilEnded(command, control, job.payload.unitId);
     } catch (error: unknown) {
       // The store refuses a row that this attempt no longer holds. When the row is ended, a
       // worker of the previous release ended it, and that is no failure of the job. A row that
@@ -260,7 +278,11 @@ class WorkspaceCommandJobRun {
    * request shows on the row, when the worker stops and when the job's lease is lost; the
    * process group ends with it.
    */
-  private async runUntilEnded(command: WorkspaceCommand, control: JobControl): Promise<void> {
+  private async runUntilEnded(
+    command: WorkspaceCommand,
+    control: JobControl,
+    unitId: string | undefined
+  ): Promise<void> {
     const abort = new AbortController();
     const watch = new AbortController();
     const onJobAborted = () => {
@@ -276,7 +298,8 @@ class WorkspaceCommandJobRun {
     try {
       await this.runner.runClaimedCommand(command, {
         signal: abort.signal,
-        transaction: control.transaction
+        transaction: control.transaction,
+        ...(unitId ? { unitId: asRuntimeUnitId(unitId) } : {})
       });
     } finally {
       control.signal.removeEventListener("abort", onJobAborted);

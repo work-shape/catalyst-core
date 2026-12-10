@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineProvider } from "@work-shape/catalyst-core";
+import { DEFAULT_BOX_SLOTS } from "../box/box-profile";
 import { DockerWorkspaceCommandProcessExecutor } from "../docker-workspace-command-runner";
 
 const dockerSandboxConfigSchema = z.object({
@@ -11,6 +12,8 @@ const dockerSandboxConfigSchema = z.object({
     .positive()
     .default(4 * 1024 * 1024 * 1024),
   pidsLimit: z.number().int().positive().default(128),
+  /** How many boxes of agent steps run at once (agent-workspace.md, Slots). */
+  boxSlots: z.number().int().positive().default(DEFAULT_BOX_SLOTS),
   /**
    * A network endpoint of a Docker engine on another host. With it the entry must state a
    * `region`. A socket path or any other host path is not accepted: absent means the Docker
@@ -41,7 +44,8 @@ export const dockerSandboxProvider = defineProvider({
       readOnlyRootFilesystem: true,
       cpuCount: config.cpuCount,
       memoryBytes: config.memoryBytes,
-      pidsLimit: config.pidsLimit
+      pidsLimit: config.pidsLimit,
+      boxSlots: config.boxSlots
     });
   },
   async check(executor, { signal }) {
@@ -55,6 +59,7 @@ export const dockerSandboxProvider = defineProvider({
       cpuCount: config.cpuCount,
       memoryBytes: config.memoryBytes,
       pidsLimit: config.pidsLimit,
+      boxSlots: config.boxSlots,
       ...(config.endpoint ? { endpointHost: new URL(config.endpoint).host } : {})
     };
   }

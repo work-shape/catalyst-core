@@ -2,6 +2,7 @@ import {
   ENDED_AGENT_RUN_STATUSES,
   WORKSPACE_COMMAND_STATUSES
 } from "@work-shape/catalyst-asset-schemas";
+import type { RuntimeUnitId } from "./box-provider";
 import type { ManagedArtifactImagePagesPreview, SubjectRowClaim } from "./files";
 import type {
   AgentRunId,
@@ -21,14 +22,36 @@ import type { ToolExecutionContext } from "./tool-execution";
 export type ExecutionWorkspaceStatus = "active" | "deleted";
 
 /**
- * What a file or command tool addresses its workspace by. The Execution Workspace of a
- * conversation is the only kind today.
+ * What a file or command tool addresses its workspace by: the Execution Workspace of a
+ * conversation, or a box (agent-workspace.md) whose files that workspace records. An agent
+ * step's commands run in a box; a chat's run in a fresh container each.
  */
-export type WorkspaceHandle = { kind: "execution_workspace"; id: ExecutionWorkspaceId };
+export type WorkspaceHandle = ExecutionWorkspaceHandle | BoxWorkspaceHandle;
 
-/** The workspace record's conversation is attribution and retention, never the address. */
-export interface ResolvedWorkspaceHandle {
-  readonly handle: WorkspaceHandle;
+export interface ExecutionWorkspaceHandle {
+  kind: "execution_workspace";
+  id: ExecutionWorkspaceId;
+}
+
+export interface BoxWorkspaceHandle {
+  kind: "box";
+  unitId: RuntimeUnitId;
+  executionWorkspaceId: ExecutionWorkspaceId;
+}
+
+/** The Execution Workspace whose manifest records the files of a handle. */
+export function executionWorkspaceIdOf(handle: WorkspaceHandle): ExecutionWorkspaceId {
+  return handle.kind === "box" ? handle.executionWorkspaceId : handle.id;
+}
+
+/**
+ * The workspace record's conversation is attribution and retention, never the address. A file
+ * tool's handle is the Execution Workspace; only a command's may be a box.
+ */
+export interface ResolvedWorkspaceHandle<
+  Handle extends WorkspaceHandle = ExecutionWorkspaceHandle
+> {
+  readonly handle: Handle;
   readonly conversationId: ConversationId;
 }
 
@@ -110,6 +133,11 @@ export interface WorkspaceCommandOutput {
   promotedArtifacts: WorkspaceCommandPromotedArtifact[];
   projectFileChanges?: ProjectCommandFileChange[];
   projectFileWarnings?: string[];
+  /**
+   * What a command in a box tells the agent beside its output: that its box started again
+   * without the packages it had, or which files it left that the workspace does not record.
+   */
+  boxNotes?: string[];
   truncated: {
     stdout: boolean;
     stderr: boolean;

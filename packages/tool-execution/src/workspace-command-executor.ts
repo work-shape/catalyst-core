@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import type { WorkspaceCommand } from "@work-shape/catalyst-core";
+import type { BoxProvider, WorkspaceCommand } from "@work-shape/catalyst-core";
 
 export const DEFAULT_WORKSPACE_COMMAND_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 export const DEFAULT_WORKSPACE_COMMAND_SHELL = "/bin/bash";
@@ -153,7 +153,18 @@ export interface ProcessResult {
   outOfMemory?: boolean;
 }
 
+/** The boxes a sandbox runs for agent steps, beside its command per container. */
+export interface SandboxBoxes {
+  provider: BoxProvider;
+  /** How many boxes of the instance run at once. */
+  slots: number;
+  /** The image every box starts from. */
+  image: string;
+}
+
 export interface WorkspaceCommandProcessExecutor {
+  /** The boxes of agent steps. A sandbox without them runs every command on its own. */
+  readonly boxes?: SandboxBoxes;
   /**
    * Where the command sees `dataDirectories`. Missing for a sandbox that runs the command as a
    * process of its worker: the command then sees the worker's own paths.
@@ -176,7 +187,17 @@ export interface WorkspaceCommandProcessExecutor {
 }
 
 export class LocalWorkspaceCommandProcessExecutor implements WorkspaceCommandProcessExecutor {
-  constructor(private readonly options: { shellPath?: string } = {}) {}
+  readonly boxes?: SandboxBoxes;
+
+  constructor(
+    private readonly options: {
+      shellPath?: string;
+      /** Directories that stand in for boxes: for development, with no isolation. */
+      boxes?: { provider: BoxProvider; slots: number };
+    } = {}
+  ) {
+    if (options.boxes) this.boxes = { ...options.boxes, image: "local" };
+  }
 
   async execute(input: WorkspaceCommandProcessInput): Promise<ProcessResult> {
     await mkdir(input.tempDirectory, { recursive: true });

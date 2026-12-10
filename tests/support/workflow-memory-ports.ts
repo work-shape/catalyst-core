@@ -242,6 +242,9 @@ export const unusedPlatformStores: PlatformStores = {
   get toolCodeCalls() {
     return unsupported();
   },
+  get runtimeUnits() {
+    return unsupported();
+  },
   transaction: unsupported,
   readSnapshot: unsupported,
   get close() {

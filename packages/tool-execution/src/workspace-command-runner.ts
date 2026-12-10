@@ -10,6 +10,8 @@ import {
   type WorkspaceCommandError,
   type WorkspaceCommandOutput,
   type WorkspaceCommandPromotedArtifact,
+  type RuntimeUnitId,
+  type RuntimeUnitsStore,
   type SkillFolderReader,
   type WorkspaceFile
 } from "@work-shape/catalyst-core";
@@ -18,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { BoxCommands } from "./box/box-commands";
 import { readToolExecutionEnv } from "./env";
 import { ProjectFolderMounts, type PreparedProjectFolder } from "./project-folder-mount";
 import {
@@ -103,6 +106,11 @@ export interface LocalWorkspaceCommandRunnerOptions {
    */
   skillFolders?: SkillFolderReader;
   projectFolders?: ProjectCommandFolderPort;
+  /**
+   * The runtime table. With it, and a sandbox that runs boxes, a command queued for a box runs
+   * in it; without it such a command fails.
+   */
+  runtimeUnits?: RuntimeUnitsStore;
   now?: () => string;
 }
 
@@ -132,6 +140,8 @@ export interface RunClaimedWorkspaceCommandOptions {
    * written inside it, so a job that lost its lease records nothing.
    */
   transaction?: JobControl["transaction"];
+  /** The box the command was queued for: an agent step's commands run in its run's box. */
+  unitId?: RuntimeUnitId;
 }
 
 export class LocalWorkspaceCommandRunner {
@@ -148,6 +158,8 @@ export class LocalWorkspaceCommandRunner {
   private readonly activeExecutionDirectories = new Set<string>();
   private readonly skillFolderCache?: SkillFolderCache;
   private readonly projectFolders?: ProjectFolderMounts;
+  /** The commands of agent steps, each in its run's box. */
+  readonly boxes?: BoxCommands;
 
   constructor(options: LocalWorkspaceCommandRunnerOptions) {
     this.store = options.store;
@@ -174,6 +186,20 @@ export class LocalWorkspaceCommandRunner {
           reader: options.skillFolders
         })
       : undefined;
+    const sandboxBoxes = this.processExecutor.boxes;
+    this.boxes =
+      sandboxBoxes && options.runtimeUnits
+        ? new BoxCommands({
+            stores: this.store,
+            runtimeUnits: options.runtimeUnits,
+            byteStore: this.byteStore,
+            provider: sandboxBoxes.provider,
+            slots: sandboxBoxes.slots,
+            image: sandboxBoxes.image,
+            telemetry: this.telemetry,
+            now: this.now
+          })
+        : undefined;
   }
 
   async runClaimedCommand(
@@ -296,6 +322,7 @@ export class LocalWorkspaceCommandRunner {
     command: WorkspaceCommand,
     options: RunClaimedWorkspaceCommandOptions
   ): Promise<CommandExecutionResult> {
+    if (options.unitId) return this.executeBoxCommand(command, options.unitId, options.signal);
     let hydrated: HydratedWorkspace | undefined;
     let processResult: ProcessResult | undefined;
     let changedFiles: WorkspaceCommandChangedFile[] = [];
@@ -421,6 +448,30 @@ export class LocalWorkspaceCommandRunner {
           await rm(hydrated.executionDirectory, { recursive: true, force: true });
         }
       }
+    }
+  }
+
+  /** A command of an agent step, in its run's box. */
+  private async executeBoxCommand(
+    command: WorkspaceCommand,
+    unitId: RuntimeUnitId,
+    signal: AbortSignal | undefined
+  ): Promise<CommandExecutionResult> {
+    try {
+      if (!this.boxes)
+        throw new WorkspaceRunnerFailure(
+          "WORKSPACE_BOX_UNAVAILABLE",
+          "This worker's sandbox runs no boxes, so the agent step's command did not run.",
+          "runner_error"
+        );
+      const workspace = await this.requireWorkspace(command);
+      return await this.boxes.run(command, workspace, unitId, {
+        ...(signal ? { signal } : {}),
+        skills: () => this.acquireSkillFolders(command)
+      });
+    } catch (error) {
+      const failure = toWorkspaceCommandError(error);
+      return { error: failure, ...(failure.category === "cancelled" ? { cancelled: true } : {}) };
     }
   }
 
@@ -757,6 +808,7 @@ function terminalCommandAuditMetadata(command: WorkspaceCommand): JsonObject {
     durationMs: command.output?.durationMs ?? null,
     changedFileCount: command.output?.changedFiles.length ?? 0,
     promotedArtifactCount: command.output?.promotedArtifacts.length ?? 0,
+    ...(command.output?.boxNotes ? { boxNoteCount: command.output.boxNotes.length } : {}),
     ...(command.output?.projectFileChanges
       ? {
           projectFileChanges: command.output.projectFileChanges.map((change) => ({

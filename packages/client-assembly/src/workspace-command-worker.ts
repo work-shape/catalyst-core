@@ -50,7 +50,11 @@ import {
   createInstancePageBuildJobs,
   requireFilesStore
 } from "./pages";
-import { assertSandboxMemoryFitsHost, sandboxMemoryTerms } from "./sandbox-memory";
+import {
+  assertSandboxMemoryFitsHost,
+  runsAgentStepsInBoxes,
+  sandboxMemoryTerms
+} from "./sandbox-memory";
 import {
   WORKFLOW_CODE_JOB_KIND,
   WORKFLOW_CODE_SWEEP_JOB_KIND,
@@ -176,7 +180,9 @@ export async function createClientInstanceWorkspaceCommandWorker(
     auditRecorder,
     telemetry,
     skillFolders,
-    projectFolders
+    projectFolders,
+    // The boxes of agent steps, which this worker alone starts, runs and sweeps.
+    ...(runsAgentStepsInBoxes(config, modules) ? { runtimeUnits: store.runtimeUnits } : {})
   });
   const workerId = env.WORKSPACE_COMMAND_WORKER_ID;
   const commandJobs = createWorkspaceCommandJobs({

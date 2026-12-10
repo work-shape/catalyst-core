@@ -228,6 +228,10 @@ export const workspaceExecOutputSchema = z.object({
   changedFiles: z.array(changedFileOutputSchema),
   promotedArtifacts: z.array(promotedArtifactOutputSchema),
   projectFileWarnings: z.array(z.string()).optional(),
+  /** What the agent must know of its box: that it started again, or a file it did not save. */
+  boxNotes: z.array(z.string()).optional(),
+  /** How the command ended where a limit or its box ended it. */
+  error: z.object({ code: z.string(), message: z.string() }).optional(),
   projectFileChanges: z
     .array(
       z.object({

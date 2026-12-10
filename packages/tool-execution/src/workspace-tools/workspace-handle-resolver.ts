@@ -1,17 +1,28 @@
 import {
+  type AgentRunStore,
   type ConversationId,
+  type ExecutionWorkspaceHandle,
   type ExecutionWorkspaceMetadataStore,
   type ISODateString,
+  type ResolvedWorkspaceHandle,
+  type RuntimeUnitsStore,
   type ToolExecutionContext,
   type WorkspaceHandle,
   type WorkspaceHandleResolver,
   getRuntimeSubjectUserId
 } from "@work-shape/catalyst-core";
+import { STANDARD_BOX_PROFILE } from "../box/box-profile";
+
+/** What gives an agent step's commands a box. Without it every command runs on its own. */
+export interface WorkspaceBoxStores {
+  agentRuns: Pick<AgentRunStore, "getAgentRun">;
+  runtimeUnits: Pick<RuntimeUnitsStore, "ensureAgentBoxUnit">;
+}
 
 /** The conversation of a call and its workspace, when it has one. */
 interface ExistingWorkspaceLookup {
   conversationId: ConversationId;
-  handle?: WorkspaceHandle;
+  handle?: ExecutionWorkspaceHandle;
 }
 
 export interface ExecutionWorkspaceHandleResolver extends WorkspaceHandleResolver {
@@ -27,13 +38,48 @@ export interface ExecutionWorkspaceHandleResolver extends WorkspaceHandleResolve
   callOf(
     context: ToolExecutionContext
   ): { conversationId: ConversationId; agentRunId: string } | undefined;
+  /**
+   * The workspace a command runs in: for an agent step's run its box (agent-workspace.md),
+   * whose unit is written here at its first command; for any other run the conversation's
+   * Execution Workspace, as `resolveWorkspaceHandle` answers.
+   */
+  resolveCommandHandle(
+    context: ToolExecutionContext
+  ): Promise<ResolvedWorkspaceHandle<WorkspaceHandle> | undefined>;
 }
 
 export function createExecutionWorkspaceHandleResolver(options: {
   store: ExecutionWorkspaceMetadataStore;
   now: () => ISODateString;
+  boxes?: WorkspaceBoxStores;
 }): ExecutionWorkspaceHandleResolver {
-  return {
+  const resolver: ExecutionWorkspaceHandleResolver = {
+    async resolveCommandHandle(context) {
+      const resolved = await resolver.resolveWorkspaceHandle(context);
+      const agentRunId = context.toolRequest?.agentRunId;
+      if (!resolved || !options.boxes || !agentRunId) return resolved;
+      const run = await options.boxes.agentRuns.getAgentRun({
+        clientInstanceId: context.clientInstanceId,
+        runId: agentRunId
+      });
+      // Only an agent step's own run works in a box: a chat, and a subagent it starts, do not.
+      if (!run?.workflowStepRunId) return resolved;
+      const now = options.now();
+      const profile = STANDARD_BOX_PROFILE;
+      const unit = await options.boxes.runtimeUnits.ensureAgentBoxUnit({
+        clientInstanceId: context.clientInstanceId,
+        ownerAgentRunId: run.id,
+        profileName: profile.name,
+        networkMode: "none",
+        expiresAt: new Date(Date.parse(now) + profile.lifetimeSeconds * 1000).toISOString(),
+        idleTimeoutSeconds: profile.idleTimeoutSeconds,
+        now
+      });
+      return {
+        handle: { kind: "box", unitId: unit.id, executionWorkspaceId: resolved.handle.id },
+        conversationId: resolved.conversationId
+      };
+    },
     async resolveWorkspaceHandle(context) {
       const conversationId = context.toolRequest?.conversationId;
       if (!conversationId) {
@@ -70,4 +116,5 @@ export function createExecutionWorkspaceHandleResolver(options: {
       };
     }
   };
+  return resolver;
 }

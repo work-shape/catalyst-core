@@ -1,5 +1,6 @@
 import type {
   ConversationId,
+  ExecutionWorkspaceHandle,
   ExecutionWorkspaceId,
   ResolvedWorkspaceHandle,
   ToolExecutionContext,
@@ -13,7 +14,7 @@ export async function findWorkspaceFile(
   deps: WorkspaceToolDependencies,
   context: ToolExecutionContext,
   filePath: string
-): Promise<ValidationResult<{ file: WorkspaceFile; handle: WorkspaceHandle }>> {
+): Promise<ValidationResult<{ file: WorkspaceFile; handle: ExecutionWorkspaceHandle }>> {
   const workspace = await resolveWorkspaceHandle(deps, context);
   if (workspace.status === "failed") {
     return workspace;
@@ -108,4 +109,16 @@ export async function resolveWorkspaceHandle(
     status: "success",
     value: workspace
   };
+}
+
+/** The workspace a command runs in: an agent step's box, or the Execution Workspace. */
+export async function resolveCommandHandle(
+  deps: WorkspaceToolDependencies,
+  context: ToolExecutionContext
+): Promise<ValidationResult<ResolvedWorkspaceHandle<WorkspaceHandle>>> {
+  const workspace = await deps.workspaces.resolveCommandHandle(context);
+  if (!workspace) {
+    return failedValidationResult("Workspace tools require an active tool request");
+  }
+  return { status: "success", value: workspace };
 }

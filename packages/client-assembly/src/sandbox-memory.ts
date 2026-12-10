@@ -2,6 +2,11 @@ import { totalmem } from "node:os";
 import { AppError, type Logger, type ModuleSnapshot } from "@work-shape/catalyst-core";
 import type { ClientInstanceConfig } from "@work-shape/catalyst-config-schema";
 import type { ClientInstanceEnv } from "./env";
+import {
+  boxMemoryBytes,
+  DEFAULT_BOX_SLOTS,
+  STANDARD_BOX_PROFILE
+} from "@work-shape/catalyst-tool-execution";
 import { TOOL_CODE_CALL_SLOTS } from "./tool-code-calls";
 
 // The command worker starts every sandbox of an instance: the containers of agent commands,
@@ -31,6 +36,27 @@ const gib = (bytes: number) => `${(bytes / GIB).toFixed(2)} GiB`;
 function positive(raw: string | undefined): number | undefined {
   const value = Number(raw);
   return raw !== undefined && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+/**
+ * Whether an agent step's commands run in a box (agent-workspace.md): where the instance runs
+ * Workflows, whose agent steps they are, in a sandbox that runs boxes. Both the process that
+ * resolves a step's command and the command worker that runs it decide by this.
+ */
+export function runsAgentStepsInBoxes(
+  config: ClientInstanceConfig,
+  modules: Pick<ModuleSnapshot, "isEnabled">
+): boolean {
+  const provider = config.infrastructure.sandbox?.provider;
+  return modules.isEnabled("workflows") && (provider === "docker" || provider === "local");
+}
+
+/** The slots of the boxes of agent steps: `infrastructure.sandbox.boxSlots`, or two. */
+function boxSlotsOf(config: ClientInstanceConfig): number {
+  const slots = config.infrastructure.sandbox?.boxSlots;
+  return typeof slots === "number" && Number.isInteger(slots) && slots > 0
+    ? slots
+    : DEFAULT_BOX_SLOTS;
 }
 
 /**
@@ -73,6 +99,14 @@ export function sandboxMemoryTerms(input: {
         "min(workflows.stepSlots, workflows.codeSteps.slots)",
         "workflows.codeSteps.memoryBytes"
       ]
+    });
+  }
+  if (runsAgentStepsInBoxes(config, modules)) {
+    terms.push({
+      kind: "boxes of agent steps",
+      slots: boxSlotsOf(config),
+      memoryBytes: boxMemoryBytes(STANDARD_BOX_PROFILE),
+      settings: ["infrastructure.sandbox.boxSlots", "the standard box profile's memory and disk"]
     });
   }
   // Tools belong to no module: the worker always serves code tools, with a code step's memory.

@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { lchown, readdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { isMountableSkillName, SKILL_MOUNT_ROOT } from "@work-shape/catalyst-core";
+import {
+  BOX_COMMAND_ENV_KEYS,
+  isMountableSkillName,
+  SKILL_MOUNT_ROOT
+} from "@work-shape/catalyst-core";
+import { DockerBoxProvider } from "./box/docker-box-provider";
 import { WorkspaceRunnerFailure } from "./workspace-command-errors";
 import {
   DEFAULT_WORKSPACE_COMMAND_SHELL,
@@ -10,19 +15,15 @@ import {
   SANDBOX_SOURCE_DIRECTORY,
   runSpawnedProcess,
   type ProcessResult,
+  type SandboxBoxes,
   type SandboxSkillFolder,
   type WorkspaceCommandProcessExecutor,
   type WorkspaceCommandProcessInput,
   type WorkspaceWriteQuota
 } from "./workspace-command-executor";
 
-const SANDBOX_ENV_KEYS = new Set([
-  "HOME",
-  "PATH",
-  "TMPDIR",
-  "WORKSPACE_DIR",
-  "CATALYST_MAX_WORKSPACE_BYTES"
-]);
+// A command's environment holds what a box command's may: the same five keys.
+const SANDBOX_ENV_KEYS = BOX_COMMAND_ENV_KEYS;
 // Ends the version call of a check whose caller never aborts it. A provider check aborts it
 // earlier, after `PROVIDER_CHECK_TIMEOUT_MS`.
 const ENGINE_CHECK_TIMEOUT_SECONDS = 10;
@@ -102,6 +103,8 @@ export interface DockerWorkspaceCommandProcessExecutorOptions {
   createContainerName?: (input: WorkspaceCommandProcessInput) => string;
   /** Who commands are in the container. Absent means `resolveRunnerUser()`. Root is refused. */
   runnerUser?: RunnerUser;
+  /** How many boxes of agent steps run at once. Absent means no boxes. */
+  boxSlots?: number;
   /**
    * Whether an agent's command that comes with a `writeQuota` writes into a file system in
    * memory of that size instead of the worker's directories. On by default. Off only for tests
@@ -151,6 +154,7 @@ export interface DockerRunInvocation {
 
 export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandProcessExecutor {
   readonly dataPaths = SANDBOX_DATA_DIRECTORIES;
+  readonly boxes?: SandboxBoxes;
   readonly mountsSkillFolders = true;
   readonly mountsProjectFolder = true;
   private readonly options: Required<
@@ -193,6 +197,15 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
       writeQuota: options.writeQuota ?? true
     };
     assertNotRoot(this.options.runnerUser);
+    if (options.boxSlots !== undefined)
+      this.boxes = {
+        provider: new DockerBoxProvider({
+          dockerPath: this.options.dockerPath,
+          endpoint: options.endpoint
+        }),
+        slots: options.boxSlots,
+        image: options.image
+      };
   }
 
   /**

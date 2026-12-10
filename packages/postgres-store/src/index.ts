@@ -1,3 +1,4 @@
+import { createPostgresRuntimeUnitsStore } from "./postgres-runtime-unit-operations";
 import { createPostgresToolCodeCallsStore } from "./postgres-tool-code-call-operations";
 import { feedbackOperations } from "./postgres-feedback-operations";
 import { createPostgresPlatformReportStore } from "./postgres-platform-report-operations";
@@ -227,6 +228,7 @@ function bindStores(
     projects: createPostgresProjectStore(db),
     projectFiles: createPostgresProjectFileStore(db),
     toolCodeCalls: createPostgresToolCodeCallsStore(db),
+    runtimeUnits: createPostgresRuntimeUnitsStore(db),
     transaction: (fn) => transact((_tx, stores) => fn(stores)),
     // Under read committed every statement reads its own moment; repeatable read gives the
     // whole transaction the moment of its first read. Only the outermost transaction sets it.
