@@ -40,7 +40,8 @@ export interface ConnectorEventSubject {
   terminalAt?: string;
   refusedWorkflowIds?: string[];
 }
-/** Poll cadence is shared policy, not event identity. Settle is normalized by the publisher. */
+/** Canonical identity, hashed by persistence. Poll cadence is shared policy, not identity;
+ * settle is normalized by the publisher. Core's root remains browser-safe. */
 export function connectorEventWatchKey(
   connectionId: string,
   event: string,

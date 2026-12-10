@@ -46,6 +46,11 @@ async function ready(settle: ConnectorEventSettle = { quietSeconds: 120 }) {
     await sql`insert into config_assets (id,client_instance_id,kind,name,status,active_revision_id,published_revision_id,created_at,updated_at) values (${id},${clientInstanceId},${kind},${id},'active',${id + "-revision"},${id + "-revision"},${start},${start})`;
     await sql`insert into config_asset_revisions (id,client_instance_id,asset_id,revision,operation,config,global_version,created_at) values (${id + "-revision"},${clientInstanceId},${id},1,'put',${sql.json(kind === "connection" ? { name: id, enabled: true, credentialMode: "shared" } : { name: id })},1,${start})`;
   }
+  await stores.workflowNotices.recordPublisher({
+    clientInstanceId,
+    revisionId: "flow-revision",
+    userId: owner.id
+  });
   const [watch] = await stores.transaction((s) =>
     s.connectorEvents.replaceWorkflowWatches({
       clientInstanceId,
