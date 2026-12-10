@@ -62,8 +62,8 @@ export const executionProfileSchema = z.object({
   limits: executionProfileLimitsSchema,
   network: executionProfileNetworkSchema,
   packages: executionProfilePackagesSchema,
-  /** `release` for `standard`, which nobody changes or deletes. */
-  origin: z.enum(["release", "instance"]),
+  /** `standard`, which the release ships and nobody changes or deletes. */
+  fromRelease: z.boolean(),
   revision: z.number().int(),
   /** Every `host:port` a box of the profile reaches: the rules and the mirrors' hosts. */
   hosts: z.array(z.string()),

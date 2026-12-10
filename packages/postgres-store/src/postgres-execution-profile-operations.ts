@@ -11,7 +11,7 @@ function mapProfile(row: typeof executionProfiles.$inferSelect): ExecutionProfil
   return {
     ...row.definition,
     name: row.name,
-    origin: "instance",
+    fromRelease: false,
     revision: row.revision,
     updatedAt: row.updatedAt.toISOString(),
     updatedBy: row.updatedBy

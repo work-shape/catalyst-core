@@ -958,7 +958,7 @@ function networkedProfiles(memoryBytes: number): ExecutionProfileResolver {
           name === "packages"
             ? {
                 name,
-                origin: "instance" as const,
+                fromRelease: false,
                 revision: 1,
                 image: "runner",
                 limits: {},

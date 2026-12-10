@@ -45,13 +45,17 @@ export type EgressRefusalReason =
   | ClientHelloRefusal
   | "timeout";
 
+/** How a tunnel ended: passed through, refused by a rule or a check, or failed upstream. */
+export const EGRESS_TUNNEL_OUTCOMES = ["allowed", "refused", "failed"] as const;
+export type EgressTunnelOutcome = (typeof EGRESS_TUNNEL_OUTCOMES)[number];
+
 /** One line of the sidecar's log: a tunnel and how it ended. Never a path, header or byte. */
 export interface EgressTunnelRecord {
   /** Counts up from one per sidecar, so a reader skips what it has read. */
   seq: number;
   host: string;
   port: number;
-  outcome: "allowed" | "refused" | "failed";
+  outcome: EgressTunnelOutcome;
   reason?: EgressRefusalReason | "upstream_unreachable";
   up: number;
   down: number;

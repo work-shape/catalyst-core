@@ -91,7 +91,7 @@ describe("execution profiles", () => {
     });
     expect(put.json()).toMatchObject({
       name: "packages",
-      origin: "instance",
+      fromRelease: false,
       revision: 1,
       hosts: ["files.pythonhosted.org:443", "*.example.org:8443", "pypi.org:443"]
     });
