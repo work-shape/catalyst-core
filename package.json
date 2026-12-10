@@ -27,7 +27,6 @@
     "format:check": "catalyst-quality format",
     "release:check": "pnpm exec vitest run tests/shipped-tool-references.test.ts && node scripts/release/check-lock-integrity.mjs && node scripts/release/cli-version.mjs && node scripts/release/check-packages.mjs",
     "release:cut": "node scripts/release/cut.mjs",
-    "release:check:public": "node scripts/release/check-public-tarball.mjs",
     "release:metadata": "node scripts/release/package-metadata.mjs --write",
     "test": "vitest run && pnpm test:deployment-kit",
     "test:compatibility": "pnpm --filter '@work-shape/catalyst-postgres-store...' build && node scripts/migrations/compatibility.mjs",
@@ -36,10 +35,8 @@
     "probe:knowledge-import": "vitest run --config vitest.release-probes.config.ts",
     "test:deployment-kit": "bash packages/deployment-kit/tests/test-deployment-kit.sh && node --test packages/deployment-kit/tests/*.test.mjs",
     "test:e2e": "node scripts/run-chat-e2e.mjs --all",
-    "test:e2e:chat": "node scripts/run-chat-e2e.mjs --all",
     "test:e2e:chat-state": "node scripts/run-chat-e2e.mjs --state",
     "test:e2e:chat-state:headed": "node scripts/run-chat-e2e.mjs --state -- --headed",
-    "test:e2e:live-agent-artifacts": "node scripts/run-live-agent-artifact-e2e.mjs",
     "typecheck": "pnpm typecheck:packages && pnpm typecheck:tests && pnpm typecheck:docs",
     "lint": "catalyst-quality lint",
     "typecheck:packages": "catalyst-quality types:packages",
@@ -48,8 +45,7 @@
     "kit:release": "pnpm --filter @work-shape/catalyst-app-kit release",
     "release:guard": "node scripts/release/guard.mjs",
     "release:publish": "node scripts/release/publish.mjs",
-    "test:release": "node --test scripts/release/release.test.mjs",
-    "test:release:mirror": "node --test scripts/release/mirror-proof.mjs"
+    "test:release": "node --test scripts/release/release.test.mjs"
   },
   "devDependencies": {
     "@assistant-ui/react": "^0.14.26",

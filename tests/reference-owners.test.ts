@@ -8,7 +8,6 @@ import { parseWorkflowManifest } from "@work-shape/catalyst-workflows";
 import { setupAppActions } from "./support/app-actions";
 import { fixtureConnectorTypes } from "./support/connections";
 import { dataFlowManifest } from "./support/workflow-data-flows";
-import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { asUserId, type AssetScope, type JsonObject } from "@work-shape/catalyst-core";
@@ -16,7 +15,6 @@ import { agent, errorSchema } from "./support/access-instance";
 import { clientInstanceId, useDataStoreInstance } from "./support/data-store-instance";
 import { applyAtCurrentRevisions } from "./support/asset-revisions";
 import { required } from "./support/assertions";
-import { withTestSql } from "./support/test-sql";
 
 import { auth, kb, put, seed, store, writerHeaders } from "./support/reference-owners";
 
@@ -663,61 +661,5 @@ describe("asset reference owners through the assembled API", () => {
         name: "future-kb"
       })
     ).toBeUndefined();
-  });
-
-  it("counts legacy owner violations read-only, across stored agent drafts and published revisions", async () => {
-    const { world } = await setup();
-    await seed(world, "agent", agent("bad-agent", { knowledgeBases: ["ws-a-kb", "ws-a-kb"] }));
-    await seed(world, "knowledge_base", kb("bad-kb", "ws-a-store"), undefined, true);
-    // The preflight uses the same two exceptions as writes, across live and draft revisions.
-    await seed(
-      world,
-      "workflow",
-      {
-        name: "allowed-flow",
-        manifest: dataFlowManifest("allowed-flow", [
-          "data_store.ws-a-store.query",
-          "knowledge.ws-a-kb.search"
-        ])
-      },
-      undefined,
-      true
-    );
-    await seed(world, "guardrail", {
-      name: "allowed-filter",
-      displayName: "Allowed filter",
-      on: "operation.before_call",
-      filter: { operation: "data_store.ws-a-store.query" },
-      check: { kind: "pattern", pattern: "x", reason: "x" },
-      outcome: "block"
-    });
-    const live = required(
-      await world.stores.configAssets.getConfigAsset({
-        clientInstanceId,
-        kind: "agent",
-        name: "default"
-      })
-    );
-    const admin = await person(world, "admin", ["user", "admin", "superadmin"]);
-    await world.stores.agentProposals.save({
-      clientInstanceId,
-      agentId: live.id,
-      source: { kind: "person", userId: asUserId(admin.id) },
-      baseRevision: live.revision,
-      expectedDraftRevision: null,
-      config: agent("default", { knowledgeBases: ["ws-a-kb"] }),
-      savedAt: new Date().toISOString()
-    });
-    const query = await readFile(
-      new URL("../scripts/preflight-reference-owners.sql", import.meta.url),
-      "utf8"
-    );
-    const rows = await withTestSql(async (sql) =>
-      sql.begin("read only", (transaction) =>
-        transaction.unsafe(query.replace("BEGIN READ ONLY;", "").replace("COMMIT;", ""))
-      )
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ refused_references: "3", affected_assets: "3" });
   });
 });

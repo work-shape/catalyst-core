@@ -5,7 +5,7 @@ description: Package, publish and offer the public Catalyst CLI.
 
 ## For maintainers
 
-`pnpm release:check` packs the tool and reads every file of the tarball. It fails when the tarball depends on a workspace package, holds source of a private package, holds what looks like a credential or a file that stores credentials, or has no licence file. `pnpm release:check:public` runs the same check alone and then installs the tarball with npm in an empty directory.
+`pnpm release:check` packs the tool and reads every file of the tarball. It fails when the tarball depends on a workspace package, holds source of a private package, holds what looks like a credential or a file that stores credentials, or has no licence file. `node scripts/release/check-public-tarball.mjs` runs the same check alone and then installs the tarball with npm in an empty directory.
 
 The workflow `Publish public CLI` publishes the tarball to npm. It is switched off until the repository variable `PUBLISH_PUBLIC_CLI` is `true`. It refuses a commit whose version is on npm already, so each version is published once, from the commit that carries it.
 

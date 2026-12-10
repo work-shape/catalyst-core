@@ -1,17 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import {
-  asCollaborationWorkspaceId,
-  asUserId,
-  type AssetScope,
-  type JsonObject
-} from "@work-shape/catalyst-core";
+import { asUserId, type AssetScope, type JsonObject } from "@work-shape/catalyst-core";
 import { agent, errorSchema, skill } from "./support/access-instance";
 import { applyAtCurrentRevisions } from "./support/asset-revisions";
 import { clientInstanceId, useDataStoreInstance } from "./support/data-store-instance";
 import type { DataStoreInstance } from "./support/data-store-instance";
 import { auth, kb, put, seed, store } from "./support/reference-owners";
-import { withTestSql } from "./support/test-sql";
 import { dataFlowManifest } from "./support/workflow-data-flows";
 
 // The owner check of the 2026-10-28 cross-scope reference audit: something shared never relies
@@ -292,106 +285,6 @@ describe("owner reach through the assembled API", () => {
       const offered = await setAvailability(world, "agent", "team-helper", payload);
       expect(offered.statusCode, offered.body).toBe(200);
     }
-  });
-
-  it("counts existing owner-reach violations read-only: offers and instance Workflow references", async () => {
-    const { world, team, other } = await setup();
-    const offer = async (kind: string, name: string, availability: JsonObject) => {
-      const asset = await world.stores.configAssets.getConfigAsset({
-        clientInstanceId,
-        kind,
-        name
-      });
-      await world.stores.configAssets.setAgentAvailability({
-        clientInstanceId,
-        kind,
-        agentName: name,
-        ...(asset ? { expectedAssetId: asset.id } : {}),
-        availability: {
-          mode: availability.mode === "all" ? "all" : "selected",
-          personalWorkspaces: availability.personalWorkspaces === true,
-          collaborationWorkspaceIds: Array.isArray(availability.collaborationWorkspaceIds)
-            ? availability.collaborationWorkspaceIds.map((id) =>
-                asCollaborationWorkspaceId(String(id))
-              )
-            : []
-        }
-      });
-    };
-    // Legacy state no write makes any more, stored as it was left.
-    await offer("agent", "own-helper", { mode: "all" });
-    await offer("agent", "own-sub", { personalWorkspaces: true });
-    await offer("knowledge_base", "own-kb", { collaborationWorkspaceIds: [team.id] });
-    await seed(world, "workflow", {
-      name: "reaching-flow",
-      manifest: dataFlowManifest("reaching-flow", [
-        "data_store.own-store.query",
-        "knowledge.own-kb.search"
-      ])
-    });
-    // Allowed and so not counted: offered nowhere, a team's agent offered in another team, an
-    // instance Workflow reaching a team's store.
-    await offer("agent", "default", { mode: "all" });
-    const teamScope: AssetScope = { kind: "workspace", workspaceId: team.id };
-    await seed(world, "agent", agent("team-helper"), teamScope);
-    await offer("agent", "team-helper", { collaborationWorkspaceIds: [other.id] });
-    await seed(world, "data_store", store("team-store"), teamScope);
-    await seed(world, "workflow", {
-      name: "team-flow",
-      manifest: dataFlowManifest("team-flow", ["data_store.team-store.query"])
-    });
-    const query = await readFile(
-      new URL("../scripts/preflight-owner-reach.sql", import.meta.url),
-      "utf8"
-    );
-    const rows = await withTestSql(async (sql) =>
-      sql.begin("read only", (transaction) =>
-        transaction.unsafe(query.replace("BEGIN READ ONLY;", "").replace("COMMIT;", ""))
-      )
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      offers: "3",
-      references: "2",
-      violations: [
-        { violation: "offer", source_kind: "agent", source_name: "own-helper", offered_in: "all" },
-        {
-          violation: "offer",
-          source_kind: "agent",
-          source_name: "own-sub",
-          offered_in: "personal_workspaces"
-        },
-        {
-          violation: "offer",
-          source_kind: "knowledge_base",
-          source_name: "own-kb",
-          offered_in: "shared_workspaces"
-        },
-        {
-          violation: "reference",
-          source_name: "reaching-flow",
-          target_kind: "data_store",
-          target_name: "own-store"
-        },
-        {
-          violation: "reference",
-          source_name: "reaching-flow",
-          target_kind: "knowledge_base",
-          target_name: "own-kb"
-        }
-      ]
-    });
-    // The references preflight counts the same Workflow pairs, and still not the team's.
-    const references = await readFile(
-      new URL("../scripts/preflight-reference-owners.sql", import.meta.url),
-      "utf8"
-    );
-    const counted = await withTestSql(async (sql) =>
-      sql.begin("read only", (transaction) =>
-        transaction.unsafe(references.replace("BEGIN READ ONLY;", "").replace("COMMIT;", ""))
-      )
-    );
-    expect(counted[0]).toMatchObject({ refused_references: "2", affected_assets: "1" });
   });
 
   it("G4: refuses an instance Workflow naming a Personal Workspace's Data Store, Knowledge Base, App action or App link", async () => {

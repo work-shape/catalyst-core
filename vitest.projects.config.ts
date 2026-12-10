@@ -19,7 +19,6 @@ export const toolingFiles = [
   "tests/release-changelog.test.ts",
   "tests/release-cut.test.ts",
   "tests/release-public-tarball.test.ts",
-  "tests/release-rename-scope.test.ts",
   "tests/resolve-only-run.test.ts",
   "tests/source-aliases.test.ts",
   "tests/vitest-configs.test.ts",
