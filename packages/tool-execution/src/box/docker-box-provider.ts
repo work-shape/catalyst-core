@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { EGRESS_TUNNEL_OUTCOMES } from "./egress-proxy/egress-proxy";
 import {
   BoxProviderError,
   assertBoxCommandEnv,
@@ -888,7 +889,7 @@ const tunnelRecordSchema = z.object({
   seq: z.number().int(),
   host: z.string(),
   port: z.number().int(),
-  outcome: z.enum(["allowed", "refused", "failed"])
+  outcome: z.enum(EGRESS_TUNNEL_OUTCOMES)
 });
 
 /** Whether the engine's answer says the container is gone or not running. */

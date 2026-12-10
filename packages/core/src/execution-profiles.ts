@@ -57,8 +57,8 @@ export interface ExecutionProfileDefinition {
 
 export interface ExecutionProfile extends ExecutionProfileDefinition {
   name: string;
-  /** `release` for `standard`, which no admin changes or deletes. */
-  origin: "release" | "instance";
+  /** `standard`, which the release ships and no admin changes or deletes. */
+  fromRelease: boolean;
   /** Counts the profile's changes: a box's template revision, a warm pool's key. */
   revision: number;
   updatedAt?: ISODateString;
@@ -146,7 +146,7 @@ export interface ExecutionProfileRelease {
 export function standardExecutionProfile(release: ExecutionProfileRelease): ExecutionProfile {
   return {
     name: STANDARD_EXECUTION_PROFILE,
-    origin: "release",
+    fromRelease: true,
     revision: release.standardRevision,
     image: DEFAULT_EXECUTION_PROFILE_IMAGE,
     limits: { ...release.ceilings },

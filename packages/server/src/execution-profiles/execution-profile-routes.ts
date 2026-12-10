@@ -57,7 +57,7 @@ export function registerExecutionProfileRoutes(route: Route, options: ChatServer
           ? { mode: "none" }
           : { mode: "allowlist", allow: profile.network.allow.map((rule) => ({ ...rule })) },
       packages: profile.packages,
-      origin: profile.origin,
+      fromRelease: profile.fromRelease,
       revision: profile.revision,
       hosts,
       ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),

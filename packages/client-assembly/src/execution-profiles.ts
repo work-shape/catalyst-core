@@ -18,7 +18,7 @@ import { runsAgentStepsInBoxes, sandboxMemoryOf } from "./sandbox-memory";
 // unit at its first command, and the command worker that starts the box.
 
 /** `standard` within the instance's sandbox memory. */
-export function standardBoxProfileOf(config: ClientInstanceConfig): BoxProfile {
+function standardBoxProfileOf(config: ClientInstanceConfig): BoxProfile {
   return boxProfileWithin(sandboxMemoryOf(config));
 }
 
