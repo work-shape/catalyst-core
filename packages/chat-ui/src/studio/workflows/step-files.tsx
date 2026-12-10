@@ -16,11 +16,14 @@ const PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
 export function StepFiles({
   runId,
   stepRunId,
-  files
+  files,
+  truncated = false
 }: {
   runId: string;
   stepRunId: string;
   files: readonly WorkflowStepFileView[];
+  /** The step saved more files than these. */
+  truncated?: boolean;
 }) {
   const { t, locale } = useTranslation();
   return (
@@ -34,7 +37,7 @@ export function StepFiles({
             rasterImageType(file.mimeType) !== undefined && file.bytes <= PREVIEW_MAX_BYTES;
           return (
             <ListRow
-              key={file.path}
+              key={file.id}
               size="compact"
               data-step-file={file.path}
               title={file.path}
@@ -43,18 +46,40 @@ export function StepFiles({
                 ? {
                     expandable: true,
                     defaultExpanded: true,
-                    children: <StepImage runId={runId} stepRunId={stepRunId} path={file.path} />
+                    children: (
+                      <StepImage
+                        runId={runId}
+                        stepRunId={stepRunId}
+                        fileId={file.id}
+                        name={file.path}
+                      />
+                    )
                   }
                 : {})}
             />
           );
         })}
       </List>
+      {truncated ? (
+        <p className="text-caption text-muted-foreground">
+          {t("workflows.panel.stepFilesTruncated", { count: files.length })}
+        </p>
+      ) : null}
     </section>
   );
 }
 
-function StepImage({ runId, stepRunId, path }: { runId: string; stepRunId: string; path: string }) {
+function StepImage({
+  runId,
+  stepRunId,
+  fileId,
+  name
+}: {
+  runId: string;
+  stepRunId: string;
+  fileId: string;
+  name: string;
+}) {
   const { t } = useTranslation();
   const read = useWorkflowsSource().runs?.getStepFile;
   const [state, setState] = useState<
@@ -65,7 +90,7 @@ function StepImage({ runId, stepRunId, path }: { runId: string; stepRunId: strin
     const controller = new AbortController();
     let url: string | undefined;
     setState({ status: "loading" });
-    read(runId, stepRunId, path, controller.signal)
+    read(runId, stepRunId, fileId, controller.signal)
       .then((blob) => {
         if (controller.signal.aborted) return;
         url = viewerObjectUrl(blob, "image");
@@ -78,7 +103,7 @@ function StepImage({ runId, stepRunId, path }: { runId: string; stepRunId: strin
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [read, runId, stepRunId, path]);
+  }, [read, runId, stepRunId, fileId]);
   if (!read) return null;
   if (state.status === "loading") return <SkeletonList rows={2} />;
   if (state.status === "failed")
@@ -86,7 +111,7 @@ function StepImage({ runId, stepRunId, path }: { runId: string; stepRunId: strin
   return (
     <img
       src={state.url}
-      alt={path}
+      alt={name}
       className="max-h-[50dvh] w-full rounded-md border border-input object-contain"
     />
   );

@@ -63,6 +63,9 @@ RUN pnpm run build:ui \
 
 # The packages the runner and the document worker run, each with exactly the packages they
 # depend on, taken from the same install. The deployment's own code stays out of both images.
+# The runner also carries the egress proxy of boxes with network (agent-workspace.md, AW-5):
+# one file without dependencies from the installed tool-execution package, which the Docker
+# provider runs from the runner image as a box's sidecar.
 FROM deps AS packages
 
 ARG DEPLOYMENT_DIR
@@ -75,6 +78,9 @@ RUN kit=node_modules/@work-shape/catalyst-deployment-kit/docker \
   && node "$kit/copy-packages.mjs" --from . --to /opt/document-worker \
     @work-shape/catalyst-document-worker \
   && test -s /opt/catalyst/commands.tsv \
+  && proxy="$(ls -d node_modules/.pnpm/@work-shape+catalyst-tool-execution@*/node_modules/@work-shape/catalyst-tool-execution/dist/egress-proxy/sandbox-egress-proxy.js)" \
+  && test "$(printf '%s\n' "$proxy" | wc -l)" -eq 1 \
+  && install -D -m 0755 "$proxy" /opt/catalyst-egress-proxy/sandbox-egress-proxy \
   && test -d /opt/document-worker/node_modules/@work-shape/catalyst-document-worker \
   && mkdir -p "/opt/document-worker/${DEPLOYMENT_DIR}" \
   && cp -R config "/opt/document-worker/${DEPLOYMENT_DIR}/config"
@@ -302,6 +308,7 @@ FROM runner-system AS runner
 # The fixed commands of the runner: the Page build, the repository of an asset and every
 # artifact helper, linked by the names their packages declare. The build runs each once.
 COPY --from=packages /opt/catalyst /opt/catalyst
+COPY --from=packages /opt/catalyst-egress-proxy/sandbox-egress-proxy /usr/local/bin/sandbox-egress-proxy
 RUN while IFS="$(printf '\t')" read -r command file; do \
       ln -sf "$file" "/usr/local/bin/$command"; \
     done < /opt/catalyst/commands.tsv \
@@ -333,7 +340,8 @@ RUN while IFS="$(printf '\t')" read -r command file; do \
       command -v "$command" && "$command" --version || exit 1; \
     done < /opt/catalyst/commands.tsv \
   && catalyst-page-build --check \
-  && catalyst-asset-repo --check
+  && catalyst-asset-repo --check \
+  && sandbox-egress-proxy --check
 
 RUN mkdir -p /workspace /tmp \
   && chmod 1777 /workspace /tmp
@@ -351,7 +359,8 @@ RUN test "$(id -u)" = "10001" \
   && test "$HOME" = "/workspace" \
   && artifact_runtime_info --version \
   && catalyst-page-build --check \
-  && catalyst-asset-repo --check
+  && catalyst-asset-repo --check \
+  && sandbox-egress-proxy --check
 CMD ["/bin/sh"]
 
 FROM runner AS agent-workspace
@@ -364,7 +373,8 @@ FROM runner AS agent-workspace
 # every connection, and `--disable-features=EncryptedClientHello` no longer turns it off).
 # Playwright's headless launch finds `chromium` at the shell's path. Chromium takes the box's
 # proxy from HTTPS_PROXY. The image holds no profile and no credential; each Playwright launch
-# makes a fresh profile, and `chromium` makes one for a launch that names none.
+# makes a fresh profile, and `chromium` makes one for a launch that names none. The policy
+# also turns off signing in to the browser; the box's sync never saves a profile folder.
 # The Python package runs its driver with the image's Node and the Node package's
 # playwright-core instead of copies of its own.
 USER root
@@ -408,7 +418,7 @@ RUN --mount=type=cache,id=vivd-runner-apt-lists,target=/var/lib/apt/lists,sharin
   && ln -s "$NODE_PATH/playwright/node_modules/playwright-core" "$driver/package" \
   && playwright install --no-shell chromium \
   && install -d -m 0755 /etc/opt/chrome_for_testing/policies/managed \
-  && printf '%s\n' '{ "EncryptedClientHelloEnabled": false }' \
+  && printf '%s\n' '{ "EncryptedClientHelloEnabled": false, "BrowserSignin": 0 }' \
     > /etc/opt/chrome_for_testing/policies/managed/catalyst-agent-workspace.json \
   && revision="$(node -p 'require(process.env.NODE_PATH + "/playwright/node_modules/playwright-core/browsers.json").browsers.find((b) => b.name === "chromium-headless-shell").revision')" \
   && case "$(uname -m)" in x86_64) shell=chrome-headless-shell-linux64 ;; *) shell=chrome-headless-shell-linux-arm64 ;; esac \
@@ -422,6 +432,7 @@ RUN --mount=type=cache,id=vivd-runner-apt-lists,target=/var/lib/apt/lists,sharin
 USER 10001:10001
 RUN check="$(mktemp -d)" \
   && cd "$check" \
+  && sandbox-egress-proxy --check \
   && grep -q '"EncryptedClientHelloEnabled": false' /etc/opt/chrome_for_testing/policies/managed/catalyst-agent-workspace.json \
   && HOME="$check" python3 -c 'from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(); page = b.new_page(); page.set_content("<p>ok</p>"); assert page.screenshot()[:4] == b"\x89PNG"; b.close(); p.stop(); print("python playwright ok")' \
   && HOME="$check" node -e 'const { chromium } = require("playwright"); (async () => { const b = await chromium.launch(); const page = await b.newPage(); await page.setContent("<p>ok</p>"); if ((await page.screenshot()).subarray(1, 4).toString() !== "PNG") throw new Error("no PNG"); await b.close(); console.log("node playwright ok"); })().catch((error) => { console.error(error); process.exit(1); })' \

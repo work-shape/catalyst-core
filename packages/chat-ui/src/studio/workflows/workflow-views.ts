@@ -636,10 +636,14 @@ export interface WorkflowStepTranscriptView {
   truncated: boolean;
   /** The files the step saved in its workspace, such as a browser's screenshots. */
   files?: readonly WorkflowStepFileView[];
+  /** More files than `files` names. */
+  filesTruncated?: boolean;
 }
 
 /** A file an agent step saved: where it is and what it is, never what it holds. */
 export interface WorkflowStepFileView {
+  /** What the source reads the file by. */
+  id: string;
   path: string;
   bytes: number;
   mimeType?: string;

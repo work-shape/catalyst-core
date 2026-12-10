@@ -1,7 +1,7 @@
 workflows.cancel_run  POST /api/v1/workflow-runs/:runId/cancel
 workflows.download_dataset  GET /api/v1/workflow-runs/:runId/datasets/:datasetId
 workflows.get_run  GET /api/v1/workflow-runs/:runId
-workflows.get_step_file  GET /api/v1/workflow-runs/:runId/steps/:stepRunId/file
+workflows.get_step_file  GET /api/v1/workflow-runs/:runId/steps/:stepRunId/files/:fileId
 workflows.get_step_transcript  GET /api/v1/workflow-runs/:runId/steps/:stepRunId/transcript
 workflows.list  GET /api/v1/workflows
 workflows.list_pins  GET /api/v1/workflows/:workflow/pins

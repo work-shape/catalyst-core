@@ -651,7 +651,12 @@ export function StepTranscript({
   return (
     <>
       {transcript.files?.length ? (
-        <StepFiles runId={runId} stepRunId={stepRunId} files={transcript.files} />
+        <StepFiles
+          runId={runId}
+          stepRunId={stepRunId}
+          files={transcript.files}
+          truncated={transcript.filesTruncated === true}
+        />
       ) : null}
       <StepTranscriptView transcript={transcript} />
     </>

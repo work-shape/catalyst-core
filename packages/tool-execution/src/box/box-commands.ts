@@ -757,7 +757,7 @@ export class BoxCommands {
       if (path === "" || !Number.isFinite(bytes)) continue;
       listing.set(path, { signature: `${inode}:${size}:${ctime}`, size: bytes });
     }
-    return listing;
+    return withoutBrowserProfiles(listing);
   }
 
   private waitInterval(): number {
@@ -894,6 +894,28 @@ function isRecordablePath(path: string): boolean {
 
 function isIgnored(path: string): boolean {
   return path.split("/").some((segment) => BOX_IGNORED_FOLDERS.includes(segment));
+}
+
+/**
+ * The listing without the folders a browser keeps a profile in, such as one a script named
+ * with `--user-data-dir` under the workspace (AW-6): its cookies and logins are never saved as
+ * files of the step. Chromium marks such a folder with `Local State` and keeps its cookies in
+ * `Default/Cookies`.
+ */
+export function withoutBrowserProfiles<T>(listing: Map<string, T>): Map<string, T> {
+  const profiles = new Set<string>();
+  for (const path of listing.keys()) {
+    const segments = path.split("/");
+    const name = segments.at(-1);
+    if (name === "Local State" && segments.length > 1)
+      profiles.add(segments.slice(0, -1).join("/"));
+    if (name === "Cookies" && segments.at(-2) === "Default" && segments.length > 2)
+      profiles.add(segments.slice(0, -2).join("/"));
+  }
+  if (profiles.size === 0) return listing;
+  const inProfile = (path: string) =>
+    [...profiles].some((profile) => path.startsWith(`${profile}/`));
+  return new Map([...listing].filter(([path]) => !inProfile(path)));
 }
 
 async function filesBelow(directory: string, prefix = ""): Promise<string[]> {

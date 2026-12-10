@@ -97,10 +97,17 @@ export interface WorkflowAgentTranscript {
    * (AW-6). Never their content; `workflows.get_step_file` serves that.
    */
   files?: WorkflowAgentStepFile[];
+  /** More files than `files` names: it holds the first by path. */
+  filesTruncated?: boolean;
 }
 
 /** A file of an agent step's workspace: where it is and what it is, never what it holds. */
 export interface WorkflowAgentStepFile {
+  /**
+   * What `workflows.get_step_file` takes: opaque, so the file's name, which an agent chose and
+   * may name a client, stays out of request logs. It changes when the file does.
+   */
+  id: string;
   path: string;
   bytes: number;
   mimeType?: string;

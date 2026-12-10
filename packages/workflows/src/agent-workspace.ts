@@ -164,6 +164,14 @@ export interface WorkflowAgentWorkspaceFiles {
   }): Promise<void>;
   /** The bytes of a file of the thread's workspace, or `undefined` where it has none. */
   read(input: { conversationId: ConversationId; path: string }): Promise<Uint8Array | undefined>;
+  /**
+   * The bytes of a file of the thread's workspace as they come from the store, never held
+   * whole, or `undefined` where it has none.
+   */
+  open?(input: {
+    conversationId: ConversationId;
+    path: string;
+  }): Promise<AsyncIterable<Uint8Array> | undefined>;
 }
 
 /** Where the worker reads the input's datasets and run files from. */

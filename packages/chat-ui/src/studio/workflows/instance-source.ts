@@ -147,14 +147,17 @@ function runsSource(client: WorkflowsClient): WorkflowRunsSource {
       return { items: page.items.map(toWorkflowStepRun), nextCursor: page.nextCursor };
     },
     getStepTranscript: async (runId, stepRunId, signal) => {
-      const { messages, truncated, files } = await client.workflows.get_step_transcript({
-        params: { runId, stepRunId },
-        signal
-      });
-      return { messages, truncated, ...(files ? { files } : {}) };
+      const { messages, truncated, files, filesTruncated } =
+        await client.workflows.get_step_transcript({ params: { runId, stepRunId }, signal });
+      return {
+        messages,
+        truncated,
+        ...(files ? { files } : {}),
+        ...(filesTruncated ? { filesTruncated } : {})
+      };
     },
-    getStepFile: (runId, stepRunId, path, signal) =>
-      client.workflows.get_step_file({ params: { runId, stepRunId }, query: { path }, signal }),
+    getStepFile: (runId, stepRunId, fileId, signal) =>
+      client.workflows.get_step_file({ params: { runId, stepRunId, fileId }, signal }),
     start: async (workflow, input) =>
       toWorkflowRun(done(await client.workflows.start({ params: { workflow }, body: { input } }))),
     cancel: async (runId) =>

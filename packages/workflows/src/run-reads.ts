@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   ClientInstanceId,
   PlatformStores,
@@ -17,14 +18,22 @@ import type { WorkflowDefinitionSource } from "./definition-source";
 /** The most files of one agent step its transcript names. */
 const STEP_FILES_MAX = 200;
 
+/**
+ * The id of a step's file: a digest of its object's key, which holds a random command id, so
+ * it reveals nothing of the file's name. A workspace file has no row id of its own.
+ */
+function stepFileId(objectKey: string): string {
+  return createHash("sha256").update(objectKey).digest("base64url").slice(0, 22);
+}
+
 /** Read projections keep values out of list rows and page step data independently. */
 export function createRunReads(options: {
   clientInstanceId: ClientInstanceId;
   stores: PlatformStores;
   definitions: WorkflowDefinitionSource;
   stepSlots: number;
-  /** Reads a file of an agent step's workspace. Without it no step file is served. */
-  agentWorkspace?: Pick<WorkflowAgentWorkspaceFiles, "read">;
+  /** Opens a file of an agent step's workspace. Without it no step file is served. */
+  agentWorkspace?: Pick<WorkflowAgentWorkspaceFiles, "open">;
 }) {
   const { clientInstanceId, stores, definitions, stepSlots } = options;
 
@@ -50,6 +59,21 @@ export function createRunReads(options: {
   /** A file the step saved: not deleted, and not the input the platform wrote for it. */
   const savedByStep = (file: { path: string; deletedAt?: string }) =>
     file.deletedAt === undefined && !file.path.startsWith(`${AGENT_WORKSPACE_INPUT_DIRECTORY}/`);
+
+  /** The files an agent step of the run saved, by path; nothing for any other step run. */
+  async function savedFiles(runId: string, stepRunId: string) {
+    const found = await stepWorkspace(runId, stepRunId);
+    if (!found) return undefined;
+    const files = (
+      await stores.executionWorkspaces.listWorkspaceFiles({
+        clientInstanceId,
+        workspaceId: found.workspace.id
+      })
+    )
+      .filter(savedByStep)
+      .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+    return { conversationId: found.conversationId, files };
+  }
 
   return {
     async readRun(runId: string) {
@@ -146,54 +170,54 @@ export function createRunReads(options: {
         stepRunId
       });
       if (!transcript) return undefined;
-      const found = await stepWorkspace(runId, stepRunId);
-      const saved = found
-        ? (
-            await stores.executionWorkspaces.listWorkspaceFiles({
-              clientInstanceId,
-              workspaceId: found.workspace.id
-            })
-          )
-            .filter(savedByStep)
-            .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
-        : [];
-      const files = saved.slice(0, STEP_FILES_MAX).map((file): WorkflowAgentStepFile => ({
-        path: file.path,
-        bytes: file.byteSize,
-        ...(file.mimeType ? { mimeType: file.mimeType } : {})
-      }));
+      const saved = await savedFiles(runId, stepRunId);
+      const files = (saved?.files ?? [])
+        .slice(0, STEP_FILES_MAX)
+        .map((file): WorkflowAgentStepFile => ({
+          id: stepFileId(file.objectKey),
+          path: file.path,
+          bytes: file.byteSize,
+          ...(file.mimeType ? { mimeType: file.mimeType } : {})
+        }));
       return {
         ...transcript,
         ...(files.length ? { files } : {}),
-        ...(saved.length > STEP_FILES_MAX ? { truncated: true } : {})
+        ...(saved && saved.files.length > STEP_FILES_MAX ? { filesTruncated: true } : {})
       };
     },
 
-    /** The bytes of a file an agent step of the run saved in its workspace. */
+    /**
+     * A file an agent step of the run saved in its workspace, by the id its transcript gave it:
+     * its bytes come as the store sends them, never held whole.
+     */
     async readStepFile({
       runId,
       stepRunId,
-      path
+      fileId
     }: {
       runId: string;
       stepRunId: string;
-      path: string;
-    }): Promise<{ path: string; bytes: Uint8Array; mimeType?: string } | undefined> {
-      const found = await stepWorkspace(runId, stepRunId);
-      const file =
-        found &&
-        (await stores.executionWorkspaces.getWorkspaceFile({
-          clientInstanceId,
-          workspaceId: found.workspace.id,
-          path
+      fileId: string;
+    }): Promise<
+      | { path: string; byteSize: number; mimeType?: string; body: AsyncIterable<Uint8Array> }
+      | undefined
+    > {
+      const saved = await savedFiles(runId, stepRunId);
+      const file = saved?.files.find((candidate) => stepFileId(candidate.objectKey) === fileId);
+      const body =
+        saved &&
+        file &&
+        (await options.agentWorkspace?.open?.({
+          conversationId: saved.conversationId,
+          path: file.path
         }));
-      if (!found || !file || !savedByStep(file)) return undefined;
-      const bytes = await options.agentWorkspace?.read({
-        conversationId: found.conversationId,
-        path: file.path
-      });
-      return bytes
-        ? { path: file.path, bytes, ...(file.mimeType ? { mimeType: file.mimeType } : {}) }
+      return file && body
+        ? {
+            path: file.path,
+            byteSize: file.byteSize,
+            ...(file.mimeType ? { mimeType: file.mimeType } : {}),
+            body
+          }
         : undefined;
     },
 

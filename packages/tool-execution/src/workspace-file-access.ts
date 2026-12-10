@@ -88,6 +88,22 @@ export function createWorkspaceFileAccess(options: {
         (await store.getWorkspaceFile({ clientInstanceId, workspaceId: workspace.id, path }));
       if (!file || file.byteSize > maxBytes) return undefined;
       return readObjectBytes(objects, file.objectKey);
+    },
+    async open(input: {
+      conversationId: ConversationId;
+      path: string;
+    }): Promise<AsyncIterable<Uint8Array> | undefined> {
+      const path = pathOf(input.path);
+      if (!path) return undefined;
+      const workspace = await store.getExecutionWorkspaceForConversation({
+        clientInstanceId,
+        conversationId: input.conversationId
+      });
+      const file =
+        workspace &&
+        (await store.getWorkspaceFile({ clientInstanceId, workspaceId: workspace.id, path }));
+      if (!file) return undefined;
+      return (await objects.get(file.objectKey)).body;
     }
   };
 }

@@ -1339,6 +1339,30 @@ describe.skipIf(!runnerImage || !agentWorkspaceImage)(
       expect(node.boxNotes ?? []).not.toContain("blocked: example.com:443");
     });
 
+    it("never saves a browser profile a script keeps in the workspace", async () => {
+      const harness = await browserHarness("browser-offline");
+      const step = await harness.newRun();
+      const ran = await step.exec(
+        String.raw`printf '<title>Plan</title>' > page.html && python3 - <<'PY'
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    context = p.chromium.launch_persistent_context("/workspace/state/profile")
+    page = context.new_page()
+    page.goto("file:///workspace/page.html")
+    page.evaluate("document.cookie = 'session=1'")
+    print(page.title())
+    context.close()
+PY
+test -f state/profile/Local\ State && echo profile-in-box`,
+        { timeoutSeconds: 180 }
+      );
+      expect(ran, ran.stderrPreview).toMatchObject({ status: "completed", exitCode: 0 });
+      expect(ran.stdoutPreview).toContain("profile-in-box");
+      const paths = (await harness.workspaceFiles(step)).map((file) => file.path);
+      expect(paths).toContain("page.html");
+      expect(paths.filter((path) => path.startsWith("state/profile/"))).toEqual([]);
+    });
+
     it("renders a file of the box without network", async () => {
       const harness = await browserHarness("browser-offline");
       const step = await harness.newRun();

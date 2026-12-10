@@ -25,7 +25,7 @@ function unused(): never {
 }
 
 describe("an agent step's files", () => {
-  it("lists every file and shows the images it reads through the run", async () => {
+  it("lists the files and shows the images it reads through the run by their ids", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const getStepFile = vi.fn(
       (_runId: string, _stepRunId: string, _path: string, _signal: AbortSignal) =>
@@ -71,9 +71,15 @@ describe("an agent step's files", () => {
                   runId: "wr_1",
                   stepRunId: "sr_1",
                   files: [
-                    { path: "notes.txt", bytes: 12, mimeType: "text/plain" },
-                    { path: "screenshots/example.png", bytes: 2048, mimeType: "image/png" }
-                  ]
+                    { id: "f1", path: "notes.txt", bytes: 12, mimeType: "text/plain" },
+                    {
+                      id: "f2",
+                      path: "screenshots/example.png",
+                      bytes: 2048,
+                      mimeType: "image/png"
+                    }
+                  ],
+                  truncated: true
                 })
               )
             )
@@ -88,10 +94,8 @@ describe("an agent step's files", () => {
     expect(container.querySelector("img")?.getAttribute("alt")).toBe("screenshots/example.png");
     expect(container.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/u);
     expect(getStepFile).toHaveBeenCalledTimes(1);
-    expect(getStepFile.mock.calls[0]?.slice(0, 3)).toEqual([
-      "wr_1",
-      "sr_1",
-      "screenshots/example.png"
-    ]);
+    expect(getStepFile.mock.calls[0]?.slice(0, 3)).toEqual(["wr_1", "sr_1", "f2"]);
+    // More files than the list holds is said of the files, not of the transcript.
+    expect(container.textContent).toContain("only the first 2");
   });
 });
