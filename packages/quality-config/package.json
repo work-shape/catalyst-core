@@ -18,6 +18,7 @@
     "eslint": "9.39.5",
     "eslint-import-resolver-typescript": "4.4.5",
     "eslint-plugin-import-x": "4.17.1",
+    "eslint-plugin-perfectionist": "5.14.0",
     "knip": "6.40.0",
     "prettier": "3.9.6",
     "typescript": "6.0.3",
