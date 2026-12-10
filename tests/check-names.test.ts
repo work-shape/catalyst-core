@@ -111,6 +111,7 @@ it("checks the current PR after a force-push removes the event head", () => {
   const crashed = check(checkout, "--range", `${base}..${stale}`);
   expect(crashed.status).toBe(1);
   expect(crashed.output).toContain("fatal: Not a valid commit name");
+  expect(check(checkout, "--pr", "").status).toBe(1);
 
   // Stub only GitHub's metadata response; fetching and scanning use real Git.
   const bin = join(dir, "bin");
