@@ -1,17 +1,11 @@
-import { renderRuntimeRules } from "@work-shape/catalyst-app-build";
-import { workflowsConfigSchema } from "@work-shape/catalyst-config-schema";
-import {
-  describeWorkflowCapabilities,
-  renderWorkflowCapabilitiesPage
-} from "@work-shape/catalyst-workflows";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-// Builds the references of the shipped skill `platform-docs` from the platform's documentation
-// pages. `node scripts/platform-docs.ts` writes them; with `--check` it fails where what is
-// written differs from the pages, which a test runs, so a changed page fails the checks until
-// they are written again. The reference files are made from the pages and never kept by hand.
+// Writes the references of the shipped skill `platform-docs` from the platform's documentation
+// pages. Git ignores the file: the package's `prepare` (on install) and `build` write it, so it
+// is always what the pages make. The script reads nothing but the pages, so it runs before any
+// package is built. The generated parts of two pages are written by `scripts/docs-sections.ts`.
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -90,68 +84,9 @@ function renderPlatformDocs(pages: readonly PlatformDocsPage[]): string {
   return `${JSON.stringify({ pages }, null, 2)}\n`;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const sandboxFile = join(DOCS_ROOT, "apps/sandbox.md");
-  const sandbox = await readFile(sandboxFile, "utf8");
-  const start = "<!-- runtime-rules:start -->";
-  const end = "<!-- runtime-rules:end -->";
-  const startOffset = sandbox.indexOf(start);
-  const endOffset = sandbox.indexOf(end);
-  if (startOffset < 0 || endOffset < startOffset) {
-    throw new Error("apps/sandbox.md is missing its runtime-rules section markers.");
-  }
-  const section = `${start}\n${renderRuntimeRules()}\n${end}`;
-  const updated = sandbox.slice(0, startOffset) + section + sandbox.slice(endOffset + end.length);
-  if (sandbox !== updated) {
-    if (process.argv.includes("--check")) {
-      throw new Error("apps/sandbox.md runtime rules differ. Run pnpm generate:platform-docs.");
-    }
-    await writeFile(sandboxFile, updated);
-  }
-  // The page "What a Workflow can do" with the release's defaults (WF-FIT). An instance ships
-  // the same page with its own values in place of this part.
-  const capabilitiesFile = join(DOCS_ROOT, "automate/workflow-capabilities.md");
-  const capabilities = await readFile(capabilitiesFile, "utf8");
-  const capabilitiesStart = "<!-- workflow-capabilities:start -->";
-  const capabilitiesEnd = "<!-- workflow-capabilities:end -->";
-  const capabilitiesFrom = capabilities.indexOf(capabilitiesStart);
-  const capabilitiesTo = capabilities.indexOf(capabilitiesEnd);
-  if (capabilitiesFrom < 0 || capabilitiesTo < capabilitiesFrom) {
-    throw new Error("automate/workflow-capabilities.md is missing its section markers.");
-  }
-  const capabilitiesPage = renderWorkflowCapabilitiesPage(
-    describeWorkflowCapabilities({
-      config: workflowsConfigSchema.parse({}),
-      codeSteps: "available",
-      packages: { packages: [] },
-      connections: [],
-      connectorTypes: []
-    }),
-    "release"
-  );
-  const capabilitiesUpdated = `${capabilities.slice(0, capabilitiesFrom)}${capabilitiesStart}\n${capabilitiesPage}\n${capabilities.slice(capabilitiesTo)}`;
-  if (capabilities !== capabilitiesUpdated) {
-    if (process.argv.includes("--check")) {
-      throw new Error(
-        "automate/workflow-capabilities.md differs from the release's capability list. Run pnpm generate:platform-docs."
-      );
-    }
-    await writeFile(capabilitiesFile, capabilitiesUpdated);
-  }
-  const pages = await readPlatformDocsPages();
-  const text = renderPlatformDocs(pages);
-  const file = relative(process.cwd(), GENERATED_FILE);
-  if (process.argv.includes("--check")) {
-    // What the test runs: the written references must be what the pages make.
-    const written = await readFile(GENERATED_FILE, "utf8").catch(() => "");
-    if (written !== text) {
-      process.stderr.write(
-        `${file} differs from the docs pages. Run pnpm generate:platform-docs and commit it.\n`
-      );
-      process.exit(1);
-    }
-  } else {
-    await writeFile(GENERATED_FILE, text);
-    process.stdout.write(`Wrote ${pages.length} docs pages to ${file}\n`);
-  }
-}
+const pages = await readPlatformDocsPages();
+await mkdir(dirname(GENERATED_FILE), { recursive: true });
+await writeFile(GENERATED_FILE, renderPlatformDocs(pages));
+process.stdout.write(
+  `Wrote ${pages.length} docs pages to ${relative(process.cwd(), GENERATED_FILE)}\n`
+);

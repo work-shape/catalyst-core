@@ -1,6 +1,5 @@
 import { contractPathFixtures, registeredTestOperations } from "./support/operations";
 import { required } from "./support/assertions";
-import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   apiOperations,
@@ -22,15 +21,6 @@ import {
 const createdAt = "2026-06-27T00:00:00.000Z";
 
 describe("api operation catalog", () => {
-  // Which operations the document lists is the inventory of tests/api-version-paths.test.ts.
-  it("keeps the OpenAPI artifact generated from the operation catalog", async () => {
-    const artifact: unknown = JSON.parse(
-      await readFile("packages/api-contract/openapi.json", "utf8")
-    );
-    // Stale after a catalog change: `pnpm generate:openapi` writes it again.
-    expect(artifact).toEqual(JSON.parse(JSON.stringify(createOpenApiDocument())));
-  });
-
   it("declares personal-key scopes only for own calls and requests, the read-only infrastructure check, the read-only instance level, the use levels of rows and starts, and the account and workspaces level", () => {
     const alternatives = Object.values(apiOperations).flatMap((operation) =>
       "personalKeyScope" in operation ? [[operation.id, operation.personalKeyScope]] : []

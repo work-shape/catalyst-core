@@ -3,7 +3,6 @@
 **/vendor/**
 **/__snapshots__/**
 **/*.snap
-packages/api-contract/openapi.json
 packages/postgres-store/migrations/**
 pnpm-lock.yaml
 packages/ui/src/theme/defaults.css

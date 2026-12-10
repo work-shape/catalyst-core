@@ -3,9 +3,9 @@ import { PLATFORM_DOCS_SKILL_NAME, type ShippedSkill } from "@work-shape/catalys
 import generated from "./generated/platform-docs.json" with { type: "json" };
 
 // The product's documentation as a skill: one reference file per page of the platform's docs,
-// and an index of them as the skill's text. The references are written from the docs pages by
-// `pnpm generate:platform-docs`, and a test fails when they differ, so the skill always says
-// what the docs of this release say. It is offered only to an agent that holds the platform's
+// and an index of them as the skill's text. The package's `prepare` and `build` write the
+// references from the docs pages (scripts/platform-docs.ts), so the skill always says what the
+// docs of this release say. It is offered only to an agent that holds the platform's
 // tools, as is the orientation that points to it.
 
 export { PLATFORM_DOCS_SKILL_NAME } from "@work-shape/catalyst-core";

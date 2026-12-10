@@ -47,8 +47,8 @@ jobs:
         run: pnpm format:check && pnpm lint && pnpm typecheck
       - name: Tooling tests
         run: pnpm test:tooling
-      - name: OpenAPI, contract and migrations
-        run: pnpm check:openapi && pnpm check:contract && pnpm check:migrations
+      - name: Contract and migrations
+        run: pnpm check:contract && pnpm check:migrations
       - name: Documentation site
         run: pnpm --filter @work-shape/catalyst-docs check:site
       - name: Release tooling

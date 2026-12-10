@@ -78,8 +78,6 @@ jobs:
         run: pnpm typecheck:packages
       - name: Test types
         run: pnpm typecheck:tests
-      - name: OpenAPI
-        run: pnpm check:openapi
       - name: Contract
         run: pnpm check:contract
       - name: Migrations

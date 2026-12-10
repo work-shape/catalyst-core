@@ -294,7 +294,7 @@ describe("the platform's knowledge of an agent", () => {
 
 const docsRoot = fileURLToPath(new URL("../packages/docs/src/content/docs/", import.meta.url));
 const generator = fileURLToPath(
-  new URL("../packages/client-assembly/scripts/platform-docs.ts", import.meta.url)
+  new URL("../packages/client-assembly/scripts/docs-sections.ts", import.meta.url)
 );
 
 describe("the shipped skill platform-docs", () => {
@@ -319,7 +319,7 @@ describe("the shipped skill platform-docs", () => {
     }
   });
 
-  it("is generated from the docs pages: a changed page fails here until `pnpm generate:platform-docs` ran", async () => {
+  it("has the generated parts of its docs pages current: a change fails here until `pnpm generate:platform-docs` ran", async () => {
     await expect(
       promisify(execFile)(process.execPath, [generator, "--check"])
     ).resolves.toBeDefined();

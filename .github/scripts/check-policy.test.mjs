@@ -282,7 +282,7 @@ test("PR checks retain every static command in its parallel job", () => {
       "pnpm check:changes",
       "node --test .github/scripts/check-policy.test.mjs",
       "pnpm format:check",
-      "pnpm check:openapi && pnpm check:contract",
+      "pnpm check:contract",
       "pnpm check:migrations",
       "pnpm test:tooling",
       "pnpm test:upgrade",
