@@ -1,14 +1,14 @@
-import {
-  MODEL_USAGE_LIMIT_REACHED_CODE,
-  modelUsageRefusalOf,
-  type AppWorkflowRefusal,
-  type DataHandoverRefusal,
-  type DataStoreRefusal
-} from "@work-shape/catalyst-core";
 import { knownActionLabel } from "../../admin/access/right-words";
 import type { TranslationContextValue, TranslationKey } from "../i18n";
 import type { WorkspaceRoute } from "../routes";
 import { usageLimitWords } from "./usage-limit-words";
+import {
+  type AppWorkflowRefusal,
+  type DataHandoverRefusal,
+  type DataStoreRefusal,
+  MODEL_USAGE_LIMIT_REACHED_CODE,
+  modelUsageRefusalOf
+} from "@work-shape/catalyst-core";
 
 // REFUSE-1 (apps-and-pages.md, Going live without getting lost): the interface says its own
 // sentence for a refusal it knows by `details.reason`. The instance keeps its English sentence
@@ -151,24 +151,21 @@ const DATA_STORE_ROWS = {
     sentence: naming("refusals.dataStoreBelowMinSchema", "dataStore"),
     action: toDataStore
   },
-  // A Page of a conversation is no App. A refusal that names the App of a checkout opens it.
-  data_store_needs_app: { sentence: plain("refusals.dataStoreNeedsApp"), action: toApp },
-  data_store_unavailable: {
-    sentence: naming("refusals.dataStoreUnavailable", "dataStore"),
-    action: toDataStore
-  },
-  data_store_not_listed: {
-    sentence: naming("refusals.dataStoreNotListed", "action", "dataStore"),
-    action: toDataStore
-  },
-  // A publish with an App names the store by its title. The instance's own failure text and
-  // the levels are never shown.
-  data_store_not_reached: {
-    sentence: namingStore("refusals.dataStoreNotReached"),
-    action: toDataStore
-  },
   data_store_draft_below_min_schema: {
     sentence: namingStore("refusals.dataStoreDraftBelowMinSchema"),
+    action: toDataStore
+  },
+  data_store_job_exhausted: {
+    sentence: (details, t) =>
+      namingStore(
+        text(details, "publishing") === "workflow"
+          ? "refusals.dataStoreJobExhaustedWorkflow"
+          : "refusals.dataStoreJobExhausted"
+      )(details, t),
+    action: toDataStore
+  },
+  data_store_migrating: {
+    sentence: namingStore("refusals.dataStoreMigrating"),
     action: toDataStore
   },
   data_store_migration_failed: {
@@ -191,17 +188,20 @@ const DATA_STORE_ROWS = {
     },
     action: toDataStore
   },
-  data_store_job_exhausted: {
-    sentence: (details, t) =>
-      namingStore(
-        text(details, "publishing") === "workflow"
-          ? "refusals.dataStoreJobExhaustedWorkflow"
-          : "refusals.dataStoreJobExhausted"
-      )(details, t),
+  // A Page of a conversation is no App. A refusal that names the App of a checkout opens it.
+  data_store_needs_app: { sentence: plain("refusals.dataStoreNeedsApp"), action: toApp },
+  data_store_not_listed: {
+    sentence: naming("refusals.dataStoreNotListed", "action", "dataStore"),
     action: toDataStore
   },
-  data_store_migrating: {
-    sentence: namingStore("refusals.dataStoreMigrating"),
+  // A publish with an App names the store by its title. The instance's own failure text and
+  // the levels are never shown.
+  data_store_not_reached: {
+    sentence: namingStore("refusals.dataStoreNotReached"),
+    action: toDataStore
+  },
+  data_store_unavailable: {
+    sentence: naming("refusals.dataStoreUnavailable", "dataStore"),
     action: toDataStore
   }
 } satisfies Record<DataStoreRefusal, RefusalRow>;
@@ -234,42 +234,42 @@ const DATA_HANDOVER_ROWS = {
     ),
     action: toDataStore
   },
-  data_handover_unconfirmed: {
-    sentence: handoverSentence("refusals.dataHandoverUnconfirmed"),
-    action: toDataStore
-  },
   data_handover_person_only: {
     sentence: () => ({ key: "refusals.dataHandoverPersonOnly" }),
+    action: toDataStore
+  },
+  data_handover_unconfirmed: {
+    sentence: handoverSentence("refusals.dataHandoverUnconfirmed"),
     action: toDataStore
   }
 } satisfies Record<DataHandoverRefusal, RefusalRow>;
 
 /** A Workflow's definition that cannot run, by the code of the check that found it. */
 const WORKFLOW_DEFINITION_REASONS = [
-  "definition_invalid",
-  "process_workflow_write_operation",
-  "limit_above_ceiling",
-  "block_depth",
-  "reference_out_of_scope",
-  "duplicate_step_id",
-  "child_input_invalid",
-  "child_schema_invalid",
-  "child_output_invalid",
-  "dataset_schema_invalid",
-  "dataset_reference_invalid",
-  "paging_invalid",
   "batch_requires_dataset",
-  "text_part_invalid",
-  "workspace_not_allowed",
-  "recipient_not_allowed",
-  "continuation_invalid",
+  "block_depth",
+  "child_input_invalid",
+  "child_output_invalid",
+  "child_schema_invalid",
+  "code_file_invalid",
   "code_file_missing",
   "code_file_too_large",
-  "code_file_invalid",
   "code_file_unused",
   "code_files_too_large",
+  "continuation_invalid",
+  "dataset_reference_invalid",
+  "dataset_schema_invalid",
+  "definition_invalid",
+  "duplicate_step_id",
   "inputs_unreadable",
-  "operation_secret"
+  "limit_above_ceiling",
+  "operation_secret",
+  "paging_invalid",
+  "process_workflow_write_operation",
+  "recipient_not_allowed",
+  "reference_out_of_scope",
+  "text_part_invalid",
+  "workspace_not_allowed"
 ] as const;
 
 /**
@@ -290,10 +290,6 @@ const workflowSentence = (key: TranslationKey) => naming(key, "workflow", "actio
  * reason added there does not compile until it has its sentence here.
  */
 const APP_WORKFLOW_ROWS = {
-  workflow_unavailable: {
-    sentence: naming("refusals.workflowUnavailable", "workflow"),
-    action: toWorkflow
-  },
   workflow_input_invalid: {
     sentence: (details, t) =>
       workflowSentence(
@@ -301,6 +297,10 @@ const APP_WORKFLOW_ROWS = {
           ? "refusals.workflowInputMissing"
           : "refusals.workflowInputUndeclared"
       )(details, t),
+    action: toWorkflow
+  },
+  workflow_unavailable: {
+    sentence: naming("refusals.workflowUnavailable", "workflow"),
     action: toWorkflow
   }
 } satisfies Record<AppWorkflowRefusal, RefusalRow>;
@@ -371,24 +371,24 @@ const REFUSALS: Readonly<Record<string, RefusalRow>> = {
         : { key: "refusals.usageLimitReached" };
     }
   },
-  data_store_not_ready: { sentence: plain("refusals.dataStoreNotReady") },
+  applied_migration_changed: { sentence: plain("refusals.dataStoreChangeApplied") },
+  data_store_id_held: { sentence: plain("refusals.dataStoreIdHeld") },
   data_store_key_reused: { sentence: plain("refusals.dataStoreKeyReused") },
+  data_store_not_ready: { sentence: plain("refusals.dataStoreNotReady") },
+  record_key_invalid: { sentence: naming("refusals.dataStoreRecordKey", "table", "field") },
   rows_too_large: { sentence: plain("refusals.rowsTooLarge") },
   rows_too_many: { sentence: plain("refusals.rowsTooMany") },
-  data_store_id_held: { sentence: plain("refusals.dataStoreIdHeld") },
-  scope_dimension_unknown: { sentence: plain("refusals.dataStoreScopeUnknown") },
-  scope_mismatch: { sentence: plain("refusals.dataStoreScopeMismatch") },
-  applied_migration_changed: { sentence: plain("refusals.dataStoreChangeApplied") },
-  record_key_invalid: { sentence: naming("refusals.dataStoreRecordKey", "table", "field") },
   scope_column_invalid: { sentence: naming("refusals.dataStoreScopeColumn", "table") },
+  scope_dimension_unknown: { sentence: plain("refusals.dataStoreScopeUnknown") },
   scope_migration_invalid: { sentence: plain("refusals.dataStoreScopeUnchecked") },
+  scope_mismatch: { sentence: plain("refusals.dataStoreScopeMismatch") },
   ...APP_WORKFLOW_ROWS,
-  workflow_not_reached: { sentence: naming("refusals.workflowNotReached", "workflow") },
-  workflow_named_twice: { sentence: naming("refusals.workflowNamedTwice", "workflow") },
   data_store_named_twice: {
     sentence: naming("refusals.dataStoreNamedTwice", "dataStore"),
     action: toDataStore
   },
+  workflow_named_twice: { sentence: naming("refusals.workflowNamedTwice", "workflow") },
+  workflow_not_reached: { sentence: naming("refusals.workflowNotReached", "workflow") },
   workflows_without_app: { sentence: plain("refusals.workflowsWithoutApp") },
   ...Object.fromEntries(
     WORKFLOW_DEFINITION_REASONS.map((reason) => [
@@ -407,11 +407,13 @@ const REFUSALS: Readonly<Record<string, RefusalRow>> = {
       }
     ])
   ),
-  no_manual_trigger: { sentence: plain("refusals.workflowNoManualStart") },
   action_not_grantable_to_principal: { sentence: namingRight("refusals.workflowRightNotHeld") },
-  not_visible: { sentence: plain("refusals.workflowNotVisible") },
-  package_not_available: { sentence: plain("refusals.workflowPackage") },
-  person_context_unmapped: { sentence: plain("refusals.personContextUnmapped") },
+  app_instance_needs_shared_workspace: {
+    sentence: plain("refusals.appInstanceNeedsSharedWorkspace")
+  },
+  // Also where the reader holds the right and a deny inside its reach blocks lending it.
+  denied: { sentence: namingRight("refusals.rightDenied") },
+  input_too_large_to_hold: { sentence: plain("refusals.inputTooLargeToHold") },
   // The reason is given for more than one fault: only the two whose details say which are told.
   invalid_scope: {
     sentence: (details, t, place) =>
@@ -419,20 +421,18 @@ const REFUSALS: Readonly<Record<string, RefusalRow>> = {
         ? referenceSentence(details, t, place)
         : namingRight("refusals.workflowRightOnNothing")(details, t, place)
   },
-  owner_reach: { sentence: plain("refusals.offerOnlyMine") },
-  revision_files_removed: { sentence: plain("refusals.revisionFilesRemoved") },
-  revision_unknown: { sentence: plain("refusals.revisionUnknown") },
-  revision_changed: { sentence: plain("refusals.revisionChanged") },
   live_moved: { sentence: plain("refusals.liveMoved") },
-  publish_subject_unreadable: { sentence: plain("refusals.publishSubjectUnreadable") },
-  input_too_large_to_hold: { sentence: plain("refusals.inputTooLargeToHold") },
-  app_instance_needs_shared_workspace: {
-    sentence: plain("refusals.appInstanceNeedsSharedWorkspace")
-  },
   module_off: { sentence: plain("refusals.moduleOff") },
   no_grant: { sentence: namingRight("refusals.rightMissing") },
-  // Also where the reader holds the right and a deny inside its reach blocks lending it.
-  denied: { sentence: namingRight("refusals.rightDenied") }
+  no_manual_trigger: { sentence: plain("refusals.workflowNoManualStart") },
+  not_visible: { sentence: plain("refusals.workflowNotVisible") },
+  owner_reach: { sentence: plain("refusals.offerOnlyMine") },
+  package_not_available: { sentence: plain("refusals.workflowPackage") },
+  person_context_unmapped: { sentence: plain("refusals.personContextUnmapped") },
+  publish_subject_unreadable: { sentence: plain("refusals.publishSubjectUnreadable") },
+  revision_changed: { sentence: plain("refusals.revisionChanged") },
+  revision_files_removed: { sentence: plain("refusals.revisionFilesRemoved") },
+  revision_unknown: { sentence: plain("refusals.revisionUnknown") }
 };
 
 /** The details of a refusal of the instance, or nothing where the error carries none. */

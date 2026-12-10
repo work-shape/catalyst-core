@@ -4,18 +4,17 @@ import { accessApp } from "./access-app";
 import { accessConnection } from "./access-connection";
 import { accessDataStore } from "./access-data-store";
 import { accessFeedback } from "./access-feedback";
-import { accessUsage } from "./access-usage";
-import { usageReports } from "./usage-reports";
 import { accessGuardrail } from "./access-guardrail";
-import { accessKnowledgeBase } from "./access-knowledge-base";
 import { accessJobs } from "./access-jobs";
+import { accessKnowledgeBase } from "./access-knowledge-base";
 import { accessMailSender } from "./access-mail-sender";
 import { accessRoles } from "./access-roles";
 import { accessServicePrincipals } from "./access-service-principals";
 import { accessSkill } from "./access-skill";
 import { accessSystem } from "./access-system";
-import { accessUsers } from "./access-users";
 import { accessTool } from "./access-tool";
+import { accessUsage } from "./access-usage";
+import { accessUsers } from "./access-users";
 import { accessWorkflow } from "./access-workflow";
 import { accessWorkspace } from "./access-workspace";
 import { administration } from "./administration";
@@ -28,91 +27,91 @@ import { assistant } from "./assistant";
 import { audit } from "./audit";
 import { build } from "./build";
 import { capabilities } from "./capabilities";
+import { chatInputGuardrails } from "./chat-input-guardrails";
 import { chatShare } from "./chat-share";
 import { collaborationWorkspace } from "./collaboration-workspace";
 import { common } from "./common";
 import { configAssets } from "./config-assets";
 import { confirmations } from "./confirmations";
-import { policies } from "./policies";
-import { usageLimits } from "./usage-limits";
 import { connectionCatalogue } from "./connection-catalogue";
 import { connectionCreate } from "./connection-create";
-import { connectionTyped } from "./connection-typed";
-import { knowledgeSources } from "./knowledge-sources";
 import { connectionGive } from "./connection-give";
 import { connectionPage } from "./connection-page";
 import { connectionSignIn } from "./connection-sign-in";
+import { connectionTyped } from "./connection-typed";
 import { connections } from "./connections";
 import { conversation } from "./conversation";
 import { dataStores } from "./data-stores";
 import { dock } from "./dock";
 import { feedback } from "./feedback";
-import { platformReport } from "./platform-report";
 import { files } from "./files";
 import { guardrailAnswers } from "./guardrail-answers";
-import { chatInputGuardrails } from "./chat-input-guardrails";
 import { guardrails } from "./guardrails";
-import { toolAssets } from "./tool-assets";
 import { inbox } from "./inbox";
 import { knowledge } from "./knowledge";
+import { knowledgeSources } from "./knowledge-sources";
 import { localAgent } from "./local-agent";
+import { mailboxOperations } from "./mailbox-operations";
 import { navigation } from "./navigation";
 import { operations } from "./operations";
+import { ownMailbox } from "./own-mailbox";
+import { ownServers } from "./own-servers";
 import { pages } from "./pages";
 import { personalApiKeys } from "./personal-api-keys";
-import { ownMailbox } from "./own-mailbox";
-import { mailboxOperations } from "./mailbox-operations";
-import { ownServers } from "./own-servers";
 import { personalConnections } from "./personal-connections";
+import { platformReport } from "./platform-report";
+import { policies } from "./policies";
 import { projectFiles } from "./project-files";
 import { projectInstructions } from "./project-instructions";
-import { projectSetup } from "./project-setup";
 import { projectKnowledge } from "./project-knowledge";
 import { projectSettings } from "./project-settings";
+import { projectSetup } from "./project-setup";
 import { projects } from "./projects";
 import { publishNarrative } from "./publish-narrative";
+import { questions } from "./questions";
 import { refusals } from "./refusal-texts";
 import { rights } from "./rights";
 import { scheduled } from "./scheduled";
 import { settings } from "./settings";
 import { share } from "./share";
-import { workspaceBundles } from "./workspace-bundles";
 import { signIn } from "./sign-in";
 import { skillFiles } from "./skill-files";
 import { skillImport } from "./skill-import";
 import { skillMyChats } from "./skill-my-chats";
-import { questions } from "./questions";
 import { subagents } from "./subagents";
+import { toolAssets } from "./tool-assets";
 import { tools } from "./tools";
+import { combineTranslations } from "./translation-area";
 import { twoFactor } from "./two-factor";
+import { usageLimits } from "./usage-limits";
+import { usageReports } from "./usage-reports";
 import { workflowDraft } from "./workflow-draft";
 import { workflowRights } from "./workflow-rights";
 import { workflows } from "./workflows";
 import { workspace } from "./workspace";
-import { combineTranslations } from "./translation-area";
+import { workspaceBundles } from "./workspace-bundles";
 
 /**
  * Every message of the interface by locale. Each area file owns its keys, and this list is
  * the only way into the dictionary.
  */
-export const translations = combineTranslations(common)
-  .and(access)
+export const translations = combineTranslations(access)
   .and(accessAgent)
   .and(accessApp)
   .and(accessConnection)
   .and(accessDataStore)
   .and(accessFeedback)
-  .and(accessUsage)
   .and(accessGuardrail)
-  .and(accessKnowledgeBase)
   .and(accessJobs)
+  .and(accessKnowledgeBase)
   .and(accessMailSender)
   .and(accessRoles)
   .and(accessServicePrincipals)
   .and(accessSkill)
   .and(accessSystem)
-  .and(accessUsers)
   .and(accessTool)
+  .and(accessUsage)
+  .and(accessUsers)
   .and(accessWorkflow)
   .and(accessWorkspace)
   .and(administration)
@@ -125,49 +124,48 @@ export const translations = combineTranslations(common)
   .and(audit)
   .and(build)
   .and(capabilities)
+  .and(chatInputGuardrails)
   .and(chatShare)
   .and(collaborationWorkspace)
+  .and(common)
   .and(configAssets)
   .and(confirmations)
-  .and(policies)
-  .and(usageLimits)
-  .and(usageReports)
   .and(connectionCatalogue)
   .and(connectionCreate)
   .and(connectionGive)
   .and(connectionPage)
+  .and(connections)
   .and(connectionSignIn)
   .and(connectionTyped)
-  .and(knowledgeSources)
-  .and(connections)
   .and(conversation)
   .and(dataStores)
   .and(dock)
   .and(feedback)
-  .and(platformReport)
   .and(files)
-  .and(guardrails)
-  .and(toolAssets)
   .and(guardrailAnswers)
-  .and(chatInputGuardrails)
+  .and(guardrails)
   .and(inbox)
   .and(knowledge)
+  .and(knowledgeSources)
   .and(localAgent)
+  .and(mailboxOperations)
   .and(navigation)
   .and(operations)
+  .and(ownMailbox)
+  .and(ownServers)
   .and(pages)
   .and(personalApiKeys)
   .and(personalConnections)
-  .and(ownServers)
-  .and(ownMailbox)
-  .and(mailboxOperations)
-  .and(projects)
+  .and(platformReport)
+  .and(policies)
   .and(projectFiles)
   .and(projectInstructions)
-  .and(projectSetup)
   .and(projectKnowledge)
+  .and(projects)
   .and(projectSettings)
+  .and(projectSetup)
   .and(publishNarrative)
+  .and(questions)
   .and(refusals)
   .and(rights)
   .and(scheduled)
@@ -177,12 +175,14 @@ export const translations = combineTranslations(common)
   .and(skillFiles)
   .and(skillImport)
   .and(skillMyChats)
-  .and(questions)
   .and(subagents)
+  .and(toolAssets)
   .and(tools)
   .and(twoFactor)
-  .and(workflowRights)
+  .and(usageLimits)
+  .and(usageReports)
   .and(workflowDraft)
+  .and(workflowRights)
   .and(workflows)
   .and(workspace)
   .and(workspaceBundles).messages;
