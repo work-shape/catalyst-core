@@ -19,6 +19,7 @@ export const WORKFLOW_OPERATION_IDS = [
   "workflows.list_runs",
   "workflows.list_step_runs",
   "workflows.get_step_transcript",
+  "workflows.get_step_file",
   "workflows.cancel_run",
   "workflows.list_pins",
   "workflows.pin_step",
