@@ -248,7 +248,7 @@ jobs:
   # shards are skipped only when the plan selected no tests.
   check:
     if: always()
-    needs: [lint, types, tooling, build, plan, tests, preview-capture]
+    needs: [lint, types, tooling, build, plan, tests, preview-capture, images]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -293,3 +293,38 @@ jobs:
           path: .tmp/capture-proof/
           include-hidden-files: true
           if-no-files-found: error
+
+  # The images of a deployment, built as `pnpm check:images` builds them, by a pull request
+  # that reaches them: a Dockerfile, the script that builds them, or an install script of a
+  # package (`preinstall`, `install`, `postinstall`, `prepare`), which runs at an image's
+  # `pnpm install` with only what the Dockerfile copied before it. Every other pull request
+  # skips the build. The release Check builds them for every release and runs the runner
+  # image's tests; this only builds.
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select
+        id: select
+        env:
+          BASE: origin/${{ github.base_ref || 'main' }}
+        run: |
+          build=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if git diff --name-only "$BASE"...HEAD \
+              | grep -qE '(^|/)[^/]*Dockerfile[^/]*$|^docker/|^packages/deployment-kit/docker/|^scripts/check-image-build\.sh$'; then
+              build=true
+            elif git diff "$BASE"...HEAD -- package.json '**/package.json' \
+              | grep -qE '^[+-][[:space:]]*"(preinstall|install|postinstall|prepare)":'; then
+              build=true
+            fi
+          fi
+          echo "Build the images: $build"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+      - name: Images
+        if: steps.select.outputs.build == 'true'
+        run: bash scripts/check-image-build.sh

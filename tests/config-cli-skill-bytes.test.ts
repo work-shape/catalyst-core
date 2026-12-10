@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { apiOperations } from "@work-shape/catalyst-api-contract";
 import { runCli } from "@work-shape/catalyst-cli";
+import { agent } from "./support/access-instance";
 import { content, hash, useSkillCliWorlds } from "./support/skill-config-cli";
 
 describe("CLI skill folder bytes", () => {
@@ -35,6 +36,33 @@ describe("CLI skill folder bytes", () => {
     expect(state.instances.local.assets["skill:form"].files).toEqual(
       Object.fromEntries(Object.entries(content).map(([path, bytes]) => [path, hash(bytes)]))
     );
+  });
+
+  it("writes a new skill with files before an agent in the same push that names it", async () => {
+    const f = await fixture(),
+      source = await f.copy();
+    const manifest = join(source, "catalyst.yaml");
+    await writeFile(
+      manifest,
+      (await readFile(manifest, "utf8")).replace("agents: []", "agents: [agents/*.agent.yaml]")
+    );
+    await mkdir(join(source, "agents"));
+    await writeFile(
+      join(source, "agents/helper.agent.yaml"),
+      "name: helper\ndisplayName: helper\ninstructions: Help.\nmodelProviderId: local\ntoolNames:\n  - read_skill\nskillNames:\n  - form\n"
+    );
+    // The instance's own default agent: a workspace's first agent does not become it.
+    const main = await f.world.api.call("assets.put", {
+      params: { kind: "agent", name: "main" },
+      payload: { config: agent("main"), expectedRevision: null }
+    });
+    expect(main.statusCode, main.body).toBe(200);
+    const pushed = await f.run(source, "push");
+    expect(pushed, pushed.err).toMatchObject({ code: 0 });
+    const order = f.calls.flatMap((call) =>
+      call.operation === "assets.put" || call.operation === "assets.sync" ? [call.operation] : []
+    );
+    expect(order).toEqual(["assets.put", "assets.sync"]);
   });
 
   it("diffs a binary change by hash and writes one whole folder", async () => {
@@ -157,7 +185,7 @@ describe("CLI skill folder bytes", () => {
   });
 
   it.each(["approval", "race"])(
-    "reports a folder %s after recording the preceding sync",
+    "reports a folder %s, written before the batch",
     async (failure) => {
       const f = await fixture(),
         source = await f.copy();
@@ -214,7 +242,7 @@ describe("CLI skill folder bytes", () => {
       const result = await f.run(source, "push", { fetchImpl });
       expect(result.code).toBe(1);
       expect(result.err).toContain("skill:form");
-      // A race skips the folder and reports it after the rest; the others stop the push there.
+      // A race skips the folder and the batch follows; the others stop the push before the batch.
       expect(result.err).toContain(failure === "race" ? "Skipped;" : "applied");
       if (failure === "approval") expect(result.err).toContain("held-folder");
       if (failure === "race")
@@ -223,7 +251,9 @@ describe("CLI skill folder bytes", () => {
       expect(after.instances.local.assets["skill:form"]).toEqual(
         before.instances.local.assets["skill:form"]
       );
-      expect(after.instances.local.assets["skill:notes"].revision).toBe(1);
+      expect(after.instances.local.assets["skill:notes"]?.revision).toBe(
+        failure === "race" ? 1 : undefined
+      );
       expect(await readFile(join(source, "skills/form/assets/logo.png"))).toEqual(mine);
     }
   );

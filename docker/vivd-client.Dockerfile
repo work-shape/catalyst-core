@@ -142,10 +142,13 @@ RUN --mount=type=cache,id=vivd-pnpm-store,target=/root/.local/share/pnpm/store \
 
 # The egress proxy of an agent step's box with network: one file without dependencies, which
 # the Docker provider runs from this image as the box's sidecar (agent-workspace.md, AW-5).
+# `pnpm exec` copies it from the package's own folder, which is `platform/packages/...` in a
+# deployment's build workspace and `packages/...` in this repository.
 RUN --mount=type=cache,id=vivd-pnpm-store,target=/root/.local/share/pnpm/store \
   pnpm --filter "@work-shape/catalyst-tool-execution..." install --offline --frozen-lockfile \
   && pnpm --filter "@work-shape/catalyst-tool-execution" build:egress-proxy \
-  && install -D -m 0755 packages/tool-execution/dist/egress-proxy/sandbox-egress-proxy.js /opt/catalyst-egress-proxy/sandbox-egress-proxy
+  && pnpm --filter "@work-shape/catalyst-tool-execution" exec \
+    install -D -m 0755 dist/egress-proxy/sandbox-egress-proxy.js /opt/catalyst-egress-proxy/sandbox-egress-proxy
 
 FROM workspace-runner-runtime AS workspace-command-runner
 

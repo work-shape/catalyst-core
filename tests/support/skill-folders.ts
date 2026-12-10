@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect } from "vitest";
 import { z } from "zod";
 import { parseClientInstanceConfig } from "@work-shape/catalyst-config-schema";
-import type { JsonObject } from "@work-shape/catalyst-core";
+import { AGENT_EDITABLE_FIELDS, type JsonObject } from "@work-shape/catalyst-core";
 import { createTestConfig } from "./fixtures";
 import { createTestInstance, getTestExecution, type TestInstance } from "./test-instance";
 
@@ -97,6 +97,9 @@ export function useSkillWorlds(): {
       administration: {
         agentConfiguration: {
           enabled: true,
+          // A CLI push may create an agent that names a skill of the same push.
+          allowAgentCreation: true,
+          editableAgentFields: [...AGENT_EDITABLE_FIELDS],
           allowSkillEditing: true,
           ...(agentSkillChanges
             ? { agentSkillChanges: { enabled: true, allowSkillCreation: false } }
