@@ -207,7 +207,14 @@ export class AppWorkflow {
     checked?: readonly OperationBeforeEvent[]
   ) {
     const page = await this.requirePersonsPage(call.actor, input);
-    return this.pageApps.update(call, page, { ...input, link: input.link === true }, checked);
+    // A folder `app.edit` loaded from this App is its working copy: saving it needs no link.
+    const checkedOut = (await this.checkedOutApp(page))?.asset.name === input.app;
+    return this.pageApps.update(
+      call,
+      page,
+      { ...input, link: input.link === true || checkedOut },
+      checked
+    );
   }
 
   /**
@@ -245,12 +252,28 @@ export class AppWorkflow {
         break;
       }
     }
+    // A folder `app.edit` loaded is its App's from the load on, before any save names the Page.
+    const checkedOut = await this.checkedOutApp(page);
+    const checkout =
+      checkedOut && this.previewTitle(caller.access, checkedOut.asset) !== undefined
+        ? { asset: checkedOut.asset, savedBy: undefined }
+        : undefined;
     const found =
-      writable.find(({ savedBy }) => savedBy?.subjectUserId === viewerId) ?? writable.at(0);
+      (checkout && this.mayWrite(caller.access, checkout.asset) ? checkout : undefined) ??
+      writable.find(({ savedBy }) => savedBy?.subjectUserId === viewerId) ??
+      writable.at(0);
     const asset = found?.asset;
     const origin = asset?.revisionOrigin;
+    // The draft is what the preview was loaded from, or was last saved from it.
+    const draftFromPage =
+      (origin?.kind === "page" && origin.pageId === page.id) ||
+      (asset !== undefined &&
+        checkedOut?.asset.id === asset.id &&
+        checkedOut.checkout.baseRevision === asset.revision &&
+        checkedOut.checkout.baseCommit === asset.commit);
     const previewApp =
       found ??
+      checkout ??
       readable.find(({ savedBy }) => savedBy?.subjectUserId === viewerId) ??
       readable.at(0);
     const previewTitle = previewApp && this.previewTitle(caller.access, previewApp.asset);
@@ -266,13 +289,37 @@ export class AppWorkflow {
               title: titleOf(asset),
               workspaceId: asset.scope.workspaceId,
               draftRevision: asset.revision,
-              draftFromPage: origin?.kind === "page" && origin.pageId === page.id
+              draftFromPage
             }
           : null,
       ...(input.app === undefined
         ? {}
         : { candidate: await this.candidate(caller.access, page, input.app) })
     };
+  }
+
+  /**
+   * The App a Page is the working copy of: the folder `apps/<name>` that `app.edit` loaded into
+   * the Page's conversation, while its checkout still names that App.
+   */
+  private async checkedOutApp(page: Page) {
+    const name = /^apps\/([^/]+)$/u.exec(page.name)?.[1];
+    if (name === undefined) return undefined;
+    const store = this.options.configAssets.store;
+    const checkout = await store.getAssetCheckout({
+      clientInstanceId: this.options.clientInstanceId,
+      conversationId: page.conversationId,
+      folder: page.name
+    });
+    if (!checkout) return undefined;
+    const asset = await store.getConfigAsset({
+      clientInstanceId: this.options.clientInstanceId,
+      kind: APP_ASSET_KIND,
+      name
+    });
+    return asset && asset.id === checkout.assetId && asset.status === "active"
+      ? { asset, checkout }
+      : undefined;
   }
 
   /** A preview names the same revision the App's record lets this caller read. */
