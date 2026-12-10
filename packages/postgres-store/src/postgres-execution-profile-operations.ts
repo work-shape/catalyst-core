@@ -5,7 +5,7 @@ import type {
   ExecutionProfilesStore
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
-import { executionProfiles } from "./schema/executionProfiles";
+import { executionProfilePins, executionProfiles } from "./schema/executionProfiles";
 
 function mapProfile(row: typeof executionProfiles.$inferSelect): ExecutionProfile {
   return {
@@ -72,6 +72,42 @@ export function createPostgresExecutionProfilesStore(
         .where(named(clientInstanceId, name))
         .returning();
       return row ? mapProfile(row) : undefined;
+    },
+    async pinExecutionProfiles({ clientInstanceId, revisionId, pins, now }) {
+      if (pins.length === 0) return;
+      await db
+        .insert(executionProfilePins)
+        .values(
+          pins.map((pin) => ({
+            clientInstanceId,
+            revisionId,
+            profile: pin.profile,
+            network: pin.network,
+            pinnedAt: new Date(now)
+          }))
+        )
+        // A revision published again holds what that publish showed and confirmed.
+        .onConflictDoUpdate({
+          target: [
+            executionProfilePins.clientInstanceId,
+            executionProfilePins.revisionId,
+            executionProfilePins.profile
+          ],
+          set: { network: sql`excluded.network`, pinnedAt: sql`excluded.pinned_at` }
+        });
+    },
+    async getExecutionProfilePin({ clientInstanceId, revisionId, profile }) {
+      const [row] = await db
+        .select({ network: executionProfilePins.network })
+        .from(executionProfilePins)
+        .where(
+          and(
+            eq(executionProfilePins.clientInstanceId, clientInstanceId),
+            eq(executionProfilePins.revisionId, revisionId),
+            eq(executionProfilePins.profile, profile)
+          )
+        );
+      return row?.network;
     }
   };
 }

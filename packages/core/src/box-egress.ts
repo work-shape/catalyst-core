@@ -81,7 +81,8 @@ export type BoxPackageMirrorKind = keyof typeof BOX_PACKAGE_MIRROR_ENV;
 export const BOX_PACKAGE_MIRROR_KINDS: readonly BoxPackageMirrorKind[] = ["pypi", "npm"];
 
 /** Why a mirror's address is refused. */
-export type BoxPackageMirrorIssue = "not_https" | "credentials" | "host_not_a_name" | "not_a_url";
+export type BoxPackageMirrorIssue =
+  "not_https" | "credentials" | "query" | "host_not_a_name" | "not_a_url";
 
 /**
  * A mirror's address read: `https` only, never a user or a password (no credential ever enters
@@ -99,9 +100,38 @@ export function parseBoxPackageMirror(
   }
   if (url.protocol !== "https:") return { issue: "not_https" };
   if (url.username !== "" || url.password !== "") return { issue: "credentials" };
+  // The address is shown and stored as configuration: a token belongs in no part of it.
+  if (url.search !== "" || address.includes("?")) return { issue: "query" };
   if (url.hash !== "") return { issue: "not_a_url" };
   const host = boxEgressHostName(url.hostname);
   if (!host) return { issue: "host_not_a_name" };
   const port = url.port === "" ? BOX_EGRESS_DEFAULT_PORT : Number(url.port);
   return { url: url.href, rule: { host, port } };
+}
+
+/**
+ * Whether a Docker endpoint is this machine's own engine: a unix socket, `localhost` or a
+ * loopback address. Such an endpoint is no separate sandbox host, whatever its scheme.
+ */
+export function sandboxEndpointIsLocal(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return true;
+  }
+  if (url.protocol === "unix:" || url.protocol === "npipe:" || url.hostname === "") return true;
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/gu, "")
+    .replace(/\.$/u, "");
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    host === "::" ||
+    /^127(?:\.\d{1,3}){3}$/u.test(host) ||
+    /^::ffff:(?:127\.|7f[0-9a-f]{2}:)/u.test(host)
+  );
 }

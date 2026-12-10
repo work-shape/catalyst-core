@@ -7,6 +7,7 @@ import {
   assertBoxCommandEnv,
   asRuntimeUnitId,
   boxEgressRuleText,
+  sandboxEndpointIsLocal,
   isBoxRelativePath,
   type BoxCommand,
   type BoxEgressRefusal,
@@ -20,6 +21,7 @@ import {
   type BoxSpec,
   type BoxStatus
 } from "@work-shape/catalyst-core";
+import { readDockerClientEnv } from "../env";
 import { runSpawnedProcess } from "../workspace-command-executor";
 import { BOX_HOME_BYTES, BOX_SKILLS_BYTES, BOX_TMP_BYTES } from "./box-profile";
 import { readTar, writeTar } from "./box-tar";
@@ -153,7 +155,8 @@ export class DockerBoxProvider implements BoxProvider {
     const names = parsed.success ? Object.keys(parsed.data) : [];
     return {
       sandboxedRuntime: names.includes("runsc"),
-      separateHost: this.endpoint !== undefined,
+      // An endpoint on this machine is the same host by another road.
+      separateHost: this.endpoint !== undefined && !sandboxEndpointIsLocal(this.endpoint),
       internalDnsSafe: engineKeepsInternalDns(version.stdout.toString("utf8").trim()),
       diskQuota: true
     };
@@ -480,6 +483,7 @@ export class DockerBoxProvider implements BoxProvider {
       .flatMap(([key, value]) => ["--env", `${key}=${value}`]);
     const ran = await runSpawnedProcess({
       executable: this.dockerPath,
+      env: this.dockerEnv(),
       args: [
         ...this.endpointArgs(),
         "exec",
@@ -677,7 +681,7 @@ export class DockerBoxProvider implements BoxProvider {
         "-T",
         "-"
       ],
-      { stdio: ["pipe", "pipe", "pipe"] }
+      { stdio: ["pipe", "pipe", "pipe"], env: this.dockerEnv() }
     );
     let stderr = "";
     child.stderr.on("data", (chunk: Buffer) => {
@@ -824,6 +828,10 @@ export class DockerBoxProvider implements BoxProvider {
     return this.endpoint ? ["--host", this.endpoint] : [];
   }
 
+  private dockerEnv(): Record<string, string> {
+    return readDockerClientEnv(this.endpoint);
+  }
+
   /** One call of the Docker client, its input streamed in and its output held. */
   private call(
     args: string[],
@@ -831,7 +839,8 @@ export class DockerBoxProvider implements BoxProvider {
   ): Promise<CallResult> {
     return new Promise((resolve) => {
       const child = spawn(this.dockerPath, [...this.endpointArgs(), ...args], {
-        stdio: ["pipe", "pipe", "pipe"]
+        stdio: ["pipe", "pipe", "pipe"],
+        env: this.dockerEnv()
       });
       const out: Buffer[] = [];
       let stderr = "";

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -18,6 +18,7 @@ import {
   type AgentRun,
   type BoxCommand,
   type BoxCommandResult,
+  type BoxNetwork,
   type BoxProvider,
   type BoxRef,
   type ClientInstanceId,
@@ -34,6 +35,7 @@ import {
   LocalWorkspaceCommandRunner,
   ToolRegistry,
   WorkspaceCommandService,
+  type ExecutionProfilePinReader,
   type ExecutionProfileResolver,
   type WorkspaceCommandProcessExecutor
 } from "@work-shape/catalyst-tool-execution";
@@ -94,6 +96,8 @@ async function createBoxHarness(input: {
   /** The profiles beside `standard`, and the one every run's step names. */
   profiles?: ExecutionProfileResolver;
   profile?: string;
+  /** The networks the publishes of the runs' Workflows pinned. */
+  pins?: ExecutionProfilePinReader;
 }) {
   const clientInstanceId = asClientInstanceId(`agent_box_${randomUUID()}`);
   const stores = (await createTestInstance()).stores;
@@ -116,7 +120,8 @@ async function createBoxHarness(input: {
     processExecutor: sandbox,
     auditRecorder,
     runtimeUnits: stores.runtimeUnits,
-    ...(input.profiles ? { executionProfiles: input.profiles } : {})
+    ...(input.profiles ? { executionProfiles: input.profiles } : {}),
+    ...(input.pins ? { executionProfilePins: input.pins } : {})
   });
   const service = new WorkspaceCommandService({
     store: stores,
@@ -452,6 +457,117 @@ describe("an agent step's box", () => {
   it("starts every box new, never taking up one an earlier start left", async () => {
     const harness = await localHarness();
     await expectFreshBoxes(harness, "local");
+  });
+
+  it("never lets a box reach more than the publish of its Workflow allowed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agent-boxes-"));
+    roots.push(root);
+    const published: BoxNetwork = {
+      mode: "allowlist",
+      allow: [
+        { host: "files.example.org", port: 443 },
+        { host: "*.example.net", port: 443 }
+      ]
+    };
+    let pin: BoxNetwork = published;
+    let live: BoxNetwork = published;
+    const harness = await createBoxHarness({
+      provider: new LocalBoxProvider({ rootDirectory: root }),
+      image: "local",
+      profiles: createExecutionProfileResolver({
+        standard: boxProfileWithin(4 * 1024 * 1024 * 1024),
+        store: {
+          getExecutionProfile: ({ name }) =>
+            Promise.resolve({
+              name,
+              fromRelease: false,
+              revision: 1,
+              image: "runner",
+              limits: {},
+              network: live,
+              packages: {}
+            })
+        }
+      }),
+      profile: "fetch",
+      pins: () => Promise.resolve(pin)
+    });
+    harnesses.push(harness);
+    // Why a run's start was refused: the agent sees only that the sandbox did not start.
+    const refusal = async () => {
+      await expect((await harness.newRun()).exec("true")).rejects.toThrow("sandbox_unavailable");
+      const [row] = await withTestSql(
+        (sql) =>
+          sql<{ code: string }[]>`select error->>'code' as code from workspace_commands
+            where client_instance_id = ${harness.clientInstanceId}
+            order by queued_at desc limit 1`
+      );
+      return row?.code;
+    };
+    // As published, and narrower, the pin lets the start through to the provider.
+    expect(await refusal()).toBe("network_not_supported_yet");
+    live = { mode: "allowlist", allow: [{ host: "a.example.net", port: 443 }] };
+    expect(await refusal()).toBe("network_not_supported_yet");
+    live = {
+      mode: "allowlist",
+      allow: [...published.allow, { host: "uploads.example.com", port: 443 }]
+    };
+    expect(await refusal()).toBe("execution_profile_changed");
+    live = { mode: "allowlist", allow: [{ host: "*.example.org", port: 443 }] };
+    expect(await refusal()).toBe("execution_profile_changed");
+    live = published;
+    pin = { mode: "none" };
+    expect(await refusal()).toBe("execution_profile_changed");
+  });
+
+  it("counts only another machine as a sandbox host, and drives no engine the environment names", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fake-docker-"));
+    roots.push(root);
+    const seen = join(root, "seen");
+    const docker = join(root, "docker");
+    await writeFile(
+      docker,
+      [
+        "#!/bin/sh",
+        `printf '%s|%s\\n' "\${DOCKER_HOST-unset}" "\${DOCKER_CONTEXT-unset}" >> '${seen}'`,
+        `case "$*" in *info*) printf '{"runc":{}}' ;; *) printf '27.0.0' ;; esac`
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+    const before = { host: process.env.DOCKER_HOST, context: process.env.DOCKER_CONTEXT };
+    process.env.DOCKER_HOST = "tcp://elsewhere.example.net:2376";
+    process.env.DOCKER_CONTEXT = "elsewhere";
+    try {
+      const separate = async (endpoint?: string) =>
+        (
+          await new DockerBoxProvider({
+            dockerPath: docker,
+            ...(endpoint === undefined ? {} : { endpoint })
+          }).capabilities()
+        ).separateHost;
+      expect(await separate()).toBe(false);
+      // Without an endpoint the client never sees a variable that points it elsewhere.
+      expect((await readFile(seen, "utf8")).trim().split("\n")).toEqual([
+        "unset|unset",
+        "unset|unset"
+      ]);
+      for (const local of [
+        "tcp://127.0.0.1:2376",
+        "tcp://127.8.0.1:2376",
+        "tcp://localhost:2376",
+        "ssh://[::1]",
+        "unix:///var/run/docker.sock"
+      ])
+        expect(await separate(local)).toBe(false);
+      expect(await separate("tcp://sandbox.example.net:2376")).toBe(true);
+    } finally {
+      for (const [key, value] of [
+        ["DOCKER_HOST", before.host],
+        ["DOCKER_CONTEXT", before.context]
+      ] as const)
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+    }
   });
 
   it("refuses a box with network where the provider has no proxy", async () => {

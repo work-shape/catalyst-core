@@ -1,5 +1,5 @@
 {
-  "id": "79e65a27-21d9-400c-b712-5ed1783a8a98",
+  "id": "86cad18c-0949-4fd0-aac0-961b9ed4881a",
   "prevId": "c622813a-ea24-4108-8f63-6dd39dc9ad85",
   "version": "7",
   "dialect": "postgresql",
@@ -15937,6 +15937,58 @@
           "value": "(\"runtime_units\".\"state\" in ('discarded', 'failed')) = (\"runtime_units\".\"ended_at\" is not null)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.execution_profile_pins": {
+      "name": "execution_profile_pins",
+      "schema": "",
+      "columns": {
+        "client_instance_id": {
+          "name": "client_instance_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision_id": {
+          "name": "revision_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "profile": {
+          "name": "profile",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "network": {
+          "name": "network",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pinned_at": {
+          "name": "pinned_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "execution_profile_pins_client_instance_id_revision_id_profile_pk": {
+          "name": "execution_profile_pins_client_instance_id_revision_id_profile_pk",
+          "columns": [
+            "client_instance_id",
+            "revision_id",
+            "profile"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.execution_profiles": {

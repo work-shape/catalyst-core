@@ -1,6 +1,10 @@
 import { sql } from "drizzle-orm";
 import { check, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
-import type { ClientInstanceId, ExecutionProfileDefinition } from "@work-shape/catalyst-core";
+import type {
+  BoxNetwork,
+  ClientInstanceId,
+  ExecutionProfileDefinition
+} from "@work-shape/catalyst-core";
 
 /**
  * The execution profiles an instance's admins added (agent-workspace.md, Execution profiles).
@@ -21,4 +25,20 @@ export const executionProfiles = pgTable(
     primaryKey({ columns: [table.clientInstanceId, table.name] }),
     check("execution_profiles_revision_check", sql`${table.revision} > 0`)
   ]
+);
+
+/**
+ * The network each profile had when a Workflow revision naming it was published: a box of that
+ * revision never reaches more, whatever the profile says later. Rules only, never a secret.
+ */
+export const executionProfilePins = pgTable(
+  "execution_profile_pins",
+  {
+    clientInstanceId: text("client_instance_id").$type<ClientInstanceId>().notNull(),
+    revisionId: text("revision_id").notNull(),
+    profile: text("profile").notNull(),
+    network: jsonb("network").$type<BoxNetwork>().notNull(),
+    pinnedAt: timestamp("pinned_at", { withTimezone: true }).notNull()
+  },
+  (table) => [primaryKey({ columns: [table.clientInstanceId, table.revisionId, table.profile] })]
 );

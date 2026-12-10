@@ -55,7 +55,7 @@ import {
   runsAgentStepsInBoxes,
   sandboxMemoryTerms
 } from "./sandbox-memory";
-import { executionProfileResolverOf } from "./execution-profiles";
+import { executionProfilePinReaderOf, executionProfileResolverOf } from "./execution-profiles";
 import {
   WORKFLOW_CODE_JOB_KIND,
   WORKFLOW_CODE_SWEEP_JOB_KIND,
@@ -187,7 +187,8 @@ export async function createClientInstanceWorkspaceCommandWorker(
       ? {
           runtimeUnits: store.runtimeUnits,
           executionProfiles: executionProfileResolverOf(config, modules, store),
-          networkNeedsSeparateHost: config.instance.holdsProductionData
+          networkNeedsSeparateHost: config.instance.holdsProductionData === true,
+          executionProfilePins: executionProfilePinReaderOf(store)
         }
       : {})
   });

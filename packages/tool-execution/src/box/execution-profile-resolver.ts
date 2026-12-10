@@ -4,6 +4,7 @@ import {
   STANDARD_EXECUTION_PROFILE,
   executionProfileEnv,
   executionProfileNetwork,
+  type AgentRunId,
   type BoxNetwork,
   type ClientInstanceId,
   type ExecutionProfileRelease,
@@ -26,6 +27,16 @@ export interface ResolvedExecutionProfile {
   /** The variables that point the box's package tools at the profile's mirrors. */
   env: Record<string, string>;
 }
+
+/**
+ * The network a publish pinned for a profile of an agent run's Workflow revision: `none` where
+ * a published revision pinned nothing, and nothing at all for a test run.
+ */
+export type ExecutionProfilePinReader = (input: {
+  clientInstanceId: ClientInstanceId;
+  agentRunId: AgentRunId;
+  profile: string;
+}) => Promise<BoxNetwork | undefined>;
 
 export interface ExecutionProfileResolver {
   /** The profile of that name, or nothing where the instance has none of it. */

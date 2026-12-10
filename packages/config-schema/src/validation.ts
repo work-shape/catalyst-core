@@ -1,4 +1,8 @@
-import { AppError, MODEL_CALL_RESERVED_OUTPUT_TOKENS } from "@work-shape/catalyst-core";
+import {
+  AppError,
+  MODEL_CALL_RESERVED_OUTPUT_TOKENS,
+  sandboxEndpointIsLocal
+} from "@work-shape/catalyst-core";
 import { clientInstanceConfigSchema, type AgentConfig, type ClientInstanceConfig } from "./schemas";
 import { isPasswordMailEnabled } from "./branding";
 import { resolveModuleSwitches } from "./module-normalization";
@@ -122,13 +126,22 @@ function assertExecutionWorkspaceInfrastructure(config: ClientInstanceConfig): v
  */
 function assertSandboxNetworkIsolation(config: ClientInstanceConfig): void {
   const sandbox = config.infrastructure.sandbox;
+  if (
+    config.modules.agentWorkspaces?.enabled === true &&
+    sandbox?.provider === "docker" &&
+    config.instance.holdsProductionData === undefined
+  )
+    throw new AppError(
+      "VALIDATION_FAILED",
+      "'instance.holdsProductionData' must be set to true or false where the module 'agentWorkspaces' runs boxes on Docker: true for an instance with production data or copies of it (staging included), which then runs boxes with network only on a separate sandbox host"
+    );
   if (sandbox?.allowNetworkWithoutSandboxedRuntime !== true) return;
-  if (config.instance.holdsProductionData)
+  if (config.instance.holdsProductionData === true)
     throw new AppError(
       "VALIDATION_FAILED",
       "'infrastructure.sandbox.allowNetworkWithoutSandboxedRuntime' is for development machines and is refused with 'instance.holdsProductionData: true': boxes with network there run sandboxed, on a separate sandbox host"
     );
-  if (sandbox.endpoint !== undefined)
+  if (typeof sandbox.endpoint === "string" && !sandboxEndpointIsLocal(sandbox.endpoint))
     throw new AppError(
       "VALIDATION_FAILED",
       "'infrastructure.sandbox.allowNetworkWithoutSandboxedRuntime' is for development machines and is refused with a remote 'infrastructure.sandbox.endpoint': a sandbox host runs boxes with network under gVisor"

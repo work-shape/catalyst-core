@@ -22,7 +22,10 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { BoxCommands } from "./box/box-commands";
 import { boxProfileWithin } from "./box/box-profile";
-import type { ExecutionProfileResolver } from "./box/execution-profile-resolver";
+import type {
+  ExecutionProfilePinReader,
+  ExecutionProfileResolver
+} from "./box/execution-profile-resolver";
 import { readToolExecutionEnv } from "./env";
 import { ProjectFolderMounts, type PreparedProjectFolder } from "./project-folder-mount";
 import {
@@ -117,6 +120,8 @@ export interface LocalWorkspaceCommandRunnerOptions {
   executionProfiles?: ExecutionProfileResolver;
   /** The instance holds production data: a box with network needs another host. */
   networkNeedsSeparateHost?: boolean;
+  /** The networks Workflow publishes pinned: a box never reaches more. */
+  executionProfilePins?: ExecutionProfilePinReader;
   now?: () => string;
 }
 
@@ -205,6 +210,7 @@ export class LocalWorkspaceCommandRunner {
             profile: boxProfileWithin(sandboxBoxes.memoryBytes),
             ...(options.executionProfiles ? { profiles: options.executionProfiles } : {}),
             networkNeedsSeparateHost: options.networkNeedsSeparateHost ?? false,
+            ...(options.executionProfilePins ? { pins: options.executionProfilePins } : {}),
             telemetry: this.telemetry,
             now: this.now
           })

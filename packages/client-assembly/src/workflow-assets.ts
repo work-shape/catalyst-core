@@ -54,6 +54,7 @@ import {
   WORKFLOW_MANIFEST_FILE,
   boxEgressRuleText,
   defineAssetKind,
+  type BoxNetwork,
   enqueueKnowledgeWorkflowSourceEnd,
   parseConnectionOperationName,
   workflowToolNames,
@@ -236,7 +237,7 @@ export function createWorkflowAssetKind(
     const named = new Set<string>();
     for (const { step } of indexWorkflowSteps(manifest).values())
       if (step.type === "agent" && step.profile !== undefined) named.add(step.profile);
-    const profiles: { name: string; hosts: string[] }[] = [];
+    const profiles: { name: string; hosts: string[]; network: BoxNetwork }[] = [];
     const missing: string[] = [];
     for (const profile of named) {
       const resolved = await options.executionProfiles?.resolve(clientInstanceId, profile);
@@ -245,7 +246,8 @@ export function createWorkflowAssetKind(
         profiles.push({
           name: profile,
           hosts:
-            resolved.network.mode === "none" ? [] : resolved.network.allow.map(boxEgressRuleText)
+            resolved.network.mode === "none" ? [] : resolved.network.allow.map(boxEgressRuleText),
+          network: resolved.network
         });
     }
     return { profiles, missing };
@@ -654,6 +656,16 @@ export function createWorkflowAssetKind(
       if (continuation.length > 0)
         throw workflowDefinitionRefusal(result.manifest.id, continuation);
       await definitionChecks(stores, parsed.name, result.manifest, actor);
+      // The network of each profile its agent steps name, as this publish allowed it: a later
+      // edit of a profile never widens what a box of this revision reaches (AW-5a).
+      const { profiles, missing } = await agentProfiles(result.manifest);
+      if (missing.length > 0) await assertAgentProfiles(parsed.name, result.manifest);
+      await stores.executionProfiles.pinExecutionProfiles({
+        clientInstanceId,
+        revisionId,
+        pins: profiles.map((profile) => ({ profile: profile.name, network: profile.network })),
+        now: now().toISOString()
+      });
       // The pointer has moved in this transaction, but is not visible outside it yet.
       // Serializing graph reads here prevents two individually safe publishes forming a cycle.
       await stores.workflowRuns.lockDefinitionGraph({ clientInstanceId });

@@ -42,7 +42,9 @@ export const instanceConfigSchema = z
      * does). Then a box with network runs only on a separate sandbox host,
      * `infrastructure.sandbox.endpoint`, and the development switch
      * `allowNetworkWithoutSandboxedRuntime` is refused (agent-workspace.md, Where boxes run).
+     * Required, true or false, where the module `agentWorkspaces` runs boxes on Docker: the
+     * gates for production data must never be off by default. Absent elsewhere it means false.
      */
-    holdsProductionData: z.boolean().default(false)
+    holdsProductionData: z.boolean().optional()
   })
-  .default({ holdsProductionData: false });
+  .default({});

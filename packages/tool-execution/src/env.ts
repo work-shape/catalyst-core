@@ -11,3 +11,19 @@ export function readToolExecutionEnv(): { path: string } {
 export function readDocumentExecutionEnv(): NodeJS.ProcessEnv {
   return process.env;
 }
+
+/**
+ * The environment of the Docker client. Without an endpoint the client drives the engine of
+ * this machine only: `DOCKER_HOST` and `DOCKER_CONTEXT` are dropped, so no variable points it
+ * at an engine that config validation never saw. With one, `--host` names it.
+ */
+export function readDockerClientEnv(endpoint: string | undefined): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(process.env).flatMap(([key, value]) =>
+      value === undefined ||
+      (endpoint === undefined && (key === "DOCKER_HOST" || key === "DOCKER_CONTEXT"))
+        ? []
+        : [[key, value]]
+    )
+  );
+}

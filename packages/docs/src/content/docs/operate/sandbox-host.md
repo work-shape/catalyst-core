@@ -7,7 +7,7 @@ An agent step with `workspace: true` runs its commands in a box: one container p
 
 ## Execution profiles
 
-An execution profile is a record of the instance: an image key of the release, limits within the release's, and a network that is `none` or a list of rules `{host, port}`. A host is an exact name or one leading `*.` label (`*.example.org` stands for `files.example.org`, not `a.b.example.org`); the port defaults to 443. An IP address or a range is refused. `packages.pypi` and `packages.npm` name a package mirror: each becomes a rule, and the box gets `PIP_INDEX_URL` or `npm_config_registry`. The release ships `standard`, without network, which is not changed or removed.
+An execution profile is a record of the instance: an image key of the release, limits within the release's, and a network that is `none` or a list of rules `{host, port}`. A host is an exact name or one leading `*.` label (`*.example.org` stands for `files.example.org`, not `a.b.example.org`); the port defaults to 443. A wildcard rule lets the box pick any name in that zone, and each name the box asks for is looked up by the proxy: the box can reach that zone's nameserver through those lookups. An IP address or a range is refused. `packages.pypi` and `packages.npm` name a package mirror: each becomes a rule, and the box gets `PIP_INDEX_URL` or `npm_config_registry`. A mirror address with a user, a password or a query is refused; its path is shown and stored as configuration, so it must hold no secret either. The release ships `standard`, without network, which is not changed or removed.
 
 Only an instance admin manages profiles (the right `execution_profiles.manage`), with the module `agentWorkspaces` on:
 
@@ -26,7 +26,7 @@ catalyst execution-profile delete python-packages
 }
 ```
 
-Each change is audited as `execution_profile.updated` with the profile's name and hosts. A Workflow's agent step names one with `profile: python-packages`; publishing it names the hosts in the publish question, and a profile the instance does not have is refused.
+Each change is audited as `execution_profile.updated` with the profile's name and hosts. A Workflow's agent step names one with `profile: python-packages`; publishing it names the hosts in the publish question and pins that network to the published revision, and a profile the instance does not have is refused. Once the profile reaches more than the pin, a new host or network where it had none, a box of that revision refuses to start (`execution_profile_changed`) until the Workflow is published again; a narrower profile runs.
 
 An allowlist bounds where a box connects, not what it says there: a listed host on a shared CDN can carry data onward. List hosts you would let the box send to.
 
@@ -60,4 +60,4 @@ A host that runs boxes with network needs:
 
 - **The engine reachable only by TLS client certificate (`tcp://` with `--tlsverify`) or SSH key (`ssh://`)**, never on a plain TCP port.
 
-An instance with `instance.holdsProductionData: true` runs boxes with network only on a separate sandbox host (`infrastructure.sandbox.endpoint`); without one, a profile with network is refused (`separate_host_required`).
+Where the module `agentWorkspaces` runs boxes on Docker, config validation requires `instance.holdsProductionData`, `true` or `false`: `true` for an instance with production data or copies of it, staging included. Such an instance runs boxes with network only on a separate sandbox host (`infrastructure.sandbox.endpoint` on another machine; loopback, `localhost` and a socket do not count); without one, a profile with network is refused (`separate_host_required`). Without an endpoint the Docker client runs without `DOCKER_HOST` and `DOCKER_CONTEXT`, so it only drives the engine of its own host.

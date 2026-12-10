@@ -1,6 +1,7 @@
 import {
   BOX_PACKAGE_MIRROR_ENV,
   BOX_PACKAGE_MIRROR_KINDS,
+  boxEgressRuleMatches,
   boxEgressRuleText,
   parseBoxEgressRule,
   parseBoxPackageMirror,
@@ -85,6 +86,41 @@ export interface ExecutionProfilesStore {
     clientInstanceId: ClientInstanceId;
     name: string;
   }): Promise<ExecutionProfile | undefined>;
+  /**
+   * Pins the network of each profile a Workflow revision's agent steps name, as it was when
+   * the revision was published, in the publish's transaction. A later edit of a profile never
+   * widens what that publish allowed.
+   */
+  pinExecutionProfiles(input: {
+    clientInstanceId: ClientInstanceId;
+    revisionId: string;
+    pins: readonly { profile: string; network: BoxNetwork }[];
+    now: ISODateString;
+  }): Promise<void>;
+  /** The network the publish of a revision pinned for a profile, or nothing where it pinned none. */
+  getExecutionProfilePin(input: {
+    clientInstanceId: ClientInstanceId;
+    revisionId: string;
+    profile: string;
+  }): Promise<BoxNetwork | undefined>;
+}
+
+/**
+ * Whether a profile's network as it is now reaches beyond what a publish pinned: network where
+ * the pin had none, or a rule the pin does not cover. An exact host is covered by the same rule
+ * or a wildcard over it; a wildcard only by the same wildcard. Narrower is never wider.
+ */
+export function boxNetworkWiderThan(live: BoxNetwork, pinned: BoxNetwork): boolean {
+  if (live.mode === "none") return false;
+  if (pinned.mode === "none") return true;
+  return live.allow.some(
+    (rule) =>
+      !pinned.allow.some((pin) =>
+        rule.host.startsWith("*.")
+          ? pin.host === rule.host && pin.port === rule.port
+          : boxEgressRuleMatches(pin, rule.host, rule.port)
+      )
+  );
 }
 
 /**
@@ -196,7 +232,7 @@ export function checkExecutionProfileDefinition(
     const mirror = parseBoxPackageMirror(address);
     if ("issue" in mirror)
       throw refused(
-        `The ${kind} mirror must be an https address of a host name, without a user or password.`,
+        `The ${kind} mirror must be an https address of a host name, without a user, password or query.`,
         { reason: `mirror_${mirror.issue}`, mirror: kind }
       );
     packages[kind] = mirror.url;

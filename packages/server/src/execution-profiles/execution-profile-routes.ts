@@ -1,4 +1,8 @@
-import { apiOperations, type ExecutionProfileView } from "@work-shape/catalyst-api-contract";
+import {
+  apiOperations,
+  executionProfileNameSchema,
+  type ExecutionProfileView
+} from "@work-shape/catalyst-api-contract";
 import {
   AppError,
   STANDARD_EXECUTION_PROFILE,
@@ -26,6 +30,18 @@ const UNSANDBOXED_NETWORK_WARNING =
 /** An allowlist bounds where a box connects, not what it says there: the proxy sees no content. */
 const ALLOWLIST_SCOPE =
   "A host on a shared CDN can still carry data elsewhere by domain fronting: an allowlist bounds where a box connects, not what it sends there.";
+
+/** The profile a path names: a name a profile may have, or a refusal before any store is read. */
+function profileName(raw: string): string {
+  const name = executionProfileNameSchema.safeParse(requirePathParam(raw, "Missing profile name"));
+  if (!name.success)
+    throw new AppError(
+      "VALIDATION_FAILED",
+      "A profile name is lowercase letters, digits and '-', starting with a letter, at most 63 characters.",
+      { reason: "profile_name" }
+    );
+  return name.data;
+}
 
 export function registerExecutionProfileRoutes(route: Route, options: ChatServerOptions): void {
   const release = options.executionProfiles;
@@ -81,7 +97,7 @@ export function registerExecutionProfileRoutes(route: Route, options: ChatServer
   });
 
   route.operation(apiOperations["execution_profiles.get"], {
-    execute: async (input) => view(await find(requirePathParam(input.name, "Missing profile name")))
+    execute: async (input) => view(await find(profileName(input.name)))
   });
 
   route.operation(apiOperations["execution_profiles.put"], {
@@ -89,7 +105,7 @@ export function registerExecutionProfileRoutes(route: Route, options: ChatServer
     changeClass: "reversible",
     resource: (input) => ({ kind: "execution_profile", id: input.name }),
     execute: async (input, context) => {
-      const name = requirePathParam(input.name, "Missing profile name");
+      const name = profileName(input.name);
       const definition = checkExecutionProfileDefinition(
         name,
         {
@@ -127,7 +143,7 @@ export function registerExecutionProfileRoutes(route: Route, options: ChatServer
     changeClass: "reversible",
     resource: (input) => ({ kind: "execution_profile", id: input.name }),
     execute: async (input, context) => {
-      const name = requirePathParam(input.name, "Missing profile name");
+      const name = profileName(input.name);
       if (name === STANDARD_EXECUTION_PROFILE)
         throw new AppError(
           "VALIDATION_FAILED",
