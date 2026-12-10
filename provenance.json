@@ -1,0 +1,14 @@
+{
+  "routes": [
+    "/settings/you/profile"
+  ],
+  "required": [
+    "/settings/you/profile"
+  ],
+  "states": [],
+  "modules": [],
+  "pr": 532,
+  "head": "058b234ff3c8e64e795470f023bc56314846738b",
+  "base": "d7265b98a85c2bcc10ed9dd8446478517774de28",
+  "tested": "058b234ff3c8e64e795470f023bc56314846738b"
+}
