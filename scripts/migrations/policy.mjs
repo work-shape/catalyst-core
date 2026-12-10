@@ -323,6 +323,12 @@ export function lintNewMigrations({
         entry.tag,
         `Its journal timestamp must be greater than that of ${previous.tag}, or a migrated database never applies it.`
       );
+    // drizzle-kit generates against the snapshot whose file name sorts last.
+    if (previous && !(snapshotFile(entry.tag) > snapshotFile(previous.tag)))
+      journal(
+        entry.tag,
+        `Its snapshot ${snapshotFile(entry.tag)} must sort after ${snapshotFile(previous.tag)}, or the next generate starts from the wrong schema.`
+      );
     if (!existsSync(join(directory, `${entry.tag}.sql`)))
       journal(entry.tag, "The journal names a migration without a file.");
   });
@@ -395,18 +401,20 @@ export function findMigrationHistoryChanges({
 }
 
 /**
- * @typedef {{ migration: string, mainHead: string }} NumberCollision
+ * @typedef {{ migration: string, message: string }} MainFinding
  */
 
 /**
- * New migrations whose number a ref already gives to another migration. Branches built side by
- * side generate the same next number, and the one that lands second renumbers onto main's head.
+ * New migrations that do not come after the last migration of a ref. A new migration is generated
+ * on top of main's last: main's journal is the start of the branch's journal, and the snapshot of
+ * the first new migration names main's last snapshot as its predecessor. A branch that rebased
+ * without generating again fails the second, and one that has not rebased fails the first.
  * Compared with the tip of the ref, not the merge base, so the check sees what main holds now.
  * A ref that does not resolve finds nothing.
  * @param {{ repoRoot?: string, ref: string, path?: string }} input
- * @returns {NumberCollision[]}
+ * @returns {MainFinding[]}
  */
-export function findMigrationNumberCollisions({
+export function findMigrationsBeforeMainHead({
   repoRoot = platformRoot,
   ref,
   path = migrationsPath
@@ -415,17 +423,60 @@ export function findMigrationNumberCollisions({
   const main = journalEntries(gitOptional(repoRoot, ["show", `${ref}:${journalPath}`]));
   const mainHead = main[main.length - 1];
   if (!mainHead) return [];
-  const taken = migrationNumber(mainHead.tag);
+  const current = journalEntries(readFileSync(join(repoRoot, journalPath), "utf8"));
   const known = new Set(main.map((entry) => entry.tag));
-  return journalEntries(readFileSync(join(repoRoot, journalPath), "utf8"))
-    .filter((entry) => !known.has(entry.tag) && migrationNumber(entry.tag) <= taken)
-    .map((entry) => ({ migration: entry.tag, mainHead: mainHead.tag }));
+  const added = current.filter((entry) => !known.has(entry.tag));
+  if (added.length === 0) return [];
+
+  if (main.some((entry, index) => current[index]?.tag !== entry.tag))
+    return added.map((entry) => ({
+      migration: entry.tag,
+      message: `${ref} runs through ${mainHead.tag}, and this branch's journal does not hold ${ref}'s migrations before its own.`
+    }));
+
+  /** @type {MainFinding[]} */
+  const findings = [];
+  /** @type {{ id?: unknown } | undefined} */
+  const mainSnapshot = parseSnapshot(
+    gitOptional(repoRoot, ["show", `${ref}:${path}/meta/${snapshotFile(mainHead.tag)}`])
+  );
+  let previous = { tag: mainHead.tag, id: mainSnapshot?.id };
+  for (const entry of added) {
+    const file = join(repoRoot, path, "meta", snapshotFile(entry.tag));
+    const snapshot = existsSync(file) ? parseSnapshot(readFileSync(file, "utf8")) : undefined;
+    if (snapshot === undefined) {
+      findings.push({
+        migration: entry.tag,
+        message: `There is no snapshot meta/${snapshotFile(entry.tag)}.`
+      });
+      break;
+    }
+    if (previous.id !== undefined && snapshot.prevId !== previous.id) {
+      findings.push({
+        migration: entry.tag,
+        message: `Its snapshot was not generated on top of ${previous.tag}, so it lacks the schema of the migrations before it.`
+      });
+      break;
+    }
+    previous = { tag: entry.tag, id: snapshot.id };
+  }
+  return findings;
 }
 
-/** @param {string} tag The leading number of a migration tag such as 0071_guardrail_hits. */
-function migrationNumber(tag) {
-  const match = /^(\d+)_/u.exec(tag);
-  return match ? Number(match[1]) : Number.NaN;
+/**
+ * The snapshot drizzle-kit writes with a migration: the tag's prefix, a number or a timestamp.
+ * @param {string} tag
+ */
+function snapshotFile(tag) {
+  return `${tag.split("_")[0]}_snapshot.json`;
+}
+
+/**
+ * @param {string | undefined} text
+ * @returns {{ id?: unknown, prevId?: unknown } | undefined}
+ */
+function parseSnapshot(text) {
+  return text === undefined ? undefined : JSON.parse(text);
 }
 
 /**
