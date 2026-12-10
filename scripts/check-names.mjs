@@ -96,11 +96,14 @@ function main(argv) {
     return index === -1 ? undefined : argv[index + 1];
   };
   const root = fileURLToPath(new URL("..", import.meta.url));
+  const pr = option("--pr");
+  if (argv.includes("--pr") && !/^[1-9][0-9]*$/u.test(pr ?? ""))
+    throw new Error("check-names: --pr requires a pull request number");
   // Event SHAs can disappear after a force-push. Resolve and fetch one current PR
   // snapshot instead of scanning the checkout (which may be main).
-  const pull = option("--pr")
+  const pull = pr
     ? JSON.parse(
-        execFileSync("gh", ["api", `repos/{owner}/{repo}/pulls/${option("--pr")}`], {
+        execFileSync("gh", ["api", `repos/{owner}/{repo}/pulls/${pr}`], {
           encoding: "utf8"
         })
       )
