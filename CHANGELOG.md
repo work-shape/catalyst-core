@@ -7,6 +7,12 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.65 — 2026-12-10
+
+### Fixed
+
+- **Own connections in shared chats:** texts on personal connections, the own mailbox and own MCP servers no longer say they work only in private chats. They now say that in a shared chat only the person sees what agents read from them until they share it. The agent's answer after proposing an own MCP server in a shared chat says the same.
+
 ## 0.8.0-rc.64 — 2026-12-09
 
 ### Changed
