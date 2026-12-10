@@ -339,7 +339,9 @@ export async function createClientInstanceWorkspaceCommandWorker(
  * A release builds its own sandbox images, so a deployment names them per release in the
  * variables `EXECUTION_WORKSPACE_RUNNER_IMAGE` and `EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE`.
  * They replace `infrastructure.sandbox.image` and `agentWorkspaceImage` of a `docker` sandbox
- * and are ignored for any other; settings, not secrets, so they stay environment reads.
+ * and are ignored for any other; settings, not secrets, so they stay environment reads. The
+ * second, once set, decides even when empty: a release without the image clears the config's,
+ * so no image the release did not pin stays named.
  */
 export function applyWorkspaceRunnerImageEnvOverride(
   config: ClientInstanceConfig,
@@ -348,17 +350,19 @@ export function applyWorkspaceRunnerImageEnvOverride(
   const image = env.EXECUTION_WORKSPACE_RUNNER_IMAGE?.trim();
   const agentWorkspaceImage = env.EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE?.trim();
   const { sandbox } = config.infrastructure;
-  if ((!image && !agentWorkspaceImage) || sandbox?.provider !== "docker") {
+  if ((!image && agentWorkspaceImage === undefined) || sandbox?.provider !== "docker") {
     return config;
   }
+  const { agentWorkspaceImage: configured, ...rest } = sandbox;
+  const agentWorkspace = agentWorkspaceImage === undefined ? configured : agentWorkspaceImage;
   return {
     ...config,
     infrastructure: {
       ...config.infrastructure,
       sandbox: {
-        ...sandbox,
+        ...rest,
         ...(image ? { image } : {}),
-        ...(agentWorkspaceImage ? { agentWorkspaceImage } : {})
+        ...(agentWorkspace ? { agentWorkspaceImage: agentWorkspace } : {})
       }
     }
   };

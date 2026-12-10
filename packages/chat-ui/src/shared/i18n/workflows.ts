@@ -18,6 +18,8 @@ export const workflows = defineTranslations({
     "workflows.panel.agentTranscript": "Agent transcript",
     "workflows.panel.stepFiles": "Files of this step",
     "workflows.panel.stepFilePreviewFailed": "The preview of this file could not be loaded.",
+    "workflows.panel.stepFilesTruncated":
+      "The step saved more files: only the first {count}, by name, are listed.",
     "workflows.panel.agentTranscriptTruncated":
       "The transcript is long: only its start is shown, and long texts are cut.",
     "workflows.notRunnable.accountDisabled":
@@ -864,6 +866,8 @@ export const workflows = defineTranslations({
     "workflows.panel.stepFiles": "Dateien dieses Schritts",
     "workflows.panel.stepFilePreviewFailed":
       "Die Vorschau dieser Datei konnte nicht geladen werden.",
+    "workflows.panel.stepFilesTruncated":
+      "Der Schritt hat mehr Dateien gespeichert: Nur die ersten {count}, nach Namen, sind aufgeführt.",
     "workflows.panel.agentTranscriptTruncated":
       "Das Protokoll ist lang: Nur sein Anfang wird gezeigt, lange Texte sind gekürzt.",
     "workflows.notRunnable.accountDisabled":

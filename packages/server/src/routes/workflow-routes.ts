@@ -822,13 +822,10 @@ function registerWorkflowRoutes(
       await requireAnswersOutside(input.runId, context);
       const file = await required().readStepFile?.(input);
       if (!file) throw new AppError("NOT_FOUND", "There is no such file of this step");
-      const { bytes } = file;
       return {
         filename: file.path.split("/").at(-1) ?? file.path,
         contentType: file.mimeType ?? "application/octet-stream",
-        body: (async function* () {
-          yield bytes;
-        })(),
+        body: file.body,
         inline: true
       };
     }

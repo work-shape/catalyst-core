@@ -86,7 +86,12 @@ export interface WorkflowRunsSource {
     signal: AbortSignal
   ): Promise<WorkflowStepTranscriptView>;
   /** The bytes of a file an agent step saved, for its preview. Absent where the source has none. */
-  getStepFile?(runId: string, stepRunId: string, path: string, signal: AbortSignal): Promise<Blob>;
+  getStepFile?(
+    runId: string,
+    stepRunId: string,
+    fileId: string,
+    signal: AbortSignal
+  ): Promise<Blob>;
   /** Starts a run of the published revision of a Workflow with the input its form gave. */
   start(workflow: string, input: Readonly<Record<string, unknown>>): Promise<WorkflowRunView>;
   cancel(runId: string): Promise<WorkflowRunView>;

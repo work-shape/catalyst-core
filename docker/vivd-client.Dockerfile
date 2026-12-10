@@ -188,7 +188,8 @@ USER 10001:10001
 WORKDIR /workspace
 RUN test "$(id -u)" = "10001" \
   && catalyst-page-build --check \
-  && catalyst-asset-repo --check
+  && catalyst-asset-repo --check \
+  && sandbox-egress-proxy --check
 CMD ["/bin/bash"]
 
 FROM workspace-command-runner AS agent-workspace
@@ -201,7 +202,8 @@ FROM workspace-command-runner AS agent-workspace
 # every connection, and `--disable-features=EncryptedClientHello` no longer turns it off).
 # Playwright's headless launch finds `chromium` at the shell's path. Chromium takes the box's
 # proxy from HTTPS_PROXY. The image holds no profile and no credential; each Playwright launch
-# makes a fresh profile, and `chromium` makes one for a launch that names none.
+# makes a fresh profile, and `chromium` makes one for a launch that names none. The policy
+# also turns off signing in to the browser; the box's sync never saves a profile folder.
 # The Python package runs its driver with the image's Node and the Node package's
 # playwright-core instead of copies of its own.
 USER root
@@ -245,7 +247,7 @@ RUN --mount=type=cache,id=vivd-runner-apt-lists,target=/var/lib/apt/lists,sharin
   && ln -s "$NODE_PATH/playwright/node_modules/playwright-core" "$driver/package" \
   && playwright install --no-shell chromium \
   && install -d -m 0755 /etc/opt/chrome_for_testing/policies/managed \
-  && printf '%s\n' '{ "EncryptedClientHelloEnabled": false }' \
+  && printf '%s\n' '{ "EncryptedClientHelloEnabled": false, "BrowserSignin": 0 }' \
     > /etc/opt/chrome_for_testing/policies/managed/catalyst-agent-workspace.json \
   && revision="$(node -p 'require(process.env.NODE_PATH + "/playwright/node_modules/playwright-core/browsers.json").browsers.find((b) => b.name === "chromium-headless-shell").revision')" \
   && case "$(uname -m)" in x86_64) shell=chrome-headless-shell-linux64 ;; *) shell=chrome-headless-shell-linux-arm64 ;; esac \
@@ -259,6 +261,7 @@ RUN --mount=type=cache,id=vivd-runner-apt-lists,target=/var/lib/apt/lists,sharin
 USER 10001:10001
 RUN check="$(mktemp -d)" \
   && cd "$check" \
+  && sandbox-egress-proxy --check \
   && grep -q '"EncryptedClientHelloEnabled": false' /etc/opt/chrome_for_testing/policies/managed/catalyst-agent-workspace.json \
   && HOME="$check" python3 -c 'from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(); page = b.new_page(); page.set_content("<p>ok</p>"); assert page.screenshot()[:4] == b"\x89PNG"; b.close(); p.stop(); print("python playwright ok")' \
   && HOME="$check" node -e 'const { chromium } = require("playwright"); (async () => { const b = await chromium.launch(); const page = await b.newPage(); await page.setContent("<p>ok</p>"); if ((await page.screenshot()).subarray(1, 4).toString() !== "PNG") throw new Error("no PNG"); await b.close(); console.log("node playwright ok"); })().catch((error) => { console.error(error); process.exit(1); })' \

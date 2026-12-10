@@ -313,18 +313,19 @@ describe("an agent step with a workspace in an instance", () => {
       params: { runId, stepRunId }
     });
     expect(transcript.statusCode, transcript.body).toBe(200);
-    expect(transcript.json<{ files?: unknown }>().files).toEqual([
-      expect.objectContaining({ path: "out/rows.jsonl", bytes: 30 })
-    ]);
+    const files = transcript.json<{ files?: { id: string; path: string }[] }>().files;
+    expect(files).toEqual([expect.objectContaining({ path: "out/rows.jsonl", bytes: 30 })]);
+    const saved = required(files?.[0]);
+    // The file is addressed by an id that says nothing of its name.
+    expect(saved.id).not.toContain("rows");
     const file = await app.call("workflows.get_step_file", {
-      params: { runId, stepRunId },
-      query: { path: "out/rows.jsonl" }
+      params: { runId, stepRunId, fileId: saved.id }
     });
     expect(file.statusCode, file.body).toBe(200);
     expect(file.body).toBe('{"name":"Ada"}\n{"name":"Ben"}\n');
+    // The step's input has no id to read it by.
     const input = await app.call("workflows.get_step_file", {
-      params: { runId, stepRunId },
-      query: { path: "in/body.txt" }
+      params: { runId, stepRunId, fileId: "in-body-txt" }
     });
     expect(input.statusCode).toBe(404);
   });

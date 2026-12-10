@@ -96,9 +96,14 @@ function setup(rootTrigger: WorkflowRunView["trigger"] = "outside") {
     listRuns: vi.fn().mockResolvedValue([child]),
     listStepRuns: vi.fn().mockResolvedValue([step]),
     readStepTranscript: vi.fn().mockResolvedValue({ messages: [{ text: data }] }),
-    readStepFile: vi
-      .fn()
-      .mockResolvedValue({ path: `${data}.png`, bytes: new Uint8Array(1), mimeType: "image/png" }),
+    readStepFile: vi.fn().mockResolvedValue({
+      path: `${data}.png`,
+      byteSize: 1,
+      mimeType: "image/png",
+      body: (async function* () {
+        yield new Uint8Array(1);
+      })()
+    }),
     downloadDataset: vi.fn().mockResolvedValue({ content: data }),
     listWorkflows: vi.fn(),
     assetOf: vi.fn().mockResolvedValue(undefined),
@@ -157,7 +162,7 @@ const reads = [
     (id: string) => ({ runId: id, datasetId: "dataset", format: "json" })
   ],
   ["workflows.get_step_transcript", (id: string) => ({ runId: id, stepRunId: "step" })],
-  ["workflows.get_step_file", (id: string) => ({ runId: id, stepRunId: "step", path: "a.png" })]
+  ["workflows.get_step_file", (id: string) => ({ runId: id, stepRunId: "step", fileId: "f1" })]
 ] as const;
 
 // The HTTP operations share these bindings. A child's trigger is parent; its root decides

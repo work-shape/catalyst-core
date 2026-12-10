@@ -198,6 +198,33 @@ describe("execution workspaces config", () => {
     );
   });
 
+  it("takes the agent-workspace image from the release, and none where the release has none", () => {
+    const config = parseClientInstanceConfig(
+      baseConfig({
+        infrastructure: workspaceInfrastructure({
+          provider: "docker",
+          image: "ghcr.io/example/catalyst-runner-base:placeholder",
+          agentWorkspaceImage: "ghcr.io/example/agent-workspace:latest"
+        }),
+        executionWorkspaces: { enabled: true }
+      })
+    );
+    const pinned = "ghcr.io/example/agent-workspace:r1@sha256:" + "a".repeat(64);
+    expect(
+      applyWorkspaceRunnerImageEnvOverride(config, {
+        EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE: pinned
+      }).infrastructure.sandbox
+    ).toMatchObject({ agentWorkspaceImage: pinned });
+    // A release without the image sets the variable empty: the config's image is not run.
+    const cleared = applyWorkspaceRunnerImageEnvOverride(config, {
+      EXECUTION_WORKSPACE_RUNNER_IMAGE: "ghcr.io/example/catalyst-runner-base:r1",
+      EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE: ""
+    }).infrastructure.sandbox;
+    expect(cleared).not.toHaveProperty("agentWorkspaceImage");
+    // Without the variable, as outside a release deploy, the config's image stays.
+    expect(applyWorkspaceRunnerImageEnvOverride(config, {})).toBe(config);
+  });
+
   it("leaves a sandbox that is not Docker alone when the runner image variable is set", () => {
     const config = parseClientInstanceConfig(
       baseConfig({

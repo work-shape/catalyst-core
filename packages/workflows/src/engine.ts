@@ -156,7 +156,7 @@ export interface WorkflowEngineOptions {
    */
   codeRunner?: WorkflowCodeRunner;
   /** The workspaces of agent steps' threads; missing where the instance has none. */
-  agentWorkspace?: Pick<WorkflowAgentWorkspaceFiles, "read">;
+  agentWorkspace?: Pick<WorkflowAgentWorkspaceFiles, "read" | "open">;
   /** For how many days after its end a run keeps its values. The release's default when left out. */
   stepDataDays?: number;
   /** Batch sizes of the job that removes run data, below the release's own, for a test. */
