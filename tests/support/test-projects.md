@@ -1,6 +1,8 @@
 # Vitest projects
 
-`vitest.projects.config.ts` partitions every `tests/**/*.test.ts` at discovery time:
+`vitest.projects.config.ts` partitions every test at discovery time: root `tests/**/*.test.ts`
+(integration tests spanning packages) and `packages/*/test/**/*.test.{ts,tsx}` (tests of one
+package, with their helpers in `packages/<pkg>/test/support/`):
 
 - `pure`: threads, `isolate: false`, unchanged from DIET-UNIT.
 - `postgres`: forks, `isolate: false`, with a separate database per file and shared modules.
@@ -11,11 +13,17 @@ persistence users. Type-only imports do not need persistence. Isolation is class
 module mocks replace cached imports for a worker's lifetime, so their callers stay isolated.
 The worker budget, source aliases and timeouts apply to every product project.
 
-`toolingFiles` is the single inventory for `vitest.tooling.config.ts` and the product exclusions.
-`pnpm test:tooling` runs those tests beside lint in `check:local` and after lint in PR
-checks. The tooling suite uses isolated forks and Postgres for the real CLI PTY tests.
+A tag in the file name, before `.test.ts`, says what else a file needs; a comment at the top of
+the file says why. A file may carry several, as `ui-chart.isolated.source.test.ts`.
 
-These pure files use module mocks and therefore remain isolated:
+| Tag         | Meaning                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| `.tooling`  | Runs real tools: `pnpm test:tooling` (isolated forks, Postgres, longer timeout), never the product suite. |
+| `.isolated` | Needs an isolated fork without a module mock: it failed in a shared worker or a UTC thread.               |
+| `.source`   | Reads source from disk; the PR check runs it on every change (`scripts/changed-tests.mjs`).               |
+| `.built`    | Loads a package's `dist`; the PR check runs it after its one build.                                       |
+
+These pure files use module mocks and therefore remain isolated without a tag:
 
 - `chat-ui-rights-words.test.ts`
 - `chat-ui-workflow-run-steps.test.ts`
@@ -24,32 +32,8 @@ These pure files use module mocks and therefore remain isolated:
 - `knowledge-worker-ready.test.ts`
 - `ui-chart-load.test.ts`
 
-The shared-worker and UTC runs also found these files require isolation. They are listed
-explicitly in `vitest.projects.config.ts`:
-
-| File                                      | Failure without isolation                                                          |
-| ----------------------------------------- | ---------------------------------------------------------------------------------- |
-| `chat-ui-connection-create.test.ts`       | A draft left by an earlier SSR file opens a later dialog step.                     |
-| `chat-ui-thread-time.test.ts`             | A UTC thread does not apply the test's `process.env.TZ` change.                    |
-| `chat-ui-connection-typed.test.ts`        | A pending draft bypasses the initial MCP/type selector.                            |
-| `chat-ui-workflow-rights.test.ts`         | A reused flow observer receives no height.                                         |
-| `ui-chart.test.ts`                        | Earlier renders have loaded the lazy engine; the initial skeleton assertion fails. |
-| `ui-library-page-head-fold.test.ts`       | DOM prototype spies no longer find `clientWidth`.                                  |
-| `ui-table-fold.test.ts`                   | DOM prototype spies no longer find `clientWidth`.                                  |
-| `ui-tabs-scroll.test.ts`                  | DOM prototype spies no longer find `clientWidth`.                                  |
-
-These Postgres files also stay isolated. For infrastructure, rootless provider-check tests install fake
-timers without creating an infrastructure root. The original per-test timer cleanup must run
-before Postgres reset. Applying it to every shared file would undo unrelated files' fake clocks.
-
-| File                             | Failure without isolation                                                                                                                                                                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `infrastructure.test.ts`         | Rootless fake-clock checks leave timers installed, so Postgres reset waits on a timer that cannot fire.                                                                                                       |
-| `chat-server-agent-runs.test.ts` | With unpaced streaming, the second send is accepted after the first run has already completed, and cancellation still observes the last token in the stream. Keeps real pacing for both unchanged assertions. |
-| `guardrail-config.test.ts`      | The Mac mini shared-worker run inherited an enabled skill-change handler, so the unchanged effective-registry guardrail test resolved an assembly that must be rejected with pristine defaults. |
-| `module-registry.test.ts`        | The UTC shared-worker run inherited `assetManagement.enabled: true` instead of the pristine `false`, failing both legacy-switch and config-operation assertions.                                              |
-| `module-off.test.ts`             | The Mac mini shared-worker run inherited `assetManagement.enabled: true` instead of `false` in the module-state listing.                                                                                      |
-| `skill-change-workflow.test.ts`  | The UTC shared-worker run inherited `administration.agentConfiguration.allowSkillEditing: true` instead of `false` in the approver/provenance test.                                                           |
+The per-test timer cleanup that `infrastructure.isolated.test.ts` needs must run before the
+Postgres reset. Applying it to every shared file would undo unrelated files' fake clocks.
 
 Files calling `openConnectionDraft` also stay isolated: SSR leaves its requested draft in a
 module singleton, because it cannot run the consuming React effect. The classifier follows
@@ -66,7 +50,7 @@ run in list order: cleanup registers first, then `postgres-file-hooks.ts` regist
 for each file. Helpers export their registration functions; they still register themselves in
 isolated and opt-in configurations. `test-instance` resets suite retention and instance tracking
 at file start. Stack-ordered teardown releases helper resources before closing instances and
-dropping file databases. `vitest-projects.test.ts` exercises both shared worker lifetimes.
+dropping file databases. `vitest-projects.tooling.test.ts` exercises both shared worker lifetimes.
 
 The shared Postgres setup replaces deterministic streaming with the same word deltas and completed
 event, without its 20 ms per-chunk sleep. It installs at file start and restores after the file;
@@ -78,6 +62,5 @@ Product provider code is unchanged.
 listeners they install. They can share a worker.
 
 The upgrade, probe, live and tooling configurations clear inherited projects and exclusions, so
-they discover only their opt-in files. `vitest-configs.test.ts` checks these suites and the exact
+they discover only their opt-in files. `vitest-configs.tooling.test.ts` checks these suites and the exact
 product/tooling partition.
-

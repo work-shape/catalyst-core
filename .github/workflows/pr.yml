@@ -116,7 +116,7 @@ jobs:
         run: '[ -z "$CHECK_POSTGRES_NAME" ] || docker rm --force "$CHECK_POSTGRES_NAME" >/dev/null 2>&1 || true'
 
   # The one build: every package and client must build. The tests that load built output run
-  # after it, so the test shards build nothing. scripts/changed-tests.mjs lists those tests.
+  # after it, so the test shards build nothing: the `*.built.test.ts` files (scripts/changed-tests.mjs).
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30

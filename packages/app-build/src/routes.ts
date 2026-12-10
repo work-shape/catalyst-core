@@ -18,7 +18,7 @@ import type { PageBuildError, PageFile, PageRoute } from "./types";
 // formatter is turned off, and no config file is read: the config is built here.
 //
 // This refusal is a second line. The build runs in the sandbox, where a file of the Page that
-// did run would reach nothing: `tests/page-build-surface.test.ts` holds the generator to the
+// did run would reach nothing: `tests/page-build-surface.source.test.ts` holds the generator to the
 // version and the loading code that were read.
 
 export const PAGE_ROUTES_DIRECTORY = "src/routes";

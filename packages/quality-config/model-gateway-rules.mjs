@@ -110,7 +110,9 @@ export const modelGatewayRules = ({ root, rule, packageAt, keyName, loadedModule
    * @param {string} path
    */
   const isAdapterTest = (path) =>
-    /^tests\/(?:model-(?:provider|adapter)[^/]*|provider-error-redaction)\.test\.ts$/.test(path);
+    /^(?:tests|packages\/model-provider\/test)\/(?:model-(?:provider|adapter)[^/]*|provider-error-redaction)\.test\.ts$/.test(
+      path
+    );
 
   /**
    * Where a type's property is declared: the interface or class and its file. A property

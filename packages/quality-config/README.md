@@ -70,7 +70,7 @@ Platform `main` is protected with this check required once the pipeline runs; Fe
 
 ## Baselines
 
-The UI library guard (`tests/ui-guard.test.ts`) uses this same comparator and baseline under
+The UI library guard (`tests/ui-guard.source.test.ts`) uses this same comparator and baseline under
 target `ui-guard`, counted by category and package. Its scanner still checks every source file
 and stylesheet and holds the library at zero. There is no separate UI baseline or update
 command. The S9 transfer kept the previous counts; its acceptance records explain that transfer.
@@ -88,7 +88,7 @@ Lowering an entry after a repair is optional and keeps the baseline tight. `cata
 
 Raising an entry is a reviewed edit of `quality-baseline.json` in the pull request that needs it. `acceptedRaises` records why a count was raised, as `{ key, to, reason, acceptedBy, date }`, where `key` is `target|rule|scope`; no check reads it.
 
-`platform/tests/quality-baseline.test.ts` tests the comparison. `platform/tests/quality-collector.test.ts` runs the real collector over a small project that breaks every rule once, including each known way around a rule; weakening a rule or the collection fails it.
+`platform/tests/quality-baseline.tooling.test.ts` tests the comparison. `platform/tests/quality-collector.tooling.test.ts` runs the real collector over a small project that breaks every rule once, including each known way around a rule; weakening a rule or the collection fails it.
 
 Owners are recorded per entry. Test compiler errors belong to CB-2b. Other test findings go to CB-2, browser findings to CB-1b, environment, console and host objects to CB-8c, provider fetch to CB-6a and CB-10a, CLI non-null assertions to PA-1b and its fetch to PA-3. Literal interface text has no entry: every finding is new and fails. Other cleanup findings use CB-8b. See [the measured baseline](BASELINE.md).
 

@@ -18,7 +18,7 @@ import { getTestJobs, getTestOperationCalls } from "./support/test-instance";
 
 // The default of a kind and the workspaces an asset is offered in: `assets.set_default` and
 // `assets.set_availability`. That the next run reads a changed availability is held in
-// tests/chat-server-agent-runs.test.ts.
+// tests/chat-server-agent-runs.isolated.test.ts.
 describe("the default and the availability of an asset", () => {
   it("refuses a builder in a workspace without the right on the whole instance, and a deny on the asset", async () => {
     const t = await setup();

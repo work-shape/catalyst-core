@@ -266,10 +266,13 @@ const isLiteralText = (node) => {
   }
 };
 
-/** @param {string} filename */
+/**
+ * A test file outside test support: in the root `tests/` or a package's own `test/`.
+ * @param {string} filename
+ */
 const isTestCaller = (filename) => {
   const path = relative(root, filename).replaceAll("\\", "/");
-  return path.startsWith("tests/") && !path.startsWith("tests/support/");
+  return /^(?:tests|packages\/[^/]+\/test)\/(?!support\/)/.test(path);
 };
 
 const routeMethods = ["get", "head", "post", "put", "patch", "delete", "options", "all", "route"];

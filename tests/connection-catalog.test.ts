@@ -419,7 +419,7 @@ describe("the JSON Schema of an operation", () => {
     expect(remote).toEqual({ ok: false });
     // No value passes such a schema. An operation an outside system described with one is
     // left out by the discovery and refused by a call, both in a worker thread
-    // (`connection-discovery-bounds.test.ts`, `connection-schema-check.test.ts`): the status
+    // (`connection-discovery-bounds.test.ts`, `connection-schema-check.source.test.ts`): the status
     // compiles nothing an outside system wrote.
     expect(
       jsonSchemaAsZod({ $ref: "https://schemas.example.test/input.json" }).safeParse({}).success

@@ -68,7 +68,7 @@ SH
 }
 
 # The entry points here are stand-ins that record how they were started. What a real process
-# does on a resolve-only run is held by tests/resolve-only-run.test.ts.
+# does on a resolve-only run is held by tests/resolve-only-run.tooling.test.ts.
 test_resolve_entry_points() {
   local deployment="$scratch/resolve/deployment.fixture" runs="$scratch/resolve/runs"
   local record='import { appendFileSync } from "node:fs";

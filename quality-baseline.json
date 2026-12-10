@@ -46,8 +46,15 @@
     {
       "target": "lint",
       "rule": "@typescript-eslint/no-non-null-assertion",
+      "scope": "packages/model-provider",
+      "count": 3,
+      "owner": "CB-2"
+    },
+    {
+      "target": "lint",
+      "rule": "@typescript-eslint/no-non-null-assertion",
       "scope": "tests",
-      "count": 129,
+      "count": 126,
       "owner": "CB-2"
     },
     {
@@ -81,8 +88,15 @@
     {
       "target": "lint",
       "rule": "@typescript-eslint/no-unnecessary-type-assertion",
+      "scope": "packages/model-provider",
+      "count": 3,
+      "owner": "CB-2"
+    },
+    {
+      "target": "lint",
+      "rule": "@typescript-eslint/no-unnecessary-type-assertion",
       "scope": "tests",
-      "count": 99,
+      "count": 96,
       "owner": "CB-2"
     },
     {
@@ -145,7 +159,7 @@
       "target": "lint",
       "rule": "@typescript-eslint/no-unsafe-type-assertion",
       "scope": "packages/model-provider",
-      "count": 4,
+      "count": 6,
       "owner": "CB-8b"
     },
     {
@@ -166,7 +180,7 @@
       "target": "lint",
       "rule": "@typescript-eslint/no-unsafe-type-assertion",
       "scope": "tests",
-      "count": 70,
+      "count": 68,
       "owner": "CB-2"
     },
     {

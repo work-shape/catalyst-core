@@ -91,7 +91,7 @@ export default [
       "packages/quality-config/retired-terms-rule.mjs",
       "tests/access-legacy-equivalence.test.ts",
       "tests/ns-retire-migration.test.ts",
-      "tests/quality-collector.test.ts",
+      "tests/quality-collector.tooling.test.ts",
       "tests/support/quality-lint-fixtures.ts"
     ],
     rules: { "catalyst/retired-terms": "off" }

@@ -7,12 +7,14 @@
         "src/{shell,admin,widget}.tsx",
         "src/vite.js",
         "scripts/**/*.{ts,mjs,js}",
-        "*.config.{ts,js,mjs}"
+        "*.config.{ts,js,mjs}",
+        "test/**/*.test.{ts,tsx}"
       ],
       "project": [
         "src/**/*.{ts,tsx,mts,cts,js}",
         "scripts/**/*.{ts,mts,cts,mjs,js}",
-        "*.{ts,mts,cts,js,mjs}"
+        "*.{ts,mts,cts,js,mjs}",
+        "test/**/*.{ts,tsx}"
       ],
       "vite": false
     },
@@ -42,13 +44,13 @@
       "vite": false
     },
     "packages/app-build": {
-      "entry": ["src/index.ts", "src/build.ts", "src/cli.ts"],
-      "project": ["src/**/*.ts"],
+      "entry": ["src/index.ts", "src/build.ts", "src/cli.ts", "test/**/*.test.{ts,tsx}"],
+      "project": ["src/**/*.ts", "test/**/*.{ts,tsx}"],
       "vite": false
     },
     "packages/asset-repo": {
-      "entry": ["src/index.ts", "src/cli.ts"],
-      "project": ["src/**/*.ts"],
+      "entry": ["src/index.ts", "src/cli.ts", "test/**/*.test.{ts,tsx}"],
+      "project": ["src/**/*.ts", "test/**/*.{ts,tsx}"],
       "vite": false
     },
     "packages/client-assembly": {
@@ -57,8 +59,14 @@
       "vite": false
     },
     "packages/app-kit": {
-      "entry": ["src/index.ts", "src/router-entry.ts", "src/theme-entry.ts", "scripts/release.mjs"],
-      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.mjs"],
+      "entry": [
+        "src/index.ts",
+        "src/router-entry.ts",
+        "src/theme-entry.ts",
+        "scripts/release.mjs",
+        "test/**/*.test.{ts,tsx}"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.mjs", "test/**/*.{ts,tsx}"],
       "vite": false
     },
     "packages/ui": {
@@ -126,8 +134,8 @@
       "vite": false
     },
     "packages/preview-capture": {
-      "entry": ["src/index.ts", "src/cli.ts", "build-host.mjs"],
-      "project": ["src/**/*.ts", "build-host.mjs"],
+      "entry": ["src/index.ts", "src/cli.ts", "build-host.mjs", "test/**/*.test.{ts,tsx}"],
+      "project": ["src/**/*.ts", "build-host.mjs", "test/**/*.{ts,tsx}"],
       "vite": false
     }
   },
