@@ -1,5 +1,6 @@
 import {
   parseConnectionOperationName,
+  isJsonObject,
   workflowStepsDeep,
   workflowToolName,
   type JsonObject,
@@ -7,7 +8,6 @@ import {
   type WorkflowToolGrant
 } from "@work-shape/catalyst-core";
 import type { WorkflowDefinitionIssue } from "./definition-issue";
-import { fieldAt } from "./references";
 
 // A `tools` entry with `within` (AW-3): a changing operation the agent steps call without a
 // card, narrowed to the container whose event started the run. The container's id comes from
@@ -54,8 +54,10 @@ export function withinContainerOf(
 ): { kind: string; id: string } | undefined {
   const kind = withinKindOf(grant);
   if (kind === undefined) return undefined;
-  const { found, value } = fieldAt(input, grant.within.ref.path.slice("input.".length));
-  return found && typeof value === "string" && value !== "" ? { kind, id: value } : undefined;
+  // The path is `input.<kind>.id` (WITHIN_PATH).
+  const subject = Object.hasOwn(input, kind) ? input[kind] : undefined;
+  const value = isJsonObject(subject) && Object.hasOwn(subject, "id") ? subject.id : undefined;
+  return typeof value === "string" && value !== "" ? { kind, id: value } : undefined;
 }
 
 /**

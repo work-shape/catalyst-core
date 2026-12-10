@@ -63,7 +63,7 @@ export async function workflowAgentStep(
  * The agent a step names, at the revision its run recorded (AW-3): nothing for a step that
  * names none. A run whose recorded revision cannot be read fails rather than run without it.
  */
-export async function workflowNamedAgent(
+async function workflowNamedAgent(
   stores: PlatformStores,
   run: AgentRun,
   agent: string | undefined
