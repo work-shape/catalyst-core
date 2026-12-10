@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import type { BoxProvider, WorkspaceCommand } from "@work-shape/catalyst-core";
+import { STANDARD_BOX_PROFILE } from "./box/box-profile";
 
 export const DEFAULT_WORKSPACE_COMMAND_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 export const DEFAULT_WORKSPACE_COMMAND_SHELL = "/bin/bash";
@@ -160,6 +161,8 @@ export interface SandboxBoxes {
   slots: number;
   /** The image every box starts from. */
   image: string;
+  /** Each box's memory limit, its files included: the sandbox's memory per container. */
+  memoryBytes: number;
 }
 
 export interface WorkspaceCommandProcessExecutor {
@@ -196,7 +199,13 @@ export class LocalWorkspaceCommandProcessExecutor implements WorkspaceCommandPro
       boxes?: { provider: BoxProvider; slots: number };
     } = {}
   ) {
-    if (options.boxes) this.boxes = { ...options.boxes, image: "local" };
+    // A local box has no memory limit: the standard memory sizes its workspace.
+    if (options.boxes)
+      this.boxes = {
+        ...options.boxes,
+        image: "local",
+        memoryBytes: STANDARD_BOX_PROFILE.memoryBytes
+      };
   }
 
   async execute(input: WorkspaceCommandProcessInput): Promise<ProcessResult> {

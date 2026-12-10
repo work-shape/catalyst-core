@@ -18,7 +18,7 @@ import {
   type BoxStatus
 } from "@work-shape/catalyst-core";
 import { runSpawnedProcess } from "../workspace-command-executor";
-import { BOX_HOME_BYTES, BOX_SKILLS_BYTES, BOX_TMP_BYTES, boxMemoryBytes } from "./box-profile";
+import { BOX_HOME_BYTES, BOX_SKILLS_BYTES, BOX_TMP_BYTES } from "./box-profile";
 import { readTar, writeTar } from "./box-tar";
 
 // One container per box (agent-workspace.md, The Docker provider). The hardening of the
@@ -138,6 +138,11 @@ export class DockerBoxProvider implements BoxProvider {
     const name = dockerName(`${NAME_PREFIX}-${spec.unitId}-${randomBytes(3).toString("hex")}`);
     const seconds = Math.max(1, Math.ceil((Date.parse(spec.expiresAt) - Date.now()) / 1000));
     const { uid, gid } = this.user;
+    // The workspace takes at most half of the box's memory, which its files share.
+    const workspaceBytes = Math.min(
+      spec.resources.diskBytes,
+      Math.floor(spec.resources.memoryBytes / 2)
+    );
     const started = await this.call(
       [
         "run",
@@ -158,13 +163,13 @@ export class DockerBoxProvider implements BoxProvider {
         "none",
         "--cpus",
         String(spec.resources.cpu),
-        // The box's file systems are memory too, which the kernel charges to the box: its
-        // limit is its memory and its disk, so files never take the memory of its commands.
+        // The box's file systems are memory too, which the kernel charges to the box: they live
+        // inside its limit, so a box never takes more than the memory it is given.
         "--memory",
-        String(boxMemoryBytes(spec.resources)),
+        String(spec.resources.memoryBytes),
         // No swap beyond the memory: a command that allocates without end is ended at it.
         "--memory-swap",
-        String(boxMemoryBytes(spec.resources)),
+        String(spec.resources.memoryBytes),
         "--pids-limit",
         String(spec.resources.pids),
         "--cap-drop",
@@ -179,7 +184,7 @@ export class DockerBoxProvider implements BoxProvider {
         "--tmpfs",
         `/var/tmp:rw,nosuid,nodev,size=${String(BOX_TMP_BYTES)},mode=1777`,
         "--tmpfs",
-        `${BOX_WORKSPACE}:rw,nosuid,nodev,size=${String(spec.resources.diskBytes)},uid=${String(uid)},gid=${String(gid)},mode=0700`,
+        `${BOX_WORKSPACE}:rw,nosuid,nodev,size=${String(workspaceBytes)},uid=${String(uid)},gid=${String(gid)},mode=0700`,
         "--tmpfs",
         `${BOX_HOME}:rw,nosuid,nodev,size=${String(BOX_HOME_BYTES)},uid=${String(uid)},gid=${String(gid)},mode=0700`,
         "--tmpfs",

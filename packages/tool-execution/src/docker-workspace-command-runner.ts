@@ -204,7 +204,8 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
           endpoint: options.endpoint
         }),
         slots: options.boxSlots,
-        image: options.image
+        image: options.image,
+        memoryBytes: options.memoryBytes ?? DEFAULT_DOCKER_WORKSPACE_COMMAND_MEMORY_BYTES
       };
   }
 
