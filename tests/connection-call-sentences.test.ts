@@ -55,6 +55,7 @@ const REASONS: ConnectionCallReason[] = [
   "message_not_found",
   "cursor_expired",
   "item_not_found",
+  "outside_run_container",
   "input_file_unavailable",
   "input_file_too_large",
   "target_exists",

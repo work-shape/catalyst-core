@@ -1,5 +1,6 @@
 import {
   WORKFLOW_ASSET_KIND,
+  availabilityOffersNowhere,
   isAgentAvailableInWorkspace,
   type ActorAccess,
   type ClientInstanceId,
@@ -30,8 +31,9 @@ export interface NamedAgentSources {
 /**
  * The live revision of the agent a step of `workflow` names, or why there is none to run: the
  * agent is gone or still awaits its first publish, a workspace other than the Workflow's owns
- * it, or an instance agent is not offered in the Workflow's workspace. Asked at publish and
- * again as each step starts, so an agent taken away later stops the steps that name it.
+ * it, or an instance agent is not offered in the Workflow's workspace (in an instance Workflow:
+ * in any workspace). Asked at publish and again as each step starts, so an agent taken away
+ * later stops the steps that name it.
  */
 export async function namedAgentRevision(
   sources: NamedAgentSources,
@@ -57,14 +59,19 @@ export async function namedAgentRevision(
   const workspaceId = workflow?.scope.kind === "workspace" ? workflow.scope.workspaceId : undefined;
   if (asset.scope.kind === "workspace") {
     if (workspaceId !== asset.scope.workspaceId) return { refused: "agent_outside_workspace" };
-  } else if (workspaceId !== undefined) {
-    // An instance agent runs in a workspace's Workflow where it is offered in that workspace.
-    const [workspace, availability] = await Promise.all([
-      sources.workspaces.getWorkspace(clientInstanceId, workspaceId),
-      configAssets.listAgentAvailability({ clientInstanceId, agentName: input.agent })
-    ]);
-    if (!workspace || !isAgentAvailableInWorkspace(availability.get(input.agent), workspace))
-      return { refused: "agent_unavailable" };
+  } else {
+    // An instance agent runs in a workspace's Workflow where it is offered in that workspace,
+    // and in an instance Workflow where it is offered anywhere: a hidden agent runs nowhere.
+    const availability = (
+      await configAssets.listAgentAvailability({ clientInstanceId, agentName: input.agent })
+    ).get(input.agent);
+    if (workspaceId === undefined) {
+      if (availabilityOffersNowhere(availability)) return { refused: "agent_unavailable" };
+    } else {
+      const workspace = await sources.workspaces.getWorkspace(clientInstanceId, workspaceId);
+      if (!workspace || !isAgentAvailableInWorkspace(availability, workspace))
+        return { refused: "agent_unavailable" };
+    }
   }
   return { asset, revisionId: asset.activeRevisionId };
 }

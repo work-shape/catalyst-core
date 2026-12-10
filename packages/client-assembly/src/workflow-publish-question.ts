@@ -84,7 +84,7 @@ const COPY: Record<LocaleCode, QuestionCopy> = {
     },
     workflowName: (name) => `the workflow “${name}”`,
     within: (does, container) =>
-      `Its agent steps may ${does} inside ${container}, without asking: publishing confirms it.`,
+      `Its agent steps may ${does} inside ${container}, without asking: publishing confirms it. A run started another way, by hand or again, may not.`,
     startedIn: (kind) => `the ${kind === "folder" ? "folder" : kind} that started the run`
   },
   de: {
@@ -116,7 +116,7 @@ const COPY: Record<LocaleCode, QuestionCopy> = {
     },
     workflowName: (name) => `den Workflow „${name}“`,
     within: (does, container) =>
-      `Seine KI-Schritte dürfen ohne Rückfrage ${container} ${does}: Die Veröffentlichung bestätigt das.`,
+      `Seine KI-Schritte dürfen ohne Rückfrage ${container} ${does}: Die Veröffentlichung bestätigt das. Ein anders gestarteter Lauf, von Hand oder erneut, darf das nicht.`,
     startedIn: (kind) =>
       kind === "folder"
         ? "in dem Ordner, der den Lauf gestartet hat,"

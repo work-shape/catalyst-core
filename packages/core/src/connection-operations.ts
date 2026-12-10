@@ -239,6 +239,11 @@ export const CONNECTION_CALL_REASONS = {
   draft_too_large: "VALIDATION_FAILED",
   /** A file or folder the call names is outside the Connection's boundary, or is gone. */
   item_not_found: "NOT_FOUND",
+  /**
+   * A Workflow's write granted `within` (AW-3) in a run its connector event did not start, or
+   * that names no container: the grant applies only inside the container of that event.
+   */
+  outside_run_container: "FORBIDDEN",
   /** The conversation file the input names is not one the caller may open in this conversation. */
   input_file_unavailable: "NOT_FOUND",
   /** The conversation file the input names is over `CONNECTION_INPUT_FILE_MAX_BYTES`. */
@@ -322,6 +327,8 @@ const CONNECTION_CALL_MESSAGES: Record<ConnectionCallReason, string> = {
   attachment_too_large: "the attachment is larger than a call saves",
   draft_too_large: "the draft would carry more attachments than a draft holds; nothing was written",
   item_not_found: "the item is outside the Connection's boundary or is gone",
+  outside_run_container:
+    "granted writes run only in a run its connector event started, inside that event's container",
   input_file_unavailable: "the file is not available to this call in this conversation",
   input_file_too_large: "the file is larger than a Connection call takes",
   target_exists: "something else already has this name; nothing was changed",
@@ -472,6 +479,8 @@ const CONNECTION_CALL_SENTENCES: Record<
     `${c} did not write the draft because its attachments, forwarded ones included, come to more than the 25 MiB a draft holds. Nothing was written; leave out files or send them another way.`,
   item_not_found: (c) =>
     `${c} cannot reach this file or folder: it is outside the folders the connection may use, or it is gone. Trying again will not help. An administrator can check the folders under ${WHERE}.`,
+  outside_run_container: (c) =>
+    `This Workflow may change ${c} without asking only in a run its event started, and only inside the container of that event. This run was started another way, so nothing was changed. Trying again will not help.`,
   input_file_unavailable: (c) =>
     `${c} did not run this action because the file is not one that can be used from this conversation. Only a file attached to this conversation can be used. Nothing was sent, and trying again will not help.`,
   input_file_too_large: (c) =>

@@ -514,6 +514,7 @@ async function askActorsRight(
   }
   return definition.authorize(call.input, {
     modelRoutes: context.runtime.modelRoutes,
+    ...(context.runtime.workflowAgent ? { workflowAgent: true as const } : {}),
     actor: call.actor,
     origin: call.origin,
     workspaceId: call.workspaceId,
