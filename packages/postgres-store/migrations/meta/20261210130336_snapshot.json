@@ -1,6 +1,6 @@
 {
-  "id": "46517ed9-ac22-474b-9fbc-918f9e8562fd",
-  "prevId": "b5025d73-ce7b-43a7-aa64-ab7ceb4ac0a1",
+  "id": "c622813a-ea24-4108-8f63-6dd39dc9ad85",
+  "prevId": "bba6cf32-8b4d-4e1d-b00b-fec8009958d4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -55,11 +55,17 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
-        "connector_event_subjects_terminal": {
-          "name": "connector_event_subjects_terminal",
+        "connector_event_subjects_payload_terminal": {
+          "name": "connector_event_subjects_payload_terminal",
           "columns": [
             {
               "expression": "terminal_at",
@@ -69,6 +75,7 @@
             }
           ],
           "isUnique": false,
+          "where": "\"connector_event_subjects\".\"payload\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -194,6 +201,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "baseline_listed_at": {
+          "name": "baseline_listed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_polled_at": {
           "name": "last_polled_at",
           "type": "timestamp with time zone",
@@ -246,6 +259,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "connector_event_watches_connection": {
+          "name": "connector_event_watches_connection",
+          "columns": [
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -291,7 +319,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "connector_event_workflows_workflow": {
+          "name": "connector_event_workflows_workflow",
+          "columns": [
+            {
+              "expression": "workflow_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "connector_event_workflows_watch_id_connector_event_watches_id_fk": {
           "name": "connector_event_workflows_watch_id_connector_event_watches_id_fk",
@@ -15671,6 +15715,226 @@
         "workflow_step_runs_iteration_check": {
           "name": "workflow_step_runs_iteration_check",
           "value": "\"workflow_step_runs\".\"iteration\" is null or \"workflow_step_runs\".\"container_step_run_id\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.runtime_units": {
+      "name": "runtime_units",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "client_instance_id": {
+          "name": "client_instance_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_agent_run_id": {
+          "name": "owner_agent_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_ref": {
+          "name": "provider_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "profile_name": {
+          "name": "profile_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "isolation": {
+          "name": "isolation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "network_mode": {
+          "name": "network_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "running_command_id": {
+          "name": "running_command_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idle_timeout_seconds": {
+          "name": "idle_timeout_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_reason": {
+          "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "runtime_units_live_owner_idx": {
+          "name": "runtime_units_live_owner_idx",
+          "columns": [
+            {
+              "expression": "owner_agent_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"runtime_units\".\"state\" in ('starting', 'ready', 'stopped')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "runtime_units_owner_idx": {
+          "name": "runtime_units_owner_idx",
+          "columns": [
+            {
+              "expression": "owner_agent_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "runtime_units_live_idx": {
+          "name": "runtime_units_live_idx",
+          "columns": [
+            {
+              "expression": "client_instance_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"runtime_units\".\"state\" in ('starting', 'ready', 'stopped')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "runtime_units_owner_agent_run_id_agent_runs_id_fk": {
+          "name": "runtime_units_owner_agent_run_id_agent_runs_id_fk",
+          "tableFrom": "runtime_units",
+          "tableTo": "agent_runs",
+          "columnsFrom": [
+            "owner_agent_run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "runtime_units_kind_check": {
+          "name": "runtime_units_kind_check",
+          "value": "\"runtime_units\".\"kind\" in ('agent_box')"
+        },
+        "runtime_units_owner_check": {
+          "name": "runtime_units_owner_check",
+          "value": "num_nonnulls(\"runtime_units\".\"owner_agent_run_id\") = 1"
+        },
+        "runtime_units_state_check": {
+          "name": "runtime_units_state_check",
+          "value": "\"runtime_units\".\"state\" in ('starting', 'ready', 'stopped', 'discarded', 'failed')"
+        },
+        "runtime_units_network_check": {
+          "name": "runtime_units_network_check",
+          "value": "\"runtime_units\".\"network_mode\" in ('none', 'allowlist')"
+        },
+        "runtime_units_isolation_check": {
+          "name": "runtime_units_isolation_check",
+          "value": "\"runtime_units\".\"isolation\" is null or \"runtime_units\".\"isolation\" in ('standard', 'sandboxed')"
+        },
+        "runtime_units_ended_check": {
+          "name": "runtime_units_ended_check",
+          "value": "(\"runtime_units\".\"state\" in ('discarded', 'failed')) = (\"runtime_units\".\"ended_at\" is not null)"
         }
       },
       "isRLSEnabled": false
