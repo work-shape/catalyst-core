@@ -56,6 +56,7 @@ const ownActionKeys: Record<Exclude<PlatformAction, VerbAction>, TranslationKey>
   "usage.view": "rights.actionUsageView",
   "limits.manage": "rights.actionLimitsManage",
   "policy.manage": "rights.actionPolicyManage",
+  "execution_profiles.manage": "rights.actionExecutionProfilesManage",
   "usage.view_users": "rights.actionUsageViewUsers",
   "system.view": "rights.actionSystemView",
   "jobs.retry": "rights.actionJobsRetry",

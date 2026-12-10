@@ -29,6 +29,10 @@ import {
   type NeededRightOperation,
   type WorkflowLimitContext
 } from "@work-shape/catalyst-workflows";
+import {
+  STANDARD_BOX_PROFILE,
+  type ExecutionProfileResolver
+} from "@work-shape/catalyst-tool-execution";
 import { dataFlowManifest } from "./support/workflow-data-flows";
 
 // The one derivation the publish check and the publish screen share: what the account of a
@@ -643,5 +647,78 @@ describe("the publish question of a Workflow that runs as its own account", () =
 
   it("says nothing of an account a definition names under runAs", async () => {
     expect(await ask("en", RIGHTS, "shared-runner")).toEqual([]);
+  });
+});
+
+// AW-5a: an agent step names the execution profile of its box. Publishing a Workflow whose
+// step names a profile with network says which hosts its boxes reach.
+describe("the publish question of a Workflow whose agent step has network", () => {
+  const profiles: ExecutionProfileResolver = {
+    resolve: (_instance, name) =>
+      Promise.resolve(
+        name === "packages"
+          ? {
+              box: { ...STANDARD_BOX_PROFILE, name },
+              image: "runner",
+              network: {
+                mode: "allowlist" as const,
+                allow: [
+                  { host: "files.pythonhosted.org", port: 443 },
+                  { host: "pypi.org", port: 443 }
+                ]
+              },
+              env: {}
+            }
+          : name === "quiet"
+            ? {
+                box: STANDARD_BOX_PROFILE,
+                image: "runner",
+                network: { mode: "none" as const },
+                env: {}
+              }
+            : undefined
+      )
+  };
+  const ask = (profile: string, locale: LocaleCode) => {
+    const question = createWorkflowAssetKind({
+      ...kindOptions,
+      executionProfiles: profiles
+    }).publishQuestion;
+    if (!question) throw new Error("missing publish question");
+    const manifest: WorkflowManifest = {
+      ...notifyManifest({}),
+      steps: [
+        { id: "start", name: "Start", type: "trigger", triggers: [{ kind: "manual" }] },
+        {
+          id: "sort",
+          name: "Sort",
+          type: "agent",
+          instructions: "Sort the rows.",
+          inputSchema: { type: "object" },
+          outputSchema: { type: "object", properties: {} },
+          input: {},
+          workspace: true,
+          profile
+        },
+        { id: "end", name: "End", type: "output", input: {} }
+      ]
+    };
+    return question({
+      assetId: "asset_1",
+      scope: INSTANCE_ASSET_SCOPE,
+      config: { name: manifest.id, manifest },
+      locale,
+      names
+    });
+  };
+
+  it("names the hosts its boxes reach, and nothing for a profile without network", async () => {
+    expect(await ask("packages", "en")).toContain(
+      "Its agent steps on the execution profile “packages” reach files.pythonhosted.org:443 and pypi.org:443 from their sandbox."
+    );
+    expect((await ask("packages", "de")).join("\n")).toContain(
+      "erreichen aus ihrer Sandbox files.pythonhosted.org:443 und pypi.org:443."
+    );
+    expect((await ask("quiet", "en")).join("\n")).not.toContain("reach");
   });
 });

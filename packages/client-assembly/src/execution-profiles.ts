@@ -1,0 +1,52 @@
+import type {
+  ModuleSnapshot,
+  ExecutionProfileRelease,
+  PlatformStores
+} from "@work-shape/catalyst-core";
+import type { ClientInstanceConfig } from "@work-shape/catalyst-config-schema";
+import {
+  boxProfileWithin,
+  createExecutionProfileResolver,
+  executionProfileRelease,
+  type BoxProfile,
+  type ExecutionProfileResolver
+} from "@work-shape/catalyst-tool-execution";
+import { runsAgentStepsInBoxes, sandboxMemoryOf } from "./sandbox-memory";
+
+// The execution profiles of agent step boxes (agent-workspace.md, Execution profiles), as every
+// process of an instance reads them: the API that writes them, the process that writes a box's
+// unit at its first command, and the command worker that starts the box.
+
+/** `standard` within the instance's sandbox memory. */
+export function standardBoxProfileOf(config: ClientInstanceConfig): BoxProfile {
+  return boxProfileWithin(sandboxMemoryOf(config));
+}
+
+/** What the release decides about this instance's profiles; nothing where no box runs. */
+export function executionProfileReleaseOf(
+  config: ClientInstanceConfig,
+  modules: Pick<ModuleSnapshot, "isEnabled">
+): ExecutionProfileRelease | undefined {
+  if (!runsAgentStepsInBoxes(config, modules)) return undefined;
+  const sandbox = config.infrastructure.sandbox;
+  return executionProfileRelease({
+    standard: standardBoxProfileOf(config),
+    // Production data and boxes on this host: no profile may have network.
+    ...(config.instance.holdsProductionData && sandbox?.endpoint === undefined
+      ? { networkRefusal: "separate_host_required" as const }
+      : {}),
+    networkWithoutSandboxedRuntime: sandbox?.allowNetworkWithoutSandboxedRuntime === true
+  });
+}
+
+/** The profiles a box may run in: the instance's while `agentWorkspaces` is on. */
+export function executionProfileResolverOf(
+  config: ClientInstanceConfig,
+  modules: Pick<ModuleSnapshot, "isEnabled">,
+  stores: Pick<PlatformStores, "executionProfiles">
+): ExecutionProfileResolver {
+  return createExecutionProfileResolver({
+    standard: standardBoxProfileOf(config),
+    ...(modules.isEnabled("agentWorkspaces") ? { store: stores.executionProfiles } : {})
+  });
+}

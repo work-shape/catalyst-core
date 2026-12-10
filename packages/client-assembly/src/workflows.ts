@@ -41,6 +41,7 @@ import {
   type WorkflowLimitCeilings
 } from "@work-shape/catalyst-workflows";
 import type { ModuleAssemblyParts, ModuleSeam } from "./module-assembly";
+import { executionProfileResolverOf } from "./execution-profiles";
 import {
   createWorkflowAssetDefinitions,
   createWorkflowAssetKind,
@@ -440,6 +441,7 @@ export const assembleWorkflows: ModuleSeam = ({
               // Every write is a commit where the instance makes commits (WF-GIT-1).
               repository: commitsAssetRepos(config, modules),
               sourceLimits: config.workflows.source,
+              executionProfiles: executionProfileResolverOf(config, modules, stores),
               mailSend: {
                 registered: outboundMailOf(config) !== undefined,
                 recipientDomains: outboundMailOf(config)?.outbound.recipientDomains ?? []

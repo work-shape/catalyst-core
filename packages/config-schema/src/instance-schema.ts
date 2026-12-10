@@ -36,6 +36,13 @@ export const instanceConfigSchema = z
           "instance.publicUrl is an origin such as 'https://chat.example.test' ('http' only for localhost), without a path"
       })
       .transform((value) => new URL(value).origin)
-      .optional()
+      .optional(),
+    /**
+     * The instance holds a customer's production data, or copies of it (a staging instance
+     * does). Then a box with network runs only on a separate sandbox host,
+     * `infrastructure.sandbox.endpoint`, and the development switch
+     * `allowNetworkWithoutSandboxedRuntime` is refused (agent-workspace.md, Where boxes run).
+     */
+    holdsProductionData: z.boolean().default(false)
   })
-  .default({});
+  .default({ holdsProductionData: false });

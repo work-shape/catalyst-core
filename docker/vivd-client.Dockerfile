@@ -140,6 +140,13 @@ RUN --mount=type=cache,id=vivd-pnpm-store,target=/root/.local/share/pnpm/store \
   && pnpm --filter "@work-shape/catalyst-asset-repo..." build \
   && pnpm --config.inject-workspace-packages=true --filter "@work-shape/catalyst-asset-repo" deploy --prod --offline /opt/catalyst-asset-repo
 
+# The egress proxy of an agent step's box with network: one file without dependencies, which
+# the Docker provider runs from this image as the box's sidecar (agent-workspace.md, AW-5).
+RUN --mount=type=cache,id=vivd-pnpm-store,target=/root/.local/share/pnpm/store \
+  pnpm --filter "@work-shape/catalyst-tool-execution..." install --offline --frozen-lockfile \
+  && pnpm --filter "@work-shape/catalyst-tool-execution" build:egress-proxy \
+  && install -D -m 0755 packages/tool-execution/dist/egress-proxy/sandbox-egress-proxy.js /opt/catalyst-egress-proxy/sandbox-egress-proxy
+
 FROM workspace-runner-runtime AS workspace-command-runner
 
 # Git is in this image alone: `catalyst-asset-repo` runs it here, in a container without a
@@ -153,6 +160,7 @@ RUN --mount=type=cache,id=vivd-apt-lists,target=/var/lib/apt/lists,sharing=locke
 
 COPY --from=page-build-command /opt/catalyst-page-build /opt/catalyst-page-build
 COPY --from=page-build-command /opt/catalyst-asset-repo /opt/catalyst-asset-repo
+COPY --from=page-build-command /opt/catalyst-egress-proxy/sandbox-egress-proxy /usr/local/bin/sandbox-egress-proxy
 # pnpm deploy preserves source modes, including an owner-only checkout from umask 077.
 # These command trees contain shipped code and must be readable by the runner user.
 RUN chmod -R a+rX /opt/catalyst-page-build /opt/catalyst-asset-repo \
@@ -162,7 +170,8 @@ RUN chmod -R a+rX /opt/catalyst-page-build /opt/catalyst-asset-repo \
   && catalyst-page-build --version \
   && catalyst-page-build --check \
   && catalyst-asset-repo --version \
-  && catalyst-asset-repo --check
+  && catalyst-asset-repo --check \
+  && sandbox-egress-proxy --check
 
 # Commands run as this user, never as root. The worker names the same ids on `docker run`
 # (RUNNER_USER_ID in packages/tool-execution/src/docker-workspace-command-runner.ts); the image

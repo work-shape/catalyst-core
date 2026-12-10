@@ -1,0 +1,92 @@
+import {
+  DEFAULT_EXECUTION_PROFILE_IMAGE,
+  EXECUTION_PROFILE_LIMIT_KEYS,
+  STANDARD_EXECUTION_PROFILE,
+  executionProfileEnv,
+  executionProfileNetwork,
+  type BoxNetwork,
+  type ClientInstanceId,
+  type ExecutionProfileRelease,
+  type ExecutionProfilesStore
+} from "@work-shape/catalyst-core";
+import type { BoxProfile } from "./box-profile";
+
+// The profile a box runs in (agent-workspace.md, Execution profiles), read when its unit is
+// written and again each time its box starts: `standard` from the release, any other from the
+// instance's records while the module `agentWorkspaces` is on. A stored limit above the
+// release's, which a later release may have lowered, is held to the release's.
+
+export interface ResolvedExecutionProfile {
+  /** The limits and the template's name and revision. */
+  box: BoxProfile;
+  /** A key of the release's images. */
+  image: string;
+  /** Every rule a box of the profile reaches, mirrors included. */
+  network: BoxNetwork;
+  /** The variables that point the box's package tools at the profile's mirrors. */
+  env: Record<string, string>;
+}
+
+export interface ExecutionProfileResolver {
+  /** The profile of that name, or nothing where the instance has none of it. */
+  resolve(
+    clientInstanceId: ClientInstanceId,
+    name: string
+  ): Promise<ResolvedExecutionProfile | undefined>;
+}
+
+/** `store` is absent where the module is off: then only `standard` exists. */
+export function createExecutionProfileResolver(options: {
+  standard: BoxProfile;
+  store?: Pick<ExecutionProfilesStore, "getExecutionProfile">;
+}): ExecutionProfileResolver {
+  const { standard } = options;
+  return {
+    async resolve(clientInstanceId, name) {
+      if (name === STANDARD_EXECUTION_PROFILE)
+        return {
+          box: standard,
+          image: DEFAULT_EXECUTION_PROFILE_IMAGE,
+          network: { mode: "none" },
+          env: {}
+        };
+      const stored = await options.store?.getExecutionProfile({ clientInstanceId, name });
+      if (!stored) return undefined;
+      const box: BoxProfile = { ...standard, name: stored.name, revision: stored.revision };
+      for (const key of EXECUTION_PROFILE_LIMIT_KEYS) {
+        const own = stored.limits[key];
+        if (own !== undefined) box[key] = Math.min(own, standard[key]);
+      }
+      return {
+        box,
+        image: stored.image,
+        network: executionProfileNetwork(stored),
+        env: executionProfileEnv(stored)
+      };
+    }
+  };
+}
+
+/** What the release decides about this instance's profiles, for the API that writes them. */
+export function executionProfileRelease(input: {
+  standard: BoxProfile;
+  networkRefusal?: ExecutionProfileRelease["networkRefusal"];
+  networkWithoutSandboxedRuntime?: boolean;
+}): ExecutionProfileRelease {
+  const { standard } = input;
+  return {
+    images: [DEFAULT_EXECUTION_PROFILE_IMAGE],
+    ceilings: {
+      cpu: standard.cpu,
+      memoryBytes: standard.memoryBytes,
+      pids: standard.pids,
+      diskBytes: standard.diskBytes,
+      commandTimeoutSeconds: standard.commandTimeoutSeconds,
+      lifetimeSeconds: standard.lifetimeSeconds,
+      idleTimeoutSeconds: standard.idleTimeoutSeconds
+    },
+    standardRevision: standard.revision,
+    ...(input.networkRefusal ? { networkRefusal: input.networkRefusal } : {}),
+    ...(input.networkWithoutSandboxedRuntime ? { networkWithoutSandboxedRuntime: true } : {})
+  };
+}

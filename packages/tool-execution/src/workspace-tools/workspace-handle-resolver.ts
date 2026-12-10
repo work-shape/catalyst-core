@@ -1,4 +1,7 @@
 import {
+  AppError,
+  STANDARD_EXECUTION_PROFILE,
+  type AgentRun,
   type AgentRunStore,
   type ConversationId,
   type ExecutionWorkspaceHandle,
@@ -12,11 +15,19 @@ import {
   getRuntimeSubjectUserId
 } from "@work-shape/catalyst-core";
 import { STANDARD_BOX_PROFILE } from "../box/box-profile";
+import {
+  createExecutionProfileResolver,
+  type ExecutionProfileResolver
+} from "../box/execution-profile-resolver";
 
 /** What gives an agent step's commands a box. Without it every command runs on its own. */
 export interface WorkspaceBoxStores {
   agentRuns: Pick<AgentRunStore, "getAgentRun">;
   runtimeUnits: Pick<RuntimeUnitsStore, "ensureAgentBoxUnit">;
+  /** The execution profile an agent step's run names with `profile:`; `standard` without. */
+  profileOf?: (run: AgentRun) => Promise<string | undefined>;
+  /** The profiles beside `standard`; without it only `standard` exists. */
+  profiles?: ExecutionProfileResolver;
 }
 
 /** The conversation of a call and its workspace, when it has one. */
@@ -65,14 +76,24 @@ export function createExecutionWorkspaceHandleResolver(options: {
       // Only an agent step's own run works in a box: a chat, and a subagent it starts, do not.
       if (!run?.workflowStepRunId) return resolved;
       const now = options.now();
-      const profile = STANDARD_BOX_PROFILE;
+      const name = (await options.boxes.profileOf?.(run)) ?? STANDARD_EXECUTION_PROFILE;
+      const profiles =
+        options.boxes.profiles ??
+        createExecutionProfileResolver({ standard: STANDARD_BOX_PROFILE });
+      const profile = await profiles.resolve(context.clientInstanceId, name);
+      if (!profile)
+        throw new AppError(
+          "VALIDATION_FAILED",
+          `The execution profile '${name}' this step names does not exist on the instance.`,
+          { reason: "execution_profile_missing", profile: name }
+        );
       const unit = await options.boxes.runtimeUnits.ensureAgentBoxUnit({
         clientInstanceId: context.clientInstanceId,
         ownerAgentRunId: run.id,
-        profileName: profile.name,
-        networkMode: "none",
-        expiresAt: new Date(Date.parse(now) + profile.lifetimeSeconds * 1000).toISOString(),
-        idleTimeoutSeconds: profile.idleTimeoutSeconds,
+        profileName: profile.box.name,
+        networkMode: profile.network.mode,
+        expiresAt: new Date(Date.parse(now) + profile.box.lifetimeSeconds * 1000).toISOString(),
+        idleTimeoutSeconds: profile.box.idleTimeoutSeconds,
         now
       });
       return {

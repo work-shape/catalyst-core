@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   BoxProviderError,
+  DEFAULT_EXECUTION_PROFILE_IMAGE,
   mediaTypeOfFileName,
   readObjectBytes,
   type BoxFileIn,
@@ -33,6 +34,11 @@ import { putWorkspaceFile, upsertStoredWorkspaceFile } from "../workspace-file-b
 import { normalizeWorkspaceDirectory, normalizeWorkspaceFilePath } from "../workspace-paths";
 import { createWorkspaceChecksum } from "../workspace-tool-results";
 import { STANDARD_BOX_PROFILE, type BoxProfile } from "./box-profile";
+import {
+  createExecutionProfileResolver,
+  type ExecutionProfileResolver,
+  type ResolvedExecutionProfile
+} from "./execution-profile-resolver";
 import { sweepRuntimeUnits, type RuntimeUnitSweepResult } from "./runtime-unit-sweep";
 
 // A workspace command of an agent step runs in its run's box (agent-workspace.md). The
@@ -102,8 +108,17 @@ export interface BoxCommandsOptions {
   provider: BoxProvider;
   /** How many boxes of the instance run at once. */
   slots: number;
+  /** The release's runner image: the image of the key `runner`. */
   image: string;
+  /** `standard` within the instance's sandbox memory. */
   profile?: BoxProfile;
+  /** The profiles beside `standard`; without it every box runs in `standard`. */
+  profiles?: ExecutionProfileResolver;
+  /**
+   * The instance holds production data (`instance.holdsProductionData`): a box with network
+   * starts only where the provider runs boxes on another host.
+   */
+  networkNeedsSeparateHost?: boolean;
   telemetry?: WorkspaceCommandTelemetry;
   now: () => string;
   /** Replaces the two seconds between two looks for a slot. For tests. */
@@ -128,6 +143,9 @@ async function assertHeld(fence: Fence): Promise<void> {
     throw new BoxProviderError("box_superseded", "A later command took over the box.");
 }
 
+/** At most this many refused hosts are named after a command. */
+const BLOCKED_NOTES = 20;
+
 /** Up to twenty paths, and how many more. */
 function namePaths(paths: readonly string[]): string {
   const more = paths.length > 20 ? ` and ${String(paths.length - 20)} more` : "";
@@ -135,12 +153,14 @@ function namePaths(paths: readonly string[]): string {
 }
 
 export class BoxCommands {
-  private readonly profile: BoxProfile;
+  private readonly profiles: ExecutionProfileResolver;
   private readonly synced = new Map<RuntimeUnitId, SyncState>();
   private isolation?: Promise<BoxIsolation>;
 
   constructor(private readonly options: BoxCommandsOptions) {
-    this.profile = options.profile ?? STANDARD_BOX_PROFILE;
+    this.profiles =
+      options.profiles ??
+      createExecutionProfileResolver({ standard: options.profile ?? STANDARD_BOX_PROFILE });
   }
 
   /**
@@ -162,7 +182,13 @@ export class BoxCommands {
       throw boxFailure("WORKSPACE_BOX_REFUSED", "The box is not the box of this command's run.");
     const { runtimeUnits, provider } = this.options;
     const key = { clientInstanceId: unit.clientInstanceId, id: unit.id };
-    const { ref, restarted } = await this.readyBox(unit, input.signal);
+    const profile = await this.profiles.resolve(unit.clientInstanceId, unit.profileName);
+    if (!profile)
+      throw boxFailure(
+        "execution_profile_missing",
+        `The execution profile '${unit.profileName}' of this run's box no longer exists on the instance.`
+      );
+    const { ref, restarted } = await this.readyBox(unit, profile, input.signal);
     // From here the box is this command's: a command of a stalled worker no longer cleans it
     // up or syncs it, and this one stops where a later one took it over.
     const holder = { ...key, commandId: command.id };
@@ -170,7 +196,7 @@ export class BoxCommands {
       throw boxFailure("WORKSPACE_BOX_ENDED", "The box of this run ended before the command ran.");
     const fence: Fence = () => runtimeUnits.isRuntimeUnitHeld(holder);
     try {
-      return await this.runInBox(command, workspace, ref, restarted, input, fence);
+      return await this.runInBox(command, workspace, ref, profile, restarted, input, fence);
     } catch (error) {
       if (!(error instanceof BoxProviderError)) throw error;
       if (error.code === "box_superseded" || !(await fence().catch(() => false)))
@@ -199,6 +225,7 @@ export class BoxCommands {
     command: WorkspaceCommand,
     workspace: ExecutionWorkspace,
     ref: BoxRef,
+    profile: ResolvedExecutionProfile,
     restarted: boolean,
     input: { signal?: AbortSignal; skills?: () => Promise<SkillFolderLease | undefined> },
     fence: Fence
@@ -224,10 +251,11 @@ export class BoxCommands {
           PATH: DEFAULT_WORKSPACE_COMMAND_PATH,
           TMPDIR: "/tmp",
           WORKSPACE_DIR: BOX_WORKSPACE,
-          CATALYST_MAX_WORKSPACE_BYTES: String(maxBytes)
+          CATALYST_MAX_WORKSPACE_BYTES: String(maxBytes),
+          ...profile.env
         },
         timeoutMs:
-          Math.min(command.limits.timeoutSeconds, this.profile.commandTimeoutSeconds) * 1000,
+          Math.min(command.limits.timeoutSeconds, profile.box.commandTimeoutSeconds) * 1000,
         outputCapBytes: Math.max(
           command.limits.maxStdoutBytes ?? 64 * 1024,
           command.limits.maxStderrBytes ?? 64 * 1024
@@ -252,7 +280,8 @@ export class BoxCommands {
             "The box of this run was started again after it stood unused: the workspace's files are back, but packages installed earlier and files outside /workspace are gone."
           ]
         : []),
-      ...after.notes
+      ...after.notes,
+      ...blockedNotes(result.egressRefusals)
     ];
     const output: WorkspaceCommandOutput = {
       exitCode: result.exitCode ?? 124,
@@ -268,13 +297,14 @@ export class BoxCommands {
       return { output, cancelled: true, error: cancelledError(input.signal) };
     return {
       output,
-      ...(commandError(command, result, this.profile.commandTimeoutSeconds) ?? {})
+      ...(commandError(command, result, profile.box.commandTimeoutSeconds) ?? {})
     };
   }
 
   /** The box of a unit, started where none runs, once a slot is free. */
   private async readyBox(
     first: RuntimeUnit,
+    profile: ResolvedExecutionProfile,
     signal: AbortSignal | undefined
   ): Promise<{ ref: BoxRef; restarted: boolean }> {
     const { runtimeUnits, provider } = this.options;
@@ -319,15 +349,16 @@ export class BoxCommands {
       }
       if (unit.state === "stopped") {
         const isolation = await this.chooseIsolation();
+        const image = await this.startable(unit, profile);
         const claim = await runtimeUnits.claimRuntimeUnitStart({
           ...key,
           slots: this.options.slots,
           provider: provider.name,
-          image: this.options.image,
+          image,
           isolation,
           now: this.options.now()
         });
-        if (claim === "claimed") return this.startBox(unit, isolation);
+        if (claim === "claimed") return this.startBox(unit, profile, image, isolation);
         if (claim === "no_slot") await wait(this.waitInterval(), signal);
         unit = await runtimeUnits.getRuntimeUnit(key);
         continue;
@@ -338,8 +369,38 @@ export class BoxCommands {
     }
   }
 
+  /**
+   * The image a unit's box starts from, where the profile still lets it start: its network is
+   * the one the unit was written with, and a box with network on an instance with production
+   * data runs on another host.
+   */
+  private async startable(unit: RuntimeUnit, profile: ResolvedExecutionProfile): Promise<string> {
+    if (profile.network.mode !== unit.networkMode)
+      throw boxFailure(
+        "execution_profile_changed",
+        `The execution profile '${unit.profileName}' changed its network since this run's box was first made. Start the run again.`
+      );
+    if (
+      profile.network.mode === "allowlist" &&
+      this.options.networkNeedsSeparateHost === true &&
+      !(await this.options.provider.capabilities()).separateHost
+    )
+      throw boxFailure(
+        "separate_host_required",
+        "This instance holds production data: a box with network runs only on a separate sandbox host."
+      );
+    if (profile.image !== DEFAULT_EXECUTION_PROFILE_IMAGE)
+      throw boxFailure(
+        "execution_profile_image",
+        `The image '${profile.image}' of the execution profile is not one of this release.`
+      );
+    return this.options.image;
+  }
+
   private async startBox(
     unit: RuntimeUnit,
+    profile: ResolvedExecutionProfile,
+    image: string,
     isolation: BoxIsolation
   ): Promise<{ ref: BoxRef; restarted: boolean }> {
     const { runtimeUnits, provider } = this.options;
@@ -353,16 +414,16 @@ export class BoxCommands {
       ref = await provider.ensure({
         unitId: unit.id,
         instanceId: unit.clientInstanceId,
-        template: { profile: this.profile.name, revision: this.profile.revision },
-        image: this.options.image,
+        template: { profile: profile.box.name, revision: profile.box.revision },
+        image,
         expiresAt: unit.expiresAt,
         resources: {
-          cpu: this.profile.cpu,
-          memoryBytes: this.profile.memoryBytes,
-          pids: this.profile.pids,
-          diskBytes: this.profile.diskBytes
+          cpu: profile.box.cpu,
+          memoryBytes: profile.box.memoryBytes,
+          pids: profile.box.pids,
+          diskBytes: profile.box.diskBytes
         },
-        network: { mode: "none" },
+        network: profile.network,
         isolation
       });
       await provider.exec(ref, {
@@ -701,6 +762,25 @@ export class BoxCommands {
       onDiscarded: (unitId) => this.synced.delete(unitId)
     });
   }
+}
+
+/**
+ * One note per host the box's egress proxy refused during the command, so the agent and the run
+ * page see why a download failed: host and port, nothing of what was asked.
+ */
+function blockedNotes(refusals: readonly { host: string; port: number }[]): string[] {
+  const hosts = [
+    ...new Set(
+      refusals.map((refusal) =>
+        refusal.host === ""
+          ? `an address (port ${String(refusal.port)})`
+          : `${refusal.host}:${String(refusal.port)}`
+      )
+    )
+  ];
+  const more =
+    hosts.length > BLOCKED_NOTES ? [`blocked: ${String(hosts.length - BLOCKED_NOTES)} more`] : [];
+  return [...hosts.slice(0, BLOCKED_NOTES).map((host) => `blocked: ${host}`), ...more];
 }
 
 /** The error of a command by how it ended, each limit with its own code. */

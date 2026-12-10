@@ -4,7 +4,12 @@ import {
   createWorkflowRunFiles,
   type WorkflowRunFiles
 } from "@work-shape/catalyst-workflows";
-import type { ConversationOfferSource, ResultShaper } from "@work-shape/catalyst-core";
+import type {
+  AgentRun,
+  ConversationOfferSource,
+  ExecutionProfileRelease,
+  ResultShaper
+} from "@work-shape/catalyst-core";
 import { workflowAgentSkillNames } from "./workflow-agent-actor";
 import { agentPublishQuestion } from "./agent-publish-question";
 import type { CatalogueEntry } from "@work-shape/catalyst-connections";
@@ -155,6 +160,8 @@ import { createPlatformTools } from "./conversation-offer";
 import { PLATFORM_INSTRUCTIONS, agentListableToolNames } from "./platform-orientation";
 import { assembleModules, endResolveOnlyRun, resolveInstanceModules } from "./modules";
 import { runsAgentStepsInBoxes } from "./sandbox-memory";
+import { workflowAgentStep } from "./workflow-agent-actor";
+import { executionProfileReleaseOf, executionProfileResolverOf } from "./execution-profiles";
 import { createRuntimeFailureReporter } from "./runtime-error-logging";
 import { createPlatformStore } from "./store";
 import { createConfigAssetReferences, fastModeModelBindingIds } from "./tool-references";
@@ -280,6 +287,7 @@ export async function createClientInstanceApp(
     authAdapter,
     stores: store,
     usageGovernance,
+    ...withExecutionProfiles(executionProfileReleaseOf(config, execution.modules)),
     auditRecorder,
     authorizer: execution.authorizer,
     // The routes register their operations where the agents of this process have their tools.
@@ -790,7 +798,16 @@ export async function createClientInstanceExecutionAssembly(
         skills: { assetSource, conversationOffer, conversations: store.conversations },
         // An agent step's commands run in its run's box, which the command worker starts.
         ...(runsAgentStepsInBoxes(config, modules)
-          ? { boxes: { agentRuns: store.agentRuns, runtimeUnits: store.runtimeUnits } }
+          ? {
+              boxes: {
+                agentRuns: store.agentRuns,
+                runtimeUnits: store.runtimeUnits,
+                // The profile the step names, read from the run's pinned definition.
+                profileOf: async (run: AgentRun) =>
+                  (await workflowAgentStep(store, run))?.step.profile,
+                profiles: executionProfileResolverOf(config, modules, store)
+              }
+            }
           : {}),
         sourceFileReader: attachments
           ? {
@@ -1409,6 +1426,12 @@ async function tryManagedObjectReaders<T>(
     }
   }
   throw new AppError("NOT_FOUND", `Managed object '${subject}' was not found`);
+}
+
+function withExecutionProfiles(
+  release: ExecutionProfileRelease | undefined
+): Pick<ChatServerOptions, "executionProfiles"> {
+  return release ? { executionProfiles: release } : {};
 }
 
 function uniqueById<T extends { id: string }>(records: T[]): T[] {

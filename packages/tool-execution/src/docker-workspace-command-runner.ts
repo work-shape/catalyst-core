@@ -106,6 +106,11 @@ export interface DockerWorkspaceCommandProcessExecutorOptions {
   /** How many boxes of agent steps run at once. Absent means no boxes. */
   boxSlots?: number;
   /**
+   * A box with network runs without the sandboxed runtime where the engine has none: a
+   * development machine's setting (`infrastructure.sandbox.allowNetworkWithoutSandboxedRuntime`).
+   */
+  allowNetworkWithoutSandboxedRuntime?: boolean;
+  /**
    * Whether an agent's command that comes with a `writeQuota` writes into a file system in
    * memory of that size instead of the worker's directories. On by default. Off only for tests
    * whose stand-in engine writes to the worker's directory itself.
@@ -201,7 +206,10 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
       this.boxes = {
         provider: new DockerBoxProvider({
           dockerPath: this.options.dockerPath,
-          endpoint: options.endpoint
+          endpoint: options.endpoint,
+          // The runner image carries the egress proxy of boxes with network.
+          egressProxyImage: options.image,
+          allowNetworkWithoutSandboxedRuntime: options.allowNetworkWithoutSandboxedRuntime ?? false
         }),
         slots: options.boxSlots,
         image: options.image,

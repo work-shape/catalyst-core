@@ -91,6 +91,7 @@ export const INSTANCE_ACTIONS = [
   "service_principals.manage",
   "limits.manage",
   "policy.manage",
+  "execution_profiles.manage",
   "usage.view_users",
   "jobs.retry",
   "system.view"

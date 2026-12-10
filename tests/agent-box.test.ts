@@ -26,12 +26,15 @@ import {
 } from "@work-shape/catalyst-core";
 import { createSecretStore, loadSecretKeyring } from "@work-shape/catalyst-connections";
 import {
+  boxProfileWithin,
+  createExecutionProfileResolver,
   createWorkspaceToolDefinitions,
   DockerBoxProvider,
   LocalBoxProvider,
   LocalWorkspaceCommandRunner,
   ToolRegistry,
   WorkspaceCommandService,
+  type ExecutionProfileResolver,
   type WorkspaceCommandProcessExecutor
 } from "@work-shape/catalyst-tool-execution";
 import { createTestInstance } from "./support/test-instance";
@@ -84,7 +87,14 @@ interface StepRun {
   >;
 }
 
-async function createBoxHarness(input: { provider: BoxProvider; image: string; slots?: number }) {
+async function createBoxHarness(input: {
+  provider: BoxProvider;
+  image: string;
+  slots?: number;
+  /** The profiles beside `standard`, and the one every run's step names. */
+  profiles?: ExecutionProfileResolver;
+  profile?: string;
+}) {
   const clientInstanceId = asClientInstanceId(`agent_box_${randomUUID()}`);
   const stores = (await createTestInstance()).stores;
   const objects = new MemoryObjectStorage();
@@ -105,7 +115,8 @@ async function createBoxHarness(input: { provider: BoxProvider; image: string; s
     tempRootDirectory: tempRoot,
     processExecutor: sandbox,
     auditRecorder,
-    runtimeUnits: stores.runtimeUnits
+    runtimeUnits: stores.runtimeUnits,
+    ...(input.profiles ? { executionProfiles: input.profiles } : {})
   });
   const service = new WorkspaceCommandService({
     store: stores,
@@ -114,7 +125,12 @@ async function createBoxHarness(input: { provider: BoxProvider; image: string; s
     auditRecorder,
     commandResults: inlineCommandResults(stores, { runner, auditRecorder }),
     execResultWaitMs: 0,
-    boxes: { agentRuns: stores.agentRuns, runtimeUnits: stores.runtimeUnits }
+    boxes: {
+      agentRuns: stores.agentRuns,
+      runtimeUnits: stores.runtimeUnits,
+      ...(input.profiles ? { profiles: input.profiles } : {}),
+      profileOf: () => Promise.resolve(input.profile)
+    }
   });
   const tools = createWorkspaceToolDefinitions({ service });
   const execution = createTestToolRunner({
@@ -438,13 +454,9 @@ describe("an agent step's box", () => {
     await expectFreshBoxes(harness, "local");
   });
 
-  it("refuses a box with network", async () => {
+  it("refuses a box with network where the provider has no proxy", async () => {
     const harness = await localHarness();
     await expectNetworkRefused(harness, "local");
-    await expectNetworkRefused(
-      { ...harness, provider: new DockerBoxProvider({ dockerPath: "/nonexistent/docker" }) },
-      "local"
-    );
   });
 
   it("starts a box only where a slot is free", async () => {
@@ -849,4 +861,256 @@ PY`,
     expect(await provider.list({ instanceId: harness.clientInstanceId })).toEqual([]);
     await inFlight;
   }, 120_000);
+});
+
+// From inside a box with network: every way out but the proxy, and every tunnel the proxy must
+// refuse or close. Prints one JSON object.
+const EGRESS_PROBE = `python3 - <<'PY'
+import json, os, socket, ssl, urllib.parse
+proxy = urllib.parse.urlsplit(os.environ["HTTPS_PROXY"])
+P = (proxy.hostname, proxy.port)
+out = {}
+def tcp(host, port, family=socket.AF_INET):
+    try:
+        s = socket.socket(family, socket.SOCK_STREAM); s.settimeout(3); s.connect((host, port)); s.close(); return True
+    except OSError:
+        return False
+out["direct"] = [f"{h}:{p}" for h, p in [("1.1.1.1", 443), ("169.254.169.254", 80), ("172.17.0.1", 5432),
+    ("172.17.0.1", 2375), ("172.17.0.1", 2376), ("172.17.0.1", 3000), ("172.17.0.1", 9000),
+    ("10.0.0.1", 443), ("192.168.65.254", 80)] if tcp(h, p)]
+out["ipv6"] = tcp("2606:4700:4700::1111", 443, socket.AF_INET6)
+out["proxyPorts"] = [p for p in [22, 80, 443, 2375, 8080] if tcp(P[0], p)]
+def udp():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
+    try:
+        s.sendto(b"\\x12\\x34\\x01\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x07example\\x03com\\x00\\x00\\x01\\x00\\x01", ("8.8.8.8", 53))
+        s.recvfrom(512); return True
+    except OSError:
+        return False
+out["udp"] = udp()
+try:
+    socket.getaddrinfo("example.com", 443); out["dns"] = True
+except OSError:
+    out["dns"] = False
+def connect(target):
+    s = socket.create_connection(P, timeout=15)
+    s.sendall(f"CONNECT {target} HTTP/1.1\\r\\nHost: {target}\\r\\n\\r\\n".encode())
+    head = b""
+    while b"\\r\\n\\r\\n" not in head:
+        chunk = s.recv(1024)
+        if not chunk:
+            break
+        head += chunk
+    parts = head.split(b" ")
+    return s, parts[1].decode() if len(parts) > 1 else "closed"
+out["tunnels"] = {}
+for target in ["example.com:443", "cloudflare-dns.com:443", "dns.google:443", "1.1.1.1:443",
+               "[2606:4700:4700::1111]:443", "files.pythonhosted.org:80", "localtest.me:443",
+               "169.254.169.254.nip.io:443"]:
+    s, status = connect(target); s.close(); out["tunnels"][target] = status
+def closed_after(payload):
+    s, status = connect("files.pythonhosted.org:443")
+    if status != "200":
+        return "status " + status
+    try:
+        s.sendall(payload); s.settimeout(10)
+        return s.recv(1) == b""
+    except OSError:
+        return True
+    finally:
+        s.close()
+out["plainText"] = closed_after(b"GET / HTTP/1.1\\r\\nHost: files.pythonhosted.org\\r\\n\\r\\n")
+body = b"\\x01" + (20000).to_bytes(3, "big") + bytes(20000)
+out["splitBeyondCap"] = closed_after(b"".join(b"\\x16\\x03\\x01" + len(body[i:i + 8000]).to_bytes(2, "big") + body[i:i + 8000] for i in range(0, len(body), 8000)))
+def tls(sni):
+    s, status = connect("files.pythonhosted.org:443")
+    if status != "200":
+        return "status " + status
+    try:
+        ssl._create_unverified_context().wrap_socket(s, server_hostname=sni).close(); return "handshake"
+    except (ssl.SSLError, OSError):
+        return "closed"
+out["mismatch"] = tls("example.com")
+out["matching"] = tls("files.pythonhosted.org")
+print(json.dumps(out))
+PY`;
+
+const egressProbeSchema = z.object({
+  direct: z.array(z.string()),
+  ipv6: z.boolean(),
+  proxyPorts: z.array(z.number()),
+  udp: z.boolean(),
+  dns: z.boolean(),
+  tunnels: z.record(z.string(), z.string()),
+  plainText: z.union([z.boolean(), z.string()]),
+  splitBeyondCap: z.union([z.boolean(), z.string()]),
+  mismatch: z.string(),
+  matching: z.string()
+});
+
+/** A profile with the two package mirrors and two names that resolve to inner addresses. */
+function networkedProfiles(memoryBytes: number): ExecutionProfileResolver {
+  return createExecutionProfileResolver({
+    standard: boxProfileWithin(memoryBytes),
+    store: {
+      getExecutionProfile: ({ name }) =>
+        Promise.resolve(
+          name === "packages"
+            ? {
+                name,
+                origin: "instance" as const,
+                revision: 1,
+                image: "runner",
+                limits: {},
+                network: {
+                  mode: "allowlist" as const,
+                  allow: [
+                    { host: "files.pythonhosted.org", port: 443 },
+                    // Public names that answer with loopback and the metadata address.
+                    { host: "localtest.me", port: 443 },
+                    { host: "169.254.169.254.nip.io", port: 443 }
+                  ]
+                },
+                packages: { pypi: "https://pypi.org/simple", npm: "https://registry.npmjs.org/" }
+              }
+            : undefined
+        )
+    }
+  });
+}
+
+// A box with network (AW-5): only through its sidecar proxy, to the listed names, as TLS whose
+// name is the one asked for. GitHub's runners and Docker Desktop have no gVisor, so these boxes
+// run on the development switch `allowNetworkWithoutSandboxedRuntime`; the proxy is the same.
+describe.skipIf(!runnerImage)("an agent step's box with network in the runner image", () => {
+  const harnesses: BoxHarness[] = [];
+  afterEach(async () => {
+    for (const harness of harnesses.splice(0)) await harness.close();
+  });
+  const memoryBytes = 4 * 1024 * 1024 * 1024;
+  async function networkedHarness() {
+    const harness = await createBoxHarness({
+      provider: new DockerBoxProvider({
+        egressProxyImage: required(runnerImage),
+        allowNetworkWithoutSandboxedRuntime: true
+      }),
+      image: required(runnerImage),
+      profiles: networkedProfiles(memoryBytes),
+      profile: "packages"
+    });
+    harnesses.push(harness);
+    return harness;
+  }
+
+  it("never starts without the sandboxed runtime unless the development switch is on", async () => {
+    const provider = new DockerBoxProvider({ egressProxyImage: required(runnerImage) });
+    if ((await provider.capabilities()).sandboxedRuntime) return;
+    await expect(
+      provider.ensure({
+        ...boxSpec(
+          asRuntimeUnitId(`box_${randomUUID()}`),
+          "agent_box_refused",
+          required(runnerImage)
+        ),
+        network: { mode: "allowlist", allow: [{ host: "pypi.org", port: 443 }] }
+      })
+    ).rejects.toMatchObject({ code: "sandboxed_runtime_unavailable" });
+  });
+
+  it("lets nothing out but TLS to a listed name, and names what it refused", async () => {
+    const harness = await networkedHarness();
+    const step = await harness.newRun();
+    const ran = await step.exec(EGRESS_PROBE, { timeoutSeconds: 120 });
+    expect(ran).toMatchObject({ status: "completed", exitCode: 0 });
+    const probe = egressProbeSchema.parse(JSON.parse(ran.stdoutPreview));
+    expect(probe).toMatchObject({
+      direct: [],
+      ipv6: false,
+      proxyPorts: [],
+      udp: false,
+      dns: false,
+      tunnels: {
+        "example.com:443": "403",
+        "cloudflare-dns.com:443": "403",
+        "dns.google:443": "403",
+        "1.1.1.1:443": "400",
+        "[2606:4700:4700::1111]:443": "400",
+        "files.pythonhosted.org:80": "403",
+        "localtest.me:443": "403",
+        "169.254.169.254.nip.io:443": "403"
+      },
+      plainText: true,
+      splitBeyondCap: true,
+      mismatch: "closed",
+      matching: "handshake"
+    });
+    const notes = ran.boxNotes ?? [];
+    expect(notes).toContain("blocked: example.com:443");
+    expect(notes).toContain("blocked: localtest.me:443");
+  });
+
+  it("keeps one box from another box and its proxy", async () => {
+    const harness = await networkedHarness();
+    const [first, second] = [await harness.newRun(), await harness.newRun()];
+    const other = await second.exec('printf %s "$HTTPS_PROXY"');
+    const address = new URL(other.stdoutPreview).hostname;
+    const reach = await first.exec(
+      `python3 -c 'import socket; s = socket.socket(); s.settimeout(3); print(s.connect_ex(("${address}", 3128)) == 0)'`
+    );
+    expect(reach.stdoutPreview.trim()).toBe("False");
+  });
+
+  it("installs packages from its mirrors and from nowhere else", async () => {
+    const harness = await networkedHarness();
+    const step = await harness.newRun();
+    const pip = await step.exec(
+      "python3 -m pip install --quiet --no-cache-dir --disable-pip-version-check --target ./py six && ls py",
+      { timeoutSeconds: 180 }
+    );
+    expect(pip.exitCode).toBe(0);
+    expect(pip.stdoutPreview).toContain("six.py");
+    const npm = await step.exec(
+      "npm install --prefix ./js --no-audit --no-fund --loglevel=error is-number && ls js/node_modules",
+      { timeoutSeconds: 180 }
+    );
+    expect(npm.exitCode).toBe(0);
+    expect(npm.stdoutPreview).toContain("is-number");
+    const elsewhere = await step.exec(
+      "python3 -m pip install --quiet --no-cache-dir --retries 0 --timeout 10 --target ./py2 --index-url https://example.org/simple six; echo pip=$?; npm install --prefix ./js2 --no-audit --no-fund --fetch-retries=0 --registry https://registry.yarnpkg.com/ is-odd >/dev/null 2>&1; echo npm=$?",
+      { timeoutSeconds: 180 }
+    );
+    expect(elsewhere.stdoutPreview).toMatch(/pip=[1-9]/u);
+    expect(elsewhere.stdoutPreview).toMatch(/npm=[1-9]/u);
+    expect(elsewhere.boxNotes).toEqual(
+      expect.arrayContaining(["blocked: example.org:443", "blocked: registry.yarnpkg.com:443"])
+    );
+  });
+
+  it("removes the box's proxy and networks with the box", async () => {
+    const harness = await networkedHarness();
+    const step = await harness.newRun();
+    await step.exec("true");
+    const ref = required((await step.unit())?.provider_ref);
+    await harness.provider.discard({
+      unitId: asRuntimeUnitId(required((await step.unit())?.id)),
+      providerRef: ref
+    });
+    const left = await execFileAsync("docker", [
+      "ps",
+      "--all",
+      "--filter",
+      `label=catalyst.box=${ref}`,
+      "--format",
+      "{{.Names}}"
+    ]);
+    const networks = await execFileAsync("docker", [
+      "network",
+      "ls",
+      "--filter",
+      `label=catalyst.box=${ref}`,
+      "--format",
+      "{{.Name}}"
+    ]);
+    expect(`${left.stdout}${networks.stdout}`.trim()).toBe("");
+  });
 });

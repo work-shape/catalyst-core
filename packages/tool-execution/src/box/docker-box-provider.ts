@@ -5,8 +5,10 @@ import {
   BoxProviderError,
   assertBoxCommandEnv,
   asRuntimeUnitId,
+  boxEgressRuleText,
   isBoxRelativePath,
   type BoxCommand,
+  type BoxEgressRefusal,
   type BoxCommandResult,
   type BoxFileArea,
   type BoxFileIn,
@@ -29,6 +31,14 @@ import { readTar, writeTar } from "./box-tar";
 // which ends at the spec's `expiresAt`: the engine itself ends a box the sweep missed. Every
 // command runs as the box user, and after it every process of that user is killed, which the
 // root idle process survives.
+//
+// A box with network (agent-workspace.md, The egress proxy) gets two networks of its own: an
+// internal one, which has no route out, and an egress one. Its sidecar, `sandbox-egress-proxy`
+// from the runner image, sits on both; the box sits on the internal one alone and reaches the
+// sidecar by its address there, as `HTTPS_PROXY`. Its resolver points where nothing answers. The
+// sidecar's rules are its start arguments. Such a box starts only on an engine that keeps
+// outside names from internal networks, and only sandboxed unless the release config allows a
+// development machine without gVisor. `discard` removes the box, its sidecar and both networks.
 
 /** The box user: the runner images' user, never root. */
 export const BOX_USER = { uid: 10001, gid: 10001 } as const;
@@ -45,6 +55,17 @@ const NAME_PREFIX = "catalyst-box";
 const LABEL_INSTANCE = "catalyst.instance";
 const LABEL_UNIT = "catalyst.unit";
 const LABEL_KIND = "catalyst.kind";
+/** The box an object belongs to: its own name on the box, the box's on its sidecar and networks. */
+const LABEL_BOX = "catalyst.box";
+const LABEL_NETWORK = "catalyst.network";
+/** Where the sidecar listens, on every network it is on. */
+const EGRESS_PROXY_PORT = 3128;
+/** The sidecar's program in the runner image (docker/vivd-client.Dockerfile). */
+const EGRESS_PROXY_COMMAND = "sandbox-egress-proxy";
+/** The box's resolver: an address of TEST-NET-1, which no network routes and nothing answers. */
+const UNANSWERED_DNS = "192.0.2.1";
+const EGRESS_PROXY_MEMORY = String(64 * 1024 * 1024);
+const EGRESS_PROXY_READY_MS = 15_000;
 /**
  * What a tar stream adds to the bytes of the files in it: per file a header, a pax header with
  * the long name and times, and padding; at its end the last record.
@@ -56,6 +77,17 @@ export interface DockerBoxProviderOptions {
   dockerPath?: string;
   /** The engine, such as `tcp://host:2376`. Absent means the local one. */
   endpoint?: string;
+  /**
+   * The image the egress proxy of a box with network runs from: the release's runner image,
+   * which carries `sandbox-egress-proxy`. Without it no box with network starts.
+   */
+  egressProxyImage?: string;
+  /**
+   * Release config `infrastructure.sandbox.allowNetworkWithoutSandboxedRuntime`: a box with
+   * network runs `standard` where the engine has no sandboxed runtime. For development machines
+   * only; the config refuses it on an instance with production data or a remote engine.
+   */
+  allowNetworkWithoutSandboxedRuntime?: boolean;
   /** Only tests change it, for an image without the runner's user. */
   boxUser?: { uid: number; gid: number };
 }
@@ -83,7 +115,11 @@ export class DockerBoxProvider implements BoxProvider {
   private readonly dockerPath: string;
   private readonly endpoint?: string;
   private readonly user: { uid: number; gid: number };
+  private readonly egressProxyImage?: string;
+  private readonly allowNetworkWithoutSandboxedRuntime: boolean;
   private capabilitiesRead?: Promise<BoxProviderCapabilities>;
+  /** Per box: whether it has network, and the last line of its sidecar's log already read. */
+  private readonly egressSeen = new Map<string, { networked: boolean; seq: number }>();
   /** The process limit of each box this provider started, for the cleanup. */
   private readonly pids = new Map<string, number>();
 
@@ -91,6 +127,8 @@ export class DockerBoxProvider implements BoxProvider {
     this.dockerPath = options.dockerPath ?? "docker";
     this.endpoint = options.endpoint;
     this.user = options.boxUser ?? BOX_USER;
+    this.egressProxyImage = options.egressProxyImage;
+    this.allowNetworkWithoutSandboxedRuntime = options.allowNetworkWithoutSandboxedRuntime ?? false;
     if (this.user.uid <= 0 || this.user.gid <= 0)
       throw new Error("A box's commands never run as root.");
   }
@@ -121,21 +159,45 @@ export class DockerBoxProvider implements BoxProvider {
   }
 
   async ensure(spec: BoxSpec): Promise<BoxRef> {
-    if (spec.network.mode !== "none")
-      throw new BoxProviderError(
-        "network_not_supported_yet",
-        "A box with network is not supported yet."
-      );
     if (spec.isolation === "sandboxed" && !(await this.capabilities()).sandboxedRuntime)
       throw new BoxProviderError(
         "sandboxed_runtime_unavailable",
         "The engine has no sandboxed runtime."
       );
+    if (spec.network.mode === "allowlist") await this.assertNetworkAllowed(spec);
     // Never one that runs already: a start that was lost may have left one, whose processes
     // and files nobody knows. Every box is new.
-    for (const box of await this.listByLabel(`${LABEL_UNIT}=${spec.unitId}`))
-      await this.removeContainer(box.name);
+    for (const box of await this.listObjects(`${LABEL_UNIT}=${spec.unitId}`))
+      await this.discard({ unitId: spec.unitId, providerRef: box });
     const name = dockerName(`${NAME_PREFIX}-${spec.unitId}-${randomBytes(3).toString("hex")}`);
+    const labels = [
+      "--label",
+      `${LABEL_INSTANCE}=${spec.instanceId}`,
+      "--label",
+      `${LABEL_UNIT}=${spec.unitId}`,
+      "--label",
+      `${LABEL_BOX}=${name}`
+    ];
+    let networkArgs = ["--network", "none"];
+    if (spec.network.mode === "allowlist") {
+      try {
+        const proxy = await this.startEgressProxy(spec, name, labels, spec.network.allow);
+        const address = `http://${proxy}:${String(EGRESS_PROXY_PORT)}`;
+        networkArgs = [
+          "--network",
+          `${name}-in`,
+          "--dns",
+          UNANSWERED_DNS,
+          ...["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"].flatMap((key) => [
+            "--env",
+            `${key}=${address}`
+          ])
+        ];
+      } catch (error) {
+        await this.discard({ unitId: spec.unitId, providerRef: name }).catch(() => undefined);
+        throw error;
+      }
+    }
     const seconds = Math.max(1, Math.ceil((Date.parse(spec.expiresAt) - Date.now()) / 1000));
     const { uid, gid } = this.user;
     // The workspace takes at most half of the box's memory, which its files share.
@@ -149,18 +211,16 @@ export class DockerBoxProvider implements BoxProvider {
         "--detach",
         "--name",
         name,
-        "--label",
-        `${LABEL_INSTANCE}=${spec.instanceId}`,
-        "--label",
-        `${LABEL_UNIT}=${spec.unitId}`,
+        ...labels,
         "--label",
         `${LABEL_KIND}=agent_box`,
+        "--label",
+        `${LABEL_NETWORK}=${spec.network.mode}`,
         ...(spec.isolation === "sandboxed" ? ["--runtime", "runsc"] : []),
         "--init",
         "--user",
         "0:0",
-        "--network",
-        "none",
+        ...networkArgs,
         "--cpus",
         String(spec.resources.cpu),
         // The box's file systems are memory too, which the kernel charges to the box: they live
@@ -200,14 +260,206 @@ export class DockerBoxProvider implements BoxProvider {
       { timeoutMs: FILE_CALL_MS }
     );
     if (started.exitCode !== 0) {
-      await this.removeContainer(name).catch(() => undefined);
+      await this.discard({ unitId: spec.unitId, providerRef: name }).catch(() => undefined);
       throw new BoxProviderError(
         "box_start_failed",
         `The box could not be started: ${started.stderr.trim().slice(0, 500)}`
       );
     }
     this.pids.set(name, spec.resources.pids);
+    this.egressSeen.set(name, { networked: spec.network.mode === "allowlist", seq: 0 });
     return { unitId: spec.unitId, providerRef: name };
+  }
+
+  /**
+   * A box with network starts only where its isolation holds: an engine that keeps outside
+   * names from internal networks, the sandboxed runtime (or a development machine's switch),
+   * and the image of the proxy.
+   */
+  private async assertNetworkAllowed(spec: BoxSpec): Promise<void> {
+    const capabilities = await this.capabilities();
+    if (!capabilities.internalDnsSafe)
+      throw new BoxProviderError(
+        "internal_dns_unsafe",
+        "The engine forwards outside names from internal networks (CVE-2024-29018): a box with network needs Docker 26.0.0, 25.0.5 or 23.0.11 or later."
+      );
+    if (spec.isolation !== "sandboxed" && !this.allowNetworkWithoutSandboxedRuntime)
+      throw new BoxProviderError(
+        "sandboxed_runtime_unavailable",
+        "A box with network runs only sandboxed, and the engine has no sandboxed runtime (gVisor as 'runsc')."
+      );
+    if (!this.egressProxyImage)
+      throw new BoxProviderError("box_start_failed", "No image of the egress proxy is set.");
+  }
+
+  /**
+   * The box's two networks and its sidecar, started and listening. Answers the sidecar's
+   * address on the box's internal network.
+   */
+  private async startEgressProxy(
+    spec: BoxSpec,
+    box: string,
+    labels: readonly string[],
+    rules: readonly { host: string; port: number }[]
+  ): Promise<string> {
+    const image = this.egressProxyImage ?? "";
+    const ensureOk = (result: CallResult, what: string) => {
+      if (result.exitCode !== 0)
+        throw new BoxProviderError(
+          "box_start_failed",
+          `The ${what} of the box could not be made: ${result.stderr.trim().slice(0, 300)}`
+        );
+    };
+    const networkLabels = [...labels, "--label", `${LABEL_KIND}=agent_box_network`];
+    ensureOk(
+      await this.call(
+        [
+          "network",
+          "create",
+          "--internal",
+          ...networkLabels,
+          // The host gets no address on it: the box reaches nothing of the host through it.
+          "--opt",
+          "com.docker.network.bridge.inhibit_ipv4=true",
+          `${box}-in`
+        ],
+        { timeoutMs: ENGINE_CALL_MS }
+      ),
+      "internal network"
+    );
+    ensureOk(
+      await this.call(
+        [
+          "network",
+          "create",
+          ...networkLabels,
+          // The sidecar is alone on it; no container reaches another through it.
+          "--opt",
+          "com.docker.network.bridge.enable_icc=false",
+          `${box}-out`
+        ],
+        { timeoutMs: ENGINE_CALL_MS }
+      ),
+      "egress network"
+    );
+    const proxy = `${box}-proxy`;
+    ensureOk(
+      await this.call(
+        [
+          "run",
+          "--detach",
+          "--name",
+          proxy,
+          ...labels,
+          "--label",
+          `${LABEL_KIND}=agent_box_proxy`,
+          ...(spec.isolation === "sandboxed" ? ["--runtime", "runsc"] : []),
+          "--network",
+          `${box}-out`,
+          "--user",
+          `${String(this.user.uid)}:${String(this.user.gid)}`,
+          "--cap-drop",
+          "ALL",
+          "--security-opt",
+          "no-new-privileges",
+          "--ipc",
+          "none",
+          "--read-only",
+          "--memory",
+          EGRESS_PROXY_MEMORY,
+          "--memory-swap",
+          EGRESS_PROXY_MEMORY,
+          "--pids-limit",
+          "64",
+          "--cpus",
+          "0.5",
+          "--env",
+          "NODE_OPTIONS=--max-old-space-size=24",
+          // Its log is the record of the box's tunnels, read back after each command.
+          "--log-driver",
+          "json-file",
+          "--log-opt",
+          "max-size=1m",
+          "--log-opt",
+          "max-file=1",
+          "--stop-timeout",
+          "1",
+          image,
+          EGRESS_PROXY_COMMAND,
+          "--listen",
+          `0.0.0.0:${String(EGRESS_PROXY_PORT)}`,
+          ...rules.flatMap((rule) => ["--allow", boxEgressRuleText(rule)])
+        ],
+        { timeoutMs: FILE_CALL_MS }
+      ),
+      "egress proxy"
+    );
+    ensureOk(
+      await this.call(["network", "connect", `${box}-in`, proxy], { timeoutMs: ENGINE_CALL_MS }),
+      "egress proxy's network"
+    );
+    const inspected = await this.call(
+      ["inspect", "--format", "{{json .NetworkSettings.Networks}}", proxy],
+      { timeoutMs: ENGINE_CALL_MS }
+    );
+    ensureOk(inspected, "egress proxy's address");
+    const networks = networksSchema.safeParse(parseJson(inspected.stdout.toString("utf8")));
+    const address = networks.success ? networks.data[`${box}-in`]?.IPAddress : undefined;
+    if (!address)
+      throw new BoxProviderError(
+        "box_start_failed",
+        "The egress proxy has no address on the box's network."
+      );
+    // The box's first command may come at once: the proxy listens before the box starts.
+    const until = Date.now() + EGRESS_PROXY_READY_MS;
+    for (;;) {
+      const logs = await this.call(["logs", proxy], { timeoutMs: ENGINE_CALL_MS });
+      if (logs.stderr.includes("sandbox-egress-proxy: listening")) return address;
+      if (logs.stderr.includes("sandbox-egress-proxy: ") || Date.now() > until)
+        throw new BoxProviderError(
+          "box_start_failed",
+          `The egress proxy did not start: ${logs.stderr.trim().slice(0, 300)}`
+        );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  /**
+   * Whether the box has network, and where its sidecar's log stands before a command. A worker
+   * that did not start the box asks the engine once.
+   */
+  private async egressBefore(ref: BoxRef): Promise<{ networked: boolean; seq: number }> {
+    const known = this.egressSeen.get(ref.providerRef);
+    if (known) return known;
+    const label = await this.call(
+      ["inspect", "--format", `{{index .Config.Labels "${LABEL_NETWORK}"}}`, ref.providerRef],
+      { timeoutMs: ENGINE_CALL_MS }
+    );
+    const networked = label.stdout.toString("utf8").trim() === "allowlist";
+    const seen = { networked, seq: networked ? (await this.readTunnels(ref)).seq : 0 };
+    this.egressSeen.set(ref.providerRef, seen);
+    return seen;
+  }
+
+  /** The tunnels of the box's sidecar after `after`, from its log, and the last line's number. */
+  private async readTunnels(
+    ref: BoxRef,
+    after = 0
+  ): Promise<{ refused: BoxEgressRefusal[]; seq: number }> {
+    const logs = await this.call(["logs", `${ref.providerRef}-proxy`], {
+      timeoutMs: ENGINE_CALL_MS
+    });
+    const refused: BoxEgressRefusal[] = [];
+    let seq = after;
+    if (logs.exitCode !== 0) return { refused, seq };
+    for (const line of logs.stdout.toString("utf8").split("\n")) {
+      const parsed = tunnelRecordSchema.safeParse(parseJson(line));
+      if (!parsed.success || parsed.data.seq <= after) continue;
+      seq = Math.max(seq, parsed.data.seq);
+      if (parsed.data.outcome === "refused")
+        refused.push({ host: parsed.data.host, port: parsed.data.port });
+    }
+    return { refused, seq };
   }
 
   async exec(
@@ -217,6 +469,7 @@ export class DockerBoxProvider implements BoxProvider {
   ): Promise<BoxCommandResult> {
     assertBoxCommandEnv(command.env);
     if (command.argv.length === 0) throw new Error("A box command needs a program.");
+    const egress = await this.egressBefore(ref);
     const before = parseCounters(
       (await this.boxCall(["exec", ref.providerRef, "/bin/sh", "-c", COUNTERS_SCRIPT])).stdout
     );
@@ -249,6 +502,8 @@ export class DockerBoxProvider implements BoxProvider {
       throw new BoxProviderError("box_superseded", "A later command took over the box.");
     const after = await this.cleanUp(ref);
     if (ran.spawnError) throw ran.spawnError;
+    const tunnels = egress.networked ? await this.readTunnels(ref, egress.seq) : undefined;
+    if (tunnels) egress.seq = tunnels.seq;
     // A box that went away during the command is known by the clean-up above, which fails as
     // `box_gone`: the command's own output may say anything.
     return {
@@ -260,7 +515,8 @@ export class DockerBoxProvider implements BoxProvider {
       outOfMemory: before && after.counters ? after.counters.oomKills > before.oomKills : false,
       outOfProcesses: before && after.counters ? after.counters.pidsMax > before.pidsMax : false,
       outOfDisk: after.diskFull,
-      durationMs
+      durationMs,
+      egressRefusals: tunnels?.refused ?? []
     };
   }
 
@@ -475,52 +731,84 @@ export class DockerBoxProvider implements BoxProvider {
     await this.call(["stop", "--time", "1", ref.providerRef], { timeoutMs: ENGINE_CALL_MS });
   }
 
+  /** Removes the box, and with network its sidecar and both its networks. */
   async discard(ref: BoxRef): Promise<void> {
-    await this.removeContainer(ref.providerRef);
-    this.pids.delete(ref.providerRef);
-  }
-
-  async list(selector: { instanceId: string }): Promise<readonly BoxRef[]> {
-    const boxes = await this.listByLabel(`${LABEL_INSTANCE}=${selector.instanceId}`);
-    return boxes
-      .filter((box) => box.unitId !== "")
-      .map((box) => ({ unitId: asRuntimeUnitId(box.unitId), providerRef: box.name }));
-  }
-
-  private async listByLabel(
-    label: string
-  ): Promise<Array<{ name: string; unitId: string; instanceId: string; running: boolean }>> {
-    const result = await this.call(
-      [
-        "ps",
-        "--all",
-        "--filter",
-        `label=${label}`,
-        "--filter",
-        `label=${LABEL_UNIT}`,
-        "--format",
-        `{{.Names}}\t{{.Label "${LABEL_UNIT}"}}\t{{.Label "${LABEL_INSTANCE}"}}\t{{.State}}`
-      ],
-      { timeoutMs: ENGINE_CALL_MS }
-    );
-    if (result.exitCode !== 0)
-      throw new BoxProviderError("box_io_failed", "The engine did not list the boxes.");
-    return result.stdout
-      .toString("utf8")
-      .split("\n")
-      .filter((line) => line.trim() !== "")
-      .map((line) => {
-        const [name = "", unitId = "", instanceId = "", state = ""] = line.split("\t");
-        return { name, unitId, instanceId, running: state === "running" };
-      });
-  }
-
-  private async removeContainer(name: string): Promise<void> {
-    const result = await this.call(["rm", "--force", "--volumes", name], {
+    const box = ref.providerRef;
+    const containers = await this.call(["rm", "--force", "--volumes", box, `${box}-proxy`], {
       timeoutMs: ENGINE_CALL_MS
     });
-    if (result.exitCode !== 0 && !isGone(result.stderr))
+    if (containers.exitCode !== 0 && !onlyGone(containers.stderr))
       throw new BoxProviderError("box_io_failed", "The engine did not remove the box.");
+    const networks = await this.call(["network", "rm", `${box}-in`, `${box}-out`], {
+      timeoutMs: ENGINE_CALL_MS
+    });
+    if (networks.exitCode !== 0 && !onlyGone(networks.stderr))
+      throw new BoxProviderError("box_io_failed", "The engine did not remove the box's networks.");
+    this.pids.delete(box);
+    this.egressSeen.delete(box);
+  }
+
+  /**
+   * Every box of the instance the engine holds, by what carries the instance's label: the box,
+   * and a sidecar or a network that a lost start or a lost discard left without it.
+   */
+  async list(selector: { instanceId: string }): Promise<readonly BoxRef[]> {
+    const boxes = new Map<string, BoxRef>();
+    for (const object of await this.labelledObjects(`${LABEL_INSTANCE}=${selector.instanceId}`))
+      if (object.unitId !== "")
+        boxes.set(object.box, { unitId: asRuntimeUnitId(object.unitId), providerRef: object.box });
+    return [...boxes.values()];
+  }
+
+  /** The boxes whose objects carry the label. */
+  private async listObjects(label: string): Promise<string[]> {
+    return [...new Set((await this.labelledObjects(label)).map((object) => object.box))];
+  }
+
+  /** The containers and networks with the label and a unit, each by the box it belongs to. */
+  private async labelledObjects(label: string): Promise<Array<{ box: string; unitId: string }>> {
+    const format = `{{.Name}}\t{{.Label "${LABEL_UNIT}"}}\t{{.Label "${LABEL_BOX}"}}`;
+    const [containers, networks] = await Promise.all([
+      this.call(
+        [
+          "ps",
+          "--all",
+          "--filter",
+          `label=${label}`,
+          "--filter",
+          `label=${LABEL_UNIT}`,
+          "--format",
+          format.replace("{{.Name}}", "{{.Names}}")
+        ],
+        { timeoutMs: ENGINE_CALL_MS }
+      ),
+      this.call(
+        [
+          "network",
+          "ls",
+          "--filter",
+          `label=${label}`,
+          "--filter",
+          `label=${LABEL_UNIT}`,
+          "--format",
+          format
+        ],
+        { timeoutMs: ENGINE_CALL_MS }
+      )
+    ]);
+    if (containers.exitCode !== 0 || networks.exitCode !== 0)
+      throw new BoxProviderError("box_io_failed", "The engine did not list the boxes.");
+    return [containers, networks].flatMap((result) =>
+      result.stdout
+        .toString("utf8")
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => {
+          const [name = "", unitId = "", box = ""] = line.split("\t");
+          // A box of an earlier release carries no box label: it is its own.
+          return { box: box === "" ? name : box, unitId };
+        })
+    );
   }
 
   /** A call of the engine on the box that fails as `box_gone` where it no longer runs. */
@@ -584,6 +872,24 @@ function parseJson(text: string): unknown {
     return undefined;
   }
 }
+
+/** Whether every complaint of a removal is about an object that is not there. */
+function onlyGone(stderr: string): boolean {
+  const lines = stderr.split("\n").filter((line) => line.trim() !== "");
+  // The CLI ends a failed removal of networks with the line `exit status 1`.
+  return lines.every((line) =>
+    /No such (container|network)|not found|^exit status \d+$/iu.test(line.trim())
+  );
+}
+
+const networksSchema = z.record(z.string(), z.object({ IPAddress: z.string() }).loose());
+
+const tunnelRecordSchema = z.object({
+  seq: z.number().int(),
+  host: z.string(),
+  port: z.number().int(),
+  outcome: z.enum(["allowed", "refused", "failed"])
+});
 
 /** Whether the engine's answer says the container is gone or not running. */
 function isGone(stderr: string): boolean {

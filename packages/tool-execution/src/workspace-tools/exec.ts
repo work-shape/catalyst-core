@@ -244,6 +244,13 @@ const PLATFORM_FAILURE_REASONS: Partial<Record<string, WorkspacePlatformFailureR
   box_start_failed: "sandbox_unavailable",
   sandboxed_runtime_unavailable: "sandbox_unavailable",
   network_not_supported_yet: "sandbox_unavailable",
+  // A box with network where its isolation cannot hold, or a profile the instance no longer
+  // has: the operator's to settle, never the agent's.
+  internal_dns_unsafe: "sandbox_unavailable",
+  separate_host_required: "sandbox_unavailable",
+  execution_profile_missing: "sandbox_unavailable",
+  execution_profile_changed: "sandbox_unavailable",
+  execution_profile_image: "sandbox_unavailable",
   box_io_failed: "platform_error",
   WORKSPACE_BOX_LISTING_FAILED: "platform_error"
 };

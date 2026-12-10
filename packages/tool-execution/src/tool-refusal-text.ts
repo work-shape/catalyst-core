@@ -190,6 +190,10 @@ const OWN_ACTION_WORDS: Record<OwnWordAction, Words> = {
   "usage.view": { en: "view usage", de: "Nutzung ansehen" },
   "limits.manage": { en: "set spend limits", de: "Ausgabenlimits festlegen" },
   "policy.manage": { en: "set the policy of operations", de: "Richtlinien für Aktionen festlegen" },
+  "execution_profiles.manage": {
+    en: "manage the execution profiles of agent workspaces",
+    de: "Ausführungsprofile der Agenten-Arbeitsbereiche verwalten"
+  },
   "usage.view_users": { en: "view usage by person", de: "Nutzung pro Person ansehen" },
   "audit.view": { en: "view the audit log", de: "Auditprotokoll ansehen" },
   "system.view": { en: "view the System pages", de: "Systemseiten ansehen" },

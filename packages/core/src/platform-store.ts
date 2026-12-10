@@ -52,6 +52,7 @@ import type { FeedbackStore } from "./feedback";
 import type { PlatformReportStore } from "./platform-reports";
 import type { StructuredDataStore } from "./structured-data";
 import type { RuntimeUnitsStore } from "./runtime-units";
+import type { ExecutionProfilesStore } from "./execution-profiles";
 import type { ToolCodeCallsStore } from "./tool-code-calls";
 import type { WorkflowRunDatasetsStore } from "./workflows";
 import type { WorkflowRunsStore } from "./workflow-runs";
@@ -143,6 +144,8 @@ export interface PlatformStores {
   toolCodeCalls: ToolCodeCallsStore;
   /** The boxes of agent steps (agent-workspace.md): no command, output or file name. */
   runtimeUnits: RuntimeUnitsStore;
+  /** The execution profiles an instance's admins added (agent-workspace.md): no secret. */
+  executionProfiles: ExecutionProfilesStore;
   /** Resolves after commit; a rejected callback rolls back all domain writes. Nested calls use savepoints. */
   transaction<T>(fn: (stores: PlatformStores) => Promise<T>): Promise<T>;
   /**
