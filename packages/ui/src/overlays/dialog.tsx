@@ -163,8 +163,10 @@ export function ModalSurface({
       aria-labelledby={labelledBy}
       aria-label={label}
       aria-describedby={describedBy}
+      // Clipped, not hidden: a hidden box still scrolls when a field in it is brought into view,
+      // which moved the header of a tall dialog out of its frame.
       className={cn(
-        "m-auto max-h-[calc(100dvh-2rem)] overflow-hidden rounded-xl border bg-popover p-0 text-popover-foreground shadow-modal backdrop:bg-scrim",
+        "m-auto max-h-[calc(100dvh-2rem)] overflow-clip rounded-xl border bg-popover p-0 text-popover-foreground shadow-modal backdrop:bg-scrim",
         className
       )}
       onClose={(event) => {
