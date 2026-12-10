@@ -58,6 +58,9 @@ async function startPage(
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const calls: string[] = [];
   let refusals = server.refusals ?? 0;
+  // A conversation lists the files uploaded to it: one that is opened holds none, so a file
+  // picked there is not taken for one it already has, however soon its list answers.
+  const uploads = new Map<string, (typeof attachment)[]>();
   const client = createApiClient({
     baseUrl: "https://chat.example.com",
     fetchImpl: async (request: RequestInfo | URL, init?: RequestInit) => {
@@ -77,7 +80,8 @@ async function startPage(
         await server.createHeld;
         return Response.json(conversation);
       }
-      calls.push(`${method === "POST" ? "upload" : "list"} files of ${url.pathname.split("/")[4]}`);
+      const conversationId = url.pathname.split("/")[4] ?? "";
+      calls.push(`${method === "POST" ? "upload" : "list"} files of ${conversationId}`);
       const sent = init?.body instanceof FormData ? init.body.get("file") : null;
       const refused = sent instanceof File && sent.name === server.refusedFile;
       if (method === "POST" && (refused || refusals > 0)) {
@@ -89,11 +93,17 @@ async function startPage(
       }
       if (method === "POST") {
         expect(url.searchParams.get("agentName")).toBe("file_agent");
-        const taken = { ...attachment, id: `attachment_${sent instanceof File ? sent.name : ""}` };
-        return Response.json({ attachment: taken, attachments: [taken], outcome: "created" });
+        const taken = {
+          ...attachment,
+          id: `attachment_${sent instanceof File ? sent.name : ""}`,
+          conversationId,
+          status: server.processing ? "preprocessing" : "ready"
+        };
+        const held = [...(uploads.get(conversationId) ?? []), taken];
+        uploads.set(conversationId, held);
+        return Response.json({ attachment: taken, attachments: held, outcome: "created" });
       }
-      const status = server.processing ? "preprocessing" : "ready";
-      return Response.json({ items: [{ ...attachment, status }] });
+      return Response.json({ items: uploads.get(conversationId) ?? [] });
     }
   });
   const shown = vi.fn();
@@ -136,6 +146,8 @@ async function startPage(
     controller: () => controller,
     calls,
     shown,
+    /** Lists still being read. */
+    fetching: () => queryClient.isFetching(),
     openWorkspace: render,
     /** Sends staged files, or none, as the start page does before it starts the message. */
     send: async () => {
@@ -268,6 +280,14 @@ describe("files attached before the first message", () => {
     const page = await startPage({ refusals: 1 });
     try {
       await page.openWorkspace("cw_personal", "conv_open");
+      // The file is picked once the conversation's list is read, as a person would.
+      await vi.waitFor(
+        () => {
+          expect(page.calls).toContain("list files of conv_open");
+          expect(page.fetching()).toBe(0);
+        },
+        { timeout: CONDITION_WAIT_MS }
+      );
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       await vi.waitFor(
         () =>
