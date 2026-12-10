@@ -49,8 +49,8 @@ CATALYST_SCALE_TESTS=1 pnpm exec vitest run tests/workflow-run-blocks.scale.test
   read source from disk (`scripts/changed-tests.mjs`). A change to a root file, the lockfile,
   `tests/support`, `tests/fixtures`, a snapshot, `scripts`, `docker`, `packages/quality-config`
   or any file in a package or client that is not a module (migrations, YAML, assets, manifests)
-  runs every test (`forceRerunTriggers` in `vitest.config.ts`). The release Check and the
-  nightly always run the whole suite.
+  runs every test (`forceRerunTriggers` in `vitest.config.ts`). A push to main and the release
+  Check always run the whole suite.
 - `pnpm check:images`: builds the demo's API and UI images the way a deployment builds them.
   Run it after changing a package manifest, a `tsconfig.json` or `docker/vivd-client.Dockerfile`.
 

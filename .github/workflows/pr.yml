@@ -1,5 +1,6 @@
 # The check every pull request runs before it merges, on GitHub-hosted runners (free for a public
-# repository). No workflow of this repository runs on a paid runner.
+# repository). No workflow of this repository runs on a paid runner. A pull request runs the tests
+# its change reaches; a push to main and a manual run run every test.
 # The full browser suite, images, compatibility and scale tests run in nightly.yml instead.
 name: PR
 on:
@@ -9,11 +10,17 @@ on:
       - "packages/docs/**"
       - "docs/**"
       - "*.md"
+  push:
+    branches: [main]
+    paths-ignore:
+      - "packages/docs/**"
+      - "docs/**"
+      - "*.md"
   workflow_dispatch:
 permissions:
   contents: read
   packages: read
-# Only the newest push of a pull request needs a result.
+# Only the newest push of a pull request, or to main, needs a result.
 concurrency:
   group: pr-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -184,8 +191,8 @@ jobs:
   # Vitest's --changed selection against the base branch, plus the tests that read source from
   # disk, less the tests of built output (scripts/changed-tests.mjs). A change to root config,
   # the lockfile, shared test support or fixtures, or a file that is not a module selects every
-  # test (forceRerunTriggers in vitest.config.ts), and so does a manual run. One shard per 130
-  # test files, at most eight.
+  # test (forceRerunTriggers in vitest.config.ts), and so do a push to main and a manual run.
+  # One shard per 130 test files, at most eight.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 15

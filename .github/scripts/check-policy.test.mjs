@@ -214,6 +214,37 @@ test("PR checks run static jobs, one build, capture isolation and planned shards
   ]);
 });
 
+test("PR checks run on pull requests, pushes to main and dispatch; only pull requests narrow the tests", () => {
+  const on = parse(prWorkflow).on;
+  assert.deepEqual(Object.keys(on), ["pull_request", "push", "workflow_dispatch"]);
+  assert.deepEqual(on.push.branches, ["main"]);
+  assert.deepEqual(on.push["paths-ignore"], on.pull_request["paths-ignore"]);
+  // A newer push to the same pull request or to main cancels the older run.
+  assert.deepEqual(parse(prWorkflow).concurrency, {
+    group: "pr-${{ github.event.pull_request.number || github.ref }}",
+    "cancel-in-progress": true
+  });
+  // The selection step, with node standing in for the script: it prints its arguments.
+  const select = prJobs.plan.steps.find((step) => step.name === "Select tests").run;
+  for (const [event, selection] of [
+    ["pull_request", "scripts/changed-tests.mjs origin/main"],
+    ["push", "scripts/changed-tests.mjs --all"],
+    ["workflow_dispatch", "scripts/changed-tests.mjs --all"]
+  ]) {
+    const result = spawnSync("bash", ["-e", "-c", `node() { printf '["%s"]' "$*"; }\n${select}`], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        BASE: "origin/main",
+        GITHUB_EVENT_NAME: event,
+        GITHUB_OUTPUT: "/dev/stdout"
+      }
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(`files=["${selection}"]\n`), `${event}: ${result.stdout}`);
+  }
+});
+
 test("the PR check passes only when every job passed, or the plan selected no tests", () => {
   const script = prJobs.check.steps.find((step) => step.name === "Every check passed").run;
   const results = (total, tests, plan = "success") =>
