@@ -14,6 +14,7 @@ import { connectionEvents } from "./events/connection";
 import { connectorEventEvents } from "./events/connector-event";
 import { conversationEvents } from "./events/conversation";
 import { dataStoreEvents } from "./events/data-store";
+import { executionProfileEvents } from "./events/execution-profile";
 import { executionWorkspaceEvents } from "./events/execution-workspace";
 import { feedbackEvents } from "./events/feedback";
 import { governanceEvents } from "./events/governance";
@@ -61,6 +62,7 @@ export const EVENTS = joinEvents(
   connectorEventEvents,
   conversationEvents,
   dataStoreEvents,
+  executionProfileEvents,
   executionWorkspaceEvents,
   feedbackEvents,
   governanceEvents,

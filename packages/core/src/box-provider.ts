@@ -18,7 +18,7 @@ export function asRuntimeUnitId(value: string): RuntimeUnitId {
   return value;
 }
 
-/** Where a box with network may connect, once the egress proxy exists (AW-5). */
+/** Where a box with network may connect, through its egress proxy (`box-egress.ts`). */
 export interface BoxEgressRule {
   /** An exact name, or one leading `*.` label. Never an address. */
   host: string;
@@ -74,6 +74,18 @@ export interface BoxCommandResult {
   /** A file system of the box the command writes to was full when it ended. */
   outOfDisk: boolean;
   durationMs: number;
+  /**
+   * The tunnels the box's egress proxy refused during the command, host and port only: never a
+   * path, a header or a byte of what was sent. Empty for a box without network.
+   */
+  egressRefusals: readonly BoxEgressRefusal[];
+}
+
+/** A connection out of a box that its egress proxy refused. */
+export interface BoxEgressRefusal {
+  /** The host the box asked for, where it was a name; empty where it was none. */
+  host: string;
+  port: number;
 }
 
 /** Opaque above the provider: only the provider reads `providerRef`. */
@@ -85,7 +97,7 @@ export interface BoxRef {
 export type BoxStatus = "starting" | "ready" | "stopped" | "gone" | "failed";
 
 export interface BoxProviderCapabilities {
-  /** The provider can run a box `sandboxed`. */
+  /** The provider can run a box `sandboxed`. A box with network needs it. */
   sandboxedRuntime: boolean;
   /** Boxes run on another host than the instance. */
   separateHost: boolean;
@@ -169,7 +181,10 @@ export const BOX_COMMAND_ENV_KEYS: ReadonlySet<string> = new Set([
   "PATH",
   "TMPDIR",
   "WORKSPACE_DIR",
-  "CATALYST_MAX_WORKSPACE_BYTES"
+  "CATALYST_MAX_WORKSPACE_BYTES",
+  // A profile's package mirrors (`BOX_PACKAGE_MIRROR_ENV`): addresses, never a credential.
+  "PIP_INDEX_URL",
+  "npm_config_registry"
 ]);
 
 /** Refuses a command whose environment holds a key outside `BOX_COMMAND_ENV_KEYS`. */
@@ -192,6 +207,10 @@ export function isBoxRelativePath(path: string): boolean {
 export type BoxProviderErrorCode =
   | "network_not_supported_yet"
   | "sandboxed_runtime_unavailable"
+  // A box with network on an engine that forwards outside names from an internal network.
+  | "internal_dns_unsafe"
+  // A box with network on an instance that holds production data, without a sandbox host.
+  | "separate_host_required"
   | "box_start_failed"
   | "box_gone"
   | "box_io_failed"

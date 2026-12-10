@@ -130,7 +130,8 @@ export class LocalBoxProvider implements BoxProvider {
       outOfMemory: false,
       outOfProcesses: false,
       outOfDisk: false,
-      durationMs: ran.durationMs
+      durationMs: ran.durationMs,
+      egressRefusals: []
     };
   }
 

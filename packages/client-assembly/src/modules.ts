@@ -21,6 +21,7 @@ import type {
   ModuleAssemblyParts,
   StartedModules
 } from "./module-assembly";
+import { agentWorkspacesModule } from "./platform-modules/agent-workspaces";
 import { appsModule } from "./platform-modules/apps";
 import { assetManagementModule } from "./platform-modules/asset-management";
 import { connectionsModule } from "./platform-modules/connections";
@@ -48,7 +49,8 @@ export const platformModules = [
   personalApiKeysModule,
   feedbackModule,
   workshaperModule,
-  projectsModule
+  projectsModule,
+  agentWorkspacesModule
 ];
 
 /**

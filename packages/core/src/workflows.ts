@@ -509,6 +509,11 @@ export type WorkflowStep =
          * Workflow's `tools` and never the agent's own.
          */
         agent?: string;
+        /**
+         * The execution profile its box runs in, with `workspace: true` only: what the box may
+         * use and which hosts it reaches. `standard` where it is left out.
+         */
+        profile?: string;
       })
   /** Puts a notice into an Inbox or sends a mail through the platform mailer. */
   | (WorkflowStepBase & {

@@ -128,6 +128,11 @@ export interface ChatServerOptions {
   authAdapter: AuthAdapter;
   stores: PlatformStores;
   usageGovernance: ModelUsageGovernance;
+  /**
+   * What the release decides about the execution profiles of agent step boxes: its images, its
+   * limits and whether profiles may have network here. Absent where no sandbox runs boxes.
+   */
+  executionProfiles?: import("@work-shape/catalyst-core").ExecutionProfileRelease;
   auditRecorder: AuditRecorder;
   configAssets: {
     store: ConfigAssetStore;

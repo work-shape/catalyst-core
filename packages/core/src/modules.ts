@@ -20,7 +20,8 @@ export const MODULE_NAMES = [
   "workshaper",
   "guardrails",
   "outsideForms",
-  "projects"
+  "projects",
+  "agentWorkspaces"
 ] as const;
 
 export type ModuleName = (typeof MODULE_NAMES)[number];

@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { BoxCommands } from "./box/box-commands";
 import { boxProfileWithin } from "./box/box-profile";
+import type { ExecutionProfileResolver } from "./box/execution-profile-resolver";
 import { readToolExecutionEnv } from "./env";
 import { ProjectFolderMounts, type PreparedProjectFolder } from "./project-folder-mount";
 import {
@@ -112,6 +113,10 @@ export interface LocalWorkspaceCommandRunnerOptions {
    * in it; without it such a command fails.
    */
   runtimeUnits?: RuntimeUnitsStore;
+  /** The profiles a box may run in beside `standard` (agent-workspace.md). */
+  executionProfiles?: ExecutionProfileResolver;
+  /** The instance holds production data: a box with network needs another host. */
+  networkNeedsSeparateHost?: boolean;
   now?: () => string;
 }
 
@@ -198,6 +203,8 @@ export class LocalWorkspaceCommandRunner {
             slots: sandboxBoxes.slots,
             image: sandboxBoxes.image,
             profile: boxProfileWithin(sandboxBoxes.memoryBytes),
+            ...(options.executionProfiles ? { profiles: options.executionProfiles } : {}),
+            networkNeedsSeparateHost: options.networkNeedsSeparateHost ?? false,
             telemetry: this.telemetry,
             now: this.now
           })

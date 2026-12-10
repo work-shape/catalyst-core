@@ -53,6 +53,8 @@ interface QuestionCopy {
   within(does: string, container: string): string;
   /** The container that started the run, by its kind: `folder` and any other. */
   startedIn(kind: string): string;
+  /** An agent step's box on a profile with network: the hosts it reaches. */
+  reaches(profile: string, hosts: string): string;
 }
 
 const COPY: Record<LocaleCode, QuestionCopy> = {
@@ -85,7 +87,9 @@ const COPY: Record<LocaleCode, QuestionCopy> = {
     workflowName: (name) => `the workflow “${name}”`,
     within: (does, container) =>
       `Its agent steps may ${does} inside ${container}, without asking: publishing confirms it. A run started another way, by hand or again, may not.`,
-    startedIn: (kind) => `the ${kind === "folder" ? "folder" : kind} that started the run`
+    startedIn: (kind) => `the ${kind === "folder" ? "folder" : kind} that started the run`,
+    reaches: (profile, hosts) =>
+      `Its agent steps on the execution profile “${profile}” reach ${hosts} from their sandbox.`
   },
   de: {
     limits: {
@@ -120,7 +124,9 @@ const COPY: Record<LocaleCode, QuestionCopy> = {
     startedIn: (kind) =>
       kind === "folder"
         ? "in dem Ordner, der den Lauf gestartet hat,"
-        : `in dem Element „${kind}“, das den Lauf gestartet hat,`
+        : `in dem Element „${kind}“, das den Lauf gestartet hat,`,
+    reaches: (profile, hosts) =>
+      `Seine Agenten-Schritte mit dem Ausführungsprofil „${profile}“ erreichen aus ihrer Sandbox ${hosts}.`
   }
 };
 
@@ -144,6 +150,8 @@ export async function workflowPublishQuestion(input: {
   rights?: readonly WorkflowNeededRight[];
   /** The `within` grants of `tools`, as their Connector types word them (AW-3). */
   within?: readonly WorkflowWithinGrantText[];
+  /** The execution profiles its agent steps name, each with the hosts its boxes reach. */
+  profiles?: readonly { name: string; hosts: readonly string[] }[];
 }): Promise<string[]> {
   const notifySteps = [...indexWorkflowSteps(input.manifest).values()].flatMap(({ step }) =>
     step.type === "notify" ? [step] : []
@@ -178,7 +186,10 @@ export async function workflowPublishQuestion(input: {
       const channels = list.format(step.channels.map((channel) => copy.channels[channel]));
       const line = copy.notifies(oneLine(step.name), whom, channels);
       return step.channels.includes("mail") ? `${line} ${copy.mailCountsOnly}` : line;
-    })
+    }),
+    ...(input.profiles ?? [])
+      .filter((profile) => profile.hosts.length > 0)
+      .map((profile) => copy.reaches(profile.name, list.format(profile.hosts)))
   ];
 }
 

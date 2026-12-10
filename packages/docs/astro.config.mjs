@@ -141,7 +141,8 @@ export default defineConfig({
                 "operate/capacity-and-limits",
                 "operate/auth-and-embedding",
                 "operate/execution-workspaces",
-                "operate/runner-security"
+                "operate/runner-security",
+                "operate/sandbox-host"
               ]
             },
             {

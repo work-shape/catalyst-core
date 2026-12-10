@@ -52,6 +52,7 @@ import {
   WORKFLOW_ACTIONS,
   WORKFLOW_ASSET_KIND,
   WORKFLOW_MANIFEST_FILE,
+  boxEgressRuleText,
   defineAssetKind,
   enqueueKnowledgeWorkflowSourceEnd,
   parseConnectionOperationName,
@@ -106,6 +107,7 @@ import {
   type WorkflowEngine,
   type WorkflowRunnerPackage
 } from "@work-shape/catalyst-workflows";
+import type { ExecutionProfileResolver } from "@work-shape/catalyst-tool-execution";
 import { z } from "zod";
 import { runnerPackageManifest } from "./runner-packages";
 import { workflowPublishQuestion } from "./workflow-publish-question";
@@ -212,6 +214,12 @@ export function createWorkflowAssetKind(
        */
       repository?: boolean;
       sourceLimits?: WorkflowSourceLimits;
+      /**
+       * The execution profiles an agent step's `profile:` names: a publish refuses one the
+       * instance does not have, and the publish question names the hosts of one with network.
+       * None given: every step runs in `standard`.
+       */
+      executionProfiles?: ExecutionProfileResolver;
     }
 ): InstanceAssetKind {
   const { clientInstanceId, timeZone = "UTC", now = () => new Date(), limits } = options;
@@ -219,6 +227,40 @@ export function createWorkflowAssetKind(
   const assertAgentModels = (name: string, manifest: WorkflowManifest) => {
     const issues = workflowAgentModelIssues(manifest, options.agentModelBindingIds ?? []);
     if (issues.length > 0) throw workflowDefinitionRefusal(name, issues);
+  };
+  /**
+   * The profiles the agent steps of a definition name, each with the hosts its boxes reach, and
+   * the names the instance has no profile of.
+   */
+  const agentProfiles = async (manifest: WorkflowManifest) => {
+    const named = new Set<string>();
+    for (const { step } of indexWorkflowSteps(manifest).values())
+      if (step.type === "agent" && step.profile !== undefined) named.add(step.profile);
+    const profiles: { name: string; hosts: string[] }[] = [];
+    const missing: string[] = [];
+    for (const profile of named) {
+      const resolved = await options.executionProfiles?.resolve(clientInstanceId, profile);
+      if (!resolved) missing.push(profile);
+      else
+        profiles.push({
+          name: profile,
+          hosts:
+            resolved.network.mode === "none" ? [] : resolved.network.allow.map(boxEgressRuleText)
+        });
+    }
+    return { profiles, missing };
+  };
+  /** A profile the instance does not have is refused by name at publish. */
+  const assertAgentProfiles = async (name: string, manifest: WorkflowManifest) => {
+    const { missing } = await agentProfiles(manifest);
+    if (missing.length > 0)
+      throw workflowDefinitionRefusal(
+        name,
+        missing.map((profile) => ({
+          path: "steps",
+          message: `The execution profile '${profile}' does not exist on this instance: an instance admin sets it up with 'catalyst execution-profile put'.`
+        }))
+      );
   };
   /** The definition of a published config as the engine runs it, or nothing where it runs none. */
   const runnable = (config: JsonObject | undefined) => {
@@ -786,7 +828,8 @@ export function createWorkflowAssetKind(
               clientInstanceId,
               parsed.manifest,
               options.connectorTypes
-            )
+            ),
+            profiles: (await agentProfiles(parsed.manifest)).profiles
           })
         : [];
     },
@@ -813,6 +856,7 @@ export function createWorkflowAssetKind(
       const kindIssues = workflowKindIssues(result.manifest);
       if (kindIssues.length > 0) throw workflowDefinitionRefusal(config.name, kindIssues);
       assertAgentModels(config.name, result.manifest);
+      await assertAgentProfiles(config.name, result.manifest);
       if (result.manifest.runAs === undefined) {
         checkWorkflowOwnRights(
           result.manifest,

@@ -55,6 +55,12 @@ function boxSlotsOf(config: ClientInstanceConfig): number {
     : DEFAULT_BOX_SLOTS;
 }
 
+/** What one sandbox gets: `infrastructure.sandbox.memoryBytes`, or the provider's default. */
+export function sandboxMemoryOf(config: ClientInstanceConfig): number {
+  const own = config.infrastructure.sandbox?.memoryBytes;
+  return typeof own === "number" && own > 0 ? own : SANDBOX_DEFAULT_MEMORY_BYTES;
+}
+
 /**
  * The kinds of sandbox the command worker of this config runs, each with its slots and its
  * memory. None where the sandbox is not `docker`: the `local` sandbox runs commands as
@@ -66,10 +72,8 @@ export function sandboxMemoryTerms(input: {
   env: Pick<ClientInstanceEnv, "PAGE_BUILD_CONCURRENCY">;
 }): SandboxMemoryTerm[] {
   const { config, modules } = input;
-  const { sandbox } = config.infrastructure;
-  if (sandbox?.provider !== "docker") return [];
-  const own = sandbox.memoryBytes;
-  const commandMemory = typeof own === "number" && own > 0 ? own : SANDBOX_DEFAULT_MEMORY_BYTES;
+  if (config.infrastructure.sandbox?.provider !== "docker") return [];
+  const commandMemory = sandboxMemoryOf(config);
   const terms: SandboxMemoryTerm[] = [
     {
       kind: "workspace commands",

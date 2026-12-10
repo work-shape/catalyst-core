@@ -45,6 +45,7 @@
   },
   "scripts": {
     "build": "tsup src/index.ts src/native-document.ts --format esm --dts",
+    "build:egress-proxy": "tsup --config tsup.egress-proxy.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

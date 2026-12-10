@@ -55,6 +55,7 @@ import {
   runsAgentStepsInBoxes,
   sandboxMemoryTerms
 } from "./sandbox-memory";
+import { executionProfileResolverOf } from "./execution-profiles";
 import {
   WORKFLOW_CODE_JOB_KIND,
   WORKFLOW_CODE_SWEEP_JOB_KIND,
@@ -182,7 +183,13 @@ export async function createClientInstanceWorkspaceCommandWorker(
     skillFolders,
     projectFolders,
     // The boxes of agent steps, which this worker alone starts, runs and sweeps.
-    ...(runsAgentStepsInBoxes(config, modules) ? { runtimeUnits: store.runtimeUnits } : {})
+    ...(runsAgentStepsInBoxes(config, modules)
+      ? {
+          runtimeUnits: store.runtimeUnits,
+          executionProfiles: executionProfileResolverOf(config, modules, store),
+          networkNeedsSeparateHost: config.instance.holdsProductionData
+        }
+      : {})
   });
   const workerId = env.WORKSPACE_COMMAND_WORKER_ID;
   const commandJobs = createWorkspaceCommandJobs({

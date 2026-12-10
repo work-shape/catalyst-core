@@ -445,6 +445,28 @@ describe("infrastructure section", () => {
     await instance.close();
   });
 
+  it("keeps the switch for boxes with network without gVisor to a development machine", () => {
+    const sandbox = {
+      provider: "docker",
+      image: "runner:test",
+      allowNetworkWithoutSandboxedRuntime: true
+    };
+    expect(() => parseClientInstanceConfig(config({ models, sandbox }))).not.toThrow();
+    expect(() =>
+      parseClientInstanceConfig(
+        config({ models, sandbox }, { instance: { holdsProductionData: true } })
+      )
+    ).toThrow(/refused with 'instance.holdsProductionData: true'/u);
+    expect(() =>
+      parseClientInstanceConfig(
+        config({
+          models,
+          sandbox: { ...sandbox, region: "eu", endpoint: "tcp://docker.example.test:2376" }
+        })
+      )
+    ).toThrow(/refused with a remote 'infrastructure.sandbox.endpoint'/u);
+  });
+
   it("refuses a model id made only of digits, which would move the default provider", () => {
     expect(() =>
       parseClientInstanceConfig(

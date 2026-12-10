@@ -43,6 +43,7 @@ import * as usersTables from "./schema/users";
 import * as workflowDatasetsTables from "./schema/workflowDatasets";
 import * as workflowRunsTables from "./schema/workflowRuns";
 import * as runtimeUnitsTables from "./schema/runtimeUnits";
+import * as executionProfilesTables from "./schema/executionProfiles";
 import * as toolCodeCallsTables from "./schema/toolCodeCalls";
 import * as workflowStepPinsTables from "./schema/workflowStepPins";
 import * as workflowWebhooksTables from "./schema/workflowWebhooks";
@@ -87,6 +88,7 @@ export * from "./schema/users";
 export * from "./schema/workflowDatasets";
 export * from "./schema/workflowRuns";
 export * from "./schema/runtimeUnits";
+export * from "./schema/executionProfiles";
 export * from "./schema/toolCodeCalls";
 export * from "./schema/workflowStepPins";
 export * from "./schema/workflowWebhooks";
@@ -132,6 +134,7 @@ export const schema = {
   ...workflowDatasetsTables,
   ...workflowRunsTables,
   ...runtimeUnitsTables,
+  ...executionProfilesTables,
   ...toolCodeCallsTables,
   ...workflowStepPinsTables,
   ...workflowWebhooksTables,

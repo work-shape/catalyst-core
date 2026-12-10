@@ -9,6 +9,7 @@ export * from "./collaboration-workspaces";
 export * from "./configuration";
 export * from "./conversations";
 export * from "./errors";
+export * from "./execution-profiles";
 export * from "./governance";
 export * from "./guardrail-answers";
 export * from "./identity";

@@ -28,6 +28,7 @@ export function parseClientInstanceConfig(input: unknown): ClientInstanceConfig 
   assertProductionSafeAuthConfig(parsed.data);
   assertCaptureMailIsDevelopmentOnly(parsed.data);
   assertExecutionWorkspaceInfrastructure(parsed.data);
+  assertSandboxNetworkIsolation(parsed.data);
   assertModuleSwitches(parsed.data);
   assertConfigReferences(parsed.data);
   assertEmbeddingBindings(parsed.data);
@@ -112,6 +113,26 @@ function assertExecutionWorkspaceInfrastructure(config: ClientInstanceConfig): v
     "VALIDATION_FAILED",
     "'infrastructure.sandbox.provider': the local sandbox is only allowed for development client instances"
   );
+}
+
+/**
+ * A box with network runs without gVisor only on a development machine: the switch is refused
+ * on an instance that holds production data and where boxes run on another host, which is a
+ * sandbox host that must have gVisor (agent-workspace.md, Isolation).
+ */
+function assertSandboxNetworkIsolation(config: ClientInstanceConfig): void {
+  const sandbox = config.infrastructure.sandbox;
+  if (sandbox?.allowNetworkWithoutSandboxedRuntime !== true) return;
+  if (config.instance.holdsProductionData)
+    throw new AppError(
+      "VALIDATION_FAILED",
+      "'infrastructure.sandbox.allowNetworkWithoutSandboxedRuntime' is for development machines and is refused with 'instance.holdsProductionData: true': boxes with network there run sandboxed, on a separate sandbox host"
+    );
+  if (sandbox.endpoint !== undefined)
+    throw new AppError(
+      "VALIDATION_FAILED",
+      "'infrastructure.sandbox.allowNetworkWithoutSandboxedRuntime' is for development machines and is refused with a remote 'infrastructure.sandbox.endpoint': a sandbox host runs boxes with network under gVisor"
+    );
 }
 
 /**

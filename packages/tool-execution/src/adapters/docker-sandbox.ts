@@ -22,7 +22,13 @@ const dockerSandboxConfigSchema = z.object({
   endpoint: z
     .string()
     .regex(/^(?:tcp|ssh):\/\/[^/\s]+$/u, "must be a tcp:// or ssh:// endpoint, never a path")
-    .optional()
+    .optional(),
+  /**
+   * Lets a box with network run without gVisor where the engine has none: for development
+   * machines (Docker Desktop on macOS). Every networked profile then carries a warning. Refused
+   * together with an `endpoint` and on an instance with `instance.holdsProductionData`.
+   */
+  allowNetworkWithoutSandboxedRuntime: z.boolean().default(false)
 });
 
 /**
@@ -45,7 +51,8 @@ export const dockerSandboxProvider = defineProvider({
       cpuCount: config.cpuCount,
       memoryBytes: config.memoryBytes,
       pidsLimit: config.pidsLimit,
-      boxSlots: config.boxSlots
+      boxSlots: config.boxSlots,
+      allowNetworkWithoutSandboxedRuntime: config.allowNetworkWithoutSandboxedRuntime
     });
   },
   async check(executor, { signal }) {
@@ -60,6 +67,9 @@ export const dockerSandboxProvider = defineProvider({
       memoryBytes: config.memoryBytes,
       pidsLimit: config.pidsLimit,
       boxSlots: config.boxSlots,
+      ...(config.allowNetworkWithoutSandboxedRuntime
+        ? { allowNetworkWithoutSandboxedRuntime: true }
+        : {}),
       ...(config.endpoint ? { endpointHost: new URL(config.endpoint).host } : {})
     };
   }
