@@ -1006,7 +1006,7 @@ describe("inbox items of further kinds", () => {
       expect(fromMenu).toContain("Allgemeines Feedback");
       expect(fromMenu).toContain("Die Suche findet meine Läufe nicht.");
       expect(fromMenu).toContain("Gesendet von: Workflows");
-      expect(fromMenu).toContain("/w/cws_team/workflows");
+      expect(fromMenu).toContain('title="/w/cws_team/workflows"');
       expect(fromMenu).not.toContain("Über den Agenten");
       expect(hrefs(fromMenu).filter((href) => href?.startsWith("/build/"))).toEqual([]);
       expect(decisions(fromMenu)).toEqual(["approve"]);

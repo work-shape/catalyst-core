@@ -211,9 +211,9 @@ export function FeedbackBody({ item }: { item: ApprovalRequestView }) {
           data-testid="inbox-feedback-origin"
         >
           {from ? (
-            <p className="min-w-0 break-words">
-              {t("feedback.sentFrom", { screen: from.screen })}{" "}
-              <span className="break-all">{from.path}</span>
+            // The path names workspaces by id: it stays on the record and shows on hover only.
+            <p className="min-w-0 break-words" title={from.path}>
+              {t("feedback.sentFrom", { screen: from.screen })}
             </p>
           ) : null}
           {sentByAgent ? (
