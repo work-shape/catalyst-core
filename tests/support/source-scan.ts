@@ -160,9 +160,10 @@ export async function scanProductSource(
         )
       )
     ).flat(),
+    // The capabilities repository runs this scan too; its own test is still `source-names.test.ts`.
     ...(await sourceFiles(
       join(repositoryRoot, "tests"),
-      /^(?:source-names\.source\.test|source-scan)\.ts$/u
+      /^(?:source-names(?:\.source)?\.test|source-scan)\.ts$/u
     ))
   ]);
   for (const file of [...nameFiles].sort()) {
