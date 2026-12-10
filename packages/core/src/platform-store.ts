@@ -1,3 +1,4 @@
+import type { ConnectorEventsStore } from "./connector-events";
 import type { WorkflowNoticesStore } from "./workflow-notices";
 import type { UserOperationSettingStore } from "./user-operation-settings";
 import type { CentralPolicySettingStore } from "./central-policy-settings";
@@ -120,6 +121,7 @@ export interface PlatformStores {
   infrastructureChecks: InfrastructureCheckStore;
   pages: PagesStore;
   connections: ConnectionsStore;
+  connectorEvents: ConnectorEventsStore;
   workflowRuns: WorkflowRunsStore;
   /** Pinned step outputs of Workflow drafts (EW-10): names of runs, never values. */
   workflowStepPins: WorkflowStepPinsStore;

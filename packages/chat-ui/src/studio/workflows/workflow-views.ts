@@ -1,4 +1,5 @@
 import {
+  type ConnectorEventWatchState,
   NOTIFY_CHANNELS,
   type ModelUsageRefusal,
   type WorkflowKind,
@@ -163,6 +164,8 @@ export interface WorkflowStepView {
     timeZone?: string;
     /** A Knowledge Base that finished syncing starts it. */
     onEvent?: true;
+    /** Something new a watch of a Connection found starts it. */
+    onConnectorEvent?: true;
     /** Another system starts it: a webhook or an outside client. */
     bySystem?: true;
     /** A step of another Workflow starts it. */
@@ -242,6 +245,30 @@ export interface WorkflowView {
   callers?: readonly WorkflowCallerView[];
   /** The Apps whose actions start it, as far as the reader may open them, by title. */
   appCallers?: readonly WorkflowAppCallerView[];
+  /**
+   * How each watch of the published revision for events of a Connection stands, as the
+   * instance says it. Absent where the source does not say, or the Workflow watches nothing.
+   */
+  connectorEventWatches?: readonly ConnectorEventWatchView[];
+}
+
+/** One watch of a Workflow for events of a Connection, as its page shows it. */
+export interface ConnectorEventWatchView {
+  id: string;
+  /** The event it waits for, by the instance's name. */
+  event: string;
+  /** The Connection it watches, by name. */
+  connection: string;
+  /**
+   * `starting` before its first look; `watching` while it looks; `settling` while new things
+   * it saw wait to be complete before a run starts for them; `paused` until the Connection is
+   * signed in again; `failing` while it cannot reach the Connection.
+   */
+  state: ConnectorEventWatchState;
+  /** How many new things are settling. */
+  settling: number;
+  /** When it last looked at the Connection, where it did. */
+  lastPolledAt?: string;
 }
 
 /** An App one of whose actions starts a Workflow. */

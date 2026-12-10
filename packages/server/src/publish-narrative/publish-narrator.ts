@@ -418,10 +418,14 @@ async function workflowSentence(
   return {
     title: oneLine(facts.title),
     // A schedule without a zone of its own runs in the instance's (spec events :203).
-    triggers: facts.triggers.map((trigger) =>
-      trigger.kind === "schedule" && trigger.timeZone === undefined && options.timeZone
-        ? { ...trigger, timeZone: options.timeZone }
-        : trigger
+    triggers: await Promise.all(
+      facts.triggers.map(async (trigger) =>
+        trigger.kind === "connector_event"
+          ? { ...trigger, title: await names.connection(trigger.connection) }
+          : trigger.kind === "schedule" && trigger.timeZone === undefined && options.timeZone
+            ? { ...trigger, timeZone: options.timeZone }
+            : trigger
+      )
     ),
     ...(account === undefined ? {} : { account: oneLine(account) }),
     reads: once(reads),

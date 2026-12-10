@@ -573,6 +573,7 @@ export const workflows = defineTranslations({
     "workflows.when.custom": "Runs on a schedule",
     "workflows.when.daily": "Runs every day at {time}",
     "workflows.when.event": "Starts when a Knowledge Base finishes syncing",
+    "workflows.when.connectorEvent": "Starts when a connection has something new",
     "workflows.when.hourly": "Runs every hour, on the hour",
     "workflows.when.hourlyPast": "Runs every hour, {minute} minutes past the hour",
     "workflows.when.oncePublished": "Once published: {when}",
@@ -586,6 +587,16 @@ export const workflows = defineTranslations({
     "workflows.lastRunLimit": "The last run stopped at a limit.",
     "workflows.lastRunPartly": "The last run finished, but not everything in it worked.",
     "workflows.lastRunOpen": "View run",
+    "workflows.watch.list": "What this workflow watches",
+    "workflows.watch.starting": "Getting ready to watch “{connection}”.",
+    "workflows.watch.watching": "Watching “{connection}” for anything new.",
+    "workflows.watch.settlingOne":
+      "Watching “{connection}”: 1 new item waits until it is complete, then the workflow starts.",
+    "workflows.watch.settling":
+      "Watching “{connection}”: {count} new items wait until they are complete, then the workflow starts.",
+    "workflows.watch.paused":
+      "Paused: sign in to “{connection}” again so the workflow keeps watching.",
+    "workflows.watch.failing": "“{connection}” can't be reached right now. Check the connection.",
     "workflows.showMore": "Show more",
     "workflows.start.bodyManual": "It runs once, now.",
     "workflows.start.confirm": "Start",
@@ -1424,6 +1435,7 @@ export const workflows = defineTranslations({
     "workflows.when.custom": "Läuft nach Zeitplan",
     "workflows.when.daily": "Läuft jeden Tag um {time}",
     "workflows.when.event": "Startet, wenn eine Wissensdatenbank fertig synchronisiert ist",
+    "workflows.when.connectorEvent": "Startet, wenn es in einer Verbindung etwas Neues gibt",
     "workflows.when.hourly": "Läuft jede Stunde zur vollen Stunde",
     "workflows.when.hourlyPast": "Läuft jede Stunde, {minute} Minuten nach der vollen Stunde",
     "workflows.when.oncePublished": "Sobald veröffentlicht: {when}",
@@ -1437,6 +1449,16 @@ export const workflows = defineTranslations({
     "workflows.lastRunLimit": "Der letzte Lauf hat an einer Grenze angehalten.",
     "workflows.lastRunPartly": "Der letzte Lauf ist fertig, aber nicht alles darin hat geklappt.",
     "workflows.lastRunOpen": "Lauf ansehen",
+    "workflows.watch.list": "Was dieser Workflow beobachtet",
+    "workflows.watch.starting": "Die Beobachtung von „{connection}“ beginnt gleich.",
+    "workflows.watch.watching": "Beobachtet „{connection}“ auf Neues.",
+    "workflows.watch.settlingOne":
+      "Beobachtet „{connection}“: 1 neuer Eintrag wartet, bis er vollständig ist, dann startet der Workflow.",
+    "workflows.watch.settling":
+      "Beobachtet „{connection}“: {count} neue Einträge warten, bis sie vollständig sind, dann startet der Workflow.",
+    "workflows.watch.paused":
+      "Pausiert: Melde dich bei „{connection}“ neu an, damit der Workflow weiter beobachtet.",
+    "workflows.watch.failing": "„{connection}“ ist gerade nicht erreichbar. Prüfe die Verbindung.",
     "workflows.showMore": "Mehr anzeigen",
     "workflows.start.bodyManual": "Er läuft einmal, jetzt.",
     "workflows.start.confirm": "Starten",

@@ -1,3 +1,4 @@
+import type { CONNECTOR_EVENT_CHANGES } from "./connector-events";
 export {
   CONNECTION_CREDENTIAL_MODES,
   CONNECTION_PROPOSAL_STATES,
@@ -1228,6 +1229,8 @@ interface ConnectorTypeBase {
    * which a person choosing folders calls.
    */
   documentSource?: DocumentSourceCapability;
+  /** Events declared by this release; connectors hold no polling state. */
+  events?: readonly ConnectorEventDefinition[];
   /** The type's card and form in the New connection dialog. */
   form?: ConnectorTypeForm;
   /**
@@ -1246,6 +1249,43 @@ interface ConnectorTypeBase {
    * name itself: the key is stored beside the secret.
    */
   credentialAccount?(settings: JsonObject): string | undefined;
+}
+
+/** One event's boundary, discovery and settle inspection, declared by its Connector type. */
+export interface ConnectorEventDefinition {
+  /** Globally namespaced by its declaring type: `<type>.<event>`. */
+  name: string;
+  /** The subject kind, such as a folder. */
+  subject: string;
+  filterSchema: AssetKindSchema<JsonObject>;
+  payloadSchema: AssetKindSchema<JsonObject>;
+  defaultQuietSeconds: number;
+  /** Defaults to 60 seconds; the platform never polls more often than 30 seconds. */
+  pollSeconds?: number;
+  /** Whether the selected filter lies within this Connection's configured boundary. */
+  contains(context: ConnectorContext, input: { filter: JsonObject }): Promise<boolean>;
+  /** No cursor means a full listing. A reset also returns a complete listing. */
+  poll(
+    context: ConnectorContext,
+    input: { filter: JsonObject; cursor?: string }
+  ): Promise<{
+    subjects: readonly {
+      subjectId: string;
+      change: (typeof CONNECTOR_EVENT_CHANGES)[number];
+      data: unknown;
+    }[];
+    cursor: string;
+    reset?: true;
+  }>;
+  inspect(
+    context: ConnectorContext,
+    input: { subjectId: string; marker?: string }
+  ): Promise<{
+    exists: boolean;
+    latestChangeAt: string | null;
+    markerPresent: boolean;
+    data: unknown;
+  }>;
 }
 
 /**
@@ -1328,6 +1368,24 @@ export function createConnectorTypeRegistry(
         "VALIDATION_FAILED",
         `Connector type '${definition.type}' must be lowercase words joined by underscores`
       );
+    }
+    const eventNames = new Set<string>();
+    for (const event of definition.events ?? []) {
+      if (
+        !event.name.startsWith(`${definition.type}.`) ||
+        !/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(event.name) ||
+        eventNames.has(event.name) ||
+        !event.subject ||
+        !Number.isInteger(event.defaultQuietSeconds) ||
+        event.defaultQuietSeconds < 0 ||
+        (event.pollSeconds !== undefined &&
+          (!Number.isInteger(event.pollSeconds) || event.pollSeconds <= 0))
+      )
+        throw new AppError(
+          "VALIDATION_FAILED",
+          `Connector type '${definition.type}' has an invalid or duplicate event declaration`
+        );
+      eventNames.add(event.name);
     }
     const { form } = definition;
     if (

@@ -11,6 +11,7 @@ import { authEvents } from "./events/auth";
 import { collaborationWorkspaceEvents } from "./events/collaboration-workspace";
 import { configAssetEvents } from "./events/config-asset";
 import { connectionEvents } from "./events/connection";
+import { connectorEventEvents } from "./events/connector-event";
 import { conversationEvents } from "./events/conversation";
 import { dataStoreEvents } from "./events/data-store";
 import { executionWorkspaceEvents } from "./events/execution-workspace";
@@ -57,6 +58,7 @@ export const EVENTS = joinEvents(
   collaborationWorkspaceEvents,
   configAssetEvents,
   connectionEvents,
+  connectorEventEvents,
   conversationEvents,
   dataStoreEvents,
   executionWorkspaceEvents,

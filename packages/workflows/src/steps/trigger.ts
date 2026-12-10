@@ -7,6 +7,7 @@ import {
   type WorkflowTriggerEventName
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
+import { jsonObjectSchema } from "../json";
 import { isTimeZone, parseCron } from "../cron";
 import { named, notSupported, type StepModule, type StepOf } from "./module";
 
@@ -22,6 +23,19 @@ export const triggerStep = {
         .array(
           z.discriminatedUnion("kind", [
             z.strictObject({ kind: z.literal("manual") }),
+            z.strictObject({
+              kind: z.literal("connector_event"),
+              connection: sourceName,
+              event: z.string().min(1),
+              filter: jsonObjectSchema,
+              settle: z
+                .strictObject({
+                  quietSeconds: z.number().int().nonnegative().optional(),
+                  marker: z.string().min(1).optional(),
+                  maxWaitHours: z.number().positive().optional()
+                })
+                .optional()
+            }),
             z.strictObject({
               kind: z.literal("schedule"),
               cron: z.string().min(1),

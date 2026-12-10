@@ -1,4 +1,5 @@
 import { createPostgresRuntimeUnitsStore } from "./postgres-runtime-unit-operations";
+import { createPostgresConnectorEventsStore } from "./postgres-connector-events";
 import { createPostgresToolCodeCallsStore } from "./postgres-tool-code-call-operations";
 import { feedbackOperations } from "./postgres-feedback-operations";
 import { createPostgresPlatformReportStore } from "./postgres-platform-report-operations";
@@ -219,6 +220,7 @@ function bindStores(
     workflowRuns: bindOperations<WorkflowRunsStore>(db, workflowRunOperations),
     workflowStepPins: createPostgresWorkflowStepPinsStore(db),
     workflowWebhooks: createPostgresWorkflowWebhookStore(db),
+    connectorEvents: createPostgresConnectorEventsStore(db, inTransaction),
     workflowRunDatasets: createPostgresWorkflowRunDatasetsStore(db),
     dataStores: createPostgresDataStoreRecordsStore(db),
     knowledgeBases: createPostgresKnowledgeBaseStateStore(db),

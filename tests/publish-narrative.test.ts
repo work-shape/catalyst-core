@@ -318,6 +318,49 @@ describe("PUBQ-1 the publish question's sentence", () => {
     expect(narrative.summary).not.toContain("sends nothing");
   });
 
+  it("describes connector events and their source-gated human recovery in both languages", async () => {
+    const config = (manual: boolean): JsonObject => ({
+      manifest: {
+        name: "Watch folders",
+        steps: [
+          {
+            id: "start",
+            type: "trigger",
+            triggers: [
+              {
+                kind: "connector_event",
+                connection: "exampledata",
+                event: "test.folder_added",
+                filter: {}
+              },
+              ...(manual ? [{ kind: "manual" }] : [])
+            ]
+          }
+        ]
+      }
+    });
+    for (const [locale, event, recovery] of [
+      [
+        "en",
+        "when the connection “Exampledata” reports something new",
+        "People who may use that connection can also start it by hand."
+      ],
+      [
+        "de",
+        "wenn die Verbindung „Exampledata“ etwas Neues meldet",
+        "Wer diese Verbindung nutzen darf, kann den Workflow auch von Hand starten."
+      ]
+    ] as const) {
+      const implicit = await narrateWorkflow(locale, {}, config(false));
+      expect(implicit.summary).toContain(event);
+      expect(implicit.summary).toContain(recovery);
+      expect(implicit.summary).not.toContain("connector_event");
+      const explicit = await narrateWorkflow(locale, {}, config(true));
+      expect(explicit.summary).toContain(event);
+      expect(explicit.summary).not.toContain(recovery);
+    }
+  });
+
   it("E1: names the zone of a schedule's clock time and never says the cron itself", async () => {
     const config = nightlyImport();
     const manifest = config.manifest;

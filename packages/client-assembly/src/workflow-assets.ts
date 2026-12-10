@@ -1,3 +1,8 @@
+import {
+  workflowConnectorEventDeclarations,
+  workflowConnectorEventWatches,
+  type WorkflowConnectorEventOptions
+} from "./workflow-connector-events";
 import { createHash } from "node:crypto";
 import {
   checkWorkflowOwnRights,
@@ -150,52 +155,53 @@ function parseStoredManifest(manifest: unknown): WorkflowDefinitionResult {
  * missing, and a job that fires for a definition without its schedule starts nothing.
  */
 export function createWorkflowAssetKind(
-  options: WorkflowRunAsOptions & {
-    /** The time zone of the engine's schedules. UTC when left out. */
-    configAssets: Pick<ConfigAssetStore, "getConfigAsset" | "listPublishedConfigAssets">;
-    timeZone?: string;
-    /** The installed distributions of the release runner. Empty when its manifest is missing. */
-    runnerPackages?: readonly WorkflowRunnerPackage[];
-    registry?: () =>
-      | Pick<import("@work-shape/catalyst-core").OperationRegistry, "resolve" | "resolveMany">
-      | undefined;
-    /** The clock of the engine, for a test of due times. */
-    now?: () => Date;
-    /** The modules of the instance: a right of a kind whose module is off is refused. */
-    modules?: WorkflowOwnRightsModules;
-    /**
-     * Whether the instance has `mail.send` and whom it may mail: a save and a publish refuse a
-     * step on it where it is missing, and a literal recipient outside the rule.
-     */
-    mailSend?: { registered: boolean; recipientDomains: readonly string[] };
-    /**
-     * The ceilings of release config and the step slots, which a publish holds a Workflow's
-     * `limits` to and the publish question measures a raise by.
-     */
-    limits: WorkflowLimitContext;
-    /**
-     * The runs of the instance, once its engine is built: retiring a Workflow with its
-     * workspace cancels its open runs there. None in a process without an engine.
-     */
-    runs?: () => Pick<WorkflowEngine, "cancelOpenRuns"> | undefined;
-    /**
-     * Whether the instance has Knowledge Bases a Workflow may feed: a delete then ends the
-     * Workflow's source in each, in its transaction (KBW-2c).
-     */
-    knowledgeSources?: boolean;
-    /**
-     * The model bindings agents may select on the instance: an agent step's `model` names one
-     * of them, or it is refused at save and at publish. None given: a step names none.
-     */
-    agentModelBindingIds?: readonly string[];
-    /**
-     * Whether every write is a commit of the Workflow's folder (WF-GIT-1): where the instance
-     * keeps files and runs the worker that commits. Without it a Workflow is written as its
-     * config alone, as before.
-     */
-    repository?: boolean;
-    sourceLimits?: WorkflowSourceLimits;
-  }
+  options: WorkflowRunAsOptions &
+    WorkflowConnectorEventOptions & {
+      /** The time zone of the engine's schedules. UTC when left out. */
+      configAssets: Pick<ConfigAssetStore, "getConfigAsset" | "listPublishedConfigAssets">;
+      timeZone?: string;
+      /** The installed distributions of the release runner. Empty when its manifest is missing. */
+      runnerPackages?: readonly WorkflowRunnerPackage[];
+      registry?: () =>
+        | Pick<import("@work-shape/catalyst-core").OperationRegistry, "resolve" | "resolveMany">
+        | undefined;
+      /** The clock of the engine, for a test of due times. */
+      now?: () => Date;
+      /** The modules of the instance: a right of a kind whose module is off is refused. */
+      modules?: WorkflowOwnRightsModules;
+      /**
+       * Whether the instance has `mail.send` and whom it may mail: a save and a publish refuse a
+       * step on it where it is missing, and a literal recipient outside the rule.
+       */
+      mailSend?: { registered: boolean; recipientDomains: readonly string[] };
+      /**
+       * The ceilings of release config and the step slots, which a publish holds a Workflow's
+       * `limits` to and the publish question measures a raise by.
+       */
+      limits: WorkflowLimitContext;
+      /**
+       * The runs of the instance, once its engine is built: retiring a Workflow with its
+       * workspace cancels its open runs there. None in a process without an engine.
+       */
+      runs?: () => Pick<WorkflowEngine, "cancelOpenRuns"> | undefined;
+      /**
+       * Whether the instance has Knowledge Bases a Workflow may feed: a delete then ends the
+       * Workflow's source in each, in its transaction (KBW-2c).
+       */
+      knowledgeSources?: boolean;
+      /**
+       * The model bindings agents may select on the instance: an agent step's `model` names one
+       * of them, or it is refused at save and at publish. None given: a step names none.
+       */
+      agentModelBindingIds?: readonly string[];
+      /**
+       * Whether every write is a commit of the Workflow's folder (WF-GIT-1): where the instance
+       * keeps files and runs the worker that commits. Without it a Workflow is written as its
+       * config alone, as before.
+       */
+      repository?: boolean;
+      sourceLimits?: WorkflowSourceLimits;
+    }
 ): InstanceAssetKind {
   const { clientInstanceId, timeZone = "UTC", now = () => new Date(), limits } = options;
   /** An agent step on a model binding agents may not select is refused by name. */
@@ -278,6 +284,7 @@ export function createWorkflowAssetKind(
     const kindIssues = workflowKindIssues(manifest);
     if (kindIssues.length > 0) throw workflowDefinitionRefusal(name, kindIssues);
     assertAgentModels(name, manifest);
+    await workflowConnectorEventWatches(options, stores.configAssets, manifest, true);
     await assertMailSteps(manifest, stores, actor);
     // A limit above the operator's ceiling is refused here, by name, and never clamped.
     const above = workflowLimitIssues(manifest, limits);
@@ -383,6 +390,11 @@ export function createWorkflowAssetKind(
           const result = parseStoredManifest(workflow.manifest);
           if (!result.ok) throw workflowDefinitionRefusal(workflow.name, result.issues);
           assertAgentModels(workflow.name, result.manifest);
+          workflowConnectorEventDeclarations(
+            result.manifest,
+            context.definitions(CONNECTION_ASSET_KIND),
+            options.connectorTypes
+          );
           if (result.manifest.id !== workflow.name) {
             return [
               {
@@ -441,6 +453,10 @@ export function createWorkflowAssetKind(
         if (step.type === "workflow")
           references.push({ kind: WORKFLOW_ASSET_KIND, name: step.workflow });
         if (step.type === "operation") operation(step.operation);
+        if (step.type === "trigger")
+          for (const trigger of step.triggers)
+            if (trigger.kind === "connector_event")
+              references.push({ kind: CONNECTION_ASSET_KIND, name: trigger.connection });
         if (step.type === "notify" && step.link?.kind === "app")
           references.push({ kind: "app", name: step.link.app });
       }
@@ -583,12 +599,36 @@ export function createWorkflowAssetKind(
         createWorkflowAssetDefinitions({ clientInstanceId, configAssets: stores.configAssets })
       );
       await reachChecks(stores, result.manifest, actor, access);
+      await stores.connectorEvents.replaceWorkflowWatches({
+        clientInstanceId,
+        workflowId: assetId,
+        watches: await workflowConnectorEventWatches(
+          options,
+          stores.configAssets,
+          result.manifest,
+          false
+        ),
+        now: now().toISOString()
+      });
       await reschedule(stores, replaced, config);
     },
     // Account revocation is part of the delete, never a best-effort after-write task.
     // So is the end of its sources in the Knowledge Bases it fed (KBW-2c).
     async withinWrite({ stores, assetId, config, name, previousRevision, correlationId }) {
-      if (config !== undefined || assetId === undefined) return undefined;
+      if (config !== undefined) {
+        const parsed = workflowConfigSchema.parse(config);
+        const result = parseStoredManifest(parsed.manifest);
+        if (result.ok)
+          await workflowConnectorEventWatches(options, stores.configAssets, result.manifest, false);
+        return undefined;
+      }
+      if (assetId === undefined) return undefined;
+      await stores.connectorEvents.replaceWorkflowWatches({
+        clientInstanceId,
+        workflowId: assetId,
+        watches: [],
+        now: now().toISOString()
+      });
       await retirePrincipal(stores, assetId);
       if (previousRevision !== undefined)
         await endKnowledgeSources(stores, name, previousRevision, correlationId);
@@ -607,6 +647,12 @@ export function createWorkflowAssetKind(
     liveCallerWarnings: workflowLiveCallerWarnings,
     async onUnpublish({ stores, assetId, published }) {
       await retirePrincipal(stores, assetId);
+      await stores.connectorEvents.replaceWorkflowWatches({
+        clientInstanceId,
+        workflowId: assetId,
+        watches: [],
+        now: now().toISOString()
+      });
       await reschedule(stores, published, undefined);
     },
     async onRemove({ stores, published, name }) {
@@ -653,6 +699,12 @@ export function createWorkflowAssetKind(
         const audit = tx.audit.recorder({ clientInstanceId, recordedActor: actor, correlationId });
         for (const asset of current) {
           await retirePrincipal(tx, asset.id);
+          await tx.connectorEvents.replaceWorkflowWatches({
+            clientInstanceId,
+            workflowId: asset.id,
+            watches: [],
+            now: now().toISOString()
+          });
           await endKnowledgeSources(tx, asset.name, asset.revision, correlationId);
           await releaseDatasets(tx, asset.name);
           await reschedule(tx, asset.publishedConfig, undefined);
@@ -782,9 +834,16 @@ function workflowPublishReach(next: JsonObject, live: JsonObject | undefined): P
     }),
     hostsAdded: [],
     connections: [
-      ...new Set(
-        calls.flatMap((step) => parseConnectionOperationName(step.operation)?.connection ?? [])
-      )
+      ...new Set([
+        ...calls.flatMap((step) => parseConnectionOperationName(step.operation)?.connection ?? []),
+        ...stepsOf(manifest).flatMap((step) =>
+          step.type === "trigger"
+            ? step.triggers.flatMap((trigger) =>
+                trigger.kind === "connector_event" ? [trigger.connection] : []
+              )
+            : []
+        )
+      ])
     ],
     dataStores: [],
     ...(manifest ? { runAs: manifest.runAs } : {})

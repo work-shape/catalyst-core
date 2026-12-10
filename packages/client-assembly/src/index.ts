@@ -181,3 +181,8 @@ export {
 } from "./preview-capture-service";
 
 export { detectWorkspaceSourceFileType } from "./workspace-source-file-type";
+
+export {
+  workflowConnectorEventDeclarations,
+  workflowConnectorEventWatches
+} from "./workflow-connector-events";

@@ -75,6 +75,8 @@ export interface InstanceWorkflowsParts extends Pick<
   notices?: WorkflowEngineOptions["notices"];
   /** `localization.defaultLocale`: the language of the notices the engine writes itself. */
   locale?: WorkflowEngineOptions["locale"];
+  connectorEvents?: WorkflowEngineOptions["connectorEvents"];
+  connectorTypes?: WorkflowEngineOptions["connectorTypes"];
   stepSlots?: number;
   sourceLimits?: import("@work-shape/catalyst-workflows").WorkflowSourceLimits;
   datasetObjects?: WorkflowEngineOptions["datasetObjects"];
@@ -187,6 +189,8 @@ export function createInstanceWorkflows(parts: InstanceWorkflowsParts): Instance
           ...(parts.sourceLimits ? { sourceLimits: parts.sourceLimits } : {})
         }));
   const engine = createWorkflowEngine({
+    ...(parts.connectorEvents ? { connectorEvents: parts.connectorEvents } : {}),
+    ...(parts.connectorTypes ? { connectorTypes: parts.connectorTypes } : {}),
     stepSlots: parts.stepSlots ?? workflowsConfigSchema.parse({}).stepSlots,
     ceilings: parts.ceilings ?? workflowLimitCeilingsOf(),
     clientInstanceId,
@@ -417,6 +421,8 @@ export const assembleWorkflows: ModuleSeam = ({
             createWorkflowAssetKind({
               clientInstanceId,
               apiAccess: stores.apiAccess,
+              connectorTypes: connections?.connectorTypes,
+              connectorEvents: connections?.connectorEvents,
               configAssets: stores.configAssets,
               access: stores.access,
               modules,
@@ -456,6 +462,12 @@ export const assembleWorkflows: ModuleSeam = ({
         stores,
         operationCalls,
         notices,
+        ...(connections
+          ? {
+              connectorEvents: connections.connectorEvents,
+              connectorTypes: connections.connectorTypes
+            }
+          : {}),
         locale: config.localization.defaultLocale,
         stepSlots: config.workflows.stepSlots,
         sourceLimits: config.workflows.source,

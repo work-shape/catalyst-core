@@ -179,6 +179,7 @@ export function workflowWhen(
     );
   }
   if (starts.onEvent === true) ways.push(t("workflows.when.event"));
+  if (starts.onConnectorEvent === true) ways.push(t("workflows.when.connectorEvent"));
   if (starts.bySystem === true) ways.push(t("workflows.when.system"));
   if (starts.byParent === true) ways.push(t("workflows.when.parent"));
   if (ways.length > 0) return ways.join(" · ");

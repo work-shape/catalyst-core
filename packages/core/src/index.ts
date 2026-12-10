@@ -24,6 +24,7 @@ export * from "./config-asset-concurrency";
 export * from "./connection-oauth";
 export * from "./connection-operations";
 export * from "./connection-sign-in-end";
+export * from "./connector-events";
 export * from "./connector-operation-table";
 export * from "./conversation-people";
 export * from "./conversation-recall";

@@ -103,6 +103,13 @@ export type WorkflowTrigger =
       kind: "platform_event";
       event: WorkflowTriggerEventName;
       filter?: WorkflowTriggerEventFilter;
+    }
+  | {
+      kind: "connector_event";
+      connection: string;
+      event: string;
+      filter: JsonObject;
+      settle?: { quietSeconds?: number; marker?: string; maxWaitHours?: number };
     };
 
 /**
@@ -141,7 +148,7 @@ export type WorkflowTriggerEventFilter = Partial<Record<string, string>>;
  */
 export type WorkflowTriggerEvent = {
   id: string;
-  name: WorkflowTriggerEventName;
+  name: string;
   occurredAt: string;
   source: { kind: string; id: string; name: string };
   data: JsonObject;

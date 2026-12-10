@@ -766,12 +766,19 @@ function readSteps(value: unknown, known: StepNames): WorkflowStepView[] {
       ...(kind === "trigger"
         ? {
             starts: {
-              byHand: triggers.some((trigger) => trigger.kind === "manual"),
+              // A Workflow a Connection's events start may be started by hand too, as the
+              // engine allows it.
+              byHand: triggers.some(
+                (trigger) => trigger.kind === "manual" || trigger.kind === "connector_event"
+              ),
               onSchedule: triggers.some((trigger) => trigger.kind === "schedule"),
               ...(cron === undefined ? {} : { cron }),
               ...(timeZone === undefined ? {} : { timeZone }),
               ...(triggers.some((trigger) => trigger.kind === "platform_event")
                 ? { onEvent: true as const }
+                : {}),
+              ...(triggers.some((trigger) => trigger.kind === "connector_event")
+                ? { onConnectorEvent: true as const }
                 : {}),
               ...(triggers.some(
                 (trigger) => trigger.kind === "webhook" || trigger.kind === "outside"

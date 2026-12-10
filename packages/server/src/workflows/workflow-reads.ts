@@ -3,6 +3,7 @@ import type { AssetKindReads } from "../types";
 import { appCallersByWorkflow } from "./app-callers";
 import { workflowCallers } from "./workflow-callers";
 import { workflowStepFacts } from "./workflow-step-facts";
+import { workflowConnectorEventState } from "./connector-event-state";
 
 /**
  * What reads of a Workflow answer beside every kind's: the Apps and Workflows that start it,
@@ -42,6 +43,11 @@ export const WORKFLOW_ASSET_READS: AssetKindReads = {
         : undefined;
     return {
       stepFacts,
+      connectorEventWatches: await workflowConnectorEventState(
+        options.stores,
+        options.clientInstanceId,
+        asset.id
+      ),
       workflowCallers: await workflowCallers(options, asset.name, call.access),
       appCallers: (await appCallersByWorkflow(options, call.access)).get(asset.name) ?? [],
       ...(publishDataStores?.length ? { publishDataStores } : {})

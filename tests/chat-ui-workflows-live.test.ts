@@ -483,6 +483,35 @@ describe("the Workflow screens over the engine of an instance", () => {
     expect(workflow).toMatchObject({ published: false, mayStart: false, runsAs: "Draft account" });
   });
 
+  it("reads how each of its watches for events of a Connection stands from the asset", async () => {
+    const watches = [
+      {
+        id: "watch_1",
+        event: "file.created",
+        connection: "Shared files",
+        state: "settling" as const,
+        settling: 2,
+        lastPolledAt: "2026-12-10T09:00:00.000Z"
+      }
+    ];
+    const answer = (extra: Record<string, unknown>) =>
+      recordedApiClient(({ operation }) =>
+        operation === "assets.get" ? { ...ASSET, ...extra } : { items: [] }
+      ).client;
+    const watching = await createInstanceSource(
+      answer({ connectorEventWatches: watches }),
+      "w"
+    ).getWorkflow("cw_1", "month-end", signal);
+    expect(watching.connectorEventWatches).toEqual(watches);
+    // An instance that says nothing of watches leaves the page without the line.
+    const silent = await createInstanceSource(answer({}), "s").getWorkflow(
+      "cw_1",
+      "month-end",
+      signal
+    );
+    expect(silent).not.toHaveProperty("connectorEventWatches");
+  });
+
   it("holds no start for a Workflow whose entry names the read alone", async () => {
     const { source } = instance();
     const workflow = await source.getWorkflow("cw_1", "open-invoices", signal);
