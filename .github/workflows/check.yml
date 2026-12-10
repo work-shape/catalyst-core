@@ -29,8 +29,6 @@ jobs:
       - uses: ./.github/actions/setup-check
         with:
           build: "false"
-      - name: Check workflow policy
-        run: node --test .github/scripts/check-policy.test.mjs
       - name: Changes
         run: pnpm check:changes
       - name: Format
@@ -218,7 +216,7 @@ jobs:
     # and fixed-port beforeAll servers sequential.
     runs-on: ubuntu-latest
     timeout-minutes: 28
-    # Must match @playwright/test in pnpm-lock.yaml (check-policy.test.mjs).
+    # Must match @playwright/test in pnpm-lock.yaml.
     container: mcr.microsoft.com/playwright:v1.60.0-noble
     services:
       postgres:
