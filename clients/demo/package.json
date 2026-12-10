@@ -29,8 +29,7 @@
     "start:sample-mcp": "node --env-file-if-exists=.env dist/sample-mcp-server.js",
     "start:artifact-preview-worker": "node dist/artifact-preview-worker.js",
     "start:workspace-command-worker": "node dist/workspace-command-worker.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "check:knowledge-worker-compose": "node ../../packages/deployment-kit/verify/knowledge-worker-compose.mjs"
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",

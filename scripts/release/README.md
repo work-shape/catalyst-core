@@ -60,19 +60,6 @@ lockfile-only install. It never seeds the public tree with the closed dependency
 Public release helpers use a separate public metadata policy. The mirror removes bootstrap
 change files; release notes link public documentation instead of copying the private changelog.
 
-After installing core, run the real mirror proof:
-
-```sh
-pnpm test:release:mirror
-```
-
-When dependencies are installed at a wrapper workspace root, set `CORE_WORKSPACE_ROOT` to
-that root (for example `CORE_WORKSPACE_ROOT=.. pnpm test:release:mirror`). The test refuses
-empty `pnpm ls` results. It independently walks manifest dependencies and the resulting lock,
-asserts that no package or snapshot is unreachable and that retained records equal core's,
-compares all four installed graphs using `pnpm ls --depth Infinity --json`, installs frozen,
-builds and dry-runs publication. It creates and removes its own temporary mirror.
-
 Use a core checkout installed from its frozen lock as the comparison reference. If the
 committed lock records match but the installed graphs differ, check the installed
 `node_modules/.pnpm/lock.yaml`: pnpm can retain records from an earlier local resolution.
@@ -134,19 +121,6 @@ lock-free consumer. The fresh consumer gate checks the result
 Other exact pins stay in place.
 Unrelated UI helpers and tooling keep their existing ranges. Changes to these lines require
 a deliberate manifest/lock update and both the frozen-lock Check and fresh consumer gate.
-
-## Renaming a deployment package scope
-
-Private deployment assemblies are supplied explicitly when migrating their package scope:
-
-```sh
-node scripts/release/rename-scope.mjs --write --assembly <name> ../deployment.<customer>
-```
-
-`--assembly <name>` maps `@vivd-catalyst/<name>` to `@work-shape/deployment-<name>` for
-that run and can be repeated for several assemblies. Without `--write`, the command reports
-changes only. An unlisted package outside `packages/` stops the run before any file is written.
-Lockfiles are skipped; regenerate them afterwards.
 
 ## The Postgres image
 
