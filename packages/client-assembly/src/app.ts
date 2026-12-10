@@ -753,6 +753,7 @@ export async function createClientInstanceExecutionAssembly(
     createInstanceOperationCalls({
       clientInstanceId,
       conversationOffer,
+      ...(connections ? { connectorTypes: connections.connectorTypes } : {}),
       config,
       logger,
       modules,

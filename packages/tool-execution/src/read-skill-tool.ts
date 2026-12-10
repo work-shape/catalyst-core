@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   getSubjectUserId,
+  isAuthenticatedServicePrincipal,
   previewSkill,
   SKILL_MOUNT_ROOT,
   type ConfigAssetSource,
@@ -120,6 +121,14 @@ export function createReadSkillTool(options: ReadSkillToolOptions): AnyToolDefin
       const agentName = context.toolRequest?.agentName;
       if (!agentName) {
         return toolFailed("handler_failed", "read_skill requires an active agent run");
+      }
+      // A service principal reads skills only in a Workflow agent step's run (AW-3).
+      if (
+        context.user &&
+        isAuthenticatedServicePrincipal(context.user) &&
+        context.workflowAgent !== true
+      ) {
+        return toolFailed("not_allowed", "Only a person or a Workflow agent step reads skills");
       }
 
       const assets = await options.assetSource.getSnapshot();

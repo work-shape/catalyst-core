@@ -426,6 +426,7 @@ async function buildInstanceConnections(
       if (!run) return undefined;
       const within = await workflowAgentWithin(
         stores,
+        connectorTypes,
         run,
         connectionOperationName(connection, operation)
       );

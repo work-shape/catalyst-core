@@ -88,7 +88,7 @@ import type { WorkflowRunFiles } from "./run-files";
 import { WorkflowStepFailure } from "./step-failure";
 import { pinnedStepOutput } from "./step-pins";
 import { testRunCall } from "./test-run";
-import { namedAgentRevision } from "./named-agent";
+import { namedAgentRevision, namedAgentUsable } from "./named-agent";
 
 // The work of one step, without anything of it written: the engine writes how it went and
 // what follows it in one transaction of its own.
@@ -800,7 +800,7 @@ export function createStepExecutor(options: StepExecutorOptions) {
           const named =
             step.agent === undefined
               ? undefined
-              : await namedAgentRevision(stores.configAssets, {
+              : await namedAgentRevision(stores, {
                   clientInstanceId: run.clientInstanceId,
                   agent: step.agent,
                   workflow: run.workflow
@@ -810,6 +810,26 @@ export function createStepExecutor(options: StepExecutorOptions) {
               named.refused,
               `The agent '${step.agent ?? ""}' the step names is not available to this Workflow`
             );
+          // The account the step acts as, and a test's tester too, may use the agent now.
+          if (named)
+            for (const identity of call ? [actor, call.actor] : [actor]) {
+              const access = await operationCalls.deps.authorizer.forActor(identity, {
+                workspaceId:
+                  named.asset.scope.kind === "workspace" ? named.asset.scope.workspaceId : null
+              });
+              if (
+                !(await namedAgentUsable(stores.configAssets, {
+                  clientInstanceId: run.clientInstanceId,
+                  asset: named.asset,
+                  access
+                }))
+              )
+                throw new WorkflowStepFailure(
+                  "forbidden",
+                  `The account of the run may not use the agent '${named.asset.name}'`,
+                  { action: "agent.use", systemic: true }
+                );
+            }
           return {
             kind: "agent",
             input,

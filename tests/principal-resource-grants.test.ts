@@ -49,7 +49,7 @@ async function auditOf(t: ConnectionOperationsFixture, type: string, principalId
 }
 
 describe("the rights a service principal can be granted", () => {
-  it("are ten use rights in one list, each a registered action and none that changes or manages", () => {
+  it("are eleven use rights in one list, each a registered action and none that changes or manages", () => {
     expect(PRINCIPAL_GRANTABLE_ACTIONS).toEqual([
       "connection.use",
       "data_store.read",
@@ -60,7 +60,8 @@ describe("the rights a service principal can be granted", () => {
       "knowledge_base.use",
       "knowledge_base.ingest",
       "mail_sender.use",
-      "workflow.use"
+      "workflow.use",
+      "agent.use"
     ]);
     for (const action of PRINCIPAL_GRANTABLE_ACTIONS) {
       expect(ACTIONS, action).toContain(action);
@@ -568,10 +569,15 @@ describe("what a service principal's grant row may give", () => {
       "knowledge_base.ingest": "knowledge",
       "workflow.use": "workflows"
     };
-    // Every right of the list but a Connection's and a mail sender's belongs to one of them.
+    // Every right of the list but a Connection's, a mail sender's and an agent's belongs to one
+    // of them.
     expect(
       PRINCIPAL_GRANTABLE_ACTIONS.filter(
-        (name) => name !== "connection.use" && name !== "mail_sender.use" && !(name in ofModule)
+        (name) =>
+          name !== "connection.use" &&
+          name !== "mail_sender.use" &&
+          name !== "agent.use" &&
+          !(name in ofModule)
       )
     ).toEqual([]);
     for (const [action, module] of Object.entries(ofModule)) {
