@@ -37,6 +37,8 @@ export const runtimeUnits = pgTable(
     state: text("state").$type<RuntimeUnitState>().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    /** The command whose processes and files the box is now: a fence against a stalled one. */
+    runningCommandId: text("running_command_id"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     idleTimeoutSeconds: integer("idle_timeout_seconds").notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),

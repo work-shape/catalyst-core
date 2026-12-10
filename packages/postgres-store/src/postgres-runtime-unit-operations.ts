@@ -148,12 +148,42 @@ export function createPostgresRuntimeUnitsStore(db: PostgresConnection): Runtime
       return rows.length > 0;
     },
 
+    async holdRuntimeUnit({ clientInstanceId, id, commandId, now }) {
+      const rows = await db
+        .update(runtimeUnits)
+        .set({ runningCommandId: commandId, lastUsedAt: new Date(now) })
+        .where(and(unitOf(clientInstanceId, id), eq(runtimeUnits.state, "ready")))
+        .returning({ id: runtimeUnits.id });
+      return rows.length > 0;
+    },
+
+    async isRuntimeUnitHeld({ clientInstanceId, id, commandId }) {
+      const [row] = await db
+        .select({ id: runtimeUnits.id })
+        .from(runtimeUnits)
+        .where(
+          and(
+            unitOf(clientInstanceId, id),
+            eq(runtimeUnits.state, "ready"),
+            eq(runtimeUnits.runningCommandId, commandId)
+          )
+        );
+      return row !== undefined;
+    },
+
+    async releaseRuntimeUnit({ clientInstanceId, id, commandId, now }) {
+      await db
+        .update(runtimeUnits)
+        .set({ runningCommandId: null, lastUsedAt: new Date(now) })
+        .where(and(unitOf(clientInstanceId, id), eq(runtimeUnits.runningCommandId, commandId)));
+    },
+
     // Neither stop nor end changes `provider_ref`: the row they return names the box as it is.
     async stopRuntimeUnit({ clientInstanceId, id, unusedBefore }) {
       // The update is the decision: a command that noted itself first keeps the box.
       const [stopped] = await db
         .update(runtimeUnits)
-        .set({ state: "stopped" })
+        .set({ state: "stopped", runningCommandId: null })
         .where(
           and(
             unitOf(clientInstanceId, id),
@@ -168,7 +198,7 @@ export function createPostgresRuntimeUnitsStore(db: PostgresConnection): Runtime
     async endRuntimeUnit({ clientInstanceId, id, state, endReason, now }) {
       const [ended] = await db
         .update(runtimeUnits)
-        .set({ state, endReason, endedAt: new Date(now) })
+        .set({ state, endReason, endedAt: new Date(now), runningCommandId: null })
         .where(and(unitOf(clientInstanceId, id), inArray(runtimeUnits.state, [...LIVE_STATES])))
         .returning();
       return ended ? mapUnit(ended) : undefined;

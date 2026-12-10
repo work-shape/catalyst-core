@@ -92,6 +92,8 @@ function paxPath(data: Buffer): string | undefined {
   return path;
 }
 
+const PAX_HEADER_MAX_BYTES = 64 * 1024;
+
 /**
  * The regular files of a tar stream, read as it arrives. A file larger than `maxFileBytes`
  * or a stream past `maxTotalBytes` fails the read: nothing beyond the bounds is held.
@@ -100,12 +102,15 @@ export async function* readTar(
   chunks: AsyncIterable<Buffer>,
   limits: { maxFileBytes: number; maxTotalBytes: number }
 ): AsyncGenerator<{ path: string; bytes: Buffer }> {
-  let pending: Buffer = Buffer.alloc(0);
+  // The chunks not yet taken, and how far into the first one: each byte is copied once.
+  const queue: Buffer[] = [];
+  let head = 0;
+  let queued = 0;
   let total = 0;
   const iterator = chunks[Symbol.asyncIterator]();
   let ended = false;
   const need = async (bytes: number): Promise<boolean> => {
-    while (pending.length < bytes && !ended) {
+    while (queued < bytes && !ended) {
       const next = await iterator.next();
       if (next.done) {
         ended = true;
@@ -114,13 +119,26 @@ export async function* readTar(
       total += next.value.length;
       if (total > limits.maxTotalBytes)
         throw new Error("The files read from the box are larger than allowed.");
-      pending = pending.length === 0 ? next.value : Buffer.concat([pending, next.value]);
+      queue.push(next.value);
+      queued += next.value.length;
     }
-    return pending.length >= bytes;
+    return queued >= bytes;
   };
   const take = (bytes: number): Buffer => {
-    const taken = pending.subarray(0, bytes);
-    pending = pending.subarray(bytes);
+    const taken = Buffer.allocUnsafe(bytes);
+    let filled = 0;
+    while (filled < bytes) {
+      const first = queue[0];
+      if (!first) throw new Error("The tar stream from the box ended early.");
+      const copied = first.copy(taken, filled, head, Math.min(first.length, head + bytes - filled));
+      filled += copied;
+      head += copied;
+      if (head === first.length) {
+        queue.shift();
+        head = 0;
+      }
+    }
+    queued -= bytes;
     return taken;
   };
   let nextPath: string | undefined;
@@ -130,10 +148,11 @@ export async function* readTar(
     const size = readOctal(block, 124, 12);
     const type = String.fromCharCode(block[156] ?? 0);
     const padded = size + (size % BLOCK === 0 ? 0 : BLOCK - (size % BLOCK));
-    if (size > limits.maxFileBytes)
+    // A pax header holds a file's long name and times, never its bytes.
+    if (size > (type === "x" || type === "g" ? PAX_HEADER_MAX_BYTES : limits.maxFileBytes))
       throw new Error("A file read from the box is larger than allowed.");
     if (!(await need(padded))) throw new Error("The tar stream from the box ended early.");
-    const data = Buffer.from(take(padded).subarray(0, size));
+    const data = take(padded).subarray(0, size);
     if (type === "x") {
       nextPath = paxPath(data) ?? nextPath;
       continue;

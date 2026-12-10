@@ -12,10 +12,14 @@ import {
   asToolCallId,
   asUserId,
   asWorkspaceCommandId,
+  BoxProviderError,
   SHARED_CREDENTIAL_SUBJECT,
   StoreBackedAuditRecorder,
   type AgentRun,
+  type BoxCommand,
+  type BoxCommandResult,
   type BoxProvider,
+  type BoxRef,
   type ClientInstanceId,
   type Conversation,
   type ToolExecutionContext
@@ -384,6 +388,60 @@ describe("an agent step's box", () => {
     ).rejects.toMatchObject({ code: "WORKSPACE_BOX_REFUSED" });
   });
 
+  it("lets a late command neither end nor sync the box a later command took over", async () => {
+    const harness = await localHarness();
+    const step = await harness.newRun();
+    await step.exec("true");
+    const late = step.exec("sleep 2; echo late > late.txt");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    // A later command of the run took the box while this one's worker stalled.
+    await withTestSql(
+      (sql) =>
+        sql`update runtime_units set running_command_id = 'wcmd_later' where owner_agent_run_id = ${step.run.id}`
+    );
+    expect(await late).toMatchObject({
+      status: "failed",
+      error: { code: "WORKSPACE_COMMAND_SUPERSEDED" }
+    });
+    expect((await harness.workspaceFiles(step)).map((file) => file.path)).not.toContain("late.txt");
+    expect(required(await step.unit()).state).toBe("ready");
+  });
+
+  it("removes a box whose command could not be cleaned up, and starts a new one", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agent-boxes-"));
+    roots.push(root);
+    const provider = new CleanUpFailingProvider({ rootDirectory: root });
+    const harness = await createBoxHarness({ provider, image: "local" });
+    harnesses.push(harness);
+    const step = await harness.newRun();
+    await step.exec("echo kept > kept.txt");
+    const before = required(required(await step.unit()).provider_ref);
+    provider.failNext = true;
+    expect(await step.exec("echo once")).toMatchObject({
+      status: "failed",
+      error: { code: "WORKSPACE_BOX_GONE" }
+    });
+    expect(required(await step.unit()).state).toBe("stopped");
+    expect(await provider.list({ instanceId: harness.clientInstanceId })).toEqual([]);
+    const again = await step.exec("cat kept.txt");
+    expect(again.stdoutPreview).toBe("kept\n");
+    expect(required(await step.unit()).provider_ref).not.toBe(before);
+  });
+
+  it("starts every box new, never taking up one an earlier start left", async () => {
+    const harness = await localHarness();
+    await expectFreshBoxes(harness, "local");
+  });
+
+  it("refuses a box with network", async () => {
+    const harness = await localHarness();
+    await expectNetworkRefused(harness, "local");
+    await expectNetworkRefused(
+      { ...harness, provider: new DockerBoxProvider({ dockerPath: "/nonexistent/docker" }) },
+      "local"
+    );
+  });
+
   it("starts a box only where a slot is free", async () => {
     const harness = await localHarness(1);
     const first = await harness.newRun();
@@ -419,6 +477,53 @@ describe("an agent step's box", () => {
 
 function providerOf(harness: BoxHarness): BoxProvider {
   return harness.provider;
+}
+
+/** A local provider whose next command fails as its cleanup would on a broken engine. */
+class CleanUpFailingProvider extends LocalBoxProvider {
+  failNext = false;
+
+  override async exec(
+    ref: BoxRef,
+    command: BoxCommand,
+    options?: { signal?: AbortSignal; stillHeld?: () => Promise<boolean> }
+  ): Promise<BoxCommandResult> {
+    const result = await super.exec(ref, command, options);
+    if (this.failNext && command.argv[0] === "/bin/bash") {
+      this.failNext = false;
+      throw new BoxProviderError("box_io_failed", "The box's processes could not be ended.");
+    }
+    return result;
+  }
+}
+
+async function expectFreshBoxes(
+  harness: Pick<BoxHarness, "provider" | "clientInstanceId">,
+  image: string
+): Promise<void> {
+  const unitId = asRuntimeUnitId(`box_${randomUUID()}`);
+  const first = await harness.provider.ensure(boxSpec(unitId, harness.clientInstanceId, image));
+  // The start that made `first` was lost: the next one never takes up its box.
+  const second = await harness.provider.ensure(boxSpec(unitId, harness.clientInstanceId, image));
+  expect(second.providerRef).not.toBe(first.providerRef);
+  expect(
+    (await harness.provider.list({ instanceId: harness.clientInstanceId })).map(
+      (box) => box.providerRef
+    )
+  ).toEqual([second.providerRef]);
+}
+
+async function expectNetworkRefused(
+  harness: Pick<BoxHarness, "provider" | "clientInstanceId">,
+  image: string
+): Promise<void> {
+  const spec = {
+    ...boxSpec(asRuntimeUnitId(`box_${randomUUID()}`), harness.clientInstanceId, image),
+    network: { mode: "allowlist" as const, allow: [{ host: "example.org", port: 443 }] }
+  };
+  await expect(harness.provider.ensure(spec)).rejects.toMatchObject({
+    code: "network_not_supported_yet"
+  });
 }
 
 function boxSpec(unitId: ReturnType<typeof asRuntimeUnitId>, instanceId: string, image: string) {
@@ -512,6 +617,32 @@ describe.skipIf(!runnerImage)("an agent step's box in the runner image", () => {
     expect((await harness.workspaceFiles(step)).map((file) => file.path)).toContain(
       "out/report.txt"
     );
+  });
+
+  it("keeps the skills area root's and read-only to the box user", async () => {
+    const harness = await dockerHarness();
+    const step = await harness.newRun();
+    const look = await step.exec(
+      "stat -c %u /skills; touch /skills/added 2>/dev/null && echo wrote || echo refused; mkdir /skills/more 2>/dev/null && echo made || echo refused"
+    );
+    expect(look.stdoutPreview).toBe("0\nrefused\nrefused\n");
+  });
+
+  it("records both names of a hard link and names a file the box user cannot read", async () => {
+    const harness = await dockerHarness();
+    const step = await harness.newRun();
+    const made = await step.exec(
+      "echo same > first.txt && ln first.txt second.txt && echo hidden > closed.txt && chmod 000 closed.txt"
+    );
+    const files = await harness.workspaceFiles(step);
+    expect(files.map((file) => file.path).sort()).toEqual(["first.txt", "second.txt"]);
+    expect(files.every((file) => file.byteSize === 5)).toBe(true);
+    expect(made.boxNotes?.join(" ")).toContain("closed.txt");
+  });
+
+  it("starts every box new, never taking up one an earlier start left", async () => {
+    const harness = await dockerHarness();
+    await expectFreshBoxes(harness, required(runnerImage));
   });
 
   it("reaches no network, socket, device or capability, and holds no secret", async () => {

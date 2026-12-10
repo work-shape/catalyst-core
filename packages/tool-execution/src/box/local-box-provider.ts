@@ -13,6 +13,7 @@ import {
   type BoxFileIn,
   type BoxFileOut,
   type BoxProvider,
+  BoxProviderError,
   type BoxProviderCapabilities,
   type BoxRef,
   type BoxSpec,
@@ -65,10 +66,14 @@ export class LocalBoxProvider implements BoxProvider {
   }
 
   async ensure(spec: BoxSpec): Promise<BoxRef> {
-    const running = (await this.list({ instanceId: spec.instanceId })).find(
-      (box) => box.unitId === spec.unitId
-    );
-    if (running) return running;
+    if (spec.network.mode !== "none")
+      throw new BoxProviderError(
+        "network_not_supported_yet",
+        "A box with network is not supported yet."
+      );
+    // Every box is new: what an earlier start of the unit left is removed.
+    for (const box of await this.list({ instanceId: spec.instanceId }))
+      if (box.unitId === spec.unitId) await this.discard(box);
     // A name of its own per start, so what a forgotten sync knew of an earlier start is never
     // taken for this one.
     const ref = {
@@ -88,7 +93,7 @@ export class LocalBoxProvider implements BoxProvider {
   async exec(
     ref: BoxRef,
     command: BoxCommand,
-    options: { signal?: AbortSignal } = {}
+    options: { signal?: AbortSignal; stillHeld?: () => Promise<boolean> } = {}
   ): Promise<BoxCommandResult> {
     assertBoxCommandEnv(command.env);
     const paths = this.paths(ref);
@@ -114,6 +119,8 @@ export class LocalBoxProvider implements BoxProvider {
       ...(options.signal ? { signal: options.signal } : {})
     });
     if (ran.spawnError) throw ran.spawnError;
+    if (options.stillHeld && !(await options.stillHeld()))
+      throw new BoxProviderError("box_superseded", "A later command took over the box.");
     return {
       exitCode: ran.timeoutKind || ran.cancelled ? null : ran.exitCode,
       stdout: ran.stdoutPreview,
@@ -150,13 +157,22 @@ export class LocalBoxProvider implements BoxProvider {
       await rm(join(workspace, path), { force: true, recursive: true });
   }
 
-  async *getFiles(ref: BoxRef, paths: readonly string[]): AsyncIterable<BoxFileOut> {
+  async *getFiles(
+    ref: BoxRef,
+    paths: readonly string[],
+    limits: { maxBytes: number }
+  ): AsyncIterable<BoxFileOut> {
     const { workspace } = this.paths(ref);
+    let total = 0;
     for (const path of paths.filter(isBoxRelativePath)) {
       const target = join(workspace, path);
       const stats = await lstat(target).catch(() => undefined);
       if (!stats?.isFile()) continue;
-      yield { path, bytes: await readFile(target) };
+      total += stats.size;
+      if (total > limits.maxBytes)
+        throw new Error("The files read from the box are larger than allowed.");
+      const bytes = await readFile(target).catch(() => undefined);
+      if (bytes) yield { path, bytes };
     }
   }
 

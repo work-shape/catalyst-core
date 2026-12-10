@@ -128,7 +128,15 @@ export interface BoxProvider {
   exec(
     ref: BoxRef,
     command: BoxCommand,
-    options?: { signal?: AbortSignal }
+    options?: {
+      signal?: AbortSignal;
+      /**
+       * Whether the box is still this command's. Asked before the processes are ended after the
+       * command: where it is not, they are left to the command that holds it, and the exec fails
+       * as `box_superseded`.
+       */
+      stillHeld?: () => Promise<boolean>;
+    }
   ): Promise<BoxCommandResult>;
   putFiles(
     ref: BoxRef,
@@ -137,8 +145,15 @@ export interface BoxProvider {
   ): Promise<void>;
   /** Removes files of the workspace area. A path that is not there is no error. */
   removeFiles(ref: BoxRef, paths: readonly string[]): Promise<void>;
-  /** The regular files of the workspace area among `paths`. A path that is not one is left out. */
-  getFiles(ref: BoxRef, paths: readonly string[]): AsyncIterable<BoxFileOut>;
+  /**
+   * The regular files of the workspace area among `paths`. A path that is not one, or that
+   * cannot be read, is left out. Files of more than `maxBytes` in all fail the read.
+   */
+  getFiles(
+    ref: BoxRef,
+    paths: readonly string[],
+    limits: { maxBytes: number }
+  ): AsyncIterable<BoxFileOut>;
   status(ref: BoxRef): Promise<BoxStatus>;
   /** Ends the box's processes and keeps what it holds on a volume. */
   stop(ref: BoxRef): Promise<void>;
@@ -179,7 +194,8 @@ export type BoxProviderErrorCode =
   | "sandboxed_runtime_unavailable"
   | "box_start_failed"
   | "box_gone"
-  | "box_io_failed";
+  | "box_io_failed"
+  | "box_superseded";
 
 export class BoxProviderError extends Error {
   constructor(
