@@ -60,7 +60,7 @@ const event: ConnectorEventDefinition = {
   filterSchema: z.strictObject({ parent: z.string() }),
   payloadSchema: z.object({ folder: z.object({ id: z.string() }) }),
   contains: async () => true,
-  poll: async () => ({ subjects: [], cursor: "cursor" }),
+  poll: async () => ({ subjects: [], cursor: "cursor", hasMore: false }),
   inspect: async () => ({ exists: true, latestChangeAt: null, markerPresent: false, data: {} })
 };
 

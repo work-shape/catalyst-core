@@ -61,7 +61,11 @@ describe("the kinds a workspace bundle reaches", () => {
         clientInstanceId: asClientInstanceId("ci_test"),
         limits: { ceilings: WORKFLOW_UNBOUNDED_CEILINGS, stepSlots: 4 },
         runnerPackages: [],
-        configAssets: { getConfigAsset: untouched, listPublishedConfigAssets: untouched },
+        configAssets: {
+          getConfigAsset: untouched,
+          listPublishedConfigAssets: untouched,
+          listAgentUseLimits: untouched
+        },
         apiAccess: {
           findServicePrincipalByName: untouched,
           findServicePrincipalByOwner: untouched
