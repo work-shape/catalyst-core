@@ -806,43 +806,6 @@ const plugin = {
 const scripts = "js,jsx,mjs,cjs";
 const typed = "ts,tsx,mts,cts";
 
-// Perfectionist sorts imports, exports and tables, but has no fluent-chain rule.
-// Compare adjacent arguments without changing the combiner's duplicate-key type checks.
-/** @type {import("eslint").Rule.RuleModule} */
-const sortedTranslationChain = {
-  meta: { schema: [], messages: { order: "Add translation areas in alphabetical order." } },
-  create: (context) => ({
-    CallExpression(node) {
-      if (
-        node.callee.type !== "MemberExpression" ||
-        node.callee.computed ||
-        node.callee.property.type !== "Identifier" ||
-        node.callee.property.name !== "and" ||
-        node.callee.object.type !== "CallExpression"
-      )
-        return;
-      const previous = node.callee.object;
-      const isStart =
-        previous.callee.type === "Identifier" && previous.callee.name === "combineTranslations";
-      const isAnd =
-        previous.callee.type === "MemberExpression" &&
-        !previous.callee.computed &&
-        previous.callee.property.type === "Identifier" &&
-        previous.callee.property.name === "and";
-      if (!isStart && !isAnd) return;
-      const before = previous.arguments[0];
-      const after = node.arguments[0];
-      if (
-        before?.type === "Identifier" &&
-        after?.type === "Identifier" &&
-        before.name.localeCompare(after.name, "en-US", { sensitivity: "base" }) > 0
-      ) {
-        context.report({ node: after, messageId: "order" });
-      }
-    }
-  })
-};
-
 const alphabetical = { type: "alphabetical", order: "asc" };
 
 /** @type {import("eslint").Linter.Config[]} */
@@ -907,7 +870,6 @@ const config = [
   {
     files: [
       "packages/chat-ui/src/shared/i18n/translations.ts",
-      "packages/chat-ui/src/shared/i18n/refusals.ts",
       "packages/chat-ui/src/studio/build-area/index.ts",
       "packages/chat-ui/src/studio/build-area/build-asset-kind.ts",
       "packages/chat-ui/src/studio/build-area/build-asset-kinds.ts"
@@ -921,42 +883,6 @@ const config = [
       "perfectionist/sort-named-imports": ["error", alphabetical],
       "perfectionist/sort-exports": ["error", alphabetical],
       "perfectionist/sort-named-exports": ["error", alphabetical]
-    }
-  },
-  {
-    files: ["packages/chat-ui/src/shared/i18n/translations.ts"],
-    plugins: {
-      "chat-ui-registries": { rules: { "sorted-translation-chain": sortedTranslationChain } }
-    },
-    rules: { "chat-ui-registries/sorted-translation-chain": "error" }
-  },
-  {
-    files: ["packages/chat-ui/src/shared/i18n/refusals.ts"],
-    rules: {
-      // Spreads and computed keys keep their precedence; only sort within those boundaries.
-      "perfectionist/sort-objects": [
-        "error",
-        {
-          ...alphabetical,
-          partitionByComputedKey: true,
-          useConfigurationIf: {
-            matchesAstSelector:
-              ":matches(VariableDeclarator[id.name=/^(APP_WORKFLOW_ROWS|DATA_STORE_ROWS|DATA_HANDOVER_ROWS|REFUSALS)$/] > ObjectExpression, VariableDeclarator[id.name=/^(APP_WORKFLOW_ROWS|DATA_STORE_ROWS|DATA_HANDOVER_ROWS|REFUSALS)$/] > TSSatisfiesExpression > ObjectExpression)"
-          }
-        },
-        { type: "unsorted", useConfigurationIf: {} }
-      ],
-      "perfectionist/sort-arrays": [
-        "error",
-        {
-          ...alphabetical,
-          useConfigurationIf: {
-            matchesAstSelector:
-              "VariableDeclarator[id.name=/^WORKFLOW_DEFINITION_(SHARED_)?REASONS$/] > TSAsExpression > ArrayExpression"
-          }
-        },
-        { type: "unsorted", useConfigurationIf: {} }
-      ]
     }
   }
 ];

@@ -2,4 +2,4 @@
 section: Changed
 ---
 
-- **Chat UI:** Translation registries, refusal tables and Build barrels keep entries in sorted position, enforced by scoped lint rules, so parallel features need not append to the same lines.
+- **Chat UI:** Keep translation registries, refusal tables and Build barrels in sorted position so parallel features need not append to the same lines; scoped Perfectionist rules enforce import and export order.
