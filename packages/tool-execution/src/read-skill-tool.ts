@@ -109,6 +109,9 @@ export function createReadSkillTool(options: ReadSkillToolOptions): AnyToolDefin
     group: "skills",
     icon: "skill",
     effect: "reading",
+    // A Workflow agent step that names an agent reads its skills as the Workflow's account
+    // (AW-3): what it may read is the run's skills alone (`runSkillOffer`).
+    auth: "principal",
     description:
       "Read the root instructions or one listed text resource for an available client skill. Read the root first, then load only relevant resources from its manifest. Where the root read names a folder, every workspace command finds the skill's whole folder there, read-only. It reads only the skills of this agent and of this conversation. When the root read has saveApproval, a save of the skill by this person files a request and changes nothing until one of saveApproval.approverNames approves it; without it, a save this person may make applies immediately.",
     inputSchema: readSkillInputSchema,

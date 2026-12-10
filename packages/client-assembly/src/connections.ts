@@ -1,5 +1,6 @@
 import {
   createConnectorEventSource,
+  type ConnectionOperationSourceDeps,
   type ConnectorEventSource
 } from "@work-shape/catalyst-connections";
 import {
@@ -41,6 +42,8 @@ import {
 } from "@work-shape/catalyst-connections";
 import {
   AppError,
+  connectionCallError,
+  connectionOperationName,
   createConnectorTypeRegistry,
   type ApprovalRequestHandler,
   type ClientInstanceId,
@@ -79,6 +82,7 @@ import {
   type ClientInstanceConfig
 } from "@work-shape/catalyst-config-schema";
 import { readClientInstanceEnv } from "./env";
+import { workflowAgentWithin } from "./workflow-agent-actor";
 import { PLATFORM_SECRET_NAMES } from "./infrastructure";
 
 /** What an instance with the module `connections` on has for its Connections. */
@@ -406,6 +410,31 @@ async function buildInstanceConnections(
     },
     get conversationAttachments() {
       return boundAttachments;
+    },
+    // A Workflow agent step's call of an operation its Workflow grants `within` acts only
+    // inside the container whose event started the run, or not at all (AW-3).
+    async callScope({
+      origin,
+      connection,
+      operation
+    }: Parameters<NonNullable<ConnectionOperationSourceDeps["callScope"]>>[0]) {
+      if (origin?.kind !== "agent") return undefined;
+      const run = await stores.agentRuns.getAgentRun({
+        clientInstanceId,
+        runId: origin.agentRunId
+      });
+      if (!run) return undefined;
+      const within = await workflowAgentWithin(
+        stores,
+        run,
+        connectionOperationName(connection, operation)
+      );
+      if (within === "refused")
+        throw connectionCallError(
+          "item_not_found",
+          "This run may act only inside the container whose event started it"
+        );
+      return within?.scope;
     }
   };
   const slots = new ConnectionCallSlots();

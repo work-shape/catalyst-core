@@ -49,6 +49,10 @@ interface QuestionCopy {
   ownAccountMay(workflow: string, does: string): string;
   accountDoes: Record<AccountDoes, (assets: string) => string>;
   workflowName(name: string): string;
+  /** What a `within` grant lets the agent steps do without asking (AW-3). */
+  within(does: string, container: string): string;
+  /** The container that started the run, by its kind: `folder` and any other. */
+  startedIn(kind: string): string;
 }
 
 const COPY: Record<LocaleCode, QuestionCopy> = {
@@ -78,7 +82,10 @@ const COPY: Record<LocaleCode, QuestionCopy> = {
       changeRows: (assets) => `change and delete rows in ${assets}`,
       start: (assets) => `start ${assets}`
     },
-    workflowName: (name) => `the workflow “${name}”`
+    workflowName: (name) => `the workflow “${name}”`,
+    within: (does, container) =>
+      `Its agent steps may ${does} inside ${container}, without asking: publishing confirms it.`,
+    startedIn: (kind) => `the ${kind === "folder" ? "folder" : kind} that started the run`
   },
   de: {
     limits: {
@@ -107,9 +114,21 @@ const COPY: Record<LocaleCode, QuestionCopy> = {
       changeRows: (assets) => `Datensätze in ${assets} ändern und löschen`,
       start: (assets) => `${assets} starten`
     },
-    workflowName: (name) => `den Workflow „${name}“`
+    workflowName: (name) => `den Workflow „${name}“`,
+    within: (does, container) =>
+      `Seine KI-Schritte dürfen ohne Rückfrage ${container} ${does}: Die Veröffentlichung bestätigt das.`,
+    startedIn: (kind) =>
+      kind === "folder"
+        ? "in dem Ordner, der den Lauf gestartet hat,"
+        : `in dem Element „${kind}“, das den Lauf gestartet hat,`
   }
 };
+
+/** A `within` grant as the question words it: what the operation does, in each language. */
+export interface WorkflowWithinGrantText {
+  kind: string;
+  does: Readonly<Record<LocaleCode, string>>;
+}
 
 /**
  * The lines of the publish question for one Workflow definition, in `locale`. One read per
@@ -123,6 +142,8 @@ export async function workflowPublishQuestion(input: {
   locale: LocaleCode;
   names: AddresseeNames;
   rights?: readonly WorkflowNeededRight[];
+  /** The `within` grants of `tools`, as their Connector types word them (AW-3). */
+  within?: readonly WorkflowWithinGrantText[];
 }): Promise<string[]> {
   const notifySteps = [...indexWorkflowSteps(input.manifest).values()].flatMap(({ step }) =>
     step.type === "notify" ? [step] : []
@@ -134,6 +155,7 @@ export async function workflowPublishQuestion(input: {
     ...(input.manifest.runAs === undefined
       ? [await ownAccountLine(input.manifest.name, input.rights ?? [], input.names, copy, list)]
       : []),
+    ...withinLines(input.within ?? [], copy, list, input.locale),
     ...workflowLimitRaises(input.manifest, input.limits).map((raise) => {
       const show = (value: number) =>
         raise.field === "duration"
@@ -189,6 +211,32 @@ async function ownAccountLine(
   const does = [...assets].map(([key, names]) => copy.accountDoes[key](list.format(names)));
   const name = oneLine(workflow);
   return does.length === 0 ? copy.ownAccount(name) : copy.ownAccountMay(name, list.format(does));
+}
+
+/** The lines of `within` grants alone, as an agent's publish question names them (AW-3). */
+export function withinLine(
+  grants: readonly WorkflowWithinGrantText[],
+  locale: LocaleCode
+): string[] {
+  return withinLines(
+    grants,
+    COPY[locale],
+    new Intl.ListFormat(locale, { type: "conjunction" }),
+    locale
+  );
+}
+
+/** One line per kind of container: each operation granted inside it, in the reader's words. */
+function withinLines(
+  grants: readonly WorkflowWithinGrantText[],
+  copy: QuestionCopy,
+  list: Intl.ListFormat,
+  locale: LocaleCode
+): string[] {
+  const byKind = new Map<string, string[]>();
+  for (const grant of grants)
+    byKind.set(grant.kind, [...(byKind.get(grant.kind) ?? []), oneLine(grant.does[locale])]);
+  return [...byKind].map(([kind, does]) => copy.within(list.format(does), copy.startedIn(kind)));
 }
 
 async function namesOf(

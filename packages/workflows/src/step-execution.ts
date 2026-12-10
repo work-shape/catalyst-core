@@ -88,6 +88,7 @@ import type { WorkflowRunFiles } from "./run-files";
 import { WorkflowStepFailure } from "./step-failure";
 import { pinnedStepOutput } from "./step-pins";
 import { testRunCall } from "./test-run";
+import { namedAgentRevision } from "./named-agent";
 
 // The work of one step, without anything of it written: the engine writes how it went and
 // what follows it in one transaction of its own.
@@ -103,6 +104,8 @@ export type StepEnd =
       files?: string[];
       /** A step with a workspace: the task message, which names files instead of long values. */
       workspace?: { task: JsonObject };
+      /** The live revision of the agent the step names (AW-3), recorded on its Agent Run. */
+      agentRevisionId?: string;
     }
   | { kind: "notice"; notice: NoticeSendInput }
   | { kind: "condition"; taken: "then" | "else" }
@@ -793,10 +796,25 @@ export function createStepExecutor(options: StepExecutorOptions) {
               "The Workflow principal is unavailable",
               { systemic: true }
             );
+          // The agent the step names runs as it is live now, for this step to its end (AW-3).
+          const named =
+            step.agent === undefined
+              ? undefined
+              : await namedAgentRevision(stores.configAssets, {
+                  clientInstanceId: run.clientInstanceId,
+                  agent: step.agent,
+                  workflow: run.workflow
+                });
+          if (named && "refused" in named)
+            throw new WorkflowStepFailure(
+              named.refused,
+              `The agent '${step.agent ?? ""}' the step names is not available to this Workflow`
+            );
           return {
             kind: "agent",
             input,
             principal: actor,
+            ...(named ? { agentRevisionId: named.revisionId } : {}),
             ...(call ? { tester: call.actor } : {}),
             ...(files.length > 0 ? { files: files.map((file) => file.$file) } : {}),
             ...(workspace ? { workspace: { task: agentWorkspaceInput(input).task } } : {})

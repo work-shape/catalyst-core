@@ -26,5 +26,7 @@ export interface WorkflowDefinitionIssue {
     | typeof WORKFLOW_LIMIT_ABOVE_CEILING
     | typeof WORKFLOW_OUTSIDE_NOT_EXPOSED
     | typeof WORKFLOW_MODEL_NOT_AVAILABLE
-    | "process_workflow_write_operation";
+    | "process_workflow_write_operation"
+    /** A `within` grant of `tools` that is not narrowed to the event's container (AW-3). */
+    | "within_invalid";
 }

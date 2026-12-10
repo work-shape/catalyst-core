@@ -1,4 +1,4 @@
-import { workflowAgentActor, workflowAgentStep } from "./workflow-agent-actor";
+import { workflowAgentActor, workflowAgentStep, workflowAgentWithin } from "./workflow-agent-actor";
 import {
   ApprovalRequestWorkflow,
   createOperationCalls,
@@ -103,6 +103,12 @@ export function createInstanceOperationCalls(
     async workflowAgentActor(runId) {
       const run = await store.agentRuns.getAgentRun({ clientInstanceId, runId });
       return run ? workflowAgentActor(store, operationCalls.registry, run) : undefined;
+    },
+    // A changing call its Workflow's publish confirmed, inside the run's container (AW-3).
+    async withinGrant(runId, operation) {
+      const run = await store.agentRuns.getAgentRun({ clientInstanceId, runId });
+      const within = run && (await workflowAgentWithin(store, run, operation));
+      return typeof within === "object" && within.confirmed;
     },
     async agentToolNames(agentName, conversationId, call) {
       // A Workflow agent step's thread holds its one run, whatever its status: its tools are

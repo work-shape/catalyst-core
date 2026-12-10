@@ -231,17 +231,32 @@ export function AgentSettings(props: KindProps & { changeWithAgent: ReactNode })
 /** What every AI step of the Workflow may use: the Workflow's `tools`. */
 function WorkflowTools({ editing }: Pick<KindProps, "editing">) {
   const choices = useCallableOperations(true);
-  const tools = Array.isArray(editing.manifest.tools)
-    ? editing.manifest.tools.filter((name) => typeof name === "string")
-    : [];
+  const entries: unknown[] = Array.isArray(editing.manifest.tools) ? editing.manifest.tools : [];
+  // An entry with `within` names its operation: the picker keeps it as it is (AW-3).
+  const nameOf = (entry: unknown): string | undefined =>
+    typeof entry === "string"
+      ? entry
+      : typeof entry === "object" &&
+          entry !== null &&
+          "operation" in entry &&
+          typeof entry.operation === "string"
+        ? entry.operation
+        : undefined;
+  const tools = entries.flatMap((entry) => nameOf(entry) ?? []);
   return (
     <div className="grid gap-2" data-workflow-tools="">
       <ToolsPicker
         value={tools}
         choices={choices}
-        onChange={(next) =>
-          editing.set(WORKFLOW_FIELDS, { tools: next.length === 0 ? undefined : next })
-        }
+        onChange={(next) => {
+          const kept = entries.filter((entry) => {
+            const name = nameOf(entry);
+            return name !== undefined && next.includes(name);
+          });
+          const added = next.filter((name) => !tools.includes(name));
+          const value = [...kept, ...added];
+          editing.set(WORKFLOW_FIELDS, { tools: value.length === 0 ? undefined : value });
+        }}
       />
     </div>
   );

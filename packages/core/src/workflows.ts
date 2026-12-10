@@ -354,6 +354,38 @@ export const workflowInputValueSchema = z.union([
 /** The input of a step, by the field names of its input schema. */
 export type WorkflowInputMapping = Readonly<Record<string, WorkflowInputValue>>;
 
+/**
+ * One entry of a definition's `tools`: an operation by its name, or a changing operation its
+ * agent steps call unattended, narrowed to the container that started the run (AW-3). `within`
+ * references the container's id in the payload of the definition's `connector_event` trigger,
+ * `{ step: <trigger>, path: "input.<subject>.id" }`, and nothing else. Publishing it is the
+ * confirmation of those calls; each call carries the id as `ConnectorContext.callScope`.
+ */
+export type WorkflowTool = string | WorkflowToolGrant;
+
+export interface WorkflowToolGrant {
+  operation: string;
+  within: { ref: WorkflowReference };
+}
+
+export const workflowToolSchema = z.union([
+  z.string().min(1),
+  z.strictObject({
+    operation: z.string().min(1),
+    within: z.strictObject({ ref: workflowReferenceSchema })
+  })
+]);
+
+/** The operation an entry of `tools` names. */
+export function workflowToolName(tool: WorkflowTool): string {
+  return typeof tool === "string" ? tool : tool.operation;
+}
+
+/** The operations a definition's `tools` name, in order, each once. */
+export function workflowToolNames(tools: readonly WorkflowTool[] | undefined): string[] {
+  return [...new Set((tools ?? []).map(workflowToolName))];
+}
+
 interface WorkflowStepBase {
   /** Unique in the definition. References and step runs name the step by it. */
   id: string;
@@ -471,6 +503,12 @@ export type WorkflowStep =
          * workspace tools, and a dataset of its output as a file it wrote.
          */
         workspace?: boolean;
+        /**
+         * An Agent asset of the instance or of the Workflow's workspace (AW-3). The step runs its
+         * live revision: its instructions before the step's, its skills and its model, with the
+         * Workflow's `tools` and never the agent's own.
+         */
+        agent?: string;
       })
   /** Puts a notice into an Inbox or sends a mail through the platform mailer. */
   | (WorkflowStepBase & {
@@ -781,8 +819,11 @@ export interface WorkflowManifest {
    * step schema names one as `{ type: "dataset", row: { $ref: "#/types/<name>" } }`.
    */
   types?: Readonly<Record<string, JsonObject>>;
-  /** The names of the operations an agent step of this Workflow may call as tools. */
-  tools?: readonly string[];
+  /**
+   * The operations an agent step of this Workflow may call as tools, each by its name or as a
+   * grant narrowed to the container that started the run (`WorkflowToolGrant`).
+   */
+  tools?: readonly WorkflowTool[];
   /** Installed runner distributions required by the code steps; checked at publish. */
   packages?: readonly string[];
   steps: readonly WorkflowStep[];

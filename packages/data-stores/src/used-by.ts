@@ -1,7 +1,11 @@
 import { useOfOperations, type StoreUse } from "./store-use";
 import { conversationWriters } from "./conversation-writers";
 import { recordKnowledgeSources } from "./records/lineage";
-import { workflowDataFlowsSchema } from "@work-shape/catalyst-core";
+import {
+  workflowDataFlowsSchema,
+  workflowToolNames,
+  workflowToolSchema
+} from "@work-shape/catalyst-core";
 import { DATA_STORE_USED_BY_MAX_ASSETS, workflowDataFlows } from "./workflow-data-flows";
 import {
   CONNECTION_ACTIONS,
@@ -167,7 +171,7 @@ const workflowConfigSchema = z.object({
     runAs: z.string().optional(),
     steps: z.unknown(),
     /** The operations an agent step of the Workflow may call as tools. */
-    tools: z.array(z.string()).optional()
+    tools: z.array(workflowToolSchema).optional()
   })
 });
 
@@ -189,7 +193,7 @@ export function workflowUse(
     ...workflowStepsDeep(manifest.steps).flatMap((step) =>
       step.type === "operation" && typeof step.operation === "string" ? [step.operation] : []
     ),
-    ...(manifest.tools ?? [])
+    ...workflowToolNames(manifest.tools)
   ];
   const use = useOfOperations(operations, store, manifest.name ?? asset.name);
   return use && { ...use, ...(manifest.runAs === undefined ? {} : { runAs: manifest.runAs }) };

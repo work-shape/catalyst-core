@@ -52,7 +52,7 @@ import type { ConversationAttachmentStatus } from "./files";
 import type { AuthenticatedIdentity } from "./identity";
 import { createPlatformId, type ClientInstanceId } from "./ids";
 import type { JsonObject, JsonValue } from "./json";
-import type { LocalizedStringConfig } from "./localization";
+import type { LocaleCode, LocalizedStringConfig } from "./localization";
 import type { OperationLimits, OperationPaging } from "./workflows";
 
 /**
@@ -309,6 +309,23 @@ export interface ConnectorOperationDescriptor {
    * carries it, because its answer can hold anything.
    */
   answersStatusOnly?: true;
+  /**
+   * The operation honours `ConnectorContext.callScope` for these kinds of container, such as
+   * `folder`: a Workflow may grant it to its agent steps narrowed to the container that started
+   * the run (`WorkflowToolGrant`, AW-3). `does` is what a call does, as the publish question
+   * words it in each language ("create folders"). Only a release's static catalog is read for
+   * it: a grant on any other operation is refused at publish.
+   */
+  within?: { kinds: string[]; does: Record<LocaleCode, string> };
+}
+
+/**
+ * What one call is narrowed to beyond its Connection's own boundary (AW-3): the containers it
+ * may act inside, each by its kind and the outside system's id. The type intersects it with
+ * the boundary and never widens it, and answers a call outside it as one outside the boundary.
+ */
+export interface ConnectorCallScope {
+  within: readonly { kind: string; id: string }[];
 }
 
 /** The largest file one Connection call saves into a conversation's workspace (50 MiB). */
@@ -981,6 +998,11 @@ export interface ConnectorContext {
    * only.
    */
   conversationFiles?: ConnectorConversationFiles;
+  /**
+   * Set on a call a Workflow's agent step makes of an operation its Workflow grants `within`
+   * (AW-3), and on no other call. A call that carries it acts inside it only.
+   */
+  callScope?: ConnectorCallScope;
   /** Ends when the call is cancelled or its deadline passes. */
   signal: AbortSignal;
 }

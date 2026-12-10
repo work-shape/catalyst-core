@@ -58,6 +58,8 @@ export interface StartAgentRunInput {
     outputSchema: JsonObject;
     /** The binding the step names; the instance's default chat binding where it names none. */
     modelBindingId?: string;
+    /** The skills of the agent the step names (AW-3); none for a step that names none. */
+    skillNames?: readonly string[];
   };
   preparedRun?: {
     id: AgentRunId;
@@ -123,6 +125,11 @@ export interface AgentRun {
   ownerUserId?: string;
   principalId?: string;
   workflowStepRunId?: string;
+  /**
+   * Of a Workflow agent step that names an agent (AW-3): the revision of that agent the run
+   * took, its live one when the step started. A run that goes on after a pause keeps it.
+   */
+  agentRevisionId?: string;
   /** Of a subagent: the run whose `run_agent` call started it. It is never started deeper. */
   parentRunId?: AgentRunId;
   inputMessageId: MessageId;

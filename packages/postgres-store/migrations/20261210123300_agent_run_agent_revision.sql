@@ -1,0 +1,1 @@
+ALTER TABLE "agent_runs" ADD COLUMN "agent_revision_id" text;

@@ -15,6 +15,8 @@ import {
   workflowLiteralOrReferenceSchema,
   workflowOnFailureSchema,
   workflowRetentionSchema,
+  workflowToolNames,
+  workflowToolSchema,
   type JsonValue,
   type WorkflowManifest,
   type WorkflowReference,
@@ -32,6 +34,7 @@ import {
 } from "./json";
 import { stepStructuralIssues, stepUnsupportedIssues, workflowStepSchema } from "./steps";
 import { notSupported } from "./steps/module";
+import { workflowToolIssues } from "./within";
 import type { WorkflowDefinitionIssue } from "./definition-issue";
 import {
   WORKFLOW_DATASET_MAX_BYTES,
@@ -67,7 +70,7 @@ const manifestSchema = z.strictObject({
   retention: workflowRetentionSchema.optional(),
   limits: workflowLimitsSchema.optional(),
   types: z.record(z.string().min(1), jsonObjectSchema).optional(),
-  tools: z.array(z.string().min(1)).optional(),
+  tools: z.array(workflowToolSchema).optional(),
   packages: z.array(z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/u)).optional(),
   steps: z.array(workflowStepSchema).min(1)
 });
@@ -226,10 +229,13 @@ function structuralIssues(manifest: WorkflowManifest): WorkflowDefinitionIssue[]
   // A Workflow step's agent never starts a subagent (CR-2).
   if (
     [...index.values()].some(({ step }) => step.type === "agent") &&
-    manifest.tools?.some((tool) => tool === RUN_AGENT_TOOL_NAME || tool === AGENTS_RUN_OPERATION)
+    workflowToolNames(manifest.tools).some(
+      (tool) => tool === RUN_AGENT_TOOL_NAME || tool === AGENTS_RUN_OPERATION
+    )
   ) {
     issues.push({ path: "tools", message: "An agent step cannot start subagents" });
   }
+  issues.push(...workflowToolIssues(manifest));
   for (const [id, { step, sequence }] of index) {
     issues.push(...stepStructuralIssues(step, id));
     if (sequence.container !== undefined && (step.type === "trigger" || step.type === "output")) {

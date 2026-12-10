@@ -4,7 +4,9 @@ import {
   parseConnectionOperationName,
   workflowStepsDeep,
   type AccessResource,
-  type ConfigAssetRecord
+  type ConfigAssetRecord,
+  workflowToolNames,
+  workflowToolSchema
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import type { ConnectionOperationSourceDeps } from "./connection-reads";
@@ -34,7 +36,7 @@ const workflowSchema = z.object({
   manifest: z.object({
     name: z.string().optional(),
     steps: z.unknown(),
-    tools: z.array(z.string()).optional()
+    tools: z.array(workflowToolSchema).optional()
   })
 });
 const knowledgeSchema = z.object({
@@ -64,7 +66,7 @@ function consumerTitle(asset: ConfigAssetRecord, connection: string): string | u
         ...workflowStepsDeep(manifest.steps).flatMap((step) =>
           step.type === "operation" && typeof step.operation === "string" ? [step.operation] : []
         ),
-        ...(manifest.tools ?? [])
+        ...workflowToolNames(manifest.tools)
       ];
       return calls.some((call) => parseConnectionOperationName(call)?.connection === connection)
         ? (manifest.name ?? asset.name)

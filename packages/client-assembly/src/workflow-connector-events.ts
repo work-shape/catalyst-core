@@ -12,6 +12,8 @@ import {
   CONNECTOR_EVENT_DEFAULT_MAX_WAIT_HOURS
 } from "@work-shape/catalyst-core";
 import { connectionConfigSchema } from "@work-shape/catalyst-config-schema";
+import { workflowDefinitionRefusal } from "@work-shape/catalyst-workflows";
+import { workflowWithinIssues } from "./workflow-within";
 
 export interface WorkflowConnectorEventOptions {
   connectorTypes?: ConnectorTypeRegistry;
@@ -99,11 +101,12 @@ export async function workflowConnectorEventWatches(
   manifest: WorkflowManifest
 ): Promise<ConnectorEventWatchDefinition[]> {
   const connections = await triggerConnections(options.clientInstanceId, stores, manifest);
-  return workflowConnectorEventDeclarations(
-    manifest,
-    connections.map((asset) => asset.config),
-    options.connectorTypes
-  ).map((watch) => {
+  const configs = connections.map((asset) => asset.config);
+  const declarations = workflowConnectorEventDeclarations(manifest, configs, options.connectorTypes);
+  // A `within` grant narrows to the kind of container the event is about (AW-3).
+  const within = workflowWithinIssues(manifest, declarations, configs, options.connectorTypes);
+  if (within.length > 0) throw workflowDefinitionRefusal(manifest.id, within);
+  return declarations.map((watch) => {
     const connectionId = connections.find((asset) => asset.name === watch.connection)?.id;
     if (!connectionId) throw refusal("connection_unavailable");
     return {

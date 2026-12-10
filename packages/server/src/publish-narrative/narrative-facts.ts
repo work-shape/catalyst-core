@@ -12,7 +12,9 @@ import {
   parseConnectionOperationName,
   workflowStartOperationName,
   WORKFLOW_START_KEY_INPUT,
-  workflowStepsDeep
+  workflowStepsDeep,
+  workflowToolNames,
+  workflowToolSchema
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import { mailRecipientItemsOf } from "../mail/mail-send-operation";
@@ -145,7 +147,7 @@ const workflowConfigSchema = z.object({
     name: z.string().optional(),
     runAs: z.string().optional(),
     steps: z.unknown(),
-    tools: z.array(z.string()).optional()
+    tools: z.array(workflowToolSchema).optional()
   })
 });
 
@@ -267,7 +269,7 @@ export function workflowFacts(config: unknown, name: string): WorkflowFacts | un
       )
     ],
     agentSteps: steps.filter((step) => step.type === "agent").length,
-    agentTools: [...new Set(manifest.tools ?? [])]
+    agentTools: workflowToolNames(manifest.tools)
   };
 }
 

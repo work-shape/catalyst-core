@@ -4,7 +4,9 @@ import {
   createWorkflowRunFiles,
   type WorkflowRunFiles
 } from "@work-shape/catalyst-workflows";
-import type { ResultShaper } from "@work-shape/catalyst-core";
+import type { ConversationOfferSource, ResultShaper } from "@work-shape/catalyst-core";
+import { workflowAgentSkillNames } from "./workflow-agent-actor";
+import { agentPublishQuestion } from "./agent-publish-question";
 import type { CatalogueEntry } from "@work-shape/catalyst-connections";
 import { createLogger } from "./logger";
 import {
@@ -60,6 +62,7 @@ import {
 } from "@work-shape/catalyst-core";
 import {
   type ClientInstanceConfig,
+  agentConfigSchema,
   formerReleaseToolWarnings,
   getClientInstanceId,
   getModelProviderConfigs,
@@ -643,7 +646,28 @@ export async function createClientInstanceExecutionAssembly(
     store: store.configAssets,
     source: assetSource,
     kinds: createInstanceAssetKinds({
-      agent: { config, validationRefs, validateAgents, shippedAgentNames: SHIPPED_AGENT_NAMES },
+      agent: {
+        config,
+        validationRefs,
+        validateAgents,
+        shippedAgentNames: SHIPPED_AGENT_NAMES,
+        // The Workflows that run the agent unattended, and what their publish let them do (AW-3).
+        publishQuestion: ({ config: agentConfig, locale, names }) => {
+          const name = agentConfigSchema.shape.name.safeParse(
+            (agentConfig as { name?: unknown } | null)?.name
+          );
+          return name.success
+            ? agentPublishQuestion({
+                clientInstanceId,
+                configAssets: store.configAssets,
+                connectorTypes: connections?.connectorTypes,
+                agent: name.data,
+                locale,
+                names
+              })
+            : Promise.resolve([]);
+        }
+      },
       skill: { config, shippedSkillNames: shippedSkillNamesOf(capabilities) },
       connections,
       modules,
@@ -717,7 +741,14 @@ export async function createClientInstanceExecutionAssembly(
       centralSettings: () => operationCalls.deps.policy.centralSettings()
     }
   });
-  const { conversationOffer } = platformTools;
+  const conversationOffer: ConversationOfferSource = {
+    ...platformTools.conversationOffer,
+    // The skills of the agent a Workflow agent step names (AW-3).
+    async workflowAgentSkillNames({ clientInstanceId: instance, runId }) {
+      const run = await store.agentRuns.getAgentRun({ clientInstanceId: instance, runId });
+      return run?.workflowStepRunId ? workflowAgentSkillNames(store, run) : [];
+    }
+  };
   const { authorizer, operationCalls, approvalRequestCreator, checks } =
     createInstanceOperationCalls({
       clientInstanceId,

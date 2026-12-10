@@ -6,7 +6,9 @@ import {
   workflowStepsDeep,
   type ClientInstanceId,
   type ConfigAssetRecord,
-  type ConfigAssetStore
+  type ConfigAssetStore,
+  workflowToolNames,
+  workflowToolSchema
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import { useOfOperations } from "../store-use";
@@ -34,7 +36,7 @@ const publishedWorkflowSchema = z.object({
   manifest: z.object({
     name: z.string().optional(),
     steps: z.unknown(),
-    tools: z.array(z.string()).optional()
+    tools: z.array(workflowToolSchema).optional()
   })
 });
 
@@ -136,7 +138,7 @@ async function storeFilledFromClosedConnection(deps: Deps, store: string): Promi
       ...workflowStepsDeep(manifest.steps).flatMap((step) =>
         step.type === "operation" && typeof step.operation === "string" ? [step.operation] : []
       ),
-      ...(manifest.tools ?? [])
+      ...workflowToolNames(manifest.tools)
     ];
     if (!useOfOperations(operations, store, asset.name)?.writes) continue;
     for (const name of operations) {

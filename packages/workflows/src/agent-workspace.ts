@@ -3,11 +3,13 @@ import {
   WORKFLOW_FILE_KEY,
   workflowDatasetReferenceSchema,
   workflowFileReferenceSchema,
+  workflowToolNames,
   type ConversationId,
   type JsonObject,
   type JsonValue,
   type WorkflowDatasetReference,
-  type WorkflowManifest
+  type WorkflowManifest,
+  type WorkflowTool
 } from "@work-shape/catalyst-core";
 import { codeOutputDatasetSchema, outputFileRows } from "./code-datasets";
 import { holdsDatasetReference, jsonObjectSchema } from "./json";
@@ -35,16 +37,26 @@ const AGENT_WORKSPACE_INPUT_DIRECTORY = "in";
 /** A string longer than this is also a file, and the task message names the file instead. */
 const AGENT_WORKSPACE_LONG_TEXT_CHARS = 2_000;
 
+/** How the agent of a step that names an agent reads that agent's skills (AW-3). */
+const READ_SKILL_TOOL_NAME = "read_skill";
+
 /**
- * The tools of an agent step's run: the Workflow's, and the workspace tools where the step has
- * a workspace. A `workspace.*` name in the Workflow's tools gives a step without one nothing.
+ * The tools of an agent step's run: the Workflow's, the workspace tools where the step has a
+ * workspace, and `read_skill` where it names an agent, whose skills it reads as a chat does. A
+ * `workspace.*` name in the Workflow's tools gives a step without one nothing.
  */
 export function workflowAgentToolNames(
-  tools: readonly string[],
-  step: { workspace?: boolean }
+  tools: readonly WorkflowTool[],
+  step: { workspace?: boolean; agent?: string }
 ): string[] {
-  const own = tools.filter((name) => !name.startsWith(WORKSPACE_TOOL_PREFIX));
-  return step.workspace === true ? [...new Set([...own, ...AGENT_WORKSPACE_TOOL_NAMES])] : own;
+  const own = workflowToolNames(tools).filter((name) => !name.startsWith(WORKSPACE_TOOL_PREFIX));
+  return [
+    ...new Set([
+      ...own,
+      ...(step.workspace === true ? AGENT_WORKSPACE_TOOL_NAMES : []),
+      ...(step.agent === undefined ? [] : [READ_SKILL_TOOL_NAME])
+    ])
+  ];
 }
 
 /** What the agent's instructions get beside the step's own. */

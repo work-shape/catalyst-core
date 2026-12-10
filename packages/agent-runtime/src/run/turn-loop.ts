@@ -172,7 +172,8 @@ export class TurnLoop {
           ...(input.workflowAgent.modelBindingId === undefined
             ? {}
             : { modelBindingId: input.workflowAgent.modelBindingId }),
-          skillNames: [],
+          // The skills of the agent the step names (AW-3); a step that names none has none.
+          skillNames: [...(input.workflowAgent.skillNames ?? [])],
           displayName: { en: input.agentName, de: input.agentName },
           initialPrompts: []
         }

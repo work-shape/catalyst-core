@@ -192,6 +192,15 @@ export interface ConversationOfferSource {
     user?: AuthenticatedUser;
     runId: AgentRunId;
   }): Promise<ProjectInstructions | undefined>;
+  /**
+   * The skills of the agent a Workflow's agent step names (AW-3), at the revision its run
+   * recorded: what `read_skill` and a workspace's `/skills` serve that run. None for any other
+   * run.
+   */
+  workflowAgentSkillNames?(input: {
+    clientInstanceId: ClientInstanceId;
+    runId: AgentRunId;
+  }): Promise<readonly string[]>;
 }
 
 /** The instructions of a project as a run takes them into its system message (PRJ-3). */
