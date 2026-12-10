@@ -20,7 +20,7 @@ import {
 // per call with an outcome per item, and a complete pass withdraws what it did not name only
 // once its run ended done, above the share only after a person confirmed it.
 
-/** Two pages (100 rows each): the 10,000-item volume is the scale suite's, not a unit test's. */
+/** Two pages (100 rows each). */
 const ITEMS = 120;
 
 describe("a Workflow puts documents into a Knowledge Base (KBW-1)", { timeout: 600_000 }, () => {

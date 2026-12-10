@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -399,20 +399,6 @@ export async function openProbeWorld(
     await close();
     throw error;
   }
-}
-
-/**
- * Keeps what a probe measured as `workflow-<name>-probe.json`, in the directory
- * `WORKFLOW_PROBE_RECORDS` names or in `catalyst-workflow-probes` under the one for temporary
- * files, where the script of the probes reads them. Answers the path.
- */
-export async function writeProbeRecord(name: string, record: unknown): Promise<string> {
-  const directory =
-    process.env.WORKFLOW_PROBE_RECORDS ?? join(tmpdir(), "catalyst-workflow-probes");
-  await mkdir(directory, { recursive: true });
-  const path = join(directory, `workflow-${name}-probe.json`);
-  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
-  return path;
 }
 
 /** Waits for a condition of the database or the API, checking every 25 ms. */

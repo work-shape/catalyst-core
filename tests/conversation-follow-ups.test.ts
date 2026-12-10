@@ -61,7 +61,6 @@ vi.mock(
 );
 
 describe("server follow-up queue on Postgres", () => {
-  // One race proof here; five further scheduling repetitions run in the scale suite.
   it.each([1])(
     "streams 64 deltas through concurrent queue edits, withdrawal and completion without sequence gaps or deadlocks (repetition %i)",
     async () => {

@@ -108,7 +108,6 @@
     ".": {
       "entry": [
         "tests/**/*.{test,live}.ts",
-        "tests/probes/**/*.probe.ts",
         "e2e/**/*.ts",
         "scripts/**/*.mjs",
         "*.config.ts",

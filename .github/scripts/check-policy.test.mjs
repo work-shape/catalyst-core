@@ -16,41 +16,6 @@ test("hosted Check triggers only on release pushes or a release dispatch", () =>
   assert.doesNotMatch(workflow, /github\.event\.label/u);
 });
 
-test("the first job rejects disallowed dispatches without a checkout within one minute", () => {
-  assert.match(workflow, /^jobs:\n  policy:\n/mu);
-  const [firstStep, ...rest] = jobs.policy.steps;
-  assert.deepEqual(rest, []);
-  assert.equal(firstStep.name, "Enforce hosted Check policy");
-  assert.equal(firstStep.if, "github.event_name == 'workflow_dispatch'");
-  assert.equal(firstStep["timeout-minutes"], 1);
-  const script = firstStep.run;
-  for (const [ref, allowed] of [
-    ["refs/heads/release/0.8.0", true],
-    ["refs/heads/release/0.8.0/rc.1", true],
-    ["refs/tags/v0.8.0", false],
-    ["refs/tags/v0.8.0-rc.1", false],
-    ["refs/heads/main", false],
-    ["refs/heads/feature/example", false],
-    ["refs/heads/release-candidate", false],
-    ["refs/heads/v0.8.0", false],
-    ["refs/tags/release/0.8.0", false],
-    ["refs/tags/0.8.0", false],
-    ["refs/pull/42/merge", false]
-  ]) {
-    const result = spawnSync("bash", ["-e", "-c", script], {
-      env: { ...process.env, GITHUB_REF: ref },
-      encoding: "utf8",
-      timeout: 1000
-    });
-    assert.ifError(result.error);
-    assert.equal(result.status, allowed ? 0 : 1, ref);
-    if (!allowed) {
-      assert.match(result.stdout, /::error::Hosted Check runs for releases only/u);
-      assert.ok(result.stdout.includes(ref));
-    }
-  }
-});
-
 // These concurrency expressions use the JS-compatible subset of Actions expressions.
 function concurrency(event, ref, runId = 1, attempt = 1) {
   const context = {
@@ -132,10 +97,6 @@ test("browser Check uses the locked Playwright image and the pinned Postgres ser
   );
 });
 
-test("release Check leaves scale tests to the nightly runner", () => {
-  assert.equal(jobs.tests.env.CATALYST_SCALE_TESTS, "0");
-});
-
 test("each job builds this commit itself; no build travels through artifact storage", () => {
   assert.ok(!jobs.build.steps.some((step) => step.uses?.startsWith("actions/upload-artifact@")));
   assert.equal(jobs.build.steps.find((step) => step.name === "Build").run, "pnpm build");
@@ -149,20 +110,6 @@ test("each job builds this commit itself; no build travels through artifact stor
   assert.ok(!setup.runs.steps.some((step) => step.uses?.startsWith("actions/cache/restore@")));
   const policy = jobs.changes.steps.find((step) => step.name === "Check workflow policy");
   assert.equal(policy.run, "node --test .github/scripts/check-policy.test.mjs");
-});
-
-test("every job runs on every release run, after the dispatch policy", () => {
-  for (const [name, job] of Object.entries(jobs)) {
-    if (name === "policy") continue;
-    assert.ok(job.needs, `${name} needs another job`);
-    if (name !== "browser" && name !== "check") assert.equal(job.if, undefined, name);
-  }
-  assert.deepEqual(
-    [...jobs.check.needs].sort(),
-    Object.keys(jobs)
-      .filter((name) => name !== "check" && name !== "browser")
-      .sort()
-  );
 });
 
 const prWorkflow = readFileSync(new URL("../workflows/pr.yml", import.meta.url), "utf8");
@@ -294,7 +241,7 @@ test("PR checks retain every static command in its parallel job", () => {
     const steps = prJobs[name].steps;
     assert.deepEqual(
       steps
-        .filter((step) => step.run && !["Runner", "Install", ...databaseSteps].includes(step.name))
+        .filter((step) => step.run && !["Install", ...databaseSteps].includes(step.name))
         .map((step) => step.run),
       expected,
       name

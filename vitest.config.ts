@@ -114,13 +114,6 @@ export default defineConfig({
       `${rootDir}/packages/quality-config/**`,
       `${rootDir}/{packages,clients}/**/!(*.ts|*.tsx|*.mts|*.js|*.mjs|*.cjs|*.jsx)`
     ],
-    // Scale tests prove properties at customer volume. They require an explicit opt-in;
-    // ordinary runs and the PR check leave them out.
-    exclude: [
-      ...configDefaults.exclude,
-      ...toolingFiles,
-      "tests/workflow-worker-kill.test.ts",
-      ...(process.env.CATALYST_SCALE_TESTS === "1" ? [] : ["tests/**/*.scale.test.ts"])
-    ]
+    exclude: [...configDefaults.exclude, ...toolingFiles]
   }
 });

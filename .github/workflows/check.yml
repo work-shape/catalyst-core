@@ -1,6 +1,6 @@
 # Hosted Check on GitHub-hosted runners (free for this public repository), for releases only:
 # release/** pushes and release dispatches.
-# Pull requests are checked by pr.yml; the full suite runs in nightly.yml.
+# Pull requests and pushes to main are checked by pr.yml.
 name: Check
 on:
   workflow_dispatch:
@@ -14,24 +14,11 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/') && format('dispatch-{0}', github.ref)) || format('{0}-{1}-{2}', github.ref, github.run_id, github.run_attempt) }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/') }}
+# A dispatch runs only on a release branch: elsewhere the jobs without a `needs` are skipped,
+# so every job after them is skipped too and `check` fails.
 jobs:
-  policy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - name: Enforce hosted Check policy
-        if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 1
-        run: |
-          case "$GITHUB_REF" in
-            refs/heads/release/*) ;;
-            *)
-              echo "::error::Hosted Check runs for releases only. Dispatch requires refs/heads/release/**; received $GITHUB_REF."
-              exit 1
-              ;;
-          esac
   changes:
-    needs: policy
+    if: github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -49,7 +36,7 @@ jobs:
       - name: Format
         run: pnpm format:check
   build:
-    needs: policy
+    if: github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -107,8 +94,6 @@ jobs:
         shard: [1, 2, 3, 4]
     env:
       POSTGRES_STORE_TEST_DATABASE_URL: postgresql://catalyst:local-check@localhost:5432/catalyst_test
-      # Volume tests belong to the Mac mini nightly, not the release Check.
-      CATALYST_SCALE_TESTS: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -178,7 +163,7 @@ jobs:
   # is not root runs commands as itself. Under sudo the worker is root, as in a deployment: it
   # gives the workspace to the runner's fixed user and commands run as that user.
   images:
-    needs: policy
+    if: github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -195,8 +180,8 @@ jobs:
       - name: Database
         timeout-minutes: 5
         run: .github/scripts/start-postgres.sh catalyst local-check catalyst_test 5432
-      # The runner's own Docker builder, as in the nightly images job. A cross-run layer cache
-      # saved little: the job took about 12 minutes with it, the nightly images job about 13 without.
+      # The runner's own Docker builder. A cross-run layer cache saved little: the job took
+      # about 12 minutes with it, about 13 without.
       - name: Images
         run: bash scripts/check-image-build.sh
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
@@ -288,19 +273,8 @@ jobs:
             test-results/
             browser-run.log
           retention-days: 7
-  # `browser` remains for existing check consumers; `check` is the stable aggregate.
-  browser:
-    needs: browser-shard
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Every browser shard passed
-        env:
-          SHARDS: ${{ needs.browser-shard.result }}
-        run: test "$SHARDS" = success
   check:
-    needs: [policy, changes, build, static, docs, tests, upgrade, release, images, browser-shard]
+    needs: [changes, build, static, docs, tests, upgrade, release, images, browser-shard]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2

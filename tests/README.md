@@ -12,8 +12,6 @@ suite starts its own.
   supported release migrated to this commit.
 - `pnpm test:compatibility` (`scripts/migrations/compatibility.mjs`): the database tests of the
   previous and the oldest supported release, run against this commit's schema.
-- `pnpm --filter @work-shape/catalyst-workflows probes` (`vitest.probes.config.ts`): the Workflow
-  engine's probes in `tests/probes/` and the killed-worker test, one at a time.
 - `pnpm probe:knowledge-import` (`vitest.release-probes.config.ts`, `tests/release-probes/`): the
   Knowledge Base import probe, on demand and in no check. It takes 10,000 fixture items from
   publish to `indexed` with the knowledge worker as a process of its own and a stub embedding
@@ -27,13 +25,6 @@ suite starts its own.
 - `pnpm test:e2e` and `pnpm test:e2e:chat-state` (`playwright.config.ts`, started by
   `scripts/run-chat-e2e.mjs`): the browser suite in `e2e/`, or its `@chat-state` subset.
 - `pnpm test:release` (`node --test`): the release tooling against local fixtures.
-
-A scale test (`tests/**/*.scale.test.ts`) proves a property at a customer's volume and takes
-minutes. Vitest leaves those files out unless `CATALYST_SCALE_TESTS=1` is set:
-
-```sh
-CATALYST_SCALE_TESTS=1 pnpm exec vitest run tests/workflow-run-blocks.scale.test.ts
-```
 
 ## The checks
 

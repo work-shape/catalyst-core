@@ -9,12 +9,11 @@
 Runtime imports through helpers, including re-exports, `import()` and `require()`, identify
 persistence users. Type-only imports do not need persistence. Isolation is classified separately:
 module mocks replace cached imports for a worker's lifetime, so their callers stay isolated.
-The worker budget, source aliases, timeouts and scale opt-in apply to every product project.
+The worker budget, source aliases and timeouts apply to every product project.
 
 `toolingFiles` is the single inventory for `vitest.tooling.config.ts` and the product exclusions.
-`pnpm test:tooling` runs those tests beside lint in `check:local` and after lint in PR and nightly
-checks. The tooling suite uses isolated forks and Postgres for the real CLI PTY tests. The crash
-probe `workflow-worker-kill.test.ts` runs only in `vitest.probes.config.ts`.
+`pnpm test:tooling` runs those tests beside lint in `check:local` and after lint in PR
+checks. The tooling suite uses isolated forks and Postgres for the real CLI PTY tests.
 
 These pure files use module mocks and therefore remain isolated:
 
@@ -82,7 +81,3 @@ The upgrade, probe, live and tooling configurations clear inherited projects and
 they discover only their opt-in files. `vitest-configs.test.ts` checks these suites and the exact
 product/tooling partition.
 
-Scale files remain excluded unless `CATALYST_SCALE_TESTS=1`. This includes the source-import
-volume cases, 600-row and 100,000-row batch cases, and the full continuation matrix. The default
-suite retains the 1,200-row batch case and the four continuation corners (concurrency 1 and 8,
-budget 7 and 16).
