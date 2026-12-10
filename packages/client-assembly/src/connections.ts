@@ -12,6 +12,8 @@ import {
   createConnectionToolSource,
   createOwnServerTools,
   createPersonalConnectionTools,
+  createConnectionToolAccess,
+  type ConnectionToolAccess,
   type OwnServerTools,
   type PersonalConnectionTools,
   createCatalogue,
@@ -113,6 +115,11 @@ export interface InstanceConnections {
    * the tools an agent lists (PCONN-FOLLOW).
    */
   readonly personalConnectionTools: PersonalConnectionTools;
+  /**
+   * Which shared Connection tools an agent lists its run's person cannot call in its workspace
+   * (CONN-ACCESS-1): the run is not offered them.
+   */
+  readonly toolAccess: ConnectionToolAccess;
   /** What the Connection routes of the API read and test through. */
   readonly management: NonNullable<ChatServerOptions["connections"]>;
   /**
@@ -421,6 +428,7 @@ async function buildInstanceConnections(
     toolSource: createConnectionToolSource(operations),
     ownServerTools: createOwnServerTools(operations),
     personalConnectionTools: createPersonalConnectionTools(operations),
+    toolAccess: createConnectionToolAccess(operations),
     management: {
       ...createConnectionManagement({
         ...operations,

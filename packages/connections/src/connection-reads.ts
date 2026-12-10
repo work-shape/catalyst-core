@@ -1,6 +1,7 @@
 import { storedConnectionConfigSchema } from "@work-shape/catalyst-config-schema";
 import {
   CONNECTION_ASSET_KIND,
+  type AgentAvailability,
   type ClientInstanceId,
   type ConfigAssetRecord,
   type ConnectionCatalog,
@@ -88,6 +89,11 @@ export interface StoredConnection {
   type: ConnectorTypeDefinition | undefined;
   state: ConnectionStateRecord | undefined;
   catalog: ConnectionCatalog | undefined;
+  /**
+   * Its "Available in" (`access-rules.ts`); absent where nothing was ever set, or where the
+   * reader did not ask, such as the end of a sign-in.
+   */
+  availability?: AgentAvailability;
 }
 
 /**
@@ -112,6 +118,21 @@ type PointReadDeps = Omit<ReadDeps, "stores"> & {
   stores: Pick<OperationResolutionStores, "configAssets" | "connections">;
 };
 
+type AvailabilityReader = Pick<OperationResolutionStores["configAssets"], "listAgentAvailability">;
+
+/** The "Available in" of one Connection, or of every one, by name. */
+function readAvailability(
+  configAssets: AvailabilityReader,
+  clientInstanceId: ClientInstanceId,
+  name?: string
+): Promise<Map<string, AgentAvailability>> {
+  return configAssets.listAgentAvailability({
+    clientInstanceId,
+    kind: CONNECTION_ASSET_KIND,
+    ...(name === undefined ? {} : { agentName: name })
+  });
+}
+
 /**
  * A Connection belongs to the instance. An asset of the kind that a workspace owns, or one
  * whose stored definition this build does not read, is no Connection here.
@@ -119,7 +140,8 @@ type PointReadDeps = Omit<ReadDeps, "stores"> & {
 function storedConnection(
   deps: PointReadDeps,
   asset: ConfigAssetRecord,
-  state: ConnectionStateRecord | undefined
+  state: ConnectionStateRecord | undefined,
+  availability: AgentAvailability | undefined
 ): StoredConnection | undefined {
   if (asset.status !== "active" || asset.scope.kind !== "instance") return undefined;
   const parsed = storedConnectionConfigSchema.safeParse(asset.config);
@@ -130,7 +152,8 @@ function storedConnection(
     config: parsed.data,
     type: deps.connectorTypes.get(parsed.data.connectorType),
     state,
-    catalog: readConnectionCatalog(state?.catalog)
+    catalog: readConnectionCatalog(state?.catalog),
+    ...(availability ? { availability } : {})
   };
 }
 
@@ -151,24 +174,30 @@ export async function readConnection(
     ...(options.held ? { lock: "share" as const } : {})
   });
   if (!asset || asset.status !== "active") return undefined;
-  const state = await stores.connections.getConnectionState({
-    clientInstanceId,
-    connectionAssetId: asset.id
-  });
-  return storedConnection(deps, asset, state);
+  const [state, availability] = await Promise.all([
+    stores.connections.getConnectionState({ clientInstanceId, connectionAssetId: asset.id }),
+    readAvailability(stores.configAssets, clientInstanceId, name)
+  ]);
+  return storedConnection(deps, asset, state, availability.get(name));
 }
 
 /** Every Connection of the instance, with its state. Two reads, whatever their number. */
 export async function readConnections(deps: ReadDeps): Promise<StoredConnection[]> {
   const { clientInstanceId, stores } = deps;
-  const [assets, states] = await Promise.all([
+  const [assets, states, availability] = await Promise.all([
     stores.configAssets.listActiveConfigAssets({ clientInstanceId, kind: CONNECTION_ASSET_KIND }),
-    stores.connections.listConnectionStates({ clientInstanceId })
+    stores.connections.listConnectionStates({ clientInstanceId }),
+    readAvailability(stores.configAssets, clientInstanceId)
   ]);
   const stateOf = new Map(states.map((state) => [state.connectionAssetId, state]));
   const connections: StoredConnection[] = [];
   for (const asset of assets) {
-    const connection = storedConnection(deps, asset, stateOf.get(asset.id));
+    const connection = storedConnection(
+      deps,
+      asset,
+      stateOf.get(asset.id),
+      availability.get(asset.name)
+    );
     if (connection) connections.push(connection);
   }
   return connections;

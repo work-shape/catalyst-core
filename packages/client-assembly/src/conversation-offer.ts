@@ -12,6 +12,7 @@ import { connectionProposalCatalogue } from "./connection-proposal-catalogue";
 import {
   HTTP_API_CONNECTOR_TYPE,
   type Catalogue,
+  type ConnectionToolAccess,
   type OwnServerTools,
   type PersonalConnectionTools,
   type SharedChatOffer
@@ -204,6 +205,11 @@ interface ConversationOfferInput {
    * (PCONN-FOLLOW).
    */
   personalConnectionTools?: PersonalConnectionTools;
+  /**
+   * Which shared Connection tools an agent lists its run's person cannot call in the chat's
+   * workspace, where the module `connections` is on: they are withheld (CONN-ACCESS-1).
+   */
+  connectionToolAccess?: ConnectionToolAccess;
   /** The folder of the project a chat is in (PRJ-2): its manifest goes into the run's prompt. */
   projectFolder?: () => ProjectFolderPort | undefined;
   /**
@@ -243,7 +249,10 @@ async function neverToolNames(
   return toolNames.filter((toolName) => never.has(toolName));
 }
 
-/** The listed tools of a right the person lacks. A run without a person withholds nothing. */
+/**
+ * The listed tools of a right the person lacks, and the shared Connection tools they cannot
+ * call in the chat's workspace (CONN-ACCESS-1). A run without a person withholds nothing.
+ */
 async function withheldToolNames(
   input: ConversationOfferInput,
   agentToolNames: readonly string[],
@@ -252,13 +261,26 @@ async function withheldToolNames(
 ): Promise<string[]> {
   const rights = input.toolRights ?? {};
   const listed = agentToolNames.filter((toolName) => Object.hasOwn(rights, toolName));
+  const connectionTools = input.connectionToolAccess;
+  const listsConnectionTool =
+    connectionTools !== undefined &&
+    agentToolNames.some((toolName) => parseConnectionOperationName(toolName) !== undefined);
   const authorizer = input.authorizer?.();
-  if (listed.length === 0 || !user || !authorizer) return [];
+  if ((listed.length === 0 && !listsConnectionTool) || !user || !authorizer) return [];
   const access = await authorizer.forActor(user, { workspaceId });
-  return listed.filter((toolName) => {
-    const right = rights[toolName];
-    return right !== undefined && !access.authorize(right.action, right.resource).allowed;
-  });
+  return [
+    ...listed.filter((toolName) => {
+      const right = rights[toolName];
+      return right !== undefined && !access.authorize(right.action, right.resource).allowed;
+    }),
+    ...(listsConnectionTool
+      ? await connectionTools.unusable({
+          toolNames: agentToolNames,
+          workspaceId: asCollaborationWorkspaceId(workspaceId),
+          access
+        })
+      : [])
+  ];
 }
 
 type OfferRequest = Parameters<ConversationOfferSource["offerOf"]>[0];
@@ -1078,6 +1100,7 @@ export function createPlatformTools(
           catalogue?: Catalogue;
           ownServerTools?: OwnServerTools;
           personalConnectionTools?: PersonalConnectionTools;
+          toolAccess?: ConnectionToolAccess;
           /** The person's own list, which the Connect card of any agent reads (CHAT-CONN-3). */
           management?: { myConnections: MyConnections };
         }
@@ -1119,6 +1142,9 @@ export function createPlatformTools(
       : {}),
     ...(input.connections?.personalConnectionTools
       ? { personalConnectionTools: input.connections.personalConnectionTools }
+      : {}),
+    ...(input.connections?.toolAccess
+      ? { connectionToolAccess: input.connections.toolAccess }
       : {}),
     modules: input.modules,
     ...(input.dataTools ? { dataTools: input.dataTools } : {}),

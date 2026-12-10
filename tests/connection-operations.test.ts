@@ -94,9 +94,10 @@ describe("a call of a Connection's operation", () => {
       userId: t.kai.id,
       role: "member"
     });
+    // Where (CONN-ACCESS-1): "Available in" refuses the other workspace, also for a member there.
     expect((await ask(t.kai, otherWorkspaceId)).result).toMatchObject({
       status: "denied",
-      reason: { action: "connection.use" }
+      reason: { action: "connection_available_in" }
     });
     expect((await ask(t.lena)).result).toMatchObject({
       status: "denied",
@@ -182,7 +183,10 @@ describe("a call of a Connection's operation", () => {
       t.operationCalls.deps
     );
     expect(result.execution).toBe("refused");
-    expect(result.run?.denial).toMatchObject({ kind: "forbidden", action: "connection.use" });
+    expect(result.run?.denial).toMatchObject({
+      kind: "forbidden",
+      action: "connection_available_in"
+    });
     expect(t.executed).toEqual([]);
   });
 
@@ -548,6 +552,47 @@ describe("a call of a Connection's operation", () => {
       reason: { action: "connection.use", reason: "denied" }
     });
     expect(t.executed).toEqual([]);
+  });
+
+  it("hands a Connection on through agents and availability only while no person holds connection.use on it (CONN-ACCESS-1)", async () => {
+    const t = await fixture();
+    const assetId = await t.seed("crm");
+    const team = await t.sharedWorkspace("Team");
+    const other = await t.sharedWorkspace("Other");
+    await t.stores.workspaces.addMembership({
+      clientInstanceId,
+      collaborationWorkspaceId: team,
+      userId: t.kai.id,
+      role: "member"
+    });
+    const carried = await carryingAgentRun(t, ["connection.crm.echo"]);
+    const viaAgent = () =>
+      t.invoke(t.kai, "connection.crm.echo", { text: "hi" }, { origin: carried });
+    const inWorkspace = (user: typeof t.kai, workspaceId = team) =>
+      t.invoke(
+        user,
+        "connection.crm.echo",
+        { text: "hi" },
+        { origin: agentOrigin("connection.crm.echo"), workspaceId }
+      );
+    await t.expectOk(t.admin.id, "assets.set_availability", {
+      params: { kind: "connection", name: "crm" },
+      payload: { mode: "selected", personalWorkspaces: true, collaborationWorkspaceIds: [team] }
+    });
+    // Open: the agent hands it on, and the members where it is available use it.
+    expect((await viaAgent()).result).toMatchObject({ status: "done" });
+    expect((await inWorkspace(t.kai)).result).toMatchObject({ status: "done" });
+
+    // The first person's grant closes it: the grants alone decide who, "Available in" where.
+    await t.grant(t.lena.id, "connection.use", { assetId });
+    const refused = { status: "denied", reason: { action: "connection.use" } };
+    expect((await viaAgent()).result).toMatchObject(refused);
+    expect((await inWorkspace(t.kai)).result).toMatchObject(refused);
+    expect((await inWorkspace(t.lena)).result).toMatchObject({ status: "done" });
+    expect((await inWorkspace(t.lena, other)).result).toMatchObject({
+      status: "denied",
+      reason: { action: "connection_available_in" }
+    });
   });
 
   it("does not let a connection.use grant on one Connection cover another", async () => {

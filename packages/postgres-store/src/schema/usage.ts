@@ -227,9 +227,11 @@ export const modelUsageMaintenance = pgTable(
 );
 
 /**
- * The spend limits an admin sets (LU-2): one row per level, and per workspace or user for the
- * levels that name one. An amount is micros of the Customer Rate Card's currency; null is no
- * limit. A row of one workspace or user replaces the default as a whole and goes with them.
+ * The spend limits an admin sets (LU-2): one row per level, and per workspace, user or role for
+ * the levels that name one. An amount is micros of the Customer Rate Card's currency; null is no
+ * limit. A row of one workspace or user replaces the default as a whole and goes with them. A
+ * role's row (LIMIT-ROLE-1) names a built-in role or a custom one, which has no row of its own
+ * until edited, so no key holds it; deleting a custom role deletes its row.
  */
 export const usageSpendLimits = pgTable(
   "usage_spend_limits",
@@ -238,6 +240,7 @@ export const usageSpendLimits = pgTable(
     level: text("level").$type<UsageSpendLimitLevel>().notNull(),
     userId: text("user_id"),
     collaborationWorkspaceId: text("collaboration_workspace_id"),
+    roleId: text("role_id"),
     dailyLimitMicros: bigint("daily_limit_micros", { mode: "number" }),
     monthlyLimitMicros: bigint("monthly_limit_micros", { mode: "number" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
@@ -245,10 +248,10 @@ export const usageSpendLimits = pgTable(
     updatedBy: text("updated_by")
   },
   (table) => [
-    uniqueIndex("usage_spend_limits_level_idx").on(
+    uniqueIndex("usage_spend_limits_target_idx").on(
       table.clientInstanceId,
       table.level,
-      sql`coalesce(${table.userId}, ${table.collaborationWorkspaceId}, '')`
+      sql`coalesce(${table.userId}, ${table.collaborationWorkspaceId}, ${table.roleId}, '')`
     ),
     foreignKey({
       name: "usage_spend_limits_user_fk",
@@ -263,7 +266,8 @@ export const usageSpendLimits = pgTable(
     check(
       "usage_spend_limits_target_check",
       sql`(${table.level} = 'user') = (${table.userId} is not null)
-        and (${table.level} = 'workspace') = (${table.collaborationWorkspaceId} is not null)`
+        and (${table.level} = 'workspace') = (${table.collaborationWorkspaceId} is not null)
+        and (${table.level} = 'role') = (${table.roleId} is not null)`
     ),
     check(
       "usage_spend_limits_amount_check",

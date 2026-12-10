@@ -1520,6 +1520,20 @@
       "when": 1796722316163,
       "tag": "0216_private_parts",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1796893322506,
+      "tag": "0217_usage_role_spend_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1796893326766,
+      "tag": "0218_usage_role_spend_limits_index",
+      "breakpoints": true
     }
   ]
 }

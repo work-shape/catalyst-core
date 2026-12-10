@@ -527,6 +527,18 @@ export function connectionUseDeniedSentence(displayName: string | undefined): st
 }
 
 /**
+ * Why a call made in a workspace a shared Connection is not available in was refused
+ * (CONN-ACCESS-1): its "Available in" decides where it is used, whoever calls.
+ */
+export function connectionNotAvailableHereSentence(displayName: string | undefined): string {
+  return `${capitalized(connectionInSentence(displayName))} is not available in this workspace. Nothing is wrong with the connection, and trying again will not help. An administrator can add the workspace under "Available in" on the connection's page.`;
+}
+
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
  * The error a call of a Connection operation ends with: the code of the reason, the sentence
  * as its message and the reason as `details.reason`. The message reaches the caller whatever
  * the status, since it is the platform's own.

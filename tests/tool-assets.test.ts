@@ -232,7 +232,7 @@ describe("the operation of a published tool", () => {
     expect(await resolveMany([operationName])).toEqual([]);
     const inTransaction = storeOf(record());
     const found = await resolveMany([operationName], {
-      configAssets: inTransaction,
+      configAssets: { ...inTransaction, listAgentAvailability: async () => new Map() },
       connections: { getConnectionState: async () => undefined },
       dataStores: { getDataStore: async () => undefined }
     });

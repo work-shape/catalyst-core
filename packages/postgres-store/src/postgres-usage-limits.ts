@@ -1,10 +1,11 @@
 import { sql as drizzleSql } from "drizzle-orm";
-import type {
-  UsageSpendAmounts,
-  UsageSpendCounter,
-  UsageSpendLimitLevel,
-  UsageSpendLimitRecord,
-  UsageSpendLimitStore
+import {
+  ownSpendLimit,
+  type UsageSpendAmounts,
+  type UsageSpendCounter,
+  type UsageSpendLimitLevel,
+  type UsageSpendLimitRecord,
+  type UsageSpendLimitStore
 } from "@work-shape/catalyst-core";
 import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
@@ -17,6 +18,7 @@ type LimitRow = {
   level: UsageSpendLimitLevel;
   user_id: string | null;
   collaboration_workspace_id: string | null;
+  role_id: string | null;
   daily_limit_micros: string | number | null;
   monthly_limit_micros: string | number | null;
   updated_at: string | Date;
@@ -33,7 +35,8 @@ function amountsOf(row: Pick<LimitRow, "daily_limit_micros" | "monthly_limit_mic
 /**
  * The limits one call is held against, in one statement: the instance's, the shared workspace
  * the call names or its conversation lies in, and the user's, each with its own value before
- * the default. A workspace that is being deleted or is personal has no limit.
+ * the default, and the user's roles between the two (`ownSpendLimit`). A workspace that is
+ * being deleted or is personal has no limit.
  */
 async function readSpendLimits(
   db: PostgresConnection,
@@ -65,7 +68,11 @@ async function readSpendLimits(
         or (l.level = 'workspace_default' and exists (select 1 from workspace))
         or (l.level = 'workspace' and l.collaboration_workspace_id = (select id from workspace))
         or (l.level = 'user_default' and ${input.userId ?? null}::text is not null)
-        or (l.level = 'user' and l.user_id = ${input.userId ?? null}))
+        or (l.level = 'user' and l.user_id = ${input.userId ?? null})
+        or (l.level = 'role' and l.role_id in (
+          select jsonb_array_elements_text(u.roles) from product_users u
+          where u.client_instance_id = ${input.clientInstanceId}
+            and u.id = ${input.userId ?? null})))
     union all
     -- The workspace alone, so it is named where no limit of it is set.
     select null, null, null, id from workspace
@@ -77,7 +84,14 @@ async function readSpendLimits(
   const workspaceId = rows.find((row) => row.workspace_id !== null)?.workspace_id ?? undefined;
   const instance = of("instance");
   const workspace = of("workspace") ?? of("workspace_default");
-  const user = input.userId === undefined ? undefined : (of("user") ?? of("user_default"));
+  const user =
+    input.userId === undefined
+      ? undefined
+      : ownSpendLimit({
+          own: of("user"),
+          roles: rows.filter((row) => row.level === "role").map(amountsOf),
+          userDefault: of("user_default")
+        });
   return {
     ...(instance ? { instance } : {}),
     ...(workspaceId === undefined
@@ -92,14 +106,14 @@ async function listSpendLimits(
   input: Parameters<Store["listSpendLimits"]>[0]
 ): Promise<UsageSpendLimitRecord[]> {
   const rows = await db.execute<LimitRow>(drizzleSql`
-    select level, user_id, collaboration_workspace_id, daily_limit_micros, monthly_limit_micros,
-      updated_at, updated_by
+    select level, user_id, collaboration_workspace_id, role_id, daily_limit_micros,
+      monthly_limit_micros, updated_at, updated_by
     from ${usageSpendLimits}
     where client_instance_id = ${input.clientInstanceId}
-    order by level, coalesce(user_id, collaboration_workspace_id, '')
+    order by level, coalesce(user_id, collaboration_workspace_id, role_id, '')
   `);
   return rows.map((row) => {
-    const targetId = row.user_id ?? row.collaboration_workspace_id ?? undefined;
+    const targetId = row.user_id ?? row.collaboration_workspace_id ?? row.role_id ?? undefined;
     return {
       level: row.level,
       ...(targetId === undefined ? {} : { targetId }),
@@ -121,8 +135,9 @@ async function setSpendLimit(
 ): ReturnType<Store["setSpendLimit"]> {
   const userId = input.level === "user" ? (input.targetId ?? null) : null;
   const workspaceId = input.level === "workspace" ? (input.targetId ?? null) : null;
-  const target = drizzleSql`coalesce(user_id, collaboration_workspace_id, '') = ${
-    userId ?? workspaceId ?? ""
+  const roleId = input.level === "role" ? (input.targetId ?? null) : null;
+  const target = drizzleSql`coalesce(user_id, collaboration_workspace_id, role_id, '') = ${
+    userId ?? workspaceId ?? roleId ?? ""
   }`;
   return db.transaction(async (tx) => {
     const [before] = await tx.execute<
@@ -141,14 +156,16 @@ async function setSpendLimit(
     } else {
       await tx.execute(drizzleSql`
         insert into ${usageSpendLimits} (
-          client_instance_id, level, user_id, collaboration_workspace_id,
+          client_instance_id, level, user_id, collaboration_workspace_id, role_id,
           daily_limit_micros, monthly_limit_micros, updated_at, updated_by
         ) values (
-          ${input.clientInstanceId}, ${input.level}, ${userId}, ${workspaceId},
+          ${input.clientInstanceId}, ${input.level}, ${userId}, ${workspaceId}, ${roleId},
           ${input.limits.dailyMicros ?? null}::bigint, ${input.limits.monthlyMicros ?? null}::bigint,
           now(), ${input.updatedBy ?? null}
         )
-        on conflict (client_instance_id, level, (coalesce(user_id, collaboration_workspace_id, '')))
+        on conflict (
+          client_instance_id, level, (coalesce(user_id, collaboration_workspace_id, role_id, ''))
+        )
         do update set
           daily_limit_micros = excluded.daily_limit_micros,
           monthly_limit_micros = excluded.monthly_limit_micros,

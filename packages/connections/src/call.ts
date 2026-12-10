@@ -10,7 +10,6 @@ import {
   EGRESS_UNRESOLVED,
   signInSecretSubject,
   connectionCallError,
-  connectionCallsArePersonal,
   connectionCallFailure,
   connectionCallReasonOf,
   CONNECTION_CONVERSATION_FILE_MAX_BYTES,
@@ -42,6 +41,7 @@ import {
   type StoredConnection
 } from "./connection-reads";
 import { sharedChatCallOf } from "./shared-chats";
+import { callsArePersonal } from "./access-rules";
 import { takesOwnSecret, type OpenConnectorContextInput } from "./connector-context";
 import { connectorTimeLimitMs, invokeConnector, lacksScope } from "./invoke";
 import { ownTokenRefusedError, refuseOwnToken } from "./own-secret-refusal";
@@ -968,8 +968,9 @@ async function call(
     return found;
   };
   const first = await read();
-  // A personal connection, or a type whose results are its caller's alone (`privateResults`).
-  if (connectionCallsArePersonal(first.connection.config, first.type)) {
+  // A personal connection, or a type whose results are its caller's alone (`privateResults`),
+  // which a workspace mailbox is not (CONN-ACCESS-1).
+  if (callsArePersonal({ ...first.connection, type: first.type })) {
     await requirePersonalConnectionContext({
       ...deps,
       modelRoutes: context.runtime.modelRoutes,
@@ -1026,7 +1027,7 @@ async function call(
           // Egress first, then the credential: `openConnectorContext` keeps that order.
           return session.open({
             ...(test === undefined ? {} : { test }),
-            ...(connectionCallsArePersonal(connection.config, type)
+            ...(callsArePersonal({ ...connection, type })
               ? {
                   personalCall: async () => {
                     const admitted = await requirePersonalConnectionContext({

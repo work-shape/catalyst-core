@@ -37,8 +37,12 @@ export const usageLimits = defineTranslations({
     "limits.usersDescription":
       "All of one person's own messages, in every workspace. Titles and checks the product adds do not count.",
     "limits.userDefault": "Every user",
+    "limits.roles": "Roles",
+    "limits.rolesDescription":
+      "The limit of each person who holds the role and has no value of their own. With several roles, the highest applies; with none set, Every user.",
     "limits.pickWorkspace": "Workspace",
     "limits.pickUser": "User",
+    "limits.pickRole": "Role",
     "limits.pickPlaceholder": "Choose…",
     "limits.unknownTarget": "No longer here",
     "limits.near": "Near a limit",
@@ -117,8 +121,12 @@ export const usageLimits = defineTranslations({
     "limits.usersDescription":
       "Alle eigenen Nachrichten einer Person, in jedem Arbeitsbereich. Titel und Prüfungen, die das Produkt hinzufügt, zählen nicht.",
     "limits.userDefault": "Jede Person",
+    "limits.roles": "Rollen",
+    "limits.rolesDescription":
+      "Das Limit jeder Person mit dieser Rolle, die keinen eigenen Wert hat. Bei mehreren Rollen gilt der höchste Wert; ist keiner gesetzt, gilt „Jede Person“.",
     "limits.pickWorkspace": "Arbeitsbereich",
     "limits.pickUser": "Person",
+    "limits.pickRole": "Rolle",
     "limits.pickPlaceholder": "Auswählen…",
     "limits.unknownTarget": "Nicht mehr vorhanden",
     "limits.near": "Nahe am Limit",
