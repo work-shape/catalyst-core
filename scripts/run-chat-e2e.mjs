@@ -245,18 +245,8 @@ async function prepareConfig() {
 async function buildRequiredPackages() {
   for (const [relativePackageDir, scriptName] of requiredBuilds) {
     const packageDir = resolve(repoRoot, relativePackageDir);
-    const packageJson = JSON.parse(await readFile(resolve(packageDir, "package.json"), "utf8"));
-    const script = packageJson.scripts?.[scriptName];
-    if (typeof script !== "string") {
-      throw new Error(`Missing ${scriptName} script in ${relativePackageDir}`);
-    }
-
-    const [command, ...args] = script.trim().split(/\s+/u);
-    if (command !== "tsup") {
-      throw new Error(`Expected ${relativePackageDir} ${scriptName} to use tsup, got: ${script}`);
-    }
-
-    await run(localBin(command), args, {
+    // Package builds also generate artifacts required by the server, such as OpenAPI and docs.
+    await run("pnpm", ["run", scriptName], {
       cwd: packageDir,
       label: `${relativePackageDir}:${scriptName}`
     });
