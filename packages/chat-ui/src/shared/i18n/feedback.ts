@@ -39,7 +39,13 @@ export const feedback = defineTranslations({
     "feedback.reviewHeadingWorkflow": "Feedback on a result of {agent}",
     "feedback.resultAction": "Feedback on this result",
     "feedback.resultHint": "The people who build this Workflow read it, with your name.",
-    "feedback.markHandled": "Mark handled"
+    "feedback.markHandled": "Mark handled",
+    "feedback.reviewHeadingGeneral": "General feedback",
+    "feedback.sentFrom": "Sent from: {screen}",
+    "feedback.sentByAgent": "Via the agent {agent} from the conversation {title}",
+    "feedback.generalAction": "Send feedback",
+    "feedback.generalDescription": "What stands out, what is missing? We read every message.",
+    "feedback.generalThanks": "Thanks, we got it."
   },
   de: {
     "feedback.action": "Feedback",
@@ -81,6 +87,12 @@ export const feedback = defineTranslations({
     "feedback.reviewHeadingWorkflow": "Feedback zu einem Ergebnis von {agent}",
     "feedback.resultAction": "Feedback zu diesem Ergebnis",
     "feedback.resultHint": "Die Personen, die diesen Workflow bauen, lesen es mit deinem Namen.",
-    "feedback.markHandled": "Als erledigt markieren"
+    "feedback.markHandled": "Als erledigt markieren",
+    "feedback.reviewHeadingGeneral": "Allgemeines Feedback",
+    "feedback.sentFrom": "Gesendet von: {screen}",
+    "feedback.sentByAgent": "Über den Agenten {agent} aus der Unterhaltung {title}",
+    "feedback.generalAction": "Feedback senden",
+    "feedback.generalDescription": "Was fällt dir auf, was fehlt dir? Wir lesen jede Nachricht.",
+    "feedback.generalThanks": "Danke, ist angekommen."
   }
 });

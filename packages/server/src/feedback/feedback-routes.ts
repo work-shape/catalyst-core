@@ -26,6 +26,12 @@ export function registerFeedbackRoutes(route: Route, options: ResolvedChatServer
     id: feedbackId
   });
 
+  route.operation(apiOperations["feedback.send_general"], {
+    defaultPolicy: "allow",
+    authorize: authorizeAuthor,
+    execute: (input, context) => workflow.sendGeneral(context, input)
+  });
+
   route.operation(apiOperations["feedback.list_own"], {
     authorize: authorizeAuthor,
     resource: conversation,

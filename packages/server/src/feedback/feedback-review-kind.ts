@@ -36,11 +36,13 @@ import { z } from "zod";
 const payloadSchema = z
   .object({
     feedbackId: z.string().min(1),
+    subjectKind: z.literal("general").optional(),
     /** What the item is about, as a reviewer with the right on some assets only finds it. */
     subject: z
       .union([
         z.object({ agentAssetId: z.string().min(1) }).strict(),
-        z.object({ assetId: z.string().min(1) }).strict()
+        z.object({ assetId: z.string().min(1) }).strict(),
+        z.object({ general: z.literal(true) }).strict()
       ])
       .optional(),
     agentName: z.string().min(1).optional(),
@@ -54,9 +56,18 @@ const payloadSchema = z
       .strict()
       .optional()
   })
-  .refine((payload) => (payload.agentName === undefined) !== (payload.about === undefined), {
-    message: "A feedback item names an agent or another asset"
-  });
+  .refine(
+    (payload) =>
+      payload.subjectKind === "general"
+        ? payload.agentName === undefined &&
+          payload.about === undefined &&
+          payload.subject !== undefined &&
+          "general" in payload.subject
+        : (payload.agentName === undefined) !== (payload.about === undefined),
+    {
+      message: "A feedback item names an agent or another asset"
+    }
+  );
 
 export type FeedbackReviewPayload = z.infer<typeof payloadSchema>;
 
@@ -89,6 +100,9 @@ function reviewSubjectOf(asset: Pick<FeedbackAsset, "kind" | "id">): JsonObject 
 }
 
 export function feedbackReviewPayload(record: FeedbackRecord): FeedbackReviewPayload {
+  if (record.subjectKind === "general") {
+    return { feedbackId: record.id, subjectKind: "general", subject: { general: true } };
+  }
   const { asset } = record;
   const subject = reviewSubjectOf(asset);
   const payload = {
@@ -111,9 +125,16 @@ export function feedbackReviewPayload(record: FeedbackRecord): FeedbackReviewPay
 }
 
 /** The asset an item's payload is about. */
-function payloadAsset(payload: FeedbackReviewPayload): Omit<FeedbackAsset, "revision"> {
+function payloadAsset(payload: FeedbackReviewPayload): Omit<FeedbackAsset, "revision"> | undefined {
+  if (payload.subjectKind === "general") return undefined;
   const subject = payload.subject;
-  const id = subject ? ("agentAssetId" in subject ? subject.agentAssetId : subject.assetId) : "";
+  const id = subject
+    ? "agentAssetId" in subject
+      ? subject.agentAssetId
+      : "assetId" in subject
+        ? subject.assetId
+        : ""
+    : "";
   if (payload.about) {
     return {
       kind: payload.about.kind,
@@ -188,12 +209,14 @@ export function feedbackEventIds(record: FeedbackRecord): JsonObject {
   return {
     feedbackId: record.id,
     subjectKind: record.subjectKind,
-    ...(asset.kind === "agent"
+    ...(asset?.kind === "agent"
       ? { agentName: asset.name, ...(asset.id ? { agentAssetId: asset.id } : {}) }
-      : {
-          ...(asset.kind === "app" ? { appName: asset.name } : { workflowName: asset.name }),
-          ...(asset.id ? { assetId: asset.id } : {})
-        }),
+      : asset
+        ? {
+            ...(asset.kind === "app" ? { appName: asset.name } : { workflowName: asset.name }),
+            ...(asset.id ? { assetId: asset.id } : {})
+          }
+        : {}),
     ...(record.workflowRunId ? { workflowRunId: record.workflowRunId } : {}),
     ...(record.workspaceId ? { workspaceId: record.workspaceId } : {})
   };
@@ -206,19 +229,23 @@ function feedbackReviewPreview(
   assetDisplayName?: string
 ): JsonObject {
   const { asset } = record;
-  const about = {
-    name: asset.name,
-    ...(assetDisplayName ? { displayName: assetDisplayName } : {}),
-    ...(asset.id ? { assetId: asset.id } : {}),
-    ...(asset.revision === undefined ? {} : { revision: asset.revision }),
-    ...(asset.workspaceId ? { workspaceId: asset.workspaceId } : {})
-  };
+  const about = asset
+    ? {
+        name: asset.name,
+        ...(assetDisplayName ? { displayName: assetDisplayName } : {}),
+        ...(asset.id ? { assetId: asset.id } : {}),
+        ...(asset.revision === undefined ? {} : { revision: asset.revision }),
+        ...(asset.workspaceId ? { workspaceId: asset.workspaceId } : {})
+      }
+    : undefined;
   return {
     feedbackId: record.id,
     subjectKind: record.subjectKind,
     // The agent of an answer, where an interface of LU-4 reads it, and what it is about.
-    ...(asset.kind === "agent" ? { agent: about } : {}),
-    about: { kind: asset.kind, ...about },
+    ...(asset?.kind === "agent" ? { agent: about } : {}),
+    ...(asset ? { about: { kind: asset.kind, ...about } } : {}),
+    ...(record.from ? { from: record.from } : {}),
+    ...(record.sentByAgent ? { sentByAgent: record.sentByAgent } : {}),
     ...(record.workflowRunId ? { workflowRunId: record.workflowRunId } : {}),
     author: {
       id: record.authorUserId,
@@ -263,12 +290,17 @@ export function createFeedbackReviewHandler(
     kind: FEEDBACK_REVIEW_KIND,
     hiddenFromRequester: true,
     requiredPermission: FEEDBACK_REVIEW_ACTION,
-    resourceOf: (payload) => feedbackAssetResource(payloadAsset(payload)),
+    resourceOf: (payload) => {
+      const asset = payloadAsset(payload);
+      return asset ? feedbackAssetResource(asset) : {};
+    },
     async reviewableSubjects(access) {
       const reviewed = await reviewedAssets(deps, access);
-      return reviewed
+      const subjects = reviewed
         .map(reviewSubjectOf)
         .filter((subject): subject is JsonObject => subject !== undefined);
+      if (access.authorize(FEEDBACK_REVIEW_ACTION).allowed) subjects.push({ general: true });
+      return subjects;
     },
     validate: (payload) => payloadSchema.parse(payload),
     async preview(payload, context) {
@@ -277,16 +309,20 @@ export function createFeedbackReviewHandler(
         const asset = payloadAsset(payload);
         return {
           feedbackId: payload.feedbackId,
-          ...(asset.kind === "agent" ? { agent: { name: asset.name } } : {}),
-          about: { kind: asset.kind, name: asset.name },
+          ...(asset?.kind === "agent" ? { agent: { name: asset.name } } : {}),
+          ...(asset
+            ? { about: { kind: asset.kind, name: asset.name } }
+            : { subjectKind: "general" }),
           gone: true
         };
       }
-      const asset = await deps.stores.configAssets.getConfigAsset({
-        clientInstanceId: deps.clientInstanceId,
-        kind: record.asset.kind,
-        name: record.asset.name
-      });
+      const asset = record.asset
+        ? await deps.stores.configAssets.getConfigAsset({
+            clientInstanceId: deps.clientInstanceId,
+            kind: record.asset.kind,
+            name: record.asset.name
+          })
+        : undefined;
       return feedbackReviewPreview(
         record,
         context.viewer?.inList ?? false,

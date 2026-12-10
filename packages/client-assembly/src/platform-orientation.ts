@@ -1,4 +1,7 @@
-import { SCHEDULED_START_TOOL_NAMES } from "@work-shape/catalyst-tool-execution";
+import {
+  SCHEDULED_START_TOOL_NAMES,
+  GENERAL_FEEDBACK_TOOL_NAME
+} from "@work-shape/catalyst-tool-execution";
 import { CATALYST_INTERNAL_AGENT_PROMPT } from "@work-shape/catalyst-agent-runtime";
 import {
   ASK_QUESTION_TOOL_NAME,
@@ -115,6 +118,7 @@ export function agentListableToolNames(enabledByRelease: Iterable<string>): stri
       ...PLATFORM_MODULE_TOOL_NAMES,
       "read_skill",
       ASK_QUESTION_TOOL_NAME,
+      GENERAL_FEEDBACK_TOOL_NAME,
       // Reach only the chat they are called in (RECALL-1), offered in every chat.
       ...HISTORY_TOOL_NAMES,
       // Reach the other chats of the project they are called in (RECALL-2).

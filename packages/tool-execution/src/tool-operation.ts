@@ -1,4 +1,5 @@
 import { SCHEDULED_START_TOOL_NAMES } from "./scheduled-start-tools";
+import { GENERAL_FEEDBACK_TOOL_NAME } from "./feedback-tool";
 import { previewDraft, previewToolDeps } from "./agent-preview";
 import { denialText, type ToolCallNames } from "./tool-refusal-text";
 import {
@@ -223,6 +224,7 @@ export function registerToolOperations(
     if (
       tool.name === DATA_STORE_DESCRIPTION_TOOL_NAME ||
       SCHEDULED_START_TOOL_NAMES.includes(tool.name) ||
+      tool.name === GENERAL_FEEDBACK_TOOL_NAME ||
       WORKFLOW_TEST_TOOL_NAMES.includes(tool.name) ||
       APP_TRY_TOOL_NAMES.includes(tool.name) ||
       tool.name === RUN_AGENT_TOOL_NAME ||

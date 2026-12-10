@@ -1,4 +1,12 @@
-import { CircleHelp, Languages, LogOut, Moon, Sun, UserRound } from "lucide-react";
+import {
+  CircleHelp,
+  Languages,
+  LogOut,
+  MessageSquareText,
+  Moon,
+  Sun,
+  UserRound
+} from "lucide-react";
 import type { ApiUser } from "@work-shape/catalyst-api-client";
 import {
   Avatar,
@@ -18,8 +26,8 @@ import type { ResolvedThemeMode } from "../../shared/theme";
 
 /**
  * The account menu in the rail's footer: who is signed in, the ways to the user's own Settings
- * pages, the theme switch, the way to the documentation and sign out. It opens upward, and to
- * the side of the collapsed rail.
+ * pages, the theme switch, general feedback, the way to the documentation and sign out. It
+ * opens upward, and to the side of the collapsed rail.
  */
 export function UserMenu({
   user,
@@ -30,6 +38,7 @@ export function UserMenu({
   onOpenProfile,
   onOpenLanguageAppearance,
   onToggleTheme,
+  onSendFeedback,
   onSignOut
 }: {
   user: ApiUser | undefined;
@@ -42,6 +51,8 @@ export function UserMenu({
   onOpenProfile: () => void;
   onOpenLanguageAppearance: () => void;
   onToggleTheme: () => void;
+  /** Opens general feedback. Without it, as with the module off, the menu has no such item. */
+  onSendFeedback?: (() => void) | undefined;
   onSignOut: () => void;
 }) {
   const { t } = useTranslation();
@@ -96,6 +107,19 @@ export function UserMenu({
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        {onSendFeedback ? (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                icon={<MessageSquareText aria-hidden="true" />}
+                onSelect={onSendFeedback}
+              >
+                {t("feedback.generalAction")}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         {docsUrl ? (
           <>
             <DropdownMenuGroup>

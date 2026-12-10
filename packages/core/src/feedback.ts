@@ -42,7 +42,7 @@ export const FEEDBACK_ASSET_KIND_OF = {
   message: "agent",
   app: "app",
   workflow_run: "workflow"
-} as const satisfies Record<FeedbackSubjectKind, FeedbackAssetKind>;
+} as const satisfies Record<Exclude<FeedbackSubjectKind, "general">, FeedbackAssetKind>;
 
 /**
  * The asset a comment is about, as its builders know it: the agent that wrote an answer, the
@@ -69,12 +69,25 @@ export interface FeedbackExchange {
   answer: string;
 }
 
-export interface FeedbackRecord {
+/** General feedback names its origin, rather than an asset it is about. */
+export type FeedbackSubject =
+  | {
+      subjectKind: Exclude<FeedbackSubjectKind, "general">;
+      asset: FeedbackAsset;
+      from?: never;
+      sentByAgent?: never;
+    }
+  | {
+      subjectKind: "general";
+      asset?: never;
+      from: { screen: string; path: string };
+      /** Set from the operation's agent origin, never from caller-supplied input. */
+      sentByAgent?: { name: string; displayName: string; conversationTitle: string };
+    };
+
+export type FeedbackRecord = FeedbackSubject & {
   id: FeedbackId;
   clientInstanceId: ClientInstanceId;
-  subjectKind: FeedbackSubjectKind;
-  /** The agent, the App or the Workflow the comment is about. */
-  asset: FeedbackAsset;
   /** The agent message. Empty once its conversation is deleted. */
   messageId?: string;
   /** References. They may point at something retention has deleted. */
@@ -97,13 +110,11 @@ export interface FeedbackRecord {
   approvalRequestId?: string;
   createdAt: ISODateString;
   updatedAt: ISODateString;
-}
+};
 
-export interface CreateFeedbackInput {
+export type CreateFeedbackInput = FeedbackSubject & {
   id: FeedbackId;
   clientInstanceId: ClientInstanceId;
-  subjectKind: FeedbackSubjectKind;
-  asset: FeedbackAsset;
   messageId?: string;
   conversationId?: string;
   agentRunId?: string;
@@ -112,7 +123,7 @@ export interface CreateFeedbackInput {
   authorUserId: string;
   text: string;
   exchange?: FeedbackExchange;
-}
+};
 
 /** A comment as retention and account deletion remove it: with its Inbox item. */
 export interface FeedbackRemoval {
@@ -143,6 +154,8 @@ export interface FeedbackStore {
   listFeedback(input: {
     clientInstanceId: ClientInstanceId;
     assetIds?: readonly string[];
+    /** Includes general comments when narrowing assets; only instance reviewers may set it. */
+    includeGeneral?: boolean;
     agentName?: string;
     state?: FeedbackState;
     page?: StorePage;

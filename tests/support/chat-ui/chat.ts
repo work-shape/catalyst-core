@@ -19,3 +19,4 @@ export {
   orderInboxItems
 } from "../../../packages/chat-ui/src/chat/inbox";
 export { signInRefusal } from "../../../packages/chat-ui/src/chat/login-panel";
+export { GeneralFeedbackDialog } from "../../../packages/chat-ui/src/chat/feedback/general-feedback";

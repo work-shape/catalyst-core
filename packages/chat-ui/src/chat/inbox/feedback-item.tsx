@@ -1,6 +1,12 @@
 import type { ApprovalRequestView } from "@work-shape/catalyst-api-client";
 import { FEEDBACK_ASSET_KINDS, type FeedbackAssetKind } from "@work-shape/catalyst-core";
-import { Badge, Disclosure, DisclosureContent, DisclosureTrigger } from "@work-shape/catalyst-ui";
+import {
+  Badge,
+  Button,
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger
+} from "@work-shape/catalyst-ui";
 import { RouteLink } from "../../studio/route-link";
 import { AGENTS_BUILD_PATH } from "../../shared/build-route";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
@@ -10,12 +16,17 @@ import { useApprovalRevisionHost, type InboxPlaces } from "../approvals/approval
 // A comment in its reviewer's Inbox: on an agent's answer (LU-4), on an App or on the result of
 // a Workflow run (LU-6). What the author wrote, a workflow's summary beside it where one exists,
 // what it is about and its revision, the date, the author, and for an answer the question and
-// the answer where the author included them. Its one answer is "mark handled", with an
-// optional note.
+// the answer where the author included them. General feedback is about no asset: it names the
+// screen it was sent from, and the agent where one sent it for the person. Its one answer is
+// "mark handled", with an optional note.
 
 export interface FeedbackPreview {
-  /** The agent, App or Workflow the comment is about. */
-  about: { kind: FeedbackAssetKind; name: string; displayName?: string; revision?: number };
+  /** The agent, App or Workflow the comment is about. General feedback is about none. */
+  about?: { kind: FeedbackAssetKind; name: string; displayName?: string; revision?: number };
+  /** Where general feedback was sent from: the screen as the person read it, and its path. */
+  from?: { screen: string; path: string };
+  /** The agent that sent general feedback for the person, and the conversation it did so in. */
+  sentByAgent?: { displayName: string; conversationTitle: string; conversationId?: string };
   /** The workspace the asset or the comment belongs to, where there is one. */
   workspaceId?: string;
   /** The run whose result a comment on a Workflow is about. */
@@ -59,12 +70,31 @@ function parseAbout(preview: Record<string, unknown>) {
 /** The comment of an item's preview, or nothing where the preview is not one. */
 export function parseFeedbackPreview(preview: unknown): FeedbackPreview | undefined {
   if (!isRecord(preview)) return undefined;
-  const parsed = parseAbout(preview);
+  const general = preview.subjectKind === "general";
+  const parsed = general ? { about: undefined, workspaceId: undefined } : parseAbout(preview);
   if (!parsed) return undefined;
+  const from = general && isRecord(preview.from) ? preview.from : undefined;
+  const agent = general && isRecord(preview.sentByAgent) ? preview.sentByAgent : undefined;
   const summary = isRecord(preview.annotation) ? preview.annotation : undefined;
   const exchange = isRecord(preview.exchange) ? preview.exchange : undefined;
   return {
-    about: parsed.about,
+    ...(parsed.about ? { about: parsed.about } : {}),
+    ...(from && typeof from.screen === "string" && typeof from.path === "string"
+      ? { from: { screen: from.screen, path: from.path } }
+      : {}),
+    ...(agent &&
+    typeof agent.displayName === "string" &&
+    typeof agent.conversationTitle === "string"
+      ? {
+          sentByAgent: {
+            displayName: agent.displayName,
+            conversationTitle: agent.conversationTitle,
+            ...(typeof preview.conversationId === "string"
+              ? { conversationId: preview.conversationId }
+              : {})
+          }
+        }
+      : {}),
     ...(parsed.workspaceId ? { workspaceId: parsed.workspaceId } : {}),
     ...(typeof preview.workflowRunId === "string" ? { workflowRunId: preview.workflowRunId } : {}),
     ...(typeof preview.text === "string" ? { text: preview.text } : {}),
@@ -84,12 +114,13 @@ export function parseFeedbackPreview(preview: unknown): FeedbackPreview | undefi
 }
 
 /** The name of what the comment is about, as people read it. */
-export function feedbackAboutLabel(preview: FeedbackPreview): string {
-  return preview.about.displayName ?? preview.about.name;
+export function feedbackAboutLabel(preview: FeedbackPreview): string | undefined {
+  return preview.about?.displayName ?? preview.about?.name;
 }
 
 /** The heading of the item: which kind of thing the comment is about. */
 export function feedbackHeadingKey(preview: FeedbackPreview): TranslationKey {
+  if (!preview.about) return "feedback.reviewHeadingGeneral";
   return preview.about.kind === "app"
     ? "feedback.reviewHeadingApp"
     : preview.about.kind === "workflow"
@@ -107,6 +138,7 @@ function aboutLink(
   places: InboxPlaces | undefined
 ): { route: WorkspaceRoute; label: TranslationKey } | undefined {
   const { about, workspaceId } = preview;
+  if (!about) return undefined;
   if (about.kind === "agent") {
     return {
       route: { kind: "build-asset", assetKind: AGENTS_BUILD_PATH, name: about.name },
@@ -159,9 +191,13 @@ export function FeedbackBody({ item }: { item: ApprovalRequestView }) {
   }
   // The head of the item says who wrote it and when; the revision is the asset's at the time.
   const link = aboutLink(feedback, host?.places);
+  const { from, sentByAgent } = feedback;
+  // A conversation is private to the person who wrote in it, so only they are led there.
+  const ownConversationId =
+    host && item.requestedBy.id === host.currentUserId ? sentByAgent?.conversationId : undefined;
   return (
     <div className="grid min-w-0 gap-4" data-testid="inbox-feedback">
-      {feedback.about.revision === undefined ? null : (
+      {feedback.about?.revision === undefined ? null : (
         <p className="text-caption text-muted-foreground">
           {t("feedback.revision", { revision: feedback.about.revision })}
         </p>
@@ -169,6 +205,39 @@ export function FeedbackBody({ item }: { item: ApprovalRequestView }) {
       <blockquote className="min-w-0 border-l-2 pl-3 whitespace-pre-wrap break-words">
         {feedback.text}
       </blockquote>
+      {from || sentByAgent ? (
+        <div
+          className="grid min-w-0 gap-1 text-caption text-muted-foreground"
+          data-testid="inbox-feedback-origin"
+        >
+          {from ? (
+            <p className="min-w-0 break-words">
+              {t("feedback.sentFrom", { screen: from.screen })}{" "}
+              <span className="break-all">{from.path}</span>
+            </p>
+          ) : null}
+          {sentByAgent ? (
+            <p className="min-w-0 break-words">
+              {t("feedback.sentByAgent", {
+                agent: sentByAgent.displayName,
+                title: sentByAgent.conversationTitle
+              })}
+            </p>
+          ) : null}
+          {ownConversationId ? (
+            <div>
+              <Button
+                size="sm"
+                variant="link"
+                className="px-0"
+                onClick={() => host?.openConversation(ownConversationId)}
+              >
+                {t("inbox.openConversation")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {feedback.summary ? (
         <div className="grid min-w-0 gap-1.5" data-testid="inbox-feedback-summary">
           <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
@@ -193,7 +262,7 @@ export function FeedbackBody({ item }: { item: ApprovalRequestView }) {
             <ExchangePart label={t("feedback.answer")} text={feedback.exchange.answer} />
           </DisclosureContent>
         </Disclosure>
-      ) : feedback.about.kind === "agent" ? (
+      ) : feedback.about?.kind === "agent" ? (
         <p className="text-caption text-muted-foreground">{t("feedback.noExchange")}</p>
       ) : null}
       {link ? (

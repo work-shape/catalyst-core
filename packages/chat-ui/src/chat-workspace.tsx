@@ -97,6 +97,7 @@ import { ClientBrandingHeader, mailBrandFrom } from "./chat/workspace/client-bra
 import { ConversationPalette } from "./chat/workspace/conversation-palette";
 import { RouteNotFound } from "./chat/workspace/route-not-found";
 import { UserMenu } from "./chat/workspace/user-menu";
+import { GeneralFeedbackDialog, generalFeedbackOffered } from "./chat/feedback/general-feedback";
 import {
   ConfigCheckPanel,
   ClosedWorkspaceLinkBanner,
@@ -241,6 +242,7 @@ function ChatWorkspaceContent({
   // "Chat" beside an agent's page with a draft opens Try on the draft: the two are one.
   const openDockChat = agentTry.chat ?? model.dockChat.open;
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [generalFeedbackOpen, setGeneralFeedbackOpen] = useState(false);
   // A conversation's menu asked to move it into a project or out of one (PRJ-1).
   const [projectChange, setProjectChange] = useState<ProjectChange>();
   const [passwordSetupToken, setPasswordSetupToken] = useState(readPasswordSetupToken);
@@ -564,6 +566,14 @@ function ChatWorkspaceContent({
         model.auth.openSettings("language-appearance");
       }}
       onToggleTheme={model.config.toggleTheme}
+      onSendFeedback={
+        generalFeedbackOffered(model.config.config)
+          ? () => {
+              model.chrome.closeSidebarDrawer();
+              setGeneralFeedbackOpen(true);
+            }
+          : undefined
+      }
       onSignOut={model.auth.signOut}
     />
   );
@@ -1407,6 +1417,18 @@ function ChatWorkspaceContent({
             }
           }}
           onClose={() => setPaletteOpen(false)}
+        />
+        <GeneralFeedbackDialog
+          open={generalFeedbackOpen}
+          // A conversation is named as the agent names it when it sends feedback for the person.
+          screen={
+            onStartPage
+              ? t("nav.newChat")
+              : onChatRoute
+                ? chat.selectedConversationTitle
+                : undefined
+          }
+          onClose={() => setGeneralFeedbackOpen(false)}
         />
       </UiRoot>
     </TranslationProvider>

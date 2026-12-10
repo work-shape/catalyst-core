@@ -1,5 +1,7 @@
 import {
   createScheduledStartTools,
+  createGeneralFeedbackTool,
+  GENERAL_FEEDBACK_TOOL_NAME,
   createDataStoreDescriptionTool,
   createDataStoreUseTool,
   DATA_STORE_USE_VERBS,
@@ -709,6 +711,7 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         ...(input.hasTool(WRITE_FILE_TOOL) ? [HTML_TO_PDF_TOOL_NAME] : []),
         ...(folder ? PROJECT_FOLDER_TOOLS : []),
         ASK_QUESTION_TOOL_NAME,
+        GENERAL_FEEDBACK_TOOL_NAME,
         // Every chat's agent reaches what fell out of its context (RECALL-1); a subagent's or
         // a Workflow step's thread is no chat and holds what its own run sent.
         ...(conversation.kind === "chat" ? HISTORY_TOOL_NAMES : []),
@@ -1187,6 +1190,7 @@ export function createPlatformTools(
       createKnowledgeAddFilesTool(),
       createRunAgentTool(),
       createAskQuestionTool(),
+      createGeneralFeedbackTool(),
       createConversationRenameTool(platformAssets.calls),
       ...createHistoryTools(platformAssets.calls),
       ...createProjectConversationTools(platformAssets.calls),
