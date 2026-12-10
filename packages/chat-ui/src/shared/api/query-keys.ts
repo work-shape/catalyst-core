@@ -149,6 +149,7 @@ export function createQueryKeys(apiBaseUrl: string) {
     },
     /** The policy of every operation and the admin's settings (OP-2), for `policy.manage`. */
     policies: () => ["policies", apiBaseUrl] as const,
+    executionProfiles: () => ["execution-profiles", apiBaseUrl] as const,
     /** The signed-in person's own confirmation settings (OP-6). */
     ownOperationSettings: () => ["own-operation-settings", apiBaseUrl] as const,
     /** The skills of the signed-in person's Personal Workspace and their switch for own chats. */

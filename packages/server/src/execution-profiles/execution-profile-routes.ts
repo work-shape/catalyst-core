@@ -88,12 +88,22 @@ export function registerExecutionProfileRoutes(route: Route, options: ChatServer
   };
 
   route.operation(apiOperations["execution_profiles.list"], {
-    execute: async () => ({
-      items: [
-        standardExecutionProfile(need()),
-        ...(await stores.executionProfiles.listExecutionProfiles({ clientInstanceId }))
-      ].map(view)
-    })
+    execute: async () => {
+      const current = need();
+      return {
+        items: [
+          standardExecutionProfile(current),
+          ...(await stores.executionProfiles.listExecutionProfiles({ clientInstanceId }))
+        ].map(view),
+        // What a screen says before a profile is written: the images to choose from, and
+        // whether a profile with network is refused or runs without the sandboxed runtime.
+        release: {
+          images: [...current.images],
+          networkWithoutSandboxedRuntime: current.networkWithoutSandboxedRuntime === true,
+          ...(current.networkRefusal ? { networkRefusal: current.networkRefusal } : {})
+        }
+      };
+    }
   });
 
   route.operation(apiOperations["execution_profiles.get"], {

@@ -1,5 +1,6 @@
 import {
   canManageApiAccess,
+  canManageExecutionProfiles,
   canManagePolicies,
   canManageServicePrincipals,
   canManageSpendLimits,
@@ -12,6 +13,7 @@ import type { ChatShellAdministration } from "../../shared/page-definition";
 import { AccessPage } from "./pages/access";
 import { ApiAccessPage } from "./pages/api-access";
 import { AuditPage } from "./pages/audit";
+import { ExecutionProfilesPage } from "./pages/execution-profiles";
 import { InfrastructurePage } from "./pages/infrastructure";
 import { resolveBuildRights } from "../../shared/build-rights";
 import { BuildPage } from "./pages/build";
@@ -76,6 +78,16 @@ export const administration: ChatShellAdministration = {
       labelKey: "settings.policies",
       visible: (viewer) => canManagePolicies(viewer.platform),
       component: PoliciesPage
+    },
+    {
+      id: "execution-profiles",
+      group: "instance",
+      labelKey: "settings.executionProfiles",
+      // Only where the instance runs the module: off, the server answers none of its operations.
+      visible: (viewer) =>
+        viewer.modules?.agentWorkspaces?.enabled === true &&
+        canManageExecutionProfiles(viewer.platform),
+      component: ExecutionProfilesPage
     },
     {
       id: "audit",

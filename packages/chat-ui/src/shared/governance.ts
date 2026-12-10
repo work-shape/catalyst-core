@@ -44,6 +44,16 @@ export function canManagePolicies(
   return Boolean(platform?.instanceActions.includes("policy.manage"));
 }
 
+/**
+ * Writes the execution profiles of agent step boxes on Settings › Instance › Execution profiles
+ * (AW-5b): a right of the instance itself.
+ */
+export function canManageExecutionProfiles(
+  platform: Pick<PlatformContext, "instanceActions"> | undefined
+): boolean {
+  return Boolean(platform?.instanceActions.includes("execution_profiles.manage"));
+}
+
 /** Retries a failed or dead job on Settings › Instance › Jobs (RIGHTS-1e): a right of the instance itself. */
 export function canRetryJobs(
   platform: Pick<PlatformContext, "instanceActions"> | undefined

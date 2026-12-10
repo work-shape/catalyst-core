@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { executionProfileInputSchema, executionProfileSchema } from "../execution-profiles";
+import {
+  executionProfileInputSchema,
+  executionProfileReleaseSchema,
+  executionProfileSchema
+} from "../execution-profiles";
 import { defineRegisteredOperation, json } from "./define-operation";
 
 // Execution profiles (agent-workspace.md, Execution profiles). Instance admins hold
@@ -19,7 +23,13 @@ export const executionProfileOperations = {
     scope: "governance:read",
     requires: ["execution_profiles.manage"],
     effect: "reading",
-    response: json(z.object({ items: z.array(executionProfileSchema) })),
+    response: json(
+      z.object({
+        items: z.array(executionProfileSchema),
+        /** What the release decides about a profile an admin writes. */
+        release: executionProfileReleaseSchema.optional()
+      })
+    ),
     errors: [],
     rateClass: "read"
   }),

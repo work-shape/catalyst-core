@@ -1,0 +1,7 @@
+---
+section: Added
+---
+
+- **Execution profiles in Settings (AW-5b):** with the module `agentWorkspaces` on, a holder of `execution_profiles.manage` finds Settings › Instance › Execution profiles. It lists the release's `standard` (read-only, marked as the release's) and the instance's profiles with image, hosts and revision, and adds, edits and removes a profile: image, limits in GiB and minutes with the release's ceiling at each field, network `none` or an allowlist of hosts and ports, and the `pypi` and `npm` mirrors. Beside the allowlist it says that an allowlist bounds where a box can reach and not what it can say there, warns where `allowNetworkWithoutSandboxedRuntime` is on (the list marks every profile with network there), and says that more hosts reach a published Workflow only after it is published again. A refusal of the server is shown at the field its reason names, in German and English; removing asks first and says that a step naming the profile fails at its next box start.
+- **`execution_profiles.list` tells what the release decides:** the answer has an optional `release` with the release's `images`, `networkWithoutSandboxedRuntime` and, where no profile of the instance may have network, `networkRefusal`. A client can say so before a profile is written.
+- **A tall dialog keeps its header in place:** bringing a field of a dialog's form into view no longer moves the dialog's header out of its frame.
