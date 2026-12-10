@@ -607,6 +607,25 @@ describe("the page a sign-in lands on", () => {
     expect(open).toHaveBeenCalledWith("crm");
   });
 
+  it("starts the same Connection's sign-in again in this tab after one that came back to another session", async () => {
+    const start = vi.fn(() => Promise.reject(new Error("refused")));
+    mount(
+      createElement(ConnectionSignInLanding, {
+        landing: { outcome: "oauth_requires_person", connection: "crm" },
+        onOpen: vi.fn(),
+        start
+      }),
+      "de"
+    );
+    await settle();
+    const restart = element("[data-sign-in-restart]");
+    expect(restart.textContent).toBe("Erneut verbinden");
+    await act(async () => restart.click());
+    await settle();
+    expect(start).toHaveBeenCalledWith("crm");
+    expect(host.querySelector("[data-sign-in-error]")).not.toBeNull();
+  });
+
   it("closes a tab that signed in", async () => {
     const close = vi.spyOn(window, "close").mockImplementation(() => undefined);
     mount(

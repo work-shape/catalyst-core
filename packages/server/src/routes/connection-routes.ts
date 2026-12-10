@@ -574,7 +574,9 @@ export function registerConnectionRoutes(route: Route, options: ChatServerOption
       // The administrator who approved has no session on the instance as a rule: the return is
       // told by its query before the call was let in.
       redirectOnError: (error, request) =>
-        connections?.oauthLandingUrl(...(adminConsentReturnOf(request) ?? signInOutcomeOf(error)))
+        connections?.oauthLandingUrl(
+          ...(adminConsentReturnOf(request) ?? signInOutcomeOf(error, request))
+        )
     });
   }
 
@@ -681,7 +683,10 @@ function adminConsentReturnOf(request: {
   return named.success ? [returned, named.data.name] : [returned];
 }
 
-function signInOutcomeOf(error: unknown): [outcome: string, connectionName?: string] {
+function signInOutcomeOf(
+  error: unknown,
+  request: { params: unknown }
+): [outcome: string, connectionName?: string] {
   const outcome =
     connectionOAuthReasonOf(error) ??
     connectionCallReasonOf(error) ??
@@ -697,5 +702,12 @@ function signInOutcomeOf(error: unknown): [outcome: string, connectionName?: str
     typeof details === "object" && details !== null && "connection" in details
       ? connectionNameParamsSchema.shape.name.safeParse(details.connection)
       : undefined;
-  return named?.success ? [outcome, named.data] : [outcome];
+  if (named?.success) return [outcome, named.data];
+  // Signed in nowhere here: the Connection's own callback address names it, so the landing
+  // offers to start its sign-in again once the person is signed in.
+  const own =
+    outcome === "oauth_requires_person"
+      ? connectionNameParamsSchema.safeParse(request.params)
+      : undefined;
+  return own?.success ? [outcome, own.data.name] : [outcome];
 }

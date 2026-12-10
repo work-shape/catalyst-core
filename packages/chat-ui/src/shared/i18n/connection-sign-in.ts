@@ -98,6 +98,11 @@ export const connectionSignIn = defineTranslations({
     "connectionSignIn.landingFailedTitle": "The sign-in did not work",
     "connectionSignIn.landingOpen": "Open the connection",
     "connectionSignIn.landingList": "Open connections",
+    "connectionSignIn.landingRestartText":
+      "The sign-in was started in another window, or before you were signed in here. Connect again to finish it in this tab.",
+    "connectionSignIn.landingRestartUnnamed":
+      "The sign-in was started in another window, or before you were signed in here. Open the connection and sign in again.",
+    "connectionSignIn.landingRestart": "Connect again",
     "connectionSignIn.needed": "Sign-in needed"
   },
   de: {
@@ -201,6 +206,11 @@ export const connectionSignIn = defineTranslations({
     "connectionSignIn.landingFailedTitle": "Die Anmeldung hat nicht geklappt",
     "connectionSignIn.landingOpen": "Zur Verbindung",
     "connectionSignIn.landingList": "Zu den Verbindungen",
+    "connectionSignIn.landingRestartText":
+      "Die Anmeldung wurde in einem anderen Fenster begonnen oder bevor du hier angemeldet warst. Verbinde erneut, dann geht es in diesem Tab weiter.",
+    "connectionSignIn.landingRestartUnnamed":
+      "Die Anmeldung wurde in einem anderen Fenster begonnen oder bevor du hier angemeldet warst. Öffne die Verbindung und melde sie erneut an.",
+    "connectionSignIn.landingRestart": "Erneut verbinden",
     "connectionSignIn.needed": "Anmeldung nötig"
   }
 });

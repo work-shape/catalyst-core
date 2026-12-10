@@ -87,11 +87,12 @@ describe("a callback", () => {
     expect(await stored()).toEqual(before);
   });
 
-  it("refuses the starter in another signed-in session than the one that started", async () => {
+  it("refuses the starter in another signed-in session than the one that started, naming the Connection to start again", async () => {
     const back = await startedBy("dcr", await world.signIn("alice"));
     const elsewhere = await world.signIn("alice", "again");
     expect(landingOf((await world.callback(back, { cookie: elsewhere })).location)).toEqual({
-      signIn: "oauth_state_invalid"
+      signIn: "oauth_state_invalid",
+      connection: "dcr"
     });
   });
 
@@ -112,13 +113,20 @@ describe("a callback", () => {
     const alice = await world.signIn("alice");
     const back = await startedBy("dcr", alice);
     const before = await stored();
+    // The landing names the Connection, so the person signs in here and starts it again.
     const anonymous = await world.callback(back);
     expect(anonymous.status).toBe(303);
-    expect(landingOf(anonymous.location)).toEqual({ signIn: "oauth_requires_person" });
+    expect(landingOf(anonymous.location)).toEqual({
+      signIn: "oauth_requires_person",
+      connection: "dcr"
+    });
     const embedded = await world.callback(back, {
       authorization: `Bearer ${await world.embeddedToken()}`
     });
-    expect(landingOf(embedded.location)).toEqual({ signIn: "oauth_requires_person" });
+    expect(landingOf(embedded.location)).toEqual({
+      signIn: "oauth_requires_person",
+      connection: "dcr"
+    });
     expect(await stored()).toEqual(before);
   });
 

@@ -816,16 +816,28 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
       try {
         // Only a person in their own signed-in browser completes a sign-in: an embedding
         // host's token or a key proves no browser of the person who was asked.
-        if (completer?.firstPartySessionId === undefined) {
-          throw connectionOAuthError("oauth_requires_person");
-        }
         if (query.state === undefined || query.state.length === 0 || query.state.length > 512) {
-          throw connectionOAuthError("oauth_state_invalid");
+          throw connectionOAuthError(
+            completer?.firstPartySessionId === undefined
+              ? "oauth_requires_person"
+              : "oauth_state_invalid"
+          );
         }
         const consumed = await deps.stores.connections.consumeConnectionSetupSession({
           clientInstanceId: deps.clientInstanceId,
           stateHash: stateHashOf(query.state)
         });
+        if (completer?.firstPartySessionId === undefined) {
+          // Signed in nowhere here, such as back at another address of the instance than the
+          // one the sign-in began at: the state can never finish, as a sign-in here opens
+          // another session. It is spent, and the landing names the Connection to start again.
+          const named =
+            consumed.outcome === "consumed"
+              ? (await connectionOfSession(consumed.session).catch(() => undefined))?.config.name
+              : undefined;
+          const refused = connectionOAuthError("oauth_requires_person");
+          throw named === undefined ? refused : withConnection(refused, named);
+        }
         if (consumed.outcome === "unknown") throw connectionOAuthError("oauth_state_invalid");
         if (consumed.outcome === "expired") throw connectionOAuthError("oauth_session_expired");
         const { session } = consumed;
@@ -836,8 +848,15 @@ export function createConnectionSignIn(deps: ConnectionSignInDeps): ConnectionSi
         const sameSession =
           session.authSessionId.startsWith("key:") ||
           session.authSessionId === completer.firstPartySessionId;
-        if (session.actorUserId !== completer.userId || !sameSession) {
+        if (session.actorUserId !== completer.userId) {
           throw connectionOAuthError("oauth_state_invalid");
+        }
+        if (!sameSession) {
+          // The same person in another session: the landing names the Connection to them, so
+          // they start it again from here. Another person is told no name.
+          const named = (await connectionOfSession(session).catch(() => undefined))?.config.name;
+          const refused = connectionOAuthError("oauth_state_invalid");
+          throw named === undefined ? refused : withConnection(refused, named);
         }
         connection ??= await connectionOfSession(session);
         // The browser came back to the address the sign-in sent. A client registered by DCR
