@@ -30,6 +30,10 @@ export const configAssets = defineTranslations({
       "With nothing selected, agents cannot use it in any workspace.",
     configAvailabilityConnectionDescription:
       "The workspaces where agents can use this connection. Members there can use it, but not see its settings or key or change it.",
+    configAvailabilityConnectionUnset:
+      "Not limited yet: it can be used in every workspace by whoever may use it. Choose workspaces to keep it to them.",
+    configAvailabilityConnectionNowhere:
+      "With nothing selected, it cannot be used in any workspace.",
     configAvailabilityInstanceDefault:
       "The default agent stays available in every workspace that names no default agent of its own. To take it out of a shared workspace, choose another default agent in that workspace's settings.",
     configAvailabilityWorkspaceDefault:
@@ -302,6 +306,10 @@ export const configAssets = defineTranslations({
       "Ohne Auswahl können Agenten sie in keinem Arbeitsbereich verwenden.",
     configAvailabilityConnectionDescription:
       "Die Arbeitsbereiche, in denen Agenten diese Verbindung verwenden können. Mitglieder dort können sie verwenden, aber weder Einstellungen noch Schlüssel sehen oder sie ändern.",
+    configAvailabilityConnectionUnset:
+      "Noch nicht eingeschränkt: Sie lässt sich in jedem Arbeitsbereich verwenden, von allen, die sie verwenden dürfen. Wähle Arbeitsbereiche, um sie auf diese zu beschränken.",
+    configAvailabilityConnectionNowhere:
+      "Ohne Auswahl lässt sie sich in keinem Arbeitsbereich verwenden.",
     configAvailabilityInstanceDefault:
       "Der Standardagent bleibt in jedem Arbeitsbereich verfügbar, der keinen eigenen Standardagenten festlegt. Um ihn aus einem geteilten Arbeitsbereich zu nehmen, lege in dessen Einstellungen einen anderen Standardagenten fest.",
     configAvailabilityWorkspaceDefault:

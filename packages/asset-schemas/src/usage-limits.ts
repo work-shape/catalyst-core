@@ -7,7 +7,8 @@ export const MODEL_USAGE_LIMIT_SCOPES = ["instance", "user", "system", "workspac
  * Where an admin sets a spend limit (LU-2): the instance, one default for every shared
  * workspace and one for every user, and a value for one workspace or one user that replaces
  * that default. A role's value (LIMIT-ROLE-1) is the limit of each person who holds it and has
- * no value of their own; the highest of their roles' values replaces the user default.
+ * no value of their own; per period, the highest value their roles set replaces the user
+ * default's, and a period none of them sets keeps the default's.
  */
 export const USAGE_SPEND_LIMIT_LEVELS = [
   "instance",

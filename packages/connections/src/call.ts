@@ -32,6 +32,7 @@ import {
   type OperationLimits,
   type SavedConversationFile,
   requirePersonalConnectionContext,
+  requireTeamResourceContext,
   type OperationExecutionContext
 } from "@work-shape/catalyst-core";
 import { connectionOperationStatus, describedByOutsideSystem } from "./catalog";
@@ -41,7 +42,7 @@ import {
   type StoredConnection
 } from "./connection-reads";
 import { sharedChatCallOf } from "./shared-chats";
-import { callsArePersonal } from "./access-rules";
+import { callsArePersonal, isWorkspaceMailbox } from "./access-rules";
 import { takesOwnSecret, type OpenConnectorContextInput } from "./connector-context";
 import { connectorTimeLimitMs, invokeConnector, lacksScope } from "./invoke";
 import { ownTokenRefusedError, refuseOwnToken } from "./own-secret-refusal";
@@ -978,6 +979,13 @@ async function call(
       origin: context.origin,
       byAppAction: context.byAppAction,
       sharedChat: sharedChatCallOf(deps, first.connection, target.operationName)
+    });
+  } else if (isWorkspaceMailbox({ ...first.connection, type: first.type })) {
+    await requireTeamResourceContext({
+      ...deps,
+      actor: context.actor,
+      origin: context.origin,
+      byAppAction: context.byAppAction
     });
   }
 

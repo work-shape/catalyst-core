@@ -8,12 +8,15 @@ import {
   fingerprintOperation
 } from "@work-shape/catalyst-connections";
 import type {
+  AssetScope,
   ConnectionCatalog,
   ConnectorOperationDescriptor,
+  JsonObject,
   JsonValue
 } from "@work-shape/catalyst-core";
 import {
   asApiCredentialId,
+  asServicePrincipalId,
   asToolCallId,
   asUserId,
   createPlatformId,
@@ -32,6 +35,7 @@ import {
   operationOf
 } from "./support/connection-operations";
 import { connection } from "./support/connections";
+import { parseWorkflowManifest } from "@work-shape/catalyst-workflows";
 import { withTestSql } from "./support/test-sql";
 import { applyAtCurrentRevisions } from "./support/asset-revisions";
 
@@ -567,7 +571,12 @@ describe("a call of a Connection's operation", () => {
     });
     const carried = await carryingAgentRun(t, ["connection.crm.echo"]);
     const viaAgent = () =>
-      t.invoke(t.kai, "connection.crm.echo", { text: "hi" }, { origin: carried });
+      t.invoke(
+        t.kai,
+        "connection.crm.echo",
+        { text: "hi" },
+        { origin: carried, workspaceId: team }
+      );
     const inWorkspace = (user: typeof t.kai, workspaceId = team) =>
       t.invoke(
         user,
@@ -589,7 +598,40 @@ describe("a call of a Connection's operation", () => {
     expect((await viaAgent()).result).toMatchObject(refused);
     expect((await inWorkspace(t.kai)).result).toMatchObject(refused);
     expect((await inWorkspace(t.lena)).result).toMatchObject({ status: "done" });
-    expect((await inWorkspace(t.lena, other)).result).toMatchObject({
+    const elsewhere = { status: "denied", reason: { action: "connection_available_in" } };
+    expect((await inWorkspace(t.lena, other)).result).toMatchObject(elsewhere);
+    // A call made in no workspace, such as a key's, is refused a Connection kept to some.
+    const nowhere = await t.invoke(t.lena, "connection.crm.echo", { text: "hi" });
+    expect(nowhere.result).toMatchObject(elsewhere);
+
+    // Losing its last workspace leaves it nowhere, never everywhere.
+    await t.stores.workspaces.deleteWorkspace({ clientInstanceId, collaborationWorkspaceId: team });
+    expect((await inWorkspace(t.lena, other)).result).toMatchObject(elsewhere);
+  });
+
+  it("asks a Workflow's step for the workspace that owns its Workflow (CONN-ACCESS-1)", async () => {
+    const t = await fixture();
+    await t.seed("crm", {
+      operations: [operationOf("echo", { exposure: ["agent", "workflow"] })]
+    });
+    const team = await t.sharedWorkspace("Team");
+    await t.expectOk(t.admin.id, "assets.set_availability", {
+      params: { kind: "connection", name: "crm" },
+      payload: { mode: "selected", personalWorkspaces: false, collaborationWorkspaceIds: [team] }
+    });
+    const stepOf = async (workflow: string, scope?: AssetScope) => {
+      const origin: OperationOrigin = {
+        kind: "workflow",
+        workflowRunId: await workflowRunOf(t, workflow, scope),
+        stepRunId: "wfs_test"
+      };
+      return (await t.invoke(t.admin, "connection.crm.echo", { text: "hi" }, { origin })).result;
+    };
+
+    expect(await stepOf("team-intake", { kind: "workspace", workspaceId: team })).toMatchObject({
+      status: "done"
+    });
+    expect(await stepOf("nightly")).toMatchObject({
       status: "denied",
       reason: { action: "connection_available_in" }
     });
@@ -998,6 +1040,64 @@ describe("the names of a Connection's tools", () => {
  * The agent `assistant` as stored, carrying `toolNames`, and a run of it for Kai in his own
  * chat: the origin of a call the run makes of the Connection's echo.
  */
+/** A run of a Workflow stored under `name`, owned by `scope` or else by the instance. */
+async function workflowRunOf(
+  t: Awaited<ReturnType<typeof fixture>>,
+  name: string,
+  scope?: AssetScope
+): Promise<string> {
+  const manifest: JsonObject = {
+    id: name,
+    name,
+    runAs: name,
+    inputs: { type: "object" },
+    outputs: { type: "object" },
+    steps: [
+      { id: "start", name: "Start", type: "trigger", triggers: [{ kind: "manual" }] },
+      { id: "result", name: "Result", type: "output", input: {} }
+    ]
+  };
+  const parsed = parseWorkflowManifest(manifest);
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+  await applyAtCurrentRevisions(t.stores.configAssets, {
+    clientInstanceId,
+    mutations: [
+      {
+        type: "upsert",
+        kind: "workflow",
+        name,
+        config: { name, manifest },
+        ...(scope ? { scope } : {})
+      }
+    ]
+  });
+  const workflow = await t.stores.configAssets.getConfigAsset({
+    clientInstanceId,
+    kind: "workflow",
+    name
+  });
+  if (!workflow) throw new Error("The Workflow was not written");
+  const now = new Date();
+  const run = await t.stores.workflowRuns.createRun({
+    id: createPlatformId<"WorkflowRunId">("wfr"),
+    clientInstanceId,
+    workflow: name,
+    definitionRevisionId: workflow.activeRevisionId,
+    mode: "live",
+    trigger: "manual",
+    principal: { id: asServicePrincipalId(`sp_${name}`), name, displayLabel: name },
+    startedBy: { kind: "user", id: t.admin.id, label: t.admin.displayLabel },
+    deadlineAt: new Date(now.getTime() + 60_000).toISOString(),
+    limits: { durationMs: 60_000, stepRuns: 20_000, loopItems: 10_000 },
+    correlationId: "corr_test",
+    createdAt: now.toISOString(),
+    definition: parsed.manifest,
+    input: {}
+  });
+  if (!run) throw new Error("The run was not written");
+  return run.id;
+}
+
 async function carryingAgentRun(
   t: Awaited<ReturnType<typeof fixture>>,
   toolNames: string[]

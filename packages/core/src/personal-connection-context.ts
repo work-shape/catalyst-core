@@ -173,24 +173,62 @@ export interface SharedChatCall {
   notUsedBy(userId: string): Promise<SharedChatSetBy | undefined>;
 }
 
-/**
- * Owner-bound admission, independent of roles, grants and the current browser session. Answers
- * the root chat, and whether others read it: a call there was admitted under SPC-2 and marks
- * nothing.
- */
-export async function requirePersonalConnectionContext(input: {
+type OwnersChatRunInput = {
   stores: Pick<PlatformStores, "conversations" | "agentRuns" | "workspaces"> &
     Partial<Pick<PlatformStores, "scheduledStarts">>;
   clientInstanceId: ClientInstanceId;
   actor: AuthenticatedIdentity | undefined;
   origin: OperationOrigin | undefined;
   byAppAction?: boolean;
-  modelRoutes?: OperationCallRuntime["modelRoutes"];
-  /** `modules.connections.personalModelRegions`; left out, `DEFAULT_PERSONAL_MODEL_REGIONS`. */
-  personalModelRegions?: readonly string[];
-  /** Where the call may run in a chat others read (SPC-2); left out, it may not. */
-  sharedChat?: SharedChatCall;
-}): Promise<{ conversation: Conversation; sharedChat: boolean }> {
+};
+
+/**
+ * Owner-bound admission, independent of roles, grants and the current browser session. Answers
+ * the root chat, and whether others read it: a call there was admitted under SPC-2 and marks
+ * nothing.
+ */
+export async function requirePersonalConnectionContext(
+  input: OwnersChatRunInput & {
+    modelRoutes?: OperationCallRuntime["modelRoutes"];
+    /** `modules.connections.personalModelRegions`; left out, `DEFAULT_PERSONAL_MODEL_REGIONS`. */
+    personalModelRegions?: readonly string[];
+    /** Where the call may run in a chat others read (SPC-2); left out, it may not. */
+    sharedChat?: SharedChatCall;
+  }
+): Promise<{ conversation: Conversation; sharedChat: boolean }> {
+  const { run, conversation, owner } = await requireOwnersChatRun(input);
+  const workspace = await input.stores.workspaces.getWorkspace(
+    input.clientInstanceId,
+    conversation.collaborationWorkspaceId
+  );
+  // Only its creator reads it: no team, and no person named on it (CHAT-SHARE). Any other chat
+  // admits only what SPC-2 does.
+  const sharedChat = !chatReadOnlyBy(conversation, workspace, owner);
+  if (sharedChat) await requireSharedChatTurn(input, { run, conversation, owner });
+  const allowed = input.personalModelRegions ?? DEFAULT_PERSONAL_MODEL_REGIONS;
+  if (
+    !input.modelRoutes?.length ||
+    input.modelRoutes.some((route) => !modelRouteAllowedForPersonalData(route, allowed))
+  ) {
+    throw personalConnectionRegionError(allowed);
+  }
+  return { conversation, sharedChat };
+}
+
+/**
+ * A workspace mailbox's admission (CONN-ACCESS-1): the paths of a personal call, so an agent
+ * call in its person's own run of a chat, never a Workflow (its agent steps included), an App,
+ * a key, the CLI or MCP. Being a team resource relaxes only the chat rules: who reads the chat
+ * and the model's region are not asked, and the call marks nothing.
+ */
+export async function requireTeamResourceContext(input: OwnersChatRunInput): Promise<void> {
+  await requireOwnersChatRun(input);
+}
+
+/** The person's own agent run in an active chat, outside a Workflow, an App and a key. */
+async function requireOwnersChatRun(
+  input: OwnersChatRunInput
+): Promise<{ run: AgentRun; conversation: Conversation; owner: string }> {
   const { actor, origin, stores, clientInstanceId } = input;
   if (!origin || origin.kind !== "agent" || origin.boundBy || input.byAppAction) {
     throw personalConnectionContextError(
@@ -228,22 +266,7 @@ export async function requirePersonalConnectionContext(input: {
       "the root must be an active chat conversation, outside a Workflow run"
     );
   }
-  const workspace = await stores.workspaces.getWorkspace(
-    clientInstanceId,
-    conversation.collaborationWorkspaceId
-  );
-  // Only its creator reads it: no team, and no person named on it (CHAT-SHARE). Any other chat
-  // admits only what SPC-2 does.
-  const sharedChat = !chatReadOnlyBy(conversation, workspace, owner);
-  if (sharedChat) await requireSharedChatTurn(input, { run, conversation, owner });
-  const allowed = input.personalModelRegions ?? DEFAULT_PERSONAL_MODEL_REGIONS;
-  if (
-    !input.modelRoutes?.length ||
-    input.modelRoutes.some((route) => !modelRouteAllowedForPersonalData(route, allowed))
-  ) {
-    throw personalConnectionRegionError(allowed);
-  }
-  return { conversation, sharedChat };
+  return { run, conversation, owner };
 }
 
 /**

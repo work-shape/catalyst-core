@@ -63,8 +63,8 @@ export const usageLimitsSchema = z.object({
   workspaces: z.array(usageSpendLimitOverrideSchema),
   users: z.array(usageSpendLimitOverrideSchema),
   /**
-   * The roles' values (LIMIT-ROLE-1): a person without a value of their own is held against the
-   * highest of their roles', and against the user default only where none of them has one.
+   * The roles' values (LIMIT-ROLE-1): a person without a value of their own is held, per period,
+   * against the highest value their roles set, and against the user default's where none sets one.
    */
   roles: z.array(usageSpendLimitOverrideSchema),
   nearLimit: z.array(usageNearLimitSchema),

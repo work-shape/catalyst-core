@@ -228,6 +228,8 @@ function Overrides({
   const { t } = useTranslation();
   const [picked, setPicked] = useState("");
   const free = options.filter((option) => !overrides.some((entry) => entry.id === option.id));
+  // A role's empty period sets nothing: the user default's applies there (LIMIT-ROLE-1).
+  const emptyHint = level === "role" ? t("limits.emptyMeansUserDefault") : undefined;
   return (
     <>
       {overrides.map((entry) => (
@@ -236,6 +238,7 @@ function Overrides({
           label={entry.name ?? t("limits.unknownTarget")}
           value={entry}
           removable
+          emptyHint={emptyHint}
           state={stateOf({ level, target: entry.id })}
           onSave={(next) => onChange({ level, target: entry.id, limits: next })}
         />
@@ -257,6 +260,7 @@ function Overrides({
               key={picked}
               label={free.find((option) => option.id === picked)?.name ?? picked}
               value={undefined}
+              emptyHint={emptyHint}
               state={stateOf({ level, target: picked })}
               onSave={(next) => {
                 if (next) onChange({ level, target: picked, limits: next });
@@ -288,6 +292,7 @@ function LimitEditor({
   label,
   value,
   removable = false,
+  emptyHint,
   state,
   onSave
 }: {
@@ -295,6 +300,8 @@ function LimitEditor({
   value: UsageSpendAmountsInput | undefined;
   /** A value of one workspace or user, which is removed rather than emptied. */
   removable?: boolean;
+  /** What an empty field means here, where it is not "no limit". */
+  emptyHint?: string;
   state: RowSaveState;
   onSave(next: UsageSpendAmountsInput | null): void;
 }) {
@@ -317,7 +324,7 @@ function LimitEditor({
     <div className="grid gap-3" data-testid="limit-editor" data-label={label}>
       <p className="text-label">{label}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={t("limits.daily")} hint={t("limits.emptyMeansNone")}>
+        <Field label={t("limits.daily")} hint={emptyHint ?? t("limits.emptyMeansNone")}>
           <Input
             inputMode="decimal"
             value={daily}
@@ -325,7 +332,7 @@ function LimitEditor({
             onChange={(event) => setDaily(event.target.value)}
           />
         </Field>
-        <Field label={t("limits.monthly")} hint={t("limits.emptyMeansNone")}>
+        <Field label={t("limits.monthly")} hint={emptyHint ?? t("limits.emptyMeansNone")}>
           <Input
             inputMode="decimal"
             value={monthly}

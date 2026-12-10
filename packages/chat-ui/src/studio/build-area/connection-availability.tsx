@@ -50,7 +50,12 @@ export function ConnectionAvailability({
         workspaces={choice.workspaces}
         workspacesError={choice.workspacesError}
         fixedReason={choice.fixedReason}
-        hiddenHint={t("configAvailabilityAssetHiddenHint")}
+        // Never set, it is every workspace; set to nothing, it is none (CONN-ACCESS-1).
+        hiddenHint={t(
+          choice.saved === undefined
+            ? "configAvailabilityConnectionUnset"
+            : "configAvailabilityConnectionNowhere"
+        )}
         refusals={refused === undefined ? [] : [refused]}
       />
       {changed ? (
