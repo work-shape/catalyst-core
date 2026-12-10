@@ -113,8 +113,8 @@ jobs:
         run: node --test .github/scripts/check-policy.test.mjs
       - name: Format
         run: pnpm format:check
-      - name: OpenAPI and contract
-        run: pnpm check:openapi && pnpm check:contract
+      - name: Contract
+        run: pnpm check:contract
       - name: Migrations
         run: pnpm check:migrations
       - name: Database

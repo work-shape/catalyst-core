@@ -35,24 +35,15 @@ function fixture(version = "0.7.0", change = true, prefix = "catalyst-release-cu
       name: "release-fixture",
       private: true,
       type: "module",
-      scripts: { "generate:openapi": "node generate.mjs", "release:check": "node gate.mjs" }
+      scripts: { "release:check": "node gate.mjs" }
     })
-  );
-  write(
-    root,
-    "generate.mjs",
-    `import { readFileSync, writeFileSync } from 'node:fs';
-const { version } = JSON.parse(readFileSync('packages/api-contract/package.json', 'utf8'));
-writeFileSync('packages/api-contract/openapi.json', JSON.stringify({ info: { version } }));
-`
   );
   write(
     root,
     "gate.mjs",
     `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const { version } = JSON.parse(readFileSync('packages/api-contract/package.json', 'utf8'));
-const document = JSON.parse(readFileSync('packages/api-contract/openapi.json', 'utf8'));
-if (document.info.version !== version || existsSync('changes/unreleased/test.md') ||
+if (existsSync('changes/unreleased/test.md') ||
     !readFileSync('CHANGELOG.md', 'utf8').includes('## ' + version + ' — ')) process.exit(1);
 writeFileSync('.git/gate-passed', version);
 `
@@ -69,7 +60,6 @@ writeFileSync('.git/gate-passed', version);
       })
     );
   }
-  write(root, "packages/api-contract/openapi.json", JSON.stringify({ info: { version } }));
   write(
     root,
     "packages/api-contract/src/public-cli.ts",
@@ -123,9 +113,6 @@ describe("release:cut", () => {
       "packages/api-contract/src/public-cli.ts"
     );
     expect(read(core, ".git/gate-passed")).toBe("0.8.0");
-    expect(JSON.parse(read(core, "packages/api-contract/openapi.json"))).toEqual({
-      info: { version: "0.8.0" }
-    });
   });
 
   it.each(["0.8.0-rc.10", "0.8.0"])(

@@ -101,7 +101,6 @@ export function cut(args, coreRoot = repoRoot) {
     // The release publishes the CLI of this version before any deployment uses it, so the
     // constant that Connect a local agent installs moves with the cut.
     setPublishedCliVersion(roots[0], version);
-    run("pnpm", ["generate:openapi"], roots[0], "inherit");
     run("pnpm", ["release:check"], roots[0], "inherit");
     for (const { root, packages, changes } of repositories) {
       const paths = [
@@ -109,8 +108,7 @@ export function cut(args, coreRoot = repoRoot) {
         join(root, "CHANGELOG.md"),
         ...changes.map(({ file }) => join(root, file))
       ];
-      if (root === roots[0])
-        paths.push(join(root, "packages/api-contract/openapi.json"), join(root, CLI_VERSION_FILE));
+      if (root === roots[0]) paths.push(join(root, CLI_VERSION_FILE));
       run("git", ["add", "--", ...paths], root);
       run("git", ["diff", "--cached", "--check"], root);
     }

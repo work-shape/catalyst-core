@@ -23,8 +23,13 @@ node_modules
 
 README.md
 **/README.md
+# Planning docs, at the root of either context (this repository or the local workspace). The
+# product docs pages stay: client-assembly's build writes the platform-docs skill from them.
 docs
-**/docs
+platform/docs
+deployment.*/docs
+packages/docs/src/content/docs/reference/api
+platform/packages/docs/src/content/docs/reference/api
 
 .venv*
 **/.venv*
