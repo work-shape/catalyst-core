@@ -320,6 +320,22 @@ describe("the form of a profile", () => {
     expect(parseNumber("1.000", true)).toBeNull();
     expect(parseNumber("1,000", true)).toBeNull();
     expect(parseNumber("1000", true)).toBe(1000);
+    const port = newRule("pypi.org", "1.000");
+    expect(
+      inputOfForm(form({ name: "ports", network: "allowlist", rules: [port] }), context).errors
+    ).toEqual({ [`rule.${port.id}.port`]: { key: "executionProfiles.error.port" } });
+  });
+
+  it("does not keep a stored limit above a ceiling the release has since lowered", () => {
+    const ceilings = { ...context.ceilings, memoryBytes: 4 * GIB };
+    const original = { memoryBytes: 4 * GIB + 1 };
+    const read = inputOfForm(form({ limits: { ...emptyForm(RELEASE).limits, memoryBytes: "4" } }), {
+      ...context,
+      creating: false,
+      ceilings,
+      original
+    });
+    expect("input" in read && read.input.limits?.memoryBytes).toBe(4 * GIB);
   });
 
   it("says an allowlist without a host or a mirror is empty before sending", () => {
