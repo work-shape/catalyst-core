@@ -12,6 +12,7 @@ import {
   parseConnectionOperationName,
   personalApiKeyCovers,
   requirePersonalConnectionContext,
+  requireTeamResourceContext,
   personalDataConversation,
   type AuthenticatedIdentity,
   type ConnectionOperationConfig,
@@ -178,6 +179,8 @@ async function authorizeCall(
       origin: context.origin,
       sharedChat: sharedChatCallOf(deps, connection, operation.name)
     });
+  } else if (isWorkspaceMailbox(connection)) {
+    await requireTeamResourceContext({ ...deps, actor: context.actor, origin: context.origin });
   }
   const unexposed = connectionExposureDenial(operation, context.origin, context.actor);
   if (unexposed) return unexposed;
@@ -192,7 +195,7 @@ async function authorizeCall(
   }
   // An agent's chat names the Connection its agent carries; any other caller is told no label.
   const label = context.origin.kind === "agent" ? connection.config.displayName : undefined;
-  if (!(await availableWhereCalled(deps, connection, context.workspaceId))) {
+  if (!(await availableWhereCalled(deps, connection, context.workspaceId, context.origin))) {
     return {
       allowed: false,
       action: CONNECTION_AVAILABLE_IN_ACTION,

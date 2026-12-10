@@ -181,7 +181,7 @@ describe("spend limits at three levels", () => {
     }
   });
 
-  it("holds a person to the highest of their roles' values before the user default, and their own value first (LIMIT-ROLE-1)", async () => {
+  it("holds a person per period to the highest of their roles' values, else the user default, and their own value first (LIMIT-ROLE-1)", async () => {
     const { clientInstanceId, people } = await instanceWith("rolelimit", ["anna", "ben"]);
     const [anna, ben] = [required(people[0]), required(people[1])];
     await withTestSql(
@@ -193,13 +193,15 @@ describe("spend limits at three levels", () => {
     const own = (userId: string) =>
       db.store.usage.readSpendLimits({ clientInstanceId, userId }).then((limits) => limits.user);
 
-    // Per period the highest: a role that leaves the month empty sets no month limit.
-    expect(await own(anna)).toEqual({ dailyMicros: 9 });
+    // Per period the highest a role sets; a period no role sets is the user default's, never
+    // unlimited.
+    expect(await own(anna)).toEqual({ dailyMicros: 9, monthlyMicros: 50 });
     expect(await own(ben)).toEqual({ dailyMicros: 5, monthlyMicros: 50 });
+    await setLimit(clientInstanceId, "role", null, "user");
+    expect(await own(anna)).toEqual({ dailyMicros: 9, monthlyMicros: 1 });
+    expect(await own(ben)).toEqual({ dailyMicros: 1, monthlyMicros: 1 });
     await setLimit(clientInstanceId, "user", { dailyMicros: 2 }, anna);
     expect(await own(anna)).toEqual({ dailyMicros: 2 });
-    await setLimit(clientInstanceId, "role", null, "user");
-    expect(await own(ben)).toEqual({ dailyMicros: 1, monthlyMicros: 1 });
   });
 
   it("stops everyone in a shared workspace at its limit and nowhere else", async () => {

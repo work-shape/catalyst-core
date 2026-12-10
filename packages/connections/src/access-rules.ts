@@ -1,12 +1,14 @@
 import {
   CONNECTION_ACTIONS,
+  WORKFLOW_ASSET_KIND,
   availabilityOffersNowhere,
   connectionCallsArePersonal,
   isAgentAvailableInWorkspace,
   ownerOnlyOwnerOf,
   parseConnectionOperationName,
   type ActorAccess,
-  type CollaborationWorkspaceId
+  type CollaborationWorkspaceId,
+  type OperationOrigin
 } from "@work-shape/catalyst-core";
 import {
   connectionResourceOf,
@@ -16,7 +18,8 @@ import {
 } from "./connection-reads";
 
 // Where and who for a shared Connection (CONN-ACCESS-1, access-and-permissions.md, "Who may use
-// it"). Where: its "Available in"; nothing selected is every workspace. Who: `connection.use`,
+// it"). Where: its "Available in"; never set is every workspace, and once set it is read as it
+// stands, so nothing selected is nowhere. Who: `connection.use`,
 // with one open default: a Connection on which no person, group or role holds a grant of it
 // is used by the members where it is available (the access store's availability rule) and
 // through an agent that carries its tool. A personal Connection and a person's own server keep
@@ -60,25 +63,57 @@ export function callsArePersonal(connection: StoredConnection): boolean {
 }
 
 /**
- * Where: whether a call made in the workspace may use the Connection. A shared Connection with
- * nothing selected, and a call made in no workspace, are asked who alone.
+ * Where: whether a call may use the Connection in the workspace it is made in. A shared
+ * Connection whose "Available in" was never set, or is set to every workspace, is available
+ * everywhere. Once set it is read as it stands: with nothing selected, also after its last
+ * selected workspace was deleted, it is available nowhere until an admin chooses again. A
+ * Workflow's step is made in the workspace that owns the Workflow. A call made in no workspace,
+ * such as a key's or an instance Workflow's, is refused a Connection that is not everywhere.
  */
 export async function availableWhereCalled(
   deps: Deps,
   connection: StoredConnection,
-  workspaceId: CollaborationWorkspaceId | undefined
+  workspaceId: CollaborationWorkspaceId | undefined,
+  origin?: OperationOrigin
 ): Promise<boolean> {
   const { availability } = connection;
-  if (
-    !isSharedAccount(connection) ||
-    workspaceId === undefined ||
-    availabilityOffersNowhere(availability) ||
-    availability?.mode === "all"
-  ) {
+  if (!isSharedAccount(connection) || availability === undefined || availability.mode === "all") {
     return true;
   }
-  const workspace = await deps.stores.workspaces.getWorkspace(deps.clientInstanceId, workspaceId);
+  const where = workspaceId ?? (origin && (await workflowWorkspaceOf(deps, origin)));
+  if (where === undefined) return false;
+  const workspace = await deps.stores.workspaces.getWorkspace(deps.clientInstanceId, where);
   return workspace !== undefined && isAgentAvailableInWorkspace(availability, workspace);
+}
+
+/**
+ * The workspace that owns the Workflow a call comes from: a step's own, or an agent step's,
+ * whose thread names no workspace. Nothing for an instance's Workflow and any other call.
+ */
+async function workflowWorkspaceOf(
+  deps: Deps,
+  origin: OperationOrigin
+): Promise<CollaborationWorkspaceId | undefined> {
+  const { clientInstanceId, stores } = deps;
+  let workflowRunId = origin.kind === "workflow" ? origin.workflowRunId : undefined;
+  if (origin.kind === "agent") {
+    const run = await stores.agentRuns.getAgentRun({ clientInstanceId, runId: origin.agentRunId });
+    const step =
+      run?.workflowStepRunId === undefined
+        ? undefined
+        : await stores.workflowRuns.getStepRun({ clientInstanceId, id: run.workflowStepRunId });
+    workflowRunId = step?.runId;
+  }
+  if (workflowRunId === undefined) return undefined;
+  const run = await stores.workflowRuns.readRun({ clientInstanceId, id: workflowRunId });
+  const workflow =
+    run &&
+    (await stores.configAssets.getConfigAsset({
+      clientInstanceId,
+      kind: WORKFLOW_ASSET_KIND,
+      name: run.workflow
+    }));
+  return workflow?.scope.kind === "workspace" ? workflow.scope.workspaceId : undefined;
 }
 
 /**

@@ -370,8 +370,11 @@ describe("an imap Connection on the call path", () => {
       }
     });
     const name = "connection.team-mailbox.search_messages";
-    const search = async (chat: Conversation) => {
-      const p = await prepare(a, chat);
+    // One run per chat: a chat holds one active run.
+    const turns = new Map<string, Awaited<ReturnType<typeof prepare>>>();
+    const search = async (chat: Conversation, patch: Partial<OperationCall> = {}) => {
+      const p = turns.get(chat.id) ?? (await prepare(a, chat));
+      turns.set(chat.id, p);
       const calls = await world.calls();
       return runOperation(
         {
@@ -381,7 +384,8 @@ describe("an imap Connection on the call path", () => {
           actor: a,
           origin: origin(p.run, name),
           workspaceId: chat.collaborationWorkspaceId,
-          correlationId: randomUUID()
+          correlationId: randomUUID(),
+          ...patch
         },
         { ...calls.deps, agentToolNames: () => [name] },
         { modelRoutes: [{ id: "local", region: "eu" }] }
@@ -400,6 +404,17 @@ describe("an imap Connection on the call path", () => {
     expect(row?.output).toBeUndefined();
 
     const before = server.connections();
+    // A team resource relaxes only the chat rules: an App, a Workflow and a key stay refused.
+    for (const patch of [
+      { origin: { kind: "app", appRevisionId: "rev", actionName: "read", pageSessionId: "s" } },
+      { origin: { kind: "workflow", workflowRunId: "workflow", stepRunId: "step" } },
+      { actor: { ...a, keyScopes: ["*"] } }
+    ] satisfies Partial<OperationCall>[]) {
+      expect((await search(team, patch)).result).toMatchObject({
+        status: "failed",
+        error: { details: { reason: "personal_connection_context" } }
+      });
+    }
     const elsewhere = await search(await conversation(a, "private"));
     expect(elsewhere.result).toMatchObject({
       status: "denied",

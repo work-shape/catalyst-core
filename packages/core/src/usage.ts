@@ -378,16 +378,16 @@ export interface UsageSpendLimitsOfCall {
    */
   workspace?: { id: string; limits?: UsageSpendAmounts };
   /**
-   * The user's own value, else the highest of their roles' values, else the default
-   * (LIMIT-ROLE-1). Absent for a call of no user.
+   * The user's own value, else per period the highest value their roles set, else the
+   * default's (LIMIT-ROLE-1). Absent for a call of no user.
    */
   user?: UsageSpendAmounts;
 }
 
 /**
- * A person's own spend limit (LIMIT-ROLE-1): their own value, else the highest of their roles'
- * values, else the user default. The highest is taken per period, and a role whose value leaves
- * a period empty sets no limit for it, as a person's own value does.
+ * A person's own spend limit (LIMIT-ROLE-1): their own value, else per period the highest value
+ * their roles set for it, else the user default's for it. A role that leaves a period empty sets
+ * nothing for it: it neither lifts the limit nor hides the default.
  */
 export function ownSpendLimit(input: {
   own?: UsageSpendAmounts;
@@ -397,10 +397,11 @@ export function ownSpendLimit(input: {
   if (input.own) return input.own;
   if (input.roles.length === 0) return input.userDefault;
   const highest = (period: keyof UsageSpendAmounts): number | undefined => {
-    const values = input.roles.map((role) => role[period]);
-    return values.some((value) => value === undefined)
-      ? undefined
-      : Math.max(...values.map((value) => value ?? 0));
+    const values = input.roles.flatMap((role) => {
+      const value = role[period];
+      return value === undefined ? [] : [value];
+    });
+    return values.length > 0 ? Math.max(...values) : input.userDefault?.[period];
   };
   const dailyMicros = highest("dailyMicros");
   const monthlyMicros = highest("monthlyMicros");

@@ -17,6 +17,7 @@ export const usageLimits = defineTranslations({
     "limits.monthly": "Per month",
     "limits.noLimit": "No limit",
     "limits.emptyMeansNone": "Leave a field empty for no limit.",
+    "limits.emptyMeansUserDefault": "Leave a field empty to keep Every user's limit there.",
     "limits.save": "Save",
     "limits.remove": "Remove",
     "limits.add": "Add",
@@ -39,7 +40,7 @@ export const usageLimits = defineTranslations({
     "limits.userDefault": "Every user",
     "limits.roles": "Roles",
     "limits.rolesDescription":
-      "The limit of each person who holds the role and has no value of their own. With several roles, the highest applies; with none set, Every user.",
+      "The limit of each person who holds the role and has no value of their own. With several roles, the highest applies, per day and per month. A period no role sets follows Every user.",
     "limits.pickWorkspace": "Workspace",
     "limits.pickUser": "User",
     "limits.pickRole": "Role",
@@ -99,6 +100,8 @@ export const usageLimits = defineTranslations({
     "limits.monthly": "Pro Monat",
     "limits.noLimit": "Kein Limit",
     "limits.emptyMeansNone": "Lass ein Feld leer für kein Limit.",
+    "limits.emptyMeansUserDefault":
+      "Lass ein Feld leer, damit dort das Limit von „Jede Person“ gilt.",
     "limits.save": "Speichern",
     "limits.remove": "Entfernen",
     "limits.add": "Hinzufügen",
@@ -123,7 +126,7 @@ export const usageLimits = defineTranslations({
     "limits.userDefault": "Jede Person",
     "limits.roles": "Rollen",
     "limits.rolesDescription":
-      "Das Limit jeder Person mit dieser Rolle, die keinen eigenen Wert hat. Bei mehreren Rollen gilt der höchste Wert; ist keiner gesetzt, gilt „Jede Person“.",
+      "Das Limit jeder Person mit dieser Rolle, die keinen eigenen Wert hat. Bei mehreren Rollen gilt der höchste Wert, je Tag und je Monat. Wo keine Rolle einen Wert setzt, gilt „Jede Person“.",
     "limits.pickWorkspace": "Arbeitsbereich",
     "limits.pickUser": "Person",
     "limits.pickRole": "Rolle",
