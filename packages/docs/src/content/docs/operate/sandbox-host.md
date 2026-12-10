@@ -36,7 +36,7 @@ Each box with network gets two networks of its own and a sidecar, `sandbox-egres
 
 - The box sits on an `--internal` network alone with the sidecar. The host has no address there, the box's DNS server answers nothing, and its `HTTPS_PROXY` and `HTTP_PROXY` name the sidecar.
 - The sidecar takes HTTP `CONNECT` only, to a name and port a rule lists. It resolves the name itself and refuses when any address is private, loopback, link-local, metadata, multicast or reserved, including IPv4 inside IPv6 forms. It connects to the address it checked.
-- The first bytes through the tunnel must be a TLS ClientHello within 16 KiB and 5 seconds, whose server name equals the `CONNECT` host and which carries no Encrypted Client Hello. Anything else is closed before a byte leaves. TLS is not terminated.
+- The first bytes through the tunnel must be a TLS ClientHello within 16 KiB and 5 seconds, whose server name equals the `CONNECT` host and which carries no Encrypted Client Hello. Anything else is closed before a byte leaves. TLS is not terminated. Chromium-based tools send a placeholder Encrypted Client Hello on every connection, so they are refused; Python, Node, curl, pip and npm are not.
 - The sidecar runs read-only, as a non-root user, without capabilities or engine access, in 64 MiB, under gVisor where the engine has it.
 - A refused tunnel shows in the command's result as `blocked: host:port`. `discard` removes the box, the sidecar and both networks.
 
@@ -55,6 +55,8 @@ A host that runs boxes with network needs:
   iptables -I DOCKER-USER -i br+ -d 169.254.0.0/16 -j DROP
   iptables -I DOCKER-USER -i br+ -d 100.64.0.0/10 -j DROP
   ```
+
+  Add the host's own public addresses the same way, which the proxy cannot tell from any other public address, and drop IPv6 from container bridges to the host (`ip6tables -I INPUT -i br+ -j DROP`): a box's internal network has a link-local IPv6 address on the host side.
 
 - **The engine reachable only by TLS client certificate (`tcp://` with `--tlsverify`) or SSH key (`ssh://`)**, never on a plain TCP port.
 

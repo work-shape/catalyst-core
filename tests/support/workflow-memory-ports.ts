@@ -119,6 +119,9 @@ export const unusedPlatformStores: PlatformStores = {
   get connectorEvents() {
     return unsupported();
   },
+  get executionProfiles() {
+    return unsupported();
+  },
   get centralPolicySettings() {
     return unsupported();
   },

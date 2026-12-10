@@ -84,6 +84,7 @@ describe("permissions", () => {
       "usage.view",
       "limits.manage",
       "policy.manage",
+      "execution_profiles.manage",
       "usage.view_users",
       "audit.view",
       "system.view",
@@ -100,8 +101,8 @@ describe("permissions", () => {
       "project.delete"
     ]);
     // The rights of a Connection, an App, a Workflow, a Data Store, a Knowledge Base, a Guardrail
-    // and a mail sender came after the legacy keys, as did the rights over service principals and
-    // spend limits, the right to view usage by person, the two bundles, the right to edit the
+    // and a mail sender came after the legacy keys, as did the rights over service principals,
+    // spend limits and execution profiles, the right to view usage by person, the two bundles, the right to edit the
     // built-in roles and those to delete users, retry jobs and see the System pages, and a
     // project's, which membership alone carries: no key names one, so nobody holds one through
     // the legacy column.
@@ -112,6 +113,7 @@ describe("permissions", () => {
       action === "service_principals.manage" ||
       action === "limits.manage" ||
       action === "policy.manage" ||
+      action === "execution_profiles.manage" ||
       action === "usage.view_users" ||
       action === "roles.edit_built_in" ||
       action === "users.delete" ||
@@ -213,6 +215,7 @@ describe("permissions", () => {
       "usage.view",
       "limits.manage",
       "policy.manage",
+      "execution_profiles.manage",
       "usage.view_users",
       "audit.view",
       "service_principals.manage",

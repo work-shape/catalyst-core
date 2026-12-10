@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import type { BoxEgressRule } from "./box-provider";
 
 // What a box with network may reach (agent-workspace.md, Execution profiles and The egress
@@ -11,6 +10,8 @@ import type { BoxEgressRule } from "./box-provider";
 export const BOX_EGRESS_DEFAULT_PORT = 443;
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+/** An IPv6 address, or what a resolver reads as an IPv4 one: decimal, octal or hex parts. */
+const ADDRESS = /:|^(?:0x[0-9a-f]*|\d+)(?:\.(?:0x[0-9a-f]*|\d+)){0,3}\.?$/iu;
 /** The last label starts with a letter: `0x7f.1` and `2130706433` are addresses to a resolver. */
 const TOP_LABEL = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 
@@ -21,7 +22,8 @@ const TOP_LABEL = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
  */
 export function boxEgressHostName(host: string): string | undefined {
   const name = host.toLowerCase();
-  if (name.length === 0 || name.length > 253 || isIP(name) !== 0) return undefined;
+  // An address fails the last label's rule, or the label rule for the colons of IPv6.
+  if (name.length === 0 || name.length > 253) return undefined;
   const labels = name.split(".");
   const last = labels.at(-1) ?? "";
   if (labels.length < 2 || !TOP_LABEL.test(last)) return undefined;
@@ -43,7 +45,7 @@ export function parseBoxEgressRule(input: {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) return { issue: "port" };
   const raw = input.host.trim();
   if (raw.includes("/")) return { issue: "host_is_range" };
-  if (isIP(raw.replace(/^\[|\]$/gu, "")) !== 0) return { issue: "host_is_address" };
+  if (ADDRESS.test(raw.replace(/^\[|\]$/gu, ""))) return { issue: "host_is_address" };
   const wildcard = raw.startsWith("*.");
   const name = boxEgressHostName(wildcard ? raw.slice(2) : raw);
   if (!name) return { issue: "host_not_a_name" };

@@ -188,6 +188,10 @@ function isBlockedIpv6Address(address: string): boolean {
     return true;
   }
   if ((first & 0xfe) === 0xfc) return true;
+  // Local-use NAT64 `64:ff9b:1::/48` (RFC 8215): it reaches whatever the local translator
+  // reaches, and where it carries the IPv4 address depends on the translator's prefix length.
+  const localNat64 = [0x00, 0x64, 0xff, 0x9b, 0x00, 0x01].every((byte, at) => bytes[at] === byte);
+  if (localNat64) return true;
   if (first === 0xfe) return true;
   if (first === 0xff) return true;
   if (first === 0x20 && second === 0x01 && third === 0x0d && fourth === 0xb8) {

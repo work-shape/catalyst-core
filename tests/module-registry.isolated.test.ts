@@ -411,7 +411,9 @@ describe("the snapshot in a running instance", () => {
       guardrails: { enabled: true },
       outsideForms: { enabled: false },
       // And it has projects.
-      projects: { enabled: true }
+      projects: { enabled: true },
+      // Execution profiles of agent step boxes are off by default.
+      agentWorkspaces: { enabled: false }
     });
     expect(safe.features).toMatchObject({
       resources: { enabled: true },

@@ -130,7 +130,7 @@ describe("the egress rules", () => {
       ["10.0.0.0/8", "host_is_range"],
       ["*.com", "host_not_a_name"],
       ["localhost", "host_not_a_name"],
-      ["0x7f.1", "host_not_a_name"],
+      ["0x7f.1", "host_is_address"],
       ["evil.2130706433", "host_not_a_name"],
       ["a.*.example.com", "host_not_a_name"],
       ["example.com.", "host_not_a_name"]
@@ -260,7 +260,8 @@ const ANSWERS: Record<string, { address: string; family: number }[]> = {
   ],
   "mapped.example.com": [{ address: "::ffff:127.0.0.1", family: 6 }],
   "nat64.example.com": [{ address: "64:ff9b::a9fe:a9fe", family: 6 }],
-  "teredo.example.com": [{ address: "2001:0:4136:e378:8000:63bf:3fff:fdd2", family: 6 }]
+  "teredo.example.com": [{ address: "2001:0:4136:e378:8000:63bf:3fff:fdd2", family: 6 }],
+  "local-nat64.example.com": [{ address: "64:ff9b:1::a9fe:a9fe", family: 6 }]
 };
 
 describe("the egress proxy", () => {
@@ -361,6 +362,7 @@ describe("the egress proxy", () => {
       [connectTo("mapped.example.com:443"), "HTTP/1.1 403 Forbidden", "blocked_address"],
       [connectTo("nat64.example.com:443"), "HTTP/1.1 403 Forbidden", "blocked_address"],
       [connectTo("teredo.example.com:443"), "HTTP/1.1 403 Forbidden", "blocked_address"],
+      [connectTo("local-nat64.example.com:443"), "HTTP/1.1 403 Forbidden", "blocked_address"],
       [
         "GET http://pypi.org/simple/secret-path HTTP/1.1\r\nHost: pypi.org\r\n\r\n",
         "HTTP/1.1 405 Method Not Allowed",
