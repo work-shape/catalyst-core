@@ -254,6 +254,7 @@ export {
 } from "./capabilities";
 
 export {
+  CONNECTOR_EVENT_POLL_PAGES,
   connectorEventId,
   connectorEventPollJob,
   createConnectorEventPoller

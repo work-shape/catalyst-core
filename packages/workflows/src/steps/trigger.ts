@@ -31,7 +31,15 @@ export const triggerStep = {
               settle: z
                 .strictObject({
                   quietSeconds: z.number().int().nonnegative().optional(),
-                  marker: z.string().min(1).optional(),
+                  // A file name inside the subject, never a path into or out of it.
+                  marker: z
+                    .string()
+                    .min(1)
+                    .refine(
+                      (name) => !name.includes("/") && !name.includes("\\") && name !== "." && name !== "..",
+                      "Name the marker as a bare file name, such as done.txt"
+                    )
+                    .optional(),
                   maxWaitHours: z.number().positive().optional()
                 })
                 .optional()

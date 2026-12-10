@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { sha256Hex } from "@work-shape/catalyst-core/sha256";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import {
+  canonicalJson,
   connectorEventWatchKey,
   type ConnectorEventsStore,
   type ConnectorEventWatch,
@@ -30,6 +31,7 @@ function watchOf(row: typeof watches.$inferSelect): ConnectorEventWatch {
     settle: row.settle,
     pollSeconds: row.pollSeconds,
     cursor: row.cursor ?? undefined,
+    baselineListedAt: iso(row.baselineListedAt),
     lastPolledAt: iso(row.lastPolledAt),
     lastError: row.lastError ?? undefined,
     failingSince: iso(row.failingSince),
@@ -46,7 +48,8 @@ function subjectOf(row: typeof subjects.$inferSelect): ConnectorEventSubject {
     state: row.state,
     payload: row.payload ?? undefined,
     terminalAt: iso(row.terminalAt),
-    refusedWorkflowIds: row.refusedWorkflowIds ?? undefined
+    refusedWorkflowIds: row.refusedWorkflowIds ?? undefined,
+    lastError: row.lastError ?? undefined
   };
 }
 export function createPostgresConnectorEventsStore(
@@ -83,6 +86,14 @@ export function createPostgresConnectorEventsStore(
         .where(scope(clientInstanceId))
         .orderBy(watches.id)
         .for("update");
+      const memberOf = new Set(
+        (
+          await db
+            .select({ watchId: workflows.watchId })
+            .from(workflows)
+            .where(eq(workflows.workflowId, workflowId))
+        ).map((row) => row.watchId)
+      );
       await db.delete(workflows).where(
         and(
           eq(workflows.workflowId, workflowId),
@@ -104,20 +115,39 @@ export function createPostgresConnectorEventsStore(
         );
         let row = existing.find((w) => w.watchKey === watchKey);
         if (!row) {
+          // The Workflow's own watch of the same source under another settle rule, if any.
+          const previous = existing.find(
+            (w) =>
+              memberOf.has(w.id) &&
+              w.connectionId === definition.connectionId &&
+              w.event === definition.event &&
+              canonicalJson(w.filter) === canonicalJson(definition.filter)
+          );
           [row] = await db
             .insert(watches)
-            .values({ ...definition, id: randomUUID(), clientInstanceId, watchKey, createdAt: now })
-            .onConflictDoUpdate({
-              target: [watches.clientInstanceId, watches.watchKey],
-              set: {
-                pollSeconds: definition.pollSeconds,
-                rowVersion: sql`case when ${watches.pollSeconds} <> ${definition.pollSeconds} then ${watches.rowVersion} + 1 else ${watches.rowVersion} end`
-              }
+            .values({
+              ...definition,
+              id: randomUUID(),
+              clientInstanceId,
+              watchKey,
+              createdAt: now,
+              ...(previous
+                ? {
+                    cursor: previous.cursor,
+                    baselineListedAt: previous.baselineListedAt,
+                    lastPolledAt: previous.lastPolledAt
+                  }
+                : {})
             })
             .returning();
-        }
-        if (!row) throw new Error("Connector event watch was not stored");
-        if (row.pollSeconds !== definition.pollSeconds) {
+          if (!row) throw new Error("Connector event watch was not stored");
+          if (previous)
+            await db.execute(sql`
+              insert into ${subjects} (watch_id, subject_id, first_seen_at, last_inspected_at, state, payload, refused_workflow_ids, terminal_at, last_error)
+              select ${row.id}, subject_id, first_seen_at, last_inspected_at, state, payload, refused_workflow_ids, terminal_at, last_error
+              from ${subjects} where watch_id = ${previous.id}`);
+          existing.push(row);
+        } else if (row.pollSeconds !== definition.pollSeconds) {
           await db
             .update(watches)
             .set({
@@ -196,7 +226,8 @@ export function createPostgresConnectorEventsStore(
         ...subject,
         payload: subject.payload ?? null,
         lastInspectedAt: subject.lastInspectedAt ?? null,
-        terminalAt: subject.terminalAt ?? null
+        terminalAt: subject.terminalAt ?? null,
+        lastError: subject.lastError ?? null
       };
       await db
         .insert(subjects)
@@ -208,7 +239,8 @@ export function createPostgresConnectorEventsStore(
             lastInspectedAt: values.lastInspectedAt,
             state: values.state,
             payload: values.payload,
-            terminalAt: values.terminalAt
+            terminalAt: values.terminalAt,
+            lastError: values.lastError
           }
         });
     },
@@ -243,6 +275,8 @@ export function createPostgresConnectorEventsStore(
         .set({ payload: null })
         .where(
           and(
+            // A tombstone is pruned once: the partial index holds only rows still to prune.
+            isNotNull(subjects.payload),
             lt(subjects.terminalAt, before),
             inArray(
               subjects.watchId,

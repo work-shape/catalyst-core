@@ -6,7 +6,7 @@ import { clientInstanceId } from "./support/access-instance";
 import { workflowFixture, type WorkflowFixture } from "./support/workflow-instance";
 
 const address = { kind: "workflow", name: "watch-folders" };
-const definition = (folderId = "inside") => ({
+const definition = (folderId = "inside", settle?: { quietSeconds: number }) => ({
   id: address.name,
   name: "Watch folders",
   inputs: { type: "object" },
@@ -21,7 +21,8 @@ const definition = (folderId = "inside") => ({
           kind: "connector_event",
           connection: "source",
           event: "test.folder_added",
-          filter: { folderId }
+          filter: { folderId },
+          ...(settle ? { settle } : {})
         }
       ]
     },
@@ -35,7 +36,7 @@ const event: ConnectorEventDefinition = {
   filterSchema: z.strictObject({ folderId: z.string() }),
   payloadSchema: z.object({ id: z.string() }),
   contains: async (_context, { filter }) => filter.folderId === "inside",
-  poll: async () => ({ subjects: [], cursor: "cursor" }),
+  poll: async () => ({ subjects: [], cursor: "cursor", hasMore: false }),
   inspect: async () => ({ exists: true, latestChangeAt: null, markerPresent: false, data: {} })
 };
 
@@ -110,9 +111,66 @@ describe("publishing connector event Workflows through HTTP", () => {
     expect(refused.json()).toMatchObject({
       error: { details: { reason: "connector_event_filter_outside_boundary" } }
     });
+    // A type whose answers are one person's to read starts no shared run either.
+    const type = t.sourceDeps.connectorTypes.get("test");
+    if (!type) throw new Error("missing fake connector");
+    type.privateResults = true;
+    const privateType = await put(t, definition(), outside.json().revision);
+    expect(privateType.statusCode, privateType.body).toBe(422);
+    expect(privateType.json()).toMatchObject({
+      error: { details: { reason: "connector_event_personal_connection" } }
+    });
+    delete type.privateResults;
     await t.seed("source", { credentialMode: "user", authScheme: "oauth", operations: [] });
     const personal = await put(t, definition(), outside.json().revision);
     expect(personal.statusCode, personal.body).toBe(422);
+  });
+
+  it("starts a watch with a changed settle rule from the old one, so nothing settling or unseen is lost", async () => {
+    const t = await ready();
+    const saved = await put(t, definition("inside", { quietSeconds: 30 }), null);
+    expect((await publish(t, saved.json().revision)).statusCode).toBe(200);
+    const [old] = await t.stores.connectorEvents.listWatches({ clientInstanceId });
+    if (!old) throw new Error("missing watch");
+    const stamp = new Date().toISOString();
+    await t.stores.transaction(async (tx) => {
+      await tx.connectorEvents.updateWatch({
+        clientInstanceId,
+        id: old.id,
+        patch: { cursor: "seen-so-far", baselineListedAt: stamp }
+      });
+      for (const [subjectId, state] of [
+        ["settling", "settling"],
+        ["fired", "emitted"],
+        ["before", "baseline"]
+      ] as const)
+        await tx.connectorEvents.putSubject({
+          clientInstanceId,
+          subject: { watchId: old.id, subjectId, firstSeenAt: stamp, state }
+        });
+    });
+    const next = await put(t, definition("inside", { quietSeconds: 600 }), saved.json().revision);
+    const republished = await publish(t, next.json().revision);
+    expect(republished.statusCode, republished.body).toBe(200);
+    const watches = await t.stores.connectorEvents.listWatches({ clientInstanceId });
+    expect(watches).toHaveLength(1);
+    const [watch] = watches;
+    if (!watch) throw new Error("missing watch");
+    expect(watch.id).not.toBe(old.id);
+    expect(watch).toMatchObject({
+      cursor: "seen-so-far",
+      baselineListedAt: stamp,
+      settle: { quietSeconds: 600, maxWaitHours: 24 }
+    });
+    expect(
+      (await t.stores.connectorEvents.listSubjects({ clientInstanceId, watchId: watch.id }))
+        .map((subject) => [subject.subjectId, subject.state])
+        .sort()
+    ).toEqual([
+      ["before", "baseline"],
+      ["fired", "emitted"],
+      ["settling", "settling"]
+    ]);
   });
 
   it("checks source rights and reconciles watch membership while preserving settling subjects", async () => {

@@ -1264,7 +1264,16 @@ export interface ConnectorEventDefinition {
   pollSeconds?: number;
   /** Whether the selected filter lies within this Connection's configured boundary. */
   contains(context: ConnectorContext, input: { filter: JsonObject }): Promise<boolean>;
-  /** No cursor means a full listing. A reset also returns a complete listing. */
+  /**
+   * The subjects directly under the watched container that were added or removed since
+   * `cursor`; never recursive. A `subjectId` is the outside system's stable, opaque id of the
+   * subject (a folder id, never its path): a rename keeps it, a deleted and recreated subject
+   * gets a new one. No cursor asks for the full listing, which core keeps as the baseline.
+   * `reset` says the outside system dropped the cursor: the listing is then the full one again
+   * and holds only `added` entries. A listing longer than one answer sets `hasMore`; core
+   * commits the cursor of each answer and asks again with it, a bounded number of times per
+   * poll and then at the next one.
+   */
   poll(
     context: ConnectorContext,
     input: { filter: JsonObject; cursor?: string }
@@ -1272,14 +1281,21 @@ export interface ConnectorEventDefinition {
     subjects: readonly {
       subjectId: string;
       change: (typeof CONNECTOR_EVENT_CHANGES)[number];
-      data: unknown;
     }[];
     cursor: string;
+    hasMore: boolean;
     reset?: true;
   }>;
+  /**
+   * One settling subject. `exists` is false once the subject is gone or no longer directly
+   * under the container `filter` names (moved out). `latestChangeAt` is the newest change of
+   * anything inside the subject, recursively, or null for an empty one. `data` is the
+   * event's payload, validated against `payloadSchema`, which a run of the event gets as its
+   * input.
+   */
   inspect(
     context: ConnectorContext,
-    input: { subjectId: string; marker?: string }
+    input: { filter: JsonObject; subjectId: string; marker?: string }
   ): Promise<{
     exists: boolean;
     latestChangeAt: string | null;

@@ -5,6 +5,7 @@ import {
   WORKFLOW_TRIGGER_EVENT_MAX_AGE_MS,
   isAppError,
   type ClientInstanceId,
+  type ConfigAssetRecord,
   type ConnectorTypeRegistry,
   type JobControl,
   type LocaleCode,
@@ -84,88 +85,77 @@ export function createConnectorEventDispatch(options: {
           ? { workspaceId: connection.scope.workspaceId }
           : {})
       };
-      for (const asset of assets) {
-        if (subject.refusedWorkflowIds?.includes(asset.id)) continue;
-        const refuse = async (reason: string) => {
-          if (
-            !(await tx.connectorEvents.markRefused({
-              clientInstanceId,
-              watchId: watch.id,
-              subjectId: subject.subjectId,
-              workflowId: asset.id
-            }))
-          )
-            return;
-          await noticeConnectorEvent(tx, {
+      const label = connectorEventSubjectLabel(subject.payload, subjectKind, subject.subjectId);
+      const refuse = async (stores: PlatformStores, asset: ConfigAssetRecord, reason: string) => {
+        if (
+          !(await stores.connectorEvents.markRefused({
             clientInstanceId,
-            workflow: asset,
-            kind: "refused",
-            subject: connectorEventSubjectLabel(subject.payload, subjectKind, subject.subjectId),
-            correlationId,
-            locale: options.locale
+            watchId: watch.id,
+            subjectId: subject.subjectId,
+            workflowId: asset.id
+          }))
+        )
+          return;
+        await noticeConnectorEvent(stores, {
+          clientInstanceId,
+          workflow: asset,
+          kind: "refused",
+          subject: label,
+          correlationId,
+          locale: options.locale
+        });
+        await stores.audit
+          .recorder({ clientInstanceId, correlationId })
+          .record("workflow.event_dropped", {
+            status: "failed",
+            subject: asset.id,
+            payload: { event: watch.event, eventId: payload.eventId, reason }
           });
-          await tx.audit
-            .recorder({ clientInstanceId, correlationId })
-            .record("workflow.event_dropped", {
-              status: "failed",
-              subject: asset.id,
-              payload: { event: watch.event, eventId: payload.eventId, reason }
-            });
-        };
+      };
+      /** Starts one Workflow's run, or refuses it with a reason its owners are told. */
+      const start = async (stores: PlatformStores, asset: ConfigAssetRecord) => {
         if (
           !(
             options.now().getTime() - Date.parse(payload.occurredAt) <=
             WORKFLOW_TRIGGER_EVENT_MAX_AGE_MS
           )
-        ) {
-          await refuse("event_expired");
-          continue;
-        }
+        )
+          return refuse(stores, asset, "event_expired");
         if (
           !source ||
           connection?.config?.credentialMode !== "shared" ||
           connection.config.enabled !== true
-        ) {
-          await refuse("source_unreadable");
-          continue;
-        }
+        )
+          return refuse(stores, asset, "source_unreadable");
         if (
           asset.scope.kind === "workspace" &&
           source.workspaceId !== undefined &&
           asset.scope.workspaceId !== source.workspaceId
-        ) {
-          await refuse("source_unreadable");
-          continue;
-        }
+        )
+          return refuse(stores, asset, "source_unreadable");
         let revision: WorkflowDefinitionRevision | undefined;
         try {
-          revision = await options.definitions.read(asset.name, tx.configAssets);
+          revision = await options.definitions.read(asset.name, stores.configAssets);
         } catch (error) {
           if (!isAppError(error)) throw error;
         }
-        if (!revision) {
-          await refuse("definition_unreadable");
-          continue;
-        }
+        if (!revision) return refuse(stores, asset, "definition_unreadable");
         let prepared: PreparedStart;
         try {
           prepared = await options.prepareStart(
             revision,
             jsonObjectSchema.parse(subject.payload),
             { kind: "schedule" },
-            tx
+            stores
           );
         } catch (error) {
           // A payload that no longer fits the Workflow is a refused start too.
           if (!isAppError(error) && !(error instanceof Error && error.name === "ZodError"))
             throw error;
-          await refuse("start_refused");
-          continue;
+          return refuse(stores, asset, "start_refused");
         }
-        if (!(await options.accountMay(prepared.principal, "connection.use", source))) {
-          await refuse("source_unreadable");
-          continue;
-        }
+        if (!(await options.accountMay(prepared.principal, "connection.use", source)))
+          return refuse(stores, asset, "source_unreadable");
         const event: WorkflowTriggerEvent = {
           id: payload.eventId,
           name: watch.event,
@@ -174,13 +164,24 @@ export function createConnectorEventDispatch(options: {
           data: {}
         };
         const { principal } = prepared;
-        await options.openRun(tx, prepared, {
+        await options.openRun(stores, prepared, {
           trigger: "connector_event",
           triggerEvent: event,
           startedBy: { kind: "service_principal", id: principal.id, label: principal.displayLabel },
           audit: { recordedActor: principalActor({ principal }) },
           correlationId
         });
+      };
+      // A subject fires once in its life: each Workflow starts or is refused on its own, in a
+      // savepoint, so one that throws neither stops nor rolls back the others' runs.
+      for (const asset of assets) {
+        if (subject.refusedWorkflowIds?.includes(asset.id)) continue;
+        try {
+          await tx.transaction((stores) => start(stores, asset));
+        } catch (error) {
+          if (control.signal.aborted) throw error;
+          await refuse(tx, asset, "start_failed");
+        }
       }
     });
   };

@@ -14,6 +14,7 @@ import {
   workflowNeededRights
 } from "@work-shape/catalyst-workflows";
 import {
+  checkWorkflowConnectorEventBoundaries,
   workflowConnectorEventDeclarations,
   workflowConnectorEventWatches
 } from "@work-shape/catalyst-client-assembly";
@@ -25,7 +26,7 @@ const event = {
   filterSchema: z.object({ folderId: z.string() }),
   payloadSchema: z.object({ id: z.string() }),
   contains: vi.fn(async () => true),
-  poll: vi.fn(async () => ({ subjects: [], cursor: "cursor" })),
+  poll: vi.fn(async () => ({ subjects: [], cursor: "cursor", hasMore: false })),
   inspect: vi.fn(async () => ({
     exists: true,
     latestChangeAt: null,
@@ -137,23 +138,27 @@ describe("connector event workflow publication", () => {
       connectorEvents: { open: vi.fn(async () => ({ event, contains })) }
     };
     await expect(
-      workflowConnectorEventWatches(options, stores, manifest(), true)
+      checkWorkflowConnectorEventBoundaries(options, stores, manifest())
     ).rejects.toMatchObject({
       details: { reason: "connector_event_filter_outside_boundary" }
     });
     expect(contains).toHaveBeenCalledWith({ folderId: "folder" });
     contains.mockResolvedValue(true);
-    await expect(workflowConnectorEventWatches(options, stores, manifest(), true)).resolves.toEqual(
-      [
-        {
-          connectionId: "connection-id",
-          event: "event_source.folder_added",
-          filter: { folderId: "folder" },
-          settle: { quietSeconds: 120 },
-          pollSeconds: 60
-        }
-      ]
+    await expect(checkWorkflowConnectorEventBoundaries(options, stores, manifest())).resolves.toBe(
+      undefined
     );
+    // The watches of the publish transaction call no outside system.
+    contains.mockClear();
+    await expect(workflowConnectorEventWatches(options, stores, manifest())).resolves.toEqual([
+      {
+        connectionId: "connection-id",
+        event: "event_source.folder_added",
+        filter: { folderId: "folder" },
+        settle: { quietSeconds: 120, maxWaitHours: 24 },
+        pollSeconds: 60
+      }
+    ]);
+    expect(contains).not.toHaveBeenCalled();
     const override = manifest({ settle: { quietSeconds: 0, marker: "done", maxWaitHours: 2 } });
     expect(workflowConnectorEventDeclarations(override, [connection], types)[0]?.settle).toEqual({
       quietSeconds: 0,
@@ -161,6 +166,12 @@ describe("connector event workflow publication", () => {
       maxWaitHours: 2
     });
   });
+});
+
+it("takes a settle marker only as a bare file name", () => {
+  for (const marker of ["../done", "sub/done", "sub\\done", "..", "."])
+    expect(() => manifest({ settle: { marker } }), marker).toThrow();
+  expect(manifest({ settle: { marker: "fertig..txt" } })).toBeDefined();
 });
 
 describe("connector event declarations", () => {
