@@ -12,7 +12,11 @@ const kind = createWorkflowAssetKind({
   clientInstanceId: asClientInstanceId("ci_test"),
   repository: true,
   limits: { ceilings: WORKFLOW_UNBOUNDED_CEILINGS, stepSlots: 4 },
-  configAssets: { getConfigAsset: untouched, listPublishedConfigAssets: untouched },
+  configAssets: {
+    getConfigAsset: untouched,
+    listPublishedConfigAssets: untouched,
+    listAgentUseLimits: untouched
+  },
   apiAccess: { findServicePrincipalByName: untouched, findServicePrincipalByOwner: untouched },
   access: { loadPersistedAccess: untouched, listGrantScopeAssets: untouched }
 });

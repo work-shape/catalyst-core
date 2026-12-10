@@ -286,7 +286,9 @@ export function instanceWorkflowAssetKind(
     limits: { ceilings: workflowLimitCeilingsOf(), stepSlots: 4 },
     configAssets: {
       getConfigAsset: (input) => storesOf().configAssets.getConfigAsset(input),
-      listPublishedConfigAssets: (input) => storesOf().configAssets.listPublishedConfigAssets(input)
+      listPublishedConfigAssets: (input) =>
+        storesOf().configAssets.listPublishedConfigAssets(input),
+      listAgentUseLimits: (input) => storesOf().configAssets.listAgentUseLimits(input)
     },
     apiAccess: {
       findServicePrincipalByName: (input) => storesOf().apiAccess.findServicePrincipalByName(input),

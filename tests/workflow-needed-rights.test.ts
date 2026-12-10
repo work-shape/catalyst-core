@@ -296,7 +296,10 @@ describe("the rights a Workflow's account needs", () => {
         clientInstanceId: asClientInstanceId("instance"),
         configAssets: {
           getConfigAsset: ({ kind, name }) =>
-            Promise.resolve(kind === handbook.kind && name === handbook.name ? handbook : undefined)
+            Promise.resolve(
+              kind === handbook.kind && name === handbook.name ? handbook : undefined
+            ),
+          listAgentUseLimits: () => Promise.resolve(new Set<string>())
         },
         registry: () => ({
           resolveMany: (names) =>
@@ -398,7 +401,11 @@ const kindOptions = {
   clientInstanceId: asClientInstanceId("ci_test"),
   limits: { ceilings: WORKFLOW_UNBOUNDED_CEILINGS, stepSlots: 4 },
   runnerPackages: [],
-  configAssets: { getConfigAsset: untouched, listPublishedConfigAssets: untouched },
+  configAssets: {
+    getConfigAsset: untouched,
+    listPublishedConfigAssets: untouched,
+    listAgentUseLimits: untouched
+  },
   apiAccess: { findServicePrincipalByName: untouched, findServicePrincipalByOwner: untouched },
   access: { loadPersistedAccess: untouched, listGrantScopeAssets: untouched }
 };
