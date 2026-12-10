@@ -209,7 +209,7 @@ describe("execution profiles", () => {
     // The list says so before anyone writes a profile with network (AW-5b).
     const listed = await t.expectOk(t.admin.id, "execution_profiles.list");
     expect(listed.json().release).toEqual({
-      images: ["runner"],
+      images: ["runner", "agent-workspace"],
       networkWithoutSandboxedRuntime: false,
       networkRefusal: "separate_host_required"
     });
@@ -219,11 +219,11 @@ describe("execution profiles", () => {
     const plain = await setup();
     expect(
       (await plain.expectOk(plain.admin.id, "execution_profiles.list")).json().release
-    ).toEqual({ images: ["runner"], networkWithoutSandboxedRuntime: false });
+    ).toEqual({ images: ["runner", "agent-workspace"], networkWithoutSandboxedRuntime: false });
     const development = await setup({ networkWithoutSandboxedRuntime: true });
     const listed = await development.expectOk(development.admin.id, "execution_profiles.list");
     expect(listed.json().release).toEqual({
-      images: ["runner"],
+      images: ["runner", "agent-workspace"],
       networkWithoutSandboxedRuntime: true
     });
     // `standard` carries the ceilings: the release's limits within this instance.
