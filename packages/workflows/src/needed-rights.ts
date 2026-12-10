@@ -8,6 +8,7 @@ import {
   WORKFLOW_ASSET_KIND,
   WORKFLOW_TRIGGER_EVENTS,
   workflowStartOperationName,
+  workflowToolNames,
   type AssetScope,
   type ClientInstanceId,
   type ConfigAssetStore,
@@ -21,6 +22,10 @@ import {
 } from "@work-shape/catalyst-core";
 import { indexWorkflowSteps } from "./definition";
 
+/** The right an account needs on an agent limited to its holders, and the agent's kind. */
+const AGENT_USE_ACTION = "agent.use";
+const AGENT_ASSET_KIND = "agent";
+
 /** What the derivation reads of an operation: the right it asks and what it is asked on. */
 export type NeededRightOperation = Pick<
   OperationDefinition,
@@ -33,6 +38,11 @@ export interface WorkflowNeededRightsContext {
   operations: ReadonlyMap<string, NeededRightOperation>;
   /** The identity and owner of each child Workflow that has an asset, by its name. */
   workflowAssets: ReadonlyMap<string, { id: string; scope: AssetScope }>;
+  /**
+   * The agents named by agent steps that only holders of `agent.use` may use (AGENT-USE-1):
+   * the account needs the right on each. Any other agent anybody it is available to may use.
+   */
+  limitedAgents?: ReadonlySet<string>;
 }
 
 /**
@@ -48,7 +58,7 @@ export function workflowOperationNames(
     if (step.type === "operation") names.add(step.operation);
     if (step.type === "agent") agent = true;
   }
-  if (agent) for (const tool of manifest.tools ?? []) names.add(tool);
+  if (agent) for (const tool of workflowToolNames(manifest.tools)) names.add(tool);
   return [...names];
 }
 
@@ -110,7 +120,12 @@ export function workflowNeededRights(
       );
     }
     if (step.type === "operation") addOperation(step.operation, step.input, step.id);
-    if (step.type === "agent") agentStep ??= step.id;
+    if (step.type === "agent") {
+      agentStep ??= step.id;
+      // The agent a step names, where it is limited to holders of the right (AW-3).
+      if (step.agent !== undefined && context.limitedAgents?.has(step.agent))
+        add(AGENT_USE_ACTION, { kind: AGENT_ASSET_KIND, name: step.agent }, step.id, "publish");
+    }
     if (step.type === "trigger")
       for (const trigger of step.triggers) {
         if (trigger.kind === "connector_event") {
@@ -129,7 +144,7 @@ export function workflowNeededRights(
       }
   }
   if (agentStep !== undefined)
-    for (const tool of manifest.tools ?? []) addOperation(tool, undefined, agentStep);
+    for (const tool of workflowToolNames(manifest.tools)) addOperation(tool, undefined, agentStep);
   return [...found.values()];
 }
 
@@ -191,7 +206,7 @@ function resourceOf(operation: NeededRightOperation, input: WorkflowInputMapping
 export async function resolveWorkflowNeededRights(
   options: {
     clientInstanceId: ClientInstanceId;
-    configAssets: Pick<ConfigAssetStore, "getConfigAsset">;
+    configAssets: Pick<ConfigAssetStore, "getConfigAsset" | "listAgentUseLimits">;
     registry?: () => Pick<OperationRegistry, "resolveMany"> | undefined;
   },
   manifest: Pick<WorkflowManifest, "steps" | "tools">
@@ -199,7 +214,15 @@ export async function resolveWorkflowNeededRights(
   const names = workflowOperationNames(manifest);
   const operations = (await options.registry?.()?.resolveMany(names)) ?? new Map();
   const workflowAssets = new Map<string, { id: string; scope: AssetScope }>();
+  const limitedAgents = new Set<string>();
   for (const { step } of indexWorkflowSteps(manifest).values()) {
+    if (step.type === "agent" && step.agent !== undefined && !limitedAgents.has(step.agent)) {
+      const limited = await options.configAssets.listAgentUseLimits({
+        clientInstanceId: options.clientInstanceId,
+        agentName: step.agent
+      });
+      if (limited.has(step.agent)) limitedAgents.add(step.agent);
+    }
     if (step.type !== "workflow" || workflowAssets.has(step.workflow)) continue;
     const asset = await options.configAssets.getConfigAsset({
       clientInstanceId: options.clientInstanceId,
@@ -209,7 +232,7 @@ export async function resolveWorkflowNeededRights(
     if (asset) workflowAssets.set(step.workflow, { id: asset.id, scope: asset.scope });
   }
   // Operation resources may name an asset without carrying its id. Grants always name the id.
-  const rights = workflowNeededRights(manifest, { operations, workflowAssets });
+  const rights = workflowNeededRights(manifest, { operations, workflowAssets, limitedAgents });
   for (const right of rights) {
     if (right.asset.assetId !== undefined) continue;
     const asset = await options.configAssets.getConfigAsset({

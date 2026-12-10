@@ -20,7 +20,9 @@ export const PRINCIPAL_GRANTABLE_ACTIONS = [
   "knowledge_base.ingest",
   // On the sender `system` only (MAIL-SEND): a Connection sender asks `connection.use`.
   "mail_sender.use",
-  "workflow.use"
+  "workflow.use",
+  // On an agent limited to its holders that a Workflow's agent step names (AW-3).
+  "agent.use"
 ] as const satisfies readonly PlatformAction[];
 
 export type PrincipalGrantableAction = (typeof PRINCIPAL_GRANTABLE_ACTIONS)[number];

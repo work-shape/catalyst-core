@@ -46,6 +46,11 @@ export interface AgentAssetKindOptions {
    * but the release seed's creates an agent of one of them.
    */
   shippedAgentNames?: readonly string[];
+  /**
+   * What publishing the agent does beyond itself, such as the Workflows that run it unattended
+   * (AW-3), in the reader's language. Only the assembly can read them.
+   */
+  publishQuestion?: InstanceAssetKind["publishQuestion"];
 }
 
 /** The agent kind: instructions with a model, tools and skills, usable where it is available. */
@@ -254,7 +259,8 @@ export function createAgentAssetKind(options: AgentAssetKindOptions): InstanceAs
       if (!policy().allowAgentDeletion) {
         throw new AppError("FORBIDDEN", "Interactive agent deletion is disabled");
       }
-    }
+    },
+    ...(options.publishQuestion ? { publishQuestion: options.publishQuestion } : {})
   };
 }
 

@@ -857,7 +857,16 @@ export function workflowSteps(
   return readSteps(manifest.steps, {
     facts,
     names: stepNames(manifest.steps),
-    tools: ids(manifest.tools),
+    // An entry with `within` is its operation's (AW-3).
+    tools: ids(
+      Array.isArray(manifest.tools)
+        ? manifest.tools.map((entry: unknown) =>
+            typeof entry === "object" && entry !== null && "operation" in entry
+              ? entry.operation
+              : entry
+          )
+        : manifest.tools
+    ),
     triggerId,
     loops: new Map(),
     results: stepResults(manifest, facts)

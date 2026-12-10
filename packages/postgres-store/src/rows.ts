@@ -264,6 +264,7 @@ export function mapAgentRun(row: AgentRunRow | undefined): AgentRun {
     ...(row.ownerUserId ? { ownerUserId: row.ownerUserId } : {}),
     ...(row.principalId ? { principalId: row.principalId } : {}),
     ...(row.workflowStepRunId ? { workflowStepRunId: row.workflowStepRunId } : {}),
+    ...(row.agentRevisionId ? { agentRevisionId: row.agentRevisionId } : {}),
     ...(row.parentRunId === null ? {} : { parentRunId: asAgentRunId(row.parentRunId) }),
     inputMessageId: asMessageId(row.inputMessageId),
     agentName: row.agentName,

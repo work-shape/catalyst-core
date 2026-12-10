@@ -73,6 +73,8 @@ export type OperationCallsOptions = Pick<
   /** The tools an agent's definition lists. Without it this process serves no agent. */
   agentToolNames?: RunOperationDeps["agentToolNames"];
   workflowAgentActor?: import("../approvals/operation-call-approval-handler").OperationCallApprovalOptions["workflowAgentActor"];
+  /** Whether a Workflow agent step's call has its Workflow's `within` grant (AW-3). */
+  withinGrant?: RunOperationDeps["policy"]["withinGrant"];
   /** Who sees which stored data, for the publish question's sentence. Absent without the module. */
   publishStoredData?: PublishNarrativeStoredData;
 };
@@ -127,7 +129,8 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
     // Read for each call that acts for a person, so a value set a moment ago holds at once.
     personSetting: ({ userId, operation }) =>
       options.stores.userOperationSettings.get({ clientInstanceId, userId, operation }),
-    alwaysAllowLocked: () => readAlwaysAllowLocks(options)
+    alwaysAllowLocked: () => readAlwaysAllowLocks(options),
+    ...(options.withinGrant ? { withinGrant: options.withinGrant } : {})
   };
   // The sentence a publish question opens with, the same for a read and a held publish. It
   // dry-evaluates runtime admission without executing a step, calling a model or keeping hits.

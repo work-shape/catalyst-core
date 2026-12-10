@@ -12,6 +12,12 @@ import {
 } from "./workflow-owned-account";
 import { checkWorkflowPersonContexts } from "./workflow-person-context";
 import {
+  assertWithinChanging,
+  assertWorkflowNamedAgents,
+  workflowWithinIssues,
+  workflowWithinTexts
+} from "./workflow-within";
+import {
   getSubjectUserId,
   asUserId,
   isAuthenticatedServicePrincipal,
@@ -49,6 +55,7 @@ import {
   defineAssetKind,
   enqueueKnowledgeWorkflowSourceEnd,
   parseConnectionOperationName,
+  workflowToolNames,
   type AccessResource,
   type ActorAccess,
   type ClientInstanceId,
@@ -159,7 +166,10 @@ export function createWorkflowAssetKind(
   options: WorkflowRunAsOptions &
     WorkflowConnectorEventOptions & {
       /** The time zone of the engine's schedules. UTC when left out. */
-      configAssets: Pick<ConfigAssetStore, "getConfigAsset" | "listPublishedConfigAssets">;
+      configAssets: Pick<
+        ConfigAssetStore,
+        "getConfigAsset" | "listPublishedConfigAssets" | "listAgentUseLimits"
+      >;
       timeZone?: string;
       /** The installed distributions of the release runner. Empty when its manifest is missing. */
       runnerPackages?: readonly WorkflowRunnerPackage[];
@@ -288,6 +298,8 @@ export function createWorkflowAssetKind(
     // The boundary of each trigger's Connection is asked before the transaction opens
     // (checkOutsideBeforePublish); here only what the stores tell.
     await workflowConnectorEventWatches(options, stores.configAssets, manifest);
+    await assertWithinChanging(name, manifest, registryFor(stores));
+    await assertWorkflowNamedAgents(stores.configAssets, clientInstanceId, name, manifest);
     await assertMailSteps(manifest, stores, actor);
     // A limit above the operator's ceiling is refused here, by name, and never clamped.
     const above = workflowLimitIssues(manifest, limits);
@@ -393,11 +405,18 @@ export function createWorkflowAssetKind(
           const result = parseStoredManifest(workflow.manifest);
           if (!result.ok) throw workflowDefinitionRefusal(workflow.name, result.issues);
           assertAgentModels(workflow.name, result.manifest);
-          workflowConnectorEventDeclarations(
+          const connections = context.definitions(CONNECTION_ASSET_KIND);
+          const within = workflowWithinIssues(
             result.manifest,
-            context.definitions(CONNECTION_ASSET_KIND),
+            workflowConnectorEventDeclarations(
+              result.manifest,
+              connections,
+              options.connectorTypes
+            ),
+            connections,
             options.connectorTypes
           );
+          if (within.length > 0) throw workflowDefinitionRefusal(workflow.name, within);
           if (result.manifest.id !== workflow.name) {
             return [
               {
@@ -463,7 +482,11 @@ export function createWorkflowAssetKind(
         if (step.type === "notify" && step.link?.kind === "app")
           references.push({ kind: "app", name: step.link.app });
       }
-      for (const tool of parsed.manifest.tools ?? []) operation(tool);
+      for (const tool of workflowToolNames(parsed.manifest.tools)) operation(tool);
+      // The agent an agent step names (AW-3).
+      for (const { step } of indexWorkflowSteps(parsed.manifest).values())
+        if (step.type === "agent" && step.agent !== undefined)
+          references.push({ kind: "agent", name: step.agent });
       const failure = onFailure;
       if (failure?.startsWith("workflow."))
         references.push({ kind: WORKFLOW_ASSET_KIND, name: failure.slice("workflow.".length) });
@@ -757,7 +780,13 @@ export function createWorkflowAssetKind(
             limits,
             locale,
             names,
-            rights: await resolveWorkflowNeededRights(options, parsed.manifest)
+            rights: await resolveWorkflowNeededRights(options, parsed.manifest),
+            within: await workflowWithinTexts(
+              options.configAssets,
+              clientInstanceId,
+              parsed.manifest,
+              options.connectorTypes
+            )
           })
         : [];
     },

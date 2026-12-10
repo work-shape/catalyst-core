@@ -21,7 +21,9 @@ import {
   type DataHandoverPair,
   type DataHandoverPublish,
   type JsonObject,
-  type PersistedAccess
+  type PersistedAccess,
+  workflowToolNames,
+  workflowToolSchema
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import type { DataStoreRuntime } from "./runtime";
@@ -70,7 +72,7 @@ const appActionsSchema = z.object({
 });
 const sqlActionSchema = z.object({ kind: z.literal("sql"), dataStore: z.string() });
 const workflowSchema = z.object({
-  manifest: z.object({ steps: z.unknown(), tools: z.array(z.string()).optional() })
+  manifest: z.object({ steps: z.unknown(), tools: z.array(workflowToolSchema).optional() })
 });
 const agentToolsSchema = z.object({ toolNames: z.array(z.string()) });
 const knowledgeBaseSchema = z.object({ backend: z.object({ dataStore: z.string() }) });
@@ -111,7 +113,7 @@ function storesNamed(kind: string, config: JsonObject | null): string[] {
       ...workflowStepsDeep(parsed.data.manifest.steps).flatMap((step) =>
         step.type === "operation" && typeof step.operation === "string" ? [step.operation] : []
       ),
-      ...(parsed.data.manifest.tools ?? [])
+      ...workflowToolNames(parsed.data.manifest.tools)
     ]);
   }
   if (kind === AGENT_KIND) {

@@ -156,6 +156,11 @@ export interface RunOperationDeps {
      * an admin on Instance > Policies (OP-2). Read for each call that acts for a person.
      */
     alwaysAllowLocked?(): readonly string[] | Promise<readonly string[]>;
+    /**
+     * Whether the Workflow of an agent step's run grants this operation `within` and the run's
+     * container is known (AW-3): its publish confirmed the call. Without it no grant applies.
+     */
+    withinGrant?(runId: AgentRunId, operation: string): Promise<boolean>;
   };
   /** Without it this process cannot hold a call for an approval and refuses one that needs it. */
   approvals?: OperationApprovalRequests;

@@ -1,6 +1,7 @@
 import {
   WORKFLOW_ERROR_CODES,
   workflowStepsDeep,
+  workflowToolName,
   type WorkflowManifest
 } from "@work-shape/catalyst-core";
 import type { WorkflowDefinitionIssue } from "./definition";
@@ -22,8 +23,8 @@ export function workflowKindIssues(manifest: WorkflowManifest): WorkflowDefiniti
     ),
     // An agent step can dispatch the same writes through its declared tools.
     ...(steps.some((step) => step.type === "agent") ? (manifest.tools ?? []) : []).map(
-      (operation, index) => ({
-        operation,
+      (tool, index) => ({
+        operation: workflowToolName(tool),
         path: `tools.${index}`
       })
     )

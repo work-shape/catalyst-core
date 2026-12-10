@@ -206,6 +206,7 @@ export function childAgentRunOperations(enqueued: () => void) {
           principalId: input.tester ? null : input.principal.id,
           ...(input.tester ? { ownerUserId: input.tester.id } : {}),
           workflowStepRunId: input.stepRunId,
+          ...(input.agentRevisionId ? { agentRevisionId: input.agentRevisionId } : {}),
           inputMessageId,
           agentName: input.agentName,
           status: "queued",

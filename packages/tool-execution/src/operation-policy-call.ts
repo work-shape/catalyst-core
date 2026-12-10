@@ -86,6 +86,13 @@ async function policyInputOf(context: OperationPolicyContext): Promise<PolicyInp
       (isAgentPublish(context) && context.run?.decision?.mode === "confirmed"),
     // A step of a run of what is published carries no draft; one of a test run always does.
     publishedRun: call.origin.kind === "workflow" && call.draft === undefined,
+    // A changing call its Workflow's publish granted `within`: the test of a draft answers as
+    // its published run will, inside the container its run names (AW-3).
+    withinGrant:
+      runtime.workflowAgent === true &&
+      call.origin.kind === "agent" &&
+      definition.effect === "changing" &&
+      (await deps.policy.withinGrant?.(call.origin.agentRunId, definition.name)) === true,
     workflowDeleted: call.workflowDeleted === true,
     // Only an Agent Run's worker holds a call for its actor's confirmation: the run pauses
     // and resumes when its person decided. The hold of the run says the worker makes the call.

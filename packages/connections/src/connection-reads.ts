@@ -11,6 +11,7 @@ import {
   type ConnectionConversationAttachments,
   type ConnectionCredentialResolver,
   type ConnectionStateRecord,
+  type ConnectorCallScope,
   type ConnectorTypeDefinition,
   type ConnectorTypeRegistry,
   type EgressChecker,
@@ -18,6 +19,7 @@ import {
   ownerOnlyResource,
   type OwnMailboxServer,
   type OwnServersSettings,
+  type OperationOrigin,
   type OperationResource,
   type OperationResolutionStores,
   type PlatformStores
@@ -78,6 +80,16 @@ export interface ConnectionOperationSourceDeps {
    * calling root conversation. Left out, such an operation is refused `output_file_unavailable`.
    */
   conversationAttachments?: ConnectionConversationAttachments;
+  /**
+   * What a call is narrowed to beyond the Connection's boundary (AW-3), read for every call,
+   * one executed after an approval too: nothing where none applies. It throws where a call that
+   * must be narrowed has nothing to be narrowed to, before the type is asked.
+   */
+  callScope?(input: {
+    origin: OperationOrigin | undefined;
+    connection: string;
+    operation: string;
+  }): Promise<ConnectorCallScope | undefined>;
 }
 
 /** One stored Connection as a reader of this package sees it. */

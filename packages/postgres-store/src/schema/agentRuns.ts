@@ -39,6 +39,9 @@ export const agentRuns = pgTable(
     parentOperationRunId: text("parent_operation_run_id"),
     // The step run of the Workflow `agent` step that started the run.
     workflowStepRunId: text("workflow_step_run_id"),
+    // Of a step that names an agent: the revision of that agent the run took (AW-3). No foreign
+    // key: the record outlives the revision, as an id.
+    agentRevisionId: text("agent_revision_id"),
     inputMessageId: text("input_message_id")
       .notNull()
       .references(() => messages.id, { onDelete: "cascade" }),

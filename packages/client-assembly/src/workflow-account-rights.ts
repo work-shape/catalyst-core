@@ -20,7 +20,7 @@ import {
 const WORKFLOW_ACCOUNT_RIGHTS_MAX = 25;
 
 export type WorkflowRightsOptions = WorkflowRunAsOptions & {
-  configAssets: Pick<ConfigAssetStore, "getConfigAsset">;
+  configAssets: Pick<ConfigAssetStore, "getConfigAsset" | "listAgentUseLimits">;
   registry?: () => Pick<OperationRegistry, "resolve" | "resolveMany"> | undefined;
 };
 

@@ -1024,6 +1024,14 @@ async function call(
           });
           await session.race(sourceLease);
         }
+        // Asked of every call, one an approval let through later too, before the type is.
+        const callScope = await session.race(
+          deps.callScope?.({
+            origin: context.origin,
+            connection: target.connectionName,
+            operation: target.operationName
+          }) ?? Promise.resolve(undefined)
+        );
         const files = await session.race(openInputFiles(deps, found, jsonInput, context));
         const outputFiles = openOutputFiles(deps, found, target, context);
         const conversationFiles = openConversationFiles(deps, found, target, context);
@@ -1092,7 +1100,8 @@ async function call(
                 : {}),
               ...(context.runtime.notePageAddress
                 ? { notePageAddress: context.runtime.notePageAddress }
-                : {})
+                : {}),
+              ...(callScope === undefined ? {} : { callScope })
             })
           );
         };

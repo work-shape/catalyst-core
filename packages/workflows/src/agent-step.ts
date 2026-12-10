@@ -121,6 +121,8 @@ export async function startAgentStep(
     files?: string[];
     /** A step with a workspace: the task message names files the worker writes from `input`. */
     workspace?: { task: JsonObject };
+    /** The live revision of the agent the step names (AW-3). */
+    agentRevisionId?: string;
   },
   title: string,
   retainedUntil: string
@@ -130,6 +132,7 @@ export async function startAgentStep(
     runId: run.id,
     stepRunId: stepRun.id,
     agentName: workflowAgentName(run.workflow, stepRun.stepId),
+    ...(end.agentRevisionId ? { agentRevisionId: end.agentRevisionId } : {}),
     principal: end.principal,
     ...(end.tester ? { tester: end.tester } : {}),
     task: JSON.stringify(end.workspace?.task ?? end.input),

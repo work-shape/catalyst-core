@@ -19,7 +19,8 @@ export const agentStep = {
       instructions: z.string().min(1),
       input: inputMappingSchema,
       model: z.string().min(1).optional(),
-      workspace: z.boolean().optional()
+      workspace: z.boolean().optional(),
+      agent: z.string().min(1).optional()
     }),
   // With a workspace the agent reads a dataset as a file (`agent-workspace.ts`).
   unsupported: (step: StepOf<"agent">, at: string) =>

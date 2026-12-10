@@ -111,6 +111,8 @@ export interface ChildAgentRunStore {
     runId: string;
     stepRunId: string;
     agentName: string;
+    /** The live revision of the agent the step names, recorded on the run (AW-3). */
+    agentRevisionId?: string;
     principal: WorkflowRunPrincipal;
     tester?: AuthenticatedUser;
     task: string;

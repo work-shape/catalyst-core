@@ -138,6 +138,12 @@ export interface PolicyInput {
    * runs. A floor, a `deny`, an `approval` and a guardrail still hold it.
    */
   publishedRun?: boolean;
+  /**
+   * Whether the call is a Workflow agent step's call of an operation its Workflow grants
+   * `within` (AW-3): the grant's publish confirmed it, as a published run's step is. A floor, a
+   * `deny`, an `approval` and a guardrail still hold it.
+   */
+  withinGrant?: boolean;
   /** Whether the Workflow of that published run was deleted since: its publish approves nothing. */
   workflowDeleted?: boolean;
 }
@@ -306,8 +312,7 @@ export function resolvePolicy(input: PolicyInput): PolicyResolution {
         };
       }
       if (
-        input.publishedRun &&
-        input.origin.kind === "workflow" &&
+        ((input.publishedRun && input.origin.kind === "workflow") || input.withinGrant) &&
         !holdsForPublishedRun(definition.policyFloor)
       ) {
         if (input.workflowDeleted)

@@ -43,7 +43,15 @@ export async function runSkillOffer(
           ...(context.toolRequest?.agentRunId ? { runId: context.toolRequest.agentRunId } : {})
         })
       : undefined;
-  const shared = new Set([...(agent?.skillNames ?? []), ...(offer?.skillNames ?? [])]);
+  // A Workflow agent step is no agent asset: it reads the skills of the agent it names (AW-3).
+  const named =
+    !agent && context.toolRequest?.agentRunId
+      ? ((await options.conversationOffer?.workflowAgentSkillNames?.({
+          clientInstanceId: context.clientInstanceId,
+          runId: context.toolRequest.agentRunId
+        })) ?? [])
+      : [];
+  const shared = new Set([...(agent?.skillNames ?? []), ...named, ...(offer?.skillNames ?? [])]);
   const personal = new Set((offer?.personalSkillNames ?? []).filter((name) => !shared.has(name)));
   return { names: new Set([...shared, ...personal]), personal };
 }
