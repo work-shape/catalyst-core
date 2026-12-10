@@ -159,8 +159,13 @@ export interface SandboxBoxes {
   provider: BoxProvider;
   /** How many boxes of the instance run at once. */
   slots: number;
-  /** The image every box starts from. */
+  /** The image of a box whose profile names `runner`. */
   image: string;
+  /**
+   * The release's other images by key, such as `agent-workspace`. A profile that names a key
+   * without an image here does not start.
+   */
+  images?: Readonly<Record<string, string>>;
   /** Each box's memory limit, its files included: the sandbox's memory per container. */
   memoryBytes: number;
 }

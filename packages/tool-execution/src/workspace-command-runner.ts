@@ -207,6 +207,7 @@ export class LocalWorkspaceCommandRunner {
             provider: sandboxBoxes.provider,
             slots: sandboxBoxes.slots,
             image: sandboxBoxes.image,
+            ...(sandboxBoxes.images ? { images: sandboxBoxes.images } : {}),
             profile: boxProfileWithin(sandboxBoxes.memoryBytes),
             ...(options.executionProfiles ? { profiles: options.executionProfiles } : {}),
             networkNeedsSeparateHost: options.networkNeedsSeparateHost ?? false,

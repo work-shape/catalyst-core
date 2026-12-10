@@ -805,6 +805,35 @@ function registerWorkflowRoutes(
     }
   });
 
+  // A file an agent step saved, such as a browser's screenshot, is the run's data as its
+  // transcript is: only a holder of `workflow.read_run_data` reads it, and every read is
+  // recorded.
+  route.operation(apiOperations["workflows.get_step_file"], {
+    authorize: (input, { access, actor, origin }) =>
+      authorizeOnRun(input.runId, async (run, resource) =>
+        run && isOutsideCall(actor, origin) && !(await answersOutside(run, { actor, access }))
+          ? OUTSIDE_REFUSAL
+          : decide(access, WORKFLOW_ACTIONS.readRunData, resource)
+      ),
+    resource: runResource,
+    module: WORKFLOWS_MODULE,
+    recordsEveryCall: true,
+    execute: async (input, context) => {
+      await requireAnswersOutside(input.runId, context);
+      const file = await required().readStepFile?.(input);
+      if (!file) throw new AppError("NOT_FOUND", "There is no such file of this step");
+      const { bytes } = file;
+      return {
+        filename: file.path.split("/").at(-1) ?? file.path,
+        contentType: file.mimeType ?? "application/octet-stream",
+        body: (async function* () {
+          yield bytes;
+        })(),
+        inline: true
+      };
+    }
+  });
+
   route.operation(apiOperations["workflows.get_run"], {
     authorize: (input, { access, actor, origin }) =>
       authorizeOnRun(input.runId, mayReadRun(access, actor, origin)),

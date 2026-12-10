@@ -15,6 +15,7 @@ interface NamedClientInstanceEnv {
   WORKSPACE_COMMAND_TEMP_ROOT?: string | undefined;
   WORKSPACE_COMMAND_WORKER_ID?: string | undefined;
   EXECUTION_WORKSPACE_RUNNER_IMAGE?: string | undefined;
+  EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE?: string | undefined;
   ARTIFACT_PREVIEW_WORKER_ID?: string | undefined;
   ARTIFACT_PREVIEW_SOFFICE_COMMAND?: string | undefined;
   ARTIFACT_PREVIEW_PDFINFO_COMMAND?: string | undefined;

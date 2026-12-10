@@ -634,6 +634,15 @@ export interface WorkflowStepTranscriptView {
     toolCalls?: readonly { toolName: string; input?: unknown }[];
   }[];
   truncated: boolean;
+  /** The files the step saved in its workspace, such as a browser's screenshots. */
+  files?: readonly WorkflowStepFileView[];
+}
+
+/** A file an agent step saved: where it is and what it is, never what it holds. */
+export interface WorkflowStepFileView {
+  path: string;
+  bytes: number;
+  mimeType?: string;
 }
 
 export interface WorkflowStepRunView {

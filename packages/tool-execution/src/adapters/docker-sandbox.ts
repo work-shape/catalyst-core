@@ -5,6 +5,12 @@ import { DockerWorkspaceCommandProcessExecutor } from "../docker-workspace-comma
 
 const dockerSandboxConfigSchema = z.object({
   image: z.string().min(1),
+  /**
+   * The release's `agent-workspace` image (the runner with Chromium and Playwright), for boxes
+   * whose execution profile names it. A deployment sets it per release in
+   * `EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE`.
+   */
+  agentWorkspaceImage: z.string().min(1).optional(),
   cpuCount: z.number().positive().default(1),
   memoryBytes: z
     .number()
@@ -53,6 +59,7 @@ export const dockerSandboxProvider = defineProvider({
       memoryBytes: config.memoryBytes,
       pidsLimit: config.pidsLimit,
       boxSlots: config.boxSlots,
+      ...(config.agentWorkspaceImage ? { agentWorkspaceImage: config.agentWorkspaceImage } : {}),
       allowNetworkWithoutSandboxedRuntime: config.allowNetworkWithoutSandboxedRuntime
     });
   },
@@ -64,6 +71,7 @@ export const dockerSandboxProvider = defineProvider({
   describe(config) {
     return {
       image: config.image,
+      ...(config.agentWorkspaceImage ? { agentWorkspaceImage: config.agentWorkspaceImage } : {}),
       cpuCount: config.cpuCount,
       memoryBytes: config.memoryBytes,
       pidsLimit: config.pidsLimit,

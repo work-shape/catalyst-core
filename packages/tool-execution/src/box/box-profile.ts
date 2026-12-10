@@ -33,6 +33,13 @@ export const STANDARD_BOX_PROFILE: BoxProfile = {
   idleTimeoutSeconds: 15 * 60
 };
 
+/**
+ * The processes of a box of the `agent-workspace` image. Chromium's browser, GPU, network and
+ * renderer processes run some two hundred threads, which count as processes; at `standard`'s
+ * 128 a page crashes as it opens. Its memory stays `standard`'s: three pages peak near 350 MiB.
+ */
+export const AGENT_WORKSPACE_PIDS = 512;
+
 /** How many boxes run at once per instance where the sandbox entry names no `boxSlots`. */
 export const DEFAULT_BOX_SLOTS = 1;
 

@@ -290,6 +290,15 @@ if [[ "$preview_capture_enabled" == true ]]; then
     upsert_env_file_value "$key" "${!key}"
   done
 fi
+# The image of boxes with a browser (AW-6), which the workspace command worker reads as
+# EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE. Empty where the release has none, so no earlier
+# release's image stays named.
+AGENT_WORKSPACE_IMAGE=""
+if [[ -n "${AGENT_WORKSPACE_IMAGE_DIGEST:-}" ]]; then
+  AGENT_WORKSPACE_IMAGE="$IMAGE_REPOSITORY-agent-workspace:$IMAGE_TAG@$AGENT_WORKSPACE_IMAGE_DIGEST"
+fi
+export AGENT_WORKSPACE_IMAGE
+upsert_env_file_value AGENT_WORKSPACE_IMAGE "$AGENT_WORKSPACE_IMAGE"
 
 public_hostnames="$(read_env_file_value PUBLIC_HOSTNAMES)"
 if [[ "$public_hostnames" == *,* ]]; then
@@ -313,6 +322,9 @@ docker image prune --all --force
 compose pull
 if [[ "$EXECUTION_WORKSPACES" == "1" ]]; then
   docker pull "$IMAGE_REPOSITORY-catalyst-runner-base:$IMAGE_TAG@$RUNNER_IMAGE_DIGEST"
+  if [[ -n "$AGENT_WORKSPACE_IMAGE" ]]; then
+    docker pull "$AGENT_WORKSPACE_IMAGE"
+  fi
 fi
 compose up -d --wait postgres
 # Dump the database before migrations touch it. A failed backup aborts the deploy

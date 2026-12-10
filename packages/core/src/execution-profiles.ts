@@ -23,6 +23,15 @@ export const STANDARD_EXECUTION_PROFILE = "standard";
 /** The image of a box by key; the release maps a key to its image. */
 export const DEFAULT_EXECUTION_PROFILE_IMAGE = "runner";
 
+/** The runner image with Chromium and Playwright for Python and Node (AW-6). */
+export const AGENT_WORKSPACE_PROFILE_IMAGE = "agent-workspace";
+
+/** The keys of the images every release ships for boxes. */
+export const EXECUTION_PROFILE_IMAGES = [
+  DEFAULT_EXECUTION_PROFILE_IMAGE,
+  AGENT_WORKSPACE_PROFILE_IMAGE
+] as const;
+
 /** A profile's own limits. A limit left out is the release's. None may exceed the release's. */
 export interface ExecutionProfileLimits {
   cpu?: number;
@@ -47,7 +56,7 @@ export const EXECUTION_PROFILE_LIMIT_KEYS = [
 /** What an admin writes of a profile. */
 export interface ExecutionProfileDefinition {
   description?: string;
-  /** A key of the release's images, such as `runner`. */
+  /** A key of the release's images: `runner` or `agent-workspace`. */
   image: string;
   limits: ExecutionProfileLimits;
   /** `allowlist` holds the rules an admin wrote, without the mirrors' hosts. */
@@ -167,6 +176,11 @@ export interface ExecutionProfileRelease {
   /** The keys of the release's images a box may run. */
   images: readonly string[];
   ceilings: ExecutionProfileCeilings;
+  /**
+   * Ceilings of an image above the release's own, by its key: Chromium in `agent-workspace`
+   * runs some two hundred threads, more processes than `runner` allows.
+   */
+  imageCeilings?: Readonly<Record<string, Partial<ExecutionProfileCeilings>>>;
   /** The revision of `standard`, which changes with the release. */
   standardRevision: number;
   /**
@@ -176,6 +190,14 @@ export interface ExecutionProfileRelease {
   networkRefusal?: "separate_host_required";
   /** Boxes with network run without the sandboxed runtime: a development machine's setting. */
   networkWithoutSandboxedRuntime?: boolean;
+}
+
+/** The most each limit of a profile of this image may be. */
+export function executionProfileCeilings(
+  release: Pick<ExecutionProfileRelease, "ceilings" | "imageCeilings">,
+  image: string
+): ExecutionProfileCeilings {
+  return { ...release.ceilings, ...release.imageCeilings?.[image] };
 }
 
 /** `standard` as the release ships it within this instance. */
@@ -214,14 +236,15 @@ export function checkExecutionProfileDefinition(
       `The image '${input.image}' is not one of this release: ${release.images.join(", ")}.`,
       { reason: "image_not_in_release", image: input.image }
     );
+  const ceilings = executionProfileCeilings(release, input.image);
   const limits: ExecutionProfileLimits = {};
   for (const key of EXECUTION_PROFILE_LIMIT_KEYS) {
     const value = input.limits[key];
     if (value === undefined) continue;
-    if (!(value > 0) || value > release.ceilings[key])
+    if (!(value > 0) || value > ceilings[key])
       throw refused(
-        `The limit '${key}' may be at most ${String(release.ceilings[key])}, the release's for this instance.`,
-        { reason: "above_ceiling", limit: key, ceiling: release.ceilings[key] }
+        `The limit '${key}' may be at most ${String(ceilings[key])}, the release's for this instance.`,
+        { reason: "above_ceiling", limit: key, ceiling: ceilings[key] }
       );
     limits[key] = value;
   }

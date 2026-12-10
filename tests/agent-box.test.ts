@@ -56,6 +56,8 @@ import { generateSecretStoreKey, generateTestSecret } from "./support/test-conne
 
 const execFileAsync = promisify(execFile);
 const runnerImage = process.env.CATALYST_RUNNER_IMAGE;
+/** The runner with Chromium and Playwright (AW-6), built as the target `agent-workspace`. */
+const agentWorkspaceImage = process.env.CATALYST_AGENT_WORKSPACE_IMAGE;
 
 const execOutputSchema = z.looseObject({
   commandId: z.string(),
@@ -92,6 +94,8 @@ interface StepRun {
 async function createBoxHarness(input: {
   provider: BoxProvider;
   image: string;
+  /** The release's other images by key, such as `agent-workspace`. */
+  images?: Readonly<Record<string, string>>;
   slots?: number;
   /** The profiles beside `standard`, and the one every run's step names. */
   profiles?: ExecutionProfileResolver;
@@ -109,6 +113,7 @@ async function createBoxHarness(input: {
       provider: input.provider,
       slots: input.slots ?? 2,
       image: input.image,
+      ...(input.images ? { images: input.images } : {}),
       memoryBytes: 4 * 1024 * 1024 * 1024
     },
     execute: () => Promise.reject(new Error("A step's command never runs on its own."))
@@ -1230,3 +1235,132 @@ describe.skipIf(!runnerImage)("an agent step's box with network in the runner im
     expect(`${left.stdout}${networks.stdout}`.trim()).toBe("");
   });
 });
+
+/** Profiles of the `agent-workspace` image: one that reaches one listed name, one without network. */
+function browserProfiles(memoryBytes: number): ExecutionProfileResolver {
+  const profile = (name: string, network: BoxNetwork) => ({
+    name,
+    fromRelease: false,
+    revision: 1,
+    image: "agent-workspace",
+    limits: {},
+    network,
+    packages: {}
+  });
+  return createExecutionProfileResolver({
+    standard: boxProfileWithin(memoryBytes),
+    store: {
+      getExecutionProfile: ({ name }) =>
+        Promise.resolve(
+          name === "browser"
+            ? profile(name, { mode: "allowlist", allow: [{ host: "example.com", port: 443 }] })
+            : name === "browser-offline"
+              ? profile(name, { mode: "none" })
+              : undefined
+        )
+    }
+  });
+}
+
+/** Loads a listed page and an unlisted one in headless Chromium through Playwright for Python. */
+const BROWSER_PROBE = String.raw`mkdir -p screenshots && python3 - <<'PY'
+import json
+from playwright.sync_api import sync_playwright
+out = {}
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = browser.new_page()
+    page.goto("https://example.com/", timeout=60000)
+    out["title"] = page.title()
+    page.screenshot(path="screenshots/example.png", full_page=True)
+    try:
+        page.goto("https://example.org/", timeout=30000)
+        out["unlisted"] = "loaded"
+    except Exception as error:
+        out["unlisted"] = str(error).splitlines()[0]
+    browser.close()
+print(json.dumps(out))
+PY`;
+
+// The agent-workspace image (AW-6): headless Chromium and Playwright in a box. Behind the
+// box's proxy it reaches what the profile lists and nothing else, and its ClientHello carries
+// no Encrypted Client Hello, which the proxy refuses: the listed page loading through the proxy
+// is the proof. Without network it still renders the box's own files. Docker Desktop and
+// GitHub's runners have no gVisor, so the networked box runs on the development switch.
+describe.skipIf(!runnerImage || !agentWorkspaceImage)(
+  "an agent step's box in the agent-workspace image",
+  () => {
+    const harnesses: BoxHarness[] = [];
+    afterEach(async () => {
+      for (const harness of harnesses.splice(0)) await harness.close();
+    });
+    const memoryBytes = 4 * 1024 * 1024 * 1024;
+    async function browserHarness(profile: string) {
+      const harness = await createBoxHarness({
+        provider: new DockerBoxProvider({
+          egressProxyImage: required(runnerImage),
+          allowNetworkWithoutSandboxedRuntime: true
+        }),
+        image: required(runnerImage),
+        images: { "agent-workspace": required(agentWorkspaceImage) },
+        profiles: browserProfiles(memoryBytes),
+        profile
+      });
+      harnesses.push(harness);
+      return harness;
+    }
+
+    it("loads a listed page through the proxy, saves its screenshot and is refused an unlisted host", async () => {
+      const harness = await browserHarness("browser");
+      const step = await harness.newRun();
+      const ran = await step.exec(BROWSER_PROBE, { timeoutSeconds: 240 });
+      expect(ran, ran.stderrPreview).toMatchObject({ status: "completed", exitCode: 0 });
+      const probe = z
+        .object({ title: z.string(), unlisted: z.string() })
+        .parse(JSON.parse(ran.stdoutPreview));
+      expect(probe.title).toBe("Example Domain");
+      expect(probe.unlisted).not.toBe("loaded");
+      const notes = ran.boxNotes ?? [];
+      // The proxy took every tunnel to the listed host: no ClientHello carried ECH.
+      expect(notes).not.toContain("blocked: example.com:443");
+      expect(notes).toContain("blocked: example.org:443");
+      const shot = (await harness.workspaceFiles(step)).find(
+        (file) => file.path === "screenshots/example.png"
+      );
+      expect(shot?.byteSize).toBeGreaterThan(1_000);
+      expect(shot?.mimeType).toBe("image/png");
+      // Playwright for Node drives the same browser by the same default launch.
+      const node = await step.exec(
+        `node -e 'const { chromium } = require("playwright"); (async () => { const b = await chromium.launch(); const p = await b.newPage(); await p.goto("https://example.com/"); console.log(await p.title()); await b.close(); })().catch((e) => { console.error(e); process.exit(1); })'`,
+        { timeoutSeconds: 120 }
+      );
+      expect(node, node.stderrPreview).toMatchObject({ exitCode: 0 });
+      expect(node.stdoutPreview.trim()).toBe("Example Domain");
+      expect(node.boxNotes ?? []).not.toContain("blocked: example.com:443");
+    });
+
+    it("renders a file of the box without network", async () => {
+      const harness = await browserHarness("browser-offline");
+      const step = await harness.newRun();
+      const ran = await step.exec(
+        String.raw`printf '<title>Plan</title><h1 style="font-family: Inter">Floor plan</h1>' > page.html && mkdir -p screenshots && python3 - <<'PY'
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = browser.new_page()
+    page.goto("file:///workspace/page.html")
+    page.screenshot(path="screenshots/page.jpg", type="jpeg")
+    print(page.title())
+    browser.close()
+PY`,
+        { timeoutSeconds: 180 }
+      );
+      expect(ran, ran.stderrPreview).toMatchObject({ status: "completed", exitCode: 0 });
+      expect(ran.stdoutPreview.trim()).toBe("Plan");
+      const shot = (await harness.workspaceFiles(step)).find(
+        (file) => file.path === "screenshots/page.jpg"
+      );
+      expect(shot?.byteSize).toBeGreaterThan(1_000);
+    });
+  }
+);

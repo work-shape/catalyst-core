@@ -167,6 +167,7 @@ jobs:
     env:
       POSTGRES_STORE_TEST_DATABASE_URL: postgresql://catalyst:local-check@localhost:5432/catalyst_test
       RUNNER_IMAGE_TAG: catalyst-runner-under-test:${{ github.run_id }}
+      AGENT_WORKSPACE_IMAGE_TAG: catalyst-agent-workspace-under-test:${{ github.run_id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -205,6 +206,14 @@ jobs:
         env:
           CATALYST_RUNNER_IMAGE: ${{ env.RUNNER_IMAGE_TAG }}
         run: pnpm exec vitest run tests/agent-box.test.ts -t "in the runner image"
+      # Chromium and Playwright in a box (AW-6): through the proxy to a listed page, refused an
+      # unlisted one, and without network on the box's own files.
+      - name: Boxes with a browser in the agent-workspace image
+        timeout-minutes: 10
+        env:
+          CATALYST_RUNNER_IMAGE: ${{ env.RUNNER_IMAGE_TAG }}
+          CATALYST_AGENT_WORKSPACE_IMAGE: ${{ env.AGENT_WORKSPACE_IMAGE_TAG }}
+        run: pnpm exec vitest run tests/agent-box.test.ts -t "in the agent-workspace image"
       - name: Commands in the runner image, worker root
         timeout-minutes: 5
         run: >-

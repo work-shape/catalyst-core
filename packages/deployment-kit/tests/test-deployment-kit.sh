@@ -478,7 +478,7 @@ test_deploy() {
   # A release without the PDF renderer sends none of its files.
   assert_contains "$remote_command" "PREVIEW_CAPTURE_IMAGE_DIGEST='' RUNNER_IMAGE_DIGEST="
   assert_not_contains "$capture/rsync.log" "preview-capture"
-  assert_contains "$remote_command" "RUNNER_IMAGE_DIGEST=$digest_b EXECUTION_WORKSPACES=1 bash -c "
+  assert_contains "$remote_command" "RUNNER_IMAGE_DIGEST=$digest_b AGENT_WORKSPACE_IMAGE_DIGEST='' EXECUTION_WORKSPACES=1 bash -c "
   if grep -v '^[[:space:]]*#' "$kit_dir/lib/deploy.sh" | grep -E 'bash -s([[:space:]"]|$)' > /dev/null; then
     fail "deploy.sh must not feed the remote script to bash on stdin"
   fi
@@ -792,6 +792,26 @@ PREVIEW_CAPTURE_SERVICE_TOKEN=short" run_remote_deploy "$capture" "$host"; then
 
 # Inspect every project service, including a healthy-looking worker that restarted and an
 # auxiliary container not named in require_release_image. Existing historical counts are OK.
+# The image of boxes with a browser (AW-6): optional in a release; one that has it reaches the
+# host's env file as the worker's image and is pulled beside the runner.
+test_agent_workspace_deploy() {
+  local capture="$scratch/agent-workspace-capture" release="staging-2026.10.06-1"
+  local deployment="$capture/workspace/deployment.fixture" host="$scratch/agent-workspace-host"
+  mkdir -p "$capture"
+  init_fixture_deployment "$capture/workspace"
+  write_fixture_manifest "$capture/plain.json" "$release" "$(git -C "$deployment" rev-parse HEAD)"
+  jq --arg image "$fixture_repository-agent-workspace@$digest_b" '.images["agent-workspace"] = $image' \
+    "$capture/plain.json" > "$capture/manifest.json"
+  (cd "$deployment" && PATH="$fakes:$PATH" CAPTURE_DIR="$capture" \
+    "$catalyst_deploy" deploy --host host.example.test --manifest "$capture/manifest.json") > /dev/null
+  assert_contains "$capture/ssh-2.command" "AGENT_WORKSPACE_IMAGE_DIGEST=$digest_b EXECUTION_WORKSPACES=1"
+  run_remote_deploy "$capture" "$host" || { cat "$host/output" >&2; fail "remote deploy failed"; }
+  local image="$fixture_repository-agent-workspace:$release@$digest_b"
+  assert_contains "$host/app.env" "AGENT_WORKSPACE_IMAGE=$image"
+  assert_contains "$host/log" "docker pull $image"
+  assert_contains "$host/output" "All services run the images of $release."
+}
+
 test_remote_service_health() {
   local capture="$scratch/deploy-capture" host service state
   for state in restarting exited unhealthy starting restarted; do
@@ -1319,6 +1339,7 @@ test_publish
 test_deploy
 test_remote_deploy
 test_preview_capture_deploy
+test_agent_workspace_deploy
 test_remote_deploy_without_jq
 test_remote_deploy_streaming_services
 test_remote_service_health

@@ -96,6 +96,9 @@ function setup(rootTrigger: WorkflowRunView["trigger"] = "outside") {
     listRuns: vi.fn().mockResolvedValue([child]),
     listStepRuns: vi.fn().mockResolvedValue([step]),
     readStepTranscript: vi.fn().mockResolvedValue({ messages: [{ text: data }] }),
+    readStepFile: vi
+      .fn()
+      .mockResolvedValue({ path: `${data}.png`, bytes: new Uint8Array(1), mimeType: "image/png" }),
     downloadDataset: vi.fn().mockResolvedValue({ content: data }),
     listWorkflows: vi.fn(),
     assetOf: vi.fn().mockResolvedValue(undefined),
@@ -153,7 +156,8 @@ const reads = [
     "workflows.download_dataset",
     (id: string) => ({ runId: id, datasetId: "dataset", format: "json" })
   ],
-  ["workflows.get_step_transcript", (id: string) => ({ runId: id, stepRunId: "step" })]
+  ["workflows.get_step_transcript", (id: string) => ({ runId: id, stepRunId: "step" })],
+  ["workflows.get_step_file", (id: string) => ({ runId: id, stepRunId: "step", path: "a.png" })]
 ] as const;
 
 // The HTTP operations share these bindings. A child's trigger is parent; its root decides
@@ -179,6 +183,7 @@ describe("outside reads of a child run", () => {
       }
       expect(t.workflows.downloadDataset).not.toHaveBeenCalled();
       expect(t.workflows.readStepTranscript).not.toHaveBeenCalled();
+      expect(t.workflows.readStepFile).not.toHaveBeenCalled();
     }
   );
 

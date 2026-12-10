@@ -14,8 +14,9 @@ set -euo pipefail
 asset_name="release-manifest.json"
 image_keys=(api ui doc-worker workspace-command-worker artifact-preview-worker runner)
 # Images a release may have. preview-capture is the PDF renderer (PDF-1), built by the
-# deployments that run it; a manifest without it stays valid.
-optional_image_keys=(preview-capture)
+# deployments that run it; agent-workspace is the runner with Chromium and Playwright, the image
+# of boxes whose execution profile names it (AW-6). A manifest without them stays valid.
+optional_image_keys=(preview-capture agent-workspace)
 
 usage() {
   cat <<'USAGE'

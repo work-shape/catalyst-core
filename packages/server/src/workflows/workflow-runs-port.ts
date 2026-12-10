@@ -159,6 +159,12 @@ export interface WorkflowRunsPort {
     runId: string;
     stepRunId: string;
   }): Promise<WorkflowAgentTranscript | undefined>;
+  /** A file an agent step of the run saved in its workspace; nothing for any other. */
+  readStepFile?(input: {
+    runId: string;
+    stepRunId: string;
+    path: string;
+  }): Promise<{ path: string; bytes: Uint8Array; mimeType?: string } | undefined>;
   /**
    * Every Workflow with a published revision, each with its latest run where it has one and
    * with what a start by hand of it would be refused for now.

@@ -18,8 +18,12 @@
 # either command does not run. The API and worker images are also asked whether they carry git,
 # which only the runner image may.
 #
+# The agent-workspace image, the runner with Chromium and Playwright (AW-6), is built too: its
+# build loads a page in Python's and Node's Playwright and in `chromium` itself.
+#
 # With RUNNER_IMAGE_TAG set, the runner image is kept under that tag in the local engine, for
-# the tests that run commands in it. Whoever sets it removes the image.
+# the tests that run commands in it; AGENT_WORKSPACE_IMAGE_TAG does the same for the
+# agent-workspace image. Whoever sets them removes the images.
 set -euo pipefail
 
 platform_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -86,6 +90,9 @@ build() {
   if [[ "$target" == "workspace-command-runner" && -n "${RUNNER_IMAGE_TAG:-}" ]]; then
     tag="$RUNNER_IMAGE_TAG"
   fi
+  if [[ "$target" == "agent-workspace" && -n "${AGENT_WORKSPACE_IMAGE_TAG:-}" ]]; then
+    tag="$AGENT_WORKSPACE_IMAGE_TAG"
+  fi
   if [[ -n "$tag" ]]; then
     output=(--tag "$tag" --load)
   fi
@@ -131,7 +138,8 @@ done
 # The runner image carries the commands that build a saved Page and keep a repository; its
 # build runs both.
 build workspace-command-runner
-echo "==> The API, UI, development UI and runner images build"
+build agent-workspace
+echo "==> The API, UI, development UI, runner and agent-workspace images build"
 
 # Prove the deployment kit's actual pinned Python layer too. This target needs no client
 # install; BuildKit skips unrelated stages. The same layer supplies the release runner and

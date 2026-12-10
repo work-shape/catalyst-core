@@ -7,6 +7,7 @@ export { createInstanceSource } from "./instance-source";
 export { cronSchedule, scheduleCron } from "./schedule-cron";
 export { scheduleInWords } from "./schedule-words";
 export { StepPanel, StepTranscriptView } from "./step-panel";
+export { StepFiles } from "./step-files";
 export { StepSettings, StepSettingsBar } from "./step-settings";
 export { DeleteStepDialog, StepMenu } from "./step-actions";
 export { newStepOf, paletteGroups } from "./step-palette";

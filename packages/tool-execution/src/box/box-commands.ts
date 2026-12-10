@@ -112,6 +112,8 @@ export interface BoxCommandsOptions {
   slots: number;
   /** The release's runner image: the image of the key `runner`. */
   image: string;
+  /** The release's other images by key, such as `agent-workspace`. */
+  images?: Readonly<Record<string, string>>;
   /** `standard` within the instance's sandbox memory. */
   profile?: BoxProfile;
   /** The profiles beside `standard`; without it every box runs in `standard`. */
@@ -408,12 +410,16 @@ export class BoxCommands {
         "separate_host_required",
         "This instance holds production data: a box with network runs only on a separate sandbox host."
       );
-    if (profile.image !== DEFAULT_EXECUTION_PROFILE_IMAGE)
+    const image =
+      profile.image === DEFAULT_EXECUTION_PROFILE_IMAGE
+        ? this.options.image
+        : this.options.images?.[profile.image];
+    if (image === undefined)
       throw boxFailure(
         "execution_profile_image",
-        `The image '${profile.image}' of the execution profile is not one of this release.`
+        `The image '${profile.image}' of the execution profile is not one this deployment supplies.`
       );
-    return this.options.image;
+    return image;
   }
 
   private async startBox(

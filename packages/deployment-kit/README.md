@@ -200,6 +200,7 @@ and runs the deployment's `build:server` and `build:ui`. The images keep the dep
 | `ui`                       | nginx with `dist/client` and `docker/nginx-spa.conf`                                                      |
 | `doc-worker`               | `@work-shape/catalyst-document-worker` with the deployment's `config/`; the deployment must depend on it  |
 | `runner`                   | the commands of `catalyst-app-build`, `catalyst-asset-repo` and `catalyst-artifact-helpers` as user 10001 |
+| `agent-workspace`          | the runner with Chromium and Playwright for Python and Node, for boxes whose profile names it (optional) |
 
 The runner and document worker images carry their packages and exactly what those depend on,
 copied out of the same install (`docker/copy-packages.mjs`), and nothing of the deployment's own
@@ -232,7 +233,15 @@ target "api" {
 }
 # ... ui, workspace-command-worker, artifact-preview-worker and doc-worker the same way;
 # runner with target "runner" and the tag "${IMAGE_REPOSITORY}-catalyst-runner-base:${RELEASE_TAG}".
+# Optional: agent-workspace with target "agent-workspace" and the tag
+# "${IMAGE_REPOSITORY}-agent-workspace:${RELEASE_TAG}".
 ```
+
+A release whose manifest has an `agent-workspace` image writes `AGENT_WORKSPACE_IMAGE` (its
+name with tag and digest, empty without one) into the host's env file and pulls it beside the
+runner. The deployment's Compose file passes it to the workspace command worker as
+`EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE`; an execution profile with `image: agent-workspace`
+starts only where it is set.
 
 `pack-local` builds and packs every published package of `../platform` and `../capabilities`
 (`--workspace DIR` for another folder) into `<deployment>/.local-packages/`, a folder that

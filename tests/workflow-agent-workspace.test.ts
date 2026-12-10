@@ -301,6 +301,32 @@ describe("an agent step with a workspace in an instance", () => {
     );
     expect(output.value).toMatchObject({ count: 2, rows: { rowCount: 2 } });
     expect(JSON.stringify(output.value)).toContain("$dataset");
+
+    // The run page names the files the step saved, not its input, and serves them to a reader
+    // of the run's data (AW-6).
+    const stepRunId = required(
+      (await app.stores.workflowRuns.listStepRuns({ clientInstanceId, runId: run.id })).find(
+        (step) => step.stepId === "analyse"
+      )
+    ).id;
+    const transcript = await app.call("workflows.get_step_transcript", {
+      params: { runId, stepRunId }
+    });
+    expect(transcript.statusCode, transcript.body).toBe(200);
+    expect(transcript.json<{ files?: unknown }>().files).toEqual([
+      expect.objectContaining({ path: "out/rows.jsonl", bytes: 30 })
+    ]);
+    const file = await app.call("workflows.get_step_file", {
+      params: { runId, stepRunId },
+      query: { path: "out/rows.jsonl" }
+    });
+    expect(file.statusCode, file.body).toBe(200);
+    expect(file.body).toBe('{"name":"Ada"}\n{"name":"Ben"}\n');
+    const input = await app.call("workflows.get_step_file", {
+      params: { runId, stepRunId },
+      query: { path: "in/body.txt" }
+    });
+    expect(input.statusCode).toBe(404);
   });
 });
 

@@ -336,22 +336,31 @@ export async function createClientInstanceWorkspaceCommandWorker(
 }
 
 /**
- * A release builds its own sandbox image, so a deployment names it per release in the variable
- * `EXECUTION_WORKSPACE_RUNNER_IMAGE`. It replaces `infrastructure.sandbox.image` of a `docker`
- * sandbox and is ignored for any other; a setting, not a secret, so it stays an environment read.
+ * A release builds its own sandbox images, so a deployment names them per release in the
+ * variables `EXECUTION_WORKSPACE_RUNNER_IMAGE` and `EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE`.
+ * They replace `infrastructure.sandbox.image` and `agentWorkspaceImage` of a `docker` sandbox
+ * and are ignored for any other; settings, not secrets, so they stay environment reads.
  */
 export function applyWorkspaceRunnerImageEnvOverride(
   config: ClientInstanceConfig,
   env: ClientInstanceEnv
 ): ClientInstanceConfig {
   const image = env.EXECUTION_WORKSPACE_RUNNER_IMAGE?.trim();
+  const agentWorkspaceImage = env.EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE?.trim();
   const { sandbox } = config.infrastructure;
-  if (!image || sandbox?.provider !== "docker") {
+  if ((!image && !agentWorkspaceImage) || sandbox?.provider !== "docker") {
     return config;
   }
   return {
     ...config,
-    infrastructure: { ...config.infrastructure, sandbox: { ...sandbox, image } }
+    infrastructure: {
+      ...config.infrastructure,
+      sandbox: {
+        ...sandbox,
+        ...(image ? { image } : {}),
+        ...(agentWorkspaceImage ? { agentWorkspaceImage } : {})
+      }
+    }
   };
 }
 
