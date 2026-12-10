@@ -65925,6 +65925,12 @@
               "$ref": "#/components/schemas/UsageSpendLimitOverride"
             }
           },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageSpendLimitOverride"
+            }
+          },
           "nearLimit": {
             "type": "array",
             "items": {
@@ -65942,6 +65948,12 @@
             "items": {
               "$ref": "#/components/schemas/UsageLimitTarget"
             }
+          },
+          "roleOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageLimitTarget"
+            }
           }
         },
         "required": [
@@ -65949,9 +65961,11 @@
           "effectiveInstance",
           "workspaces",
           "users",
+          "roles",
           "nearLimit",
           "workspaceOptions",
-          "userOptions"
+          "userOptions",
+          "roleOptions"
         ]
       },
       "UsageNearLimit": {
@@ -66108,7 +66122,8 @@
           "workspace_default",
           "workspace",
           "user_default",
-          "user"
+          "user",
+          "role"
         ]
       },
       "UsageSpendLimitOverride": {

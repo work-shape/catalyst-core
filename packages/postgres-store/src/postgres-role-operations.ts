@@ -10,7 +10,7 @@ import {
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
 import { lockRights } from "./rights-lock";
-import { permissionGrants, productUsers, roles } from "./schema";
+import { permissionGrants, productUsers, roles, usageSpendLimits } from "./schema";
 
 type RoleRow = typeof roles.$inferSelect;
 type GrantRow = typeof permissionGrants.$inferSelect;
@@ -130,6 +130,18 @@ export function createPostgresRoleStore(db: PostgresConnection): RoleStore {
           .delete(permissionGrants)
           .where(roleGrantsOf(input.clientInstanceId, input.roleId))
           .returning();
+        // A custom role's spend limit goes with it; a built-in one is only reset and keeps it.
+        if (!existing.builtIn) {
+          await tx
+            .delete(usageSpendLimits)
+            .where(
+              and(
+                eq(usageSpendLimits.clientInstanceId, input.clientInstanceId),
+                eq(usageSpendLimits.level, "role"),
+                eq(usageSpendLimits.roleId, input.roleId)
+              )
+            );
+        }
         await tx.delete(roles).where(where);
         return mapRole(existing, grants);
       });

@@ -35,7 +35,8 @@ const editorKey = (change: Pick<Change, "level" | "target">) =>
 
 /**
  * Settings > Instance > Limits (LU-2, limits spec 3.1): the spend limits of the instance, of
- * shared workspaces and of users, each per day and per month, and who is near one. Every change
+ * shared workspaces, of users and of roles (LIMIT-ROLE-1), each per day and per month, and who
+ * is near one. Every change
  * goes through `usage.limits.set`, which requires `limits.manage` and records the change in the
  * audit log; it applies from the next message.
  */
@@ -167,6 +168,21 @@ function LimitsView({
 
       <Section
         layout="stacked"
+        title={t("limits.roles")}
+        description={t("limits.rolesDescription")}
+      >
+        <Overrides
+          level="role"
+          pickLabel={t("limits.pickRole")}
+          overrides={limits.roles}
+          options={limits.roleOptions}
+          stateOf={stateOf}
+          onChange={save}
+        />
+      </Section>
+
+      <Section
+        layout="stacked"
         title={t("limits.near")}
         description={t("limits.nearDescription")}
         count={limits.nearLimit.length}
@@ -193,7 +209,7 @@ function LimitsView({
   );
 }
 
-/** The values of one workspace or one user, and the way to add one. */
+/** The values of one workspace, user or role, and the way to add one. */
 function Overrides({
   level,
   pickLabel,
@@ -202,7 +218,7 @@ function Overrides({
   stateOf,
   onChange
 }: {
-  level: Extract<Change["level"], "workspace" | "user">;
+  level: Extract<Change["level"], "workspace" | "user" | "role">;
   pickLabel: string;
   overrides: readonly UsageSpendLimitOverride[];
   options: readonly { id: string; name: string }[];

@@ -1,3 +1,4 @@
+export * from "./access-rules";
 export * from "./call";
 export * from "./catalog";
 export * from "./catalogue/catalogue";

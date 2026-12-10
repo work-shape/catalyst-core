@@ -164,11 +164,13 @@ function limits(overrides: Partial<UsageLimits> = {}): UsageLimits {
     effectiveInstance: { daily: 50, monthly: 500 },
     workspaces: [],
     users: [],
+    roles: [],
     nearLimit: [
       { kind: "user", id: "usr_kai", name: "Kai", period: "month", limit: 30, percent: 93 }
     ],
     workspaceOptions: [{ id: "cw_team", name: "Team" }],
     userOptions: [{ id: "usr_kai", name: "Kai" }],
+    roleOptions: [{ id: "user", name: "user" }],
     ...overrides
   };
 }

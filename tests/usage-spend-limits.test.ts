@@ -20,6 +20,7 @@ import { ModelUsageGovernance } from "@work-shape/catalyst-usage-governance";
 import { required } from "./support/assertions";
 import { usePostgresSuite } from "./support/postgres-suite";
 import { ensureTestUser } from "./support/test-store";
+import { withTestSql } from "./support/test-sql";
 
 // Spend limits at three levels (LU-2, limits spec 3.1). Three thousand characters reserve
 // 1,000 input tokens and 16,000 output tokens: at 2 and 8 per million, 130,000 micros a call.
@@ -178,6 +179,27 @@ describe("spend limits at three levels", () => {
     for (let index = 0; index < 3; index += 1) {
       await governance.admitModelCall(message(clientInstanceId, ben));
     }
+  });
+
+  it("holds a person to the highest of their roles' values before the user default, and their own value first (LIMIT-ROLE-1)", async () => {
+    const { clientInstanceId, people } = await instanceWith("rolelimit", ["anna", "ben"]);
+    const [anna, ben] = [required(people[0]), required(people[1])];
+    await withTestSql(
+      (sql) => sql`update product_users set roles = '["user", "sales"]'::jsonb where id = ${anna}`
+    );
+    await setLimit(clientInstanceId, "user_default", { dailyMicros: 1, monthlyMicros: 1 });
+    await setLimit(clientInstanceId, "role", { dailyMicros: 5, monthlyMicros: 50 }, "user");
+    await setLimit(clientInstanceId, "role", { dailyMicros: 9 }, "sales");
+    const own = (userId: string) =>
+      db.store.usage.readSpendLimits({ clientInstanceId, userId }).then((limits) => limits.user);
+
+    // Per period the highest: a role that leaves the month empty sets no month limit.
+    expect(await own(anna)).toEqual({ dailyMicros: 9 });
+    expect(await own(ben)).toEqual({ dailyMicros: 5, monthlyMicros: 50 });
+    await setLimit(clientInstanceId, "user", { dailyMicros: 2 }, anna);
+    expect(await own(anna)).toEqual({ dailyMicros: 2 });
+    await setLimit(clientInstanceId, "role", null, "user");
+    expect(await own(ben)).toEqual({ dailyMicros: 1, monthlyMicros: 1 });
   });
 
   it("stops everyone in a shared workspace at its limit and nowhere else", async () => {

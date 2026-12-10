@@ -36,14 +36,16 @@ const LEGACY_KEY_ACTIONS: string[] = PERMISSIONS.flatMap((key) => [
  * One membership rule for runtime rights and the audience read, against asset/availability
  * aliases. Where it offers an asset it reads availability as `isAgentAvailableInWorkspace` does,
  * in SQL: every workspace, Personal Workspaces by their switch, and a Shared Workspace when it is
- * among the selected ones, or with `all_except` when it is not.
+ * among the selected ones, or with `all_except` when it is not. A Connection gives its members
+ * use only while it is open (CONN-ACCESS-1): once a person, group or role holds a grant of
+ * `connection.use` on it, the grants alone say who uses it.
  */
 function availableThroughMembership(
   clientInstanceId: string,
   userId: string | SQLWrapper,
   workspaceId?: string | null
 ) {
-  return sql`exists (
+  return sql`(exists (
     select 1 from collaboration_workspace_memberships membership
     join collaboration_workspaces workspace on workspace.id = membership.collaboration_workspace_id
     where membership.client_instance_id = ${clientInstanceId}
@@ -55,7 +57,13 @@ function availableThroughMembership(
             select 1 from config_asset_workspace_availability selected
             where selected.asset_id = asset.id and selected.collaboration_workspace_id = workspace.id)
           and (availability.mode <> 'all_except' or workspace.kind = 'shared')))
-  )`;
+  ) and (asset.kind <> 'connection' or not exists (
+    select 1 from permission_grants granted
+    where granted.client_instance_id = asset.client_instance_id
+      and granted.scope_kind = 'asset' and granted.scope_id = asset.id
+      and granted.action = 'connection.use' and granted.effect = 'allow'
+      and granted.holder_kind in ('user', 'group', 'role')
+  )))`;
 }
 
 /** `inTransaction` is true for the store of a transaction, the only one that holds a lock. */

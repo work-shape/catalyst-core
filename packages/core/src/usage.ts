@@ -345,8 +345,8 @@ export interface ModelUsageLimits {
 }
 
 export type UsageSpendLimitLevel = (typeof USAGE_SPEND_LIMIT_LEVELS)[number];
-/** The levels whose value is one workspace's or one user's. */
-export type UsageSpendLimitTarget = Extract<UsageSpendLimitLevel, "workspace" | "user">;
+/** The levels whose value is one workspace's, one user's or one role's. */
+export type UsageSpendLimitTarget = Extract<UsageSpendLimitLevel, "workspace" | "user" | "role">;
 
 /**
  * Money per UTC day and per UTC month, in micros of the Customer Rate Card's currency. An absent
@@ -360,7 +360,7 @@ export interface UsageSpendAmounts {
 /** One limit an admin set (LU-2). Its row replaces nothing but what its level names. */
 export interface UsageSpendLimitRecord extends UsageSpendAmounts {
   level: UsageSpendLimitLevel;
-  /** The workspace of `workspace`, the user of `user`. Absent on the other levels. */
+  /** The workspace of `workspace`, the user of `user`, the role of `role`. Absent otherwise. */
   targetId?: string;
   updatedAt: ISODateString;
   updatedBy?: string;
@@ -377,8 +377,37 @@ export interface UsageSpendLimitsOfCall {
    * with its own value or else the default. Absent in a Personal Workspace and outside any.
    */
   workspace?: { id: string; limits?: UsageSpendAmounts };
-  /** The user's own value or else the default. Absent for a call of no user. */
+  /**
+   * The user's own value, else the highest of their roles' values, else the default
+   * (LIMIT-ROLE-1). Absent for a call of no user.
+   */
   user?: UsageSpendAmounts;
+}
+
+/**
+ * A person's own spend limit (LIMIT-ROLE-1): their own value, else the highest of their roles'
+ * values, else the user default. The highest is taken per period, and a role whose value leaves
+ * a period empty sets no limit for it, as a person's own value does.
+ */
+export function ownSpendLimit(input: {
+  own?: UsageSpendAmounts;
+  roles: readonly UsageSpendAmounts[];
+  userDefault?: UsageSpendAmounts;
+}): UsageSpendAmounts | undefined {
+  if (input.own) return input.own;
+  if (input.roles.length === 0) return input.userDefault;
+  const highest = (period: keyof UsageSpendAmounts): number | undefined => {
+    const values = input.roles.map((role) => role[period]);
+    return values.some((value) => value === undefined)
+      ? undefined
+      : Math.max(...values.map((value) => value ?? 0));
+  };
+  const dailyMicros = highest("dailyMicros");
+  const monthlyMicros = highest("monthlyMicros");
+  return {
+    ...(dailyMicros === undefined ? {} : { dailyMicros }),
+    ...(monthlyMicros === undefined ? {} : { monthlyMicros })
+  };
 }
 
 /** What a counter of the current UTC day or month holds in money, settled and reserved. */
@@ -710,7 +739,8 @@ export interface ModelUsageEventStore extends UsageSpendLimitStore {
 export interface UsageSpendLimitStore {
   /**
    * The limits one call is held against: the instance's, the shared workspace's (named, or
-   * that of the conversation) and the user's, each level's own value before its default.
+   * that of the conversation) and the user's, each level's own value before its default; a
+   * user's roles come between the two.
    */
   readSpendLimits(input: {
     clientInstanceId: ClientInstanceId;

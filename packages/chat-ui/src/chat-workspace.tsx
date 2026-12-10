@@ -501,6 +501,9 @@ function ChatWorkspaceContent({
         <UiRoot as="main" theme={model.config.theme} mode={themeMode} labels={uiLabels}>
           <ConnectionSignInLanding
             landing={signInLanding}
+            start={(name) =>
+              model.selectedChat.client.connections.oauth_start({ params: { name } })
+            }
             onOpen={(connection) => {
               leaveSignInLanding();
               model.route.showRoute(

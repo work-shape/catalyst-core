@@ -9,10 +9,12 @@ import type {
 } from "@work-shape/catalyst-api-contract";
 import {
   AppError,
+  BUILT_IN_ROLES,
   asCollaborationWorkspaceId,
   asUserId,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
+  ownSpendLimit,
   type ActorAccess,
   type CallAudit,
   type AuthenticatedIdentity,
@@ -29,9 +31,10 @@ import type {
   UsageSpendPeriodStatus
 } from "@work-shape/catalyst-usage-governance";
 
-// Spend limits at three levels (LU-2, limits spec 3.1). The limits are instance data, changed
-// only through `usage.limits.set`, which the screen, the CLI and an MCP client share. The
-// release config's instance values are the operator's ceiling.
+// Spend limits at three levels (LU-2, limits spec 3.1), a person's own limit coming from their
+// roles where they have no value of their own (LIMIT-ROLE-1). The limits are instance data,
+// changed only through `usage.limits.set`, which the screen, the CLI and an MCP client share.
+// The release config's instance values are the operator's ceiling.
 
 /** From this share of a limit on, a workspace or user is listed as near it. */
 const NEAR_LIMIT_PERCENT = 80;
@@ -40,7 +43,7 @@ const USER_OPTIONS_LIMIT = 500;
 
 export interface UsageLimitsDeps {
   clientInstanceId: ClientInstanceId;
-  stores: Pick<PlatformStores, "usage" | "users" | "workspaces">;
+  stores: Pick<PlatformStores, "usage" | "users" | "workspaces" | "roles">;
   usageGovernance: Pick<
     ModelUsageGovernance,
     "spendCeiling" | "spendCurrency" | "instanceSpendLimits" | "spendStatus" | "heldSpend"
@@ -72,7 +75,7 @@ function recordOut(record: UsageSpendLimitRecord | undefined) {
 /** Settings > Instance > Limits: every level, the overrides by name, and who is near a limit. */
 export async function readUsageLimits(deps: UsageLimitsDeps): Promise<UsageLimits> {
   const { clientInstanceId } = deps;
-  const [records, counters, workspaces, users] = await Promise.all([
+  const [records, counters, workspaces, users, storedRoles] = await Promise.all([
     deps.stores.usage.listSpendLimits({ clientInstanceId }),
     deps.stores.usage.readSpendCounters({ clientInstanceId, all: true }),
     deps.stores.workspaces.listSharedWorkspaces({ clientInstanceId }),
@@ -80,10 +83,19 @@ export async function readUsageLimits(deps: UsageLimitsDeps): Promise<UsageLimit
       clientInstanceId,
       activeOnly: true,
       page: { limit: USER_OPTIONS_LIMIT }
-    })
+    }),
+    deps.stores.roles.listRoles({ clientInstanceId })
   ]);
-  const workspaceName = new Map(workspaces.map((workspace) => [workspace.id, workspace.name]));
+  const workspaceName = new Map(
+    workspaces.map((workspace) => [workspace.id as string, workspace.name])
+  );
   const userName = new Map(users.map((user) => [user.id as string, user.displayLabel]));
+  const roleName = rolesByName(storedRoles);
+  const nameOf: Record<UsageSpendLimitTarget, ReadonlyMap<string, string>> = {
+    workspace: workspaceName,
+    user: userName,
+    role: roleName
+  };
   const at = (level: UsageSpendLimitRecord["level"]) =>
     records.find((record) => record.level === level);
   const overrides = (level: UsageSpendLimitTarget): UsageSpendLimitOverride[] =>
@@ -91,7 +103,7 @@ export async function readUsageLimits(deps: UsageLimitsDeps): Promise<UsageLimit
       .filter((record) => record.level === level && record.targetId !== undefined)
       .map((record) => {
         const id = record.targetId ?? "";
-        const name = (level === "workspace" ? workspaceName : userName).get(id);
+        const name = nameOf[level].get(id);
         return {
           id,
           ...(name === undefined ? {} : { name }),
@@ -100,10 +112,19 @@ export async function readUsageLimits(deps: UsageLimitsDeps): Promise<UsageLimit
         };
       });
 
-  // The limit each workspace and user is held against: its own value, else the default.
+  // The limit each workspace and user is held against: its own value, else, for a user, the
+  // highest of their roles', else the default.
+  const valueOf = (level: UsageSpendLimitTarget, id: string) =>
+    records.find((record) => record.level === level && record.targetId === id);
+  const rolesOf = new Map(users.map((user) => [user.id as string, user.roles]));
   const limitOf = (kind: UsageSpendLimitTarget, id: string): UsageSpendAmounts | undefined =>
-    records.find((record) => record.level === kind && record.targetId === id) ??
-    at(kind === "workspace" ? "workspace_default" : "user_default");
+    kind === "workspace"
+      ? (valueOf("workspace", id) ?? at("workspace_default"))
+      : ownSpendLimit({
+          ...(valueOf("user", id) ? { own: valueOf("user", id) } : {}),
+          roles: (rolesOf.get(id) ?? []).flatMap((role) => valueOf("role", role) ?? []),
+          ...(at("user_default") ? { userDefault: at("user_default") } : {})
+        });
   const nearLimit: UsageNearLimit[] = [];
   for (const counter of counters) {
     if (counter.scopeKind === "instance") continue;
@@ -114,7 +135,7 @@ export async function readUsageLimits(deps: UsageLimitsDeps): Promise<UsageLimit
     const held = deps.usageGovernance.heldSpend(limitMicros);
     const percent = held <= 0 ? 100 : Math.max(0, Math.floor((counter.costMicros / held) * 100));
     if (percent < NEAR_LIMIT_PERCENT) continue;
-    const name = (kind === "workspace" ? workspaceName : userName).get(counter.scopeId);
+    const name = nameOf[kind].get(counter.scopeId);
     // A workspace being deleted, or a user no longer active, is nobody to act on.
     if (name === undefined) continue;
     nearLimit.push({
@@ -139,20 +160,39 @@ export async function readUsageLimits(deps: UsageLimitsDeps): Promise<UsageLimit
     ...(at("user_default") ? { userDefault: recordOut(at("user_default")) } : {}),
     workspaces: overrides("workspace"),
     users: overrides("user"),
+    roles: overrides("role"),
     nearLimit,
     workspaceOptions: workspaces
       .map((workspace) => ({ id: workspace.id, name: workspace.name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     userOptions: users
       .map((user) => ({ id: user.id, name: user.displayLabel }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    roleOptions: [...roleName].map(([id, name]) => ({ id, name }))
   };
+}
+
+/**
+ * The roles a limit can name, by id: the built-in ones from `superadmin` down, then the custom
+ * ones by name. A built-in role nobody edited has no record and is named by its id.
+ */
+function rolesByName(stored: readonly { id: string; name: string; builtIn: boolean }[]) {
+  return new Map<string, string>([
+    ...[...BUILT_IN_ROLES]
+      .reverse()
+      .map((id) => [id, stored.find((role) => role.id === id)?.name ?? id] as const),
+    ...stored
+      .filter((role) => !role.builtIn)
+      .sort((left, right) => left.name.localeCompare(right.name))
+      .map((role) => [role.id, role.name] as const)
+  ]);
 }
 
 /**
  * Sets or removes one level's limit and records the change with its old and new value. An
  * instance limit above the release config's is refused, and so is a value for a workspace that
- * is not a shared one of the instance or for a user who is not there.
+ * is not a shared one of the instance, for a user who is not there, or for a role the instance
+ * does not have.
  */
 export async function setUsageLimit(
   deps: UsageLimitsDeps,
@@ -204,6 +244,17 @@ export async function setUsageLimit(
         reason: "user_not_found"
       });
     }
+  }
+  if (
+    input.level === "role" &&
+    input.target !== undefined &&
+    limits !== null &&
+    !(BUILT_IN_ROLES as readonly string[]).includes(input.target) &&
+    !(await deps.stores.roles.getRole({ clientInstanceId, roleId: input.target }))
+  ) {
+    throw new AppError("NOT_FOUND", "There is no role with this id", {
+      reason: "role_not_found"
+    });
   }
   const { previous } = await deps.stores.usage.setSpendLimit({
     clientInstanceId,

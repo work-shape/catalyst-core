@@ -19,6 +19,7 @@ import {
   type DataToolDescriptor,
   type DataToolSource,
   type JsonValue,
+  connectionNotAvailableHereSentence,
   connectionUseDeniedSentence,
   type OperationAuthorization,
   type OperationAuthorizeContext,
@@ -52,6 +53,13 @@ import {
   type ConnectionOperationSourceDeps,
   type StoredConnection
 } from "./connection-reads";
+import {
+  CONNECTION_AVAILABLE_IN_ACTION,
+  availableWhereCalled,
+  callsArePersonal,
+  isOpenToAgentUsers,
+  isWorkspaceMailbox
+} from "./access-rules";
 import { ownServerPolicyFloor } from "./own-server-tools";
 import { answersStatusOnly, sharedChatCallOf } from "./shared-chats";
 import { jsonSchemaAsZod, outsideJsonSchemaAsZod, outsideSchemaChecker } from "./schema-check";
@@ -150,8 +158,9 @@ async function answersOutside(
  * The operation's own check of the caller. A personal context is checked first, independently
  * of grants and even for obsolete stored exposure. Then exposure is asked, so an operation that
  * is not exposed to the caller's surface never reaches the policy and files no approval. Then
- * the right `connection.use` on the Connection. A refusal names the right in its denial and
- * says in a sentence that it is a refusal, not a fault of the Connection.
+ * where and who (CONN-ACCESS-1): the Connection's "Available in" for the workspace of the call,
+ * then the right `connection.use` on it. A refusal names what refused in its denial and says in
+ * a sentence that it is a refusal, not a fault of the Connection.
  */
 async function authorizeCall(
   deps: ConnectionOperationSourceDeps,
@@ -161,7 +170,7 @@ async function authorizeCall(
 ): Promise<OperationAuthorization> {
   // The operator switched people's own servers off: they stay, and nothing reaches them.
   requireOwnServersOn(connection.config, deps.ownServers);
-  if (connectionCallsArePersonal(connection.config, connection.type)) {
+  if (callsArePersonal(connection)) {
     await requirePersonalConnectionContext({
       ...deps,
       modelRoutes: context.modelRoutes,
@@ -181,15 +190,27 @@ async function authorizeCall(
       reason: "no_grant"
     };
   }
+  // An agent's chat names the Connection its agent carries; any other caller is told no label.
+  const label = context.origin.kind === "agent" ? connection.config.displayName : undefined;
+  if (!(await availableWhereCalled(deps, connection, context.workspaceId))) {
+    return {
+      allowed: false,
+      action: CONNECTION_AVAILABLE_IN_ACTION,
+      reason: "no_grant",
+      message: connectionNotAvailableHereSentence(label)
+    };
+  }
   const resource = connectionResourceOf(connection);
   const decision = keyCoversUse(context, resource)
     ? context.access.authorize(CONNECTION_ACTIONS.use, resource)
     : { allowed: false as const, reason: "outside_key_scope" as const };
   if (decision.allowed) return { allowed: true };
-  // Only the lack of a grant gives way to the agent: a deny of `connection.use` still refuses.
+  // Only the lack of a grant gives way to the agent, and only while the Connection is open: a
+  // deny of `connection.use` still refuses, and so does a Connection somebody was granted.
   if (
     decision.reason === "no_grant" &&
-    (await agentCarriesSharedTool(deps, connection, operation, context))
+    (await agentCarriesSharedTool(deps, connection, operation, context)) &&
+    (await isOpenToAgentUsers(deps, connection))
   ) {
     return { allowed: true };
   }
@@ -200,9 +221,7 @@ async function authorizeCall(
     // An agent that carries the tool was given it by name in its config, so the person in
     // its chat reads the Connection's label there. Any other caller is told no label: the
     // refusal must not show a Connection to somebody who may not see it.
-    message: connectionUseDeniedSentence(
-      context.origin.kind === "agent" ? connection.config.displayName : undefined
-    )
+    message: connectionUseDeniedSentence(label)
   };
 }
 
@@ -211,8 +230,9 @@ const agentToolNamesSchema = z.object({ toolNames: z.array(z.string()) });
 
 /**
  * Whether the call is an agent's call of a shared Connection's tool that the agent's own
- * definition carries, made in a run of a person (CONN-WHO-2). Giving an agent such a tool hands
- * the Connection to whoever may use the agent, so that person needs no `connection.use` on it.
+ * definition carries, made in a run of a person (CONN-WHO-2). While the Connection is open
+ * (CONN-ACCESS-1), giving an agent such a tool hands it to whoever may use the agent, so that
+ * person needs no `connection.use` on it.
  * That they may use the agent was asked as the run started, and is asked again before a call
  * that waited is executed; that the agent lists the tool is asked of every agent call before
  * this check. A personal Connection, a person's own server, a key, a service principal, a
@@ -388,10 +408,12 @@ function definitionOf(
     connection.type?.carriesIdempotencyKey === true
       ? { repeatsUnderKey: true as const }
       : {}),
-    // Its Operation Run keeps no input or output, and its call is never frozen for later.
+    // Its Operation Run keeps no input or output, and its call is never frozen for later. A
+    // workspace mailbox keeps that, and is a team resource where it is available.
     ...(connectionCallsArePersonal(connection.config, connection.type)
       ? { personalConnection: true as const }
       : {}),
+    ...(isWorkspaceMailbox(connection) ? { teamResource: true as const } : {}),
     // A person's own Connection runs in a chat others read by `sharedChatCallOf`'s rule.
     ...(connection.config.credentialMode === "user"
       ? {

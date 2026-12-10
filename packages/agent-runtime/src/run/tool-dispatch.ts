@@ -235,12 +235,14 @@ export class ToolDispatch {
     };
   }
 
-  /** Set before dispatch, independent of validation, authorization or the call's outcome. */
+  /**
+   * Set before dispatch, independent of validation, authorization or the call's outcome. A
+   * workspace mailbox is a team resource and leaves web access on (CONN-ACCESS-1).
+   */
   async beforePersonalCall(toolName: string, state: RunState): Promise<void> {
-    if (
-      parseConnectionOperationName(toolName) &&
-      (await this.options.personalData?.operations.resolve(toolName))?.personalConnection
-    ) {
+    if (!parseConnectionOperationName(toolName)) return;
+    const definition = await this.options.personalData?.operations.resolve(toolName);
+    if (definition?.personalConnection && !definition.teamResource) {
       state.disableWebAccess();
     }
   }

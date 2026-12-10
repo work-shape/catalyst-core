@@ -354,4 +354,57 @@ describe("an imap Connection on the call path", () => {
     ).toBe(200);
     expect(await countRows("secrets")).toBe(stored);
   });
+
+  it("is a team resource where its Available in releases it: read in a team chat, unmarked, and nowhere else (CONN-ACCESS-1)", async () => {
+    expect(await world.putConnection("team-mailbox", definition(server.port), alice)).toBe(200);
+    expect(await world.setSecret("team-mailbox", password, alice)).toBe(200);
+    const team = await conversation(a, "workspace");
+    await world.worker.stores.configAssets.setAgentAvailability({
+      clientInstanceId,
+      kind: "connection",
+      agentName: "team-mailbox",
+      availability: {
+        mode: "selected",
+        personalWorkspaces: false,
+        collaborationWorkspaceIds: [team.collaborationWorkspaceId]
+      }
+    });
+    const name = "connection.team-mailbox.search_messages";
+    const search = async (chat: Conversation) => {
+      const p = await prepare(a, chat);
+      const calls = await world.calls();
+      return runOperation(
+        {
+          operation: name,
+          effect: "reading",
+          input: { subject: "canary" },
+          actor: a,
+          origin: origin(p.run, name),
+          workspaceId: chat.collaborationWorkspaceId,
+          correlationId: randomUUID()
+        },
+        { ...calls.deps, agentToolNames: () => [name] },
+        { modelRoutes: [{ id: "local", region: "eu" }] }
+      );
+    };
+
+    const searched = await search(team);
+    expect(searched.result.status).toBe("done");
+    const chat = await world.worker.stores.conversations.getConversation(clientInstanceId, team.id);
+    expect(chat?.personalDataAt).toBeUndefined();
+    const row = await world.worker.stores.operationRuns.get({
+      clientInstanceId,
+      id: searched.run.id
+    });
+    expect(row?.inputRef).toBeUndefined();
+    expect(row?.output).toBeUndefined();
+
+    const before = server.connections();
+    const elsewhere = await search(await conversation(a, "private"));
+    expect(elsewhere.result).toMatchObject({
+      status: "denied",
+      reason: { action: "connection_available_in" }
+    });
+    expect(server.connections()).toBe(before);
+  });
 });
