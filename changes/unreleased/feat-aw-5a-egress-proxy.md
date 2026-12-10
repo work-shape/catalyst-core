@@ -26,3 +26,5 @@ section: Added
   instance with production data a profile with network needs a separate sandbox host
   (`separate_host_required`). The host requirements are in the new docs page *Sandbox host and
   box network*.
+  The shared check of outside addresses, which web access and Connections use too, now also
+  refuses local-use NAT64 addresses (`64:ff9b:1::/48`).
