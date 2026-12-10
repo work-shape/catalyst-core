@@ -653,15 +653,13 @@ export async function createClientInstanceExecutionAssembly(
         shippedAgentNames: SHIPPED_AGENT_NAMES,
         // The Workflows that run the agent unattended, and what their publish let them do (AW-3).
         publishQuestion: ({ config: agentConfig, locale, names }) => {
-          const name = agentConfigSchema.shape.name.safeParse(
-            (agentConfig as { name?: unknown } | null)?.name
-          );
+          const name = agentConfigSchema.pick({ name: true }).safeParse(agentConfig);
           return name.success
             ? agentPublishQuestion({
                 clientInstanceId,
                 configAssets: store.configAssets,
                 connectorTypes: connections?.connectorTypes,
-                agent: name.data,
+                agent: name.data.name,
                 locale,
                 names
               })
