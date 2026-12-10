@@ -467,6 +467,24 @@ describe("infrastructure section", () => {
     ).toThrow(/refused with a remote 'infrastructure.sandbox.endpoint'/u);
   });
 
+  it("asks an instance that runs agent step boxes on Docker whether it holds production data", () => {
+    const sandbox = { provider: "docker", image: "runner:test" };
+    const withBoxes = {
+      modules: { workflows: { enabled: true }, agentWorkspaces: { enabled: true } }
+    };
+    expect(() => parseClientInstanceConfig(config({ models, sandbox }, withBoxes))).toThrow(
+      /'instance.holdsProductionData' must be set to true or false/u
+    );
+    for (const holdsProductionData of [true, false])
+      expect(() =>
+        parseClientInstanceConfig(
+          config({ models, sandbox }, { ...withBoxes, instance: { holdsProductionData } })
+        )
+      ).not.toThrow();
+    // The module off, nothing is asked.
+    expect(() => parseClientInstanceConfig(config({ models, sandbox }))).not.toThrow();
+  });
+
   it("refuses a model id made only of digits, which would move the default provider", () => {
     expect(() =>
       parseClientInstanceConfig(

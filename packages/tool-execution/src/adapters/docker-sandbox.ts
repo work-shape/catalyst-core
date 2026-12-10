@@ -26,7 +26,8 @@ const dockerSandboxConfigSchema = z.object({
   /**
    * Lets a box with network run without gVisor where the engine has none: for development
    * machines (Docker Desktop on macOS). Every networked profile then carries a warning. Refused
-   * together with an `endpoint` and on an instance with `instance.holdsProductionData`.
+   * together with an `endpoint` on another host and on an instance with
+   * `instance.holdsProductionData`.
    */
   allowNetworkWithoutSandboxedRuntime: z.boolean().default(false)
 });

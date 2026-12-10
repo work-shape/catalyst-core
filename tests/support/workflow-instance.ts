@@ -351,6 +351,8 @@ export async function workflowFixture(
      * Outbound mail on: `mail.send` with the system sender, its mails rendered in the frame and
      * handed to the transport given, a capture where none is.
      */
+    /** The execution profiles the agent steps of published Workflows may name (AW-5a). */
+    executionProfiles?: WorkflowAssetKindOptions["executionProfiles"];
     /** Operations of the call path beside the platform's, such as one a capability brings. */
     operations?: readonly import("@work-shape/catalyst-core").OperationDefinition[];
     /** Sources of operations that come from data, such as a Data Store's, beside the instance's. */
@@ -391,6 +393,7 @@ export async function workflowFixture(
     runnerPackages: options.runnerPackages ?? [],
     limits: { ceilings, stepSlots: options.stepSlots ?? 4 },
     ...(options.sourceLimits ? { sourceLimits: options.sourceLimits } : {}),
+    ...(options.executionProfiles ? { executionProfiles: options.executionProfiles } : {}),
     // Where the instance keeps files, its writes are commits (WF-GIT-1).
     ...(options.files ? { repository: true } : {}),
     ...(options.now ? { now: options.now } : {}),

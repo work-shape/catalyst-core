@@ -154,7 +154,7 @@ describe("execution profiles", () => {
     );
   });
 
-  it("refuses an address, a range, a limit above the release and `standard`", async () => {
+  it("refuses an address, a range, a limit above the release, `standard` and a malformed name", async () => {
     const t = await setup();
     const refused = (payload: unknown, name = "packages") =>
       t.call(t.admin.id, "execution_profiles.put", { params: { name }, payload });
@@ -166,7 +166,8 @@ describe("execution profiles", () => {
       [{ network: { mode: "allowlist", allow: [{ host: "*.*.example.org" }] } }, "packages"],
       [{ limits: { memoryBytes: 64 * GIB } }, "packages"],
       [{ packages: { pypi: "https://pypi.org/simple" } }, "packages"],
-      [{}, "standard"]
+      [{}, "standard"],
+      [{}, "Packages_1"]
     ] as const) {
       const response = await refused(payload, name);
       expect(response.statusCode, JSON.stringify(payload)).toBe(422);
@@ -181,7 +182,8 @@ describe("execution profiles", () => {
       "host_not_a_name",
       "above_ceiling",
       "mirror_needs_network",
-      "release_profile"
+      "release_profile",
+      "profile_name"
     ]);
   });
 

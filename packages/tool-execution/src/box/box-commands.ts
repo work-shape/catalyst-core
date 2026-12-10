@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   BoxProviderError,
   DEFAULT_EXECUTION_PROFILE_IMAGE,
+  boxNetworkWiderThan,
   mediaTypeOfFileName,
   readObjectBytes,
   type BoxFileIn,
@@ -36,6 +37,7 @@ import { createWorkspaceChecksum } from "../workspace-tool-results";
 import { STANDARD_BOX_PROFILE, type BoxProfile } from "./box-profile";
 import {
   createExecutionProfileResolver,
+  type ExecutionProfilePinReader,
   type ExecutionProfileResolver,
   type ResolvedExecutionProfile
 } from "./execution-profile-resolver";
@@ -119,6 +121,11 @@ export interface BoxCommandsOptions {
    * starts only where the provider runs boxes on another host.
    */
   networkNeedsSeparateHost?: boolean;
+  /**
+   * The network the publish of the run's Workflow revision allowed for a profile; nothing for
+   * a test run, which runs what its tester sees. A box never reaches more than its pin.
+   */
+  pins?: ExecutionProfilePinReader;
   telemetry?: WorkspaceCommandTelemetry;
   now: () => string;
   /** Replaces the two seconds between two looks for a slot. For tests. */
@@ -375,6 +382,18 @@ export class BoxCommands {
    * data runs on another host.
    */
   private async startable(unit: RuntimeUnit, profile: ResolvedExecutionProfile): Promise<string> {
+    if (profile.network.mode === "allowlist" && this.options.pins) {
+      const pinned = await this.options.pins({
+        clientInstanceId: unit.clientInstanceId,
+        agentRunId: unit.ownerAgentRunId,
+        profile: unit.profileName
+      });
+      if (pinned && boxNetworkWiderThan(profile.network, pinned))
+        throw boxFailure(
+          "execution_profile_changed",
+          `The execution profile '${unit.profileName}' reaches more hosts than when this Workflow was published. Publish it again to allow them.`
+        );
+    }
     if (profile.network.mode !== unit.networkMode)
       throw boxFailure(
         "execution_profile_changed",

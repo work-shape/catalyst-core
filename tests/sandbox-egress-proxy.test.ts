@@ -148,7 +148,7 @@ describe("the egress rules", () => {
     expect(boxEgressRuleMatches(rule, "files.example.com", 80)).toBe(false);
   });
 
-  it("takes a mirror only as an https address without a credential", () => {
+  it("takes a mirror only as an https address without a credential or a query", () => {
     expect(parseBoxPackageMirror("https://pypi.org/simple")).toEqual({
       url: "https://pypi.org/simple",
       rule: { host: "pypi.org", port: 443 }
@@ -156,6 +156,8 @@ describe("the egress rules", () => {
     expect(parseBoxPackageMirror("https://user:pass@pypi.org/simple")).toEqual({
       issue: "credentials"
     });
+    expect(parseBoxPackageMirror("https://pypi.org/simple?token=x")).toEqual({ issue: "query" });
+    expect(parseBoxPackageMirror("https://pypi.org/simple?")).toEqual({ issue: "query" });
     expect(parseBoxPackageMirror("http://pypi.org/simple")).toEqual({ issue: "not_https" });
     expect(parseBoxPackageMirror("https://10.1.2.3/simple")).toEqual({ issue: "host_not_a_name" });
     expect(parseBoxPackageMirror("https://0x7f.1/simple")).toEqual({ issue: "host_not_a_name" });

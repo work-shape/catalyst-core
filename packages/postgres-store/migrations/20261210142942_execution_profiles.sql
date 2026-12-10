@@ -1,3 +1,12 @@
+CREATE TABLE "execution_profile_pins" (
+	"client_instance_id" text NOT NULL,
+	"revision_id" text NOT NULL,
+	"profile" text NOT NULL,
+	"network" jsonb NOT NULL,
+	"pinned_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "execution_profile_pins_client_instance_id_revision_id_profile_pk" PRIMARY KEY("client_instance_id","revision_id","profile")
+);
+--> statement-breakpoint
 CREATE TABLE "execution_profiles" (
 	"client_instance_id" text NOT NULL,
 	"name" text NOT NULL,

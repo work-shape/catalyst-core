@@ -7,6 +7,7 @@ import {
   SKILL_MOUNT_ROOT
 } from "@work-shape/catalyst-core";
 import { DockerBoxProvider } from "./box/docker-box-provider";
+import { readDockerClientEnv } from "./env";
 import { WorkspaceRunnerFailure } from "./workspace-command-errors";
 import {
   DEFAULT_WORKSPACE_COMMAND_SHELL,
@@ -772,9 +773,15 @@ class DockerCliCommandClient implements DockerCommandClient {
     return this.options.endpoint ? ["--host", this.options.endpoint] : [];
   }
 
+  /** Without an endpoint, no variable points the client at another engine. */
+  private get dockerEnv(): Record<string, string> {
+    return readDockerClientEnv(this.options.endpoint);
+  }
+
   async run(input: DockerCommandRunInput): Promise<ProcessResult> {
     return runSpawnedProcess({
       executable: this.options.dockerPath,
+      env: this.dockerEnv,
       args: [...this.endpointArgs, ...input.args],
       timeoutSeconds: input.command.limits.timeoutSeconds,
       idleTimeoutSeconds: input.command.limits.idleTimeoutSeconds,
@@ -789,6 +796,7 @@ class DockerCliCommandClient implements DockerCommandClient {
   async wasOutOfMemory(name: string): Promise<boolean | undefined> {
     const result = await runSpawnedProcess({
       executable: this.options.dockerPath,
+      env: this.dockerEnv,
       args: [...this.endpointArgs, "inspect", "--format", "{{.State.OOMKilled}}", name],
       timeoutSeconds: 10,
       maxStdoutBytes: 64,
@@ -802,6 +810,7 @@ class DockerCliCommandClient implements DockerCommandClient {
   async engineAnswers(signal: AbortSignal): Promise<boolean> {
     const result = await runSpawnedProcess({
       executable: this.options.dockerPath,
+      env: this.dockerEnv,
       args: [...this.endpointArgs, "version", "--format", "{{.Server.Version}}"],
       timeoutSeconds: ENGINE_CHECK_TIMEOUT_SECONDS,
       maxStdoutBytes: 1024,
@@ -814,6 +823,7 @@ class DockerCliCommandClient implements DockerCommandClient {
   async listContainers(namePrefix: string): Promise<DockerContainerListing[]> {
     const result = await runSpawnedProcess({
       executable: this.options.dockerPath,
+      env: this.dockerEnv,
       args: [
         ...this.endpointArgs,
         "ps",
@@ -836,6 +846,7 @@ class DockerCliCommandClient implements DockerCommandClient {
   async removeContainer(name: string): Promise<void> {
     await runSpawnedProcess({
       executable: this.options.dockerPath,
+      env: this.dockerEnv,
       args: [...this.endpointArgs, "rm", "-f", name],
       timeoutSeconds: 10,
       maxStdoutBytes: 1024,
@@ -846,6 +857,7 @@ class DockerCliCommandClient implements DockerCommandClient {
   async removeVolume(name: string): Promise<void> {
     await runSpawnedProcess({
       executable: this.options.dockerPath,
+      env: this.dockerEnv,
       args: [...this.endpointArgs, "volume", "rm", "-f", name],
       timeoutSeconds: 10,
       maxStdoutBytes: 1024,
