@@ -38,7 +38,10 @@ const COPY: Record<LocaleCode, { runs(workflow: string): string; hidden(count: n
 /**
  * The lines of an agent's publish question: each published Workflow that names `agent` in an
  * agent step, by the title its reader may be told, with what its `within` grants let it do.
- * One that the reader may neither read nor use is counted, not named.
+ * One that the reader may neither read nor use is counted, not named. It reads every published
+ * Workflow of the instance a page at a time, as no stored index says which Workflows name an
+ * agent: bounded by their number, asked once per agent publish. Should an instance publish
+ * thousands, an index of named agents kept at Workflow publish replaces this scan.
  */
 export async function agentPublishQuestion(input: {
   clientInstanceId: ClientInstanceId;

@@ -74,8 +74,20 @@ function manifest(
     tools?: JsonValue[];
     agent?: string;
     triggers?: JsonValue[];
+    /** The input field a loop around the agent step continues at. */
+    continueAsNew?: string;
   } = {}
 ): JsonObject {
+  const analyse: JsonObject = {
+    id: "analyse",
+    name: "Analyse",
+    type: "agent",
+    agent: overrides.agent ?? AGENT,
+    instructions: "STEP-TASK-MARKER",
+    inputSchema: { type: "object" },
+    outputSchema,
+    input: {}
+  };
   return {
     id: WORKFLOW.name,
     name: "File folders",
@@ -97,16 +109,19 @@ function manifest(
           }
         ]
       },
-      {
-        id: "analyse",
-        name: "Analyse",
-        type: "agent",
-        agent: overrides.agent ?? AGENT,
-        instructions: "STEP-TASK-MARKER",
-        inputSchema: { type: "object" },
-        outputSchema,
-        input: {}
-      },
+      analyse,
+      ...(overrides.continueAsNew === undefined
+        ? []
+        : [
+            {
+              id: "pages",
+              name: "Pages",
+              type: "loop",
+              items: { step: "start", path: "input.items" },
+              continueAsNew: { position: overrides.continueAsNew, after: 10 },
+              steps: [{ ...analyse, id: "page" }]
+            }
+          ]),
       {
         id: "result",
         name: "Result",
@@ -483,10 +498,16 @@ describe("a changing call narrowed to the event's container (AW-3)", () => {
   it("grants nothing to a run its event did not start", async () => {
     const f = await instance();
     expect((await f.publish()).statusCode).toBe(200);
-    // A start by hand supplies its own input: the grant has nothing it may trust to narrow to.
-    const byHand = await f.run([{ toolName: CREATE, input: {} }], { folder: "elsewhere" });
-    expect(byHand.error?.code).toBe("confirmation_unattended");
+    // A start by hand supplies its own input: the grant has nothing it may trust to narrow to,
+    // and the agent is told why.
+    await f.run([{ toolName: CREATE, input: {} }], { folder: "elsewhere" });
     expect(f.calls).toEqual([]);
+    const toolResult = f.requests
+      .flatMap((request) => request.messages)
+      .find((message) => message.role === "tool");
+    expect(modelContentText(required(toolResult).content)).toContain(
+      "only in a run its event started"
+    );
   });
 
   it("answers in a test run of the draft as its published run will", async () => {
@@ -523,7 +544,9 @@ describe("a changing call narrowed to the event's container (AW-3)", () => {
       // An operation its Connector type does not let be narrowed.
       manifest({
         tools: [{ operation: OTHER, within: { ref: { step: "start", path: "input.folder.id" } } }]
-      })
+      }),
+      // A continuation that rewrites the field the grant reads.
+      manifest({ continueAsNew: "folder" })
     ];
     for (const definition of refusals) {
       const saved = await f.put(definition, null);

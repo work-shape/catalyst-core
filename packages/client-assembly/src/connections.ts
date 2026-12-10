@@ -430,12 +430,9 @@ async function buildInstanceConnections(
         run,
         connectionOperationName(connection, operation)
       );
-      if (within === "refused")
-        throw connectionCallError(
-          "item_not_found",
-          "This run may act only inside the container whose event started it"
-        );
-      return within?.scope;
+      if (within === undefined) return undefined;
+      if ("refused" in within) throw connectionCallError(within.refused);
+      return within.scope;
     }
   };
   const slots = new ConnectionCallSlots();

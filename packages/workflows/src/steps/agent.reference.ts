@@ -5,7 +5,7 @@ const keys = AGENT_OUTPUT_SCHEMA_KEYS.map((key) => `\`${key}\``).join(", ");
 
 /** What the authoring skill says of a `agent` step. */
 export const agentReference = {
-  does: "Runs an AI step as the Workflow principal, with the Workflow tools, on the binding `model` names or the instance default model. It validates JSON output and allows one repair turn without tools. Confirmation fails with confirmation_unattended, except for a call of a `tools` entry `{ operation, within: { ref: { step: <trigger>, path: input.<subject>.id } } }` in a Workflow started only by its `connector_event` trigger: publishing that entry confirms the call, which then acts only inside the container that started the run. Approval pauses the run.",
+  does: "Runs an AI step as the Workflow principal, with the Workflow tools, on the binding `model` names or the instance default model. It validates JSON output and allows one repair turn without tools. Confirmation fails with confirmation_unattended, except for a call of a `tools` entry `{ operation, within: { ref: { step: <trigger>, path: input.<subject>.id } } }` in a Workflow started only by its `connector_event` trigger: publishing that entry confirms the call, which then acts only inside the container that started the run. A run its event did not start (by hand, or run again) gets no grant: the call fails with outside_run_container. A loop's continueAsNew.position may not be the field the grant reads. Approval pauses the run.",
   fields: {
     instructions: "What the agent should do with its input and return as JSON.",
     input:

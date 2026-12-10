@@ -155,18 +155,23 @@ export async function workflowAgentActor(
 
 /**
  * What a Workflow agent step's call of `operation` is narrowed to (AW-3): nothing where the
- * run is no agent step's or its Workflow grants the operation no `within`; else the container
- * whose event started the run, read from the run's input, and whether the grant's publish
- * still confirms the call. `refused` where the grant cannot narrow the call: a live run its
- * connector event did not start, such as one started by hand, an input without the id, or a
- * Connector type that does not declare the operation honours the grant (any more).
+ * run is no agent step's or its Workflow grants the operation no `within`. Else whether the
+ * grant still confirms the call (the live revision still grants it and the Connector type
+ * still declares the operation narrowable; a test answers as its published run will), and
+ * either the container whose event started the run, read from the input of the first run of
+ * its chain, or `refused` where there is none: a run its event did not start, such as one
+ * started by hand, or an input without the id. A refused call is never made.
  */
 export async function workflowAgentWithin(
   stores: PlatformStores,
   types: ConnectorTypeRegistry | undefined,
   run: AgentRun,
   operation: string
-): Promise<{ scope: ConnectorCallScope; confirmed: boolean } | "refused" | undefined> {
+): Promise<
+  | { confirmed: boolean; scope: ConnectorCallScope }
+  | { confirmed: boolean; refused: "outside_run_container" }
+  | undefined
+> {
   const found = await workflowAgentStep(stores, run);
   const grant = found && workflowWithinGrant(found.definition, operation);
   if (!found || !grant) return undefined;
@@ -175,20 +180,20 @@ export async function workflowAgentWithin(
     clientInstanceId,
     id: found.stepRun.runId
   });
-  if (!workflowRun || (workflowRun.mode === "live" && workflowRun.trigger !== "connector_event"))
-    return "refused";
-  if (!(await withinDeclared(stores.configAssets, clientInstanceId, grant, types)))
-    return "refused";
-  const input = await stores.workflowRuns.readRunInput({ clientInstanceId, id: workflowRun.id });
+  if (!workflowRun) return { confirmed: false, refused: "outside_run_container" };
+  const confirmed =
+    (await withinDeclared(stores.configAssets, clientInstanceId, grant, types)) &&
+    (workflowRun.mode === "test" || (await stillGranted(stores, workflowRun, grant)));
+  if (workflowRun.mode === "live" && workflowRun.trigger !== "connector_event")
+    return { confirmed, refused: "outside_run_container" };
+  // A continuation rewrites its input: the container is the event's, as its chain's first run
+  // received it.
+  const first = workflowRun.continuation?.rootRunId ?? workflowRun.id;
+  const input = await stores.workflowRuns.readRunInput({ clientInstanceId, id: first });
   const container = input && withinContainerOf(grant, input);
-  if (!container) return "refused";
-  return {
-    scope: { within: [container] },
-    // A test answers as its published run will. A live run's call is confirmed while the live
-    // revision of its Workflow still grants the same: unpublishing or a publish without the
-    // grant ends it for runs already under way.
-    confirmed: workflowRun.mode === "test" || (await stillGranted(stores, workflowRun, grant))
-  };
+  return container
+    ? { confirmed, scope: { within: [container] } }
+    : { confirmed, refused: "outside_run_container" };
 }
 
 async function stillGranted(

@@ -1,5 +1,6 @@
 import {
   parseConnectionOperationName,
+  workflowStepsDeep,
   workflowToolName,
   type JsonObject,
   type WorkflowManifest,
@@ -105,6 +106,27 @@ export function workflowToolIssues(
         path: `tools.${index}.within`,
         code: WORKFLOW_WITHIN_INVALID,
         message: `'within' references the id of the container in the trigger's input, such as { ref: { step: '${trigger?.id ?? "start"}', path: 'input.folder.id' } }`
+      });
+  }
+  // A continuation rewrites the input field its loop names: never the one a grant reads.
+  const positions = workflowStepsDeep(manifest.steps).flatMap((step) => {
+    const options = step.continueAsNew;
+    const position =
+      typeof options === "object" && options !== null && "position" in options
+        ? options.position
+        : undefined;
+    return step.type === "loop" && typeof position === "string"
+      ? [{ step: step.id, position }]
+      : [];
+  });
+  for (const { grant, index } of grants) {
+    const kind = withinKindOf(grant);
+    const rewritten = positions.find(({ position }) => position === kind);
+    if (rewritten)
+      issues.push({
+        path: `tools.${index}.within`,
+        code: WORKFLOW_WITHIN_INVALID,
+        message: `'within' reads input.${kind}, which the loop '${rewritten.step}' rewrites as its continuation position`
       });
   }
   return issues;

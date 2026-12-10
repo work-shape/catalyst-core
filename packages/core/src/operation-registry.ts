@@ -149,6 +149,8 @@ export type OperationAuthorization =
 /** What an operation's own check of the caller's right knows about the call. */
 export interface OperationAuthorizeContext {
   modelRoutes?: OperationCallRuntime["modelRoutes"];
+  /** The call is a Workflow agent step's (AW-3). */
+  workflowAgent?: true;
   actor: AuthenticatedIdentity;
   origin: OperationOrigin;
   workspaceId?: CollaborationWorkspaceId;

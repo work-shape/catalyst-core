@@ -111,8 +111,17 @@ export function createReadSkillTool(options: ReadSkillToolOptions): AnyToolDefin
     icon: "skill",
     effect: "reading",
     // A Workflow agent step that names an agent reads its skills as the Workflow's account
-    // (AW-3): what it may read is the run's skills alone (`runSkillOffer`).
+    // (AW-3): what it may read is the run's skills alone (`runSkillOffer`). Any other service
+    // principal's call is refused as a call of a person-only operation is.
     auth: "principal",
+    authorize: (_input, context) =>
+      isAuthenticatedServicePrincipal(context.actor) && context.workflowAgent !== true
+        ? {
+            allowed: false,
+            reason: "user_only",
+            message: "Only a person or a Workflow agent step reads skills"
+          }
+        : { allowed: true },
     description:
       "Read the root instructions or one listed text resource for an available client skill. Read the root first, then load only relevant resources from its manifest. Where the root read names a folder, every workspace command finds the skill's whole folder there, read-only. It reads only the skills of this agent and of this conversation. When the root read has saveApproval, a save of the skill by this person files a request and changes nothing until one of saveApproval.approverNames approves it; without it, a save this person may make applies immediately.",
     inputSchema: readSkillInputSchema,
@@ -121,14 +130,6 @@ export function createReadSkillTool(options: ReadSkillToolOptions): AnyToolDefin
       const agentName = context.toolRequest?.agentName;
       if (!agentName) {
         return toolFailed("handler_failed", "read_skill requires an active agent run");
-      }
-      // A service principal reads skills only in a Workflow agent step's run (AW-3).
-      if (
-        context.user &&
-        isAuthenticatedServicePrincipal(context.user) &&
-        context.workflowAgent !== true
-      ) {
-        return toolFailed("not_allowed", "Only a person or a Workflow agent step reads skills");
       }
 
       const assets = await options.assetSource.getSnapshot();

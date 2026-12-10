@@ -112,7 +112,7 @@ export function createInstanceOperationCalls(
       const run = await store.agentRuns.getAgentRun({ clientInstanceId, runId });
       const within =
         run && (await workflowAgentWithin(store, input.connectorTypes, run, operation));
-      return typeof within === "object" && within.confirmed;
+      return within?.confirmed === true;
     },
     async agentToolNames(agentName, conversationId, call) {
       // A Workflow agent step's thread holds its one run, whatever its status: its tools are
