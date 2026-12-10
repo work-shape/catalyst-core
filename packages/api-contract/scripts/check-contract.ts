@@ -57,16 +57,12 @@ async function releasedDocument(version: string): Promise<ReleasedDocument[]> {
     const [packed] = z
       .tuple([z.object({ filename: z.string() })])
       .parse(npm(["pack", `${manifest.name}@${version}`, "--pack-destination", directory]));
-    let text: string;
-    try {
-      text = execFileSync(
-        "tar",
-        ["-xzOf", join(directory, packed.filename), "package/openapi.json"],
-        { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }
-      );
-    } catch {
-      return [];
-    }
+    const tarball = join(directory, packed.filename);
+    const tar = (args: string[]) =>
+      execFileSync("tar", args, { encoding: "utf8", maxBuffer: 64 << 20 });
+    // A release from before the package shipped the document; a broken download still fails.
+    if (!tar(["-tzf", tarball]).split("\n").includes("package/openapi.json")) return [];
+    const text = tar(["-xzOf", tarball, "package/openapi.json"]);
     const document: unknown = JSON.parse(text);
     return [{ tag: `v${version}`, document }];
   } finally {
