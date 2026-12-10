@@ -3,6 +3,7 @@
 // PR check and `pnpm check:changed`.
 //
 //   node scripts/changed-tests.mjs [BASE]           the selection without built-output tests, as JSON
+//   node scripts/changed-tests.mjs --all            every test without built-output tests, as JSON
 //   node scripts/changed-tests.mjs --built          the built-output tests, as JSON
 //   node scripts/changed-tests.mjs [BASE] --check   `pnpm check:changed`: type-checks the changed
 //                                                   packages and their dependents, builds when a
@@ -25,13 +26,21 @@ import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Tests that scan the repository or read source files as text, run on every change. */
+/**
+ * Tests that scan the repository, read source as text, or bundle or run source files by path,
+ * run on every change.
+ */
 const sourceReadingFiles = [
   "tests/account-erasure.test.ts",
+  "tests/app-action-compile.test.ts",
+  "tests/app-kit-storage.test.ts",
+  "tests/asset-schemas-skill-markdown.test.ts",
   "tests/chat-ui-app-publish-refusal.test.ts",
   "tests/chat-ui-plain-words.test.ts",
   "tests/connection-schema-check.test.ts",
   "tests/demo-sample-accounting.test.ts",
+  "tests/demo-sample-mcp.test.ts",
+  "tests/demo-seed-connection-reads.test.ts",
   "tests/docs-app-guide.test.ts",
   "tests/e2e-dead-holder.test.ts",
   "tests/event-registry.test.ts",
@@ -49,7 +58,8 @@ const sourceReadingFiles = [
   "tests/ui-chart.test.ts",
   "tests/ui-editing.test.ts",
   "tests/ui-guard.test.ts",
-  "tests/ui-library.test.ts"
+  "tests/ui-library.test.ts",
+  "tests/view-runtime.test.ts"
 ];
 
 /** Tests that load a package's `dist`: they fail without `pnpm build`. */
@@ -109,7 +119,9 @@ if (process.argv.includes("--built")) {
   process.stdout.write(`${JSON.stringify(builtOutputFiles)}\n`);
   process.exit(0);
 }
-const selected = new Set([...list(["--changed", base]), ...sourceReadingFiles]);
+const selected = new Set(
+  process.argv.includes("--all") ? list([]) : [...list(["--changed", base]), ...sourceReadingFiles]
+);
 if (!check) {
   for (const file of builtOutputFiles) selected.delete(file);
   process.stdout.write(`${JSON.stringify([...selected].sort())}\n`);

@@ -40,10 +40,20 @@ for (const name of ["check.yml", "pr.yml"]) {
     expect(needs).toContain("tests");
     if (name === "check.yml") expect(needs).toContain("browser-shard");
     else {
-      expect(needs).toEqual(["lint", "types", "tooling", "tests", "preview-capture"]);
+      expect(needs).toEqual([
+        "lint",
+        "types",
+        "tooling",
+        "build",
+        "plan",
+        "tests",
+        "preview-capture"
+      ]);
       expect(Object.keys(jobs).sort()).toEqual([
+        "build",
         "check",
         "lint",
+        "plan",
         "preview-capture",
         "tests",
         "tooling",

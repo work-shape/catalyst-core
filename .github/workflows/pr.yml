@@ -184,7 +184,8 @@ jobs:
   # Vitest's --changed selection against the base branch, plus the tests that read source from
   # disk, less the tests of built output (scripts/changed-tests.mjs). A change to root config,
   # the lockfile, shared test support or fixtures, or a file that is not a module selects every
-  # test (forceRerunTriggers in vitest.config.ts). One shard per 130 test files, at most eight.
+  # test (forceRerunTriggers in vitest.config.ts), and so does a manual run. One shard per 130
+  # test files, at most eight.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -216,7 +217,11 @@ jobs:
         env:
           BASE: origin/${{ github.base_ref || 'main' }}
         run: |
-          files=$(node scripts/changed-tests.mjs "$BASE")
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(node scripts/changed-tests.mjs "$BASE")
+          else
+            files=$(node scripts/changed-tests.mjs --all)
+          fi
           count=$(jq length <<<"$files")
           total=$(( (count + 129) / 130 ))
           total=$(( total > 8 ? 8 : total ))
