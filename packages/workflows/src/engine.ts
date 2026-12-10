@@ -1,3 +1,6 @@
+import { createConnectorEventPoller } from "./connector-event-poller";
+import { checkConnectorEventManualStart } from "./connector-event-manual-start";
+import type { ConnectorEventSource } from "@work-shape/catalyst-connections";
 import { checkpointFrame } from "./continuation-checkpoint";
 import { createBranchProgress } from "./branch-progress";
 import { startAgentStep } from "./agent-step";
@@ -112,6 +115,10 @@ const CANCEL_OPEN_RUNS_PAGE = 100;
 const CANCEL_OPEN_RUNS_PAGES = 100;
 
 export interface WorkflowEngineOptions {
+  /** Local event declarations supply subject labels without opening a Connection. */
+  connectorTypes?: import("@work-shape/catalyst-core").ConnectorTypeRegistry;
+  /** Bound, credential-safe calls for shared Connection watches. */
+  connectorEvents?: ConnectorEventSource;
   /** The validated release setting: jobs of the step kind served by one process. */
   stepSlots: number;
   datasetObjects?: import("@work-shape/catalyst-core").ObjectStorage;
@@ -897,11 +904,19 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         const published = await definitions.read(input.workflow);
         if (!published) throw new AppError("NOT_FOUND", "There is no such Workflow");
         const [trigger] = published.manifest.steps;
-        if (trigger?.type !== "trigger" || !trigger.triggers.some((t) => t.kind === "manual")) {
+        if (
+          trigger?.type !== "trigger" ||
+          !trigger.triggers.some((t) => t.kind === "manual" || t.kind === "connector_event")
+        ) {
           throw new AppError("CONFLICT", "The Workflow is not started by hand", {
             reason: "no_manual_trigger"
           });
         }
+        await checkConnectorEventManualStart(
+          { clientInstanceId, stores, authorizer: operationCalls.deps.authorizer },
+          published.manifest,
+          input.startedBy
+        );
         return startByHand(published, input, mode);
       }
     })
@@ -941,18 +956,38 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     now
   });
 
+  const connectorEvents = options.connectorEvents
+    ? createConnectorEventPoller({
+        clientInstanceId,
+        stores,
+        source: options.connectorEvents,
+        now,
+        locale: options.locale
+      })
+    : undefined;
+
   return {
     jobHandlers: [
       ...datasetLifetime.handlers,
+      ...(connectorEvents ? [connectorEvents.handler] : []),
       createFailureNotices(options),
       stepHandler,
       deadlineHandler,
       schedule.handler,
       schedule.repairHandler,
-      createEventTrigger({ clientInstanceId, stores, definitions, now, prepareStart, openRun }),
+      createEventTrigger({
+        connectorTypes: options.connectorTypes,
+        clientInstanceId,
+        stores,
+        definitions,
+        now,
+        prepareStart,
+        openRun,
+        locale: options.locale
+      }),
       pruning.handler
     ],
-    jobSchedules: [pruning.schedule],
+    jobSchedules: [pruning.schedule, ...(connectorEvents ? [connectorEvents.schedule] : [])],
     pruneRunData: pruning.prune,
     ...(runFiles ? { runFiles } : {}),
     ...(options.webhookKeyring
@@ -978,13 +1013,21 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
       // An outside client starts what its trigger admits: the start gate asks it.
       if (input.outside === true) return startByHand(published, input, "live");
       const [trigger] = published.manifest.steps;
-      if (trigger?.type !== "trigger" || !trigger.triggers.some(({ kind }) => kind === "manual")) {
+      if (
+        trigger?.type !== "trigger" ||
+        !trigger.triggers.some(({ kind }) => kind === "manual" || kind === "connector_event")
+      ) {
         throw new AppError(
           "CONFLICT",
           `The Workflow '${published.manifest.id}' is not started by hand`,
           { reason: "no_manual_trigger" }
         );
       }
+      await checkConnectorEventManualStart(
+        { clientInstanceId, stores, authorizer: operationCalls.deps.authorizer },
+        published.manifest,
+        input.startedBy
+      );
       return startByHand(published, input, "live");
     },
 

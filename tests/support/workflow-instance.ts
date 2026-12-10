@@ -306,6 +306,7 @@ export async function workflowFixture(
     runnerPackages?: Parameters<typeof createWorkflowAssetKind>[0]["runnerPackages"];
     moduleOn?: boolean;
     connectorCatalog?: import("@work-shape/catalyst-core").ConnectorOperationDescriptor[];
+    connectorEventOptions?: Pick<WorkflowAssetKindOptions, "connectorTypes" | "connectorEvents">;
     datasetObjects?: InstanceWorkflowsParts["datasetObjects"];
     datasetLimits?: InstanceWorkflowsParts["datasetLimits"];
     stepSlots?: number;
@@ -384,6 +385,7 @@ export async function workflowFixture(
   const ceilings = { ...workflowLimitCeilingsOf(), ...options.ceilings };
   const kind = instanceWorkflowAssetKind(storesOf, () => operationRegistry, {
     runs: () => workflows,
+    ...options.connectorEventOptions,
     runnerPackages: options.runnerPackages ?? [],
     limits: { ceilings, stepSlots: options.stepSlots ?? 4 },
     ...(options.sourceLimits ? { sourceLimits: options.sourceLimits } : {}),
@@ -468,6 +470,7 @@ export async function workflowFixture(
           instanceStores = stores;
           workflows = createInstanceWorkflows({
             modules,
+            connectorTypes: options.connectorEventOptions?.connectorTypes,
             ...((options.files ?? options.datasetObjects)
               ? { datasetObjects: options.files ?? options.datasetObjects }
               : {}),

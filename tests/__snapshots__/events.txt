@@ -63,6 +63,7 @@
 {"name":"connection.shared_chat_limit_set","legacy":false,"audited":true,"phases":["after"]}
 {"name":"connection.test_credential_removed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"connection.test_credential_set","legacy":false,"audited":true,"phases":["after"]}
+{"name":"connector_event.emitted","legacy":false,"audited":true,"phases":["after"]}
 {"name":"conversation.cleanup_completed","legacy":true,"audited":true,"phases":["after"]}
 {"name":"conversation.cleanup_failed","legacy":true,"audited":true,"phases":["after"]}
 {"name":"conversation.created","legacy":true,"audited":true,"phases":["after"]}

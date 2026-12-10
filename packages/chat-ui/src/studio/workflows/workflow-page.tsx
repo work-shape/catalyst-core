@@ -1,6 +1,7 @@
 import { Banner, Breadcrumb, Button, LoadError, NotFound } from "@work-shape/catalyst-ui";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { workspaceRoutePath, type WorkspaceRoute } from "../../shared/routes";
+import { ConnectorEventStatus } from "./connector-event-status";
 import { useStartRun } from "./start-run";
 import { WorkflowCanvas } from "./workflow-canvas";
 import {
@@ -308,6 +309,9 @@ export function WorkflowPageView({
             {t(lastRunSaid)}
           </Banner>
         </div>
+      )}
+      {workflow?.connectorEventWatches === undefined ? null : (
+        <ConnectorEventStatus watches={workflow.connectorEventWatches} />
       )}
       <div className="relative min-h-0 flex-1">
         {shown.problem === "failed" ? (

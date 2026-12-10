@@ -1,3 +1,4 @@
+import { connectorEventPollJob } from "./connector-event-poller";
 import { workflowDeadlineJobKind } from "./run-deadline";
 import {
   WORKFLOW_ASSET_KIND,
@@ -47,6 +48,7 @@ export const workflowsModule = defineModule({
     WORKFLOW_RUN_JOB_KINDS.fireSchedule,
     WORKFLOW_RUN_JOB_KINDS.repairSchedules,
     WORKFLOW_RUN_JOB_KINDS.dispatchEvent,
+    connectorEventPollJob.kind,
     WORKFLOW_CODE_JOB_KIND,
     WORKFLOW_CODE_SWEEP_JOB_KIND,
     WORKFLOW_RUN_JOB_KINDS.pruneData,
@@ -157,6 +159,12 @@ export {
 export { replaceScheduleJob, workflowScheduleJobKind } from "./schedule-trigger";
 export { workflowHearsEvent } from "./event-trigger";
 export {
+  CONNECTOR_EVENT_NOTICE_TEXT_MAX,
+  CONNECTOR_EVENT_NOTICE_TITLE_MAX,
+  connectorEventNoticeCopy,
+  type ConnectorEventNoticeKind
+} from "./connector-event-copy";
+export {
   WORKFLOW_WEBHOOK_SECRET_SUBJECT,
   workflowWebhookRefusal,
   workflowWebhookSignature,
@@ -244,3 +252,11 @@ export {
   type WorkflowCapabilitySetting,
   type WorkflowCapabilityUnit
 } from "./capabilities";
+
+export {
+  connectorEventId,
+  connectorEventPollJob,
+  createConnectorEventPoller
+} from "./connector-event-poller";
+
+export { connectorEventSubjectLabel } from "./connector-event-notices";

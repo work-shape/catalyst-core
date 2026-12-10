@@ -1,4 +1,8 @@
 import {
+  createConnectorEventSource,
+  type ConnectorEventSource
+} from "@work-shape/catalyst-connections";
+import {
   createConnectionCredentialResolver,
   createDocumentSourceOpener,
   ConnectionCallSlots,
@@ -82,6 +86,7 @@ export interface InstanceConnections {
   readonly connectorTypes: ConnectorTypeRegistry;
   /** The catalogue entries of the build, and which of them this instance offers. */
   readonly catalogue: Catalogue;
+  readonly connectorEvents: ConnectorEventSource;
   readonly openDocumentSource: ReturnType<typeof createDocumentSourceOpener>;
   /** The one egress checker of this process. */
   readonly egress: EgressChecker;
@@ -409,6 +414,7 @@ async function buildInstanceConnections(
     connectorTypes,
     catalogue,
     openDocumentSource,
+    connectorEvents: createConnectorEventSource(operations, slots),
     egress,
     ...(credentials ? { credentials } : {}),
     ...(signInEnding ? { signInEnding } : {}),

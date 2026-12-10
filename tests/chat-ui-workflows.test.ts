@@ -505,6 +505,106 @@ describe("the page of a Workflow", () => {
     );
   });
 
+  it("says in one quiet line per watch how it stands, by the Connection's name and in the reader's language", () => {
+    const watch = (
+      state: "starting" | "watching" | "settling" | "paused" | "failing",
+      settling = 0
+    ) => ({ id: `w_${state}`, event: "file.created", connection: "Shared files", state, settling });
+    const lines = (watches: Parameters<typeof watch>[], locale: "en" | "de" = "en") =>
+      [
+        ...render(
+          page({
+            workflow: { ...workflow, connectorEventWatches: watches.map((w) => watch(...w)) }
+          }),
+          locale
+        ).matchAll(
+          /data-connector-event-watch="([a-z]+)"[^>]*><span aria-hidden="true"[^>]*><\/span><span[^>]*>([^<]*)<\/span>/gu
+        )
+      ].map(([, state, sentence]) => [state, sentence]);
+    expect(
+      lines([["starting"], ["watching"], ["settling", 1], ["settling", 3], ["paused"], ["failing"]])
+    ).toEqual([
+      ["starting", "Getting ready to watch “Shared files”."],
+      ["watching", "Watching “Shared files” for anything new."],
+      [
+        "settling",
+        "Watching “Shared files”: 1 new item waits until it is complete, then the workflow starts."
+      ],
+      [
+        "settling",
+        "Watching “Shared files”: 3 new items wait until they are complete, then the workflow starts."
+      ],
+      ["paused", "Paused: sign in to “Shared files” again so the workflow keeps watching."],
+      ["failing", "“Shared files” can&#x27;t be reached right now. Check the connection."]
+    ]);
+    // Settling with nothing counted says it watches, never "0 new items".
+    expect(lines([["settling", 0]])).toEqual([
+      ["settling", "Watching “Shared files” for anything new."]
+    ]);
+    expect(lines([["paused"], ["failing"]], "de")).toEqual([
+      [
+        "paused",
+        "Pausiert: Melde dich bei „Shared files“ neu an, damit der Workflow weiter beobachtet."
+      ],
+      ["failing", "„Shared files“ ist gerade nicht erreichbar. Prüfe die Verbindung."]
+    ]);
+    // Between the head and the drawing; nothing where the instance names no watch.
+    const markup = render(
+      page({ workflow: { ...workflow, connectorEventWatches: [watch("watching")] } })
+    );
+    expect(markup.indexOf("data-connector-event-watches")).toBeLessThan(
+      markup.indexOf('data-testid="workflow-canvas"')
+    );
+    expect(render(page())).not.toContain("data-connector-event-watches");
+    expect(render(page({ workflow: { ...workflow, connectorEventWatches: [] } }))).not.toContain(
+      "data-connector-event-watches"
+    );
+  });
+
+  it("offers a Workflow a Connection's events start to be started by hand, and says what starts it", () => {
+    const onConnection = toWorkflow(
+      {
+        name: "notify-clients",
+        config: {
+          ...definition,
+          steps: [
+            { ...definition.steps[0], triggers: [{ kind: "connector_event" }] },
+            ...definition.steps.slice(1)
+          ]
+        },
+        publishedRevision: 3
+      },
+      { mayStart: true }
+    );
+    expect(onConnection.startsByHand).toBe(true);
+    expect(onConnection.steps[0]?.starts).toMatchObject({ byHand: true, onConnectorEvent: true });
+    const when = /data-workflow-when=""[^>]*>([^<]*)</u.exec(
+      render(page({ workflow: onConnection }))
+    )?.[1];
+    expect(when).toBe(t("workflows.when.connectorEvent"));
+  });
+
+  it("shows a Connection's name in a watch line as text, never as markup", () => {
+    const markup = render(
+      page({
+        workflow: {
+          ...workflow,
+          connectorEventWatches: [
+            {
+              id: "w_1",
+              event: "file.created",
+              connection: '<img src=x onerror="alert(1)">',
+              state: "failing",
+              settling: 0
+            }
+          ]
+        }
+      })
+    );
+    expect(markup).not.toContain("<img");
+    expect(markup).toContain("&lt;img");
+  });
+
   it("shows no id, no operation name, no file name and no account name of the definition", () => {
     const blocked = {
       ...workflow,

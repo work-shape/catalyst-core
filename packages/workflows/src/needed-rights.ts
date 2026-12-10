@@ -113,6 +113,15 @@ export function workflowNeededRights(
     if (step.type === "agent") agentStep ??= step.id;
     if (step.type === "trigger")
       for (const trigger of step.triggers) {
+        if (trigger.kind === "connector_event") {
+          add(
+            CONNECTION_ACTIONS.use,
+            { kind: CONNECTION_ASSET_KIND, name: trigger.connection },
+            step.id,
+            "publish"
+          );
+          continue;
+        }
         if (trigger.kind !== "platform_event") continue;
         const event = WORKFLOW_TRIGGER_EVENTS[trigger.event];
         const name = trigger.filter?.[event.filter];

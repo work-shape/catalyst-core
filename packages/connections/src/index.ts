@@ -7,6 +7,7 @@ export * from "./catalogue/loader";
 export * from "./catalogue/release-config";
 export * from "./connection-reads";
 export * from "./connector-context";
+export * from "./connector-events";
 export * from "./connector-type-offers";
 export * from "./discovery";
 export * from "./document-source";

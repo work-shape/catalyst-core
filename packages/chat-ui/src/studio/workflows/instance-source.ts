@@ -477,6 +477,9 @@ export function createInstanceSource(client: WorkflowsClient, key: string): Work
         ),
         definition,
         ...appCallersOf(asset),
+        ...(asset.connectorEventWatches === undefined
+          ? {}
+          : { connectorEventWatches: asset.connectorEventWatches }),
         ...(asset.workflowCallers === undefined
           ? {}
           : {

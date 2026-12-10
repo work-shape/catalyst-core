@@ -130,6 +130,8 @@ interface Copy {
   clock: Intl.DateTimeFormatOptions;
   /** These three are clauses of their own. */
   manual: string;
+  connectorEvent(connection: string): string;
+  connectorEventManual: string;
   parent: string;
   /** Started by an outside tool with an API key: a widening the approver reads. */
   outside: string;
@@ -213,6 +215,8 @@ const EN: Copy = {
   },
   clock: { hour: "numeric", minute: "2-digit" },
   manual: "when someone starts it",
+  connectorEvent: (connection) => `when the connection “${connection}” reports something new`,
+  connectorEventManual: "People who may use that connection can also start it by hand.",
   parent: "when another Workflow starts it",
   outside: "when a tool outside the instance starts it with an API key and reads its result",
   noTrigger: "when it is started",
@@ -326,6 +330,9 @@ const DE: Copy = {
   },
   clock: { hour: "2-digit", minute: "2-digit" },
   manual: "wenn jemand ihn startet",
+  connectorEvent: (connection) => `wenn die Verbindung „${connection}“ etwas Neues meldet`,
+  connectorEventManual:
+    "Wer diese Verbindung nutzen darf, kann den Workflow auch von Hand starten.",
   parent: "wenn ein anderer Workflow ihn startet",
   outside:
     "wenn ein Werkzeug außerhalb der Instanz ihn mit einem API-Schlüssel startet und sein Ergebnis liest",
@@ -543,13 +550,18 @@ export function workflowSummary(input: WorkflowSentence, locale: LocaleCode): st
       : input.triggers.map((trigger) =>
           trigger.kind === "schedule"
             ? { words: scheduleWords(trigger.cron, trigger.timeZone, locale), clause: false }
-            : trigger.kind === "manual"
-              ? { words: copy.manual, clause: true }
-              : trigger.kind === "parent"
-                ? { words: copy.parent, clause: true }
-                : trigger.kind === "outside"
-                  ? { words: copy.outside, clause: true }
-                  : { words: copy.otherTrigger(oneLine(trigger.name)), clause: false }
+            : trigger.kind === "connector_event"
+              ? {
+                  words: copy.connectorEvent(oneLine(trigger.title ?? trigger.connection)),
+                  clause: true
+                }
+              : trigger.kind === "manual"
+                ? { words: copy.manual, clause: true }
+                : trigger.kind === "parent"
+                  ? { words: copy.parent, clause: true }
+                  : trigger.kind === "outside"
+                    ? { words: copy.outside, clause: true }
+                    : { words: copy.otherTrigger(oneLine(trigger.name)), clause: false }
         );
   const when: When = {
     words: or.format(triggers.map((trigger) => trigger.words)),
@@ -633,7 +645,15 @@ export function workflowSummary(input: WorkflowSentence, locale: LocaleCode): st
     if (store.truncated) shown.push(copy.moreReaders(store.title));
     return shown.length > 0 ? shown : [copy.nobodyReads(store.title)];
   });
-  return [sentence, ...(outside ? [copy.outsideAddresses] : []), ...readers].join(" ");
+  const connectorEvents = input.triggers.filter((trigger) => trigger.kind === "connector_event");
+  const implicitManual = connectorEvents.some((trigger) => trigger.implicitManual);
+  const connectorSources = new Set(connectorEvents.map((trigger) => trigger.connection));
+  return [
+    sentence,
+    ...(implicitManual && connectorSources.size === 1 ? [copy.connectorEventManual] : []),
+    ...(outside ? [copy.outsideAddresses] : []),
+    ...readers
+  ].join(" ");
 }
 
 /** The summary of an App revision. */

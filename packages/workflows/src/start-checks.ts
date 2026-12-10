@@ -63,7 +63,10 @@ export async function workflowStartIssues(
 ): Promise<WorkflowStartIssue[]> {
   const issues: WorkflowStartIssue[] = [];
   const [trigger] = manifest.steps;
-  if (trigger?.type !== "trigger" || !trigger.triggers.some(({ kind }) => kind === "manual")) {
+  if (
+    trigger?.type !== "trigger" ||
+    !trigger.triggers.some(({ kind }) => kind === "manual" || kind === "connector_event")
+  ) {
     issues.push({
       code: "no_manual_trigger",
       message: `The Workflow '${manifest.id}' is not started by hand`

@@ -9,6 +9,8 @@ import {
   isWorkflowTriggerEventName,
   workflowEventJobKind,
   type ClientInstanceId,
+  type ConnectorTypeRegistry,
+  type LocaleCode,
   type PlatformStores,
   type RegisteredJobHandler,
   type WorkflowManifest,
@@ -23,6 +25,7 @@ import {
 import { principalActor } from "./run-identity";
 import type { PrepareStart, PreparedStart } from "./run-start";
 import type { RunOrigin } from "./scheduled-start";
+import { createConnectorEventDispatch } from "./connector-event-dispatch";
 
 // The `platform_event` trigger (EW-4). The audit record of an event of
 // `WORKFLOW_TRIGGER_EVENTS` queues one job in its own transaction (`workflowEventJobOf`); the
@@ -41,10 +44,12 @@ interface EventSource {
 }
 
 interface EventTriggerOptions {
+  connectorTypes?: ConnectorTypeRegistry;
   clientInstanceId: ClientInstanceId;
   stores: PlatformStores;
   definitions: WorkflowDefinitionSource;
   now(): Date;
+  locale?: LocaleCode;
   prepareStart: PrepareStart;
   openRun(
     tx: PlatformStores,
@@ -60,6 +65,7 @@ export function workflowHearsEvent(
 ): boolean {
   const [trigger] = manifest.steps;
   if (trigger?.type !== "trigger") return false;
+  if (!isWorkflowTriggerEventName(event.name)) return false;
   const key = WORKFLOW_TRIGGER_EVENTS[event.name].filter;
   return trigger.triggers.some(
     (candidate) =>
@@ -130,11 +136,16 @@ export function createEventTrigger(options: EventTriggerOptions): RegisteredJobH
     }
   }
 
+  const dispatchConnector = createConnectorEventDispatch({ ...options, accountMay });
   return defineJobHandler({
     kind: workflowEventJobKind,
     slots: 1,
     async run(job, control) {
       const { payload } = job;
+      if (payload.connector) {
+        await dispatchConnector(payload, control, job.correlationId);
+        return;
+      }
       const audit = stores.audit.recorder({
         clientInstanceId,
         recordedActor: { displayLabel: "platform event", roles: [] },

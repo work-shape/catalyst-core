@@ -40,6 +40,7 @@ export type WorkflowTriggerFact =
   /** `timeZone`: the zone the trigger names; the narrator fills in the instance's. */
   | { kind: "schedule"; cron: string; timeZone?: string }
   | { kind: "manual" }
+  | { kind: "connector_event"; connection: string; implicitManual: boolean; title?: string }
   | { kind: "parent" }
   | { kind: "outside" }
   /** A trigger kind this release does not word. */
@@ -153,7 +154,8 @@ const channelsSchema = z.array(z.string());
 const triggerSchema = z.object({
   kind: z.string(),
   cron: z.string().optional(),
-  timeZone: z.string().optional()
+  timeZone: z.string().optional(),
+  connection: z.string().optional()
 });
 
 /** The facts of a Workflow revision, or nothing where its config holds no manifest. */
@@ -165,12 +167,18 @@ export function workflowFacts(config: unknown, name: string): WorkflowFacts | un
   const text = (value: unknown, fallback: string) =>
     typeof value === "string" && value.length > 0 ? value : fallback;
   const [first] = steps;
+  const explicitManual =
+    first?.type === "trigger" &&
+    Array.isArray(first.triggers) &&
+    first.triggers.some((entry) => triggerSchema.safeParse(entry).data?.kind === "manual");
   const triggers: WorkflowTriggerFact[] =
     first?.type === "trigger" && Array.isArray(first.triggers)
       ? first.triggers.flatMap((entry): WorkflowTriggerFact[] => {
           const trigger = triggerSchema.safeParse(entry);
           if (!trigger.success) return [];
-          const { kind, cron, timeZone } = trigger.data;
+          const { kind, cron, timeZone, connection } = trigger.data;
+          if (kind === "connector_event" && connection !== undefined)
+            return [{ kind, connection, implicitManual: !explicitManual }];
           if (kind === "schedule" && cron !== undefined) {
             return [{ kind, cron, ...(timeZone === undefined ? {} : { timeZone }) }];
           }

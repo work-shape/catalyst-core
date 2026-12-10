@@ -1127,7 +1127,8 @@ export const WORKFLOW_TRIGGER_KINDS = [
   "parent",
   "outside",
   "webhook",
-  "platform_event"
+  "platform_event",
+  "connector_event"
 ] as const;
 export type WorkflowTriggerKind = (typeof WORKFLOW_TRIGGER_KINDS)[number];
 
@@ -1393,3 +1394,15 @@ export const PRIVATE_PART_STATES = ["pending", "shared", "discarded"] as const;
 
 /** What the sender of a private part decides, once (SPC-3). */
 export const PRIVATE_PART_DECISIONS = ["share", "discard"] as const;
+
+/** Changes a connector event poll reports for its direct subjects. */
+export const CONNECTOR_EVENT_CHANGES = ["added", "removed"] as const;
+/** The projection of a persisted connector watch on its Workflow page. */
+export const CONNECTOR_EVENT_WATCH_STATES = [
+  "starting",
+  "watching",
+  "settling",
+  "paused",
+  "failing"
+] as const;
+export type ConnectorEventWatchState = (typeof CONNECTOR_EVENT_WATCH_STATES)[number];

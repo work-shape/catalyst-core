@@ -1,3 +1,5 @@
+import * as connectorEventsTables from "./schema/connectorEvents";
+export * from "./schema/connectorEvents";
 // The tables of the store, one file per area under `schema/`. A new file is one more line in
 // each list below; drizzle-kit reads the tables from the re-exports, and `schema` gives the
 // query builder every table of every file.
@@ -133,5 +135,6 @@ export const schema = {
   ...toolCodeCallsTables,
   ...workflowStepPinsTables,
   ...workflowWebhooksTables,
+  ...connectorEventsTables,
   ...workspacesTables
 };

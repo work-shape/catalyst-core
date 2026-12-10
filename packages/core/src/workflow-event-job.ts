@@ -23,7 +23,10 @@ const payloadSchema = z.strictObject({
   name: z.string().min(1),
   sourceId: z.string().min(1),
   occurredAt: z.string().min(1),
-  data: z.record(z.string(), z.json())
+  data: z.record(z.string(), z.json()),
+  // Connector payloads stay in the subject row under its retention policy. The job carries
+  // references only, and the same dispatch and run uniqueness boundary serves both kinds.
+  connector: z.strictObject({ watchId: z.string().min(1), subjectId: z.string().min(1) }).optional()
 });
 
 export type WorkflowEventJobPayload = z.infer<typeof payloadSchema>;
