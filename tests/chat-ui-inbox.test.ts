@@ -1008,7 +1008,7 @@ describe("inbox items of further kinds", () => {
       expect(fromMenu).toContain("Gesendet von: Workflows");
       expect(fromMenu).toContain("/w/cws_team/workflows");
       expect(fromMenu).not.toContain("Über den Agenten");
-      expect(hrefs(fromMenu).filter((href) => href.startsWith("/build/"))).toEqual([]);
+      expect(hrefs(fromMenu).filter((href) => href?.startsWith("/build/"))).toEqual([]);
       expect(decisions(fromMenu)).toEqual(["approve"]);
       expect(kindOf("feedback_review")?.agentOf?.(item(general()))).toBeUndefined();
 
