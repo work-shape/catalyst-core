@@ -132,6 +132,7 @@ interface Copy {
   manual: string;
   connectorEvent(connection: string): string;
   connectorEventManual: string;
+  connectorEventsManual: string;
   parent: string;
   /** Started by an outside tool with an API key: a widening the approver reads. */
   outside: string;
@@ -217,6 +218,7 @@ const EN: Copy = {
   manual: "when someone starts it",
   connectorEvent: (connection) => `when the connection “${connection}” reports something new`,
   connectorEventManual: "People who may use that connection can also start it by hand.",
+  connectorEventsManual: "People who may use each of these connections can also start it by hand.",
   parent: "when another Workflow starts it",
   outside: "when a tool outside the instance starts it with an API key and reads its result",
   noTrigger: "when it is started",
@@ -333,6 +335,8 @@ const DE: Copy = {
   connectorEvent: (connection) => `wenn die Verbindung „${connection}“ etwas Neues meldet`,
   connectorEventManual:
     "Wer diese Verbindung nutzen darf, kann den Workflow auch von Hand starten.",
+  connectorEventsManual:
+    "Wer jede dieser Verbindungen nutzen darf, kann den Workflow auch von Hand starten.",
   parent: "wenn ein anderer Workflow ihn startet",
   outside:
     "wenn ein Werkzeug außerhalb der Instanz ihn mit einem API-Schlüssel startet und sein Ergebnis liest",
@@ -650,7 +654,9 @@ export function workflowSummary(input: WorkflowSentence, locale: LocaleCode): st
   const connectorSources = new Set(connectorEvents.map((trigger) => trigger.connection));
   return [
     sentence,
-    ...(implicitManual && connectorSources.size === 1 ? [copy.connectorEventManual] : []),
+    ...(implicitManual
+      ? [connectorSources.size === 1 ? copy.connectorEventManual : copy.connectorEventsManual]
+      : []),
     ...(outside ? [copy.outsideAddresses] : []),
     ...readers
   ].join(" ");

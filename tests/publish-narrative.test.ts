@@ -361,6 +361,49 @@ describe("PUBQ-1 the publish question's sentence", () => {
     }
   });
 
+  it("requires use of every distinct source for manual recovery and explains that once", async () => {
+    const config = (manual: boolean): JsonObject => ({
+      manifest: {
+        name: "Watch folders",
+        steps: [
+          {
+            id: "start",
+            type: "trigger",
+            triggers: [
+              ...["incoming", "archive", "incoming"].map((connection) => ({
+                kind: "connector_event",
+                connection,
+                event: "test.folder_added",
+                filter: {}
+              })),
+              ...(manual ? [{ kind: "manual" }] : [])
+            ]
+          }
+        ]
+      }
+    });
+    for (const [locale, recovery, single] of [
+      [
+        "en",
+        "People who may use each of these connections can also start it by hand.",
+        "People who may use that connection"
+      ],
+      [
+        "de",
+        "Wer jede dieser Verbindungen nutzen darf, kann den Workflow auch von Hand starten.",
+        "Wer diese Verbindung nutzen darf"
+      ]
+    ] as const) {
+      const implicit = await narrateWorkflow(locale, {}, config(false));
+      expect(implicit.summary).toContain("incoming");
+      expect(implicit.summary).toContain("archive");
+      expect(implicit.summary.split(recovery)).toHaveLength(2);
+      expect(implicit.summary).not.toContain(single);
+      const explicit = await narrateWorkflow(locale, {}, config(true));
+      expect(explicit.summary).not.toContain(recovery);
+    }
+  });
+
   it("E1: names the zone of a schedule's clock time and never says the cron itself", async () => {
     const config = nightlyImport();
     const manifest = config.manifest;
