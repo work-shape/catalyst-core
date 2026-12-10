@@ -5,6 +5,7 @@
 // a finding is reported by place, never by the word, so a CI log does not repeat it.
 //
 //   node scripts/check-names.mjs --range <base>..<head> [--event <GitHub event file>]
+//   node scripts/check-names.mjs --pr <number>
 //   node scripts/check-names.mjs --text <file>
 // The digests are read from the base revision (`--hashes-from`, default: the range's base), so
 // a change cannot pass by removing a digest. `--hashes <file>` reads them from a file instead.
@@ -77,7 +78,10 @@ export function rangePlaces(cwd, range) {
 }
 
 export function eventPlaces(file) {
-  const pull = JSON.parse(readFileSync(file, "utf8")).pull_request;
+  return pullPlaces(JSON.parse(readFileSync(file, "utf8")).pull_request);
+}
+
+function pullPlaces(pull) {
   if (!pull) return [];
   return [
     { where: "pull request title", text: pull.title ?? "" },
@@ -92,7 +96,17 @@ function main(argv) {
     return index === -1 ? undefined : argv[index + 1];
   };
   const root = fileURLToPath(new URL("..", import.meta.url));
-  const range = option("--range");
+  // Event SHAs can disappear after a force-push. Resolve and fetch one current PR
+  // snapshot instead of scanning the checkout (which may be main).
+  const pull = option("--pr")
+    ? JSON.parse(
+        execFileSync("gh", ["api", `repos/{owner}/{repo}/pulls/${option("--pr")}`], {
+          encoding: "utf8"
+        })
+      )
+    : undefined;
+  if (pull) git(process.cwd(), ["fetch", "--no-tags", "origin", pull.base.sha, pull.head.sha]);
+  const range = pull ? `${pull.base.sha}..${pull.head.sha}` : option("--range");
   const revision = option("--hashes-from") ?? range?.split("..")[0];
   const digests = option("--hashes")
     ? readDigests(option("--hashes"))
@@ -102,6 +116,7 @@ function main(argv) {
   if (digests.size === 0) throw new Error("check-names: no name digests found");
   const places = [];
   if (range) places.push(...rangePlaces(process.cwd(), range));
+  if (pull) places.push(...pullPlaces(pull));
   if (option("--event")) places.push(...eventPlaces(option("--event")));
   if (option("--text"))
     places.push({ where: option("--text"), text: readFileSync(option("--text"), "utf8") });

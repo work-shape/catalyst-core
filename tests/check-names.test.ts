@@ -1,8 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
 // A stand-in name, so this file names no customer: its digest plays the denied list.
@@ -94,6 +94,65 @@ it("reads the denied list from the base, so removing a digest does not pass", ()
   git("add", ".");
   git("commit", "-q", "-m", "chore: tidy");
   expect(check(dir, "--range", "main~1..main").status).toBe(1);
+});
+
+it("checks the current PR after a force-push removes the event head", () => {
+  const { dir, git } = repo();
+  const base = git("rev-parse", "HEAD").toString().trim();
+  git("checkout", "-q", "-b", "topic");
+  git("commit", "-q", "--allow-empty", "-m", "old PR head");
+  const stale = git("rev-parse", "HEAD").toString().trim();
+  git("reset", "-q", "--hard", base);
+  git("commit", "-q", "--allow-empty", "-m", "replacement PR head");
+
+  // CI can have only main checked out, with neither the old nor current PR head.
+  const checkout = join(dir, "checkout");
+  git("clone", "-q", "--no-local", "--single-branch", "--branch", "main", dir, checkout);
+  const crashed = check(checkout, "--range", `${base}..${stale}`);
+  expect(crashed.status).toBe(1);
+  expect(crashed.output).toContain("fatal: Not a valid commit name");
+
+  // Stub only GitHub's metadata response; fetching and scanning use real Git.
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), '#!/bin/sh\ncat "$(dirname "$0")/pull.json"\n');
+  chmodSync(join(bin, "gh"), 0o755);
+  const pull = {
+    base: { sha: base },
+    head: { sha: git("rev-parse", "HEAD").toString().trim(), ref: "topic" },
+    title: "A neutral PR",
+    body: "A neutral description"
+  };
+  const run = () => {
+    writeFileSync(join(bin, "pull.json"), JSON.stringify(pull));
+    const result = spawnSync("node", [script, "--pr", "1"], {
+      cwd: checkout,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` }
+    });
+    return { status: result.status, output: result.stdout + result.stderr };
+  };
+  expect(run().status).toBe(0);
+
+  // Force-push again: the earlier message and final diff must both be scanned,
+  // even when the last commit message is neutral. PR text comes from the same snapshot.
+  git("reset", "-q", "--hard", base);
+  git("commit", "-q", "--allow-empty", "-m", `fix: ${NAME}`);
+  const earlier = git("rev-parse", "HEAD").toString().trim();
+  writeFileSync(join(dir, "README.md"), `for ${NAME}\n`);
+  git("add", "README.md");
+  git("commit", "-q", "-m", "neutral tip");
+  pull.head.sha = git("rev-parse", "HEAD").toString().trim();
+  pull.title = `Fix ${NAME}`;
+  pull.body = `Requested by ${NAME}`;
+  const result = run();
+  expect(result.status).toBe(1);
+  expect(result.output).toContain(`commit ${earlier.slice(0, 9)} message`);
+  expect(result.output).toContain("README.md:1");
+  expect(result.output).toContain("pull request title");
+  expect(result.output).toContain("pull request body");
+  expect(result.output).not.toContain(NAME);
+  expect(result.output).not.toContain("fatal:");
 });
 
 it("the real denied list is not empty and matches the test helper", () => {
