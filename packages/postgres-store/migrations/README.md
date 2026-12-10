@@ -6,7 +6,7 @@ For DDL that takes table locks, set `SET lock_timeout` to a bounded duration bef
 
 ## Names
 
-Migrations up to `0216` carry a number and keep it. A new migration's name starts with its UTC creation time, such as `20261210143005_add_widget_order.sql`, with its snapshot `meta/20261210143005_snapshot.json`. Two branches therefore never generate the same name, and nothing is reserved.
+Migrations generated before the switch to timestamps carry a four-digit number and keep it. A new migration's name starts with its UTC creation time to the second, such as `20261210143005_add_widget_order.sql`, with its snapshot `meta/20261210143005_snapshot.json`. Two branches do not take the same name unless they generate in the same second, and nothing is reserved.
 
 ## Two lines of work that both add migrations
 
