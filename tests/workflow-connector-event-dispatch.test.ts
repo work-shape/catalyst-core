@@ -6,7 +6,8 @@ import {
   workflowEventJobKey,
   type ConnectorEventDefinition,
   type JobControl,
-  type Logger
+  type Logger,
+  type PlatformStores
 } from "@work-shape/catalyst-core";
 import type { OpenedConnectorEvent } from "@work-shape/catalyst-connections";
 import {
@@ -31,7 +32,8 @@ async function ready() {
   let time = Date.now();
   let pollResult: Awaited<ReturnType<OpenedConnectorEvent["poll"]>> = {
     subjects: [],
-    cursor: "baseline"
+    cursor: "baseline",
+    hasMore: false
   };
   const data = {
     connection: "documents",
@@ -146,7 +148,11 @@ async function ready() {
   };
   const emit = async () => {
     await tick();
-    pollResult = { subjects: [{ subjectId: "new", change: "added", data }], cursor: "next" };
+    pollResult = {
+      subjects: [{ subjectId: "new", change: "added" }],
+      cursor: "next",
+      hasMore: false
+    };
     await tick();
     const [watch] = await t.stores.connectorEvents.listWatches({ clientInstanceId });
     if (!watch) throw new Error("missing watch");
@@ -227,6 +233,45 @@ describe("connector event dispatch", () => {
     r.advance(25 * 3_600_000);
     await r.dispatch.bind(job).run(r.control);
     expect(await r.notices()).toEqual([]);
+  });
+
+  it("starts every other Workflow of a shared watch when one throws, and tells only that one's owners", async () => {
+    const r = await ready();
+    await save(r.t, r.manifest("steady"));
+    await save(r.t, r.manifest("broken"));
+    expect(await r.t.stores.connectorEvents.listWatches({ clientInstanceId })).toHaveLength(1);
+    const job = await r.emit();
+    // An unexpected failure of one Workflow's start, inside the savepoint of its own.
+    const breaking = (stores: PlatformStores): PlatformStores => ({
+      ...stores,
+      configAssets: {
+        ...stores.configAssets,
+        getConfigAsset: async (input) => {
+          if (input.kind === "workflow" && input.name === "broken")
+            throw new Error("unexpected read failure");
+          return stores.configAssets.getConfigAsset(input);
+        }
+      },
+      transaction: (fn) => stores.transaction((inner) => fn(breaking(inner)))
+    });
+    const control: JobControl = {
+      ...r.control,
+      transaction: (fn) => r.t.stores.transaction((tx) => fn(breaking(tx)))
+    };
+    await r.dispatch.bind(job).run(control);
+    await r.dispatch.bind(job).run(control);
+    expect(await r.runs("steady")).toHaveLength(1);
+    expect(await r.runs("broken")).toEqual([]);
+    const notices = await r.notices();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.payload.text).toContain("Private folder");
+    const dropped = await withTestSql(
+      (sql) =>
+        sql<
+          { metadata: { reason: string } }[]
+        >`select metadata from audit_events where client_instance_id=${clientInstanceId} and type='workflow.event_dropped'`
+    );
+    expect(dropped.map((row) => row.metadata.reason)).toEqual(["start_failed"]);
   });
 
   it("lets a person recover an event by hand only with current use of its Connection", async () => {

@@ -183,6 +183,7 @@ export {
 export { detectWorkspaceSourceFileType } from "./workspace-source-file-type";
 
 export {
+  checkWorkflowConnectorEventBoundaries,
   workflowConnectorEventDeclarations,
   workflowConnectorEventWatches
 } from "./workflow-connector-events";

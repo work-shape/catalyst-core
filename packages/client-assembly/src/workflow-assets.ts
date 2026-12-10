@@ -1,4 +1,5 @@
 import {
+  checkWorkflowConnectorEventBoundaries,
   workflowConnectorEventDeclarations,
   workflowConnectorEventWatches,
   type WorkflowConnectorEventOptions
@@ -284,7 +285,9 @@ export function createWorkflowAssetKind(
     const kindIssues = workflowKindIssues(manifest);
     if (kindIssues.length > 0) throw workflowDefinitionRefusal(name, kindIssues);
     assertAgentModels(name, manifest);
-    await workflowConnectorEventWatches(options, stores.configAssets, manifest, true);
+    // The boundary of each trigger's Connection is asked before the transaction opens
+    // (checkOutsideBeforePublish); here only what the stores tell.
+    await workflowConnectorEventWatches(options, stores.configAssets, manifest);
     await assertMailSteps(manifest, stores, actor);
     // A limit above the operator's ceiling is refused here, by name, and never clamped.
     const above = workflowLimitIssues(manifest, limits);
@@ -547,6 +550,11 @@ export function createWorkflowAssetKind(
       await checkWorkflowPersonContexts({ clientInstanceId, stores }, result.manifest, definitions);
       await reachChecks(stores, result.manifest, actor, access);
     },
+    async checkOutsideBeforePublish({ stores, config }) {
+      const result = parseStoredManifest(workflowConfigSchema.parse(config).manifest);
+      if (result.ok)
+        await checkWorkflowConnectorEventBoundaries(options, stores.configAssets, result.manifest);
+    },
     async onPublish({ stores, replaced, config, actor, revisionId, assetId, access }) {
       const publisher = isAuthenticatedServicePrincipal(actor)
         ? undefined
@@ -602,12 +610,7 @@ export function createWorkflowAssetKind(
       await stores.connectorEvents.replaceWorkflowWatches({
         clientInstanceId,
         workflowId: assetId,
-        watches: await workflowConnectorEventWatches(
-          options,
-          stores.configAssets,
-          result.manifest,
-          false
-        ),
+        watches: await workflowConnectorEventWatches(options, stores.configAssets, result.manifest),
         now: now().toISOString()
       });
       await reschedule(stores, replaced, config);
@@ -619,7 +622,7 @@ export function createWorkflowAssetKind(
         const parsed = workflowConfigSchema.parse(config);
         const result = parseStoredManifest(parsed.manifest);
         if (result.ok)
-          await workflowConnectorEventWatches(options, stores.configAssets, result.manifest, false);
+          await workflowConnectorEventWatches(options, stores.configAssets, result.manifest);
         return undefined;
       }
       if (assetId === undefined) return undefined;

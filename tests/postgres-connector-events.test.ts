@@ -15,7 +15,7 @@ const definition = {
   connectionId: "source",
   event: "changed",
   filter: { folder: "inbox" },
-  settle: { quietSeconds: 30 },
+  settle: { quietSeconds: 30, maxWaitHours: 24 },
   pollSeconds: 60
 };
 describe("connector event persistence", () => {
@@ -262,9 +262,9 @@ describe("connector event persistence", () => {
   });
   it("canonicalizes nested filter keys without including poll cadence", () => {
     expect(
-      connectorEventWatchKey("source", "changed", { z: 1, a: { b: 2, a: 3 } }, { quietSeconds: 30 })
+      connectorEventWatchKey("source", "changed", { z: 1, a: { b: 2, a: 3 } }, { quietSeconds: 30, maxWaitHours: 24 })
     ).toBe(
-      connectorEventWatchKey("source", "changed", { a: { a: 3, b: 2 }, z: 1 }, { quietSeconds: 30 })
+      connectorEventWatchKey("source", "changed", { a: { a: 3, b: 2 }, z: 1 }, { quietSeconds: 30, maxWaitHours: 24 })
     );
   });
 });

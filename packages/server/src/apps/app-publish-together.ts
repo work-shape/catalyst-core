@@ -264,6 +264,21 @@ export class AppPublishTogether {
         ? published
         : { ...published, publishedWith: storesPublished };
     }
+    // What a member's publish asks an outside system is asked before the one transaction.
+    const outsideChecked: string[] = [];
+    const workflows = [
+      ...members.workflows.map(addressOf),
+      ...(input.kind === WORKFLOW_ASSET_KIND ? [input] : [])
+    ];
+    for (const address of workflows) {
+      const { target, asset, revision } = await this.assets.drafts.checkPublish(call, address);
+      await target.kind.checkOutsideBeforePublish?.({
+        clientInstanceId: this.options.clientInstanceId,
+        config: revision.config,
+        stores: this.options.stores
+      });
+      outsideChecked.push(asset.id);
+    }
     return this.options.stores.transaction(async (stores) => {
       const within: AssetWorkflowOptions = {
         ...this.options,
@@ -271,7 +286,10 @@ export class AppPublishTogether {
         configAssets: { ...this.options.configAssets, store: stores.configAssets }
       };
       const scoped = new AssetWorkflow(within);
-      const called = transactionalAssetCall(call, this.options.clientInstanceId, stores.audit);
+      const called = {
+        ...transactionalAssetCall(call, this.options.clientInstanceId, stores.audit),
+        outsideChecked
+      };
       const publishedWith = [...storesPublished];
       for (const member of members.workflows) {
         const published = await scoped.drafts.publish(withoutHandover(called), addressOf(member));

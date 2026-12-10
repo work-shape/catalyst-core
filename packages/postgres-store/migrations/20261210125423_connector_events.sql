@@ -7,6 +7,7 @@ CREATE TABLE "connector_event_subjects" (
 	"payload" jsonb,
 	"refused_workflow_ids" jsonb,
 	"terminal_at" timestamp with time zone,
+	"last_error" text,
 	CONSTRAINT "connector_event_subjects_watch_id_subject_id_pk" PRIMARY KEY("watch_id","subject_id"),
 	CONSTRAINT "connector_event_subjects_state_check" CHECK ("connector_event_subjects"."state" in ('baseline', 'settling', 'emitted', 'removed', 'abandoned'))
 );
@@ -22,6 +23,7 @@ CREATE TABLE "connector_event_watches" (
 	"settle" jsonb NOT NULL,
 	"poll_seconds" integer NOT NULL,
 	"cursor" text,
+	"baseline_listed_at" timestamp with time zone,
 	"last_polled_at" timestamp with time zone,
 	"last_error" text,
 	"failing_since" timestamp with time zone,
@@ -40,6 +42,8 @@ ALTER TABLE "connector_event_subjects" ADD CONSTRAINT "connector_event_subjects_
 ALTER TABLE "connector_event_watches" ADD CONSTRAINT "connector_event_watches_connection_id_config_assets_id_fk" FOREIGN KEY ("connection_id") REFERENCES "public"."config_assets"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "connector_event_workflows" ADD CONSTRAINT "connector_event_workflows_watch_id_connector_event_watches_id_fk" FOREIGN KEY ("watch_id") REFERENCES "public"."connector_event_watches"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "connector_event_workflows" ADD CONSTRAINT "connector_event_workflows_workflow_id_config_assets_id_fk" FOREIGN KEY ("workflow_id") REFERENCES "public"."config_assets"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "connector_event_subjects_terminal" ON "connector_event_subjects" USING btree ("terminal_at");--> statement-breakpoint
+CREATE INDEX "connector_event_subjects_payload_terminal" ON "connector_event_subjects" USING btree ("terminal_at") WHERE "connector_event_subjects"."payload" is not null;--> statement-breakpoint
 CREATE INDEX "connector_event_subjects_watch_state" ON "connector_event_subjects" USING btree ("watch_id","state");--> statement-breakpoint
-CREATE UNIQUE INDEX "connector_event_watches_identity" ON "connector_event_watches" USING btree ("client_instance_id","watch_key");
+CREATE UNIQUE INDEX "connector_event_watches_identity" ON "connector_event_watches" USING btree ("client_instance_id","watch_key");--> statement-breakpoint
+CREATE INDEX "connector_event_watches_connection" ON "connector_event_watches" USING btree ("connection_id");--> statement-breakpoint
+CREATE INDEX "connector_event_workflows_workflow" ON "connector_event_workflows" USING btree ("workflow_id");

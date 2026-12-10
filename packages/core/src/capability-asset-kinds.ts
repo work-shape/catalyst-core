@@ -90,6 +90,17 @@ export interface CapabilityAssetKindChecks {
     stores: PlatformStores;
   }): Promise<void>;
   /**
+   * The checks of a publish that ask an outside system, such as whether a Connection's
+   * boundary holds what the revision names. Asked with the committed stores before the
+   * transaction that moves the pointer opens, never inside it; `onPublish` does not repeat
+   * them. A throw refuses the publish before anything moved.
+   */
+  checkOutsideBeforePublish?(input: {
+    clientInstanceId: ClientInstanceId;
+    config: JsonObject;
+    stores: PlatformStores;
+  }): Promise<void>;
+  /**
    * The config a revision holds, made from the manifest its build validated. A kind whose
    * revisions hold files brings it: only the kind knows what its config is beside the manifest.
    */

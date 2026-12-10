@@ -8,9 +8,12 @@ export {
 
 export interface ConnectorEventSettle {
   quietSeconds: number;
+  /** A bare file name inside the subject, never a path. */
   marker?: string;
-  maxWaitHours?: number;
+  /** How long a subject may settle before it is abandoned; 24 hours unless set. */
+  maxWaitHours: number;
 }
+export const CONNECTOR_EVENT_DEFAULT_MAX_WAIT_HOURS = 24;
 export interface ConnectorEventWatchDefinition {
   connectionId: string;
   event: string;
@@ -24,6 +27,8 @@ export interface ConnectorEventWatch extends ConnectorEventWatchDefinition {
   id: string;
   clientInstanceId: ClientInstanceId;
   cursor?: string;
+  /** When the first full listing, the baseline, was complete; it may span several polls. */
+  baselineListedAt?: string;
   lastPolledAt?: string;
   lastError?: string;
   failingSince?: string;
@@ -39,6 +44,8 @@ export interface ConnectorEventSubject {
   payload?: JsonValue;
   terminalAt?: string;
   refusedWorkflowIds?: string[];
+  /** Why the last inspection of a settling subject failed; never an adapter's message. */
+  lastError?: string;
 }
 /** Canonical identity, hashed by persistence. Poll cadence is shared policy, not identity;
  * settle is normalized by the publisher. Core's root remains browser-safe. */
@@ -55,11 +62,17 @@ export function connectorEventWatchKey(
     settle: {
       quietSeconds: settle.quietSeconds,
       ...(settle.marker === undefined ? {} : { marker: settle.marker }),
-      ...(settle.maxWaitHours === undefined ? {} : { maxWaitHours: settle.maxWaitHours })
+      maxWaitHours: settle.maxWaitHours
     }
   });
 }
 export interface ConnectorEventsStore {
+  /**
+   * Requires a transaction. Sets the watches a Workflow's published revision names, keeping
+   * every watch whose key is unchanged. A watch the Workflow gets in place of one of its own
+   * that differs only in `settle` starts as a copy of it, cursor and subjects, so a changed
+   * settle rule neither loses a settling subject nor fires an old one.
+   */
   replaceWorkflowWatches(input: {
     clientInstanceId: ClientInstanceId;
     workflowId: string;
@@ -77,6 +90,7 @@ export interface ConnectorEventsStore {
     id: string;
     patch: {
       cursor?: string | null;
+      baselineListedAt?: string | null;
       lastPolledAt?: string | null;
       lastError?: string | null;
       failingSince?: string | null;

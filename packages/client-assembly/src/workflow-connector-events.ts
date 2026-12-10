@@ -7,7 +7,9 @@ import {
   type ConnectorEventDefinition,
   type ConnectorEventWatchDefinition,
   type ConnectorTypeRegistry,
-  type WorkflowManifest
+  type JsonObject,
+  type WorkflowManifest,
+  CONNECTOR_EVENT_DEFAULT_MAX_WAIT_HOURS
 } from "@work-shape/catalyst-core";
 import { connectionConfigSchema } from "@work-shape/catalyst-config-schema";
 
@@ -20,7 +22,7 @@ export interface WorkflowConnectorEventOptions {
       signal: AbortSignal
     ): Promise<{
       event: ConnectorEventDefinition;
-      contains(filter: import("@work-shape/catalyst-core").JsonObject): Promise<boolean>;
+      contains(filter: JsonObject): Promise<boolean>;
     }>;
   };
 }
@@ -43,9 +45,10 @@ export function workflowConnectorEventDeclarations(
             throw refusal("connection_unavailable");
           const config: ConnectionConfig = connection.data;
           if (config.credentialMode !== "shared") throw refusal("personal_connection");
-          const event = types
-            ?.get(config.connectorType)
-            ?.events?.find((event) => event.name === trigger.event);
+          const type = types?.get(config.connectorType);
+          // What such a type answers is one person's to read: it never starts a shared run.
+          if (type?.privateResults) throw refusal("personal_connection");
+          const event = type?.events?.find((event) => event.name === trigger.event);
           if (!event) throw refusal("event_unavailable");
           const filter = event.filterSchema.safeParse(trigger.filter);
           if (!filter.success) throw refusal("filter_invalid");
@@ -57,9 +60,7 @@ export function workflowConnectorEventDeclarations(
               settle: {
                 quietSeconds: trigger.settle?.quietSeconds ?? event.defaultQuietSeconds,
                 ...(trigger.settle?.marker === undefined ? {} : { marker: trigger.settle.marker }),
-                ...(trigger.settle?.maxWaitHours === undefined
-                  ? {}
-                  : { maxWaitHours: trigger.settle.maxWaitHours })
+                maxWaitHours: trigger.settle?.maxWaitHours ?? CONNECTOR_EVENT_DEFAULT_MAX_WAIT_HOURS
               },
               pollSeconds: Math.max(30, event.pollSeconds ?? 60)
             }
@@ -68,12 +69,12 @@ export function workflowConnectorEventDeclarations(
   );
 }
 
-export async function workflowConnectorEventWatches(
-  options: WorkflowConnectorEventOptions & { clientInstanceId: ClientInstanceId },
+/** The trigger's Connections as `stores` hold them: in a transaction, those it wrote too. */
+async function triggerConnections(
+  clientInstanceId: ClientInstanceId,
   stores: Pick<ConfigAssetStore, "getConfigAsset">,
-  manifest: WorkflowManifest,
-  checkBoundary: boolean
-): Promise<ConnectorEventWatchDefinition[]> {
+  manifest: WorkflowManifest
+) {
   const names = new Set(
     manifest.steps.flatMap((step) =>
       step.type === "trigger"
@@ -83,42 +84,63 @@ export async function workflowConnectorEventWatches(
         : []
     )
   );
-  const connections = await Promise.all(
+  const assets = await Promise.all(
     [...names].map((name) =>
-      stores.getConfigAsset({
-        clientInstanceId: options.clientInstanceId,
-        kind: CONNECTION_ASSET_KIND,
-        name
-      })
+      stores.getConfigAsset({ clientInstanceId, kind: CONNECTION_ASSET_KIND, name })
     )
   );
+  return assets.flatMap((asset) => (asset?.status === "active" ? [asset] : []));
+}
+
+/** The watches a published revision names, read in the publish transaction; no outside call. */
+export async function workflowConnectorEventWatches(
+  options: WorkflowConnectorEventOptions & { clientInstanceId: ClientInstanceId },
+  stores: Pick<ConfigAssetStore, "getConfigAsset">,
+  manifest: WorkflowManifest
+): Promise<ConnectorEventWatchDefinition[]> {
+  const connections = await triggerConnections(options.clientInstanceId, stores, manifest);
+  return workflowConnectorEventDeclarations(
+    manifest,
+    connections.map((asset) => asset.config),
+    options.connectorTypes
+  ).map((watch) => {
+    const connectionId = connections.find((asset) => asset.name === watch.connection)?.id;
+    if (!connectionId) throw refusal("connection_unavailable");
+    return {
+      connectionId,
+      event: watch.event.name,
+      filter: watch.filter,
+      settle: watch.settle,
+      pollSeconds: watch.pollSeconds
+    };
+  });
+}
+
+/**
+ * Asks each trigger's Connection whether its boundary holds the filter: an outside call, so
+ * it runs before the publish transaction opens, against the committed Connections. A push
+ * that creates a Connection with the Workflow has committed both before it publishes.
+ */
+export async function checkWorkflowConnectorEventBoundaries(
+  options: WorkflowConnectorEventOptions & { clientInstanceId: ClientInstanceId },
+  stores: Pick<ConfigAssetStore, "getConfigAsset">,
+  manifest: WorkflowManifest
+): Promise<void> {
+  const connections = await triggerConnections(options.clientInstanceId, stores, manifest);
   const declarations = workflowConnectorEventDeclarations(
     manifest,
-    connections.flatMap((asset) => (asset?.status === "active" ? [asset.config] : [])),
+    connections.map((asset) => asset.config),
     options.connectorTypes
   );
-  return Promise.all(
-    declarations.map(async (watch) => {
-      if (checkBoundary) {
-        if (!options.connectorEvents) throw refusal("event_unavailable");
-        const opened = await options.connectorEvents.open(
-          watch.connection,
-          watch.event.name,
-          AbortSignal.timeout(30_000)
-        );
-        if (!(await opened.contains(watch.filter))) throw refusal("filter_outside_boundary");
-      }
-      const connectionId = connections.find((asset) => asset?.name === watch.connection)?.id;
-      if (!connectionId) throw refusal("connection_unavailable");
-      return {
-        connectionId,
-        event: watch.event.name,
-        filter: watch.filter,
-        settle: watch.settle,
-        pollSeconds: watch.pollSeconds
-      };
-    })
-  );
+  for (const watch of declarations) {
+    if (!options.connectorEvents) throw refusal("event_unavailable");
+    const opened = await options.connectorEvents.open(
+      watch.connection,
+      watch.event.name,
+      AbortSignal.timeout(30_000)
+    );
+    if (!(await opened.contains(watch.filter))) throw refusal("filter_outside_boundary");
+  }
 }
 
 function refusal(reason: string): AppError {

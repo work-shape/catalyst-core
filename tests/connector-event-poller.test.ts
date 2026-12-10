@@ -15,7 +15,11 @@ import {
   type ConnectorEventSettle
 } from "@work-shape/catalyst-core";
 import type { OpenedConnectorEvent } from "@work-shape/catalyst-connections";
-import { createConnectorEventPoller, connectorEventPollJob } from "@work-shape/catalyst-workflows";
+import {
+  CONNECTOR_EVENT_POLL_PAGES,
+  createConnectorEventPoller,
+  connectorEventPollJob
+} from "@work-shape/catalyst-workflows";
 let databaseUrl: string;
 beforeAll(async () => {
   databaseUrl = await fileTestDatabaseUrl();
@@ -28,7 +32,7 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
-async function ready(settle: ConnectorEventSettle = { quietSeconds: 120 }) {
+async function ready(settle: ConnectorEventSettle = { quietSeconds: 120, maxWaitHours: 24 }) {
   const instance = await createTestInstance({ postgres: {} });
   cleanups.push(() => instance.close());
   const sql = postgres(databaseUrl, { max: 1 });
@@ -70,7 +74,8 @@ async function ready(settle: ConnectorEventSettle = { quietSeconds: 120 }) {
   let time = Date.parse(start);
   let result: Awaited<ReturnType<OpenedConnectorEvent["poll"]>> = {
     subjects: [],
-    cursor: "baseline"
+    cursor: "baseline",
+    hasMore: false
   };
   let inspection: Awaited<ReturnType<OpenedConnectorEvent["inspect"]>> = {
     exists: true,
@@ -78,8 +83,10 @@ async function ready(settle: ConnectorEventSettle = { quietSeconds: 120 }) {
     markerPresent: true,
     data: payload
   };
-  const poll = vi.fn(async () => result);
-  const inspect = vi.fn(async () => inspection);
+  const poll = vi.fn(async (_input: { filter: unknown; cursor?: string }) => result);
+  const inspect = vi.fn(
+    async (_input: { filter: unknown; subjectId: string; marker?: string }) => inspection
+  );
   const event: ConnectorEventDefinition = {
     name: "folder.ready",
     subject: "folder",
@@ -153,8 +160,8 @@ async function ready(settle: ConnectorEventSettle = { quietSeconds: 120 }) {
     poll,
     inspect,
     tick,
-    setPoll: (next: typeof result) => {
-      result = next;
+    setPoll: (next: Omit<typeof result, "hasMore"> & { hasMore?: boolean }) => {
+      result = { hasMore: false, ...next };
     },
     setInspection: (patch: Partial<typeof inspection>) => {
       inspection = { ...inspection, ...patch };
@@ -167,10 +174,10 @@ async function ready(settle: ConnectorEventSettle = { quietSeconds: 120 }) {
     notices: () => sql`select * from approval_requests`
   };
 }
-const added = (subjectId: string) => ({ subjectId, change: "added" as const, data: payload });
+const added = (subjectId: string) => ({ subjectId, change: "added" as const });
 describe("connector event poller", () => {
   it("baselines without dispatch, waits for quiet and marker, then atomically emits a reference-only job and minimized audit", async () => {
-    const t = await ready({ quietSeconds: 120, marker: "complete" });
+    const t = await ready({ quietSeconds: 120, marker: "complete", maxWaitHours: 24 });
     t.setPoll({ subjects: [added("old")], cursor: "base" });
     await t.tick();
     expect(await t.jobs()).toHaveLength(0);
@@ -210,8 +217,10 @@ describe("connector event poller", () => {
     await t.tick();
     t.setPoll({ subjects: [added("old"), added("new")], cursor: "reset", reset: true });
     await t.tick();
+    // A reset lists what is there: a known subject keeps its state, a new one settles. One no
+    // longer listed keeps its tombstone; only a settling one is asked whether it still exists.
     expect((await t.subjects()).map((s) => [s.subjectId, s.state]).sort()).toEqual([
-      ["gone", "removed"],
+      ["gone", "baseline"],
       ["new", "settling"],
       ["old", "baseline"]
     ]);
@@ -241,45 +250,118 @@ describe("connector event poller", () => {
     expect(required((await t.subjects())[0]).payload).toBeUndefined();
     expect(required((await t.subjects())[0]).state).toBe("abandoned");
   });
-  it("rolls back failed observations, notifies once after an hour and clears diagnostics on recovery", async () => {
+  it("keeps a subject whose inspection fails settling with its error, while the cursor and the other subjects go on", async () => {
+    const t = await ready({ quietSeconds: 0, maxWaitHours: 1 });
+    await t.tick();
+    t.setPoll({ subjects: [added("broken"), added("invalid"), added("fine")], cursor: "next" });
+    t.inspect.mockImplementation(async ({ subjectId }) => {
+      if (subjectId === "broken") throw new Error("secret-sensitive-adapter-message");
+      return {
+        exists: true,
+        latestChangeAt: null,
+        markerPresent: true,
+        data: subjectId === "invalid" ? { folder: "not an object" } : payload
+      };
+    });
+    await t.tick();
+    const state = async () =>
+      Object.fromEntries((await t.subjects()).map((s) => [s.subjectId, [s.state, s.lastError]]));
+    expect(await state()).toEqual({
+      broken: ["settling", "connector_event_failed"],
+      invalid: ["settling", "payload_invalid"],
+      fine: ["emitted", undefined]
+    });
+    expect(await t.watchState()).toMatchObject({ cursor: "next" });
+    expect((await t.watchState()).lastError).toBeUndefined();
+    expect(await t.jobs()).toHaveLength(1);
+    expect(JSON.stringify(await t.subjects())).not.toContain("secret-sensitive");
+    t.setPoll({ subjects: [], cursor: "later" });
+    await t.tick(3600);
+    expect(await state()).toMatchObject({
+      broken: ["abandoned", "connector_event_failed"],
+      invalid: ["abandoned", "payload_invalid"]
+    });
+    expect(await t.notices()).toHaveLength(2);
+    expect(await t.jobs()).toHaveLength(1);
+  });
+  it("keeps the cursor on a failed poll, notifies once after an hour, backs off and clears diagnostics on recovery", async () => {
     const t = await ready();
     await t.tick();
-    t.setPoll({ subjects: [added("new")], cursor: "must-rollback" });
-    t.inspect.mockRejectedValue(new Error("secret-sensitive-adapter-message"));
+    t.poll.mockRejectedValue(new Error("poll token"));
     await t.tick();
-    expect((await t.watchState()).cursor).toBe("baseline");
-    expect(await t.subjects()).toEqual([]);
-    expect((await t.watchState()).lastError).toBe("connector_event_failed");
+    expect(await t.watchState()).toMatchObject({
+      cursor: "baseline",
+      lastError: "connector_event_failed"
+    });
     expect(await t.notices()).toHaveLength(0);
+    // A failing watch waits its pollSeconds like any other.
+    t.poll.mockClear();
+    await t.tick(10);
+    expect(t.poll).not.toHaveBeenCalled();
     await t.tick(3600);
     expect(await t.notices()).toHaveLength(1);
     await t.tick();
     expect(await t.notices()).toHaveLength(1);
-    t.inspect.mockImplementation(async () => ({
-      exists: true,
-      latestChangeAt: null,
-      markerPresent: true,
-      data: payload
-    }));
+    t.poll.mockImplementation(async () => ({ subjects: [], cursor: "recovered", hasMore: false }));
     await t.tick();
-    expect(await t.watchState()).toMatchObject({ cursor: "must-rollback" });
-    expect((await t.watchState()).lastError).toBeUndefined();
-    expect((await t.watchState()).failingSince).toBeUndefined();
-    expect((await t.watchState()).failureNotifiedAt).toBeUndefined();
-    t.poll.mockRejectedValue(new Error("poll token"));
+    const watch = await t.watchState();
+    expect(watch).toMatchObject({ cursor: "recovered" });
+    expect(watch.lastError).toBeUndefined();
+    expect(watch.failingSince).toBeUndefined();
+    expect(watch.failureNotifiedAt).toBeUndefined();
+  });
+  it("commits each page of a listing and asks again with its cursor, a bounded number of pages per poll", async () => {
+    const t = await ready({ quietSeconds: 0, maxWaitHours: 24 });
+    const pages = CONNECTOR_EVENT_POLL_PAGES + 2;
+    // The baseline spans more pages than one poll reads: none of them fires.
+    t.poll.mockImplementation(async ({ cursor }) => {
+      const page = cursor === undefined ? 0 : Number(cursor.slice(1));
+      return {
+        subjects: [added(`old-${page}`)],
+        cursor: `p${page + 1}`,
+        hasMore: page + 1 < pages
+      };
+    });
     await t.tick();
-    expect((await t.watchState()).cursor).toBe("must-rollback");
-    expect(required((await t.subjects())[0]).state).toBe("settling");
+    expect(t.poll).toHaveBeenCalledTimes(CONNECTOR_EVENT_POLL_PAGES);
+    expect(await t.watchState()).toMatchObject({ cursor: `p${CONNECTOR_EVENT_POLL_PAGES}` });
+    expect((await t.watchState()).baselineListedAt).toBeUndefined();
+    await t.tick();
+    expect((await t.watchState()).baselineListedAt).toBeDefined();
+    expect(await t.subjects()).toHaveLength(pages);
+    expect((await t.subjects()).every((s) => s.state === "baseline")).toBe(true);
+    expect(t.inspect).not.toHaveBeenCalled();
+    // After the baseline, a paged listing of changes settles each new subject.
+    t.poll.mockImplementation(async ({ cursor }) =>
+      cursor === "q1"
+        ? { subjects: [added("new-2")], cursor: "q2", hasMore: false }
+        : { subjects: [added("new-1")], cursor: "q1", hasMore: true }
+    );
+    await t.tick();
+    expect(await t.watchState()).toMatchObject({ cursor: "q2" });
+    expect(await t.jobs()).toHaveLength(2);
+  });
+  it("asks inspect within the watched container and drops a subject moved out of it", async () => {
+    const t = await ready({ quietSeconds: 600, maxWaitHours: 24 });
+    await t.tick();
+    t.setPoll({ subjects: [added("moved")], cursor: "next" });
+    await t.tick();
+    expect(t.inspect).toHaveBeenLastCalledWith({ filter: { parent: "root" }, subjectId: "moved" });
+    t.setInspection({ exists: false });
+    await t.tick(600);
+    expect(required((await t.subjects())[0]).state).toBe("removed");
+    expect(await t.jobs()).toHaveLength(0);
   });
   it("rolls back emitted subjects and queued jobs when audit fails, and marks missing inspections removed", async () => {
-    const t = await ready({ quietSeconds: 0 });
+    const t = await ready({ quietSeconds: 0, maxWaitHours: 24 });
     await t.tick();
     t.setPoll({ subjects: [added("new")], cursor: "new" });
     t.failNextAudit();
     await t.tick();
+    // The page committed; the emission did not, and the subject settles on.
     expect(await t.jobs()).toHaveLength(0);
-    expect(await t.subjects()).toEqual([]);
-    expect((await t.watchState()).cursor).toBe("baseline");
+    expect(required((await t.subjects())[0]).state).toBe("settling");
+    expect((await t.watchState()).cursor).toBe("new");
     await t.tick();
     expect(await t.jobs()).toHaveLength(1);
     expect(required((await t.subjects())[0]).state).toBe("emitted");
@@ -301,7 +383,7 @@ describe("connector event poller", () => {
     expect(await t.notices()).toHaveLength(0);
   });
   it("leaves watch and job transactions closed while connector callbacks perform I/O", async () => {
-    const t = await ready({ quietSeconds: 0 });
+    const t = await ready({ quietSeconds: 0, maxWaitHours: 24 });
     let locks = 0;
     const lockIndependently = async () => {
       await t.sql.begin(async (sql) => {
@@ -321,12 +403,12 @@ describe("connector event poller", () => {
     }));
     t.poll.mockImplementation(async () => {
       await lockIndependently();
-      return { subjects: [], cursor: "baseline" };
+      return { subjects: [], cursor: "baseline", hasMore: false };
     });
     await t.tick();
     t.poll.mockImplementation(async () => {
       await lockIndependently();
-      return { subjects: [added("new")], cursor: "next" };
+      return { subjects: [added("new")], cursor: "next", hasMore: false };
     });
     t.inspect.mockImplementation(async () => {
       await lockIndependently();
@@ -337,7 +419,7 @@ describe("connector event poller", () => {
     expect(await t.jobs()).toHaveLength(1);
   });
   it("discards observations and failure diagnostics superseded during connector I/O", async () => {
-    const t = await ready({ quietSeconds: 0 });
+    const t = await ready({ quietSeconds: 0, maxWaitHours: 24 });
     await t.tick();
     t.setPoll({ subjects: [added("new")], cursor: "stale" });
     const advance = async () =>
@@ -348,13 +430,21 @@ describe("connector event poller", () => {
           patch: { cursor: "newer" }
         })
       );
+    t.poll.mockImplementationOnce(async () => {
+      await advance();
+      return { subjects: [added("new")], cursor: "stale", hasMore: false };
+    });
+    await t.tick();
+    expect((await t.watchState()).cursor).toBe("newer");
+    expect(await t.subjects()).toEqual([]);
+    expect(await t.jobs()).toHaveLength(0);
+    // The page commits; the inspection of a watch changed meanwhile does not.
     t.inspect.mockImplementation(async () => {
       await advance();
       return { exists: true, latestChangeAt: null, markerPresent: true, data: payload };
     });
     await t.tick();
-    expect((await t.watchState()).cursor).toBe("newer");
-    expect(await t.subjects()).toEqual([]);
+    expect(required((await t.subjects())[0]).state).toBe("settling");
     expect(await t.jobs()).toHaveLength(0);
     t.poll.mockImplementation(async () => {
       await advance();
