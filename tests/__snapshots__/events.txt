@@ -94,6 +94,7 @@
 {"name":"data_store.test_copy_built","legacy":false,"audited":true,"phases":["after"]}
 {"name":"data_store.test_copy_deleted","legacy":false,"audited":true,"phases":["after"]}
 {"name":"data_store.test_copy_failed","legacy":false,"audited":true,"phases":["after"]}
+{"name":"execution_profile.updated","legacy":false,"audited":true,"phases":["after"]}
 {"name":"execution_workspace.cleaned_up","legacy":true,"audited":true,"phases":["after"]}
 {"name":"execution_workspace.cleanup_failed","legacy":true,"audited":true,"phases":["after"]}
 {"name":"feedback.handled","legacy":false,"audited":true,"phases":["after"]}

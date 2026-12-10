@@ -114,14 +114,13 @@ export function executionProfileHosts(definition: ExecutionProfileDefinition): s
 export function executionProfileEnv(
   definition: ExecutionProfileDefinition
 ): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const kind of BOX_PACKAGE_MIRROR_KINDS) {
-    const address = definition.packages[kind];
-    if (address === undefined) continue;
-    const mirror = parseBoxPackageMirror(address);
-    if ("url" in mirror) env[BOX_PACKAGE_MIRROR_ENV[kind]] = mirror.url;
-  }
-  return env;
+  return Object.fromEntries(
+    BOX_PACKAGE_MIRROR_KINDS.flatMap((kind) => {
+      const address = definition.packages[kind];
+      const mirror = address === undefined ? undefined : parseBoxPackageMirror(address);
+      return mirror && "url" in mirror ? [[BOX_PACKAGE_MIRROR_ENV[kind], mirror.url]] : [];
+    })
+  );
 }
 
 /** The most a profile's limit may be: the release's `standard` within this instance. */

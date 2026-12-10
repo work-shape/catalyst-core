@@ -139,6 +139,7 @@ describe("platform.context.get", () => {
       "service_principals.manage",
       "limits.manage",
       "policy.manage",
+      "execution_profiles.manage",
       "usage.view_users",
       "usage.view",
       "audit.view"

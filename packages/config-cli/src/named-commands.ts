@@ -414,7 +414,7 @@ const commands: Readonly<Record<string, NamedCommand>> = {
     param: "name",
     from: true,
     fromShape:
-      'A profile must be a JSON object, such as {"network": {"mode": "allowlist", "allow": [{"host": "pypi.org"}]}, "packages": {"pypi": "https://pypi.org/simple"}, "limits": {"memoryBytes": 1073741824}}.'
+      'A profile must be a JSON object, such as {"network": {"mode": "allowlist", "allow": [{"host": "files.example.test"}]}, "packages": {"pypi": "https://mirror.example.test/simple"}, "limits": {"memoryBytes": 1073741824}}.'
   },
   "execution-profile delete": {
     operation: apiOperations["execution_profiles.delete"],

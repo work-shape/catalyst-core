@@ -1,0 +1,4 @@
+execution_profiles.delete  DELETE /api/v1/instance/execution-profiles/:name
+execution_profiles.get  GET /api/v1/instance/execution-profiles/:name
+execution_profiles.list  GET /api/v1/instance/execution-profiles
+execution_profiles.put  PUT /api/v1/instance/execution-profiles/:name
