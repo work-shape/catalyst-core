@@ -974,6 +974,39 @@ auth:
       required: true
 ```
 
+## Usage notice
+
+`usageNotice` is a text every person accepts once before they use the instance: what the
+operator tells them about how their chats are handled. Without it nobody is asked.
+
+```yaml
+usageNotice:
+  version: "2026-12-10"
+  text:
+    en: |
+      Conversations may be read by the admins of this instance.
+    de: |
+      Unterhaltungen können von den Admins dieser Instanz gelesen werden.
+  acknowledgement:
+    en: I have read this notice and know that my chats may be read.
+    de: Ich habe den Hinweis gelesen und weiß, dass meine Chats gelesen werden können.
+```
+
+- `text` is Markdown, as one string or one per language. Each person reads it in their own
+  language. A link in it stays a link only when it points to the instance's own address.
+- `acknowledgement` is the sentence beside the checkbox, as one string or one per language.
+  Left out, the interface shows its own: "I have read this notice and accept it."
+- `version` is any string. A person who accepted another version is asked again at their next
+  request, signed-in sessions included, so change it whenever the text changes in a way people
+  must read.
+- After sign-in the interface shows only the notice, a checkbox and **Continue**. Until the
+  person accepts, the server answers every call except `me.get`, `me.usage_notice.accept` and
+  `me.password.change` with `403` and `details.reason: usage_notice_required`.
+- Only a person in their own session is asked. Personal API keys, service principals, Workflow
+  runs and an embedding host's session tokens are not.
+- The person's record holds the accepted version and the time. The audit event
+  `user.notice_accepted` names the version, never the text.
+
 ## Mail
 
 An instance has no mail until `infrastructure.mail` names a provider. With mail, the login panel

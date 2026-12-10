@@ -24,7 +24,11 @@ export const signIn = defineTranslations({
     signInInvalid:
       "The email or password is wrong. If you were invited, set your password with the link in your invitation email. An admin of your organization can send you a new one.",
     signInTo: "Sign in to {clientName}",
-    signingIn: "Signing in"
+    signingIn: "Signing in",
+    usageNoticeAccept: "I have read this notice and accept it.",
+    usageNoticeContinue: "Continue",
+    usageNoticeFailed: "Your acceptance was not saved. Try again.",
+    usageNoticeTitle: "Before you start"
   },
   de: {
     passwordChangeCurrent: "Einmalpasswort",
@@ -50,6 +54,10 @@ export const signIn = defineTranslations({
     signInInvalid:
       "E-Mail oder Passwort stimmt nicht. Wenn du eingeladen wurdest, lege dein Passwort über den Link in deiner Einladungsmail fest. Ein Admin deiner Organisation kann dir einen neuen schicken.",
     signInTo: "Bei {clientName} anmelden",
-    signingIn: "Anmeldung läuft"
+    signingIn: "Anmeldung läuft",
+    usageNoticeAccept: "Ich habe den Hinweis gelesen und akzeptiere ihn.",
+    usageNoticeContinue: "Weiter",
+    usageNoticeFailed: "Deine Zustimmung wurde nicht gespeichert. Versuch es noch einmal.",
+    usageNoticeTitle: "Bevor du loslegst"
   }
 });

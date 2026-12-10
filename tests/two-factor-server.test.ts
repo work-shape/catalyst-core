@@ -4,7 +4,8 @@ import { createLogger } from "@work-shape/catalyst-client-assembly";
 import {
   apiOperations,
   PASSWORD_CHANGE_REQUIRED_REASON,
-  TWO_FACTOR_SETUP_REQUIRED_REASON
+  TWO_FACTOR_SETUP_REQUIRED_REASON,
+  USAGE_NOTICE_REQUIRED_REASON
 } from "@work-shape/catalyst-api-contract";
 import {
   createStandaloneAuthRuntime,
@@ -500,6 +501,51 @@ describe("a one-time password through the server (USER-PASSWORD-1)", () => {
         z.object({ passwordChangeRequired: z.boolean().optional() })
       );
       expect(me.passwordChangeRequired).toBeUndefined();
+      expect((await api(stack, browser, apiOperations["conversations.list"])).status).toBe(200);
+    } finally {
+      await stack.close();
+    }
+  });
+});
+
+// USAGE-NOTICE-1 beside it: the interface asks for the own password first, so the notice must
+// not close the password change.
+describe("a one-time password on an instance with a usage notice", () => {
+  it("lets the person set their own password before they accept the notice", async () => {
+    const stack = await createStack({ required: false });
+    try {
+      const admin = await signIn(stack, await account(stack, { roles: ["user", "admin"] }));
+      const person = await account(stack);
+      const personId = await userIdOf(stack, await signIn(stack, person));
+      const oneTime = "one-time-password-from-admin";
+      const reset = await api(stack, admin, apiOperations["users.password.reset"], {
+        params: { userId: personId },
+        body: { password: oneTime }
+      });
+      expect(reset.status).toBe(200);
+      stack.config.usageNotice = { version: "1", text: "Chats may be read." };
+
+      const browser = await signIn(stack, {
+        credentials: { email: person.email, password: oneTime }
+      });
+      expect(await (await api(stack, browser, apiOperations["me.get"])).json()).toMatchObject({
+        passwordChangeRequired: true,
+        usageNotice: { version: "1" }
+      });
+      const changed = await api(stack, browser, apiOperations["me.password.change"], {
+        body: { currentPassword: oneTime, newPassword: "a-password-of-their-own" }
+      });
+      expect(changed.status).toBe(200);
+
+      const held = await api(stack, browser, apiOperations["conversations.list"]);
+      expect(held.status).toBe(403);
+      expect((await readJson(held, refusalReasonSchema)).error?.details?.reason).toBe(
+        USAGE_NOTICE_REQUIRED_REASON
+      );
+      const accepted = await api(stack, browser, apiOperations["me.usage_notice.accept"], {
+        body: { version: "1" }
+      });
+      expect(accepted.status).toBe(200);
       expect((await api(stack, browser, apiOperations["conversations.list"])).status).toBe(200);
     } finally {
       await stack.close();

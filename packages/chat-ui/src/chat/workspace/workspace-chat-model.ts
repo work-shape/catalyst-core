@@ -49,7 +49,7 @@ import { useChatDock } from "./chat-model-dock";
 import { useChatPicks } from "./chat-model-picks";
 import { runNoticeOf, useChatRunStream } from "./chat-model-run-stream";
 import { createChatSend } from "./chat-model-send";
-import { useChatSession, useDocumentBranding } from "./chat-model-session";
+import { useChatSession, useDocumentBranding, useUsageNoticeRefusals } from "./chat-model-session";
 import { useUnreadableDockConversation } from "./use-workspace-dock";
 import {
   activeAgentNameFor,
@@ -129,6 +129,7 @@ export function useWorkspaceChatModel({
     meQuery,
     twoFactorSetupRequired,
     passwordChangeRequired,
+    usageNotice,
     isAuthenticated,
     localePreference,
     selectLocale,
@@ -218,6 +219,7 @@ export function useWorkspaceChatModel({
       invalidateCurrentUser();
     }
   }, [configSessionEnded, invalidateCurrentUser]);
+  useUsageNoticeRefusals(invalidateCurrentUser);
   const stream = useChatRunStream({
     client,
     selectedConversationId,
@@ -596,6 +598,7 @@ export function useWorkspaceChatModel({
       accountDisabled: apiErrorReason(meQuery.error) === "user_disabled",
       twoFactorSetupRequired,
       passwordChangeRequired,
+      usageNotice,
       sessionRetrying: meQuery.isFetching,
       signingOut: signOutMutation.isPending,
       signOut: () => signOutMutation.mutate(),

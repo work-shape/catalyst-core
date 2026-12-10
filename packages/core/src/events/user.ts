@@ -112,6 +112,20 @@ export const userEvents = {
     audited: true,
     phases: ["after"]
   },
+  // A person accepted the instance's usage notice (USAGE-NOTICE-1): the version, never the text.
+  "user.notice_accepted": {
+    name: "user.notice_accepted",
+    subject: "user",
+    legacy: false,
+    audited: true,
+    phases: ["after"],
+    payload: {
+      type: "object",
+      additionalProperties: false,
+      required: ["version"],
+      properties: { version: { type: "string" } }
+    }
+  },
   "user.profile_updated": { ...LEGACY_AUDIT, name: "user.profile_updated", subject: "user" },
   "user.updated": { ...LEGACY_AUDIT, name: "user.updated", subject: "user" },
   // A custom role given to a person or taken from them (P30). The person and the role: ids only.

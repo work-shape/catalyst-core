@@ -100,6 +100,11 @@ export interface AuthenticatedUser {
    * sign-in's adapter.
    */
   passwordChangeRequired?: true;
+  /**
+   * The version of the instance's usage notice the person accepted last (USAGE-NOTICE-1), read
+   * from their record on every request. Absent for a person who accepted none.
+   */
+  usageNoticeVersion?: string;
 }
 
 export interface AuthenticatedServicePrincipal {

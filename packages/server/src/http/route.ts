@@ -61,6 +61,7 @@ import { stageOperationUpload } from "./multipart-upload";
 import { accountTried, requireWithinLimit } from "./rate-limit";
 import { requireOwnPassword } from "./password-change-gate";
 import { requireSecondFactor } from "./two-factor-gate";
+import { requireUsageNoticeAccepted } from "./usage-notice-gate";
 
 type RouteServerOptions = Pick<
   ResolvedChatServerOptions,
@@ -834,6 +835,7 @@ async function authenticate(
       const authenticated = await authenticateIdentity(options, request, correlationId);
       await requireSecondFactor(options, operation.id, authenticated);
       requireOwnPassword(operation.id, authenticated);
+      requireUsageNoticeAccepted(options, operation.id, authenticated);
       return {
         identity: isAuthenticatedServicePrincipal(authenticated)
           ? authenticated
@@ -848,6 +850,7 @@ async function authenticate(
       }
       await requireSecondFactor(options, operation.id, authenticated);
       requireOwnPassword(operation.id, authenticated);
+      requireUsageNoticeAccepted(options, operation.id, authenticated);
       const user = normalizeAuthenticatedUser(authenticated);
       return {
         user,
