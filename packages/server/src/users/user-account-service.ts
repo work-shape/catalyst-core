@@ -114,6 +114,41 @@ export class UserAccountWorkflow {
   }
 
   /**
+   * USAGE-NOTICE-1. The person accepts the instance's usage notice in the version they read.
+   * The audit event names the version and nothing of the text.
+   */
+  async acceptUsageNotice(
+    actor: AuthenticatedUser,
+    context: RuntimeCallContext,
+    version: string
+  ): Promise<NonNullable<UserRecord["usageNotice"]>> {
+    const notice = this.options.config.usageNotice;
+    if (!notice) {
+      throw new AppError("NOT_FOUND", "This instance has no usage notice");
+    }
+    if (!isPersonInOwnSession(actor)) {
+      throw new AppError("FORBIDDEN", "Only the person accepts the usage notice, signed in");
+    }
+    if (version !== notice.version) {
+      throw new AppError("CONFLICT", "The usage notice changed. Read it again.", {
+        reason: "usage_notice_changed"
+      });
+    }
+    const updated = await this.options.stores.users.acceptUsageNotice({
+      clientInstanceId: this.options.clientInstanceId,
+      userId: asUserId(actor.id),
+      version
+    });
+    await this.options.auditRecorder
+      .bind({ actor, correlationId: context.correlationId })
+      .record("user.notice_accepted", { subject: updated.id, payload: { version } });
+    if (!updated.usageNotice) {
+      throw new AppError("INTERNAL", "The accepted usage notice was not stored");
+    }
+    return updated.usageNotice;
+  }
+
+  /**
    * Accepts the deletion of the signed-in user's account. `deferred` means the account is
    * closed and its job removes what is left.
    */

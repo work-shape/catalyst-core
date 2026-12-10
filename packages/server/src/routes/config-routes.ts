@@ -17,6 +17,7 @@ import { resolveRequestLocale } from "./request-context";
 import type { ChatServerOptions } from "../types";
 import { readInstanceAdminName } from "../users/instance-admin-contact";
 import { withTwoFactorState } from "../http/two-factor-gate";
+import { withUsageNotice } from "../http/usage-notice-gate";
 import { platformReportAvailable } from "../platform-report/platform-report-service";
 
 export function registerConfigRoutes(route: Route, options: ChatServerOptions): void {
@@ -28,14 +29,19 @@ export function registerConfigRoutes(route: Route, options: ChatServerOptions): 
 
   route(apiOperations["ready.get"], () => readDatabaseReadiness(options.stores));
 
-  route(apiOperations["me.get"], async ({ user, access }) => {
+  route(apiOperations["me.get"], async ({ user, access, request }) => {
     // The language is the record's, never the session's: a change elsewhere shows at once.
     const record = await options.stores.users.getUser({
       clientInstanceId: options.clientInstanceId,
       userId: asUserId(getSubjectUserId(user))
     });
     return {
-      ...withTwoFactorState(options, user),
+      ...withUsageNotice(
+        options,
+        user,
+        withTwoFactorState(options, user),
+        record?.locale ?? resolveRequestLocale(options, request)
+      ),
       ...(record?.locale ? { locale: record.locale } : {}),
       // An embedding host's token acts for the person but is not their own session: the
       // interface leaves out what the server refuses it, without being told who the host is.

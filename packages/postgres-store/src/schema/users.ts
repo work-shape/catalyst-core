@@ -39,6 +39,9 @@ export const productUsers = pgTable(
      * the next turn.
      */
     followUpMode: text("follow_up_mode").$type<FollowUpMode>().notNull().default("steer"),
+    /** The version of the usage notice the person accepted last, and when; null for none. */
+    usageNoticeVersion: text("usage_notice_version"),
+    usageNoticeAcceptedAt: timestamp("usage_notice_accepted_at", { withTimezone: true }),
     /** Set when the deletion of the account was accepted. The user is closed from then on. */
     deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),

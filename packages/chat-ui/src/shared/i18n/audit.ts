@@ -225,6 +225,7 @@ export const audit = defineTranslations({
     "audit.event.user.chat_skill_changed": "Switched a skill for their own chats",
     "audit.event.user.connection_in_my_chats_changed": "Switched a Connection for their own chats",
     "audit.event.user.connection_in_shared_chats_changed": "Set a Connection for chats others read",
+    "audit.event.user.notice_accepted": "Accepted the usage notice",
     "audit.event.user.password_changed": "Changed a password",
     "audit.event.user.password_reset": "Reset a password",
     "audit.event.user.password_reset_requested": "Asked for a password reset email",
@@ -576,6 +577,7 @@ export const audit = defineTranslations({
     "audit.event.user.connection_in_my_chats_changed": "Verbindung für eigene Chats umgeschaltet",
     "audit.event.user.connection_in_shared_chats_changed":
       "Verbindung für geteilte Chats eingestellt",
+    "audit.event.user.notice_accepted": "Nutzungshinweis akzeptiert",
     "audit.event.user.password_changed": "Passwort geändert",
     "audit.event.user.password_reset": "Passwort zurückgesetzt",
     "audit.event.user.password_reset_requested":

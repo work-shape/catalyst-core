@@ -665,6 +665,14 @@ export function mapUserRecord(
     // A language the release no longer ships reads as none: the default applies.
     ...(row.locale && isLocaleCode(row.locale) ? { locale: row.locale } : {}),
     ...(row.followUpMode === DEFAULT_FOLLOW_UP_MODE ? {} : { followUpMode: row.followUpMode }),
+    ...(row.usageNoticeVersion && row.usageNoticeAcceptedAt
+      ? {
+          usageNotice: {
+            version: row.usageNoticeVersion,
+            acceptedAt: row.usageNoticeAcceptedAt.toISOString()
+          }
+        }
+      : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     lastAuthenticatedAt: row.lastAuthenticatedAt?.toISOString(),

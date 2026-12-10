@@ -510,6 +510,28 @@ async function updateUser(db: PostgresConnection, input: UpdateUserInput): Promi
   return requireUserRecord(db, input.clientInstanceId, row.id);
 }
 
+async function acceptUsageNotice(
+  db: PostgresConnection,
+  input: Parameters<UserStore["acceptUsageNotice"]>[0]
+): Promise<UserRecord> {
+  const [row] = await db
+    .update(productUsers)
+    .set({ usageNoticeVersion: input.version, usageNoticeAcceptedAt: drizzleSql`now()` })
+    .where(
+      and(
+        eq(productUsers.clientInstanceId, input.clientInstanceId),
+        eq(productUsers.id, input.userId),
+        isNull(productUsers.deletionRequestedAt)
+      )
+    )
+    .returning({ id: productUsers.id });
+  if (!row) {
+    await requireUserRecord(db, input.clientInstanceId, input.userId);
+    throw userInDeletionError();
+  }
+  return requireUserRecord(db, input.clientInstanceId, row.id);
+}
+
 async function markUserDeletionRequested(
   db: PostgresConnection,
   input: DeleteUserInput
@@ -912,6 +934,7 @@ export const userOperations = {
     findAdminContact(db, clientInstanceId, ["superadmin"]),
   createUser,
   updateUser,
+  acceptUsageNotice,
   markUserDeletionRequested,
   deleteUser,
   upsertUserIdentity,

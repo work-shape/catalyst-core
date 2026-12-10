@@ -154,6 +154,8 @@ interface WorkspaceAuthModel {
   twoFactorSetupRequired: boolean;
   /** The person signed in with a one-time password and has not set their own yet. */
   passwordChangeRequired: boolean;
+  /** The instance's usage notice, while this person has not accepted its current version. */
+  usageNotice: { version: string; text: string; acknowledgement?: string } | undefined;
   sessionRetrying: boolean;
   signingOut: boolean;
   signOut(): void;

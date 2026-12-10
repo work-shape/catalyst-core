@@ -568,6 +568,38 @@ describe("app.save in a conversation", () => {
     ).toMatchObject({ saved: true, name: "edit-elsewhere" });
   });
 
+  // Fails without the checkout in `apps.get_from_page`: a folder `app.edit` loaded read as a
+  // new preview, "not saved yet" with Save as app, until the agent's first save named the Page.
+  it("names the App of a folder app.edit loaded before any save, and saves it as its draft", async () => {
+    expectStatus(await t.putApp(t.admin.id, "checked-out", appFiles("loaded")), 200);
+    const chat = await conversationOf(t.admin, "private");
+    const edited = await calls.editApp(await contextOf(t.admin, chat, "app.edit"), {
+      name: "checked-out"
+    });
+    const page = { conversationId: chat, pageId: edited.pageId };
+    const fromPage = async () =>
+      z
+        .object({
+          preview: z.object({ kind: z.string(), title: z.string().optional() }),
+          app: z.object({ name: z.string(), draftFromPage: z.boolean() }).nullable()
+        })
+        .parse((await t.expectOk(t.admin.id, "apps.get_from_page", { params: page })).json());
+    expect(await fromPage()).toMatchObject({
+      preview: { kind: "app" },
+      app: { name: "checked-out", draftFromPage: true }
+    });
+    // Save to draft in the preview's header puts the folder into its App without a link.
+    const app = await stored("checked-out");
+    expectStatus(
+      await t.call(t.admin.id, "apps.update_from_page", {
+        params: { app: "checked-out" },
+        payload: { ...page, workspaceId: t.workspaceId, expectedRevision: app?.revision }
+      }),
+      200
+    );
+    expect((await stored("checked-out"))?.revision).toBe((app?.revision ?? 0) + 1);
+  });
+
   it("starts a conversation of the person's own that holds the App's checkout (the App page's Chat, CHECKOUT-2)", async () => {
     const buildChat = await conversationOf(t.admin, "private");
     await t.storePage("draft for the chat", {}, { conversationId: buildChat });
