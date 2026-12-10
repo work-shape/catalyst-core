@@ -2,7 +2,7 @@ import { totalmem } from "node:os";
 import { AppError, type Logger, type ModuleSnapshot } from "@work-shape/catalyst-core";
 import type { ClientInstanceConfig } from "@work-shape/catalyst-config-schema";
 import type { ClientInstanceEnv } from "./env";
-import { DEFAULT_BOX_SLOTS } from "@work-shape/catalyst-tool-execution";
+import { DEFAULT_BOX_SLOTS, idleBoxBytesWithin } from "@work-shape/catalyst-tool-execution";
 import { TOOL_CODE_CALL_SLOTS } from "./tool-code-calls";
 
 // The command worker starts every sandbox of an instance: the containers of agent commands,
@@ -98,12 +98,16 @@ export function sandboxMemoryTerms(input: {
     });
   }
   if (runsAgentStepsInBoxes(config, modules)) {
-    // A box's files live in its memory limit, the sandbox's memory: nothing on top of it.
+    // A box runs a command only while the command holds a slot of the workspace commands
+    // above, within the same memory. Between commands a box keeps its workspace's files.
     terms.push({
-      kind: "boxes of agent steps",
+      kind: "workspaces of idle boxes of agent steps",
       slots: boxSlotsOf(config),
-      memoryBytes: commandMemory,
-      settings: ["infrastructure.sandbox.boxSlots", "infrastructure.sandbox.memoryBytes"]
+      memoryBytes: idleBoxBytesWithin(commandMemory),
+      settings: [
+        "infrastructure.sandbox.boxSlots",
+        "a box's workspace: min(1 GiB, half of infrastructure.sandbox.memoryBytes)"
+      ]
     });
   }
   // Tools belong to no module: the worker always serves code tools, with a code step's memory.

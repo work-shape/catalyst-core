@@ -27,7 +27,7 @@ export const STANDARD_BOX_PROFILE: BoxProfile = {
   cpu: 1,
   memoryBytes: 4 * GIB,
   pids: 128,
-  diskBytes: 2 * GIB,
+  diskBytes: GIB,
   commandTimeoutSeconds: 15 * 60,
   lifetimeSeconds: 2 * 60 * 60,
   idleTimeoutSeconds: 15 * 60
@@ -39,8 +39,8 @@ export const DEFAULT_BOX_SLOTS = 1;
 const MIB = 1024 * 1024;
 
 /** The box's other file systems, all tmpfs and small: they live in the box's memory. */
-export const BOX_HOME_BYTES = 256 * MIB;
-export const BOX_TMP_BYTES = 128 * MIB;
+export const BOX_HOME_BYTES = 128 * MIB;
+export const BOX_TMP_BYTES = 64 * MIB;
 export const BOX_SKILLS_BYTES = 128 * MIB;
 
 /**
@@ -55,4 +55,14 @@ export function boxProfileWithin(memoryBytes: number): BoxProfile {
     memoryBytes,
     diskBytes: Math.min(STANDARD_BOX_PROFILE.diskBytes, Math.floor(memoryBytes / 2))
   };
+}
+
+/**
+ * What an idle box holds within an instance's sandbox memory: its workspace, full. Its
+ * processes run only during a command, which holds one of the command worker's slots and is
+ * counted there; between commands only the files stay. The home, temporary and skills areas,
+ * 384 MiB in all, are left out like the services beside the sandboxes.
+ */
+export function idleBoxBytesWithin(memoryBytes: number): number {
+  return boxProfileWithin(memoryBytes).diskBytes;
 }

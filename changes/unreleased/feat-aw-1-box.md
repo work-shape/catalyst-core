@@ -9,10 +9,13 @@ section: Added
   root and limits of its own (1 CPU, 128 processes, 15-minute commands, 2-hour lifetime,
   discarded after 15 idle minutes and started again from the workspace's record). Its memory
   limit is `infrastructure.sandbox.memoryBytes`, and its files live inside it: the workspace
-  holds at most half of it, up to 2 GiB. The Execution Workspace stays the record of its files.
+  holds 1 GiB, at most half of it, and home, temporary and skills areas 384 MiB. The Execution
+  Workspace stays the record of its files.
   Running out of memory, processes or disk ends a command with its own code, which the agent
   is told. A box runs sandboxed where the engine has gVisor. `infrastructure.sandbox.boxSlots`
   (default 1) sets how many boxes run at once; a run waits for a free one inside its deadline.
-  The command worker sweeps boxes every minute, and with Workflows on its startup memory check
-  counts `boxSlots` times `infrastructure.sandbox.memoryBytes` more. Chats and code steps keep
+  A box's command takes one of the command worker's slots, so it runs within the memory those
+  slots already count. The command worker sweeps boxes every minute, and with Workflows on its
+  startup memory check counts only the workspaces of idle boxes more: `boxSlots` times
+  1 GiB, at most half of `infrastructure.sandbox.memoryBytes`. Chats and code steps keep
   a fresh container per command.
