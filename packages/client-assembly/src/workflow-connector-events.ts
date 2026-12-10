@@ -102,7 +102,11 @@ export async function workflowConnectorEventWatches(
 ): Promise<ConnectorEventWatchDefinition[]> {
   const connections = await triggerConnections(options.clientInstanceId, stores, manifest);
   const configs = connections.map((asset) => asset.config);
-  const declarations = workflowConnectorEventDeclarations(manifest, configs, options.connectorTypes);
+  const declarations = workflowConnectorEventDeclarations(
+    manifest,
+    configs,
+    options.connectorTypes
+  );
   // A `within` grant narrows to the kind of container the event is about (AW-3).
   const within = workflowWithinIssues(manifest, declarations, configs, options.connectorTypes);
   if (within.length > 0) throw workflowDefinitionRefusal(manifest.id, within);
