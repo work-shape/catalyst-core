@@ -8,6 +8,7 @@ import { PasswordSetupWorkflow } from "../users/password-setup-service";
 import { UserAccountWorkflow } from "../users/user-account-service";
 import { readInstanceAdminName } from "../users/instance-admin-contact";
 import { withTwoFactorState } from "../http/two-factor-gate";
+import { withUsageNotice } from "../http/usage-notice-gate";
 
 export function registerUserAccountRoutes(route: Route, options: ResolvedChatServerOptions): void {
   const userAccount = new UserAccountWorkflow(options);
@@ -34,14 +35,19 @@ export function registerUserAccountRoutes(route: Route, options: ResolvedChatSer
     );
   });
 
-  route(apiOperations["me.update"], async ({ user, access, context, body }) => {
+  route(apiOperations["me.update"], async ({ user, access, context, body, request }) => {
     const updated = await userAccount.updateCurrentUser(user, context, {
       ...(body.displayLabel === undefined ? {} : { displayLabel: body.displayLabel }),
       ...(body.locale === undefined ? {} : { locale: body.locale }),
       ...(body.followUpMode === undefined ? {} : { followUpMode: body.followUpMode })
     });
     return {
-      ...withTwoFactorState(options, updated),
+      ...withUsageNotice(
+        options,
+        user,
+        withTwoFactorState(options, updated),
+        updated.locale ?? resolveRequestLocale(options, request)
+      ),
       // A profile change moves no right, so the answer loaded for this request still holds.
       permissions: allowedLegacyPermissions(access),
       instanceAdminName: await readInstanceAdminName(options.stores.users, options.clientInstanceId)
@@ -70,6 +76,10 @@ export function registerUserAccountRoutes(route: Route, options: ResolvedChatSer
       currentPassword: body.currentPassword,
       newPassword: body.newPassword
     });
+  });
+
+  route(apiOperations["me.usage_notice.accept"], async ({ user, context, body }) => {
+    return userAccount.acceptUsageNotice(user, context, body.version);
   });
 
   route(apiOperations["me.delete"], async ({ user, context }) => {

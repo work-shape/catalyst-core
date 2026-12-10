@@ -128,6 +128,10 @@
       "class": "own_account",
       "reason": "The signed-in person changes their own account."
     },
+    "me.usage_notice.accept": {
+      "class": "own_account",
+      "reason": "The signed-in person changes their own account."
+    },
     "me.update": {
       "class": "own_account",
       "reason": "The signed-in person changes their own account."
@@ -231,6 +235,7 @@
     "me.operation_settings.list": "own",
     "me.password.change": "own",
     "me.update": "own",
+    "me.usage_notice.accept": "own",
     "me.usage.get": "own",
     "openapi.get": "own",
     "operations.get_run": "own",

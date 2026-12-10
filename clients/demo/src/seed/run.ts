@@ -125,19 +125,25 @@ export async function seedDemo(options: SeedOptions): Promise<SeedReport> {
     );
   }
 
-  const signIn = async (email: string, password: string): Promise<SeedApi> =>
-    createSeedApi(
-      createApiClient({
-        baseUrl,
-        fetchImpl: await signInForSessionFetch({
-          apiBaseUrl: baseUrl,
-          origin: uiOrigin,
-          email,
-          password,
-          fetchImpl
-        })
+  const signIn = async (email: string, password: string): Promise<SeedApi> => {
+    const client = createApiClient({
+      baseUrl,
+      fetchImpl: await signInForSessionFetch({
+        apiBaseUrl: baseUrl,
+        origin: uiOrigin,
+        email,
+        password,
+        fetchImpl
       })
-    );
+    });
+    // The seed works as the people of the test company, so it accepts the instance's usage
+    // notice for each of them: until then the server answers their session nothing else.
+    const { usageNotice } = await client.me.get();
+    if (usageNotice) {
+      await client.me.usage_notice.accept({ body: { version: usageNotice.version } });
+    }
+    return createSeedApi(client);
+  };
   const root = await signIn(
     (superadmin.emailEnvName && env[superadmin.emailEnvName]) || superadmin.email,
     superadminPassword

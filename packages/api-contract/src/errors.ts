@@ -89,6 +89,13 @@ export const TWO_FACTOR_SETUP_REQUIRED_REASON = "two_factor_setup_required";
 export const PASSWORD_CHANGE_REQUIRED_REASON = "password_change_required";
 
 /**
+ * `details.reason` of the 403 a person in their own session gets on every operation but `me.get`
+ * and `me.usage_notice.accept` while the instance has a usage notice whose current version they
+ * have not accepted (USAGE-NOTICE-1). The interface shows the notice on it.
+ */
+export const USAGE_NOTICE_REQUIRED_REASON = "usage_notice_required";
+
+/**
  * `details.reason` of the 400 a server answers for a JSON request body it does not read: one
  * that is empty, does not parse, or names `__proto__` or `constructor.prototype` as a key.
  */

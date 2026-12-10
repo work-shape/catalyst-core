@@ -37,6 +37,31 @@ auth:
   sessionToken:
     issuer: demo-client-instance
     ttlSeconds: 900
+# The notice every person accepts once before they use the instance. Sample text: an operated
+# instance writes its own. A new `version` asks everybody again.
+usageNotice:
+  version: "2026-12-10"
+  text:
+    en: |
+      ## How this demo handles your chats
+
+      This is a demo instance. Please read the following before you start.
+
+      - **Chats may be read.** The operator and the admins of this instance can read
+        conversations, and conversations may be analysed automatically, for example to collect
+        frequent questions and to improve the agents.
+      - **Handle confidential data with care.** Enter only what you are allowed to share, and
+        nothing confidential that the task does not need.
+    de: |
+      ## So geht diese Demo mit deinen Chats um
+
+      Dies ist eine Demo-Instanz. Bitte lies die folgenden Hinweise, bevor du loslegst.
+
+      - **Chats können gelesen werden.** Der Betreiber und die Admins dieser Instanz können
+        Unterhaltungen lesen. Unterhaltungen können außerdem automatisch ausgewertet werden, zum
+        Beispiel um häufige Fragen zu sammeln und die Agenten zu verbessern.
+      - **Geh sorgfältig mit vertraulichen Daten um.** Gib nur ein, was du weitergeben darfst,
+        und nichts Vertrauliches, das die Aufgabe nicht braucht.
 retention:
   conversationDays: 30
   auditDays: 365

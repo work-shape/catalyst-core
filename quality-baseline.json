@@ -285,7 +285,7 @@
       "target": "operations",
       "rule": "plain-changing",
       "scope": "own_account",
-      "count": 7,
+      "count": 8,
       "owner": "CONV-1"
     },
     {
@@ -758,6 +758,13 @@
       "reason": "apps.sessions.capture (PREVIEW-SEE-1) stores a picture of a preview for the model of the one run that asked; spec check 77: a capture writes no audit event, so no Operation Run holds it.",
       "acceptedBy": "architect (agent sees the preview, 2026-10-27; apps-and-pages check 77)",
       "date": "2026-10-27"
+    },
+    {
+      "key": "operations|plain-changing|own_account",
+      "to": 8,
+      "reason": "me.usage_notice.accept (USAGE-NOTICE-1) is the person's own step in their own session, never an Operation Run an agent or a key could make; `user.notice_accepted` is its record.",
+      "acceptedBy": "Felix (usage notice with its acceptance endpoint and audit event, 2026-12-10)",
+      "date": "2026-12-10"
     }
   ]
 }

@@ -384,6 +384,16 @@ export function useUpdateCurrentUserMutation(input: { userId: string }) {
   return useMutation(currentUserUpdateOptions({ ...instance, ...input }, useQueryClient()));
 }
 
+/** USAGE-NOTICE-1: the person accepts the instance's usage notice in the version they read. */
+export function useAcceptUsageNoticeMutation() {
+  const { client } = useInstance();
+
+  return useMutation({
+    mutationFn: (mutationInput: { version: string }) =>
+      client.me.usage_notice.accept({ body: mutationInput })
+  });
+}
+
 export function useChangeCurrentUserPasswordMutation() {
   const { client, keys } = useInstance();
   const queryClient = useQueryClient();

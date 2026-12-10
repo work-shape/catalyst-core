@@ -53,6 +53,8 @@ export interface UserRecord {
    * `DEFAULT_FOLLOW_UP_MODE`: the message steers the run.
    */
   followUpMode?: FollowUpMode;
+  /** The usage notice the person accepted last (USAGE-NOTICE-1): its version and when. */
+  usageNotice?: { version: string; acceptedAt: ISODateString };
   createdAt: ISODateString;
   updatedAt: ISODateString;
   lastAuthenticatedAt?: ISODateString;
@@ -177,6 +179,15 @@ export interface UserStore {
   /** Refuses with `userInDeletionError` when the deletion of the user was requested. */
   updateUser(input: UpdateUserInput): Promise<UserRecord>;
   /**
+   * Records that the person accepted this version of the instance's usage notice, now
+   * (USAGE-NOTICE-1). Refuses with `userInDeletionError` like `updateUser`.
+   */
+  acceptUsageNotice(input: {
+    clientInstanceId: ClientInstanceId;
+    userId: UserId;
+    version: string;
+  }): Promise<UserRecord>;
+  /**
    * Marks the user as being deleted. From the commit on the user reads `deleting`: every
    * sign-in, session and token of theirs is refused. Resolves false when the mark was already
    * set. Nothing removes the mark; the row goes with `deleteUser`.
@@ -231,7 +242,8 @@ export function authenticatedUserFromRecord(input: {
     clientInstanceId: input.user.clientInstanceId,
     authSource: input.identity.authSource,
     correlationId: input.correlationId,
-    subjectUserId: input.user.id
+    subjectUserId: input.user.id,
+    ...(input.user.usageNotice ? { usageNoticeVersion: input.user.usageNotice.version } : {})
   };
 
   return {

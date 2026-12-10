@@ -608,6 +608,18 @@ export const clientInstanceConfigSchema = z.object({
         .default({ byVerifiedEmail: true })
     })
     .prefault({}),
+  /**
+   * A notice every person accepts once before they use the instance (USAGE-NOTICE-1): what the
+   * operator tells them about how their chats are handled. Left out, nobody is asked. `text` is
+   * Markdown. A person who accepted another `version` is asked again, so the operator changes
+   * it whenever the text changes in a way people must read.
+   */
+  usageNotice: z
+    .object({
+      version: z.string().trim().min(1).max(64),
+      text: localizedStringSchema
+    })
+    .optional(),
   retention: z
     .object({
       conversationDays: z.number().int().positive().max(3650).default(30),

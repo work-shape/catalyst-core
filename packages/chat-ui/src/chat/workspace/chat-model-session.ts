@@ -31,8 +31,11 @@ export function useChatSession({
   // A person signed in with a one-time password sets their own before anything else is asked
   // for (USER-PASSWORD-1): until then the server answers their record and the change only.
   const passwordChangeRequired = meQuery.data?.passwordChangeRequired === true;
+  // On an instance with a usage notice, a person accepts its current version before anything
+  // else is asked for (USAGE-NOTICE-1).
+  const usageNotice = meQuery.data?.usageNotice;
   const isAuthenticated =
-    Boolean(meQuery.data) && !twoFactorSetupRequired && !passwordChangeRequired;
+    Boolean(meQuery.data) && !twoFactorSetupRequired && !passwordChangeRequired && !usageNotice;
   const { localePreference, selectLocale } = useAccountLocale({
     account: meQuery.data,
     stored: preferences.localePreference,
@@ -60,6 +63,7 @@ export function useChatSession({
     meQuery,
     twoFactorSetupRequired,
     passwordChangeRequired,
+    usageNotice,
     isAuthenticated,
     localePreference,
     selectLocale,

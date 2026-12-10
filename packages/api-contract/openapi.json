@@ -33912,6 +33912,70 @@
         "x-catalyst-rate-class": "read"
       }
     },
+    "/api/v1/me/usage-notice/acceptance": {
+      "post": {
+        "operationId": "me.usage_notice.accept",
+        "summary": "Accept the instance's usage notice in its current version",
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "me:write"
+            ]
+          },
+          {
+            "sessionToken": [
+              "me:write"
+            ]
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptUsageNoticeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptUsageNoticeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "x-catalyst-effect": "changing",
+        "x-catalyst-rate-class": "write"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "openapi.get",
@@ -47497,6 +47561,33 @@
       }
     },
     "schemas": {
+      "AcceptUsageNoticeRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "AcceptUsageNoticeResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "acceptedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "version",
+          "acceptedAt"
+        ]
+      },
       "AccessOrigin": {
         "type": "object",
         "properties": {
@@ -49854,6 +49945,21 @@
           "passwordChangeRequired": {
             "type": "boolean",
             "const": true
+          },
+          "usageNotice": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "version",
+              "text"
+            ]
           }
         },
         "required": [
