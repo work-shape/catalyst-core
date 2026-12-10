@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   findMigrationHistoryChanges,
-  findMigrationNumberCollisions,
+  findMigrationsBeforeMainHead,
   lintNewMigrations,
   lintMigration,
   migrationsDirectory,
@@ -269,6 +269,8 @@ describe("a repository's migrations and release tags", () => {
           )
         })
       );
+    const snapshot = (prefix: string, id: string, prevId: string) =>
+      write(`${migrationsPath}/meta/${prefix}_snapshot.json`, JSON.stringify({ id, prevId }));
     const commit = (message: string) => {
       git("add", "-A");
       git("-c", "commit.gpgsign=false", "commit", "-m", message);
@@ -276,11 +278,19 @@ describe("a repository's migrations and release tags", () => {
     git("init", "--initial-branch=main");
     write(`${migrationsPath}/0000_first.sql`, "create table first (id text);");
     write(`${migrationsPath}/0001_second.sql`, "drop table committed_before_the_rules;");
+    snapshot("0000", "a", "00000000-0000-0000-0000-000000000000");
+    snapshot("0001", "b", "a");
     journal("0000_first", "0001_second");
     commit("committed migrations");
     git("switch", "-c", "change");
-    return { root, git, write, journal, commit };
+    return { root, git, write, journal, snapshot, commit };
   }
+
+  const policy = { historyThrough: "0000_first", oldestSupportedRelease: "v1.4.0" };
+  const lint = (root: string) =>
+    lintNewMigrations({ repoRoot: root, baseRef: "main", policy }).map(
+      ({ migration, rule }) => `${migration}: ${rule}`
+    );
 
   it("accepts a branch that only adds a migration", () => {
     const repo = repository();
@@ -290,29 +300,62 @@ describe("a repository's migrations and release tags", () => {
     expect(findMigrationHistoryChanges({ repoRoot: repo.root, baseRef: "main" })).toEqual([]);
   });
 
-  it("names a new migration whose number main gave out after the branch left it", () => {
+  it("accepts a new migration generated on top of main's last, numbered or timestamped", () => {
     const repo = repository();
+    const behind = (ref: string) =>
+      findMigrationsBeforeMainHead({ repoRoot: repo.root, ref }).map(({ migration }) => migration);
+    expect(behind("main")).toEqual([]);
+    // A numbered migration that was in flight when timestamps came still lands as it is.
     repo.write(`${migrationsPath}/0002_third.sql`, "create table third (id text);");
-    repo.journal("0000_first", "0001_second", "0002_third");
+    repo.snapshot("0002", "c", "b");
+    repo.write(`${migrationsPath}/20261210143005_fourth.sql`, "create table fourth (id text);");
+    repo.snapshot("20261210143005", "d", "c");
+    repo.journal("0000_first", "0001_second", "0002_third", "20261210143005_fourth");
+    repo.commit("add migrations");
+    expect(behind("main")).toEqual([]);
+    expect(behind("no-such-ref")).toEqual([]);
+    expect(lint(repo.root)).toEqual([]);
+  });
+
+  it("names a new migration that main overtook, until it is generated again on top", () => {
+    const repo = repository();
+    const behind = (ref: string) =>
+      findMigrationsBeforeMainHead({ repoRoot: repo.root, ref }).map(({ migration }) => migration);
+    repo.write(`${migrationsPath}/20261210143005_mine.sql`, "create table mine (id text);");
+    repo.snapshot("20261210143005", "mine", "b");
+    repo.journal("0000_first", "0001_second", "20261210143005_mine");
     repo.commit("add a migration");
-    const collisions = (ref: string) => findMigrationNumberCollisions({ repoRoot: repo.root, ref });
-    expect(collisions("main")).toEqual([]);
-    expect(collisions("no-such-ref")).toEqual([]);
 
     repo.git("switch", "main");
-    repo.write(`${migrationsPath}/0002_landed.sql`, "create table landed (id text);");
-    repo.write(`${migrationsPath}/0003_later.sql`, "create table later (id text);");
-    repo.journal("0000_first", "0001_second", "0002_landed", "0003_later");
+    repo.write(`${migrationsPath}/20261210150000_landed.sql`, "create table landed (id text);");
+    repo.snapshot("20261210150000", "landed", "b");
+    repo.journal("0000_first", "0001_second", "20261210150000_landed");
     repo.commit("another branch landed first");
     repo.git("switch", "change");
-    expect(collisions("main")).toEqual([{ migration: "0002_third", mainHead: "0003_later" }]);
+    // Not rebased: main's journal is not the start of the branch's.
+    expect(behind("main")).toEqual(["20261210143005_mine"]);
     // Merge-base checks still pass: the branch changed no committed migration.
     expect(findMigrationHistoryChanges({ repoRoot: repo.root, baseRef: "main" })).toEqual([]);
 
-    rmSync(join(repo.root, migrationsPath, "0002_third.sql"));
-    repo.write(`${migrationsPath}/0004_third.sql`, "create table third (id text);");
-    repo.journal("0000_first", "0001_second", "0002_landed", "0003_later", "0004_third");
-    expect(collisions("main")).toEqual([]);
+    // Rebased with the journal conflict resolved by hand, without generating again: the
+    // snapshot still follows the one main had before.
+    repo.git("-c", "commit.gpgsign=false", "rebase", "-X", "theirs", "main");
+    repo.journal("0000_first", "0001_second", "20261210150000_landed", {
+      tag: "20261210143005_mine",
+      when: 4
+    });
+    repo.commit("resolve the journal by hand");
+    expect(behind("main")).toEqual(["20261210143005_mine"]);
+    expect(lint(repo.root)).toEqual(["20261210143005_mine: journal"]);
+
+    // Generated again on top of main's last.
+    rmSync(join(repo.root, migrationsPath, "20261210143005_mine.sql"));
+    rmSync(join(repo.root, migrationsPath, "meta/20261210143005_snapshot.json"));
+    repo.write(`${migrationsPath}/20261210160000_mine.sql`, "create table mine (id text);");
+    repo.snapshot("20261210160000", "mine again", "landed");
+    repo.journal("0000_first", "0001_second", "20261210150000_landed", "20261210160000_mine");
+    expect(behind("main")).toEqual([]);
+    expect(lint(repo.root)).toEqual([]);
   });
 
   it("rejects a modified, a removed and a renamed committed migration", () => {
@@ -353,24 +396,19 @@ describe("a repository's migrations and release tags", () => {
     ]);
   });
 
-  const policy = { historyThrough: "0000_first", oldestSupportedRelease: "v1.4.0" };
-  const lint = (root: string) =>
-    lintNewMigrations({ repoRoot: root, baseRef: "main", policy }).map(
-      ({ migration, rule }) => `${migration}: ${rule}`
-    );
-
   it("lints the migrations the base journal lacks, whatever their names", () => {
     const repo = repository();
     expect(lint(repo.root)).toEqual([]);
     repo.write(`${migrationsPath}/0000_a_name_before_history.sql`, "drop table first;");
     repo.write(`${migrationsPath}/0002_third.sql`, "create table third (id text);");
     repo.journal("0000_first", "0001_second", "0000_a_name_before_history", "0002_third");
-    expect(lint(repo.root)).toEqual(["0000_a_name_before_history: drop"]);
+    const findings = ["0000_a_name_before_history: journal", "0000_a_name_before_history: drop"];
+    expect(lint(repo.root)).toEqual(findings);
     repo.commit("add migrations");
-    expect(lint(repo.root)).toEqual(["0000_a_name_before_history: drop"]);
+    expect(lint(repo.root)).toEqual(findings);
   });
 
-  it("requires unique tags, increasing timestamps and a journal entry for every file", () => {
+  it("requires unique tags, increasing timestamps, sorted snapshots and a journal entry for every file", () => {
     const repo = repository();
     repo.write(`${migrationsPath}/0002_third.sql`, "create table third (id text);");
     repo.write(`${migrationsPath}/0003_unlisted.sql`, "create table unlisted (id text);");
@@ -384,9 +422,18 @@ describe("a repository's migrations and release tags", () => {
     expect(lint(repo.root)).toEqual([
       "0002_third: journal",
       "0002_third: journal",
+      "0002_third: journal",
       "0004_missing: journal",
       "0003_unlisted.sql: journal"
     ]);
+  });
+
+  it("refuses a numbered migration after a timestamped one, whose snapshot sorts first", () => {
+    const repo = repository();
+    repo.write(`${migrationsPath}/20261210143005_stamped.sql`, "create table stamped (id text);");
+    repo.write(`${migrationsPath}/0002_numbered.sql`, "create table numbered (id text);");
+    repo.journal("0000_first", "0001_second", "20261210143005_stamped", "0002_numbered");
+    expect(lint(repo.root)).toEqual(["0002_numbered: journal"]);
   });
 
   it("compares main itself against the newest release tag", () => {

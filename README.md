@@ -61,8 +61,8 @@ test Postgres for single files, and how to run the browser suite.
 
 3. A schema change comes with a migration. Change the Drizzle schema, run `pnpm db:generate`, read
    the SQL and commit both together. Never use `drizzle-kit push` or any other schema push.
-   Committed migrations never change, a new one expands before a later one contracts, and its
-   number follows `main`'s last: `pnpm check:migrations` checks all three against
+   Committed migrations never change, a new one expands before a later one contracts, and it is
+   generated on top of `main`'s last: `pnpm check:migrations` checks all three against
    `packages/postgres-store/migration-policy.json`. Migrations run as a deploy step; the API and
    the workers never migrate.
 4. Push and open a pull request.

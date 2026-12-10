@@ -10,8 +10,8 @@ const journalSchema = z
 
 /**
  * A copy of the migrations whose journal ends before, or with, the migration of one name. The
- * name is the tag without its number, so a test keeps working when the migration is renumbered
- * at landing. Migrating with the copy and then with the real directory applies the rest.
+ * name is the tag without its number or timestamp, so a test keeps working when the migration is
+ * generated again at landing. Migrating with the copy and then with the real directory applies the rest.
  */
 export function migrationsUntil(input: { name: string; including: boolean }): {
   directory: string;
