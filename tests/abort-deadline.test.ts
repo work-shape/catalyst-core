@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withDeadline } from "@work-shape/catalyst-core";
 
+// Probe for the changed-only PR check; this pull request is not merged.
+
 afterEach(() => {
   vi.useRealTimers();
 });
