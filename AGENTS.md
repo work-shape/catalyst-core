@@ -19,7 +19,11 @@ This is `work-shape/catalyst-core`, the public, open-source platform of Workshap
 
 ## Database
 
-Only reviewed, committed migrations change a database. Never `drizzle-kit push`, `db push` or any schema push, against any database. Generate the migration with `pnpm db:generate`, read the SQL, and commit it with the schema change. A new migration in `packages/postgres-store/migrations/` takes the number after main's last. Migrations run as a deploy step; app and worker startup never migrate.
+Only reviewed, committed migrations change a database. Never `drizzle-kit push`, `db push` or any schema push, against any database. Generate the migration with `pnpm db:generate --name <name>` on top of main's last migration, read the SQL, and commit it with the schema change; new migrations get a timestamp name. If main moved on, rebase, delete your SQL and snapshot, take main's `meta/` and generate again (`pnpm check:migrations` enforces it). One lane at a time owns `packages/postgres-store`. Migrations run as a deploy step; app and worker startup never migrate.
+
+## Tests
+
+Locally run `pnpm check:changed`: it type-checks the changed packages and runs the tests the change reaches, as the PR check does. The full suite runs on every push to main.
 
 ## Changes
 
