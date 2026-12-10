@@ -213,7 +213,12 @@ export {
 export { workflowContinuationIssues } from "./continuation-rules";
 
 export { resolveWorkflowNeededRights } from "./needed-rights";
-export { namedAgentRevision, type NamedAgentRefusal } from "./named-agent";
+export {
+  namedAgentRevision,
+  namedAgentUsable,
+  type NamedAgentRefusal,
+  type NamedAgentSources
+} from "./named-agent";
 export {
   WORKFLOW_WITHIN_INVALID,
   withinContainerOf,

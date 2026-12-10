@@ -20,6 +20,7 @@ import {
   type BeforeActionCheck,
   type ClientInstanceId,
   type ConfigAssetSource,
+  type ConnectorTypeRegistry,
   type ConversationOfferSource,
   type DataToolSource,
   type Logger,
@@ -58,6 +59,8 @@ export interface InstanceOperationCallsInput {
   publishStoredData?: PublishNarrativeStoredData;
   /** The checks the capabilities contribute, the built-in guardrails' among them. */
   capabilityChecks: readonly BeforeActionCheck[];
+  /** The Connector types of the instance: which operations honour a `within` grant (AW-3). */
+  connectorTypes?: ConnectorTypeRegistry;
 }
 
 export interface InstanceOperationCalls {
@@ -107,7 +110,8 @@ export function createInstanceOperationCalls(
     // A changing call its Workflow's publish confirmed, inside the run's container (AW-3).
     async withinGrant(runId, operation) {
       const run = await store.agentRuns.getAgentRun({ clientInstanceId, runId });
-      const within = run && (await workflowAgentWithin(store, run, operation));
+      const within =
+        run && (await workflowAgentWithin(store, input.connectorTypes, run, operation));
       return typeof within === "object" && within.confirmed;
     },
     async agentToolNames(agentName, conversationId, call) {

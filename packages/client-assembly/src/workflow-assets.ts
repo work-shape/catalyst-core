@@ -299,7 +299,7 @@ export function createWorkflowAssetKind(
     // (checkOutsideBeforePublish); here only what the stores tell.
     await workflowConnectorEventWatches(options, stores.configAssets, manifest);
     await assertWithinChanging(name, manifest, registryFor(stores));
-    await assertWorkflowNamedAgents(stores.configAssets, clientInstanceId, name, manifest);
+    await assertWorkflowNamedAgents(stores, clientInstanceId, name, manifest);
     await assertMailSteps(manifest, stores, actor);
     // A limit above the operator's ceiling is refused here, by name, and never clamped.
     const above = workflowLimitIssues(manifest, limits);

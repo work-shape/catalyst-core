@@ -7,7 +7,8 @@ import {
   type ConnectorEventDefinition,
   type ConnectorTypeRegistry,
   type OperationRegistry,
-  type WorkflowManifest
+  type WorkflowManifest,
+  type WorkflowToolGrant
 } from "@work-shape/catalyst-core";
 import { connectionConfigSchema } from "@work-shape/catalyst-config-schema";
 import type { WorkflowWithinGrantText } from "./workflow-publish-question";
@@ -18,6 +19,7 @@ import {
   withinKindOf,
   workflowDefinitionRefusal,
   workflowWithinGrants,
+  type NamedAgentSources,
   type WorkflowDefinitionIssue
 } from "@work-shape/catalyst-workflows";
 
@@ -85,14 +87,14 @@ export async function assertWithinChanging(
  * the Workflow's account may use it is asked with its other rights (`agent.use`).
  */
 export async function assertWorkflowNamedAgents(
-  configAssets: Pick<ConfigAssetStore, "getConfigAsset" | "agentAwaitsFirstPublish">,
+  sources: NamedAgentSources,
   clientInstanceId: ClientInstanceId,
   workflow: string,
   manifest: WorkflowManifest
 ): Promise<void> {
   for (const { step } of indexWorkflowSteps(manifest).values()) {
     if (step.type !== "agent" || step.agent === undefined) continue;
-    const found = await namedAgentRevision(configAssets, {
+    const found = await namedAgentRevision(sources, {
       clientInstanceId,
       agent: step.agent,
       workflow
@@ -101,11 +103,38 @@ export async function assertWorkflowNamedAgents(
       throw new AppError(
         "VALIDATION_FAILED",
         found.refused === "agent_unavailable"
-          ? `The agent '${step.agent}' the step '${step.id}' names does not exist or is not published`
+          ? `The agent '${step.agent}' the step '${step.id}' names does not exist, is not published or is not offered in the Workflow's workspace`
           : `The agent '${step.agent}' the step '${step.id}' names belongs to another workspace`,
         { reason: found.refused, step: step.id, agent: step.agent }
       );
   }
+}
+
+/**
+ * Whether the Connector type of the Connection a grant names declares, now, that the operation
+ * honours the grant's kind of container: asked of every call, since the Connection or the
+ * release may have changed since the publish.
+ */
+export async function withinDeclared(
+  configAssets: Pick<ConfigAssetStore, "getConfigAsset">,
+  clientInstanceId: ClientInstanceId,
+  grant: WorkflowToolGrant,
+  types: ConnectorTypeRegistry | undefined
+): Promise<boolean> {
+  const kind = withinKindOf(grant);
+  const target = parseConnectionOperationName(grant.operation);
+  if (kind === undefined || target === undefined) return false;
+  const asset = await configAssets.getConfigAsset({
+    clientInstanceId,
+    kind: CONNECTION_ASSET_KIND,
+    name: target.connection
+  });
+  const connection = connectionConfigSchema.safeParse(asset?.config);
+  if (asset?.status !== "active" || !connection.success) return false;
+  const descriptor = types
+    ?.get(connection.data.connectorType)
+    ?.catalog?.find((candidate) => candidate.name === target.operation);
+  return descriptor?.within?.kinds.includes(kind) === true;
 }
 
 /**

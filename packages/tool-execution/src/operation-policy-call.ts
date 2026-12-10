@@ -91,6 +91,8 @@ async function policyInputOf(context: OperationPolicyContext): Promise<PolicyInp
     withinGrant:
       runtime.workflowAgent === true &&
       call.origin.kind === "agent" &&
+      // Only the agent step's own call: a code tool's call inside it is the tool's to ask.
+      call.origin.byTool === undefined &&
       definition.effect === "changing" &&
       (await deps.policy.withinGrant?.(call.origin.agentRunId, definition.name)) === true,
     workflowDeleted: call.workflowDeleted === true,

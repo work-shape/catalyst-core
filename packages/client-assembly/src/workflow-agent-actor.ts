@@ -3,12 +3,14 @@ import {
   agentFacingOutputSchema,
   indexWorkflowSteps,
   testRunCall,
+  parseWorkflowManifest,
   withinContainerOf,
   workflowAgentToolNames,
   workflowRunActor,
   workflowWithinGrant
 } from "@work-shape/catalyst-workflows";
 import { agentConfigSchema } from "@work-shape/catalyst-config-schema";
+import { withinDeclared } from "./workflow-within";
 import {
   AppError,
   type AgentConfig,
@@ -16,7 +18,10 @@ import {
   type OperationRegistry,
   type PlatformStores,
   type StartAgentRunInput,
+  WORKFLOW_ASSET_KIND,
   type ConnectorCallScope,
+  type ConnectorTypeRegistry,
+  type WorkflowToolGrant,
   type WorkflowManifest,
   type WorkflowStep,
   type WorkflowStepRun
@@ -152,11 +157,13 @@ export async function workflowAgentActor(
  * What a Workflow agent step's call of `operation` is narrowed to (AW-3): nothing where the
  * run is no agent step's or its Workflow grants the operation no `within`; else the container
  * whose event started the run, read from the run's input, and whether the grant's publish
- * still confirms the call. `refused` where the grant has nothing to narrow to: a live run its
- * connector event did not start, such as one started by hand, or an input without the id.
+ * still confirms the call. `refused` where the grant cannot narrow the call: a live run its
+ * connector event did not start, such as one started by hand, an input without the id, or a
+ * Connector type that does not declare the operation honours the grant (any more).
  */
 export async function workflowAgentWithin(
   stores: PlatformStores,
+  types: ConnectorTypeRegistry | undefined,
   run: AgentRun,
   operation: string
 ): Promise<{ scope: ConnectorCallScope; confirmed: boolean } | "refused" | undefined> {
@@ -170,24 +177,43 @@ export async function workflowAgentWithin(
   });
   if (!workflowRun || (workflowRun.mode === "live" && workflowRun.trigger !== "connector_event"))
     return "refused";
+  if (!(await withinDeclared(stores.configAssets, clientInstanceId, grant, types)))
+    return "refused";
   const input = await stores.workflowRuns.readRunInput({ clientInstanceId, id: workflowRun.id });
   const container = input && withinContainerOf(grant, input);
   if (!container) return "refused";
-  // A test answers as its published run will; a live run's grant ends with its publication.
-  const asset =
-    workflowRun.mode === "live"
-      ? await stores.configAssets.getConfigAsset({
-          clientInstanceId,
-          kind: "workflow",
-          name: workflowRun.workflow
-        })
-      : undefined;
   return {
     scope: { within: [container] },
-    confirmed:
-      workflowRun.mode === "test" ||
-      (asset?.status === "active" && asset.publishedRevisionId !== undefined)
+    // A test answers as its published run will. A live run's call is confirmed while the live
+    // revision of its Workflow still grants the same: unpublishing or a publish without the
+    // grant ends it for runs already under way.
+    confirmed: workflowRun.mode === "test" || (await stillGranted(stores, workflowRun, grant))
   };
+}
+
+async function stillGranted(
+  stores: PlatformStores,
+  run: { clientInstanceId: AgentRun["clientInstanceId"]; workflow: string },
+  grant: WorkflowToolGrant
+): Promise<boolean> {
+  const asset = await stores.configAssets.getConfigAsset({
+    clientInstanceId: run.clientInstanceId,
+    kind: WORKFLOW_ASSET_KIND,
+    name: run.workflow
+  });
+  if (asset?.status !== "active" || asset.publishedRevisionId === undefined) return false;
+  const config = asset.publishedConfig;
+  const live = parseWorkflowManifest(
+    config !== null && typeof config === "object" && "manifest" in config
+      ? config.manifest
+      : undefined
+  );
+  const granted = live.ok ? workflowWithinGrant(live.manifest, grant.operation) : undefined;
+  return (
+    granted !== undefined &&
+    granted.within.ref.step === grant.within.ref.step &&
+    granted.within.ref.path === grant.within.ref.path
+  );
 }
 
 /**

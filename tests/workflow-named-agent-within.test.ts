@@ -9,6 +9,7 @@ import {
   type CentralPolicySetting,
   type ConnectorCallScope,
   type ConnectorEventDefinition,
+  type ConnectorOperationDescriptor,
   type JsonObject,
   type JsonValue
 } from "@work-shape/catalyst-core";
@@ -130,6 +131,13 @@ async function instance() {
   const requests: ModelAdapterRequest[] = [];
   let script: Script = [];
   let jobsStarted = false;
+  const createFolder: ConnectorOperationDescriptor = {
+    name: "create_folder",
+    description: "Creates a folder.",
+    inputSchema: { type: "object" },
+    proposedEffect: "changing",
+    within: { kinds: ["folder"], does: { en: "create folders", de: "Ordner anlegen" } }
+  };
   const answer = (request: ModelAdapterRequest): ModelCompletion => {
     requests.push(request);
     const done = request.messages.filter((message) => message.role === "tool").length;
@@ -220,13 +228,7 @@ async function instance() {
         target: () => ({ protocol: "http" as const, host: "127.0.0.1", port: 45454 }),
         events: [event],
         catalog: [
-          {
-            name: "create_folder",
-            description: "Creates a folder.",
-            inputSchema: { type: "object" },
-            proposedEffect: "changing",
-            within: { kinds: ["folder"], does: { en: "create folders", de: "Ordner anlegen" } }
-          },
+          createFolder,
           {
             name: "other",
             description: "Changes something.",
@@ -390,7 +392,8 @@ async function instance() {
     put,
     publish,
     run,
-    question
+    question,
+    createFolder
   };
 }
 
@@ -464,6 +467,16 @@ describe("a changing call narrowed to the event's container (AW-3)", () => {
     f.calls.length = 0;
     const unscoped = await f.run([{ toolName: OTHER, input: {} }], { event: true });
     expect(unscoped.error?.code).toBe("confirmation_unattended");
+    expect(f.calls).toEqual([]);
+  });
+
+  it("grants nothing once the Connector type no longer declares the operation narrowable", async () => {
+    const f = await instance();
+    expect((await f.publish()).statusCode).toBe(200);
+    // A release that drops the declaration after the publish: the type would ignore the scope.
+    delete f.createFolder.within;
+    const step = await f.run([{ toolName: CREATE, input: {} }], { event: true });
+    expect(step.error?.code).toBe("confirmation_unattended");
     expect(f.calls).toEqual([]);
   });
 
