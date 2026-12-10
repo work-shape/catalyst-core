@@ -49,11 +49,13 @@ for (const name of ["check.yml", "pr.yml"]) {
         "build",
         "plan",
         "tests",
-        "preview-capture"
+        "preview-capture",
+        "images"
       ]);
       expect(Object.keys(jobs).sort()).toEqual([
         "build",
         "check",
+        "images",
         "lint",
         "plan",
         "preview-capture",
