@@ -8,6 +8,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   names:
     runs-on: ubuntu-latest
@@ -23,13 +24,13 @@ jobs:
       - name: No customer or vendor names
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_AFTER: ${{ github.sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            node scripts/check-names.mjs --range "$PR_BASE..$PR_HEAD" --event "$GITHUB_EVENT_PATH"
+            node scripts/check-names.mjs --pr "$PR_NUMBER"
           elif [ "$PUSH_BEFORE" = 0000000000000000000000000000000000000000 ]; then
             node scripts/check-names.mjs --range "$PUSH_AFTER~1..$PUSH_AFTER"
           else
