@@ -50462,6 +50462,9 @@
                   },
                   "draftFromPage": {
                     "type": "boolean"
+                  },
+                  "draftIsPreview": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -50469,7 +50472,8 @@
                   "title",
                   "workspaceId",
                   "draftRevision",
-                  "draftFromPage"
+                  "draftFromPage",
+                  "draftIsPreview"
                 ]
               },
               {

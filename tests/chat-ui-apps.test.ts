@@ -37,6 +37,7 @@ import {
   pageAppChoice,
   previewNeedsApp,
   previewStanding,
+  previewStateLine,
   PublishDialog,
   resolveAppRights,
   RevisionsDrawerView,
@@ -762,7 +763,8 @@ describe("Save as app and Save to draft", () => {
     title: "Angebotsrechner",
     workspaceId: "cw_1",
     draftRevision: 1,
-    draftFromPage: true
+    draftFromPage: true,
+    draftIsPreview: false
   };
   const named = { kind: "app", title: "Angebotsrechner" } as const;
   const unsaved = { kind: "unsaved" } as const;
@@ -926,7 +928,8 @@ describe("the standing of a preview", () => {
     title: "Umsatzübersicht",
     workspaceId: "cw_1",
     draftRevision: 3,
-    draftFromPage: true
+    draftFromPage: true,
+    draftIsPreview: false
   };
   const named = { kind: "app", title: "Umsatzübersicht" } as const;
   const unsaved = previewStanding(host, {
@@ -946,6 +949,20 @@ describe("the standing of a preview", () => {
     expect(
       previewStanding(host, { app: undefined, preview: { kind: "neutral" }, settled: true })
     ).toEqual({ kind: "neutral" });
+  });
+
+  // Fails without the draft's standing (Felix, 2026-12-10): a preview whose change the open
+  // saved into the draft read like any checkout, and nobody could tell it was kept.
+  it("says the change is in the draft where the draft is what the preview shows", () => {
+    const inDraft = previewStanding(host, {
+      app: { ...app, draftIsPreview: true },
+      preview: named,
+      settled: true
+    });
+    expect(previewStateLine(inDraft, t)).toBe(
+      "Saved in the draft of “Umsatzübersicht” · live once you publish"
+    );
+    expect(previewStateLine(writer, t)).toContain("Preview of “Umsatzübersicht”");
   });
 
   it("says nothing before the instance answered or where no Apps are offered, and no more than a preview where it could not say", () => {

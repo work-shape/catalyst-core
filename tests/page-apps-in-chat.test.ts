@@ -268,8 +268,17 @@ describe("app.save in a conversation", () => {
       workspaceId: workspace.id
     });
   }
-  async function changeAndOpen(conversationId: string, path: string, marker: string) {
-    const context = await contextOf(t.admin, conversationId, "workspace.open");
+  /**
+   * Writes the folder's index.html and opens it as the agent does. With `saving`, the open
+   * saves the folder of the conversation's App into its draft, as on an instance.
+   */
+  async function changeAndOpen(
+    conversationId: string,
+    path: string,
+    marker: string,
+    { saving = false, user = t.admin }: { saving?: boolean; user?: UserRecord } = {}
+  ) {
+    const context = await contextOf(user, conversationId, "workspace.open");
     const service = new WorkspaceCommandService({ store: t.stores, fileStore: workspaceObjects });
     expect(
       await service.writeFile(
@@ -282,12 +291,15 @@ describe("app.save in a conversation", () => {
     ).toMatchObject({ status: "success" });
     const open = createWorkspaceOpenTool({
       workspace: service.dependencies,
-      builds: createPageBuildClient({ stores: t.stores, pollIntervalMs: 20 })
+      builds: createPageBuildClient({ stores: t.stores, pollIntervalMs: 20 }),
+      ...(saving ? { saveOpenedApp: calls.saveOpenedApp } : {})
     });
-    expect(await open.execute({ path }, context)).toMatchObject({
+    const opened = await open.execute({ path }, context);
+    expect(opened).toMatchObject({
       status: "success",
       output: { pageId: expect.any(String) }
     });
+    return opened.status === "success" ? opened.output : undefined;
   }
 
   it("loads all draft files in chat 2, saves there, refuses chat 1 naming the save, and reloads to reapply", async () => {
@@ -566,6 +578,39 @@ describe("app.save in a conversation", () => {
         page: "apps/edit-elsewhere"
       })
     ).toMatchObject({ saved: true, name: "edit-elsewhere" });
+  });
+
+  // Fails without the save on open (Felix, 2026-12-10): a change the agent opened stayed in the
+  // chat's copy until someone said to save it, and the App's draft did not have it.
+  it("saves an opened change of the conversation's App into its draft, and tells an older chat instead of writing over", async () => {
+    expectStatus(await t.putApp(t.admin.id, "saved-on-open", appFiles("loaded")), 200);
+    const first = await conversationOf(t.admin, "private");
+    const second = await conversationOf(t.admin, "private");
+    const path = "apps/saved-on-open";
+    for (const chat of [first, second])
+      await calls.editApp(await contextOf(t.admin, chat, "app.edit"), { name: "saved-on-open" });
+    const loaded = await stored("saved-on-open");
+    const revision = loaded?.revision ?? 0;
+
+    const opened = await changeAndOpen(second, path, "second chat change", { saving: true });
+    expect(opened).toMatchObject({ draft: { saved: true, revision: revision + 1 } });
+    expect((await stored("saved-on-open"))?.revision).toBe(revision + 1);
+    const page = z.object({ pageId: z.string() }).parse(opened);
+    const fromPage = z.object({ app: z.object({ draftIsPreview: z.boolean() }) }).parse(
+      (
+        await t.expectOk(t.admin.id, "apps.get_from_page", {
+          params: { conversationId: second, pageId: page.pageId }
+        })
+      ).json()
+    );
+    expect(fromPage.app.draftIsPreview).toBe(true);
+
+    // The first chat loaded the draft before the second saved: its change does not replace it.
+    const stale = await changeAndOpen(first, path, "first chat change", { saving: true });
+    expect(stale).toMatchObject({
+      draft: { saved: false, message: expect.stringContaining("app.edit") }
+    });
+    expect((await stored("saved-on-open"))?.revision).toBe(revision + 1);
   });
 
   // Fails without the checkout in `apps.get_from_page`: a folder `app.edit` loaded read as a

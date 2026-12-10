@@ -49,7 +49,7 @@ type PreviewStanding =
   | { kind: "unknown" }
   | { kind: "unsaved" }
   | { kind: "neutral" }
-  | { kind: "app"; title: string; app: AppFromPage | undefined };
+  | { kind: "app"; title: string; app: AppFromPage | undefined; inDraft?: true };
 
 export function previewStanding(
   host: Pick<AppsHost, "enabled" | "workspace"> | undefined,
@@ -59,7 +59,13 @@ export function previewStanding(
     return { kind: "unknown" };
   }
   if (read.app) {
-    return { kind: "app", title: read.app.title, app: read.app };
+    // The draft is what the preview shows: the agent's open saved it, or a save did.
+    return {
+      kind: "app",
+      title: read.app.title,
+      app: read.app,
+      ...(read.app.draftIsPreview ? { inDraft: true as const } : {})
+    };
   }
   const preview = read.preview;
   if (preview?.kind === "app") {
@@ -75,7 +81,9 @@ export function previewStateLine(
 ): string | undefined {
   switch (standing.kind) {
     case "app":
-      return t("pages.stateOfApp", { app: standing.title });
+      return t(standing.inDraft ? "pages.stateInDraft" : "pages.stateOfApp", {
+        app: standing.title
+      });
     case "unsaved":
       return t("pages.stateUnsaved");
     case "neutral":
@@ -199,7 +207,8 @@ interface PageAppActionProps extends PreviewOfPage {
 
 /**
  * The actions about Apps in the header of a Page. Where the Page is the checkout of an App the
- * reader may write: Open app, the header's main action, and Save to draft beside it. Where no
+ * reader may write: Open app, the header's main action, and Save to draft beside it while the
+ * draft is not what the preview shows. Where no
  * App holds the Page: Save as app. The checkout of an App the reader may not write offers
  * nothing. Without the Apps of a workspace it is nothing and asks the instance nothing.
  */
@@ -224,12 +233,15 @@ function PageAppActionOf({ conversationId, pageId, pageName }: PageAppActionProp
             icon={<RegistryIcon name="app" />}
             onClick={() => openApp(choice.app)}
           />
-          <UpdateAppAction
-            conversationId={conversationId}
-            pageId={pageId}
-            pageName={pageName}
-            app={choice.app}
-          />
+          {/* A draft that is this preview already has nothing to save. */}
+          {choice.app.draftIsPreview ? null : (
+            <UpdateAppAction
+              conversationId={conversationId}
+              pageId={pageId}
+              pageName={pageName}
+              app={choice.app}
+            />
+          )}
         </>
       ) : choice.kind === "save" ? (
         <SaveAsAppAction

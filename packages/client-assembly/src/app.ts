@@ -799,7 +799,12 @@ export async function createClientInstanceExecutionAssembly(
       createConnectionWorkspaceFiles({ clientInstanceId, workspace: workspaceService })
     );
   }
-  const workspaceOpen = createInstanceWorkspaceOpen({ modules, stores: store, workspaceService });
+  const workspaceOpen = createInstanceWorkspaceOpen({
+    modules,
+    stores: store,
+    workspaceService,
+    saveOpenedApp: platformTools.saveOpenedApp
+  });
   const tools = createToolDefinitions({
     config,
     tools: [
