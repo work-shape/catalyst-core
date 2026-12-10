@@ -117,3 +117,18 @@ export function useSendResultFeedback(input: ResultFeedbackInput & { heldMessage
       })
   });
 }
+
+// General feedback about the service, from the account menu: it is about no asset and names
+// the screen it was sent from. Nothing reads it back to its author.
+
+/** Sending general feedback with the screen and the route path the person was on. */
+export function useSendGeneralFeedback(input: { heldMessage: string }) {
+  const { client } = useOptionalInstance();
+  return useMutation({
+    mutationFn: async (body: { text: string; screen: string; path: string }) =>
+      completedOutput(
+        await requireClient(client).feedback.send_general({ body }),
+        input.heldMessage
+      )
+  });
+}

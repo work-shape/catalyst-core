@@ -29,6 +29,11 @@ export const feedback = pgTable(
     id: text("id").primaryKey(),
     clientInstanceId: text("client_instance_id").notNull(),
     subjectKind: text("subject_kind").$type<FeedbackSubjectKind>().notNull(),
+    fromScreen: text("from_screen"),
+    fromPath: text("from_path"),
+    sentByAgentName: text("sent_by_agent_name"),
+    sentByAgentDisplayName: text("sent_by_agent_display_name"),
+    sentFromConversationTitle: text("sent_from_conversation_title"),
     messageId: text("message_id"),
     // The agent of a `message` comment.
     agentName: text("agent_name"),
@@ -64,12 +69,16 @@ export const feedback = pgTable(
   (table) => [
     check(
       "feedback_subject_kind_check",
-      sql`${table.subjectKind} in ('message', 'app', 'workflow_run')`
+      sql`${table.subjectKind} in ('message', 'app', 'workflow_run', 'general')`
     ),
     // A comment on an answer names its agent; any other names its App or its Workflow.
     check(
       "feedback_subject_asset_check",
-      sql`(${table.subjectKind} = 'message') = (${table.agentName} is not null) and (${table.subjectKind} = 'message') = (${table.assetName} is null)`
+      sql`(${table.subjectKind} = 'message') = (${table.agentName} is not null) and (${table.subjectKind} in ('app', 'workflow_run')) = (${table.assetName} is not null)`
+    ),
+    check(
+      "feedback_general_origin_check",
+      sql`(${table.subjectKind} = 'general') = (${table.fromScreen} is not null and ${table.fromPath} is not null)`
     ),
     check("feedback_state_check", sql`${table.state} in ('new', 'handled')`),
     check(

@@ -11,6 +11,7 @@ import { defineModule } from "@work-shape/catalyst-core";
 export const feedbackModule = defineModule({
   name: "feedback",
   operations: [
+    "feedback.send_general",
     "feedback.list_own",
     "feedback.send",
     "feedback.send_from_app",
@@ -24,7 +25,9 @@ export const feedbackModule = defineModule({
     "feedback.annotate"
   ],
   jobKinds: ["feedback.prune"],
+  tools: ["feedback.send_general"],
   ui: [
+    "chat.general.feedback",
     "chat.message.feedback",
     "inbox.feedback_review",
     "app.feedback",

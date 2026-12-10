@@ -336,8 +336,8 @@ const notice: InboxItemKind = {
 };
 
 /**
- * A comment on an agent's answer, an App or a Workflow's result, for those who review it (LU-4,
- * LU-6). Its one answer is "mark handled", with an optional note in the comment field.
+ * A comment on an agent's answer, an App or a Workflow's result, or general feedback, for those
+ * who review it (LU-4, LU-6). Its one answer is "mark handled", with an optional note in the comment field.
  */
 const feedbackReview: InboxItemKind = {
   kind: "feedback_review",
@@ -346,7 +346,7 @@ const feedbackReview: InboxItemKind = {
   heading(item, t) {
     const feedback = parseFeedbackPreview(item.preview);
     return feedback
-      ? t(feedbackHeadingKey(feedback), { agent: feedbackAboutLabel(feedback) })
+      ? t(feedbackHeadingKey(feedback), { agent: feedbackAboutLabel(feedback) ?? "" })
       : undefined;
   },
   subject(item) {
@@ -359,8 +359,11 @@ const feedbackReview: InboxItemKind = {
   // Only a comment on an answer has an agent to filter by.
   agentOf(item) {
     const feedback = parseFeedbackPreview(item.preview);
-    return feedback?.about.kind === "agent"
-      ? { name: feedback.about.name, label: feedbackAboutLabel(feedback) }
+    return feedback?.about?.kind === "agent"
+      ? {
+          name: feedback.about.name,
+          label: feedback.about.displayName ?? feedback.about.name
+        }
       : undefined;
   },
   Body: FeedbackBody,

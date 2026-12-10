@@ -9,7 +9,7 @@ const FEEDBACK_IDS_PAYLOAD: JsonObject = {
   required: ["feedbackId", "subjectKind"],
   properties: {
     feedbackId: { type: "string" },
-    subjectKind: { type: "string", enum: ["message", "app", "workflow_run"] },
+    subjectKind: { type: "string", enum: ["message", "app", "workflow_run", "general"] },
     agentName: { type: "string" },
     agentAssetId: { type: "string" },
     appName: { type: "string" },

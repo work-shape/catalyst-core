@@ -26,7 +26,9 @@ function iso(value: Date): string {
 }
 
 /** What a comment is about: the agent of an answer, or the App or Workflow of the others. */
-function assetOf(row: FeedbackRow): FeedbackAsset {
+function assetOf(
+  row: FeedbackRow & { subjectKind: Exclude<FeedbackRow["subjectKind"], "general"> }
+): FeedbackAsset {
   const asAgent = row.subjectKind === "message";
   const name = (asAgent ? row.agentName : row.assetName) ?? "";
   const id = asAgent ? row.agentAssetId : row.assetId;
@@ -43,6 +45,7 @@ function assetOf(row: FeedbackRow): FeedbackAsset {
 
 /** The columns of what a comment is about. */
 function assetColumns(input: CreateFeedbackInput) {
+  if (input.subjectKind === "general") return {};
   const { asset } = input;
   const columns = {
     name: asset.name,
@@ -69,8 +72,21 @@ function mapFeedback(row: FeedbackRow, authorDisplayLabel?: string | null): Feed
   return {
     id: row.id,
     clientInstanceId: asClientInstanceId(row.clientInstanceId),
-    subjectKind: row.subjectKind,
-    asset: assetOf(row),
+    ...(row.subjectKind === "general"
+      ? {
+          subjectKind: "general" as const,
+          from: { screen: row.fromScreen ?? "", path: row.fromPath ?? "/" },
+          ...(row.sentByAgentName
+            ? {
+                sentByAgent: {
+                  name: row.sentByAgentName,
+                  displayName: row.sentByAgentDisplayName ?? row.sentByAgentName,
+                  conversationTitle: row.sentFromConversationTitle ?? ""
+                }
+              }
+            : {})
+        }
+      : { subjectKind: row.subjectKind, asset: assetOf({ ...row, subjectKind: row.subjectKind }) }),
     ...(row.messageId ? { messageId: row.messageId } : {}),
     ...(row.conversationId ? { conversationId: row.conversationId } : {}),
     ...(row.agentRunId ? { agentRunId: row.agentRunId } : {}),
@@ -143,6 +159,11 @@ export const feedbackOperations = {
         id: input.id,
         clientInstanceId: input.clientInstanceId,
         subjectKind: input.subjectKind,
+        fromScreen: input.from?.screen ?? null,
+        fromPath: input.from?.path ?? null,
+        sentByAgentName: input.sentByAgent?.name ?? null,
+        sentByAgentDisplayName: input.sentByAgent?.displayName ?? null,
+        sentFromConversationTitle: input.sentByAgent?.conversationTitle ?? null,
         ...assetColumns(input),
         messageId: input.messageId ?? null,
         conversationId: input.conversationId ?? null,
@@ -182,7 +203,10 @@ export const feedbackOperations = {
           eq(feedback.authorUserId, input.authorUserId),
           "workflowRunId" in input
             ? eq(feedback.workflowRunId, input.workflowRunId)
-            : eq(feedback.conversationId, input.conversationId)
+            : and(
+                eq(feedback.conversationId, input.conversationId),
+                eq(feedback.subjectKind, "message")
+              )
         )
       )
       .orderBy(asc(feedback.createdAt), asc(feedback.id))
@@ -191,7 +215,7 @@ export const feedbackOperations = {
   },
 
   async listFeedback(db, input) {
-    if (input.assetIds?.length === 0) return [];
+    if (input.assetIds?.length === 0 && !input.includeGeneral) return [];
     const rows = await db
       .select(columns)
       .from(feedback)
@@ -202,7 +226,8 @@ export const feedbackOperations = {
           input.assetIds
             ? or(
                 inArray(feedback.agentAssetId, [...input.assetIds]),
-                inArray(feedback.assetId, [...input.assetIds])
+                inArray(feedback.assetId, [...input.assetIds]),
+                input.includeGeneral ? eq(feedback.subjectKind, "general") : undefined
               )
             : undefined,
           input.agentName ? eq(feedback.agentName, input.agentName) : undefined,

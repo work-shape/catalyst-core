@@ -990,6 +990,42 @@ describe("inbox items of further kinds", () => {
       ).toBeUndefined();
     });
 
+    it("shows general feedback with the screen it came from and the agent that sent it, and no asset", () => {
+      const general = (preview: Record<string, unknown> = {}) => ({
+        ...feedback("general"),
+        preview: {
+          feedbackId: "fb_general",
+          subjectKind: "general",
+          from: { screen: "Workflows", path: "/w/cws_team/workflows" },
+          text: "Die Suche findet meine Läufe nicht.",
+          gone: false,
+          ...preview
+        }
+      });
+      const fromMenu = renderItem(general());
+      expect(fromMenu).toContain("Allgemeines Feedback");
+      expect(fromMenu).toContain("Die Suche findet meine Läufe nicht.");
+      expect(fromMenu).toContain("Gesendet von: Workflows");
+      expect(fromMenu).toContain("/w/cws_team/workflows");
+      expect(fromMenu).not.toContain("Über den Agenten");
+      expect(hrefs(fromMenu).filter((href) => href.startsWith("/build/"))).toEqual([]);
+      expect(decisions(fromMenu)).toEqual(["approve"]);
+      expect(kindOf("feedback_review")?.agentOf?.(item(general()))).toBeUndefined();
+
+      const byAgent = renderItem(
+        general({
+          from: { screen: "Reisekosten", path: "/w/cws_team/c/conv_1" },
+          sentByAgent: {
+            name: "travel",
+            displayName: "Reiseassistent",
+            conversationTitle: "Reisekosten"
+          },
+          conversationId: "conv_1"
+        })
+      );
+      expect(byAgent).toContain("Über den Agenten Reiseassistent aus der Unterhaltung Reisekosten");
+    });
+
     it("is filtered by agent", () => {
       const agentOf = (entry: ApprovalRequestView) => kindOf("feedback_review")?.agentOf?.(entry);
       const items = [item(feedback("loans")), item(feedback("leases")), item()];

@@ -3,6 +3,7 @@ import {
   type FeedbackView,
   type OwnFeedback,
   type SendFeedbackRequest,
+  type SendGeneralFeedbackRequest,
   type UpdateFeedbackRequest
 } from "@work-shape/catalyst-api-contract";
 import {
@@ -33,6 +34,7 @@ import {
   type FeedbackRecord,
   type FeedbackState,
   type OperationAuthorization,
+  type OperationOrigin,
   type StorePage
 } from "@work-shape/catalyst-core";
 import type { FrameSession } from "../apps/action-call";
@@ -60,6 +62,7 @@ interface CallContext {
   actor: AuthenticatedIdentity;
   access: ActorAccess;
   correlationId: string;
+  origin?: OperationOrigin;
 }
 
 /** The scopes of a grant narrower than the instance. */
@@ -82,18 +85,22 @@ function ownFeedbackView(record: FeedbackRecord): OwnFeedback {
 /** A comment as its reviewer reads it. */
 function feedbackView(record: FeedbackRecord): FeedbackView {
   const { asset } = record;
-  const about = {
-    name: asset.name,
-    ...(asset.id ? { assetId: asset.id } : {}),
-    ...(asset.revision === undefined ? {} : { revision: asset.revision }),
-    ...(asset.workspaceId ? { workspaceId: asset.workspaceId } : {})
-  };
+  const about = asset
+    ? {
+        name: asset.name,
+        ...(asset.id ? { assetId: asset.id } : {}),
+        ...(asset.revision === undefined ? {} : { revision: asset.revision }),
+        ...(asset.workspaceId ? { workspaceId: asset.workspaceId } : {})
+      }
+    : undefined;
   return {
     id: record.id,
     subjectKind: record.subjectKind,
-    about: { kind: asset.kind, ...about },
+    ...(asset && about ? { about: { kind: asset.kind, ...about } } : {}),
+    ...(record.from ? { from: record.from } : {}),
+    ...(record.sentByAgent ? { sentByAgent: record.sentByAgent } : {}),
     ...(record.messageId ? { messageId: record.messageId } : {}),
-    ...(asset.kind === "agent" ? { agent: about } : {}),
+    ...(asset?.kind === "agent" ? { agent: about } : {}),
     ...(record.conversationId ? { conversationId: record.conversationId } : {}),
     ...(record.agentRunId ? { agentRunId: record.agentRunId } : {}),
     ...(record.workflowRunId ? { workflowRunId: record.workflowRunId } : {}),
@@ -171,6 +178,65 @@ export class FeedbackWorkflow {
 
   private get clientInstanceId() {
     return this.options.clientInstanceId;
+  }
+
+  async sendGeneral(context: CallContext, input: SendGeneralFeedbackRequest): Promise<OwnFeedback> {
+    const user = personOf(context.actor);
+    const origin = context.origin;
+    if (origin?.kind === "agent") {
+      const conversation = await requireChatConversationAccess(
+        this.options,
+        origin.conversationId,
+        user
+      );
+      const run = await this.options.stores.agentRuns.getConversationAgentRun({
+        clientInstanceId: this.clientInstanceId,
+        conversationId: conversation.id,
+        runId: origin.agentRunId
+      });
+      if (!run || run.agentName !== origin.agentName) {
+        throw new AppError("NOT_FOUND", "The agent run was not found");
+      }
+      const agent = await this.options.stores.configAssets.getConfigAsset({
+        clientInstanceId: this.clientInstanceId,
+        kind: "agent",
+        name: run.agentName
+      });
+      const displayName = agent?.config?.displayName;
+      return this.deliver(context, user, {
+        id: createFeedbackId(),
+        clientInstanceId: this.clientInstanceId,
+        subjectKind: "general",
+        text: input.text,
+        authorUserId: getSubjectUserId(user),
+        from: {
+          screen: conversation.title,
+          path: `/w/${encodeURIComponent(conversation.collaborationWorkspaceId)}/c/${encodeURIComponent(conversation.id)}`
+        },
+        sentByAgent: {
+          name: run.agentName,
+          displayName: typeof displayName === "string" ? displayName : run.agentName,
+          conversationTitle: conversation.title
+        },
+        conversationId: conversation.id,
+        agentRunId: run.id,
+        workspaceId: conversation.collaborationWorkspaceId
+      });
+    }
+    if (!input.screen || !input.path) {
+      throw new AppError(
+        "VALIDATION_FAILED",
+        "General feedback requires its screen and route path"
+      );
+    }
+    return this.deliver(context, user, {
+      id: createFeedbackId(),
+      clientInstanceId: this.clientInstanceId,
+      subjectKind: "general",
+      from: { screen: input.screen, path: input.path },
+      authorUserId: getSubjectUserId(user),
+      text: input.text
+    });
   }
 
   async listOwn(context: CallContext, conversationId: string): Promise<{ items: OwnFeedback[] }> {
@@ -353,7 +419,9 @@ export class FeedbackWorkflow {
       const request = await stores.approvals.createApprovalRequest({
         clientInstanceId: this.clientInstanceId,
         kind: FEEDBACK_REVIEW_KIND,
-        summary: `Feedback on the ${ASSET_WORDS[record.asset.kind]} '${record.asset.name}'`,
+        summary: record.asset
+          ? `Feedback on the ${ASSET_WORDS[record.asset.kind]} '${record.asset.name}'`
+          : "General feedback",
         payload: feedbackReviewPayload(record),
         requestedBy: { id: user.id, displayLabel: user.displayLabel }
       });
@@ -459,10 +527,11 @@ export class FeedbackWorkflow {
     page: StorePage | undefined
   ): Promise<FeedbackView[]> {
     const reach = await this.reviewReach(context.access);
-    if (reach.assetIds?.length === 0) return [];
+    if (reach.assetIds?.length === 0 && !reach.includeGeneral) return [];
     const records = await this.options.stores.feedback.listFeedback({
       clientInstanceId: this.clientInstanceId,
       ...(reach.assetIds ? { assetIds: reach.assetIds } : {}),
+      ...(reach.includeGeneral ? { includeGeneral: true } : {}),
       ...(query.agent ? { agentName: query.agent } : {}),
       ...(query.state ? { state: query.state } : {}),
       ...(page ? { page } : {})
@@ -552,7 +621,9 @@ export class FeedbackWorkflow {
    * right on the instance holds and no deny lies on one; otherwise those it is decided on one
    * by one.
    */
-  private async reviewReach(access: ActorAccess): Promise<{ assetIds?: string[] }> {
+  private async reviewReach(
+    access: ActorAccess
+  ): Promise<{ assetIds?: string[]; includeGeneral?: boolean }> {
     if (
       access.authorize(FEEDBACK_REVIEW_ACTION).allowed &&
       access.denials(FEEDBACK_REVIEW_ACTION).length === 0
@@ -560,7 +631,10 @@ export class FeedbackWorkflow {
       return {};
     }
     const assets = await reviewedAssets(this.options, access);
-    return { assetIds: assets.flatMap((asset) => asset.id ?? []) };
+    return {
+      assetIds: assets.flatMap((asset) => asset.id ?? []),
+      includeGeneral: access.authorize(FEEDBACK_REVIEW_ACTION).allowed
+    };
   }
 
   private async reviewedRecord(access: ActorAccess, feedbackId: string): Promise<FeedbackRecord> {
@@ -570,7 +644,10 @@ export class FeedbackWorkflow {
     });
     if (
       !record ||
-      !access.authorize(FEEDBACK_REVIEW_ACTION, feedbackAssetResource(record.asset)).allowed
+      !access.authorize(
+        FEEDBACK_REVIEW_ACTION,
+        record.asset ? feedbackAssetResource(record.asset) : undefined
+      ).allowed
     ) {
       throw feedbackNotFound();
     }
@@ -590,6 +667,7 @@ export class FeedbackWorkflow {
     });
     if (
       !record ||
+      record.subjectKind !== "message" ||
       record.authorUserId !== getSubjectUserId(user) ||
       record.conversationId !== conversationId
     ) {
