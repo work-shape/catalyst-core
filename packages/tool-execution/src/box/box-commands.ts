@@ -55,25 +55,27 @@ const DEFAULT_WAIT_INTERVAL_MS = 2_000;
 const SYNC_STATES = 256;
 
 /**
- * The fixed helper that lists the regular files of `/workspace` from its working directory:
- * `inode\tsize\tctime\tpath\0` per file. GNU find in the box; a development machine without it
- * runs the same listing in Python.
+ * The fixed helper that lists the regular files of the workspace, `$WORKSPACE_DIR`:
+ * `inode\tsize\tctime\tpath\0` per file. GNU find in the box; a development machine without
+ * it runs the same listing in Python, isolated (`-I`) and from `/`, so no file of the
+ * workspace is imported.
  */
 const LISTING_SCRIPT = [
-  `if find . -maxdepth 0 -printf '' >/dev/null 2>&1; then`,
-  `  exec find . -mindepth 1 \\( -type d \\( ${BOX_IGNORED_FOLDERS.map((name) => `-name '${name}'`).join(" -o ")} \\) -prune \\) -o -type f -printf '%i\\t%s\\t%C@\\t%P\\0'`,
+  `if find / -maxdepth 0 -printf '' >/dev/null 2>&1; then`,
+  `  exec find "$WORKSPACE_DIR" -mindepth 1 \\( -type d \\( ${BOX_IGNORED_FOLDERS.map((name) => `-name '${name}'`).join(" -o ")} \\) -prune \\) -o -type f -printf '%i\\t%s\\t%C@\\t%P\\0'`,
   "fi",
-  `exec python3 -c '
+  `exec python3 -I -c '
 import os, stat, sys
+root_dir = os.environ["WORKSPACE_DIR"]
 skip = set(${JSON.stringify(BOX_IGNORED_FOLDERS)})
 out = sys.stdout.buffer
-for root, dirs, files in os.walk("."):
+for root, dirs, files in os.walk(root_dir):
     dirs[:] = [d for d in dirs if d not in skip]
     for name in files:
         path = os.path.join(root, name)
         info = os.lstat(path)
         if stat.S_ISREG(info.st_mode):
-            out.write(("%d\\t%d\\t%d\\t%s\\0" % (info.st_ino, info.st_size, info.st_ctime_ns, path[2:])).encode("utf-8", "surrogateescape"))
+            out.write(("%d\\t%d\\t%d\\t%s\\0" % (info.st_ino, info.st_size, info.st_ctime_ns, os.path.relpath(path, root_dir))).encode("utf-8", "surrogateescape"))
 '`
 ].join("\n");
 
@@ -118,6 +120,20 @@ function boxFailure(code: string, message: string): WorkspaceRunnerFailure {
   return new WorkspaceRunnerFailure(code, message, "runner_error");
 }
 
+/** Whether the command still holds its unit's box: no later command took it over. */
+type Fence = () => Promise<boolean>;
+
+async function assertHeld(fence: Fence): Promise<void> {
+  if (!(await fence()))
+    throw new BoxProviderError("box_superseded", "A later command took over the box.");
+}
+
+/** Up to twenty paths, and how many more. */
+function namePaths(paths: readonly string[]): string {
+  const more = paths.length > 20 ? ` and ${String(paths.length - 20)} more` : "";
+  return `${paths.slice(0, 20).join(", ")}${more}`;
+}
+
 export class BoxCommands {
   private readonly profile: BoxProfile;
   private readonly synced = new Map<RuntimeUnitId, SyncState>();
@@ -144,30 +160,37 @@ export class BoxCommands {
     // The box of another run is never one of this command's: its files stay its run's.
     if (!unit || !command.agentRunId || unit.ownerAgentRunId !== command.agentRunId)
       throw boxFailure("WORKSPACE_BOX_REFUSED", "The box is not the box of this command's run.");
+    const { runtimeUnits, provider } = this.options;
+    const key = { clientInstanceId: unit.clientInstanceId, id: unit.id };
     const { ref, restarted } = await this.readyBox(unit, input.signal);
+    // From here the box is this command's: a command of a stalled worker no longer cleans it
+    // up or syncs it, and this one stops where a later one took it over.
+    const holder = { ...key, commandId: command.id };
+    if (!(await runtimeUnits.holdRuntimeUnit({ ...holder, now: this.options.now() })))
+      throw boxFailure("WORKSPACE_BOX_ENDED", "The box of this run ended before the command ran.");
+    const fence: Fence = () => runtimeUnits.isRuntimeUnitHeld(holder);
     try {
-      return await this.runInBox(command, workspace, ref, restarted, input);
+      return await this.runInBox(command, workspace, ref, restarted, input, fence);
     } catch (error) {
-      if (error instanceof BoxProviderError && error.code === "box_gone") {
-        // The next command starts it again from the record.
-        await this.options.runtimeUnits
-          .stopRuntimeUnit({ clientInstanceId: unit.clientInstanceId, id: unit.id })
-          .catch(() => undefined);
-        this.synced.delete(unit.id);
+      if (!(error instanceof BoxProviderError)) throw error;
+      if (error.code === "box_superseded" || !(await fence().catch(() => false)))
         throw boxFailure(
-          "WORKSPACE_BOX_GONE",
-          "The workspace's box stopped during the command. Run the command again: the box starts again with the workspace's files."
+          "WORKSPACE_COMMAND_SUPERSEDED",
+          "A later command of the run took over the box while this one ran."
         );
-      }
-      throw error;
+      // A box that is gone, or whose processes could not be ended, is never used again: the
+      // next command starts a new one from the record.
+      await runtimeUnits.stopRuntimeUnit(key).catch(() => undefined);
+      await provider.discard(ref).catch(() => undefined);
+      this.synced.delete(unit.id);
+      throw boxFailure(
+        "WORKSPACE_BOX_GONE",
+        "The workspace's box failed during the command and was removed. Run the command again: a new box starts with the workspace's files."
+      );
     } finally {
       // The sweep takes no box while its run has a command running; this marks the end.
-      await this.options.runtimeUnits
-        .touchRuntimeUnit({
-          clientInstanceId: unit.clientInstanceId,
-          id: unit.id,
-          now: this.options.now()
-        })
+      await runtimeUnits
+        .releaseRuntimeUnit({ ...holder, now: this.options.now() })
         .catch(() => undefined);
     }
   }
@@ -177,12 +200,13 @@ export class BoxCommands {
     workspace: ExecutionWorkspace,
     ref: BoxRef,
     restarted: boolean,
-    input: { signal?: AbortSignal; skills?: () => Promise<SkillFolderLease | undefined> }
+    input: { signal?: AbortSignal; skills?: () => Promise<SkillFolderLease | undefined> },
+    fence: Fence
   ): Promise<BoxCommandRun> {
     const { provider } = this.options;
     const maxBytes = command.limits.maxWorkspaceBytes ?? DEFAULT_MAX_WORKSPACE_BYTES;
     const cwd = boxCwd(command.cwd);
-    const before = await this.syncIn(command, workspace, ref);
+    const before = await this.syncIn(command, workspace, ref, fence);
     const skillLease = await input.skills?.();
     try {
       await this.putSkills(ref, before.state, skillLease);
@@ -209,9 +233,18 @@ export class BoxCommands {
           command.limits.maxStderrBytes ?? 64 * 1024
         )
       },
-      input.signal ? { signal: input.signal } : {}
+      { stillHeld: fence, ...(input.signal ? { signal: input.signal } : {}) }
     );
-    const after = await this.syncOut(command, workspace, ref, before.state, before.dirty, maxBytes);
+    await assertHeld(fence);
+    const after = await this.syncOut(
+      command,
+      workspace,
+      ref,
+      before.state,
+      before.dirty,
+      maxBytes,
+      fence
+    );
     const promotedArtifacts = await this.promote(command, after.changed);
     const notes = [
       ...(restarted
@@ -382,7 +415,8 @@ export class BoxCommands {
   private async syncIn(
     command: WorkspaceCommand,
     workspace: ExecutionWorkspace,
-    ref: BoxRef
+    ref: BoxRef,
+    fence: Fence
   ): Promise<{ state: SyncState; dirty: Set<string> }> {
     const { provider } = this.options;
     const record = (
@@ -402,12 +436,13 @@ export class BoxCommands {
       toRemove = [...known.record.keys()].filter((path) => !kept.has(path));
     } else {
       // A box this worker has not synced: what it holds is made the record's, whole.
-      const listing = await this.list(ref);
+      const listing = await this.list(ref, fence);
       const kept = new Set(record.map((file) => file.path));
       state = { providerRef: ref.providerRef, record: new Map(), listing, skills: "" };
       toPut = record;
       toRemove = [...listing.keys()].filter((path) => !kept.has(path));
     }
+    await assertHeld(fence);
     if (toRemove.length > 0) await provider.removeFiles(ref, toRemove);
     for (const path of toRemove) {
       state.record.delete(path);
@@ -460,7 +495,8 @@ export class BoxCommands {
     ref: BoxRef,
     state: SyncState,
     dirty: ReadonlySet<string>,
-    maxBytes: number
+    maxBytes: number,
+    fence: Fence
   ): Promise<{
     changed: Array<{ file: WorkspaceFile; output: WorkspaceCommandChangedFile }>;
     notes: string[];
@@ -469,7 +505,7 @@ export class BoxCommands {
     // What the box held of the record before the command: only those paths can the command
     // have deleted. A file a file tool recorded meanwhile was never in the box.
     const inBox = new Set(state.record.keys());
-    const listing = await this.list(ref);
+    const listing = await this.list(ref, fence);
     const record = new Map(
       (
         await stores.executionWorkspaces.listWorkspaceFiles({
@@ -497,8 +533,15 @@ export class BoxCommands {
     }
     const changed: Array<{ file: WorkspaceFile; output: WorkspaceCommandChangedFile }> = [];
     const asked = new Set(toRead);
-    for await (const read of this.options.provider.getFiles(ref, toRead)) {
-      if (!asked.has(read.path)) continue;
+    const readPaths = new Set<string>();
+    // Nothing runs in the box now: the files are as listed, and no more bytes can come.
+    const readBytes = toRead.reduce((sum, path) => sum + (listing.get(path)?.size ?? 0), 0);
+    await assertHeld(fence);
+    for await (const read of this.options.provider.getFiles(ref, toRead, {
+      maxBytes: readBytes
+    })) {
+      if (!asked.has(read.path) || readPaths.has(read.path)) continue;
+      readPaths.add(read.path);
       const checksum = createWorkspaceChecksum(read.bytes);
       const known = record.get(read.path);
       state.record.set(read.path, checksum);
@@ -542,6 +585,7 @@ export class BoxCommands {
         }
       });
     }
+    await assertHeld(fence);
     for (const path of record.keys()) {
       if (!inBox.has(path) || !isBoxRecordPath(path) || listing.has(path) || isIgnored(path))
         continue;
@@ -556,7 +600,14 @@ export class BoxCommands {
     }
     if (unrecorded.length > 0)
       notes.push(
-        `These files stay in the box but are not saved to the workspace, which keeps at most ${String(Math.floor(maxBytes / (1024 * 1024)))} MiB; nothing can file or show them, and an older saved copy may remain: ${unrecorded.slice(0, 20).join(", ")}${unrecorded.length > 20 ? ` and ${String(unrecorded.length - 20)} more` : ""}.`
+        `These files stay in the box but are not saved to the workspace, which keeps at most ${String(Math.floor(maxBytes / (1024 * 1024)))} MiB; nothing can file or show them, and an older saved copy may remain: ${namePaths(unrecorded)}.`
+      );
+    // A file the box user cannot read stays in the box unsaved; the next command tries again.
+    const unread = toRead.filter((path) => !readPaths.has(path));
+    for (const path of unread) listing.delete(path);
+    if (unread.length > 0)
+      notes.push(
+        `These files could not be read, so they are not saved to the workspace and an older saved copy may remain; make them readable to save them: ${namePaths(unread)}.`
       );
     state.listing = listing;
     this.remember(ref.unitId, state);
@@ -592,14 +643,18 @@ export class BoxCommands {
   }
 
   /** The regular files of the box's workspace, by the fixed helper. */
-  private async list(ref: BoxRef): Promise<Map<string, ListedFile>> {
-    const result = await this.options.provider.exec(ref, {
-      argv: ["/bin/sh", "-c", LISTING_SCRIPT],
-      cwd: BOX_WORKSPACE,
-      env: { PATH: DEFAULT_WORKSPACE_COMMAND_PATH, HOME: BOX_HOME },
-      timeoutMs: LISTING_TIMEOUT_MS,
-      outputCapBytes: LISTING_MAX_BYTES
-    });
+  private async list(ref: BoxRef, fence: Fence): Promise<Map<string, ListedFile>> {
+    const result = await this.options.provider.exec(
+      ref,
+      {
+        argv: ["/bin/sh", "-c", LISTING_SCRIPT],
+        cwd: "/",
+        env: { PATH: DEFAULT_WORKSPACE_COMMAND_PATH, HOME: BOX_HOME, WORKSPACE_DIR: BOX_WORKSPACE },
+        timeoutMs: LISTING_TIMEOUT_MS,
+        outputCapBytes: LISTING_MAX_BYTES
+      },
+      { stillHeld: fence }
+    );
     if (result.exitCode !== 0 || result.truncated)
       throw boxFailure(
         "WORKSPACE_BOX_LISTING_FAILED",

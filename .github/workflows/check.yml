@@ -196,8 +196,15 @@ jobs:
         run: >-
           pnpm exec vitest run
           tests/docker-workspace-command-runner.test.ts tests/page-build-sandbox.test.ts tests/workflow-runner-packages-image.test.ts
-          tests/workflow-code-step.test.ts tests/agent-box.test.ts
+          tests/workflow-code-step.test.ts
           -t "in the runner image|gives the workspace|through the job ends"
+      # The boxes of agent steps: their limits and the secret search take longer than the step
+      # above allows.
+      - name: Boxes of agent steps in the runner image
+        timeout-minutes: 20
+        env:
+          CATALYST_RUNNER_IMAGE: ${{ env.RUNNER_IMAGE_TAG }}
+        run: pnpm exec vitest run tests/agent-box.test.ts -t "in the runner image"
       - name: Commands in the runner image, worker root
         timeout-minutes: 5
         run: >-

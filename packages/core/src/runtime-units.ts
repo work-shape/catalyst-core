@@ -92,6 +92,30 @@ export interface RuntimeUnitsStore {
     now: ISODateString;
   }): Promise<boolean>;
   /**
+   * The command that holds a `ready` unit's box from now: the one whose processes and files it
+   * is. A later command takes it over from one whose worker stalled. False where the unit is
+   * not `ready`.
+   */
+  holdRuntimeUnit(input: {
+    clientInstanceId: ClientInstanceId;
+    id: RuntimeUnitId;
+    commandId: string;
+    now: ISODateString;
+  }): Promise<boolean>;
+  /** Whether the command still holds the unit's box: none other took it over since. */
+  isRuntimeUnitHeld(input: {
+    clientInstanceId: ClientInstanceId;
+    id: RuntimeUnitId;
+    commandId: string;
+  }): Promise<boolean>;
+  /** The command lets go of the unit's box, where it still holds it, and notes its end. */
+  releaseRuntimeUnit(input: {
+    clientInstanceId: ClientInstanceId;
+    id: RuntimeUnitId;
+    commandId: string;
+    now: ISODateString;
+  }): Promise<void>;
+  /**
    * A unit that holds a slot becomes `stopped`: its box is taken, and started again at the next
    * command. With `unusedBefore` only where no command noted itself since, so a command that
    * came first keeps the box. Answers the stopped unit, with the box it held, or nothing where it was not stopped.

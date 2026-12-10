@@ -45,8 +45,12 @@ const NAME_PREFIX = "catalyst-box";
 const LABEL_INSTANCE = "catalyst.instance";
 const LABEL_UNIT = "catalyst.unit";
 const LABEL_KIND = "catalyst.kind";
-/** The most bytes read out of a box in one `getFiles`. */
-const MAX_READ_BYTES = 512 * 1024 * 1024;
+/**
+ * What a tar stream adds to the bytes of the files in it: per file a header, a pax header with
+ * the long name and times, and padding; at its end the last record.
+ */
+const TAR_BYTES_PER_FILE = 8 * 1024;
+const TAR_END_BYTES = 20 * 1024;
 
 export interface DockerBoxProviderOptions {
   dockerPath?: string;
@@ -70,7 +74,7 @@ interface BoxCounters {
 
 const COUNTERS_SCRIPT =
   'for f in memory.events pids.events; do sed "s/^/$f /" /sys/fs/cgroup/$f 2>/dev/null; done; exit 0';
-const DISK_SCRIPT = `for d in ${BOX_WORKSPACE} ${BOX_HOME} /tmp; do printf 'disk %s %s\\n' "$d" "$(stat -f -c '%a %S' "$d" 2>/dev/null)"; done`;
+const DISK_SCRIPT = `for d in ${BOX_WORKSPACE} ${BOX_HOME} /tmp /var/tmp; do printf 'disk %s %s\\n' "$d" "$(stat -f -c '%a %S' "$d" 2>/dev/null)"; done`;
 /** Kills every process of the box user but itself, then reads how the command ended. */
 const AFTER_SCRIPT = `kill -s KILL -- -1 2>/dev/null; ${COUNTERS_SCRIPT.replace("; exit 0", "")}; ${DISK_SCRIPT}; exit 0`;
 
@@ -127,14 +131,10 @@ export class DockerBoxProvider implements BoxProvider {
         "sandboxed_runtime_unavailable",
         "The engine has no sandboxed runtime."
       );
-    const existing = await this.listByLabel(`${LABEL_UNIT}=${spec.unitId}`);
-    for (const box of existing) {
-      if (box.running && box.instanceId === spec.instanceId) {
-        this.pids.set(box.name, spec.resources.pids);
-        return { unitId: spec.unitId, providerRef: box.name };
-      }
+    // Never one that runs already: a start that was lost may have left one, whose processes
+    // and files nobody knows. Every box is new.
+    for (const box of await this.listByLabel(`${LABEL_UNIT}=${spec.unitId}`))
       await this.removeContainer(box.name);
-    }
     const name = dockerName(`${NAME_PREFIX}-${spec.unitId}-${randomBytes(3).toString("hex")}`);
     const seconds = Math.max(1, Math.ceil((Date.parse(spec.expiresAt) - Date.now()) / 1000));
     const { uid, gid } = this.user;
@@ -208,7 +208,7 @@ export class DockerBoxProvider implements BoxProvider {
   async exec(
     ref: BoxRef,
     command: BoxCommand,
-    options: { signal?: AbortSignal } = {}
+    options: { signal?: AbortSignal; stillHeld?: () => Promise<boolean> } = {}
   ): Promise<BoxCommandResult> {
     assertBoxCommandEnv(command.env);
     if (command.argv.length === 0) throw new Error("A box command needs a program.");
@@ -238,6 +238,10 @@ export class DockerBoxProvider implements BoxProvider {
       ...(options.signal ? { signal: options.signal } : {})
     });
     const durationMs = Date.now() - startedAt;
+    // The processes are ended only while the box is still this command's: a late worker never
+    // ends those of the command that took the box over.
+    if (options.stillHeld && !(await options.stillHeld()))
+      throw new BoxProviderError("box_superseded", "A later command took over the box.");
     const after = await this.cleanUp(ref);
     if (ran.spawnError) throw ran.spawnError;
     // A box that went away during the command is known by the clean-up above, which fails as
@@ -248,8 +252,8 @@ export class DockerBoxProvider implements BoxProvider {
       stderr: ran.stderrPreview,
       truncated: ran.truncated.stdout || ran.truncated.stderr,
       timedOut: ran.timeoutKind !== undefined,
-      outOfMemory: after.counters.oomKills > before.oomKills,
-      outOfProcesses: after.counters.pidsMax > before.pidsMax,
+      outOfMemory: before && after.counters ? after.counters.oomKills > before.oomKills : false,
+      outOfProcesses: before && after.counters ? after.counters.pidsMax > before.pidsMax : false,
       outOfDisk: after.diskFull,
       durationMs
     };
@@ -259,7 +263,9 @@ export class DockerBoxProvider implements BoxProvider {
    * Kills every process of the box user but the idle process. A command that left the box at
    * its process limit leaves no room for the kill, so the limit is raised for it and set back.
    */
-  private async cleanUp(ref: BoxRef): Promise<{ counters: BoxCounters; diskFull: boolean }> {
+  private async cleanUp(
+    ref: BoxRef
+  ): Promise<{ counters: BoxCounters | undefined; diskFull: boolean }> {
     const after = () =>
       this.call(
         [
@@ -377,7 +383,11 @@ export class DockerBoxProvider implements BoxProvider {
       throw new BoxProviderError("box_io_failed", "Files could not be removed from the box.");
   }
 
-  async *getFiles(ref: BoxRef, paths: readonly string[]): AsyncIterable<BoxFileOut> {
+  async *getFiles(
+    ref: BoxRef,
+    paths: readonly string[],
+    limits: { maxBytes: number }
+  ): AsyncIterable<BoxFileOut> {
     const safe = paths.filter(isBoxRelativePath);
     if (safe.length === 0) return;
     const child = spawn(
@@ -397,7 +407,11 @@ export class DockerBoxProvider implements BoxProvider {
         "-",
         "--format=posix",
         "--no-recursion",
+        // A second name of a file comes with its bytes, never as a link to the first.
+        "--hard-dereference",
         "--null",
+        // A name that starts with `-` is a name, never an option.
+        "--verbatim-files-from",
         "-T",
         "-"
       ],
@@ -416,8 +430,8 @@ export class DockerBoxProvider implements BoxProvider {
     const timer = setTimeout(() => child.kill("SIGKILL"), FILE_CALL_MS);
     try {
       yield* readTar(child.stdout as AsyncIterable<Buffer>, {
-        maxFileBytes: MAX_READ_BYTES,
-        maxTotalBytes: MAX_READ_BYTES
+        maxFileBytes: limits.maxBytes,
+        maxTotalBytes: limits.maxBytes + safe.length * TAR_BYTES_PER_FILE + TAR_END_BYTES
       });
     } finally {
       child.stdout.destroy();
@@ -571,16 +585,18 @@ function isGone(stderr: string): boolean {
   return /No such container|is not running|is restarting|container .* is paused/iu.test(stderr);
 }
 
-function parseCounters(stdout: Buffer): BoxCounters {
-  const counters: BoxCounters = { oomKills: 0, pidsMax: 0 };
+/** The counters, or nothing where they could not be read: no command is judged by those. */
+function parseCounters(stdout: Buffer): BoxCounters | undefined {
+  let oomKills: number | undefined;
+  let pidsMax: number | undefined;
   for (const line of stdout.toString("utf8").split("\n")) {
     const [file, key, value] = line.trim().split(/\s+/u);
     const count = Number(value);
     if (!Number.isFinite(count)) continue;
-    if (file === "memory.events" && key === "oom_kill") counters.oomKills = count;
-    if (file === "pids.events" && key === "max") counters.pidsMax = count;
+    if (file === "memory.events" && key === "oom_kill") oomKills = count;
+    if (file === "pids.events" && key === "max") pidsMax = count;
   }
-  return counters;
+  return oomKills === undefined || pidsMax === undefined ? undefined : { oomKills, pidsMax };
 }
 
 function parseDiskFull(stdout: string): boolean {
