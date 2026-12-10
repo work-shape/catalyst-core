@@ -107,6 +107,7 @@ export function ExecutionProfilesPage() {
           profile={editing.profile}
           release={data.release}
           ceilings={ceilings}
+          existingNames={data?.items.map((item) => item.name) ?? []}
           onSave={(name, body) => mutations.put.mutateAsync({ name, body })}
           onClose={() => setEditing(undefined)}
         />
@@ -326,6 +327,7 @@ function ProfileDialog({
   profile,
   release,
   ceilings,
+  existingNames,
   onSave,
   onClose
 }: {
@@ -333,6 +335,7 @@ function ProfileDialog({
   profile: ExecutionProfileView | undefined;
   release: ExecutionProfileReleaseView | undefined;
   ceilings: Limits;
+  existingNames: readonly string[];
   onSave(name: string, body: ExecutionProfileInput): Promise<unknown>;
   onClose(): void;
 }) {
@@ -347,7 +350,9 @@ function ProfileDialog({
   const fields = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (refusedAttempts === 0) return;
-    const first = fields.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const first = fields.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"], [data-field-error]'
+    );
     first?.focus();
     first?.scrollIntoView?.({ block: "center" });
   }, [refusedAttempts]);
@@ -371,7 +376,13 @@ function ProfileDialog({
     return whole ? say(t, whole) : t("executionProfiles.error.fields");
   };
   const submit = async (): Promise<string | undefined> => {
-    const read = inputOfForm(form, { creating, ceilings, locale });
+    const read = inputOfForm(form, {
+      creating,
+      ceilings,
+      locale,
+      existingNames,
+      ...(profile ? { original: profile.limits } : {})
+    });
     if (read.errors) return refuse(read.errors);
     setErrors({});
     try {
@@ -512,7 +523,12 @@ function ProfileDialog({
             ]}
           />
           {errors.network ? (
-            <Banner tone="danger" data-testid="execution-profile-network-error">
+            <Banner
+              tone="danger"
+              data-testid="execution-profile-network-error"
+              data-field-error
+              tabIndex={-1}
+            >
               {errorOf("network")}
             </Banner>
           ) : null}
@@ -555,6 +571,7 @@ function ProfileDialog({
                         autoCapitalize="off"
                         autoComplete="off"
                         className="font-mono"
+                        maxLength={256}
                         placeholder={t("executionProfiles.hostPlaceholder")}
                         onChange={(event) => setRule({ host: event.target.value }, "host")}
                       />
@@ -596,7 +613,12 @@ function ProfileDialog({
                 );
               })}
               {errors.allowlist ? (
-                <Banner tone="danger" data-testid="execution-profile-allowlist-error">
+                <Banner
+                  tone="danger"
+                  data-testid="execution-profile-allowlist-error"
+                  data-field-error
+                  tabIndex={-1}
+                >
                   {errorOf("allowlist")}
                 </Banner>
               ) : null}
@@ -651,6 +673,7 @@ function ProfileDialog({
                     autoCapitalize="off"
                     autoComplete="off"
                     className="font-mono"
+                    maxLength={2048}
                     placeholder={t(`executionProfiles.mirrorPlaceholder.${kind}`)}
                     onChange={(event) =>
                       change(

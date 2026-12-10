@@ -109,6 +109,8 @@ export const executionProfiles = defineTranslations({
     "executionProfiles.error.releaseProfile":
       "standard is the release's profile. Choose another name.",
     "executionProfiles.error.image": "This release does not ship that image.",
+    "executionProfiles.error.nameTaken":
+      "A profile of this name exists. Choose another name or edit it.",
     "executionProfiles.error.number": "Enter a number above 0.",
     "executionProfiles.error.whole": "Enter a whole number above 0.",
     "executionProfiles.error.aboveCeiling": "At most {ceiling}, the release's limit.",
@@ -240,6 +242,8 @@ export const executionProfiles = defineTranslations({
     "executionProfiles.error.releaseProfile":
       "standard ist das Profil des Release. Wähle einen anderen Namen.",
     "executionProfiles.error.image": "Dieses Release liefert dieses Image nicht mit.",
+    "executionProfiles.error.nameTaken":
+      "Ein Profil mit diesem Namen gibt es schon. Wähle einen anderen Namen oder bearbeite es.",
     "executionProfiles.error.number": "Gib eine Zahl über 0 ein.",
     "executionProfiles.error.whole": "Gib eine ganze Zahl über 0 ein.",
     "executionProfiles.error.aboveCeiling": "Höchstens {ceiling}, das Limit des Release.",

@@ -279,6 +279,54 @@ describe("the form of a profile", () => {
     // An edited profile keeps its name, whatever it is.
     expect(inputOfForm(form({ name: "" }), { ...context, creating: false }).errors).toBeUndefined();
   });
+
+  it("never replaces a listed profile from New profile", () => {
+    expect(
+      inputOfForm(form({ name: "python" }), { ...context, existingNames: ["standard", "python"] })
+        .errors
+    ).toEqual({ name: { key: "executionProfiles.error.nameTaken" } });
+  });
+
+  it("keeps a stored limit the field shows rounded, and takes the shown ceiling as the ceiling", () => {
+    const original = { memoryBytes: 300 * 1024 * 1024 };
+    const stored = formOfProfile(
+      {
+        name: "small",
+        image: "runner",
+        limits: original,
+        network: { mode: "none" },
+        packages: {},
+        fromRelease: false,
+        revision: 1,
+        hosts: []
+      },
+      "en"
+    );
+    const kept = inputOfForm(stored, { ...context, creating: false, original });
+    expect(kept.errors).toBeUndefined();
+    expect("input" in kept && kept.input.limits?.memoryBytes).toBe(300 * 1024 * 1024);
+
+    const ceilings = { ...context.ceilings, memoryBytes: 3_000_000_000 };
+    const shown = limitInUnit("memoryBytes", 3_000_000_000);
+    const atCeiling = inputOfForm(
+      form({ limits: { ...emptyForm(RELEASE).limits, memoryBytes: String(shown) } }),
+      { ...context, ceilings }
+    );
+    expect(atCeiling.errors).toBeUndefined();
+    expect("input" in atCeiling && atCeiling.input.limits?.memoryBytes).toBe(3_000_000_000);
+  });
+
+  it("refuses a separator in a count, which one reader takes for thousands", () => {
+    expect(parseNumber("1.000", true)).toBeNull();
+    expect(parseNumber("1,000", true)).toBeNull();
+    expect(parseNumber("1000", true)).toBe(1000);
+  });
+
+  it("says an allowlist without a host or a mirror is empty before sending", () => {
+    expect(
+      inputOfForm(form({ name: "open", network: "allowlist", rules: [newRule()] }), context).errors
+    ).toEqual({ allowlist: { key: "executionProfiles.error.allowlistEmpty" } });
+  });
 });
 
 describe("where a refusal of the server is shown", () => {

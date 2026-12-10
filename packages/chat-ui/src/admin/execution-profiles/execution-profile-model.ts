@@ -104,8 +104,13 @@ function limitText(key: LimitKey, value: number | undefined, locale: string): st
   );
 }
 
-/** A number as typed, with a comma or a point; nothing for an empty field, `null` for no number. */
-export function parseNumber(text: string): number | undefined | null {
+/**
+ * A number as typed, with a comma or a point; nothing for an empty field, `null` for no number.
+ * For a whole number a separator is refused: "1.000" is a thousand to one reader and one to
+ * another.
+ */
+export function parseNumber(text: string, whole = false): number | undefined | null {
+  if (whole && /[.,]/u.test(text)) return null;
   const trimmed = text.trim().replace(",", ".");
   if (trimmed === "") return undefined;
   if (!/^\d+(?:\.\d+)?$/u.test(trimmed)) return null;
@@ -173,7 +178,15 @@ export function formOfProfile(profile: ExecutionProfileView, locale: string): Ex
  */
 export function inputOfForm(
   form: ExecutionProfileForm,
-  context: { creating: boolean; ceilings: Limits; locale: string }
+  context: {
+    creating: boolean;
+    ceilings: Limits;
+    locale: string;
+    /** The names of the profiles listed: a new profile never replaces one of them. */
+    existingNames?: readonly string[];
+    /** The limits of the profile edited: a field left as it was shown sends them unchanged. */
+    original?: Limits;
+  }
 ): { input: ExecutionProfileInput; errors?: undefined } | { errors: FieldErrors } {
   const errors: FieldErrors = {};
   if (context.creating) {
@@ -181,14 +194,27 @@ export function inputOfForm(
     if (name === STANDARD_EXECUTION_PROFILE)
       errors.name = { key: "executionProfiles.error.releaseProfile" };
     else if (!PROFILE_NAME.test(name)) errors.name = { key: "executionProfiles.error.name" };
+    else if (context.existingNames?.includes(name))
+      errors.name = { key: "executionProfiles.error.nameTaken" };
   }
 
   const limits: Limits = {};
   for (const { key, unit, whole } of LIMIT_FIELDS) {
-    const typed = parseNumber(form.limits[key]);
+    const text = form.limits[key].trim();
+    const ceiling = context.ceilings[key];
+    // A value shown rounded is sent as it is stored, and the shown ceiling is the ceiling.
+    const original = context.original?.[key];
+    if (original !== undefined && text === limitText(key, original, context.locale)) {
+      limits[key] = original;
+      continue;
+    }
+    if (ceiling !== undefined && text !== "" && text === limitText(key, ceiling, context.locale)) {
+      limits[key] = ceiling;
+      continue;
+    }
+    const typed = parseNumber(text, whole && unit === "count");
     if (typed === undefined) continue;
     const value = typed === null ? 0 : whole ? Math.round(typed * UNIT_FACTOR[unit]) : typed;
-    const ceiling = context.ceilings[key];
     if (!(value > 0) || (unit === "count" && whole && !Number.isInteger(typed))) {
       errors[`limit.${key}`] = {
         key:
@@ -216,6 +242,9 @@ export function inputOfForm(
       else allow.push({ host, port: port ?? DEFAULT_PORT });
     }
   }
+  const mirrorTyped = MIRROR_KINDS.some((kind) => form.mirrors[kind].trim() !== "");
+  if (form.network === "allowlist" && allow.length === 0 && !mirrorTyped && !hasRuleError(errors))
+    errors.allowlist = { key: "executionProfiles.error.allowlistEmpty" };
   if (Object.keys(errors).length > 0) return { errors };
 
   const packages: ExecutionProfileInput["packages"] = {};
@@ -234,6 +263,10 @@ export function inputOfForm(
       packages
     }
   };
+}
+
+function hasRuleError(errors: FieldErrors): boolean {
+  return Object.keys(errors).some((field) => field.startsWith("rule."));
 }
 
 function isPort(port: number): boolean {

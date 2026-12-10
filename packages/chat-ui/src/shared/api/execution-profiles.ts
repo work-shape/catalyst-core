@@ -20,16 +20,17 @@ export function useExecutionProfilesQuery() {
 export function useExecutionProfileMutations() {
   const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const onSuccess = () => queryClient.invalidateQueries({ queryKey: keys.executionProfiles() });
+  // Read again also after a refusal: another admin may have changed or removed the profile.
+  const onSettled = () => queryClient.invalidateQueries({ queryKey: keys.executionProfiles() });
   return {
     put: useMutation({
       mutationFn: (input: { name: string; body: ExecutionProfileInput }) =>
         client.execution_profiles.put({ params: { name: input.name }, body: input.body }),
-      onSuccess
+      onSettled
     }),
     remove: useMutation({
       mutationFn: (name: string) => client.execution_profiles.delete({ params: { name } }),
-      onSuccess
+      onSettled
     })
   };
 }
