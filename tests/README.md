@@ -43,8 +43,14 @@ CATALYST_SCALE_TESTS=1 pnpm exec vitest run tests/workflow-run-blocks.scale.test
   build the steps run side by side and every failed step is repeated at the end.
   `CHECK_LOCAL_SERIAL=1` runs them one after another; `CATALYST_TEST_WORKERS` caps the test files
   run at once.
-- `pnpm check:affected`: only the packages and tests a branch reaches, compared with `origin/main`
-  (`--list` shows the selection).
+- `pnpm check:changed`: what the PR check runs for a branch, compared with `origin/main`. It
+  type-checks the changed packages and the packages that depend on them, builds when a selected
+  test loads built output, and runs the tests Vitest's `--changed` selects plus the tests that
+  read source from disk (`scripts/changed-tests.mjs`). A change to a root file, the lockfile,
+  `tests/support`, `tests/fixtures`, a snapshot, `scripts`, `docker`, `packages/quality-config`
+  or any file in a package or client that is not a module (migrations, YAML, assets, manifests)
+  runs every test (`forceRerunTriggers` in `vitest.config.ts`). The release Check and the
+  nightly always run the whole suite.
 - `pnpm check:images`: builds the demo's API and UI images the way a deployment builds them.
   Run it after changing a package manifest, a `tsconfig.json` or `docker/vivd-client.Dockerfile`.
 

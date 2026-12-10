@@ -166,10 +166,12 @@ test("every job runs on every release run, after the dispatch policy", () => {
 const prWorkflow = readFileSync(new URL("../workflows/pr.yml", import.meta.url), "utf8");
 const prJobs = parse(prWorkflow).jobs;
 
-test("PR checks run static jobs, capture isolation and eight shards on GitHub-hosted runners", () => {
+test("PR checks run static jobs, one build, capture isolation and planned shards on GitHub-hosted runners", () => {
   assert.deepEqual(Object.keys(prJobs).sort(), [
+    "build",
     "check",
     "lint",
+    "plan",
     "preview-capture",
     "tests",
     "tooling",
@@ -178,23 +180,61 @@ test("PR checks run static jobs, capture isolation and eight shards on GitHub-ho
   for (const [name, job] of Object.entries(prJobs)) {
     assert.equal(job["runs-on"], "ubuntu-latest", name);
     if (name !== "check") {
-      assert.equal(job.needs, undefined, name);
-      assert.equal(job.if, undefined, name);
+      assert.equal(job.needs, name === "tests" ? "plan" : undefined, name);
+      assert.equal(job.if, name === "tests" ? "needs.plan.outputs.total != '0'" : undefined, name);
       assert.equal(
         job.steps.find((step) => step.name === "Install").run,
         "pnpm install --frozen-lockfile"
       );
     }
   }
-  assert.deepEqual(prJobs.tests.strategy.matrix.shard, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(prJobs.plan.steps[0].with["fetch-depth"], 0);
+  const select = prJobs.plan.steps.find((step) => step.name === "Select tests");
+  assert.match(select.run, /node scripts\/changed-tests\.mjs "\$BASE"/u);
+  assert.match(select.run, /total > 8 \? 8 : total/u);
+  assert.deepEqual(
+    prJobs.tests.strategy.matrix.shard,
+    "${{ fromJSON(needs.plan.outputs.shards) }}"
+  );
   assert.equal(prJobs.tests.strategy["fail-fast"], false);
-  assert.equal(prJobs.tests.name, "tests (${{ matrix.shard }}/8)");
-  assert.equal(
+  assert.equal(prJobs.tests.name, "tests (${{ matrix.shard }}/${{ needs.plan.outputs.total }})");
+  assert.match(
     prJobs.tests.steps.find((step) => step.name === "Unit and database tests").run,
-    "pnpm exec vitest run --shard=${{ matrix.shard }}/8"
+    /pnpm exec vitest run --shard="\$SHARD" "\$\{files\[@\]\}"/u
   );
   assert.equal(prJobs.check.if, "always()");
-  assert.deepEqual(prJobs.check.needs, ["lint", "types", "tooling", "tests", "preview-capture"]);
+  assert.deepEqual(prJobs.check.needs, [
+    "lint",
+    "types",
+    "tooling",
+    "build",
+    "plan",
+    "tests",
+    "preview-capture"
+  ]);
+});
+
+test("the PR check passes only when every job passed, or the plan selected no tests", () => {
+  const script = prJobs.check.steps.find((step) => step.name === "Every check passed").run;
+  const results = (total, tests, plan = "success") =>
+    JSON.stringify({
+      lint: { result: "success" },
+      plan: { result: plan, outputs: total === undefined ? {} : { total } },
+      tests: { result: tests }
+    });
+  for (const [needs, passes] of [
+    [results("2", "success"), true],
+    [results("0", "skipped"), true],
+    [results("2", "skipped"), false],
+    [results("2", "failure"), false],
+    [results(undefined, "skipped", "failure"), false]
+  ]) {
+    const result = spawnSync("bash", ["-e", "-c", script], {
+      env: { ...process.env, RESULTS: needs },
+      encoding: "utf8"
+    });
+    assert.equal(result.status === 0, passes, needs);
+  }
 });
 
 test("PR checks retain every static command in its parallel job", () => {
@@ -205,7 +245,6 @@ test("PR checks retain every static command in its parallel job", () => {
       "pnpm check:changes",
       "node --test .github/scripts/check-policy.test.mjs",
       "pnpm format:check",
-      "pnpm build",
       "pnpm check:openapi && pnpm check:contract",
       "pnpm check:migrations",
       "pnpm test:tooling",
@@ -224,11 +263,15 @@ test("PR checks retain every static command in its parallel job", () => {
       name
     );
   }
-  for (const name of ["tooling", "tests"]) {
+  const suites = {
+    tooling: "Tooling tests",
+    build: "Tests of built output",
+    tests: "Unit and database tests"
+  };
+  for (const [name, suite] of Object.entries(suites)) {
     const steps = prJobs[name].steps;
     const database = steps.findIndex((step) => step.name === "Database");
-    assert.ok(database > steps.findIndex((step) => step.name === "Build"), name);
-    const suite = name === "tooling" ? "Tooling tests" : "Unit and database tests";
+    assert.ok(database > steps.findIndex((step) => step.name === "Install"), name);
     assert.ok(steps.findIndex((step) => step.name === suite) > database, name);
     assert.equal(steps.find((step) => step.name === databaseSteps[1]).if, "failure()");
     assert.equal(steps.at(-1).name, "Remove the database");
@@ -254,12 +297,16 @@ test("PR jobs build locally when needed and never transfer compiled output", () 
       });
     }
   }
-  for (const name of ["tooling", "tests"]) {
-    assert.equal(prJobs[name].steps.find((step) => step.name === "Build").run, "pnpm build");
-  }
-  // These collectors use source aliases rather than package dist exports.
-  for (const name of ["lint", "types"]) {
-    assert.ok(!prJobs[name].steps.some((step) => step.name === "Build"), name);
+  // One full build. The other jobs resolve workspace source through aliases; the tests that
+  // load compiled output run in the build job.
+  assert.equal(prJobs.build.steps.find((step) => step.name === "Build").run, "pnpm build");
+  const build = prJobs.build.steps.findIndex((step) => step.name === "Build");
+  assert.ok(prJobs.build.steps.findIndex((step) => step.name === "Tests of built output") > build);
+  for (const name of ["lint", "types", "tooling", "plan", "tests"]) {
+    assert.ok(
+      !prJobs[name].steps.some((step) => /\bpnpm (?:-r .*)?build\b/u.test(step.run ?? "")),
+      name
+    );
   }
 });
 

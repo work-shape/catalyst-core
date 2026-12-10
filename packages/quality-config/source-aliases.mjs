@@ -4,7 +4,9 @@ import { format, resolveConfig } from "prettier";
 
 /**
  * Workspace tests resolve the same source entries as development builds. Derive them from
- * exports so a new package or subpath has one owner. Capabilities also sees sibling platform.
+ * exports so a new package or subpath has one owner. Capabilities also sees sibling platform;
+ * the repo's own packages come last and win, so a platform worktree beside the main checkout
+ * resolves its own source.
  * @param {string} root
  * @param {boolean} types whether to select explicit source declarations for TypeScript
  * @returns {Record<string, string>}
@@ -12,7 +14,7 @@ import { format, resolveConfig } from "prettier";
 export function sourceAliases(root, types = false) {
   /** @type {Record<string, string>} */
   const aliases = {};
-  for (const repo of new Set([resolve(root), resolve(root, "../platform")])) {
+  for (const repo of new Set([resolve(root, "../platform"), resolve(root)])) {
     for (const group of ["packages", "clients"]) {
       const directory = resolve(repo, group);
       if (!existsSync(directory)) continue;
