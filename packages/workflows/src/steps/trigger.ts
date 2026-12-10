@@ -36,7 +36,11 @@ export const triggerStep = {
                     .string()
                     .min(1)
                     .refine(
-                      (name) => !name.includes("/") && !name.includes("\\") && name !== "." && name !== "..",
+                      (name) =>
+                        !name.includes("/") &&
+                        !name.includes("\\") &&
+                        name !== "." &&
+                        name !== "..",
                       "Name the marker as a bare file name, such as done.txt"
                     )
                     .optional(),
