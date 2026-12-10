@@ -2,6 +2,7 @@ import { APP_ASSET_KIND } from "@work-shape/catalyst-api-contract";
 import {
   isAppError,
   type Conversation,
+  type ConversationId,
   type ToolExecutionContext
 } from "@work-shape/catalyst-core";
 import {
@@ -34,7 +35,10 @@ const APP_REVISIONS_LOOKED_BACK = 200;
 /** Saving a Page as an App, or as the next draft of the App the conversation is about. */
 export function appSaveCalls(
   scope: AssetCallScope
-): Pick<PlatformAssetCalls, "appSaveBeforeEvents" | "saveApp" | "appSavePolicyFloor"> {
+): Pick<
+  PlatformAssetCalls,
+  "appSaveBeforeEvents" | "saveApp" | "appSavePolicyFloor" | "saveOpenedApp"
+> {
   const { options, centralFloor, titleOf, pageApps, conversationOf, callOf } = scope;
   /** Whether a revision of the App `name` was ever written from the Page `fromPage` names. */
   async function wasWrittenFrom(
@@ -200,6 +204,34 @@ export function appSaveCalls(
     }
   }
 
+  /** What an administrator set for the write a save in the conversation makes. */
+  async function appSavePolicyFloor(conversationId: ConversationId) {
+    const conversation = await options.stores.conversations.getConversation(
+      options.clientInstanceId,
+      conversationId
+    );
+    if (!conversation) return undefined;
+    const workspaceId = conversation.collaborationWorkspaceId;
+    // A save in a conversation about an App writes its draft, in the workspace that owns the
+    // App; any other save creates one in the conversation's.
+    const subject = conversation.subject;
+    if (subject?.kind === APP_ASSET_KIND) {
+      const row = await options.configAssets.store.getConfigAsset({
+        clientInstanceId: options.clientInstanceId,
+        kind: APP_ASSET_KIND,
+        name: subject.name
+      });
+      return centralFloor([APP_FROM_PAGE_OPERATIONS.draft, ASSET_WRITE_OPERATION], {
+        ...subject,
+        workspaceId: row?.scope.kind === "workspace" ? row.scope.workspaceId : workspaceId
+      });
+    }
+    return centralFloor([APP_FROM_PAGE_OPERATIONS.create, ASSET_WRITE_OPERATION], {
+      kind: APP_ASSET_KIND,
+      workspaceId
+    });
+  }
+
   return {
     async appSaveBeforeEvents(conversationId, input) {
       const { clientInstanceId, stores } = options;
@@ -259,31 +291,47 @@ export function appSaveCalls(
       };
     },
 
-    async appSavePolicyFloor(conversationId) {
-      const conversation = await options.stores.conversations.getConversation(
-        options.clientInstanceId,
-        conversationId
-      );
-      if (!conversation) return undefined;
-      const workspaceId = conversation.collaborationWorkspaceId;
-      // A save in a conversation about an App writes its draft, in the workspace that owns the
-      // App; any other save creates one in the conversation's.
+    async saveOpenedApp(context, input) {
+      const conversation = await conversationOf(context);
       const subject = conversation.subject;
-      if (subject?.kind === APP_ASSET_KIND) {
-        const row = await options.configAssets.store.getConfigAsset({
+      if (subject?.kind !== APP_ASSET_KIND) return undefined;
+      // Only the folder app.edit loaded for this App: any other is kept with app.save.
+      const [checkout, row] = await Promise.all([
+        options.configAssets.store.getAssetCheckout({
+          clientInstanceId: options.clientInstanceId,
+          conversationId: conversation.id,
+          folder: input.page
+        }),
+        options.configAssets.store.getConfigAsset({
           clientInstanceId: options.clientInstanceId,
           kind: APP_ASSET_KIND,
           name: subject.name
-        });
-        return centralFloor([APP_FROM_PAGE_OPERATIONS.draft, ASSET_WRITE_OPERATION], {
-          ...subject,
-          workspaceId: row?.scope.kind === "workspace" ? row.scope.workspaceId : workspaceId
-        });
+        })
+      ]);
+      if (!checkout || !row || checkout.assetId !== row.id) return undefined;
+      // A confirmation or approval an administrator set is asked by app.save, not skipped here.
+      const floor = await appSavePolicyFloor(conversation.id);
+      if (floor !== undefined && floor !== "allow") {
+        const app = {
+          name: row.name,
+          title: titleOf(APP_ASSET_KIND, row.name, row.config ?? {}, context.locale)
+        };
+        return draftNotWritten(
+          app,
+          floor === "deny"
+            ? "An administrator does not allow saving this App's draft here. Nothing was saved."
+            : `Saving this App's draft needs the person's ${floor === "confirm" ? "confirmation" : "approval"}. Nothing was saved yet: call app.save with path '${input.page}' to ask for it.`
+        );
       }
-      return centralFloor([APP_FROM_PAGE_OPERATIONS.create, ASSET_WRITE_OPERATION], {
-        kind: APP_ASSET_KIND,
-        workspaceId
+      // The same save as app.save's: a draft another chat saved since is not written over.
+      return saveIntoSubjectApp(context, conversation, subject.name, {
+        page: input.page,
+        name: subject.name,
+        title: subject.name,
+        fileSetId: input.fileSetId
       });
-    }
+    },
+
+    appSavePolicyFloor
   };
 }

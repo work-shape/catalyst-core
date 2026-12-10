@@ -23,8 +23,9 @@ import { resolveWorkspaceHandle } from "./workspace-tools/workspace";
 // Opening a file or folder of the workspace in the preview panel. The tool takes the folder as
 // it is now, by the objects its files are stored in, and hands that snapshot to the build,
 // which stores it as a revision of the conversation's Page of that path: the unsaved folder,
-// which no member sees by that name. It reads no file itself and runs none, and it writes no
-// asset and no App: keeping it is `app.save`.
+// which no member sees by that name. It reads no file itself and runs none. The folder of the
+// App a conversation is about is saved into that App's draft as it opens; any other folder is
+// kept by `app.save`.
 
 export { WORKSPACE_OPEN_TOOL_NAME };
 /** The manifest of an App's folder. A folder without it opens only as plain HTML. */
@@ -33,10 +34,20 @@ const APP_MANIFEST_FILE = "app.yaml";
 const DEFAULT_HTML_ENTRY = "index.html";
 const HTML_FILE = /\.html?$/iu;
 
+/** What saving an opened folder into its App's draft did: `app.save`'s answer, in short. */
+type OpenedAppDraft =
+  | { title: string; saved: true; revision: number }
+  | { title: string; saved: false; message: string };
+
 export interface WorkspaceOpenToolOptions {
   /** What the workspace tools of the instance work with: the same workspace, the same limits. */
   workspace: WorkspaceToolDependencies;
   builds: PageBuildClient;
+  /** Saves an opened folder of the conversation's App into its draft: `saveOpenedApp`. */
+  saveOpenedApp?: (
+    context: ToolExecutionContext,
+    input: { page: string; fileSetId: string }
+  ) => Promise<OpenedAppDraft | undefined>;
 }
 
 /**
@@ -81,7 +92,14 @@ const workspaceOpenOutputSchema = z.union([
     pageId: z.string(),
     number: z.number().int(),
     fileSetId: z.string(),
-    title: z.string().optional()
+    title: z.string().optional(),
+    /** The App's draft this open wrote, or why it wrote none: the conversation's App only. */
+    draft: z
+      .union([
+        z.object({ app: z.string(), saved: z.literal(true), revision: z.number().int() }),
+        z.object({ app: z.string(), saved: z.literal(false), message: z.string() })
+      ])
+      .optional()
   }),
   z.object({ errors: z.array(pageBuildIssueSchema) })
 ]);
@@ -101,7 +119,7 @@ export function createWorkspaceOpenTool(options: WorkspaceOpenToolOptions): AnyT
     // The built folder outlives the call and shows beside the conversation.
     effect: "changing",
     description: [
-      "Show an HTML file or a folder of the execution workspace in the preview panel beside the conversation. It only shows: it keeps nothing and creates no App; keeping it is app.save.",
+      "Show an HTML file or a folder of the execution workspace in the preview panel beside the conversation. In a conversation about an App, opening the App's folder also saves it as the App's next draft revision: 'draft' says so, or why it saved nothing. Tell the person the change is in the draft and goes live only once they publish; never ask whether to save. Any other folder is kept with app.save.",
       "For an app, a dashboard or a tool, write its folder with the workspace file tools and open it, never a loose HTML file. Hard-coded data is fine for a quick one; live data comes through actions once it is kept as an App.",
       "When to use a View, an App or a Workflow: references/apps/app-or-workflow.md in 'platform-docs'.",
       "A folder opens with app.yaml (id, name, kit: an exact kit version, which is 1.10.0 for a new App, optional entry); without app.yaml it opens its index.html. A React App has TanStack Router file routes under src/routes/ (__root.tsx, index.tsx) and imports only its own files, react, react-dom, @tanstack/react-router and @work-shape/catalyst-app-kit; nothing is installed. A plain HTML App names 'entry: index.html' and adds listeners in a script: inline handlers such as onclick are refused.",
@@ -235,12 +253,23 @@ async function openInPreview(
   if (outcome.status === "errors") {
     return refuse(outcome.errors);
   }
+  const draft = await options.saveOpenedApp?.(context, {
+    page: page.name,
+    fileSetId: outcome.fileSetId
+  });
   return toolSuccess<WorkspaceOpenOutput>(
     {
       pageId: outcome.pageId,
       number: outcome.number,
       fileSetId: outcome.fileSetId,
-      ...(outcome.title === undefined ? {} : { title: outcome.title })
+      ...(outcome.title === undefined ? {} : { title: outcome.title }),
+      ...(draft === undefined
+        ? {}
+        : {
+            draft: draft.saved
+              ? { app: draft.title, saved: true as const, revision: draft.revision }
+              : { app: draft.title, saved: false as const, message: draft.message }
+          })
     },
     {
       auditSummary: {
@@ -250,7 +279,10 @@ async function openInPreview(
           opened: true,
           fileSetId: outcome.fileSetId,
           number: outcome.number,
-          sourceFileCount: files.length
+          sourceFileCount: files.length,
+          ...(draft === undefined
+            ? {}
+            : { draftSaved: draft.saved, ...(draft.saved ? { revision: draft.revision } : {}) })
         }
       }
     }

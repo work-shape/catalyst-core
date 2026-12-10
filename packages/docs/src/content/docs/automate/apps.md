@@ -19,7 +19,7 @@ When you have no App yet, the **Apps** page offers **Build one with the agent** 
 
 ## Keep it as an App
 
-Tell the agent "keep this as an app". It saves the App under the name it was given and asks you nothing.
+An App the agent builds as an App's folder is saved as an App as soon as the agent opens it, without asking you. A single HTML page stays a preview until you tell the agent "keep this as an app". Either way the agent saves under the name it was given and asks you nothing.
 
 The App is yours at once: it is in your **Apps** list and opens at its **draft**, with live data. Builders of the workspace see the draft too; nobody else sees it until you share it by publishing.
 
@@ -29,13 +29,13 @@ You can also save it yourself:
 2. Check the **Name**. It is filled in with the name the App's folder gives itself, its `app.yaml` name or its HTML title, or else the folder's name. The App's address is made from the name, as when the agent saves it, and does not change later.
 3. Click **Save** ("Speichern").
 
-After that, each change you ask for in the same chat goes into the App's draft once the agent saves it again. The preview's header says what you look at: "Preview · not saved yet" ("Vorschau · noch nicht gespeichert") before the first save, and afterwards that it is a preview of the App, whose Data Stores and Workflows run only in the App itself. **Open app** ("App öffnen") takes you to the App's draft with the chat beside it. When the agent's save did not reach the draft, for example because someone changed the draft elsewhere, **Save to draft** ("Im Entwurf speichern") in the preview's header puts what the preview shows now into the draft (**Replace draft**, "Entwurf ersetzen", where the draft changed). Saving publishes nothing: others see the change once you publish.
+After that, each change the agent makes in the chat goes into the App's draft as soon as the agent opens it: you click nothing. The preview's header says what you look at: "Preview · not saved yet" ("Vorschau · noch nicht gespeichert") before the first save, "Saved in the draft of …" ("Im Entwurf von „…" gespeichert") once the draft is what the preview shows, and otherwise that it is a preview of the App, whose Data Stores and Workflows run only in the App itself. **Open app** ("App öffnen") takes you to the App's draft with the chat beside it. When the agent's save did not reach the draft, for example because someone changed the draft elsewhere, **Save to draft** ("Im Entwurf speichern") in the preview's header puts what the preview shows now into the draft (**Replace draft**, "Entwurf ersetzen", where the draft changed). Saving publishes nothing: others see the change once you publish.
 
 ## Change an existing App from a new chat
 
-On the App's page, choose **Chat**. If you may edit the App, a chat of your own opens beside the App's draft, with the Workshaper and the App as its subject: say what should change. The Workshaper loads the current draft with all its files when it changes the App. If the chat beside the page is already about this App, Chat brings it back, and **New chat** in its head starts another. If you may only use the App, Chat opens your last chat. You can also start any chat of your own and ask the Workshaper to change the App; it then loads the draft itself. Either way it saves your change as a new draft. The conversation that built the App can be deleted; the App keeps its own files.
+On the App's page, choose **Chat**. If you may edit the App, a chat of your own opens beside the App's draft, with the Workshaper and the App as its subject: say what should change. The Workshaper loads the current draft with all its files when it changes the App. If the chat beside the page is already about this App, Chat brings it back, and **New chat** in its head starts another. If you may only use the App, Chat opens your last chat. You can also start any chat of your own and ask the Workshaper to change the App; it then loads the draft itself. Either way each change goes into the draft as soon as the agent opens it. The conversation that built the App can be deleted; the App keeps its own files.
 
-Nobody locks the App while editing. If somebody saves a newer draft before your agent saves, its save is refused and names who saved and when. The agent reloads the current draft and applies your change again. The newer draft stays intact until that succeeds. You need the right to edit the App and a conversation of your own.
+Nobody locks the App while editing. If somebody saves a newer draft from another chat before your agent's change reaches it, your agent's save is refused and names who saved and when. The agent reloads the current draft and applies your change again. The newer draft stays intact until that succeeds. You need the right to edit the App and a conversation of your own.
 
 ## Try it safely
 

@@ -1146,6 +1146,9 @@ export function createPlatformTools(
     /** What `read_skill` says of a save of the skill it reads, for the person of the call. */
     skillSaveApproval: (context: ToolExecutionContext, name: string) =>
       platformAssets.calls.skillSaveApproval(context, name),
+    /** `workspace.open` of the conversation's App folder saves it into the App's draft. */
+    saveOpenedApp: (context: ToolExecutionContext, page: { page: string; fileSetId: string }) =>
+      platformAssets.calls.saveOpenedApp(context, page),
     tools: [
       createDataStoreDescriptionTool(),
       ...createPlatformDiscoveryTools(platformAssets.calls, {

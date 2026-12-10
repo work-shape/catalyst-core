@@ -289,7 +289,11 @@ export class AppWorkflow {
               title: titleOf(asset),
               workspaceId: asset.scope.workspaceId,
               draftRevision: asset.revision,
-              draftFromPage
+              draftFromPage,
+              draftIsPreview:
+                origin?.kind === "page" &&
+                origin.pageId === page.id &&
+                origin.fileSetNumber === (await this.newestPageRevision(page))
             }
           : null,
       ...(input.app === undefined
@@ -320,6 +324,15 @@ export class AppWorkflow {
     return asset && asset.id === checkout.assetId && asset.status === "active"
       ? { asset, checkout }
       : undefined;
+  }
+
+  /** The number of the Page's newest revision: the one its preview shows. */
+  private async newestPageRevision(page: Page): Promise<number | undefined> {
+    const [newest] = await this.options.stores.pages.listPageFileSets({
+      clientInstanceId: this.options.clientInstanceId,
+      pageId: page.id
+    });
+    return newest?.number;
   }
 
   /** A preview names the same revision the App's record lets this caller read. */

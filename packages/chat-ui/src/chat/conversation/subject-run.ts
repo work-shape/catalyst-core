@@ -29,6 +29,8 @@ export const ASSET_OPERATIONS_TOOL_NAME = `${SUBJECT_TOOL_PREFIX}operations`;
 export const APP_SAVE_TOOL_NAME = "app.save";
 /** The former name of `app.save`, whose calls stored conversations still hold. */
 export const FORMER_APP_SAVE_TOOL_NAME = "page.save_as_app";
+/** The tool that opens a folder in the preview, and saves the App's folder into its draft. */
+const WORKSPACE_OPEN_TOOL_NAME = "workspace.open";
 /** Makes an App's or a Workflow's draft live once its person allowed it. */
 const ASSET_PUBLISH_TOOL_NAME = "assets.publish";
 /** The verbs of `data_store.<store>.<verb>` that write rows. */
@@ -222,14 +224,24 @@ function savedIntoApp(answer: Record<string, unknown> | undefined): boolean {
 }
 
 /**
+ * An open of the App's folder that saved it into the App's draft, or tried to: either way the
+ * preview's header reads again whether the draft is what it shows.
+ */
+function savedOnOpen(answer: Record<string, unknown> | undefined): boolean {
+  return isRecord(answer?.draft);
+}
+
+/**
  * The calls of the run that saved a draft of the subject, by their ids: a save of the asset or
- * of the App, and a call of the former `page.save` that wrote the App's draft.
+ * of the App, an open of the App's folder that saved its draft, and a call of the former
+ * `page.save` that wrote the App's draft.
  */
 export function savedDraftCalls(parts: readonly SubjectRunPart[]): string[] {
   return parts.flatMap((part) =>
     (answered(part, ASSET_PUT_TOOL_NAME)?.saved === true ||
       answered(part, APP_SAVE_TOOL_NAME)?.saved === true ||
-      savedIntoApp(answered(part, FORMER_OPEN_TOOL_NAME))) &&
+      savedIntoApp(answered(part, FORMER_OPEN_TOOL_NAME)) ||
+      savedOnOpen(answered(part, WORKSPACE_OPEN_TOOL_NAME))) &&
     part.toolCallId !== undefined
       ? [part.toolCallId]
       : []

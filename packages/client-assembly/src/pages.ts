@@ -115,13 +115,16 @@ export function createInstanceWorkspaceOpen(input: {
   modules: ModuleSnapshot;
   stores: PlatformStores;
   workspaceService: WorkspaceCommandService | undefined;
+  /** Saves an opened folder of the conversation's App into its draft. */
+  saveOpenedApp?: WorkspaceOpenToolOptions["saveOpenedApp"];
 }): WorkspaceOpenToolOptions | undefined {
   if (!input.modules.isEnabled("apps") || !input.workspaceService) {
     return undefined;
   }
   return {
     workspace: input.workspaceService.dependencies,
-    builds: createPageBuildClient({ stores: input.stores })
+    builds: createPageBuildClient({ stores: input.stores }),
+    ...(input.saveOpenedApp ? { saveOpenedApp: input.saveOpenedApp } : {})
   };
 }
 
