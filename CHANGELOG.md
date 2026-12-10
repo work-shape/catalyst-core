@@ -7,6 +7,57 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.66 — 2026-12-10
+
+### Added
+
+- **General feedback:** `feedback.send_general` sends a note with its screen name and route
+  path. The note reaches instance holders of `feedback.review` in their Inbox. With
+  the feedback module on, every chat agent also offers `feedback.send_general`: it sends on
+  the person's request through the same operation and policy, recording the agent and source
+  conversation. Central policy can require confirmation. No agent tool-list change is needed.
+- **Send feedback from the account menu:** with the feedback module on, the account menu
+  offers "Send feedback". The dialog takes one text and sends it with the screen's name and
+  path; the reviewer's Inbox item shows where it came from and which agent sent it.
+- **Usage notice:** an instance can make every person accept a notice once before they use it.
+  `usageNotice` in the release config holds a `version` and the Markdown `text`, as one string or
+  one per language, and optionally `acknowledgement`, the sentence beside the checkbox. After sign-in a person who has not accepted the current version sees only the
+  notice, a checkbox and **Continue**; the server answers every other call with `403` and
+  `details.reason: usage_notice_required`. A new `version` asks everybody again, signed-in
+  sessions included. The acceptance is the new operation `me.usage_notice.accept`, and the audit
+  event `user.notice_accepted` names the version. Personal API keys, service principals, Workflow
+  runs and embedding hosts are not asked. Without `usageNotice` nothing changes.
+
+### Changed
+
+- **Migration names:** `pnpm db:generate` names a new migration after its UTC creation time (`20261210143005_name.sql`) instead of the next number, so two branches no longer generate the same name. The numbered migrations stay as committed, and databases apply them and the new ones in journal order as before. `pnpm check:migrations` no longer compares numbers. It now refuses a new migration that was not generated on top of main's last one: main's journal must come first in the branch's journal, and the new snapshot must follow main's last snapshot. It also refuses a snapshot name that sorts before the one ahead of it. A numbered migration still in flight lands as it is unless main moved past it; then it is generated again and gets a timestamp name.
+- **PR check:** pull requests build once, in a `build` job that also runs the five tests that load built output. The test shards and the tooling job no longer build. The shards run only the tests Vitest's `--changed` selects against the base branch, plus the tests that read source from disk, in one shard per 130 test files (at most eight, none when nothing is selected). A change to a root file, the lockfile, `tests/support`, `tests/fixtures`, a snapshot, `scripts`, `docker`, `packages/quality-config` or a file in a package or client that is not a module runs every test. The PR workflow now also runs on every push to main, with every test, so the whole suite runs on main between releases; a newer push cancels an older run. A manual run of the PR workflow and the release Check also run the whole suite.
+- **Tooling:** `pnpm check:changed` runs the same selection locally, after type-checking the changed packages and their dependents. The stale mention of the removed `pnpm check:affected` is gone from `tests/README.md`.
+- **Tooling:** source aliases prefer the repository's own packages over a sibling `../platform`, so tests in a `platform.<name>` worktree beside the main checkout run the worktree's source, not the main checkout's.
+- **Where, who and budget of a Connection (CONN-ACCESS-1):** a Connection's "Available in" decides the workspaces it can be used in, also through an agent's tool list; with nothing selected it is available everywhere. Who may use it is decided by `connection.use` grants alone: a Connection without any grant to a person, group or role stays open to the members where it is available and to agents carrying its tool; the first such grant closes it. A run is offered only the Connection tools its person can call in that workspace. A shared mailbox released for a workspace is a team resource there: no private part and no chat lock. Personal and own-server mailboxes stay private.
+- **Role spend limits (LIMIT-ROLE-1):** a role can carry a daily and monthly spend limit, in the admin limits page and through `catalyst limits set` with `"level": "role"`. A person's own limit is their personal value, else the highest among their roles, else the default for users; workspace and instance limits still cap on top.
+- **Connection sign-in landing:** a sign-in that came back to a browser where the person was not signed in, or to another session, now says what happened and offers "Connect again", which starts the same Connection's sign-in in that tab.
+- **App changes in a chat stay without a click:** when the agent changes an App in a chat and opens it in the preview, the change is saved into the App's draft right away. The agent no longer asks whether to save. The preview's header says "Saved in the draft of …" ("Im Entwurf von „…" gespeichert"). Going live is still the publish step. If another chat saved a newer draft in the meantime, nothing is overwritten: the agent is told who saved and loads the newer draft. A new App the agent builds as an App's folder is saved as an App as soon as it opens it. A single HTML page stays a preview until you ask to keep it. Where an administrator requires a confirmation or approval for saving, the agent asks for it as before.
+
+### Fixed
+
+- **"Available in" never widens by itself (CONN-ACCESS-1):** a Connection whose "Available in" was never set is still available everywhere, but once set it is read as it stands: unticking every workspace, or deleting the last selected one, leaves it available nowhere until an admin chooses again, instead of everywhere. A call made in no workspace (a key, an instance's Workflow) is refused a Connection kept to some workspaces, and a Workflow's steps, its agent steps included, are asked for the workspace that owns the Workflow.
+- **Workspace mailboxes stay chat-only:** a shared mailbox released for a workspace is still refused to Workflows (their agent steps included), Apps, keys, the CLI and MCP; being a team resource relaxes only the private-chat rules.
+- **Role spend limits fall back per period (LIMIT-ROLE-1):** a period none of a person's roles sets now follows the user default for that period instead of meaning no limit; per period the highest value among the roles that set one applies. The admin limits page says so beside the role fields.
+- **Preview of an App being changed:** when the agent loads an existing App into a chat to change it, the preview's header now names that App and offers **Save to draft** right away. Before, until the agent's first save, it read "Preview · not saved yet" and offered **Save as app**, as if the App did not exist.
+
+### Database
+
+- Migrations `0218_usage_role_spend_limits` and `0219_usage_role_spend_limits_index` add the `role` level and `role_id` to `usage_spend_limits`, with a key per role built concurrently.
+- **General feedback:** migrations `0220_general_feedback` and `0221_general_feedback_validate`
+  widen the feedback subject constraints and add nullable screen, route and agent-provenance
+  columns. Validation runs separately from the schema change. Existing asset feedback keeps
+  its storage shape and retention.
+- **Usage notice:** migration 0217 `user_usage_notice` adds the nullable columns
+  `usage_notice_version` and `usage_notice_accepted_at` to `product_users`: the version of the
+  usage notice a person accepted last, and when. No default and no backfill, so no row is
+  rewritten; it gives up after a 5 s `lock_timeout`. A rollback leaves the columns unused.
+
 ## 0.8.0-rc.65 — 2026-12-10
 
 ### Fixed
