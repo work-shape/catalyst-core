@@ -58,6 +58,9 @@ x-workspace-command-worker-environment: &workspace-command-worker-environment
   DATABASE_URL: postgres://agent_chat:agent_chat@postgres:5432/agent_chat
   WORKSPACE_COMMAND_WORKER_ID: demo-workspace-command-worker
   EXECUTION_WORKSPACE_RUNNER_IMAGE: ${WORKSPACE_COMMAND_RUNNER_IMAGE:-vivd-catalyst-demo-workspace-command-runner:local}
+  # The image of boxes whose execution profile names `agent-workspace` (the Dockerfile's target
+  # of that name). Empty: such a box does not start.
+  EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE: ${AGENT_WORKSPACE_IMAGE:-}
   # The Docker engine mounts a command's directory by its path on the host, so the worker
   # sees this directory under the same path as the host does.
   WORKSPACE_COMMAND_TEMP_ROOT: ${WORKSPACE_COMMAND_HOST_ROOT:-/tmp/vivd-catalyst-demo-execution-workspaces}/runner-tmp

@@ -354,6 +354,81 @@ RUN test "$(id -u)" = "10001" \
   && catalyst-asset-repo --check
 CMD ["/bin/sh"]
 
+FROM runner AS agent-workspace
+
+# The image of a box whose execution profile names `agent-workspace` (agent-workspace.md,
+# AW-6): the runner plus Chromium and Playwright for Python and Node, which share one browser.
+# Its fonts are the runner's. The browser is Chrome for Testing in its headless mode, not
+# Playwright's headless shell: the shell reads no managed policy, and only the policy turns off
+# Encrypted Client Hello, which a box's egress proxy refuses (Chromium sends a GREASE one on
+# every connection, and `--disable-features=EncryptedClientHello` no longer turns it off).
+# Playwright's headless launch finds `chromium` at the shell's path. Chromium takes the box's
+# proxy from HTTPS_PROXY. The image holds no profile and no credential; each Playwright launch
+# makes a fresh profile, and `chromium` makes one for a launch that names none.
+# The Python package runs its driver with the image's Node and the Node package's
+# playwright-core instead of copies of its own.
+USER root
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
+ENV NODE_PATH=/usr/local/lib/node_modules
+
+COPY --chmod=755 <<'EOF' /usr/local/bin/chromium
+#!/bin/bash
+set -u
+browser=/usr/local/lib/catalyst-chromium/chrome
+for arg in "$@"; do
+  case "$arg" in --user-data-dir=*) exec "$browser" "$@" ;; esac
+done
+profile="$(mktemp -d)"
+trap 'rm -rf -- "$profile"' EXIT
+"$browser" "--user-data-dir=$profile" "$@"
+EOF
+
+RUN --mount=type=cache,id=vivd-runner-apt-lists,target=/var/lib/apt/lists,sharing=locked \
+  --mount=type=cache,id=vivd-runner-apt-cache,target=/var/cache/apt,sharing=locked \
+  apt-get update \
+  && apt-get install -y --no-install-recommends \
+    libasound2t64 \
+    libatk-bridge2.0-0t64 \
+    libatk1.0-0t64 \
+    libatspi2.0-0t64 \
+    libcups2t64 \
+    libgbm1 \
+    libpango-1.0-0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxkbcommon0 \
+    libxrandr2 \
+  && npm install --global --no-audit --no-fund playwright@1.65.2 \
+  && python3 -m pip install --break-system-packages --no-cache-dir \
+    playwright==1.65.2 \
+  && driver="$(python3 -c 'import os, playwright; print(os.path.join(os.path.dirname(playwright.__file__), "driver"))')" \
+  && rm -rf "$driver/node" "$driver/package" \
+  && ln -s "$(command -v node)" "$driver/node" \
+  && ln -s "$NODE_PATH/playwright/node_modules/playwright-core" "$driver/package" \
+  && playwright install --no-shell chromium \
+  && install -d -m 0755 /etc/opt/chrome_for_testing/policies/managed \
+  && printf '%s\n' '{ "EncryptedClientHelloEnabled": false }' \
+    > /etc/opt/chrome_for_testing/policies/managed/catalyst-agent-workspace.json \
+  && revision="$(node -p 'require(process.env.NODE_PATH + "/playwright/node_modules/playwright-core/browsers.json").browsers.find((b) => b.name === "chromium-headless-shell").revision')" \
+  && case "$(uname -m)" in x86_64) shell=chrome-headless-shell-linux64 ;; *) shell=chrome-headless-shell-linux-arm64 ;; esac \
+  && mkdir -p /usr/local/lib/catalyst-chromium "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-$revision/$shell" \
+  && ln -s "$(ls -d "$PLAYWRIGHT_BROWSERS_PATH"/chromium-"$revision"/chrome-linux*/chrome)" /usr/local/lib/catalyst-chromium/chrome \
+  && ln -s /usr/local/bin/chromium "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-$revision/$shell/chrome-headless-shell" \
+  && touch "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-$revision/INSTALLATION_COMPLETE" \
+  && ! ldd /usr/local/lib/catalyst-chromium/chrome | grep "not found" \
+  && rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache /tmp/*
+
+USER 10001:10001
+RUN check="$(mktemp -d)" \
+  && cd "$check" \
+  && grep -q '"EncryptedClientHelloEnabled": false' /etc/opt/chrome_for_testing/policies/managed/catalyst-agent-workspace.json \
+  && HOME="$check" python3 -c 'from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(); page = b.new_page(); page.set_content("<p>ok</p>"); assert page.screenshot()[:4] == b"\x89PNG"; b.close(); p.stop(); print("python playwright ok")' \
+  && HOME="$check" node -e 'const { chromium } = require("playwright"); (async () => { const b = await chromium.launch(); const page = await b.newPage(); await page.setContent("<p>ok</p>"); if ((await page.screenshot()).subarray(1, 4).toString() !== "PNG") throw new Error("no PNG"); await b.close(); console.log("node playwright ok"); })().catch((error) => { console.error(error); process.exit(1); })' \
+  && HOME="$check" chromium --headless --no-sandbox --screenshot="$check/shot.png" --window-size=200,100 "data:text/html,<p>ok</p>" 2>/dev/null \
+  && test -s "$check/shot.png" \
+  && rm -rf "$check"
+
 # An isolated service: do not inherit api or copy /app (which contains the deployment).
 FROM deps AS preview-capture-packages
 RUN node node_modules/@work-shape/catalyst-deployment-kit/docker/copy-packages.mjs \

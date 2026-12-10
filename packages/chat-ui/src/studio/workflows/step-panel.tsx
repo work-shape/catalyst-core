@@ -30,6 +30,7 @@ import type { LiveOnceControl } from "./test-run";
 import { StepPin, type StepPinControl } from "./step-pin";
 import { StepRerun, type StepRerunControl } from "./step-rerun";
 import { StepDatasets } from "./step-datasets";
+import { StepFiles } from "./step-files";
 import { MailStepDescription, MailStepRun } from "./step-mail";
 import { simulatedCall, stepDatasets, stepOutputRows } from "./step-output";
 import { countsLine } from "./workflow-canvas-model";
@@ -646,7 +647,15 @@ export function StepTranscript({
   following: boolean;
 }) {
   const transcript = useStepTranscript({ runId, stepRunId, following });
-  return transcript === undefined ? null : <StepTranscriptView transcript={transcript} />;
+  if (transcript === undefined) return null;
+  return (
+    <>
+      {transcript.files?.length ? (
+        <StepFiles runId={runId} stepRunId={stepRunId} files={transcript.files} />
+      ) : null}
+      <StepTranscriptView transcript={transcript} />
+    </>
+  );
 }
 
 /**

@@ -16,6 +16,8 @@ export const workflows = defineTranslations({
     "workflows.panel.noAgentTools": "No tools",
     "workflows.panel.agentUsage": "Tokens used",
     "workflows.panel.agentTranscript": "Agent transcript",
+    "workflows.panel.stepFiles": "Files of this step",
+    "workflows.panel.stepFilePreviewFailed": "The preview of this file could not be loaded.",
     "workflows.panel.agentTranscriptTruncated":
       "The transcript is long: only its start is shown, and long texts are cut.",
     "workflows.notRunnable.accountDisabled":
@@ -859,6 +861,9 @@ export const workflows = defineTranslations({
     "workflows.panel.noAgentTools": "Keine Werkzeuge",
     "workflows.panel.agentUsage": "Verwendete Tokens",
     "workflows.panel.agentTranscript": "Agentenprotokoll",
+    "workflows.panel.stepFiles": "Dateien dieses Schritts",
+    "workflows.panel.stepFilePreviewFailed":
+      "Die Vorschau dieser Datei konnte nicht geladen werden.",
     "workflows.panel.agentTranscriptTruncated":
       "Das Protokoll ist lang: Nur sein Anfang wird gezeigt, lange Texte sind gekürzt.",
     "workflows.notRunnable.accountDisabled":

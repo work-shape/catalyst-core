@@ -30,13 +30,21 @@ Each change is audited as `execution_profile.updated` with the profile's name an
 
 An allowlist bounds where a box connects, not what it says there: a listed host on a shared CDN can carry data onward. List hosts you would let the box send to.
 
+## A box with a browser
+
+A profile with `image: agent-workspace` runs its box from the release's `agent-workspace` image: the runner image with Chromium and Playwright for Python and Node. A script launches the browser as Playwright's default headless launch does (`p.chromium.launch()`, `chromium.launch()`), or runs `chromium --headless`. Chromium goes through the box's proxy by `HTTPS_PROXY`, so it reaches the profile's hosts and nothing else, and a managed policy turns off its Encrypted Client Hello, which the proxy would refuse. Each launch starts with a fresh, empty profile: no sign-in, cookie or credential is in the image or outlives the launch. Without network the browser still renders the box's own files. A box of this image may run 512 processes, as Chromium's threads count as processes; its memory is the profile's.
+
+Screenshots and other files the step saves in its workspace show on the run page under the step, images with a preview, to whoever may read the run's data.
+
+The deployment supplies the image per release in `EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE` of the workspace command worker (`catalyst-deploy` writes it as `AGENT_WORKSPACE_IMAGE` into the host's env file where the release has the image). Where it does not, a box of such a profile fails as it starts with `execution_profile_image`.
+
 ## The egress proxy
 
 Each box with network gets two networks of its own and a sidecar, `sandbox-egress-proxy`, from the runner image:
 
 - The box sits on an `--internal` network alone with the sidecar. The host has no address there, the box's DNS server answers nothing, and its `HTTPS_PROXY` and `HTTP_PROXY` name the sidecar.
 - The sidecar takes HTTP `CONNECT` only, to a name and port a rule lists. It resolves the name itself and refuses when any address is private, loopback, link-local, metadata, multicast or reserved, including IPv4 inside IPv6 forms. It connects to the address it checked.
-- The first bytes through the tunnel must be a TLS ClientHello within 16 KiB and 5 seconds, whose server name equals the `CONNECT` host and which carries no Encrypted Client Hello. Anything else is closed before a byte leaves. TLS is not terminated. Chromium-based tools send a placeholder Encrypted Client Hello on every connection, so they are refused; Python, Node, curl, pip and npm are not.
+- The first bytes through the tunnel must be a TLS ClientHello within 16 KiB and 5 seconds, whose server name equals the `CONNECT` host and which carries no Encrypted Client Hello. Anything else is closed before a byte leaves. TLS is not terminated. Chromium-based tools send a placeholder Encrypted Client Hello on every connection, so they are refused unless it is turned off, as the `agent-workspace` image does; Python, Node, curl, pip and npm are not.
 - The sidecar runs read-only, as a non-root user, without capabilities or engine access, in 64 MiB, under gVisor where the engine has it.
 - A refused tunnel shows in the command's result as `blocked: host:port`. `discard` removes the box, the sidecar and both networks.
 

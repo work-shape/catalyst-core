@@ -97,6 +97,12 @@ preview_capture_image_digest=""
 if [[ "$(jq -r '.images | has("preview-capture")' "$manifest")" == true ]]; then
   preview_capture_image_digest="$(image_digest preview-capture preview-capture)"
 fi
+# The image of boxes with a browser (AW-6) is optional too; without it a profile that names
+# `agent-workspace` does not start.
+agent_workspace_image_digest=""
+if [[ "$(jq -r '.images | has("agent-workspace")' "$manifest")" == true ]]; then
+  agent_workspace_image_digest="$(image_digest agent-workspace agent-workspace)"
+fi
 
 # The files under host/ are templates. The host gets them with the instance
 # filled in, so the backup scripts and units work there without arguments.
@@ -155,6 +161,7 @@ WORKSPACE_COMMAND_WORKER_IMAGE_DIGEST=$(printf '%q' "$workspace_command_worker_i
 ARTIFACT_PREVIEW_WORKER_IMAGE_DIGEST=$(printf '%q' "$artifact_preview_worker_image_digest") \
 PREVIEW_CAPTURE_IMAGE_DIGEST=$(printf '%q' "$preview_capture_image_digest") \
 RUNNER_IMAGE_DIGEST=$(printf '%q' "$runner_image_digest") \
+AGENT_WORKSPACE_IMAGE_DIGEST=$(printf '%q' "$agent_workspace_image_digest") \
 EXECUTION_WORKSPACES=$(printf '%q' "$EXECUTION_WORKSPACES") \
 bash -c $(printf '%q' "$remote_script")" \
   < /dev/null

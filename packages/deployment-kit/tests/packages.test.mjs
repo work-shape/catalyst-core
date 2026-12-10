@@ -565,6 +565,17 @@ describe("the kit's Dockerfile", () => {
     }
   });
 
+  test("builds the agent-workspace image as the platform's demo does", () => {
+    const platformDockerfile = readFileSync(
+      join(platformRoot, "docker/vivd-client.Dockerfile"),
+      "utf8"
+    );
+    // The stage up to its last command, which both files end it with.
+    const stage = (text) => text.split(" AS agent-workspace\n")[1]?.split('rm -rf "$check"')[0];
+    assert.ok(stage(kitDockerfile)?.includes("EncryptedClientHelloEnabled"));
+    assert.equal(stage(kitDockerfile), stage(platformDockerfile));
+  });
+
   test("serves the interface with the platform's nginx configuration", () => {
     assert.equal(
       readFileSync(join(kitDir, "docker/nginx-spa.conf"), "utf8"),
@@ -572,7 +583,7 @@ describe("the kit's Dockerfile", () => {
     );
   });
 
-  test("builds the six images of a release manifest", () => {
+  test("builds the six images of a release manifest and the image of boxes with a browser", () => {
     const stages = [...kitDockerfile.matchAll(/^FROM \S+ AS (\S+)$/gmu)].map((match) => match[1]);
     for (const target of [
       "api",
@@ -580,7 +591,8 @@ describe("the kit's Dockerfile", () => {
       "doc-worker",
       "workspace-command-worker",
       "artifact-preview-worker",
-      "runner"
+      "runner",
+      "agent-workspace"
     ]) {
       assert.ok(stages.includes(target), `no target ${target}`);
     }

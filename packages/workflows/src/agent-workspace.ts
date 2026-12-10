@@ -32,7 +32,7 @@ export const AGENT_WORKSPACE_TOOL_NAMES = [
 const WORKSPACE_TOOL_PREFIX = "workspace.";
 
 /** Where the input lies in the workspace, relative to `/workspace`. */
-const AGENT_WORKSPACE_INPUT_DIRECTORY = "in";
+export const AGENT_WORKSPACE_INPUT_DIRECTORY = "in";
 
 /** A string longer than this is also a file, and the task message names the file instead. */
 const AGENT_WORKSPACE_LONG_TEXT_CHARS = 2_000;

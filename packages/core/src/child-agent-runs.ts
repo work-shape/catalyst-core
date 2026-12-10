@@ -92,6 +92,18 @@ export interface WorkflowAgentTranscript {
     toolCalls?: { toolName: string; input?: unknown }[];
   }[];
   truncated: boolean;
+  /**
+   * The files the step saved in its workspace, by path, such as the screenshots of a browser
+   * (AW-6). Never their content; `workflows.get_step_file` serves that.
+   */
+  files?: WorkflowAgentStepFile[];
+}
+
+/** A file of an agent step's workspace: where it is and what it is, never what it holds. */
+export interface WorkflowAgentStepFile {
+  path: string;
+  bytes: number;
+  mimeType?: string;
 }
 
 export interface ChildAgentRunStore {

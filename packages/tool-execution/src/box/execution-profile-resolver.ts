@@ -1,5 +1,7 @@
 import {
+  AGENT_WORKSPACE_PROFILE_IMAGE,
   DEFAULT_EXECUTION_PROFILE_IMAGE,
+  EXECUTION_PROFILE_IMAGES,
   EXECUTION_PROFILE_LIMIT_KEYS,
   STANDARD_EXECUTION_PROFILE,
   executionProfileEnv,
@@ -10,7 +12,7 @@ import {
   type ExecutionProfileRelease,
   type ExecutionProfilesStore
 } from "@work-shape/catalyst-core";
-import type { BoxProfile } from "./box-profile";
+import { AGENT_WORKSPACE_PIDS, type BoxProfile } from "./box-profile";
 
 // The profile a box runs in (agent-workspace.md, Execution profiles), read when its unit is
 // written and again each time its box starts: `standard` from the release, any other from the
@@ -63,10 +65,11 @@ export function createExecutionProfileResolver(options: {
         };
       const stored = await options.store?.getExecutionProfile({ clientInstanceId, name });
       if (!stored) return undefined;
-      const box: BoxProfile = { ...standard, name: stored.name, revision: stored.revision };
+      const base = boxProfileOfImage(standard, stored.image);
+      const box: BoxProfile = { ...base, name: stored.name, revision: stored.revision };
       for (const key of EXECUTION_PROFILE_LIMIT_KEYS) {
         const own = stored.limits[key];
-        if (own !== undefined) box[key] = Math.min(own, standard[key]);
+        if (own !== undefined) box[key] = Math.min(own, base[key]);
       }
       return {
         box,
@@ -78,6 +81,13 @@ export function createExecutionProfileResolver(options: {
   };
 }
 
+/** `standard`'s limits for a box of this image: those of `agent-workspace` allow more processes. */
+function boxProfileOfImage(standard: BoxProfile, image: string): BoxProfile {
+  return image === AGENT_WORKSPACE_PROFILE_IMAGE
+    ? { ...standard, pids: Math.max(standard.pids, AGENT_WORKSPACE_PIDS) }
+    : standard;
+}
+
 /** What the release decides about this instance's profiles, for the API that writes them. */
 export function executionProfileRelease(input: {
   standard: BoxProfile;
@@ -86,7 +96,7 @@ export function executionProfileRelease(input: {
 }): ExecutionProfileRelease {
   const { standard } = input;
   return {
-    images: [DEFAULT_EXECUTION_PROFILE_IMAGE],
+    images: EXECUTION_PROFILE_IMAGES,
     ceilings: {
       cpu: standard.cpu,
       memoryBytes: standard.memoryBytes,
@@ -95,6 +105,11 @@ export function executionProfileRelease(input: {
       commandTimeoutSeconds: standard.commandTimeoutSeconds,
       lifetimeSeconds: standard.lifetimeSeconds,
       idleTimeoutSeconds: standard.idleTimeoutSeconds
+    },
+    imageCeilings: {
+      [AGENT_WORKSPACE_PROFILE_IMAGE]: {
+        pids: boxProfileOfImage(standard, AGENT_WORKSPACE_PROFILE_IMAGE).pids
+      }
     },
     standardRevision: standard.revision,
     ...(input.networkRefusal ? { networkRefusal: input.networkRefusal } : {}),

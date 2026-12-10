@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lchown, readdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
+  AGENT_WORKSPACE_PROFILE_IMAGE,
   BOX_COMMAND_ENV_KEYS,
   isMountableSkillName,
   SKILL_MOUNT_ROOT
@@ -106,6 +107,11 @@ export interface DockerWorkspaceCommandProcessExecutorOptions {
   runnerUser?: RunnerUser;
   /** How many boxes of agent steps run at once. Absent means no boxes. */
   boxSlots?: number;
+  /**
+   * The release's `agent-workspace` image: the runner with Chromium and Playwright, for a box
+   * whose profile names it. Absent means such a box does not start.
+   */
+  agentWorkspaceImage?: string;
   /**
    * A box with network runs without the sandboxed runtime where the engine has none: a
    * development machine's setting (`infrastructure.sandbox.allowNetworkWithoutSandboxedRuntime`).
@@ -214,6 +220,9 @@ export class DockerWorkspaceCommandProcessExecutor implements WorkspaceCommandPr
         }),
         slots: options.boxSlots,
         image: options.image,
+        ...(options.agentWorkspaceImage
+          ? { images: { [AGENT_WORKSPACE_PROFILE_IMAGE]: options.agentWorkspaceImage } }
+          : {}),
         memoryBytes: options.memoryBytes ?? DEFAULT_DOCKER_WORKSPACE_COMMAND_MEMORY_BYTES
       };
   }

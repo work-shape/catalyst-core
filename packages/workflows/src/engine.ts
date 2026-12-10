@@ -1110,6 +1110,12 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
       return ended;
     },
 
-    ...createRunReads({ clientInstanceId, stores, definitions, stepSlots: options.stepSlots })
+    ...createRunReads({
+      clientInstanceId,
+      stores,
+      definitions,
+      stepSlots: options.stepSlots,
+      ...(options.agentWorkspace ? { agentWorkspace: options.agentWorkspace } : {})
+    })
   };
 }
