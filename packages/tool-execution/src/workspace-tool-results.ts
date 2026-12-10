@@ -66,8 +66,27 @@ export function shapeWorkspaceCommandOutput(
   };
 }
 
+/**
+ * The endings of a command the agent is told by code, each written for it: a limit of the
+ * command or of its box, or a box that ended. Any other failure's message stays in the row.
+ */
+const AGENT_VISIBLE_ERROR_CODES = new Set([
+  "WORKSPACE_COMMAND_TIMEOUT",
+  "WORKSPACE_COMMAND_IDLE_TIMEOUT",
+  "WORKSPACE_COMMAND_OUT_OF_MEMORY",
+  "WORKSPACE_COMMAND_PROCESS_LIMIT",
+  "WORKSPACE_COMMAND_DISK_FULL",
+  "WORKSPACE_BOX_GONE",
+  "WORKSPACE_BOX_ENDED",
+  "box_expired"
+]);
+
 export function commandToExecOutput(command: WorkspaceCommand, workspaceId: ExecutionWorkspaceId) {
   const output = command.output;
+  const error =
+    command.error && AGENT_VISIBLE_ERROR_CODES.has(command.error.code)
+      ? { code: command.error.code, message: command.error.message }
+      : undefined;
   return {
     commandId: command.id,
     workspaceId,
@@ -81,6 +100,8 @@ export function commandToExecOutput(command: WorkspaceCommand, workspaceId: Exec
     promotedArtifacts: output?.promotedArtifacts ?? [],
     ...(output?.projectFileChanges ? { projectFileChanges: output.projectFileChanges } : {}),
     ...(output?.projectFileWarnings ? { projectFileWarnings: output.projectFileWarnings } : {}),
+    ...(output?.boxNotes ? { boxNotes: output.boxNotes } : {}),
+    ...(error ? { error } : {}),
     truncated: output?.truncated ?? {
       stdout: false,
       stderr: false

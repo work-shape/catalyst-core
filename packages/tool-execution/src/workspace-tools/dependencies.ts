@@ -20,7 +20,8 @@ import type { WorkspaceCommandTelemetry } from "../workspace-command-telemetry";
 import { DEFAULT_LIMITS, type WorkspaceCommandServiceLimits } from "../workspace-tool-schemas";
 import {
   createExecutionWorkspaceHandleResolver,
-  type ExecutionWorkspaceHandleResolver
+  type ExecutionWorkspaceHandleResolver,
+  type WorkspaceBoxStores
 } from "./workspace-handle-resolver";
 
 export type WorkspaceToolStore = Pick<PlatformStores, "files" | "executionWorkspaces">;
@@ -83,6 +84,11 @@ export interface WorkspaceCommandServiceOptions {
   webDownload?: WorkspaceWebDownloader;
   execResultWaitMs?: number;
   execResultPollIntervalMs?: number;
+  /**
+   * The stores that give an agent step's commands a box (agent-workspace.md). Without them
+   * every command runs in a fresh container.
+   */
+  boxes?: WorkspaceBoxStores;
   now?: () => string;
 }
 
@@ -113,7 +119,8 @@ export function resolveWorkspaceToolDependencies(
     store: options.store,
     workspaces: createExecutionWorkspaceHandleResolver({
       store: options.store.executionWorkspaces,
-      now
+      now,
+      ...(options.boxes ? { boxes: options.boxes } : {})
     }),
     commands: createWorkspaceCommandClient({
       stores: options.store,

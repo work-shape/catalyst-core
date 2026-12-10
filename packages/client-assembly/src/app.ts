@@ -151,6 +151,7 @@ import { createJobWorker } from "./job-worker";
 import { createPlatformTools } from "./conversation-offer";
 import { PLATFORM_INSTRUCTIONS, agentListableToolNames } from "./platform-orientation";
 import { assembleModules, endResolveOnlyRun, resolveInstanceModules } from "./modules";
+import { runsAgentStepsInBoxes } from "./sandbox-memory";
 import { createRuntimeFailureReporter } from "./runtime-error-logging";
 import { createPlatformStore } from "./store";
 import { createConfigAssetReferences, fastModeModelBindingIds } from "./tool-references";
@@ -757,6 +758,10 @@ export async function createClientInstanceExecutionAssembly(
           : {}),
         // The skills an agent run may read, which its commands mount read-only at /skills.
         skills: { assetSource, conversationOffer, conversations: store.conversations },
+        // An agent step's commands run in its run's box, which the command worker starts.
+        ...(runsAgentStepsInBoxes(config, modules)
+          ? { boxes: { agentRuns: store.agentRuns, runtimeUnits: store.runtimeUnits } }
+          : {}),
         sourceFileReader: attachments
           ? {
               readSourceFile(readInput) {

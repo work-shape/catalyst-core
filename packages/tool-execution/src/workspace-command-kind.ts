@@ -34,7 +34,8 @@ const SCHEDULED_LEASE_MS = 2 * 60 * 1000;
  */
 export const runWorkspaceCommandJob = defineJobKind({
   kind: WORKSPACE_COMMAND_JOB_KIND,
-  payloadSchema: z.object({ commandId: z.string().min(1) }),
+  // `unitId` names the box of an agent step's command; a chat's command has none.
+  payloadSchema: z.object({ commandId: z.string().min(1), unitId: z.string().min(1).optional() }),
   maxAttempts: 1,
   backoff: { baseMs: 0, maxMs: 0 },
   leaseMs: WORKSPACE_COMMAND_LEASE_MS,

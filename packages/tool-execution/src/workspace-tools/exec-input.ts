@@ -13,9 +13,15 @@ import {
 } from "../workspace-tool-results";
 import type { WorkspaceToolDependencies } from "./dependencies";
 
+/** The limits of a command in an agent step's box: its profile's, with no idle limit. */
+export interface BoxCommandLimits {
+  maxTimeoutSeconds: number;
+}
+
 export function normalizeExecInput(
   deps: WorkspaceToolDependencies,
-  input: z.infer<typeof workspaceExecInputSchema>
+  input: z.infer<typeof workspaceExecInputSchema>,
+  box?: BoxCommandLimits
 ): ValidationResult<{
   command: string;
   cwd?: string;
@@ -42,7 +48,7 @@ export function normalizeExecInput(
   if (cwd?.status === "failed") {
     return cwd;
   }
-  const limits = resolveCommandLimits(deps, input.timeoutSeconds);
+  const limits = resolveCommandLimits(deps, input.timeoutSeconds, box);
   if (limits.status === "failed") {
     return limits;
   }
@@ -63,20 +69,24 @@ export function normalizeExecInput(
 
 function resolveCommandLimits(
   deps: WorkspaceToolDependencies,
-  timeoutSeconds: number | undefined
+  timeoutSeconds: number | undefined,
+  box: BoxCommandLimits | undefined
 ): ValidationResult<WorkspaceCommandLimits> {
-  const resolvedTimeout = timeoutSeconds ?? deps.limits.defaultTimeoutSeconds;
-  if (resolvedTimeout > deps.limits.maxTimeoutSeconds) {
+  const maxTimeoutSeconds = box?.maxTimeoutSeconds ?? deps.limits.maxTimeoutSeconds;
+  const resolvedTimeout =
+    timeoutSeconds ?? Math.min(deps.limits.defaultTimeoutSeconds, maxTimeoutSeconds);
+  if (resolvedTimeout > maxTimeoutSeconds) {
     return validationFailed("Workspace command timeout exceeds the configured maximum", {
       timeoutSeconds: resolvedTimeout,
-      maxTimeoutSeconds: deps.limits.maxTimeoutSeconds
+      maxTimeoutSeconds
     });
   }
   return {
     status: "success",
     value: {
       timeoutSeconds: resolvedTimeout,
-      idleTimeoutSeconds: deps.limits.idleTimeoutSeconds,
+      // A box's command, such as an install, may be quiet for long: only its limit bounds it.
+      ...(box ? {} : { idleTimeoutSeconds: deps.limits.idleTimeoutSeconds }),
       maxStdoutBytes: deps.limits.maxStdoutBytes,
       maxStderrBytes: deps.limits.maxStderrBytes,
       maxWorkspaceBytes: deps.limits.maxWorkspaceBytes

@@ -10,11 +10,13 @@ import {
   type WorkspaceCommandLimits,
   type WorkspaceExpectedOutput,
   type WorkspaceHandle,
+  executionWorkspaceIdOf,
   getRuntimeSubjectUserId,
   registerOperationStopResult,
   isAppError
 } from "@work-shape/catalyst-core";
 import { defineTool, toolSuccess } from "@work-shape/catalyst-tool-sdk";
+import { STANDARD_BOX_PROFILE } from "../box/box-profile";
 import { runSkillMounts } from "../run-skills";
 import { SKILL_MOUNT_FAILED_CODE } from "../skill-folder-cache";
 import type { WorkspaceCommandHandle, WorkspaceCommandResult } from "../workspace-command-client";
@@ -39,7 +41,7 @@ import {
 } from "../workspace-tool-results";
 import type { WorkspaceToolDependencies, WorkspaceToolStore } from "./dependencies";
 import { normalizeExecInput } from "./exec-input";
-import { resolveWorkspaceHandle } from "./workspace";
+import { resolveCommandHandle } from "./workspace";
 
 export function workspaceExecTool(deps: WorkspaceToolDependencies) {
   return defineTool({
@@ -73,16 +75,24 @@ export async function execWorkspaceCommand(
   input: z.infer<typeof workspaceExecInputSchema>,
   context: ToolExecutionContext
 ): Promise<ToolHandlerResult<z.infer<typeof workspaceExecOutputSchema>>> {
-  const normalized = normalizeExecInput(deps, input);
-  if (normalized.status === "failed") {
-    return normalized.result;
-  }
-  const workspace = await resolveWorkspaceHandle(deps, context);
+  const workspace = await resolveCommandHandle(deps, context);
   if (workspace.status === "failed") {
     return workspace.result;
   }
+  const { handle } = workspace.value;
+  const workspaceId = executionWorkspaceIdOf(handle);
+  const normalized = normalizeExecInput(
+    deps,
+    input,
+    handle.kind === "box"
+      ? { maxTimeoutSeconds: STANDARD_BOX_PROFILE.commandTimeoutSeconds }
+      : undefined
+  );
+  if (normalized.status === "failed") {
+    return normalized.result;
+  }
 
-  const queued = await enqueueCommand(deps, context, workspace.value.handle, normalized.value);
+  const queued = await enqueueCommand(deps, context, handle, normalized.value);
   if (queued.status === "failed") {
     return queued.result;
   }
@@ -124,7 +134,7 @@ export async function execWorkspaceCommand(
             (
               await deps.store.executionWorkspaces.listWorkspaceFiles({
                 clientInstanceId: context.clientInstanceId,
-                workspaceId: workspace.value.handle.id
+                workspaceId
               })
             ).map((file) => file.path)
           )
@@ -139,7 +149,7 @@ export async function execWorkspaceCommand(
     }
   }
 
-  const output = commandToExecOutput(resultCommand.value, workspace.value.handle.id);
+  const output = commandToExecOutput(resultCommand.value, workspaceId);
   const artifacts = commandArtifacts(resultCommand.value);
   return toolSuccess(output, {
     artifacts: artifacts.length > 0 ? artifacts : undefined,
@@ -228,7 +238,14 @@ type WorkspacePlatformFailureReason = PlatformToolFailureReason;
 const PLATFORM_FAILURE_REASONS: Partial<Record<string, WorkspacePlatformFailureReason>> = {
   WORKSPACE_COMMAND_SPAWN_FAILED: "sandbox_unavailable",
   WORKSPACE_COMMAND_WORKER_LOST: "platform_error",
-  WORKSPACE_COMMAND_RUNNER_ERROR: "platform_error"
+  WORKSPACE_COMMAND_RUNNER_ERROR: "platform_error",
+  // An agent step's box that could not start, or a worker that runs none.
+  WORKSPACE_BOX_UNAVAILABLE: "sandbox_unavailable",
+  box_start_failed: "sandbox_unavailable",
+  sandboxed_runtime_unavailable: "sandbox_unavailable",
+  network_not_supported_yet: "sandbox_unavailable",
+  box_io_failed: "platform_error",
+  WORKSPACE_BOX_LISTING_FAILED: "platform_error"
 };
 
 /**

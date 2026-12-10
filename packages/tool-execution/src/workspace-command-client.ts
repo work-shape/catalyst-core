@@ -6,6 +6,7 @@ import {
   type PlatformStores,
   type WorkspaceCommand,
   type WorkspaceHandle,
+  executionWorkspaceIdOf,
   isAppError,
   isOperationTimeout,
   noWorkerTakesJobs,
@@ -132,12 +133,12 @@ export function createWorkspaceCommandClient(
       return stores.transaction(async (tx) => {
         const queued = await tx.executionWorkspaces.enqueueWorkspaceCommand({
           ...command,
-          workspaceId: handle.id,
+          workspaceId: executionWorkspaceIdOf(handle),
           queuedAt: now()
         });
         await tx.jobs.enqueue(
           runWorkspaceCommandJob,
-          { commandId: queued.id },
+          { commandId: queued.id, ...(handle.kind === "box" ? { unitId: handle.unitId } : {}) },
           { clientInstanceId: queued.clientInstanceId, ...workspaceCommandJobOptions(queued) }
         );
         return { command: queued };
