@@ -40,7 +40,7 @@ describe("the demo seed on the demo's own config", () => {
       expect.arrayContaining(["agent", "skill", "connection", "app", "workflow"])
     );
     for (const kind of kinds) {
-      // A label key is a key of both languages: `tests/i18n.test.ts` holds them level.
+      // A label key is a key of both languages: `tests/i18n.source.test.ts` holds them level.
       expect(
         assetKindLabelKey(kind.kind),
         `asset kind '${kind.kind}' has no label key`

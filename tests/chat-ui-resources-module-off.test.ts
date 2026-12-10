@@ -22,7 +22,7 @@ import { createTestConfig } from "./support/fixtures";
 // operation and every way to it are gone": the whole chat shell, on a conversation that holds a
 // resource, against an instance whose `resources` module is on and then off. Off, the shell
 // never asks for the conversation's resources, shows no Resources panel and offers no way to
-// it in the palette. The refused operation itself is covered by tests/module-off.test.ts.
+// it in the palette. The refused operation itself is covered by tests/module-off.isolated.test.ts.
 
 const API = "http://127.0.0.1:4210";
 const CONVERSATION = "conv_1";

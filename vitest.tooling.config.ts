@@ -1,6 +1,10 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import base from "./vitest.config";
 import { toolingFiles } from "./vitest.projects.config";
+
+const rootDir = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   ...base,
@@ -14,7 +18,7 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     isolate: true,
-    include: toolingFiles,
+    include: toolingFiles(rootDir),
     exclude: configDefaults.exclude,
     globalSetup: ["tests/support/postgres-global-setup.ts"]
   }

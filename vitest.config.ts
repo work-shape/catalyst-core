@@ -9,7 +9,7 @@ import {
   workersForConnections
 } from "./scripts/test-postgres-capacity.mjs";
 
-import { testProjects, toolingFiles } from "./vitest.projects.config";
+import { testProjects } from "./vitest.projects.config";
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 
@@ -113,7 +113,6 @@ export default defineConfig({
       `${rootDir}/docker/**`,
       `${rootDir}/packages/quality-config/**`,
       `${rootDir}/{packages,clients}/**/!(*.ts|*.tsx|*.mts|*.js|*.mjs|*.cjs|*.jsx)`
-    ],
-    exclude: [...configDefaults.exclude, ...toolingFiles]
+    ]
   }
 });

@@ -12,66 +12,51 @@
 // Vitest selects them: `vitest list --changed BASE` names the tests whose imports reach a file
 // changed since BASE, or every test when a changed file matches `forceRerunTriggers` in
 // vitest.config.ts (root config, the lockfile, shared test support and fixtures, files that are
-// not modules). Two lists below adjust that selection:
-// - the tests that read source from disk instead of importing it always run, since no import
-//   graph reaches what they read;
-// - the tests that run built output (`dist`) are left out of the JSON selection. The PR check
-//   runs them after its one build, so its test shards build nothing.
+// not modules). Two file-name tags (vitest.projects.config.ts) adjust that selection:
+// - `*.source.test.ts`, the tests that read source from disk instead of importing it, always
+//   run, since no import graph reaches what they read;
+// - `*.built.test.ts`, the tests that run built output (`dist`), are left out of the JSON
+//   selection. The PR check runs them after its one build, so its test shards build nothing.
 // --check names packages by folder, not with pnpm's `[BASE]` selector: that one resolves changed
 // paths against the first `.git` folder above the workspace, which in a worktree inside another
 // repository is the wrong one.
-// The release Check runs the whole suite and uses neither list.
+// The release Check runs the whole suite and uses neither tag.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/**
- * Tests that scan the repository, read source as text, or bundle or run source files by path,
- * run on every change.
- */
-const sourceReadingFiles = [
-  "tests/account-erasure.test.ts",
-  "tests/app-action-compile.test.ts",
-  "tests/app-kit-storage.test.ts",
-  "tests/asset-schemas-skill-markdown.test.ts",
-  "tests/chat-ui-app-publish-refusal.test.ts",
-  "tests/chat-ui-plain-words.test.ts",
-  "tests/connection-schema-check.test.ts",
-  "tests/demo-sample-accounting.test.ts",
-  "tests/demo-sample-mcp.test.ts",
-  "tests/demo-seed-connection-reads.test.ts",
-  "tests/docs-app-guide.test.ts",
-  "tests/e2e-dead-holder.test.ts",
-  "tests/event-registry.test.ts",
-  "tests/host-literals.test.ts",
-  "tests/i18n.test.ts",
-  "tests/package-example-names.test.ts",
-  "tests/page-build-surface.test.ts",
-  "tests/pages-store.test.ts",
-  "tests/platform-discovery-tools.test.ts",
-  "tests/postgres-operation-run-store.test.ts",
-  "tests/rights-named-list.test.ts",
-  "tests/source-names.test.ts",
-  "tests/tool-sdk-e2e.test.ts",
-  "tests/tool-sdk-folders.test.ts",
-  "tests/ui-chart.test.ts",
-  "tests/ui-editing.test.ts",
-  "tests/ui-guard.test.ts",
-  "tests/ui-library.test.ts",
-  "tests/view-runtime.test.ts"
-];
-
-/** Tests that load a package's `dist`: they fail without `pnpm build`. */
-const builtOutputFiles = [
-  "tests/client-assembly-knowledge-worker.test.ts",
-  "tests/config-cli-publish-process.test.ts",
-  "tests/http-runtime-boundary.test.ts",
-  "tests/knowledge-base-sync.test.ts",
-  "tests/platform-knowledge.test.ts"
-];
-
 const root = fileURLToPath(new URL("..", import.meta.url));
+
+/**
+ * The test files in root `tests/` and in each package's `test/` whose name carries a tag, as
+ * `ui-chart.isolated.source.test.ts` carries `isolated` and `source`.
+ * @param {string} tag
+ * @returns {string[]} repository paths
+ */
+function tagged(tag) {
+  const folders = [
+    "tests",
+    ...readdirSync(resolve(root, "packages"))
+      .map((name) => `packages/${name}/test`)
+      .filter((folder) => existsSync(resolve(root, folder)))
+  ];
+  return folders
+    .flatMap((folder) =>
+      readdirSync(resolve(root, folder), { recursive: true }).map((file) => `${folder}/${file}`)
+    )
+    .map((file) => file.replaceAll("\\", "/"))
+    .filter((file) => {
+      const name = file.match(/([^/]+)\.test\.tsx?$/)?.[1];
+      return name !== undefined && name.split(".").slice(1).includes(tag);
+    })
+    .sort();
+}
+
+/** Tests that scan the repository, read source as text, or bundle or run source files by path. */
+const sourceReadingFiles = tagged("source");
+/** Tests that load a package's `dist`: they fail without `pnpm build`. */
+const builtOutputFiles = tagged("built");
 
 /**
  * @param {string[]} command
@@ -106,15 +91,6 @@ function list(args) {
 
 const base = process.argv.slice(2).find((argument) => !argument.startsWith("--")) ?? "origin/main";
 const check = process.argv.includes("--check");
-const gone = [...sourceReadingFiles, ...builtOutputFiles].filter(
-  (file) => !existsSync(resolve(root, file))
-);
-if (gone.length) {
-  process.stderr.write(
-    `scripts/changed-tests.mjs lists files that do not exist: ${gone.join(", ")}\n`
-  );
-  process.exit(1);
-}
 if (process.argv.includes("--built")) {
   process.stdout.write(`${JSON.stringify(builtOutputFiles)}\n`);
   process.exit(0);

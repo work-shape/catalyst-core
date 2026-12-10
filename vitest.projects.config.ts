@@ -5,53 +5,52 @@ import ts from "typescript";
 // Discover persistence and module-lifetime requirements separately. Follow runtime imports through
 // test support, including re-exports, so a new test cannot silently join the pure pool by
 // hiding its database access behind a helper. Type-only imports are erased by Vitest.
-export const toolingFiles = [
-  "tests/check-names.test.ts",
-  "tests/ci-check-results.test.ts",
-  "tests/config-cli-pty.test.ts",
-  "tests/docs-commit-stamp.test.ts",
-  "tests/migration-policy.test.ts",
-  "tests/quality-asset-boundaries.test.ts",
-  "tests/quality-baseline.test.ts",
-  "tests/quality-collector.test.ts",
-  "tests/quality-scoped-collector.test.ts",
-  "tests/quality-sorted-barrel.test.ts",
-  "tests/release-changelog.test.ts",
-  "tests/release-cut.test.ts",
-  "tests/release-public-tarball.test.ts",
-  "tests/resolve-only-run.test.ts",
-  "tests/source-aliases.test.ts",
-  "tests/vitest-configs.test.ts",
-  "tests/vitest-projects.test.ts"
-];
+//
+// Tests live in the root `tests/` (integration tests that span packages) and in
+// `packages/<pkg>/test/` (tests of one package). A tag before `.test.ts` says what a file needs;
+// the file itself says why, in a comment at its top:
+// - `.tooling.test.ts`: runs real tools; `pnpm test:tooling`, never the product suite.
+// - `.isolated.test.ts`: needs a fresh module graph (an isolated fork) even without a module mock.
+// - `.source.test.ts`: reads source from disk; the PR check always runs it (scripts/changed-tests.mjs).
+// - `.built.test.ts`: loads a package's `dist`; the PR check runs it after its build.
+// A file may carry several tags, as `ui-chart.isolated.source.test.ts`.
 
-// These files failed when run together in one worker. They assert cold module state or
-// replace DOM prototypes/observers that other render tests have already loaded. The timezone
-// case also fails in a UTC thread, where setting process.env.TZ does not change Date.
-const isolatedPureFiles = new Set([
-  "tests/chat-ui-connection-typed.test.ts",
-  "tests/chat-ui-connection-create.test.ts",
-  "tests/chat-ui-thread-time.test.ts",
-  "tests/chat-ui-workflow-rights.test.ts",
-  "tests/ui-chart.test.ts",
-  "tests/ui-library-page-head-back.test.ts",
-  "tests/ui-library-page-head-fold.test.ts",
-  "tests/ui-table-fold.test.ts",
-  "tests/ui-tabs-scroll.test.ts"
-]);
+/** The test files of the repository, root-relative: root `tests/` and every package's `test/`. */
+export function testFiles(root: string): string[] {
+  const rootTests = readdirSync(resolve(root, "tests"), { recursive: true })
+    .filter((file): file is string => typeof file === "string" && file.endsWith(".test.ts"))
+    .map((file) => resolve(root, "tests", file));
+  const packages = resolve(root, "packages");
+  const packageTests = (existsSync(packages) ? readdirSync(packages, { withFileTypes: true }) : [])
+    .filter(
+      (entry) => entry.isDirectory() && existsSync(resolve(root, "packages", entry.name, "test"))
+    )
+    .flatMap((entry) =>
+      readdirSync(resolve(root, "packages", entry.name, "test"), { recursive: true })
+        .filter((file): file is string => typeof file === "string" && /\.test\.tsx?$/.test(file))
+        .map((file) => resolve(root, "packages", entry.name, "test", file))
+    );
+  return [...rootTests, ...packageTests]
+    .map((file) => relative(root, file).replaceAll("\\", "/"))
+    .sort();
+}
 
-// Shared-worker failures are documented in tests/support/test-projects.md.
-const isolatedPostgresFiles = new Set([
-  // Active-send and cancellation assertions require the deterministic model's real pacing.
-  "tests/chat-server-agent-runs.test.ts",
-  // Earlier files mutate administration defaults used by these pristine-default assertions.
-  "tests/guardrail-config.test.ts",
-  "tests/module-registry.test.ts",
-  "tests/module-off.test.ts",
-  "tests/skill-change-workflow.test.ts",
-  // Rootless provider checks require the world's per-test real-timer cleanup.
-  "tests/infrastructure.test.ts"
-]);
+/** The tags of a test file: `ui-chart.isolated.source.test.ts` has `isolated` and `source`. */
+export function testTags(file: string): Set<string> {
+  const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.test\.tsx?$/, "");
+  return new Set(name.split(".").slice(1));
+}
+
+/** The tooling tests, for `vitest.tooling.config.ts` and the product suite's exclusions. */
+export function toolingFiles(root: string): string[] {
+  return testFiles(root).filter((file) => testTags(file).has("tooling"));
+}
+
+/** Test support is followed through imports: root `tests/` and each package's `test/`. */
+function isTestSource(root: string, file: string) {
+  const path = relative(root, file).replaceAll("\\", "/");
+  return path.startsWith("tests/") || /^packages\/[^/]+\/test\//.test(path);
+}
 
 export function testProjects(root: string) {
   const modules = new Map<string, { isolate: boolean; postgres: boolean; imports: string[] }>();
@@ -71,7 +70,7 @@ export function testProjects(root: string) {
       const found = [target, `${target}.ts`, `${target}.tsx`, `${target}/index.ts`].find(
         (candidate) => existsSync(candidate) && /\.[cm]?[jt]sx?$/.test(candidate)
       );
-      if (found?.startsWith(resolve(root, "tests") + "/")) result.imports.push(found);
+      if (found && isTestSource(root, found)) result.imports.push(found);
     }
     for (const statement of source.statements) {
       if (ts.isImportDeclaration(statement)) {
@@ -157,15 +156,12 @@ export function testProjects(root: string) {
     return {
       postgres: result.postgres || children.some((child) => child.postgres),
       isolate:
-        isolatedPureFiles.has(relative(root, file).replaceAll("\\", "/")) ||
-        isolatedPostgresFiles.has(relative(root, file).replaceAll("\\", "/")) ||
+        testTags(relative(root, file).replaceAll("\\", "/")).has("isolated") ||
         result.isolate ||
         children.some((child) => child.isolate)
     };
   }
-  const files = readdirSync(resolve(root, "tests"), { recursive: true })
-    .filter((file): file is string => typeof file === "string" && file.endsWith(".test.ts"))
-    .map((file) => relative(root, resolve(root, "tests", file)).replaceAll("\\", "/"));
+  const files = testFiles(root).filter((file) => !testTags(file).has("tooling"));
   const classified = files.map((file) => ({ file, ...requirements(resolve(root, file)) }));
   return {
     pure: classified.filter((file) => !file.postgres && !file.isolate).map(({ file }) => file),

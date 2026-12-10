@@ -162,7 +162,7 @@ export async function scanProductSource(
     ).flat(),
     ...(await sourceFiles(
       join(repositoryRoot, "tests"),
-      /^(?:source-names\.test|source-scan)\.ts$/u
+      /^(?:source-names\.source\.test|source-scan)\.ts$/u
     ))
   ]);
   for (const file of [...nameFiles].sort()) {

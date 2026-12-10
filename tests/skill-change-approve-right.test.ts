@@ -33,7 +33,7 @@ import {
 // `skill.approve` on the skill a `skill_change` request changes decides it: on that skill, on
 // what its workspace owns, or on the instance. `operations.approve` is not asked for it. A new
 // skill is decided where it will be owned. Holders of `agent_skills.approve` decide every
-// request as before (skill-change-workflow.test.ts).
+// request as before (skill-change-workflow.isolated.test.ts).
 
 const editor: AuthenticatedUser = { ...requester, id: "editor", displayLabel: "Editor" };
 

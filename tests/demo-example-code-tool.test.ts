@@ -21,7 +21,7 @@ import {
 // The demo's example code tool (clients/demo/tools/code/open_invoices), which builders copy to
 // learn the flow: its folder derives a definition the instance takes, its schema is the one
 // main.py's hints say, and a run against an answer of the real sample server shows the display.
-// The instance is stubbed as in tool-sdk-folders.test.ts; the Connection's answer is the one
+// The instance is stubbed as in tool-sdk-folders.source.test.ts; the Connection's answer is the one
 // the sample server gives, in the shape the MCP connector hands on.
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");

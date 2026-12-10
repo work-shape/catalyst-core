@@ -1,6 +1,13 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["tests/**/*.ts", "e2e/**/*.ts", "*.config.ts", "packages/chat-ui/src/styles.d.ts"],
+  "include": [
+    "tests/**/*.ts",
+    "packages/*/test/**/*.ts",
+    "packages/*/test/**/*.tsx",
+    "e2e/**/*.ts",
+    "*.config.ts",
+    "packages/chat-ui/src/styles.d.ts"
+  ],
   "exclude": ["node_modules", "**/dist/**"],
   "compilerOptions": {
     "allowJs": true,
