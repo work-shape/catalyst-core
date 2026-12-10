@@ -50,6 +50,9 @@ export default defineConfig({
   resolve: {
     alias: sourceAliases(rootDir)
   },
+  // Tests import package source through the aliases. A build writing `dist` must not count as a
+  // change in watch mode, where it would match the non-module trigger below and rerun every test.
+  server: { watch: { ignored: ["**/dist/**"] } },
   test: {
     // See scripts/test-postgres-capacity.mjs for the arithmetic.
     maxWorkers,
@@ -92,6 +95,24 @@ export default defineConfig({
           include: isolated
         }
       }
+    ],
+    // `vitest run --changed` (the PR check and `pnpm check:changed`) runs only the tests whose
+    // imports reach a changed file. A change to any of these runs every test instead: the root
+    // files (lockfile, workspace, TypeScript and Vitest configs), shared test support, fixtures
+    // and snapshots, scripts, Docker files, the source aliases, and every file in packages and
+    // clients that is not a module (migrations, templates, assets, manifests), which tests read
+    // from disk rather than import.
+    forceRerunTriggers: [
+      ...configDefaults.forceRerunTriggers,
+      `${rootDir}/!(*.md)`,
+      `${rootDir}/.*`,
+      `${rootDir}/tests/support/**`,
+      `${rootDir}/tests/fixtures/**`,
+      `${rootDir}/tests/**/__snapshots__/**`,
+      `${rootDir}/scripts/**`,
+      `${rootDir}/docker/**`,
+      `${rootDir}/packages/quality-config/**`,
+      `${rootDir}/{packages,clients}/**/!(*.ts|*.tsx|*.mts|*.js|*.mjs|*.cjs|*.jsx)`
     ],
     // Scale tests prove properties at customer volume. They require an explicit opt-in;
     // ordinary runs and the PR check leave them out.
