@@ -52,8 +52,8 @@ async function owners(
             .filter((member) => member.role === "owner")
             .map((member) => member.userId);
   } else {
-    // Instance-owned assets have no person-owner field. Their publisher is accountable;
-    // administrators still receive a notice if the publisher has left the instance.
+    // Instance-owned assets have no person-owner field. As with run failure notices,
+    // their active publisher is accountable.
     const publisher = workflow.publishedRevisionId
       ? await tx.workflowNotices.publisher({
           clientInstanceId,
@@ -63,12 +63,7 @@ async function owners(
     const publishingUser = publisher
       ? await tx.users.getUser({ clientInstanceId, userId: publisher })
       : undefined;
-    ids =
-      publishingUser?.status === "active"
-        ? [publishingUser.id]
-        : (await tx.users.listUsers({ clientInstanceId, activeOnly: true }))
-            .filter((user) => user.roles.includes("admin") || user.roles.includes("superadmin"))
-            .map((user) => user.id);
+    ids = publishingUser?.status === "active" ? [publishingUser.id] : [];
   }
   const users = await Promise.all(
     [...new Set(ids)].map((id) => tx.users.getUser({ clientInstanceId, userId: asUserId(id) }))
