@@ -1,6 +1,8 @@
 import { parse } from "yaml";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
@@ -226,23 +228,27 @@ test("PR checks run on pull requests, pushes to main and dispatch; only pull req
   });
   // The selection step, with node standing in for the script: it prints its arguments.
   const select = prJobs.plan.steps.find((step) => step.name === "Select tests").run;
+  const directory = mkdtempSync(join(tmpdir(), "pr-plan-"));
   for (const [event, selection] of [
     ["pull_request", "scripts/changed-tests.mjs origin/main"],
     ["push", "scripts/changed-tests.mjs --all"],
     ["workflow_dispatch", "scripts/changed-tests.mjs --all"]
   ]) {
+    const output = join(directory, event);
     const result = spawnSync("bash", ["-e", "-c", `node() { printf '["%s"]' "$*"; }\n${select}`], {
       encoding: "utf8",
       env: {
         ...process.env,
         BASE: "origin/main",
         GITHUB_EVENT_NAME: event,
-        GITHUB_OUTPUT: "/dev/stdout"
+        GITHUB_OUTPUT: output
       }
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(result.stdout.includes(`files=["${selection}"]\n`), `${event}: ${result.stdout}`);
+    const written = readFileSync(output, "utf8");
+    assert.ok(written.includes(`files=["${selection}"]\n`), `${event}: ${written}`);
   }
+  rmSync(directory, { recursive: true, force: true });
 });
 
 test("the PR check passes only when every job passed, or the plan selected no tests", () => {
