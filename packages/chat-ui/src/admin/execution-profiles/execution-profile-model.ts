@@ -202,9 +202,14 @@ export function inputOfForm(
   for (const { key, unit, whole } of LIMIT_FIELDS) {
     const text = form.limits[key].trim();
     const ceiling = context.ceilings[key];
-    // A value shown rounded is sent as it is stored, and the shown ceiling is the ceiling.
+    // A value shown rounded is sent as it is stored, and the shown ceiling is the ceiling. A
+    // stored value above a ceiling the release has since lowered is not kept.
     const original = context.original?.[key];
-    if (original !== undefined && text === limitText(key, original, context.locale)) {
+    if (
+      original !== undefined &&
+      (ceiling === undefined || original <= ceiling) &&
+      text === limitText(key, original, context.locale)
+    ) {
       limits[key] = original;
       continue;
     }
@@ -233,7 +238,7 @@ export function inputOfForm(
   if (form.network === "allowlist") {
     for (const row of form.rules) {
       const host = row.host.trim();
-      const port = parseNumber(row.port);
+      const port = parseNumber(row.port, true);
       if (host === "" && port === undefined) continue;
       if (host === "")
         errors[`rule.${row.id}.host`] = { key: "executionProfiles.error.hostMissing" };
