@@ -1,16 +1,3 @@
-import {
-  AppError,
-  createModuleRegistry,
-  isModuleName,
-  moduleConfigKey,
-  type KnowledgeHitDocuments,
-  type ModuleRegistry,
-  type ModuleSnapshot
-} from "@work-shape/catalyst-core";
-import {
-  resolveModuleSwitches,
-  type ClientInstanceConfig
-} from "@work-shape/catalyst-config-schema";
 import { withBuiltInCapabilities } from "./built-in-capabilities";
 import type { ClientInstanceCapability } from "./capabilities";
 import { assembleDataStores, dataStoresModule } from "./data-stores";
@@ -33,6 +20,19 @@ import { userInvitationsModule } from "./platform-modules/user-invitations";
 import { workshaperModule } from "./platform-modules/workshaper";
 import { assembleToolAssets } from "./tool-assets";
 import { assembleWorkflows, workflowsModule } from "./workflows";
+import {
+  type ClientInstanceConfig,
+  resolveModuleSwitches
+} from "@work-shape/catalyst-config-schema";
+import {
+  AppError,
+  createModuleRegistry,
+  isModuleName,
+  type KnowledgeHitDocuments,
+  moduleConfigKey,
+  type ModuleRegistry,
+  type ModuleSnapshot
+} from "@work-shape/catalyst-core";
 
 /**
  * The modules whose code ships with the platform, one file each. A capability declares its own.
