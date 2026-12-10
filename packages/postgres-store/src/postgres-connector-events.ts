@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sha256Hex } from "@work-shape/catalyst-core/sha256";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import {
   connectorEventWatchKey,
@@ -93,11 +94,13 @@ export function createPostgresConnectorEventsStore(
       );
       const result: ConnectorEventWatch[] = [];
       for (const definition of definitions) {
-        const watchKey = connectorEventWatchKey(
-          definition.connectionId,
-          definition.event,
-          definition.filter,
-          definition.settle
+        const watchKey = sha256Hex(
+          connectorEventWatchKey(
+            definition.connectionId,
+            definition.event,
+            definition.filter,
+            definition.settle
+          )
         );
         let row = existing.find((w) => w.watchKey === watchKey);
         if (!row) {

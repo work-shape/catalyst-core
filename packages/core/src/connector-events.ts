@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { canonicalJson, type JsonObject, type JsonValue } from "./json";
 import type { ClientInstanceId } from "./ids";
 
@@ -48,20 +47,16 @@ export function connectorEventWatchKey(
   filter: JsonObject,
   settle: ConnectorEventSettle
 ): string {
-  return createHash("sha256")
-    .update(
-      canonicalJson({
-        connectionId,
-        event,
-        filter,
-        settle: {
-          quietSeconds: settle.quietSeconds,
-          ...(settle.marker === undefined ? {} : { marker: settle.marker }),
-          ...(settle.maxWaitHours === undefined ? {} : { maxWaitHours: settle.maxWaitHours })
-        }
-      })
-    )
-    .digest("hex");
+  return canonicalJson({
+    connectionId,
+    event,
+    filter,
+    settle: {
+      quietSeconds: settle.quietSeconds,
+      ...(settle.marker === undefined ? {} : { marker: settle.marker }),
+      ...(settle.maxWaitHours === undefined ? {} : { maxWaitHours: settle.maxWaitHours })
+    }
+  });
 }
 export interface ConnectorEventsStore {
   replaceWorkflowWatches(input: {
