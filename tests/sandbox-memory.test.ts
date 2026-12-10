@@ -17,8 +17,11 @@ import {
 
 const GIB = 1024 * 1024 * 1024;
 const MIB = 1024 * 1024;
-/** A box of an agent step: the sandbox's memory, 4 GiB by default, its files inside it. */
-const BOX = 4 * GIB;
+/**
+ * The workspace of an idle box of an agent step: 1 GiB, at most half the sandbox's memory. Its
+ * commands run in the slots of the workspace commands.
+ */
+const BOX = GIB;
 
 const config = (fields: {
   sandbox?: Record<string, unknown>;
@@ -93,7 +96,7 @@ describe("the defaults of a code step's sandbox", () => {
       modules: modules("workflows"),
       env: {}
     });
-    // Beside the workspace commands, code steps and code tools: one box of an agent step.
+    // Beside the workspace commands, code steps and code tools: the workspace of one idle box.
     expect(sandboxMemoryNeeded(terms)).toBe(4 * GIB + 4 * 512 * MIB + 2 * 512 * MIB + BOX);
   });
 
@@ -174,23 +177,33 @@ describe("the memory the sandboxes of a config can need at once", () => {
       terms({ stepSlots: 8, codeSteps: { slots: 8, memoryBytes: GIB } }, ["workflows"])
     ).toContainEqual(expect.objectContaining({ kind: "code steps", slots: 8, memoryBytes: GIB }));
     expect(terms({}, []).map((term) => term.kind)).not.toContain("code steps");
-    // All five together: 1 x 4 GiB, 2 x 4 GiB, 4 x 512 MiB, one box and 2 x 512 MiB.
+    // All five together: 1 x 4 GiB, 2 x 4 GiB, 4 x 512 MiB, one idle box and 2 x 512 MiB.
     expect(sandboxMemoryNeeded(terms({}, ["apps", "workflows"]))).toBe(15 * GIB + BOX);
   });
 
-  it("counts the boxes of agent steps where the module workflows is on: boxSlots times the sandbox's memory", () => {
+  it("counts the workspaces of idle boxes where the module workflows is on: boxSlots times a box's workspace", () => {
     expect(terms({}, ["workflows"])).toContainEqual(
-      expect.objectContaining({ kind: "boxes of agent steps", slots: 1, memoryBytes: BOX })
+      expect.objectContaining({
+        kind: "workspaces of idle boxes of agent steps",
+        slots: 1,
+        memoryBytes: BOX
+      })
     );
-    // A box's files live inside its memory: nothing comes on top of the sandbox's memory.
+    // The workspace takes at most half of a smaller sandbox memory.
     expect(
       terms({ sandbox: { provider: "docker", image: "x", boxSlots: 2, memoryBytes: 1.5 * GIB } }, [
         "workflows"
       ])
     ).toContainEqual(
-      expect.objectContaining({ kind: "boxes of agent steps", slots: 2, memoryBytes: 1.5 * GIB })
+      expect.objectContaining({
+        kind: "workspaces of idle boxes of agent steps",
+        slots: 2,
+        memoryBytes: 0.75 * GIB
+      })
     );
-    expect(terms({}, ["apps"]).map((term) => term.kind)).not.toContain("boxes of agent steps");
+    expect(terms({}, ["apps"]).map((term) => term.kind)).not.toContain(
+      "workspaces of idle boxes of agent steps"
+    );
   });
 
   it("counts nothing for a sandbox that runs commands as processes of the worker", () => {
@@ -223,7 +236,7 @@ describe("a command worker that starts", () => {
           { kind: "workspace commands", slots: 3, memoryBytes: 4 * GIB },
           { kind: "page builds", slots: 2, memoryBytes: 4 * GIB },
           { kind: "code steps", slots: 4, memoryBytes: 512 * MIB },
-          { kind: "boxes of agent steps", slots: 1, memoryBytes: BOX },
+          { kind: "workspaces of idle boxes of agent steps", slots: 1, memoryBytes: BOX },
           { kind: "code tools", slots: 2, memoryBytes: 512 * MIB }
         ]
       }
@@ -237,7 +250,7 @@ describe("a command worker that starts", () => {
     expect(check({ fields: { commandSlots: 2 }, host })).toMatchObject({ started: true });
     expect(check({ on: ["apps"], host })).toMatchObject({ started: false });
     expect(check({ on: ["apps"], pageBuilds: "1", host })).toMatchObject({ started: true });
-    // With Workflows on, its box of an agent step takes its memory more.
+    // With Workflows on, the workspace of its idle box takes its memory more.
     const withBoxes = host + BOX;
     const codeSteps = { slots: 16 };
     expect(
@@ -253,10 +266,10 @@ describe("a command worker that starts", () => {
     const boxes = (boxSlots: number) => ({
       sandbox: { provider: "docker", image: "runner:test", boxSlots }
     });
-    expect(check({ fields: boxes(2), on: ["workflows"], host: withBoxes })).toMatchObject({
+    expect(check({ fields: boxes(4), on: ["workflows"], host: withBoxes })).toMatchObject({
       started: false
     });
-    expect(check({ fields: boxes(1), on: ["workflows"], host: withBoxes })).toMatchObject({
+    expect(check({ fields: boxes(3), on: ["workflows"], host: withBoxes })).toMatchObject({
       started: true
     });
     expect(
@@ -281,7 +294,7 @@ describe("a command worker that starts", () => {
     expect(remote.started ? remote.warnings : []).toEqual([
       expect.stringContaining("on another host, whose memory this process cannot read")
     ]);
-    expect(remote.started ? remote.warnings[0] : "").toContain("27.00 GiB");
+    expect(remote.started ? remote.warnings[0] : "").toContain("24.00 GiB");
     // A host that holds its sandboxes starts without a word.
     expect(check({ host: 64 * GIB })).toEqual({ started: true, warnings: [] });
   });
