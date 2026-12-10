@@ -873,6 +873,8 @@ const config = [
   },
   {
     files: [
+      "packages/client-assembly/src/modules.ts",
+      "packages/client-assembly/src/platform-orientation.ts",
       "packages/chat-ui/src/shared/i18n/translations.ts",
       "packages/chat-ui/src/studio/build-area/index.ts",
       "packages/chat-ui/src/studio/build-area/build-asset-kind.ts",
