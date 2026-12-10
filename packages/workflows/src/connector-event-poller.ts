@@ -17,10 +17,7 @@ import {
   type LocaleCode,
   type PlatformStores
 } from "@work-shape/catalyst-core";
-import type {
-  ConnectorEventSource,
-  OpenedConnectorEvent
-} from "@work-shape/catalyst-connections";
+import type { ConnectorEventSource, OpenedConnectorEvent } from "@work-shape/catalyst-connections";
 import { z } from "zod";
 import { connectorEventSubjectLabel, noticeConnectorEvent } from "./connector-event-notices";
 
