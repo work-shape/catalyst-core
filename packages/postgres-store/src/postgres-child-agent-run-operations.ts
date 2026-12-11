@@ -43,6 +43,7 @@ import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { mapAgentRun } from "./rows";
 import {
+  agentRunObservations,
   agentRuns,
   conversationAttachments,
   conversations,
@@ -746,6 +747,25 @@ async function listSubagents(
       )
     )
     .orderBy(desc(agentRuns.startedAt), desc(agentRuns.id));
+  // One read for the actions of all of them, so a client counts none from their threads. A
+  // private part's calls are not counted: they are not every reader's to know of.
+  const runIds = rows.map(({ run }) => run.id);
+  const actionRows =
+    runIds.length === 0
+      ? []
+      : await db
+          .select({ runId: agentRunObservations.runId, actions: count() })
+          .from(agentRunObservations)
+          .where(
+            and(
+              eq(agentRunObservations.clientInstanceId, input.clientInstanceId),
+              inArray(agentRunObservations.runId, runIds),
+              eq(agentRunObservations.type, "tool_call_started"),
+              isNull(agentRunObservations.privatePartId)
+            )
+          )
+          .groupBy(agentRunObservations.runId);
+  const actions = new Map(actionRows.map((row) => [row.runId, row.actions]));
   return rows.flatMap(({ run, title, origin }) => {
     if (run.parentRunId === null || origin.kind !== "agent") return [];
     const endedAt = run.completedAt ?? run.failedAt ?? run.cancelledAt;
@@ -760,7 +780,8 @@ async function listSubagents(
         description: title,
         status: run.status,
         startedAt: run.startedAt.toISOString(),
-        ...(endedAt ? { endedAt: endedAt.toISOString() } : {})
+        ...(endedAt ? { endedAt: endedAt.toISOString() } : {}),
+        actionCount: actions.get(run.id) ?? 0
       }
     ];
   });

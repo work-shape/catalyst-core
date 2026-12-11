@@ -1,19 +1,26 @@
 import { defineTranslations } from "./translation-area";
 
-/** The subagents of a conversation: their cards, their section of Resources and their threads. */
+/** The subagents of a conversation: their line in the thread, their section of Resources and their threads. */
 export const subagents = defineTranslations({
   en: {
+    "subagents.actions": "{count} actions",
+    "subagents.actionsOne": "1 action",
     "subagents.active": "Active",
     "subagents.back": "Back to the conversation",
+    "subagents.backTo": "Back to {title}",
+    "subagents.cancelledCount": "{count} stopped",
+    "subagents.completedCount": "{count} done",
+    "subagents.count": "{count} subagents",
+    "subagents.countOne": "1 subagent",
+    "subagents.conversation": "Conversation",
     "subagents.done": "Done",
+    "subagents.failedCount": "{count} failed",
     "subagents.loading": "Loading the subagent's thread…",
     "subagents.loadFailed": "The subagent's thread could not be loaded.",
     "subagents.notFound": "This subagent's thread is not available.",
-    "subagents.open": "Open",
-    "subagents.openLabel": "Open the thread of {description}",
+    "subagents.path": "Where this thread belongs",
     "subagents.readOnly": "A subagent's thread can be read, not answered.",
     "subagents.section": "Subagents",
-    "subagents.soFar": "{duration} so far",
     "subagents.statusCancelled": "Stopped",
     "subagents.statusCompleted": "Done",
     "subagents.statusFailed": "Failed",
@@ -23,21 +30,27 @@ export const subagents = defineTranslations({
     "subagents.statusStopping": "Stopping",
     "subagents.stop": "Stop",
     "subagents.stopFailed": "The subagent could not be stopped. Try again.",
-    "subagents.stopLabel": "Stop {description}",
     "subagents.subagent": "Subagent"
   },
   de: {
+    "subagents.actions": "{count} Aktionen",
+    "subagents.actionsOne": "1 Aktion",
     "subagents.active": "Aktiv",
     "subagents.back": "Zurück zur Unterhaltung",
+    "subagents.backTo": "Zurück zu {title}",
+    "subagents.cancelledCount": "{count} gestoppt",
+    "subagents.completedCount": "{count} fertig",
+    "subagents.count": "{count} Subagenten",
+    "subagents.countOne": "1 Subagent",
+    "subagents.conversation": "Unterhaltung",
     "subagents.done": "Erledigt",
+    "subagents.failedCount": "{count} fehlgeschlagen",
     "subagents.loading": "Verlauf des Subagenten wird geladen…",
     "subagents.loadFailed": "Der Verlauf des Subagenten konnte nicht geladen werden.",
     "subagents.notFound": "Dieser Verlauf eines Subagenten ist nicht verfügbar.",
-    "subagents.open": "Öffnen",
-    "subagents.openLabel": "Verlauf von {description} öffnen",
+    "subagents.path": "Wohin dieser Verlauf gehört",
     "subagents.readOnly": "Den Verlauf eines Subagenten kann man lesen, aber nicht beantworten.",
     "subagents.section": "Subagenten",
-    "subagents.soFar": "bisher {duration}",
     "subagents.statusCancelled": "Gestoppt",
     "subagents.statusCompleted": "Fertig",
     "subagents.statusFailed": "Fehlgeschlagen",
@@ -47,7 +60,6 @@ export const subagents = defineTranslations({
     "subagents.statusStopping": "Wird gestoppt",
     "subagents.stop": "Stoppen",
     "subagents.stopFailed": "Der Subagent konnte nicht gestoppt werden. Bitte erneut versuchen.",
-    "subagents.stopLabel": "{description} stoppen",
     "subagents.subagent": "Subagent"
   }
 });

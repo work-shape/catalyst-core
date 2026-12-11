@@ -210,6 +210,7 @@ async function fixture(
           agentName: string;
           description: string;
           status: AgentRunStatus;
+          actionCount: number;
         }>;
       }>().items;
     },
@@ -311,6 +312,25 @@ describe("subagents of a chat agent", () => {
     expect(snapshot.conversation.title).toBe("Markt");
     expect(snapshot.messages[0]).toMatchObject({ role: "user", text: "Research the market." });
     await f.app.close();
+  });
+
+  it("lists how many actions each subagent ran, so no client reads their threads to count", async () => {
+    const f = await fixture();
+    try {
+      const said = await f.say(
+        [
+          runAgent({ description: "Change", task: `/tool ${change.name} {"text":"one"}` }),
+          runAgent({ description: "Read", task: "Research the market." })
+        ].join("\n")
+      );
+      await f.until(said.runId, "completed");
+      const listed = await f.subagents(said.conversationId);
+      expect(
+        Object.fromEntries(listed.map((item) => [item.description, item.actionCount]))
+      ).toEqual({ Change: 1, Read: 0 });
+    } finally {
+      await f.app.close();
+    }
   });
 
   it("gives up the parent's worker slot while it waits, so two parents of four on two slots finish", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo } from "react";
+import { useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   QueryClient,
   QueryClientContext,
@@ -6,9 +6,11 @@ import {
   useQuery,
   useQueryClient
 } from "@tanstack/react-query";
+import type { SubagentSummary } from "@work-shape/catalyst-api-client";
 import { useInstance, useOptionalInstance } from "../../shared/api/instance";
 import { useWorkspaceThreadQuery } from "../../shared/api/workspace-queries";
 import { isTerminalObservation } from "../conversation/conversation-controller-state";
+import { snapshotToolCallIds } from "./subagent-model";
 
 /**
  * The subagents of a conversation (CR-1). The list stands under the conversation's Resources,
@@ -150,6 +152,9 @@ export function useFollowSubagent(input: {
               waiting = false;
               refreshSubagents(rootConversationId);
             }
+            if (observation.payload.type === "tool_call_started") {
+              noteLiveAction(runId, observation.payload.toolCallId);
+            }
             if (isTerminalObservation(observation)) {
               refreshSubagents(rootConversationId);
               queryClient
@@ -191,6 +196,55 @@ export function useFollowSubagent(input: {
 
 /** The subagents followed on their streams now, by run, with how many views follow each. */
 const followedSubagents = new Map<string, { followers: number; abort: AbortController }>();
+
+// The actions a followed subagent started since its thread was read, by run. A row counts them
+// with the ones its thread's snapshot shows, so the count moves while the subagent works.
+const liveActions = new Map<string, ReadonlySet<string>>();
+const liveActionListeners = new Set<() => void>();
+const NO_ACTIONS: ReadonlySet<string> = new Set();
+
+function noteLiveAction(runId: string, toolCallId: string): void {
+  const known = liveActions.get(runId) ?? NO_ACTIONS;
+  if (known.has(toolCallId)) return;
+  liveActions.set(runId, new Set([...known, toolCallId]));
+  for (const listener of liveActionListeners) listener();
+}
+
+function subscribeLiveActions(listener: () => void): () => void {
+  liveActionListeners.add(listener);
+  return () => liveActionListeners.delete(listener);
+}
+
+/**
+ * How many actions, which are tool calls, a subagent has run. The conversation's subagents list
+ * counts them; while one runs, the thread its stream is followed from and the calls the stream
+ * has started since count on, with no read of their own. Nothing until the list has it.
+ */
+export function useSubagentActionCount(input: {
+  subagent: SubagentSummary | undefined;
+  active: boolean;
+}): number | undefined {
+  const { subagent, active } = input;
+  const threadId = subagent?.threadId;
+  const runId = subagent?.runId;
+  // The same read `useFollowSubagent` makes of a running subagent's thread, and only then.
+  const thread = useWorkspaceThreadQuery({
+    conversationId: threadId,
+    enabled: active && Boolean(threadId)
+  });
+  const live = useSyncExternalStore(
+    subscribeLiveActions,
+    () => (runId ? liveActions.get(runId) : undefined) ?? NO_ACTIONS,
+    () => NO_ACTIONS
+  );
+  const snapshot = active && thread.data?.conversation.id === threadId ? thread.data : undefined;
+  const listed = subagent?.actionCount;
+  return useMemo(() => {
+    if (!snapshot) return listed;
+    const followed = new Set([...snapshotToolCallIds(snapshot), ...live]).size;
+    return Math.max(listed ?? 0, followed);
+  }, [listed, live, snapshot]);
+}
 
 /** Stops one subagent through its thread's cancel route. The parent goes on without it. */
 export function useStopSubagent(rootConversationId: string | undefined) {

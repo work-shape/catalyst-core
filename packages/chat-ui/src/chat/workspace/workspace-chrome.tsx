@@ -259,6 +259,7 @@ export function WorkspaceChrome({
   showAgentSelector,
   onSelectAgent,
   onOpenSidebar,
+  leading,
   trailing
 }: {
   agentDisplay: AgentChipDisplay;
@@ -278,6 +279,11 @@ export function WorkspaceChrome({
   showAgentSelector: boolean;
   onSelectAgent: (agentName: string) => void;
   onOpenSidebar: () => void;
+  /**
+   * In the agent selector's place on a conversation that has no agent to choose, such as the
+   * path of a subagent's thread. It brings its own `FloatingControl`.
+   */
+  leading?: ReactNode;
   /** At the header's end on a conversation, such as who reads the chat (CHAT-SHARE-2). */
   trailing?: ReactNode;
 }) {
@@ -321,7 +327,9 @@ export function WorkspaceChrome({
             <PanelLeft aria-hidden="true" />
           </IconButton>
         </FloatingControl>
-        {showAgentSelector && agents.length > 0 ? (
+        {leading !== undefined ? (
+          leading
+        ) : showAgentSelector && agents.length > 0 ? (
           <AgentSelector
             agents={agents}
             display={agentDisplay}
@@ -334,7 +342,11 @@ export function WorkspaceChrome({
       {conversation && trailing ? (
         <div
           data-header-trailing=""
-          className="pointer-events-auto ml-auto flex min-w-0 items-center gap-1"
+          className={cn(
+            "pointer-events-auto ml-auto flex items-center gap-1",
+            // A path at the start gives way to what stands at the end, and is cut.
+            leading === undefined ? "min-w-0" : "shrink-0"
+          )}
         >
           {trailing}
         </div>

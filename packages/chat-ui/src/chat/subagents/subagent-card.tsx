@@ -1,23 +1,48 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Bot } from "lucide-react";
+import {
+  createContext,
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from "react";
+import { Check, CircleAlert, CircleSlash, Square, Wrench } from "lucide-react";
 import type { SubagentSummary } from "@work-shape/catalyst-api-client";
-import { Badge, Button, IconTile, Spinner } from "@work-shape/catalyst-ui";
+import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  IconButton,
+  List,
+  ListRow,
+  Spinner
+} from "@work-shape/catalyst-ui";
 import { useWorkspaceThreadQuery } from "../../shared/api/workspace-queries";
 import { useTranslation } from "../../shared/i18n";
 import { routeCollaborationWorkspaceId } from "../../shared/workspace-route";
 import { useWorkspaceRouteState } from "../workspace/workspace-ui-state";
 import {
   answeredSubagentState,
+  countSubagents,
   isSubagentActive,
   subagentDuration,
   subagentNaming,
   subagentState,
   subagentStateLabel,
-  subagentStateTone,
   takeToolCallReveal,
+  type SubagentCounts,
   type SubagentState
 } from "./subagent-model";
-import { useFollowSubagent, useStopSubagent, useSubagentsQuery } from "./subagent-queries";
+import {
+  useFollowSubagent,
+  useStopSubagent,
+  useSubagentActionCount,
+  useSubagentsQuery
+} from "./subagent-queries";
 
 const CLOCK_MS = 1000;
 
@@ -64,151 +89,227 @@ function useOpenSubagentThread(
   return rootConversationId && collaborationWorkspaceId ? open : undefined;
 }
 
-/**
- * The card of a `run_agent` call in the parent's thread: what the subagent does, how it
- * stands and for how long, Open, and Stop while it runs. Its state comes from the child's own
- * stream; its steps and its answer are in its thread.
- */
-export function SubagentCard({
-  toolCallId,
-  description,
-  result
-}: {
+/** A `run_agent` call of a message that started a subagent, or is about to. */
+export interface SubagentCall {
   toolCallId: string;
   /** The call's description, until the subagent it started is known. */
   description: string | undefined;
   /** The call's result: how its subagent ended, once the call has answered. */
   result: unknown;
-}) {
+}
+
+/**
+ * The `run_agent` calls of the message a call is drawn in. The first of them draws the line
+ * for all; the others draw nothing. A call drawn outside a message stands alone.
+ */
+export const SubagentCallsContext = createContext<readonly SubagentCall[] | undefined>(undefined);
+
+/**
+ * A `run_agent` call in the parent's thread. The subagents a run starts stand in one compact
+ * line, "4 subagents · 2 done", which unfolds to a row each; a row opens the subagent's thread.
+ * The line is drawn where the run's first call stands.
+ */
+export function SubagentCard({ toolCallId, description, result }: SubagentCall) {
+  const calls = useContext(SubagentCallsContext);
+  const alone = useMemo(
+    () => [{ toolCallId, description, result }],
+    [description, result, toolCallId]
+  );
+  if (calls === undefined || !calls.some((call) => call.toolCallId === toolCallId)) {
+    return <SubagentGroup calls={alone} />;
+  }
+  return calls[0]?.toolCallId === toolCallId ? <SubagentGroup calls={calls} /> : null;
+}
+
+function SubagentGroup({ calls }: { calls: readonly SubagentCall[] }) {
+  const { t } = useTranslation();
   const { selectedConversationId } = useWorkspaceRouteState();
   const query = useSubagentsQuery({ conversationId: selectedConversationId, enabled: true });
-  const subagent = query.data?.find((item) => item.toolCallId === toolCallId);
-  // The answer of the call says how the subagent ended, even while the list is behind.
-  const state: SubagentState =
-    answeredSubagentState(result) ??
-    (subagent === undefined ? "starting" : subagentState(subagent.status));
+  const items = calls.map((call) => {
+    const subagent = query.data?.find((item) => item.toolCallId === call.toolCallId);
+    // The answer of the call says how the subagent ended, even while the list is behind.
+    const state: SubagentState =
+      answeredSubagentState(call.result) ??
+      (subagent === undefined ? "starting" : subagentState(subagent.status));
+    return { call, subagent, state };
+  });
+  const counts = countSubagents(items.map((item) => item.state));
+
+  // The way back from a subagent's thread leads here: the line comes into view.
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (calls.some((call) => takeToolCallReveal(call.toolCallId))) {
+      ref.current?.scrollIntoView({ block: "center" });
+      ref.current?.focus({ preventScroll: true });
+    }
+  }, [calls]);
+
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className="chat-tool-part my-3 max-w-3xl outline-none"
+      data-testid="subagent-group"
+    >
+      <Disclosure>
+        <DisclosureTrigger className="max-w-full" data-testid="subagent-group-trigger">
+          <span className="flex min-w-0 items-center gap-2">
+            {counts.active > 0 ? <Spinner size="sm" /> : null}
+            <span className="min-w-0 truncate">{subagentCountsLine(counts, t)}</span>
+          </span>
+        </DisclosureTrigger>
+        {/* Kept in the page while folded: each row follows its subagent's stream. */}
+        <DisclosureContent keepMounted>
+          <List data-testid="subagent-group-list">
+            {items.map(({ call, subagent, state }) => (
+              <SubagentRow
+                key={call.toolCallId}
+                subagent={subagent}
+                description={subagent?.description ?? call.description ?? ""}
+                rootConversationId={selectedConversationId}
+                state={state}
+              />
+            ))}
+          </List>
+        </DisclosureContent>
+      </Disclosure>
+    </div>
+  );
+}
+
+function subagentCountsLine(
+  counts: SubagentCounts,
+  t: ReturnType<typeof useTranslation>["t"]
+): string {
+  return [
+    counts.total === 1 ? t("subagents.countOne") : t("subagents.count", { count: counts.total }),
+    t("subagents.completedCount", { count: counts.completed }),
+    ...(counts.failed > 0 ? [t("subagents.failedCount", { count: counts.failed })] : []),
+    ...(counts.cancelled > 0 ? [t("subagents.cancelledCount", { count: counts.cancelled })] : [])
+  ].join(" · ");
+}
+
+/**
+ * One subagent as a row, in the line of its run and in the Resources panel: an icon for its
+ * state, its task in one line, and a quiet line with the state, how long it ran, how many
+ * actions it ran, its agent and its model. The row opens the subagent's thread; while it runs
+ * or waits for a free slot it has a small Stop.
+ */
+export function SubagentRow({
+  subagent,
+  description,
+  rootConversationId,
+  state
+}: {
+  /** Unknown until the call that starts it has started it. */
+  subagent: SubagentSummary | undefined;
+  description: string;
+  rootConversationId: string | undefined;
+  state: SubagentState;
+}) {
+  const { locale, t } = useTranslation();
   const active = isSubagentActive(state);
   useFollowSubagent({
-    rootConversationId: selectedConversationId,
+    rootConversationId,
     threadId: subagent?.threadId,
     runId: subagent?.runId,
     active: active && subagent !== undefined,
     queued: state === "queued"
   });
-
-  const cardRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (takeToolCallReveal(toolCallId)) {
-      cardRef.current?.scrollIntoView({ block: "center" });
-      cardRef.current?.focus({ preventScroll: true });
-    }
-  }, [toolCallId]);
-
-  return (
-    <div
-      ref={cardRef}
-      tabIndex={-1}
-      className="chat-tool-part my-3 max-w-3xl outline-none"
-      data-testid="subagent-card"
-      data-tool-call-id={toolCallId}
-    >
-      <SubagentLine
-        subagent={subagent}
-        description={subagent?.description ?? description ?? ""}
-        rootConversationId={selectedConversationId}
-        state={state}
-        framed
-      />
-    </div>
-  );
-}
-
-/**
- * One subagent in a line: its description, agent, model, state and duration, with Open and, while it
- * runs, Stop. The card draws it framed; the Resources panel draws it as a row.
- */
-export function SubagentLine({
-  subagent,
-  description,
-  rootConversationId,
-  state,
-  framed = false,
-  openable = true
-}: {
-  subagent: SubagentSummary | undefined;
-  description: string;
-  rootConversationId: string | undefined;
-  state: SubagentState;
-  framed?: boolean;
-  /** Offers Open; the head of the thread itself does not. */
-  openable?: boolean;
-}) {
-  const { locale, t } = useTranslation();
-  const active = isSubagentActive(state);
+  const actions = useSubagentActionCount({ subagent, active });
   const now = useNow(active && subagent !== undefined);
   const openThread = useOpenSubagentThread(rootConversationId);
   const stop = useStopSubagent(rootConversationId);
-  const details = subagent
-    ? [
-        ...subagentNaming(subagent),
-        subagentDuration(subagent, now, locale, (duration) => t("subagents.soFar", { duration }))
-      ].join(" · ")
-    : t("subagents.subagent");
+  const meta: { key: string; part: ReactNode }[] = [
+    { key: "state", part: t(subagentStateLabel(state)) },
+    // A subagent the call's answer has ended, while the list still has no end for it, has no
+    // duration to show yet.
+    ...(subagent && (active || subagent.endedAt !== undefined)
+      ? [{ key: "duration", part: subagentDuration(subagent, now, locale) }]
+      : []),
+    // Shown from the first action on: a subagent that only writes has none to count.
+    ...(actions === undefined || actions === 0
+      ? []
+      : [
+          {
+            key: "actions",
+            part: (
+              <span
+                role="img"
+                aria-label={t(actions === 1 ? "subagents.actionsOne" : "subagents.actions", {
+                  count: actions
+                })}
+                className="tabular-nums"
+                data-testid="subagent-actions"
+              >
+                <Wrench aria-hidden="true" className="mr-1 inline size-3 align-[-0.125em]" />
+                {actions}
+              </span>
+            )
+          }
+        ]),
+    ...(subagent
+      ? subagentNaming(subagent).map((part, index) => ({
+          key: index === 0 ? "agent" : "model",
+          part
+        }))
+      : [])
+  ];
 
   return (
-    <div
-      className={
-        framed
-          ? "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border bg-card px-3 py-2.5"
-          : "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-2 py-2"
-      }
-    >
-      <IconTile aria-hidden="true">
-        <Bot />
-      </IconTile>
-      <span className="min-w-0 flex-1 basis-32">
-        <span className="block truncate text-label text-foreground" title={description}>
-          {description}
-        </span>
-        <span className="block truncate text-caption text-muted-foreground">{details}</span>
+    <ListRow
+      data-testid="subagent-row"
+      data-state={state}
+      leading={<SubagentStateIcon state={state} />}
+      title={<span className="block truncate">{description || t("subagents.subagent")}</span>}
+      description={meta.map(({ key, part }, index) => (
+        <Fragment key={key}>
+          {index === 0 ? null : " · "}
+          {part}
+        </Fragment>
+      ))}
+      {...(subagent && openThread ? { onClick: () => openThread(subagent.threadId) } : {})}
+      {...(subagent && (state === "running" || state === "queued")
+        ? {
+            actions: (
+              <IconButton
+                size="sm"
+                label={t("subagents.stop")}
+                disabled={stop.isPending}
+                onClick={() => stop.mutate({ threadId: subagent.threadId, runId: subagent.runId })}
+              >
+                <Square aria-hidden="true" />
+              </IconButton>
+            )
+          }
+        : {})}
+      {...(stop.isError
+        ? {
+            below: (
+              <p role="alert" className="text-caption text-destructive">
+                {t("subagents.stopFailed")}
+              </p>
+            )
+          }
+        : {})}
+    />
+  );
+}
+
+/** A spinner while the subagent has not ended, then how it ended. The row's line names it. */
+function SubagentStateIcon({ state }: { state: SubagentState }) {
+  if (isSubagentActive(state)) {
+    return (
+      <span className="flex size-4 items-center justify-center">
+        <Spinner size="sm" />
       </span>
-      <Badge
-        tone={subagentStateTone(state)}
-        leading={active ? <Spinner size="sm" /> : undefined}
-        dot={!active}
-      >
-        {t(subagentStateLabel(state))}
-      </Badge>
-      {subagent ? (
-        <span className="flex items-center gap-1.5">
-          {state === "running" || state === "queued" ? (
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label={t("subagents.stopLabel", { description })}
-              disabled={stop.isPending}
-              onClick={() => stop.mutate({ threadId: subagent.threadId, runId: subagent.runId })}
-            >
-              {t("subagents.stop")}
-            </Button>
-          ) : null}
-          {openable && openThread ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label={t("subagents.openLabel", { description })}
-              onClick={() => openThread(subagent.threadId)}
-            >
-              {t("subagents.open")}
-            </Button>
-          ) : null}
-        </span>
-      ) : null}
-      {stop.isError ? (
-        <p role="alert" className="basis-full text-caption text-destructive">
-          {t("subagents.stopFailed")}
-        </p>
-      ) : null}
-    </div>
+    );
+  }
+  return state === "completed" ? (
+    <Check aria-hidden="true" className="size-4 text-success" />
+  ) : state === "failed" ? (
+    <CircleAlert aria-hidden="true" className="size-4 text-destructive" />
+  ) : (
+    <CircleSlash aria-hidden="true" className="size-4 text-muted-foreground" />
   );
 }
