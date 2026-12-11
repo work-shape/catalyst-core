@@ -28,6 +28,7 @@ import {
   CONNECTOR_TEST_STATUSES,
   CATALOGUE_CATEGORIES,
   CATALOGUE_PARTS,
+  OPERATION_CHANGE_CLASSES,
   OPERATION_EFFECTS,
   type CatalogueCategory,
   type CataloguePart,
@@ -309,6 +310,13 @@ export interface ConnectorOperationDescriptor {
    * carries it, because its answer can hold anything.
    */
   answersStatusOnly?: true;
+  /**
+   * What a changing call of the operation does (`OperationDefinition.changeClass`), such as
+   * `reversible` for a change the outside system can take back, so people may always allow it.
+   * Absent, it counts as `irreversible`. Only a release's static catalog is read for it, and only
+   * where the Connection accepted the operation as changing.
+   */
+  changeClass?: (typeof OPERATION_CHANGE_CLASSES)[number];
   /**
    * The operation honours `ConnectorContext.callScope` for these kinds of container, such as
    * `folder`: a Workflow may grant it to its agent steps narrowed to the container that started

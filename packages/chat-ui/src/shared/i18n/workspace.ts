@@ -16,7 +16,8 @@ export const workspace = defineTranslations({
     openSidebar: "Open sidebar",
     runCommandNotTaken:
       "The reply was stopped because code could not be run. Code execution is unavailable right now. This is a problem of the platform, not of your input. Try again later.",
-    runInterrupted: "The reply was interrupted. Please send your message again.",
+    runInterrupted: "The reply could not be created. Please try again.",
+    runRetry: "Try again",
     runTimedOut:
       "The reply was interrupted. It does not continue on its own. The steps already done are kept: write “continue” and the agent picks up where it left off.",
     runContinue: "Continue",
@@ -50,10 +51,10 @@ export const workspace = defineTranslations({
     runUsageLimitResetDay: "at midnight UTC",
     runUsageLimitResetMonth: "at the start of next month (UTC)",
     runNotStarted:
-      "The reply could not be started because the service is busy or unavailable. Please send your message again.",
+      "The reply could not be started because the service is busy or unavailable. Please try again.",
     runStopped: "The reply was stopped.",
     runToolSilent:
-      "The reply was stopped: it waited for the tool {tool}, which did not answer in time. Please send your message again.",
+      "The reply was stopped: it waited for the tool {tool}, which did not answer in time. Please try again.",
     returnToChat: "Return to chat",
     selectAgent: "Select agent",
     sessionCheckingDescription: "Your account is being checked before the chat loads.",
@@ -83,7 +84,8 @@ export const workspace = defineTranslations({
     openSidebar: "Seitenleiste öffnen",
     runCommandNotTaken:
       "Die Antwort wurde gestoppt, weil Code gerade nicht ausgeführt werden kann. Das ist ein Problem der Plattform, nicht deiner Eingabe. Versuche es später erneut.",
-    runInterrupted: "Die Antwort wurde unterbrochen. Bitte sende deine Nachricht erneut.",
+    runInterrupted: "Die Antwort konnte nicht erstellt werden. Bitte versuche es erneut.",
+    runRetry: "Erneut versuchen",
     runTimedOut:
       "Die Antwort wurde unterbrochen. Sie geht nicht von selbst weiter. Die erledigten Schritte bleiben erhalten: Schreib „weiter“, dann macht der Agent dort weiter, wo er aufgehört hat.",
     runContinue: "Weitermachen",
@@ -116,10 +118,10 @@ export const workspace = defineTranslations({
     runUsageLimitResetDay: "um Mitternacht UTC",
     runUsageLimitResetMonth: "zu Beginn des nächsten Monats (UTC)",
     runNotStarted:
-      "Die Antwort konnte nicht gestartet werden, weil der Dienst ausgelastet oder nicht erreichbar ist. Bitte sende deine Nachricht erneut.",
+      "Die Antwort konnte nicht gestartet werden, weil der Dienst ausgelastet oder nicht erreichbar ist. Bitte versuche es erneut.",
     runStopped: "Die Antwort wurde gestoppt.",
     runToolSilent:
-      "Die Antwort wurde gestoppt: Sie hat auf das Werkzeug {tool} gewartet, das nicht rechtzeitig geantwortet hat. Bitte sende deine Nachricht erneut.",
+      "Die Antwort wurde gestoppt: Sie hat auf das Werkzeug {tool} gewartet, das nicht rechtzeitig geantwortet hat. Bitte versuche es erneut.",
     returnToChat: "Zurück zum Chat",
     selectAgent: "Agent auswählen",
     sessionCheckingDescription: "Dein Konto wird geprüft, bevor der Chat geladen wird.",

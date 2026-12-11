@@ -36,7 +36,7 @@ import { type AgentSelectableModel, type ReasoningEffort } from "./agent-model-s
 import { type WorkspaceDock } from "./use-workspace-dock";
 import type { WorkspaceView } from "./workspace-rail";
 import type { PlatformFailure } from "../platform-report/platform-report";
-import type { RunContinueOffer, TurnSender } from "./workspace-chat-state";
+import type { RunContinueOffer, RunRetryOffer, TurnSender } from "./workspace-chat-state";
 import type { PrivatePartSummary } from "../assistant/private-part-view";
 import type { NewConversationPrivacy } from "./workspace-conversation-actions";
 
@@ -336,6 +336,8 @@ export interface SelectedChatModel {
    * owns the conversation: the run and when its wait is over, to go on with one click (T6).
    */
   noticeContinue?: RunContinueOffer;
+  /** Where the notice is of the person's own failed run that can be tried again: the run. */
+  noticeRetry?: RunRetryOffer;
   draft: string;
   composerFocusRequestId: number;
   locale: LocaleCode;

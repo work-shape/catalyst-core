@@ -84,7 +84,7 @@ describe("chat UI conversation controller", () => {
       return { en: terminalRunNotice(state.error, en), de: terminalRunNotice(state.error, de) };
     }
 
-    it("reads a failure as interrupted and a cancellation as stopped", () => {
+    it("reads a failure as an answer to try again and a cancellation as stopped", () => {
       const stopped = terminalRunNotice(
         createControllerStateFromSnapshot(
           createSnapshot({ lastSequence: 2, text: "", runStatus: "cancelled" })
@@ -112,7 +112,7 @@ describe("chat UI conversation controller", () => {
       ]) {
         for (const state of failedStates(error)) {
           const notice = notices(state);
-          expect(notice.en).toContain("interrupted");
+          expect(notice.en).toContain("try again");
           expect(notice.en).not.toBe(stopped);
           expect(notice.de).not.toContain(error.message);
         }

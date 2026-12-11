@@ -37,10 +37,12 @@ import {
 import { refusedRequest } from "../conversation/subject-run";
 import { readCompatibleMessageRunId } from "./assistant-message-compat";
 import { useTranslation } from "../../shared/i18n";
+import { apiErrorMessage } from "../../shared/workspace-utils";
 import { useAutoOpenPageSurface } from "../../studio/pages/page-card";
 import { useOpenConversationFile } from "../files/conversation-file-presentation";
 import {
   createRunIdempotencyKey,
+  newConversationKeys,
   ProductConversationRunTransport,
   startProductConversationRun
 } from "./product-run-transport";
@@ -152,6 +154,7 @@ function AssistantRuntimePane({
     notice,
     noticeReport,
     noticeContinue: continueOffer,
+    noticeRetry: retryOffer,
     draft,
     composerFocusRequestId,
     locale,
@@ -306,6 +309,15 @@ function AssistantRuntimePane({
 
       setRootSubmitPendingIfActive(true);
       setRootSubmitError(undefined);
+      const startVisibility = startProjectId || !startsPrivate || docked ? undefined : "private";
+      // One key per draft: a repeated send of it answers with the conversation the first made.
+      const idempotencyKey = newConversationKeys.keyFor({
+        collaborationWorkspaceId,
+        projectId: startProjectId,
+        visibility: startVisibility,
+        text: trimmedText,
+        attachmentsKey
+      });
       // Files waiting in the composer go to the conversation made for them as the message is sent.
       void sendStagedFiles()
         .then((conversationId) =>
@@ -316,19 +328,17 @@ function AssistantRuntimePane({
             client,
             collaborationWorkspaceId,
             conversationId,
-            idempotencyKey: createRunIdempotencyKey(),
+            idempotencyKey,
             locale,
             text: trimmedText,
             ...(acceptsGuardrailWarnings(trimmedText) ? { acceptGuardrailWarnings: true } : {}),
             // A chat started in a project takes the project's audience.
-            ...(startProjectId
-              ? { projectId: startProjectId }
-              : startsPrivate && !docked
-                ? { visibility: "private" as const }
-                : {})
+            ...(startProjectId ? { projectId: startProjectId } : {}),
+            ...(startVisibility ? { visibility: startVisibility } : {})
           })
         )
         .then((response) => {
+          newConversationKeys.answered(idempotencyKey);
           if (!activeRef.current) {
             return;
           }
@@ -536,6 +546,54 @@ function AssistantRuntimePane({
     [canSend, continueOffer, continueText, runtime]
   );
 
+  // The button on a failed run's notice starts a new run on the same message: nothing is sent
+  // again, so the thread keeps the one message.
+  const retryRunId = retryOffer?.runId;
+  const noticeRetry = useMemo(
+    () =>
+      retryRunId === undefined || selectedConversationId === undefined
+        ? undefined
+        : {
+            runId: retryRunId,
+            canSend,
+            async retry() {
+              setOptimisticPendingIfActive(true);
+              try {
+                const response = await client.conversations.runs.start({
+                  params: { conversationId: selectedConversationId },
+                  body: {
+                    idempotencyKey: createRunIdempotencyKey(),
+                    retryRunId,
+                    locale,
+                    message: { text: "" }
+                  }
+                });
+                // A run tried again is never queued.
+                if (!("followUp" in response)) onRunStarted(response);
+              } catch (error) {
+                onStreamError(
+                  selectedConversationId,
+                  apiErrorMessage(error, t("runInterrupted")) ?? t("runInterrupted"),
+                  activeRef.current
+                );
+              } finally {
+                setOptimisticPendingIfActive(false);
+              }
+            }
+          },
+    [
+      canSend,
+      client,
+      locale,
+      onRunStarted,
+      onStreamError,
+      retryRunId,
+      selectedConversationId,
+      setOptimisticPendingIfActive,
+      t
+    ]
+  );
+
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <RuntimeMessagesBridge
@@ -577,6 +635,7 @@ function AssistantRuntimePane({
                 notice={visibleNotice}
                 noticeReport={visibleNotice === notice ? noticeReport : undefined}
                 noticeContinue={visibleNotice === notice ? noticeContinue : undefined}
+                noticeRetry={visibleNotice === notice ? noticeRetry : undefined}
                 usageNote={usageNote}
                 readerNote={readerNote?.text}
                 usageLimit={usageLimit}

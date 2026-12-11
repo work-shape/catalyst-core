@@ -17,10 +17,12 @@ import {
 } from "../platform-report/platform-report";
 import {
   rateLimitContinueOffer,
+  runRetryOffer,
   terminalRunNotice,
   messageSenders,
   withRunUnderway,
-  type RunContinueOffer
+  type RunContinueOffer,
+  type RunRetryOffer
 } from "./workspace-chat-state";
 
 const NO_PRIVATE_PARTS: readonly PrivatePartSummary[] = [];
@@ -140,6 +142,7 @@ export interface RunNotice {
   notice: string | undefined;
   report?: { runId: string; failure: PlatformFailure };
   continueOffer?: RunContinueOffer;
+  retryOffer?: RunRetryOffer;
 }
 
 /**
@@ -160,7 +163,9 @@ export function runNoticeOf({
   /** The run whose notice the person answered by picking another model. */
   answeredRunId: string | undefined;
   error: Parameters<typeof terminalRunNotice>[0];
-  run: Parameters<typeof rateLimitContinueOffer>[1];
+  run:
+    | (NonNullable<Parameters<typeof rateLimitContinueOffer>[1]> & { ownerUserId?: string })
+    | undefined;
   t: TranslationContextValue["t"];
   viewer: ApiUser | undefined;
   conversationOwnerId: string | undefined;
@@ -181,10 +186,13 @@ export function runNoticeOf({
     ofEndedRun && viewer?.id !== undefined && conversationOwnerId === viewer.id
       ? rateLimitContinueOffer(error, run)
       : undefined;
+  // A run that failed where trying again can help offers its person that, on the same message.
+  const retryOffer = ofEndedRun ? runRetryOffer(error, run, viewer?.id) : undefined;
   return {
     endedRunId,
     notice: visible,
     ...(failure && endedRunId ? { report: { runId: endedRunId, failure } } : {}),
-    ...(continueOffer ? { continueOffer } : {})
+    ...(continueOffer ? { continueOffer } : {}),
+    ...(retryOffer ? { retryOffer } : {})
   };
 }

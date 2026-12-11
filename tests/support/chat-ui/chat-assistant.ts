@@ -44,6 +44,7 @@ export { QueuedSendBridge } from "../../../packages/chat-ui/src/chat/assistant/q
 export { resolveContextUsage } from "../../../packages/chat-ui/src/chat/assistant/context-usage";
 export { ModelCard, ModelPicker } from "../../../packages/chat-ui/src/chat/assistant/model-picker";
 export {
+  createNewConversationKeys,
   ProductConversationRunTransport,
   startProductConversationRun
 } from "../../../packages/chat-ui/src/chat/assistant/product-run-transport";

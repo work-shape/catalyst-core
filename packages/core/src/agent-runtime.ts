@@ -392,6 +392,11 @@ export interface PrepareConversationRunStartInput {
   }>;
   dispatchAfterRunId?: AgentRunId;
   dispatchJobId?: JobId;
+  /**
+   * Tries a failed run again: the new run takes that run's input message, `userMessage.id`,
+   * and no message is stored. That run must be its person's own and the conversation's last.
+   */
+  retryOfRunId?: AgentRunId;
   claimReadyDraftAttachments?: boolean;
   /**
    * Moves the Conversation's retention date to this many days after the acceptance, measured on

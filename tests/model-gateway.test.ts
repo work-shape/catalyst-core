@@ -244,26 +244,54 @@ describe("model gateway", () => {
         });
       }
     });
-    const refused = fixture({
-      async complete() {
-        throw new ModelProviderError({
-          kind: "invalid_request",
-          status: 400,
-          message: "Model provider request was invalid"
-        });
-      }
-    });
+    const refusedWith = (status: number, providerCode?: string) =>
+      fixture({
+        async complete() {
+          throw new ModelProviderError({
+            kind: "invalid_request",
+            status,
+            ...(providerCode ? { providerCode } : {}),
+            message: "Model provider request failed"
+          });
+        }
+      });
 
     const afterOutput = await drain(shown.gateway.stream(call({ hasFallback: true }))).catch(
       (e: unknown) => e
     );
-    const invalid = await refused.gateway
-      .complete(call({ hasFallback: true }))
+    const unauthorized = await refusedWith(401)
+      .gateway.complete(call({ hasFallback: true }))
+      .catch((e: unknown) => e);
+    const filtered = await refusedWith(400, "content_filter")
+      .gateway.complete(call({ hasFallback: true }))
       .catch((e: unknown) => e);
 
     expect(afterOutput).not.toBeInstanceOf(ModelRouteFailedError);
-    expect(invalid).toBeInstanceOf(ModelProviderError);
-    expect(invalid).toMatchObject({ kind: "invalid_request" });
+    for (const error of [unauthorized, filtered]) {
+      expect(error).toBeInstanceOf(ModelProviderError);
+      expect(error).toMatchObject({ kind: "invalid_request" });
+    }
+  });
+
+  it("fails a call with a fallback at once as a failed route when the provider refuses the request with 400", async () => {
+    let attempts = 0;
+    const f = fixture({
+      async complete() {
+        attempts += 1;
+        throw new ModelProviderError({
+          kind: "invalid_request",
+          status: 400,
+          message: "Model provider request failed"
+        });
+      }
+    });
+
+    const error = await f.gateway.complete(call({ hasFallback: true })).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ModelRouteFailedError);
+    expect(error).toMatchObject({ reason: "unavailable", kind: "invalid_request" });
+    // A refusal of the request is not sent to the same route again.
+    expect(attempts).toBe(1);
   });
 
   it("answers with the attempt that succeeds and records the call once", async () => {
