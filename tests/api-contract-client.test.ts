@@ -21,7 +21,7 @@ import {
 const createdAt = "2026-06-27T00:00:00.000Z";
 
 describe("api operation catalog", () => {
-  it("declares personal-key scopes only for own calls and requests, the read-only infrastructure check, the read-only instance level, the use levels of rows and starts, and the account and workspaces level", () => {
+  it("declares personal-key scopes only for own calls and requests, the read-only infrastructure check, the read-only instance level, the use levels of rows and starts, the account and workspaces level, and a key's chats", () => {
     const alternatives = Object.values(apiOperations).flatMap((operation) =>
       "personalKeyScope" in operation ? [[operation.id, operation.personalKeyScope]] : []
     );
@@ -55,6 +55,18 @@ describe("api operation catalog", () => {
       ["workspaces.access_requests.list", "workspaces:manage"],
       ["workspaces.access_requests.approve", "workspaces:manage"],
       ["workspaces.access_requests.decline", "workspaces:manage"],
+      ["conversations.create", "conversation_runs:start"],
+      ["conversations.thread.get", "conversation_runs:start"],
+      ["conversations.messages.list", "conversation_runs:start"],
+      ["conversations.runs.cancel", "conversation_runs:start"],
+      ["conversations.runs.start", "conversation_runs:start"],
+      ["conversations.runs.create", "conversation_runs:start"],
+      ["conversations.runs.observe", "conversation_runs:start"],
+      ["conversations.draft_attachments.list", "conversation_runs:start"],
+      ["conversations.draft_attachments.upload", "conversation_runs:start"],
+      ["conversations.draft_attachments.delete", "conversation_runs:start"],
+      ["conversations.files.get_content", "conversation_runs:start"],
+      ["conversations.artifacts.get_content", "conversation_runs:start"],
       ["audit_events.list", "instance:inspect"],
       ["audit_activities.list", "instance:inspect"],
       ["usage.get_summary", "instance:inspect"],
