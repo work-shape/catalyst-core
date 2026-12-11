@@ -42,6 +42,9 @@ export const conversations = pgTable(
     collaborationWorkspaceId: text("collaboration_workspace_id"),
     createdByUserId: text("created_by_user_id"),
     createdByExternalUserId: text("created_by_external_user_id"),
+    // The personal API key that created the chat (RUN-OUT): a key reads no other. Set at insert
+    // only, never updated; null on a chat a person created in a session.
+    createdByKeyId: text("created_by_key_id"),
     visibility: text("visibility").$type<Conversation["visibility"]>().notNull(),
     title: text("title").notNull(),
     // When a person or their agent gave the title. The title job replaces none given.

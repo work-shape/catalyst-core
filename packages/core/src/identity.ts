@@ -179,6 +179,15 @@ export function callerPresence(identity: AuthenticatedIdentity): CallerPresence 
   return "person";
 }
 
+/**
+ * The id of the personal key a call is made for, as authenticated by it or rebuilt for it later
+ * (a run the key started): its delegated actor. Nothing for a call no key stands behind.
+ */
+export function personalApiKeyIdOf(actor: AuthenticatedIdentity): string | undefined {
+  if (isAuthenticatedServicePrincipal(actor)) return undefined;
+  return actor.delegatedActor?.kind === "api_key" ? actor.delegatedActor.id : undefined;
+}
+
 /** `callerPresence(identity) === "person"`, as a guard. */
 export function isPersonInOwnSession(
   identity: AuthenticatedIdentity

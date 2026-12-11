@@ -47,6 +47,32 @@ Each right is the key's own and is limited by its scope (`data_store.execute:<wo
 
 `workflow start` starts the published Workflow, which acts as its own technical account, and answers the run; follow it with `workflow run` and `workflow steps`. Its `--from` file is `{"input": {...}, "key": "<run key>"}`; both fields are optional. The Workflow must be turned on for outside clients. `data-store rows` prints one page; pass the `next` it printed to `--after` for the following page. `data-store query` and `knowledge-base query` take one read-only statement, with `$1`-style placeholders and `parameters` in a `--from` file (`{"sql": "...", "parameters": [1]}`); `knowledge-base query` also takes a named query, `{"query": "<name>", "parameters": {...}}`. `data-store insert` takes `{"table": "...", "rows": [{...}], "onConflict": "fail"}`, at most 1,000 rows. These calls are recorded like the same calls in the app, without the values.
 
+## Chat commands
+
+These start chats with an agent and read their answers, as you. A key reaches them only with the **Chats** level of Settings > API keys (German: **Chats**), which you tick by hand on a key over the whole instance: its scope is `conversation.start`. The key `catalyst setup` creates never carries it, and a key limited to a workspace cannot.
+
+```sh
+catalyst chat start --from start.json  # {"message":{"text":"Summarize the open items"},"idempotencyKey":"run-1"}
+catalyst chat show <conversation-id>
+catalyst chat send <conversation-id> --from message.json  # {"message":{"text":"And by owner?"},"idempotencyKey":"run-2"}
+catalyst chat cancel <conversation-id> <run-id>
+catalyst chat create --from chat.json  # {"title":"Month end"}
+```
+
+| Command | Calls | Needs on the key |
+| --- | --- | --- |
+| `chat create [--from <file\|->]` | `conversations.create` | `conversation.start` |
+| `chat start --from <file\|->` | `conversations.runs.create` | `conversation.start` |
+| `chat send <conversation-id> --from <file\|->` | `conversations.runs.start` | `conversation.start` |
+| `chat show <conversation-id>` | `conversations.thread.get` | `conversation.start` |
+| `chat cancel <conversation-id> <run-id>` | `conversations.runs.cancel` | `conversation.start` |
+
+A chat the key starts is yours: it appears in your chat list, its agent is one you may use (`agentName`, or the default), and it works with the rights you hold at that moment. The key reads back only the chats it started itself, not your other chats, another key's or one shared with you; any other is "not found". `chat start` creates the chat and sends its first message; its `conversation` field takes a `title` and a `collaborationWorkspaceId`, and a key starts no build and no chat about an asset (`subject`, `creationTarget`). `chat send` sends to a chat the key started once its last run ended; while one runs it is refused, and a key queues no follow-up. `chat show` prints the messages and the state of the run.
+
+To send files, create the chat, upload each file with `catalyst call conversations.draft_attachments.upload` and the input `{"params":{"conversationId":"<id>"},"file":"<path>"}`, then `chat send`: the message takes the uploaded files. `catalyst call conversations.files.get_content` and `conversations.artifacts.get_content` download a file or artifact of the chat. Answers and files the key reads are copied to the computer that holds the key.
+
+What the agent does in such a chat is narrower than in the app. It calls a tool of a Connection only where an admin turned on outside clients for that operation; any other Connection tool is not offered, and a call of one is refused without naming the Connection. It publishes nothing: a skill it writes waits as a change request. An action it must confirm waits in your Inbox; the key confirms or declines nothing, and neither lists nor decides anything in the Inbox. A key without the level is refused with exit code 1, and the refusal names `conversation.start`. The chat is recorded in the audit log as one you started, with the key that started it, without its content.
+
 ## Instance commands
 
 These read the instance and change nothing. A key reaches them only with the **instance level** of Settings > API keys (German: **Alle Arbeitsbereiche**), which you tick by hand for a key over the whole instance. The key `catalyst setup` creates never carries it, and a key limited to a workspace cannot. Every call acts as you, with the rights you hold at that moment, and the key never adds one: a right you lose is gone from the key, and you cannot issue a key with a right you do not hold.

@@ -41,6 +41,7 @@ import {
   instanceUrl,
   isCompleteConnectCode,
   personalKeyAccountOffer,
+  personalKeyConversationOffer,
   personalKeyHeldActionOffer,
   personalKeyInstanceOffer,
   personalKeyRequest,
@@ -66,6 +67,8 @@ interface KeyOffer {
   instanceActions: string[];
   /** The account and workspaces level, offered to everyone and never ticked in advance. */
   accountActions: string[];
+  /** The conversations of a key (RUN-OUT), offered to everyone and never ticked in advance. */
+  conversationActions?: string[];
   /**
    * The workspaces whose own assets the person holds a right on, each with what they hold
    * there: a key can be limited to one.
@@ -94,6 +97,7 @@ export function ApiKeysPage() {
     },
     instanceActions: personalKeyInstanceOffer(context),
     accountActions: personalKeyAccountOffer(context),
+    conversationActions: personalKeyConversationOffer(context),
     workspaces: personalKeyWorkspaceOffer(context),
     settled: !contextQuery.isPending
   };
@@ -224,6 +228,7 @@ function NewKeyDialog({
           everywhere={offer.everywhere}
           instanceActions={offer.instanceActions}
           accountActions={offer.accountActions}
+          conversationActions={offer.conversationActions ?? []}
           workspaces={offer.workspaces}
           onChange={(next) => {
             setDraft(next);

@@ -143,11 +143,17 @@ export interface ConnectionToolAccess {
    * call in the workspace (CONN-ACCESS-1): it is not available there, or it is not theirs to
    * use and no agent hands it on. A run withholds them from its model; its call would be
    * refused. Tools of personal Connections and own servers are left to their own offer.
+   *
+   * With `outside`, for a run a personal key started (RUN-OUT), every named tool of a Connection
+   * is unusable unless its operation is exposed to `outside` and the access itself, the key's
+   * scope with it, allows `connection.use`: no agent hands a tool on to a key, and a personal
+   * Connection or own server is never open to it. A call of one is refused, naming no Connection.
    */
   unusable(input: {
     toolNames: readonly string[];
     workspaceId: CollaborationWorkspaceId;
     access: ActorAccess;
+    outside?: boolean;
   }): Promise<string[]>;
 }
 
@@ -155,21 +161,50 @@ export function createConnectionToolAccess(
   deps: Pick<ConnectionOperationSourceDeps, "clientInstanceId" | "stores" | "connectorTypes">
 ): ConnectionToolAccess {
   return {
-    async unusable({ toolNames, workspaceId, access }) {
+    async unusable({ toolNames, workspaceId, access, outside = false }) {
       const listed = toolNames.flatMap((name) => {
         const parsed = parseConnectionOperationName(name);
-        return parsed ? [{ name, connection: parsed.connection }] : [];
+        return parsed ? [{ name, ...parsed }] : [];
       });
       if (listed.length === 0) return [];
       const wanted = new Set(listed.map((entry) => entry.connection));
       const refused = new Set<string>();
+      // For a key's run, the operations exposed to outside clients, by Connection; a Connection
+      // that is not read, and so not here, keeps every tool of it unusable.
+      const openToOutside = new Map<string, ReadonlySet<string>>();
       for (const connection of await readConnections(deps)) {
-        if (!wanted.has(connection.config.name) || !isSharedAccount(connection)) continue;
+        if (!wanted.has(connection.config.name)) continue;
+        if (outside) {
+          if (
+            !isSharedAccount(connection) ||
+            !(await availableWhereCalled(deps, connection, workspaceId)) ||
+            !access.authorize(CONNECTION_ACTIONS.use, connectionResourceOf(connection)).allowed
+          ) {
+            refused.add(connection.config.name);
+            continue;
+          }
+          openToOutside.set(
+            connection.config.name,
+            new Set(
+              connection.config.operations
+                .filter((operation) => operation.exposure.includes("outside"))
+                .map((operation) => operation.name)
+            )
+          );
+          continue;
+        }
+        if (!isSharedAccount(connection)) continue;
         if (!(await usableBy(deps, connection, workspaceId, access))) {
           refused.add(connection.config.name);
         }
       }
-      return listed.filter((entry) => refused.has(entry.connection)).map((entry) => entry.name);
+      return listed
+        .filter(
+          (entry) =>
+            refused.has(entry.connection) ||
+            (outside && openToOutside.get(entry.connection)?.has(entry.operation) !== true)
+        )
+        .map((entry) => entry.name);
     }
   };
 }

@@ -35,7 +35,9 @@ const KEY_OPERATION_SCOPES = new Set([
   "instance:inspect",
   // The account and workspaces level (CLI-PARITY-5): the own account, the Shared Workspaces.
   "account:manage",
-  "workspaces:manage"
+  "workspaces:manage",
+  // The conversations of a key (RUN-OUT): chats it starts, and reads back only its own.
+  "conversation_runs:start"
 ]);
 
 function isTestOperation(name: string): name is TestOperationName {

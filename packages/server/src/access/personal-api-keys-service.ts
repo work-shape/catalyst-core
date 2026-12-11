@@ -11,7 +11,7 @@ import {
   callerPresence,
   isAuthenticatedServicePrincipal,
   isPersonInOwnSession,
-  isPersonalApiKeyAccountLevelAction,
+  isPersonalApiKeyGrantlessAction,
   normalizeUserCode,
   requirePersonalApiKeyExpiry,
   requirePersonalApiKeyScopes,
@@ -346,8 +346,9 @@ export class PersonalApiKeysWorkflow {
       const written = fields.scopes[index] ?? "";
       // The account and workspaces level is no right a grant gives: every person changes their
       // own account, and what they may do in a workspace is their role there, asked at each
-      // call by the checks of the screen.
-      if (isPersonalApiKeyAccountLevelAction(scope.action)) {
+      // call by the checks of the screen. Nor is starting conversations (RUN-OUT): every person
+      // converses, and the agents they may use are asked at each start.
+      if (isPersonalApiKeyGrantlessAction(scope.action)) {
         kept.push(written);
         return;
       }

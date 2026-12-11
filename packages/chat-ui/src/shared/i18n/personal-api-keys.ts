@@ -46,6 +46,12 @@ export const personalApiKeys = defineTranslations({
       "Change your name, language, what Enter does while an answer runs and your model preference, and revoke your keys",
     "personalApiKeys.workspacesManage":
       "Create, change and delete workspaces, and manage their members and requests",
+    "personalApiKeys.conversationLevel": "Chats",
+    "personalApiKeys.conversationLevelHint":
+      "Lets the key start chats with the agents you may use and send them messages and files, as you. It reads back only the chats it started. Confirmations wait in your Inbox; the key never confirms one. Its agent publishes nothing and uses a Connection only where an admin opened it to outside clients. Not on a key limited to a workspace. The key that catalyst setup creates never has it.",
+    "personalApiKeys.conversationStart": "Start chats and agent runs and read back their answers",
+    "personalApiKeys.conversationStartCopies":
+      "The agent's answers and files are copied to the computer that holds the key.",
     "personalApiKeys.workspace": "Limit to a workspace",
     "personalApiKeys.workspaceHint":
       "The key then reaches only what this workspace owns. Everywhere: wherever you hold the chosen rights.",
@@ -129,6 +135,12 @@ export const personalApiKeys = defineTranslations({
       "Deinen Namen, deine Sprache, was Enter während einer Antwort tut, und deine Modellwahl ändern und deine Schlüssel widerrufen",
     "personalApiKeys.workspacesManage":
       "Arbeitsbereiche anlegen, ändern und löschen, ihre Mitglieder und Anfragen verwalten",
+    "personalApiKeys.conversationLevel": "Chats",
+    "personalApiKeys.conversationLevelHint":
+      "Erlaubt dem Schlüssel, als du Chats mit den Agenten zu starten, die du verwenden darfst, und ihnen Nachrichten und Dateien zu senden. Er liest nur die Chats, die er selbst gestartet hat. Bestätigungen warten in deiner Inbox; der Schlüssel bestätigt nie selbst. Sein Agent veröffentlicht nichts und nutzt eine Verbindung nur, wo ein Admin sie für externe Clients geöffnet hat. Nicht bei einem Schlüssel, der auf einen Arbeitsbereich begrenzt ist. Der Schlüssel, den catalyst setup anlegt, hat es nie.",
+    "personalApiKeys.conversationStart": "Chats und Agentenläufe starten und ihre Antworten lesen",
+    "personalApiKeys.conversationStartCopies":
+      "Die Antworten und Dateien des Agenten werden auf den Computer kopiert, auf dem der Schlüssel liegt.",
     "personalApiKeys.workspace": "Auf einen Arbeitsbereich begrenzen",
     "personalApiKeys.workspaceHint":
       "Der Schlüssel erreicht dann nur, was diesem Arbeitsbereich gehört. Überall: überall, wo du die gewählten Berechtigungen hast.",

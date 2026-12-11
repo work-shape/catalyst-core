@@ -33,6 +33,7 @@ import {
   moduleOffError,
   getSubjectUserId,
   isAppError,
+  personalApiKeyIdOf,
   readToolResultMetadata
 } from "@work-shape/catalyst-core";
 import { PLATFORM_ASSET_TOOLS } from "@work-shape/catalyst-tool-execution";
@@ -162,6 +163,15 @@ export class ConversationWorkflow {
     command: CreateConversationCommand
   ): Promise<Conversation> {
     const subjectUserId = getSubjectUserId(user);
+    const keyId = personalApiKeyIdOf(user);
+    // A key starts plain chats (RUN-OUT): no build, no chat about an asset or an App's draft.
+    if (keyId !== undefined && (command.subject || command.creationTarget)) {
+      throw new AppError(
+        "VALIDATION_FAILED",
+        "An API key starts a chat without subject or creationTarget: a build or a chat about an asset is started in Catalyst",
+        { reason: "outside_key_chat" }
+      );
+    }
     const { workspace, member } = await this.workspaceToWorkIn(
       user,
       command.collaborationWorkspaceId
@@ -181,6 +191,8 @@ export class ConversationWorkflow {
       collaborationWorkspaceId: workspace.id,
       createdByUserId: subjectUserId,
       createdByExternalUserId: user.externalUserId,
+      // A key reads back only the conversations it created itself (RUN-OUT).
+      ...(keyId === undefined ? {} : { createdByKeyId: keyId }),
       // The transcript of a conversation about an asset holds the asset's definition, and a
       // member of the workspace need not hold the read right on it: it is its creator's alone,
       // as every conversation of a holder of a bundle who is no member is.

@@ -154,17 +154,17 @@ describe("CHAT-SHARE-1: named people on a private chat", () => {
 
   it("is the person's own step in their own session: a key, an embedding host and a service are refused, and no agent tool shares", async () => {
     const { app, ids, conversationId } = await createFixture();
-    for (const via of ["key", "embed"] as const) {
-      const refused = await share(app, conversationId, ids.named, "creator", via);
-      expect(refused.statusCode, via).toBe(403);
-      expect(reasonOf(refused), via).toBe("share_first_party_only");
-      const candidates = await app.call(
-        "conversations.share_candidates",
-        { params: { conversationId } },
-        as("creator", via)
-      );
-      expect(reasonOf(candidates), via).toBe("share_first_party_only");
-    }
+    const refused = await share(app, conversationId, ids.named, "creator", "embed");
+    expect(refused.statusCode).toBe(403);
+    expect(reasonOf(refused)).toBe("share_first_party_only");
+    const candidates = await app.call(
+      "conversations.share_candidates",
+      { params: { conversationId } },
+      as("creator", "embed")
+    );
+    expect(reasonOf(candidates)).toBe("share_first_party_only");
+    // A key reaches no chat it did not start itself (RUN-OUT): the chat reads as missing.
+    expect((await share(app, conversationId, ids.named, "creator", "key")).statusCode).toBe(404);
     const service = await share(app, conversationId, ids.named, "creator", "service");
     expect(service.statusCode).toBe(403);
     expect(
@@ -195,7 +195,7 @@ describe("CHAT-SHARE-1: named people on a private chat", () => {
       const refused = await app.call(
         "conversations.remove_person",
         { params: { conversationId, userId } },
-        as(actor, "key")
+        as(actor, "embed")
       );
       expect(reasonOf(refused), actor).toBe("share_first_party_only");
     }

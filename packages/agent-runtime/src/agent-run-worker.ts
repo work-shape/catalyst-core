@@ -526,7 +526,7 @@ async function executeClaimedRun(
         ...(run.workflowStepRunId ? { workflowAgent: true } : {}),
         ...(run.authorization?.personalConnectionsAllowed === true ? { firstPartyRun: true } : {}),
         ...(workflowDraft ? { workflowDraft } : {}),
-        ...(!run.parentRunId && (scheduled || options.unattended?.(run))
+        ...(!run.parentRunId && (scheduled || startedByKey(run) || options.unattended?.(run))
           ? { unattended: true }
           : {})
       };
@@ -878,6 +878,14 @@ function workflowAgentOf(options: AgentRunJobsOptions, run: AgentRun) {
   if (!options.loadWorkflowAgent)
     throw new AppError("NOT_FOUND", "Workflow agent definition is unavailable");
   return options.loadWorkflowAgent(run);
+}
+
+/**
+ * Whether a person's personal key started the run (RUN-OUT): nobody watches it in a session, so
+ * a confirmation its calls ask waits in its person's Inbox, and the key never decides one.
+ */
+function startedByKey(run: AgentRun): boolean {
+  return !run.workflowStepRunId && run.authorization?.delegatedActor?.kind === "api_key";
 }
 
 function requireAuthorization(run: AgentRun, user: AuthenticatedUser) {

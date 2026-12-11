@@ -135,6 +135,7 @@ async function insertConversation(
       collaborationWorkspaceId: input.collaborationWorkspaceId,
       createdByUserId: input.createdByUserId,
       createdByExternalUserId: input.createdByExternalUserId,
+      ...(input.createdByKeyId ? { createdByKeyId: input.createdByKeyId } : {}),
       visibility: input.visibility,
       title: input.title,
       status: "active",

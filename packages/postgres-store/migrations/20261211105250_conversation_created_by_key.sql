@@ -1,0 +1,1 @@
+ALTER TABLE "conversations" ADD COLUMN "created_by_key_id" text;

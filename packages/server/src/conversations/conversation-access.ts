@@ -1,10 +1,12 @@
 import {
   AppError,
   asUserId,
+  callerPresence,
   getSubjectUserId,
   inProjectAudience,
   isAppError,
   isAuthenticatedServicePrincipal,
+  personalApiKeyIdOf,
   type AuthenticatedIdentity,
   type AuthenticatedUser,
   type CollaborationWorkspace,
@@ -88,6 +90,15 @@ async function reachOf(
     }
     const { outside } = await reachOf(options, conversation.parentConversationId, user);
     return { conversation, outside };
+  }
+  // A personal key reaches the conversations it created itself and no other (RUN-OUT): not its
+  // person's own, not another key's and not one shared with its person. So does every call of a
+  // run the key started, the run's tools included. Then its person's own reach is asked too.
+  if (callerPresence(user) === "personal_key") {
+    const keyId = personalApiKeyIdOf(user);
+    if (keyId === undefined || conversation.createdByKeyId !== keyId) {
+      throw new AppError("NOT_FOUND", "Conversation is not available");
+    }
   }
   const userId = getSubjectUserId(user);
   let member: boolean;

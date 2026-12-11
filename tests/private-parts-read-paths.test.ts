@@ -222,9 +222,10 @@ describe("SPC-3a: private parts in a chat others read", () => {
     expect((await decide(app, conversationId, shared.partId, "share", "named")).statusCode).toBe(
       404
     );
+    // A key reaches no chat it did not start itself (RUN-OUT), so it reads this one as missing.
     expect(
       (await decide(app, conversationId, shared.partId, "share", "creator", "key")).statusCode
-    ).toBe(403);
+    ).toBe(404);
     expect((await decide(app, conversationId, shared.partId, "share", "creator")).statusCode).toBe(
       200
     );

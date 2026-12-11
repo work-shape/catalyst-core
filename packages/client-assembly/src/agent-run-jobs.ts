@@ -30,7 +30,7 @@ import {
   PENDING_ATTACHMENT_STATUSES,
   createAuthorizer,
   isAgentAvailableInWorkspace,
-  operationScopesOfPersonalApiKey,
+  operationScopesOfPersonalApiKeyRun,
   usablePersonalApiKey,
   type AgentRun,
   type AttachmentManifest,
@@ -240,7 +240,8 @@ async function loadCurrentUser(
       ? {
           delegatedActor,
           keyScopes: key.scopes,
-          scopes: operationScopesOfPersonalApiKey(key.scopes, key.createdAt)
+          // A run a key started publishes nothing (RUN-OUT).
+          scopes: operationScopesOfPersonalApiKeyRun(key.scopes, key.createdAt)
         }
       : {})
   };
