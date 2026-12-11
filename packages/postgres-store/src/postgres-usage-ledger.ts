@@ -54,6 +54,7 @@ import {
   type CounterScope,
   type LockedCounter
 } from "./postgres-usage-counters";
+import { usageCostCorrectionOperations } from "./postgres-usage-corrections";
 import { spendLimitOperations } from "./postgres-usage-limits";
 import {
   readModelUsageMaintenance,
@@ -723,6 +724,7 @@ async function reconcileLocked(
 
 export const usageOperations = {
   ...spendLimitOperations,
+  ...usageCostCorrectionOperations,
   appendModelUsageEvent,
   admitModelUsageEvent,
   settleModelUsageEvent,

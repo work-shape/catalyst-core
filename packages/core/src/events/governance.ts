@@ -43,6 +43,43 @@ export const governanceEvents = {
     audited: true,
     phases: ["after"]
   },
+  // A superadmin added a usage cost correction to a month (ADR-0035): its id, the month, the
+  // signed amount and its currency. Never the reason the customer reads.
+  "governance.usage_cost_correction_added": {
+    name: "governance.usage_cost_correction_added",
+    subject: "instance",
+    legacy: false,
+    audited: true,
+    phases: ["after"],
+    payload: {
+      type: "object",
+      additionalProperties: false,
+      required: ["correctionId", "month", "amountMicros", "currency"],
+      properties: {
+        correctionId: { type: "string" },
+        month: { type: "string" },
+        amountMicros: { type: "integer" },
+        currency: { type: "string" }
+      }
+    }
+  },
+  // A superadmin voided a usage cost correction: its id and month. The row stays.
+  "governance.usage_cost_correction_voided": {
+    name: "governance.usage_cost_correction_voided",
+    subject: "instance",
+    legacy: false,
+    audited: true,
+    phases: ["after"],
+    payload: {
+      type: "object",
+      additionalProperties: false,
+      required: ["correctionId", "month"],
+      properties: {
+        correctionId: { type: "string" },
+        month: { type: "string" }
+      }
+    }
+  },
   // The usage of named people was opened (LU-3, limits spec 3.4): the Users view of the
   // instance or the members of one workspace, and the month. No figure and no name of anyone
   // shown.

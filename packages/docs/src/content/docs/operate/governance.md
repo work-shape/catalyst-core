@@ -99,6 +99,12 @@ A cost that cannot be settled, such as one whose provider reported no cached tok
 
 The Usage page lists the caller and the provider with its region for the recent calls. Its sums are read from daily sums that are kept as each call ends. The summary of the API also answers `attributedUsage`: the last 30 days by day, model, provider, region and purpose or agent.
 
+### Usage cost corrections
+
+Where the provider's bill for a month differs from what the rate card settled per call, for example by cache-write charges the provider does not report per call, a superadmin records the difference as a correction: Settings > Instance > Usage, Overview, Monthly history, "Add correction". It takes the month, a signed amount in the rate card's currency (below zero lowers the month) and a reason that everyone who sees usage reads. The API call is `usage.corrections.add`, `POST /api/v1/instance/usage/corrections` with `{ "month": "2026-11", "amountMicros": 2500000, "reason": "..." }`; only a superadmin in person may call it.
+
+The monthly history shows each correction as a line under its month, and the month's billable total includes it. A month with an incomplete call stays incomplete. A wrong correction is voided ("Void", or `usage.corrections.void`): it leaves the total and its record stays; nothing is edited or deleted. Corrections count against no spend budget or limit and change no usage record. The summary answers each month's `corrections` and `billableTotalMicros`; it never names who added a correction. Adding and voiding are audit events with the correction's id, month and amount, never the reason. The rows are in the table `usage_cost_corrections`: an invoice sums per month the settled cost of the usage records and `amount_micros` of the rows whose `voided_at` is empty.
+
 ### What stays after a deletion
 
 Usage records are the accounting of the instance and are kept. When an account is deleted, the user is removed from its usage records together with the conversation id, the agent run id, the operation id and the correlation id. A call that ends or is recorded after the account is gone is written without them. The amounts, the model, the provider and the agent or purpose stay. When a workspace is deleted, the workspace is removed from its usage records and the amounts stay.

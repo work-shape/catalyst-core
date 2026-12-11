@@ -28,6 +28,7 @@ import {
   type ModelUsageWindowSummary,
   type UsageBudgetConfig,
   type UsageCostConfig,
+  type UsageCostCorrection,
   type UsageCostRecord,
   type UsageRateCardConfig,
   type UsageRateCardTokenRatesConfig,
@@ -94,7 +95,20 @@ export interface SafeCostedModelUsageDailyBucket extends SafeCostedModelUsageWin
 
 export interface SafeCostedModelUsageMonthlyBucket extends SafeCostedModelUsageWindowSummary {
   month: string;
+  /** The usage cost corrections of the month that are not voided, oldest first (ADR-0035). */
+  corrections: SafeUsageCostCorrection[];
+  /**
+   * What the month is billed: the settled cost of its events plus its corrections. Absent while
+   * that cost is not whole, or where a correction is in another currency than the events.
+   */
+  billableTotalMicros?: number;
 }
+
+/** A usage cost correction as the customer reads it: never who added it. */
+export type SafeUsageCostCorrection = Pick<
+  UsageCostCorrection,
+  "id" | "month" | "amountMicros" | "currency" | "reason" | "createdAt"
+>;
 
 /** What one purpose or one agent used of one model on one day. */
 export interface SafeCostedModelUsageAttributionGroup
@@ -360,28 +374,30 @@ export class ModelUsageGovernance implements ModelUsageRecorder {
   }): Promise<SafeUsageSummary> {
     const now = input.now ?? new Date();
     const { todayStart, currentMonthStart } = createModelUsageWindowBounds(now);
-    const [history, recent, recentEvents, budgetSpend, stored, activity] = await Promise.all([
-      this.store.summarizeModelUsageHistory({ clientInstanceId: input.clientInstanceId }),
-      this.store.summarizeRecentModelUsage({
-        clientInstanceId: input.clientInstanceId,
-        from: utcDayStart(now, 1 - DAILY_USAGE_BUCKET_COUNT).toISOString()
-      }),
-      this.store.listModelUsageEvents({
-        clientInstanceId: input.clientInstanceId,
-        limit: RECENT_EVENT_COUNT
-      }),
-      this.store.summarizeModelUsageBudget({
-        clientInstanceId: input.clientInstanceId,
-        todayStart,
-        currentMonthStart
-      }),
-      this.store.readSpendLimits({ clientInstanceId: input.clientInstanceId }),
-      this.store.countUsageActivity({
-        clientInstanceId: input.clientInstanceId,
-        from: currentMonthStart,
-        to: utcMonthStart(new Date(currentMonthStart), 1).toISOString()
-      })
-    ]);
+    const [history, recent, recentEvents, budgetSpend, stored, activity, corrections] =
+      await Promise.all([
+        this.store.summarizeModelUsageHistory({ clientInstanceId: input.clientInstanceId }),
+        this.store.summarizeRecentModelUsage({
+          clientInstanceId: input.clientInstanceId,
+          from: utcDayStart(now, 1 - DAILY_USAGE_BUCKET_COUNT).toISOString()
+        }),
+        this.store.listModelUsageEvents({
+          clientInstanceId: input.clientInstanceId,
+          limit: RECENT_EVENT_COUNT
+        }),
+        this.store.summarizeModelUsageBudget({
+          clientInstanceId: input.clientInstanceId,
+          todayStart,
+          currentMonthStart
+        }),
+        this.store.readSpendLimits({ clientInstanceId: input.clientInstanceId }),
+        this.store.countUsageActivity({
+          clientInstanceId: input.clientInstanceId,
+          from: currentMonthStart,
+          to: utcMonthStart(new Date(currentMonthStart), 1).toISOString()
+        }),
+        this.store.listUsageCostCorrections({ clientInstanceId: input.clientInstanceId })
+      ]);
     const workspaceIds = [
       ...new Set(recentEvents.flatMap((event) => event.collaborationWorkspaceId ?? []))
     ];
@@ -412,20 +428,29 @@ export class ModelUsageGovernance implements ModelUsageRecorder {
         ...costed(days.get(date), start, utcDayStart(now, offset + 1).toISOString())
       });
     }
-    // From the month of the first event to this one, months without an event included.
-    const firstMonth = history.months[0]?.month ?? currentMonthStart.slice(0, 7);
+    // From the month of the first event or correction to this one, months without either
+    // included.
+    const firstMonth =
+      [history.months[0]?.month, corrections[0]?.month, currentMonthStart.slice(0, 7)]
+        .filter((month): month is string => month !== undefined)
+        .sort()[0] ?? currentMonthStart.slice(0, 7);
     const firstMonthStart = new Date(`${firstMonth}-01T00:00:00.000Z`);
     const monthlyUsage: SafeCostedModelUsageMonthlyBucket[] = [];
     for (let offset = 0; utcMonthStart(firstMonthStart, offset) <= now; offset += 1) {
       const start = utcMonthStart(firstMonthStart, offset).toISOString();
       const month = start.slice(0, 7);
+      const window = costed(
+        months.get(month),
+        start,
+        utcMonthStart(firstMonthStart, offset + 1).toISOString()
+      );
+      const ofMonth = corrections.filter((correction) => correction.month === month);
+      const billableTotalMicros = correctedTotal(window.cost, ofMonth);
       monthlyUsage.push({
         month,
-        ...costed(
-          months.get(month),
-          start,
-          utcMonthStart(firstMonthStart, offset + 1).toISOString()
-        )
+        ...window,
+        corrections: ofMonth.map(toSafeCorrection),
+        ...(billableTotalMicros === undefined ? {} : { billableTotalMicros })
       });
     }
 
@@ -1094,6 +1119,33 @@ function toSafeWindow(
       settledWebSearchCallCount: totals.settledWebSearchCallCount,
       incompleteWebSearchCallCount: totals.webSearchCallCount - totals.settledWebSearchCallCount
     }
+  };
+}
+
+/**
+ * A month's settled event cost plus its corrections, where the cost is whole and every
+ * correction is in its currency. A month without events has its rate card's currency.
+ */
+function correctedTotal(
+  cost: SafeModelUsageBillableCostSummary,
+  corrections: readonly UsageCostCorrection[]
+): number | undefined {
+  if (!cost.complete || cost.billableCostMicros === undefined) return undefined;
+  if (corrections.some((correction) => correction.currency !== cost.currency)) return undefined;
+  return corrections.reduce(
+    (total, correction) => total + correction.amountMicros,
+    cost.billableCostMicros
+  );
+}
+
+function toSafeCorrection(correction: UsageCostCorrection): SafeUsageCostCorrection {
+  return {
+    id: correction.id,
+    month: correction.month,
+    amountMicros: correction.amountMicros,
+    currency: correction.currency,
+    reason: correction.reason,
+    createdAt: correction.createdAt
   };
 }
 

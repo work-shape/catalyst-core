@@ -3,7 +3,11 @@ import {
   usePlatformContextQuery,
   useWorkspaceUsageQuery
 } from "../../../shared/api/workspace-queries";
-import { useUsageBreakdownQuery, useUsageUsersQuery } from "../../../shared/api/usage-reports";
+import {
+  useUsageBreakdownQuery,
+  useUsageCorrectionMutations,
+  useUsageUsersQuery
+} from "../../../shared/api/usage-reports";
 import {
   UsageBreakdownPanel,
   usageBreakdownFilter,
@@ -11,6 +15,7 @@ import {
   type UsageBreakdownState
 } from "../../control-plane/usage-breakdown";
 import { UsageUsersPanel, usageMonths } from "../../control-plane/usage-people";
+import type { UsageCorrectionActions } from "../../control-plane/usage-corrections";
 import { UsageView, type UsageTab } from "../../control-plane/usage-view";
 import { useTranslation } from "../../../shared/i18n";
 import { apiErrorMessage } from "../../../shared/workspace-utils";
@@ -34,6 +39,24 @@ export function UsagePage() {
   const error = usageQuery.error;
   const agentLabel = (agentName: string) =>
     config.agents.find((agent) => agent.name === agentName)?.displayName;
+  const correctionMutations = useUsageCorrectionMutations({
+    heldMessage: t("usageReports.correctionFailed")
+  });
+  // Usage cost corrections are a superadmin's (ADR-0035); everyone else reads them.
+  const corrections: UsageCorrectionActions | undefined = user.roles.includes("superadmin")
+    ? {
+        add: (input) =>
+          correctionMutations.add.mutateAsync(input).then(
+            () => undefined,
+            () => t("usageReports.correctionFailed")
+          ),
+        void: (correctionId) =>
+          correctionMutations.remove.mutateAsync(correctionId).then(
+            () => undefined,
+            () => t("usageReports.voidCorrectionFailed")
+          )
+      }
+    : undefined;
 
   return (
     <UsageView
@@ -44,6 +67,7 @@ export function UsagePage() {
       agentLabel={agentLabel}
       tab={tab}
       onTabChange={setTab}
+      {...(corrections === undefined ? {} : { corrections })}
       breakdown={
         <InstanceBreakdown state={breakdown} onStateChange={setBreakdown} agentLabel={agentLabel} />
       }

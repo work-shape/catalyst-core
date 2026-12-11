@@ -76,7 +76,32 @@ export const usageReports = defineTranslations({
     "usageReports.unusedAgents": "Not used in this period: {names}.",
     "usageReports.downloadCsv": "Download CSV",
     "usageReports.today": "Today: {amount}",
-    "usageReports.workspaceLimit": "Limit of this workspace"
+    "usageReports.workspaceLimit": "Limit of this workspace",
+    "usageReports.correction": "Correction",
+    "usageReports.correctionAdded": "Added {date}",
+    "usageReports.monthUsageCost": "Usage {amount}",
+    "usageReports.correctionsNote":
+      "A correction brings a month in line with the provider's bill. It counts against no spend limit.",
+    "usageReports.addCorrection": "Add correction",
+    "usageReports.addCorrectionTitle": "Add a cost correction",
+    "usageReports.addCorrectionDescription":
+      "An amount added to the month's billable total, below zero to lower it. Everyone who sees usage reads it with its reason.",
+    "usageReports.correctionMonth": "Month",
+    "usageReports.correctionAmount": "Amount in {currency}",
+    "usageReports.correctionAmountHint": "Below zero lowers the month, such as -12.50.",
+    "usageReports.correctionAmountInvalid":
+      "Enter an amount other than 0, such as 12.50 or -12.50.",
+    "usageReports.correctionReason": "Reason",
+    "usageReports.correctionReasonHint": "Shown with the amount to everyone who sees usage.",
+    "usageReports.correctionReasonMissing": "Say why the month is corrected.",
+    "usageReports.correctionFailed": "The correction was not saved. Try again.",
+    "usageReports.voidCorrection": "Void",
+    "usageReports.voidCorrectionLabel": "Void the correction {amount}",
+    "usageReports.voidCorrectionTitle": "Void this correction?",
+    "usageReports.voidCorrectionBody":
+      "{amount} leaves the billable total of {month}. Its record stays; to restore it, add it again.",
+    "usageReports.voidCorrectionConfirm": "Void correction",
+    "usageReports.voidCorrectionFailed": "The correction was not voided. Try again."
   },
   de: {
     "usageReports.tabs": "Nutzungsansichten",
@@ -151,6 +176,31 @@ export const usageReports = defineTranslations({
     "usageReports.unusedAgents": "In diesem Zeitraum nicht genutzt: {names}.",
     "usageReports.downloadCsv": "CSV herunterladen",
     "usageReports.today": "Heute: {amount}",
-    "usageReports.workspaceLimit": "Limit dieses Arbeitsbereichs"
+    "usageReports.workspaceLimit": "Limit dieses Arbeitsbereichs",
+    "usageReports.correction": "Korrektur",
+    "usageReports.correctionAdded": "Erfasst am {date}",
+    "usageReports.monthUsageCost": "Nutzung {amount}",
+    "usageReports.correctionsNote":
+      "Eine Korrektur gleicht einen Monat an die Rechnung des Anbieters an. Sie zählt auf kein Ausgabenlimit.",
+    "usageReports.addCorrection": "Korrektur erfassen",
+    "usageReports.addCorrectionTitle": "Kostenkorrektur erfassen",
+    "usageReports.addCorrectionDescription":
+      "Ein Betrag, der zu den Kosten des Monats kommt, unter null senkt er sie. Alle, die die Nutzung sehen, lesen ihn mit seinem Grund.",
+    "usageReports.correctionMonth": "Monat",
+    "usageReports.correctionAmount": "Betrag in {currency}",
+    "usageReports.correctionAmountHint": "Unter null senkt den Monat, etwa -12,50.",
+    "usageReports.correctionAmountInvalid":
+      "Gib einen Betrag ungleich 0 ein, etwa 12,50 oder -12,50.",
+    "usageReports.correctionReason": "Grund",
+    "usageReports.correctionReasonHint": "Steht beim Betrag, für alle, die die Nutzung sehen.",
+    "usageReports.correctionReasonMissing": "Sag, warum der Monat korrigiert wird.",
+    "usageReports.correctionFailed": "Die Korrektur wurde nicht gespeichert. Versuche es erneut.",
+    "usageReports.voidCorrection": "Stornieren",
+    "usageReports.voidCorrectionLabel": "Korrektur {amount} stornieren",
+    "usageReports.voidCorrectionTitle": "Diese Korrektur stornieren?",
+    "usageReports.voidCorrectionBody":
+      "{amount} fällt aus den Kosten für {month} heraus. Der Eintrag bleibt erhalten; um ihn wiederherzustellen, erfasse ihn neu.",
+    "usageReports.voidCorrectionConfirm": "Korrektur stornieren",
+    "usageReports.voidCorrectionFailed": "Die Korrektur wurde nicht storniert. Versuche es erneut."
   }
 });
