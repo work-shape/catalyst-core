@@ -93,7 +93,8 @@ export function SubagentHeadStatus({ route }: { route: SubagentThreadRoute }) {
     rootConversationId: route.conversationId,
     threadId: subagent?.threadId,
     runId: subagent?.runId,
-    active: active && subagent !== undefined
+    active: active && subagent !== undefined,
+    queued: state === "queued"
   });
   if (!subagent) {
     return null;
@@ -112,7 +113,7 @@ export function SubagentHeadStatus({ route }: { route: SubagentThreadRoute }) {
           {t(subagentStateLabel(state))}
         </Badge>
       </FloatingControl>
-      {state === "running" ? (
+      {state === "running" || state === "queued" ? (
         <FloatingControl>
           <Button
             size="sm"

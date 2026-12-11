@@ -193,7 +193,7 @@ function subagentCountsLine(
  * One subagent as a row, in the line of its run and in the Resources panel: an icon for its
  * state, its task in one line, and a quiet line with the state, how long it ran, how many
  * actions it ran, its agent and its model. The row opens the subagent's thread; while it runs
- * it has a small Stop.
+ * or waits for a free slot it has a small Stop.
  */
 export function SubagentRow({
   subagent,
@@ -213,7 +213,8 @@ export function SubagentRow({
     rootConversationId,
     threadId: subagent?.threadId,
     runId: subagent?.runId,
-    active: active && subagent !== undefined
+    active: active && subagent !== undefined,
+    queued: state === "queued"
   });
   const actions = useSubagentActionCount({ threadId: subagent?.threadId, runId: subagent?.runId });
   const now = useNow(active && subagent !== undefined);
@@ -268,7 +269,7 @@ export function SubagentRow({
         </Fragment>
       ))}
       {...(subagent && openThread ? { onClick: () => openThread(subagent.threadId) } : {})}
-      {...(subagent && state === "running"
+      {...(subagent && (state === "running" || state === "queued")
         ? {
             actions: (
               <IconButton

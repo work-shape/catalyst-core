@@ -25,9 +25,9 @@ import {
   WorkspaceApiClientProvider
 } from "./support/chat-ui";
 
-// A picture sent with a message is a button: a click opens it in the preview panel beside the
-// chat, the same file view the Resources panel and a file chip of the message open. Its name
-// says what it does in the reader's language.
+// A picture sent with a message is a button: a click opens it in the viewer of the message's
+// pictures. Its name says what it does in the reader's language. Several files of one message
+// make one block that counts them all, the pictures as small thumbnails.
 
 const API = "https://api.example.test";
 // The 8-byte PNG signature and an IHDR start: enough to be served as a PNG.
@@ -124,35 +124,35 @@ function Thread({ messages }: { messages: Message[] }) {
   );
 }
 
-/** A sent message with one picture attached, as a saved conversation holds it. */
-const sent: Message = {
-  id: "msg_photo",
-  conversationId: "conv_1",
-  clientInstanceId: "client_test",
-  role: "user",
-  text: "Look at this",
-  createdAt: "2026-10-27T09:00:00.000Z",
-  metadata: {
-    agentRuntime: {
-      version: 1,
-      kind: "user_message",
-      attachmentManifest: {
+/** A sent message with these files attached, as a saved conversation holds it. */
+function sentWith(files: readonly { name: string; mimeType: string }[]): Message {
+  return {
+    id: "msg_photo",
+    conversationId: "conv_1",
+    clientInstanceId: "client_test",
+    role: "user",
+    text: "Look at this",
+    createdAt: "2026-10-27T09:00:00.000Z",
+    metadata: {
+      agentRuntime: {
         version: 1,
-        attachments: [
-          {
-            fileId: "file_photo",
-            attachmentId: "att_file_photo",
-            filename: "photo.png",
-            mimeType: "image/png",
+        kind: "user_message",
+        attachmentManifest: {
+          version: 1,
+          attachments: files.map(({ name, mimeType }) => ({
+            fileId: `file_${name}`,
+            attachmentId: `att_file_${name}`,
+            filename: name,
+            mimeType,
             byteSize: PNG.length,
             status: "ready",
             readable: true
-          }
-        ]
+          }))
+        }
       }
     }
-  }
-};
+  };
+}
 
 function shell(child: ReactNode) {
   const locale = "en";
@@ -185,32 +185,72 @@ async function settle() {
   }
 }
 
-async function show() {
-  await act(async () => root.render(shell(createElement(Thread, { messages: [sent] }))));
+async function show(files: readonly { name: string; mimeType: string }[]) {
+  await act(async () => root.render(shell(createElement(Thread, { messages: [sentWith(files)] }))));
   await settle();
 }
 
-function panel(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('[data-testid="panel"]');
-}
+const png = (name: string) => ({ name, mimeType: "image/png" });
+const pdf = (name: string) => ({ name, mimeType: "application/pdf" });
 
 describe("a picture sent with a message", () => {
-  it("opens in the preview panel on a click, as the file view of that file", async () => {
-    await show();
+  it("opens in the viewer on a click, and is not opened in the preview panel", async () => {
+    await show([png("photo.png")]);
     const button = host.querySelector<HTMLButtonElement>(
       'button[aria-label="Open preview for photo.png"]'
     );
-    expect(panel()).toBeNull();
+    expect(host.querySelector("dialog")?.open).toBe(false);
     await act(async () => button?.click());
     await settle();
 
-    expect(panel()?.dataset.kind).toBe("file_preview");
-    expect(panel()?.dataset.title).toBe("photo.png");
-    expect(panel()?.querySelector("img")).not.toBeNull();
-    const urls = fetchMock.mock.calls.map(([input]) =>
-      String(input instanceof Request ? input.url : input)
+    const viewer = host.querySelector("dialog");
+    expect(viewer?.open).toBe(true);
+    expect(viewer?.querySelector("img")).not.toBeNull();
+    expect(viewer?.textContent).toContain("photo.png");
+    expect(document.querySelector('[data-testid="panel"]')).toBeNull();
+  });
+
+  it("makes one block with the other files: 3 pictures and 2 PDFs count 5, with 3 thumbnails", async () => {
+    await show([png("a.png"), pdf("one.pdf"), png("b.png"), png("c.png"), pdf("two.pdf")]);
+
+    const blocks = host.querySelectorAll("[data-attachment-block]");
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.textContent).toContain("5 files");
+    expect(blocks[0]?.querySelectorAll("[data-attachment-thumbnail]")).toHaveLength(3);
+    expect(blocks[0]?.textContent).toContain("one.pdf");
+    // No picture stands outside the block at full size.
+    expect(host.querySelectorAll("img")).toHaveLength(3);
+  });
+
+  it("shows a HEIC photo as a tile with its name that opens the file, not the viewer", async () => {
+    const heic = {
+      ...sourceFile,
+      resourceId: "resource_heic",
+      attachmentId: "att_file_photo.heic",
+      title: "photo.heic",
+      mimeType: "image/heic",
+      preview: { kind: "source_file", fileId: "file_photo.heic" },
+      download: { kind: "source_file", fileId: "file_photo.heic", filename: "photo.heic" }
+    };
+    fetchMock.mockImplementation(async (input) =>
+      String(input instanceof Request ? input.url : input).includes("/resources")
+        ? Response.json({ items: [sourceFile, heic] })
+        : new Response(PNG, { headers: { "content-type": "image/png" } })
     );
-    expect(urls.some((url) => url.includes("/conversations/conv_1/resources"))).toBe(true);
+    await show([png("a.png"), { name: "photo.heic", mimeType: "image/heic" }]);
+
+    const tile = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open preview for photo.heic"]'
+    );
+    expect(tile?.querySelector("img")).toBeNull();
+    expect(tile?.textContent).toContain("photo.heic");
+    await act(async () => tile?.click());
+    await settle();
+
+    expect(host.querySelector("dialog")?.open).toBe(false);
+    expect(document.querySelector<HTMLElement>('[data-testid="panel"]')?.dataset.kind).toBe(
+      "file_preview"
+    );
   });
 });
 
@@ -222,14 +262,14 @@ describe("sent message attachment grouping", () => {
     expect(planAttachmentGroup(17, true)).toEqual({ layout: "card", visible: 17, hidden: 0 });
   });
 
-  it("groups only the files so image attachments keep their thumbnails", () => {
+  it("tells pictures from other files, a picture without a browser preview included", () => {
     expect(
       partitionAttachments([
         { type: "file", name: "0. Fragebogen.pdf", contentType: "application/pdf" },
         { type: "image", name: "scan.png", contentType: "image/png" },
         { type: "document", name: "1. Datenschutz.pdf" },
-        { type: "file", name: "photo.jpeg" }
+        { type: "file", name: "photo.heic", contentType: "image/heic" }
       ])
-    ).toEqual({ images: [1], files: [0, 2, 3] });
+    ).toEqual({ images: [1, 3], files: [0, 2] });
   });
 });

@@ -75,6 +75,9 @@ export interface GalleryText
   noFileChosen: string;
   openThumbnail: string;
   thumbnailOpening: string;
+  moreThumbnails: string;
+  openLightbox: string;
+  lightboxLabel: string;
   dropFiles: string;
   chooseFolder: string;
   moreActions: string;
@@ -347,6 +350,9 @@ export const galleryText: Record<GalleryLanguage, GalleryText> = {
     noFileChosen: "No file chosen",
     openThumbnail: "Open preview for screenshot.png",
     thumbnailOpening: "Opening preview for screenshot.png",
+    moreThumbnails: "Show 4 more pictures",
+    openLightbox: "Open lightbox",
+    lightboxLabel: "Pictures",
     dropFiles: "Drop a folder or files here",
     chooseFolder: "Choose folder",
     moreActions: "More actions",
@@ -658,6 +664,9 @@ export const galleryText: Record<GalleryLanguage, GalleryText> = {
     noFileChosen: "Keine Datei ausgewählt",
     openThumbnail: "Vorschau für screenshot.png öffnen",
     thumbnailOpening: "Vorschau für screenshot.png wird geöffnet",
+    moreThumbnails: "4 weitere Bilder anzeigen",
+    openLightbox: "Lightbox öffnen",
+    lightboxLabel: "Bilder",
     dropFiles: "Ordner oder Dateien hier ablegen",
     chooseFolder: "Ordner auswählen",
     moreActions: "Weitere Aktionen",

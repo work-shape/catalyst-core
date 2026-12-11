@@ -92,18 +92,22 @@ export function useRefreshSubagents(): (conversationId: string) => void {
 
 /**
  * Follows a running subagent on its own stream, from where its thread stands, and reads the
- * conversation's subagents again when it ends. Its card and its row then show how it ended.
+ * conversation's subagents again when it ends, and when one that waited for a free slot
+ * started. Its card and its row then show how it stands.
  */
 export function useFollowSubagent(input: {
   rootConversationId: string | undefined;
   threadId: string | undefined;
   runId: string | undefined;
   active: boolean;
+  /** The conversation's subagents list it as waiting for a free slot. */
+  queued?: boolean;
 }): void {
   const { client, keys } = useInstance();
   const queryClient = useQueryClient();
   const refreshSubagents = useRefreshSubagents();
   const { rootConversationId, threadId, runId, active } = input;
+  const queued = input.queued === true;
   const thread = useWorkspaceThreadQuery({
     conversationId: threadId,
     enabled: active && Boolean(threadId)
@@ -114,10 +118,14 @@ export function useFollowSubagent(input: {
       ? snapshot?.activeRun?.projection.lastSequence
       : undefined;
   const endedBeforeRead = active && snapshot !== undefined && after === undefined;
+  // Listed as waiting for a slot, but a worker took it up before its thread was read.
+  const startedBeforeRead =
+    active && queued && after !== undefined && snapshot?.activeRun?.run.status !== "queued";
 
   useEffect(() => {
-    if (endedBeforeRead && rootConversationId) refreshSubagents(rootConversationId);
-  }, [endedBeforeRead, refreshSubagents, rootConversationId]);
+    if ((endedBeforeRead || startedBeforeRead) && rootConversationId)
+      refreshSubagents(rootConversationId);
+  }, [endedBeforeRead, refreshSubagents, rootConversationId, startedBeforeRead]);
 
   useEffect(() => {
     if (!active || !threadId || !runId || !rootConversationId || after === undefined) {
@@ -131,12 +139,18 @@ export function useFollowSubagent(input: {
       const abort = new AbortController();
       followedSubagents.set(runId, { followers: 1, abort });
       (async () => {
+        let waiting = queued;
         try {
           for await (const observation of client.conversations.runs.observe({
             params: { conversationId: threadId, runId },
             query: { after: String(after) },
             signal: abort.signal
           })) {
+            // The first event of a run that waited for a slot: a worker took it up.
+            if (waiting && !isTerminalObservation(observation)) {
+              waiting = false;
+              refreshSubagents(rootConversationId);
+            }
             if (observation.payload.type === "tool_call_started") {
               noteLiveAction(runId, observation.payload.toolCallId);
             }
@@ -171,6 +185,7 @@ export function useFollowSubagent(input: {
     client,
     keys,
     queryClient,
+    queued,
     refreshSubagents,
     rootConversationId,
     runId,

@@ -372,7 +372,8 @@ function applyObservationStatus(
   if (observation.payload.type === "run_failed") {
     return "failed";
   }
-  return currentStatus;
+  // A queued run stores its first event once a worker took it up: it runs from then on.
+  return currentStatus === "queued" ? "running" : currentStatus;
 }
 
 function activeRunForSnapshot(
