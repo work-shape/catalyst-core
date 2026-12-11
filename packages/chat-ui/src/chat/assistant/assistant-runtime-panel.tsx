@@ -40,7 +40,7 @@ import { useTranslation } from "../../shared/i18n";
 import { useAutoOpenPageSurface } from "../../studio/pages/page-card";
 import { useOpenConversationFile } from "../files/conversation-file-presentation";
 import {
-  createRunIdempotencyKey,
+  newConversationKeys,
   ProductConversationRunTransport,
   startProductConversationRun
 } from "./product-run-transport";
@@ -306,6 +306,15 @@ function AssistantRuntimePane({
 
       setRootSubmitPendingIfActive(true);
       setRootSubmitError(undefined);
+      const startVisibility = startProjectId || !startsPrivate || docked ? undefined : "private";
+      // One key per draft: a repeated send of it answers with the conversation the first made.
+      const idempotencyKey = newConversationKeys.keyFor({
+        collaborationWorkspaceId,
+        projectId: startProjectId,
+        visibility: startVisibility,
+        text: trimmedText,
+        attachmentsKey
+      });
       // Files waiting in the composer go to the conversation made for them as the message is sent.
       void sendStagedFiles()
         .then((conversationId) =>
@@ -316,19 +325,17 @@ function AssistantRuntimePane({
             client,
             collaborationWorkspaceId,
             conversationId,
-            idempotencyKey: createRunIdempotencyKey(),
+            idempotencyKey,
             locale,
             text: trimmedText,
             ...(acceptsGuardrailWarnings(trimmedText) ? { acceptGuardrailWarnings: true } : {}),
             // A chat started in a project takes the project's audience.
-            ...(startProjectId
-              ? { projectId: startProjectId }
-              : startsPrivate && !docked
-                ? { visibility: "private" as const }
-                : {})
+            ...(startProjectId ? { projectId: startProjectId } : {}),
+            ...(startVisibility ? { visibility: startVisibility } : {})
           })
         )
         .then((response) => {
+          newConversationKeys.answered(idempotencyKey);
           if (!activeRef.current) {
             return;
           }
