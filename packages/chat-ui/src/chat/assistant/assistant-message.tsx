@@ -38,6 +38,7 @@ import { modelDisplayLabel } from "../../shared/model-label";
 import { CopyFenceWritingProvider } from "../markdown/copy-fence";
 import { MarkdownText } from "../markdown/markdown-text";
 import { DataPart, ToolCallFoldLabel, ToolCallPart } from "../tools/tool-call";
+import { toolUiState } from "../tools/tool-call-projection";
 import { RUN_AGENT_TOOL_NAME } from "@work-shape/catalyst-core";
 import { SubagentCallsContext, type SubagentCall } from "../subagents/subagent-card";
 import { ToolGroupContent, ToolGroupRoot, ToolGroupTrigger } from "./assistant-tool-group";
@@ -548,14 +549,17 @@ function AssistantWorkTimeline({
   );
 }
 
-/** The `run_agent` calls of a message that were not refused, in the order they were made. */
+/**
+ * The `run_agent` calls of a message that a subagent's line draws, in the order they were made:
+ * not the ones `ToolCallPart` draws as failed calls, so the line's first call is always drawn.
+ */
 function subagentCallsOf(parts: readonly PartState[]): SubagentCall[] {
   const calls: SubagentCall[] = [];
   for (const part of parts) {
     if (
       part.type !== "tool-call" ||
       part.toolName !== RUN_AGENT_TOOL_NAME ||
-      part.isError === true ||
+      toolUiState({ ...part, result: part.result }) === "failed" ||
       calls.some((call) => call.toolCallId === part.toolCallId)
     ) {
       continue;

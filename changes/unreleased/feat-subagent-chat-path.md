@@ -11,6 +11,8 @@ section: Changed
 - **Subagents in Resources:** a subagent is one lean row in the panel and in the line of its
   run: an icon for its state, its task in one line, and one line with the state, the duration,
   the number of actions it ran, its agent and its model. The row opens the subagent, and a
-  running one has a small Stop. Nothing reaches past the panel's edge.
+  running one has a small Stop. Nothing reaches past the panel's edge. The conversation's
+  subagents list carries each one's `actionCount`, so the interface reads no subagent's thread
+  to count.
 - **Resources panel:** a section with more than five entries shows its first five and a row
   "Show all 37", which then reads "Show fewer". The heading keeps the count of all.

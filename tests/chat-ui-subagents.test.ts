@@ -45,6 +45,7 @@ function subagent(overrides: Partial<SubagentSummary> & Pick<SubagentSummary, "r
     description: "Marktanalyse",
     status: "running",
     startedAt: "2026-10-17T09:00:00.000Z",
+    actionCount: 0,
     ...overrides
   } satisfies SubagentSummary;
 }
@@ -153,7 +154,12 @@ describe("the line of a run's run_agent calls", () => {
   it("draws the subagents a run started as one line that opens their list", async () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(createQueryKeys(API_BASE_URL).conversationSubagents("conv_1"), [
-      subagent({ runId: "a", status: "completed", endedAt: "2026-10-17T09:04:00.000Z" }),
+      subagent({
+        runId: "a",
+        status: "completed",
+        endedAt: "2026-10-17T09:04:00.000Z",
+        actionCount: 3
+      }),
       subagent({ runId: "b", status: "completed", endedAt: "2026-10-17T09:02:00.000Z" }),
       subagent({ runId: "c" }),
       subagent({ runId: "d" })
@@ -163,8 +169,13 @@ describe("the line of a run's run_agent calls", () => {
       description: "Marktanalyse",
       result: undefined
     }));
-    // The rows read their threads for the action count; nothing answers here.
-    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    // The running rows read their threads to follow them; nothing answers here. An ended row
+    // takes its action count from the list and reads nothing.
+    const requested: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      requested.push(input instanceof Request ? input.url : String(input));
+      return Promise.reject(new Error("offline"));
+    });
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -221,6 +232,10 @@ describe("the line of a run's run_agent calls", () => {
         "running"
       ]);
       expect(rows[0]?.closest('[data-state="closed"]')).toBeNull();
+      const actions = rows[0]?.querySelector('[data-testid="subagent-actions"]');
+      expect(actions?.getAttribute("aria-label")).toBe("3 Aktionen");
+      expect(rows[1]?.querySelector('[data-testid="subagent-actions"]')).toBeNull();
+      expect(requested.filter((url) => /thread_[ab]\b/.test(url))).toEqual([]);
     } finally {
       await act(async () => root.unmount());
       container.remove();

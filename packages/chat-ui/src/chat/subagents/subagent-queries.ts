@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient
 } from "@tanstack/react-query";
+import type { SubagentSummary } from "@work-shape/catalyst-api-client";
 import { useInstance, useOptionalInstance } from "../../shared/api/instance";
 import { useWorkspaceThreadQuery } from "../../shared/api/workspace-queries";
 import { isTerminalObservation } from "../conversation/conversation-controller-state";
@@ -215,28 +216,34 @@ function subscribeLiveActions(listener: () => void): () => void {
 }
 
 /**
- * How many actions, which are tool calls, a subagent has run: the ones its thread shows, and
- * while it is followed the ones its stream has started since. Nothing until its thread is read.
+ * How many actions, which are tool calls, a subagent has run. The conversation's subagents list
+ * counts them; while one runs, the thread its stream is followed from and the calls the stream
+ * has started since count on, with no read of their own. Nothing until the list has it.
  */
-export function useSubagentActionCount(subagent: {
-  threadId: string | undefined;
-  runId: string | undefined;
+export function useSubagentActionCount(input: {
+  subagent: SubagentSummary | undefined;
+  active: boolean;
 }): number | undefined {
-  const { threadId, runId } = subagent;
+  const { subagent, active } = input;
+  const threadId = subagent?.threadId;
+  const runId = subagent?.runId;
+  // The same read `useFollowSubagent` makes of a running subagent's thread, and only then.
   const thread = useWorkspaceThreadQuery({
     conversationId: threadId,
-    enabled: Boolean(threadId)
+    enabled: active && Boolean(threadId)
   });
   const live = useSyncExternalStore(
     subscribeLiveActions,
     () => (runId ? liveActions.get(runId) : undefined) ?? NO_ACTIONS,
     () => NO_ACTIONS
   );
-  const snapshot = thread.data?.conversation.id === threadId ? thread.data : undefined;
-  return useMemo(
-    () => (snapshot ? new Set([...snapshotToolCallIds(snapshot), ...live]).size : undefined),
-    [live, snapshot]
-  );
+  const snapshot = active && thread.data?.conversation.id === threadId ? thread.data : undefined;
+  const listed = subagent?.actionCount;
+  return useMemo(() => {
+    if (!snapshot) return listed;
+    const followed = new Set([...snapshotToolCallIds(snapshot), ...live]).size;
+    return Math.max(listed ?? 0, followed);
+  }, [listed, live, snapshot]);
 }
 
 /** Stops one subagent through its thread's cancel route. The parent goes on without it. */

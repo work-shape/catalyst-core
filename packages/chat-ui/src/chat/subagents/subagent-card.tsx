@@ -216,7 +216,7 @@ export function SubagentRow({
     active: active && subagent !== undefined,
     queued: state === "queued"
   });
-  const actions = useSubagentActionCount({ threadId: subagent?.threadId, runId: subagent?.runId });
+  const actions = useSubagentActionCount({ subagent, active });
   const now = useNow(active && subagent !== undefined);
   const openThread = useOpenSubagentThread(rootConversationId);
   const stop = useStopSubagent(rootConversationId);

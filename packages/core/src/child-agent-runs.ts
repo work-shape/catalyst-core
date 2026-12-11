@@ -53,6 +53,8 @@ export interface SubagentSummary {
   status: AgentRun["status"];
   startedAt: ISODateString;
   endedAt?: ISODateString;
+  /** The tool calls it has started so far, outside a private part: the actions its row counts. */
+  actionCount: number;
 }
 
 /** How a subagent ended, as its parent reads it; `open` while it has not. */
