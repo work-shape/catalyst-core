@@ -72,7 +72,8 @@ type ExecOutput = z.infer<typeof execOutputSchema>;
 
 const probeSchema = z.looseObject({
   devices: z.array(z.string()),
-  mounts: z.array(z.tuple([z.string(), z.string()]))
+  // Mount point, file system type and the mount's own options (mountinfo field 6).
+  mounts: z.array(z.tuple([z.string(), z.string(), z.string()]))
 });
 
 interface StepRun {
@@ -707,8 +708,8 @@ status = dict(line.split(":\\t", 1) for line in open("/proc/self/status").read()
 mounts = []
 for line in open("/proc/self/mountinfo"):
     left, right = line.split(" - ")
-    point, fstype = left.split()[4], right.split()[0]
-    mounts.append([point, fstype])
+    point, options, fstype = left.split()[4], left.split()[5], right.split()[0]
+    mounts.append([point, fstype, options])
 print(json.dumps({
     "reached": reached,
     # Every interface but loopback that is up; the kernel's idle tunnel devices are down.
@@ -856,8 +857,15 @@ describe.skipIf(!runnerImage)("an agent step's box in the runner image", () => {
       ]);
       const { devices: present, mounts } = probeSchema.parse(found);
       expect(present.filter((device) => !devices.has(device))).toEqual([]);
-      // Docker's own files for names are the only files of the host in a box.
+      // Docker's own files for names are the only files of the host in a box, and Docker's
+      // init, which our --init mounts, only read-only.
       const hostFileMounts = new Set(["/etc/hosts", "/etc/hostname", "/etc/resolv.conf"]);
+      const readOnlyHostFiles = new Set(["/usr/sbin/docker-init"]);
+      expect(
+        mounts
+          .filter(([point]) => readOnlyHostFiles.has(point))
+          .filter(([, , options]) => !options.split(",").includes("ro"))
+      ).toEqual([]);
       const ownTypes = new Set([
         "overlay",
         "proc",
@@ -869,7 +877,10 @@ describe.skipIf(!runnerImage)("an agent step's box in the runner image", () => {
         "cgroup"
       ]);
       expect(
-        mounts.filter(([point, type]) => !ownTypes.has(type) && !hostFileMounts.has(point))
+        mounts.filter(
+          ([point, type]) =>
+            !ownTypes.has(type) && !hostFileMounts.has(point) && !readOnlyHostFiles.has(point)
+        )
       ).toEqual([]);
       // The secrets, looked for in every file, environment and command line of the box.
       // A value put into a file of the box first shows that the search finds what is there.
