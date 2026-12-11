@@ -18,6 +18,7 @@ import { AgentsPage } from "./studio/agents/agents-page";
 import { ApprovalRevisionHostProvider } from "./chat/approvals/approval-revision-host";
 import { AgentTryHostProvider, useAgentTry } from "./chat/dock/agent-try";
 import { DockConversationPane } from "./chat/dock/dock-conversation-pane";
+import { SubagentHeadStatus, SubagentPath } from "./chat/subagents/subagent-head";
 import { AttachmentContentProvider } from "./chat/files/attachment-content";
 import { ChatDropOverlay } from "./chat/files/chat-file-dropzone";
 import type { ChatShellProps } from "./chat-shell";
@@ -215,6 +216,8 @@ function ChatWorkspaceContent({
     model.projects.enabled && model.route.route.kind === "project" ? model.route.route : undefined;
   const onChatRoute = model.route.view === "chat" || projectStartRoute !== undefined;
   const onStartPage = onChatRoute && !model.route.selectedConversationId;
+  const subagentRoute =
+    model.route.route.kind === "subagent-thread" ? model.route.route : undefined;
   const dock = model.route.dock;
   // What the surface beside the conversation reports of itself; the Inbox's reading side
   // reports the same of itself.
@@ -1028,6 +1031,8 @@ function ChatWorkspaceContent({
                 showAgentSelector={onChatRoute && !onStartPage && !model.config.activeAgentLoading}
                 onSelectAgent={model.config.selectAgentName}
                 onOpenSidebar={model.chrome.openSidebarDrawer}
+                // A subagent's thread has no agent to choose: the path back stands there.
+                {...(subagentRoute ? { leading: <SubagentPath route={subagentRoute} /> } : {})}
                 trailing={
                   onStartPage ? undefined : (
                     // Clear of the Resources button, which stands at the same end, and of the
@@ -1039,7 +1044,17 @@ function ChatWorkspaceContent({
                         resourcesInset && "mr-[22.25rem]"
                       )}
                     >
-                      <ChatPeopleHead />
+                      {subagentRoute ? (
+                        <>
+                          <SubagentHeadStatus route={subagentRoute} />
+                          {/* A narrow head keeps the path, the state and Stop. */}
+                          <span className="flex items-center gap-1 max-md:hidden">
+                            <ChatPeopleHead />
+                          </span>
+                        </>
+                      ) : (
+                        <ChatPeopleHead />
+                      )}
                     </div>
                   )
                 }

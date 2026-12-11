@@ -1,6 +1,6 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
 import { BarChart3, ChevronDown, Database, Download, FolderInput, Library, X } from "lucide-react";
-import { useCallback, useState, type AnimationEventHandler, type ReactNode } from "react";
+import { Children, useCallback, useState, type AnimationEventHandler, type ReactNode } from "react";
 import type {
   ApiClient,
   ConversationResourceListItem,
@@ -9,6 +9,7 @@ import type {
 } from "@work-shape/catalyst-api-client";
 import { Button, cn, Spinner, IconButton, readOf, ReadView } from "@work-shape/catalyst-ui";
 import { ArtifactFileIcon } from "./artifact-download-card";
+import { useFoldedRows } from "./folded-rows";
 import {
   useConversationResourcesQuery,
   useStructuredDataResourceQuery
@@ -366,7 +367,10 @@ export function ResourcesPanel({
   );
 }
 
-/** A group of the panel under its heading, with how many rows it holds. */
+/**
+ * A group of the panel under its heading, with how many rows it holds. A long group shows its
+ * first rows and a row that shows them all.
+ */
 function ResourceGroup({
   label,
   count,
@@ -378,6 +382,7 @@ function ResourceGroup({
   testId?: string;
   children: ReactNode;
 }) {
+  const { shown, toggle } = useFoldedRows(Children.toArray(children));
   return (
     <Collapsible.Root defaultOpen data-testid={testId}>
       <Collapsible.Trigger className="group flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
@@ -389,7 +394,10 @@ function ResourceGroup({
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <span className="font-normal tabular-nums">{count}</span>
       </Collapsible.Trigger>
-      <Collapsible.Content className="grid gap-0.5 pb-1">{children}</Collapsible.Content>
+      <Collapsible.Content className="grid gap-0.5 pb-1">
+        {shown}
+        {toggle}
+      </Collapsible.Content>
     </Collapsible.Root>
   );
 }

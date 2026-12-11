@@ -38,6 +38,8 @@ import { modelDisplayLabel } from "../../shared/model-label";
 import { CopyFenceWritingProvider } from "../markdown/copy-fence";
 import { MarkdownText } from "../markdown/markdown-text";
 import { DataPart, ToolCallFoldLabel, ToolCallPart } from "../tools/tool-call";
+import { RUN_AGENT_TOOL_NAME } from "@work-shape/catalyst-core";
+import { SubagentCallsContext, type SubagentCall } from "../subagents/subagent-card";
 import { ToolGroupContent, ToolGroupRoot, ToolGroupTrigger } from "./assistant-tool-group";
 import { formatWorkHistoryLabel } from "./thread-time";
 import {
@@ -230,6 +232,8 @@ function AssistantMessage({
     () => messageParts.flatMap((part) => knowledgeCitationOfPart(part) ?? []),
     [messageParts]
   );
+  // The subagents the run started stand in one line, where its first call stands.
+  const subagentCalls = useMemo(() => subagentCallsOf(messageParts), [messageParts]);
   const completedWorkTimelineItems = useMemo(
     () => createAssistantWorkTimelineItems(messageParts, completedWorkIndices, { toolUIs }, folded),
     [completedWorkIndices, folded, messageParts, toolUIs]
@@ -294,47 +298,49 @@ function AssistantMessage({
             privatePart ? "pt-2" : "pt-5"
           )}
         >
-          <CopyFenceWritingProvider value={messageRunning}>
-            {completedWorkSummary ? (
-              <>
-                <AssistantWorkGroup
-                  count={completedWorkStepCount}
-                  summary
-                  durationMs={runDurationMs}
-                  autoCollapse={autoCollapseCompletedWorkSummary}
-                  stopped={stoppedByGuardrail(messageParts, completedWorkIndices)}
-                >
-                  <AssistantWorkTimeline
-                    items={completedWorkTimelineItems}
-                    partComponents={completedWorkPartComponents}
-                  />
-                </AssistantWorkGroup>
-                {visibleFinalPartIndices
-                  .filter((index) => !isKnowledgeCitationPart(messageParts[index]))
-                  .map((index) => (
-                    <MessagePrimitive.PartByIndex
-                      key={`part-${index}`}
-                      index={index}
-                      components={assistantPartComponents}
+          <SubagentCallsContext.Provider value={subagentCalls}>
+            <CopyFenceWritingProvider value={messageRunning}>
+              {completedWorkSummary ? (
+                <>
+                  <AssistantWorkGroup
+                    count={completedWorkStepCount}
+                    summary
+                    durationMs={runDurationMs}
+                    autoCollapse={autoCollapseCompletedWorkSummary}
+                    stopped={stoppedByGuardrail(messageParts, completedWorkIndices)}
+                  >
+                    <AssistantWorkTimeline
+                      items={completedWorkTimelineItems}
+                      partComponents={completedWorkPartComponents}
                     />
-                  ))}
-              </>
-            ) : (
-              <MessagePrimitive.GroupedParts groupBy={groupBy}>
-                {({ part, children }) =>
-                  renderAssistantGroupedPart({
-                    part,
-                    children,
-                    autoPreviewSurfaces,
-                    assistantPartComponents,
-                    messageParts
-                  })
-                }
-              </MessagePrimitive.GroupedParts>
-            )}
-            <AssistantKnowledgeSources citations={knowledgeCitations} />
-            <MessageError />
-          </CopyFenceWritingProvider>
+                  </AssistantWorkGroup>
+                  {visibleFinalPartIndices
+                    .filter((index) => !isKnowledgeCitationPart(messageParts[index]))
+                    .map((index) => (
+                      <MessagePrimitive.PartByIndex
+                        key={`part-${index}`}
+                        index={index}
+                        components={assistantPartComponents}
+                      />
+                    ))}
+                </>
+              ) : (
+                <MessagePrimitive.GroupedParts groupBy={groupBy}>
+                  {({ part, children }) =>
+                    renderAssistantGroupedPart({
+                      part,
+                      children,
+                      autoPreviewSurfaces,
+                      assistantPartComponents,
+                      messageParts
+                    })
+                  }
+                </MessagePrimitive.GroupedParts>
+              )}
+              <AssistantKnowledgeSources citations={knowledgeCitations} />
+              <MessageError />
+            </CopyFenceWritingProvider>
+          </SubagentCallsContext.Provider>
         </div>
       </PrivatePartFrame>
       {modelFallback && !messageRunning ? (
@@ -540,6 +546,28 @@ function AssistantWorkTimeline({
       })}
     </div>
   );
+}
+
+/** The `run_agent` calls of a message that were not refused, in the order they were made. */
+function subagentCallsOf(parts: readonly PartState[]): SubagentCall[] {
+  const calls: SubagentCall[] = [];
+  for (const part of parts) {
+    if (
+      part.type !== "tool-call" ||
+      part.toolName !== RUN_AGENT_TOOL_NAME ||
+      part.isError === true ||
+      calls.some((call) => call.toolCallId === part.toolCallId)
+    ) {
+      continue;
+    }
+    const description = (part.args as { description?: unknown } | undefined)?.description;
+    calls.push({
+      toolCallId: part.toolCallId,
+      description: typeof description === "string" ? description : undefined,
+      result: part.result
+    });
+  }
+  return calls;
 }
 
 function isKnowledgeCitationPart(part: PartState | undefined): boolean {

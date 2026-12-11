@@ -7,7 +7,6 @@ import { Button, NotFound, Spinner } from "@work-shape/catalyst-ui";
 import { useInstance } from "../../shared/api/instance";
 import { useWorkspaceThreadQuery } from "../../shared/api/workspace-queries";
 import { useTranslation } from "../../shared/i18n";
-import type { WorkspaceRoute } from "../../shared/routes";
 import { apiErrorStatus } from "../../shared/workspace-utils";
 import { ToolDecisionsProvider } from "../approvals/tool-decision-context";
 import { ThreadMessage } from "../assistant/assistant-message";
@@ -20,32 +19,25 @@ import {
 } from "../assistant/assistant-ui-adapter";
 import { isLiveRunStatus } from "../conversation/conversation-controller-state";
 import { useConversationController } from "../conversation/use-conversation-controller";
-import { useWorkspaceRouteState } from "../workspace/workspace-ui-state";
-import { SubagentLine } from "./subagent-card";
-import { requestToolCallReveal, subagentState } from "./subagent-model";
-import { useRefreshSubagents, useSubagentsQuery } from "./subagent-queries";
-
-type SubagentThreadRoute = Extract<WorkspaceRoute, { kind: "subagent-thread" }>;
+import { useSubagentBack, type SubagentThreadRoute } from "./subagent-head";
+import { useRefreshSubagents } from "./subagent-queries";
 
 /**
  * A subagent's thread as its own read-only view (CR-1): its task as the first message, then
- * its messages and tool calls as in any conversation, live while it runs. It has no composer;
- * its head has Stop while it runs and the way back to the call that started it.
+ * its messages and tool calls as in any conversation, live while it runs. It has no composer,
+ * and says so in one quiet line. The way back, its state and Stop stand in the chat's head
+ * (`SubagentPath`, `SubagentHeadStatus`).
  */
 export function SubagentThreadView({ route }: { route: SubagentThreadRoute }) {
   const { t } = useTranslation();
   const { client, keys } = useInstance();
   const queryClient = useQueryClient();
-  const { showConversation } = useWorkspaceRouteState();
   const refreshSubagents = useRefreshSubagents();
-  const { collaborationWorkspaceId, conversationId, threadId } = route;
+  const { conversationId, threadId } = route;
   const threadQuery = useWorkspaceThreadQuery({
     conversationId: threadId,
     enabled: true
   });
-  const subagent = useSubagentsQuery({ conversationId, enabled: true }).data?.find(
-    (item) => item.threadId === threadId
-  );
   const refreshSnapshot = useCallback(
     (id: string) => queryClient.refetchQueries({ queryKey: keys.thread(id) }),
     [keys, queryClient]
@@ -64,33 +56,24 @@ export function SubagentThreadView({ route }: { route: SubagentThreadRoute }) {
     refreshSnapshot,
     onTerminalObservation
   });
-  const back = useCallback(() => {
-    if (subagent) requestToolCallReveal(subagent.toolCallId);
-    showConversation(collaborationWorkspaceId, conversationId);
-  }, [collaborationWorkspaceId, conversationId, showConversation, subagent]);
-
-  const backButton = (
-    <Button variant="ghost" size="sm" onClick={back}>
-      <ArrowLeft aria-hidden="true" />
-      {t("subagents.back")}
-    </Button>
-  );
+  const back = useSubagentBack(route);
 
   if (threadQuery.error) {
     return (
-      <NotFound action={backButton}>
+      <NotFound
+        action={
+          <Button variant="ghost" size="sm" onClick={back}>
+            <ArrowLeft aria-hidden="true" />
+            {t("subagents.back")}
+          </Button>
+        }
+      >
         {apiErrorStatus(threadQuery.error) === 404
           ? t("subagents.notFound")
           : t("subagents.loadFailed")}
       </NotFound>
     );
   }
-
-  const description = subagent?.description ?? threadQuery.data?.conversation.title ?? "";
-  const runStatus = controller.activeRun?.run.status;
-  const state = subagentState(
-    runStatus !== undefined && isLiveRunStatus(runStatus) ? runStatus : subagent?.status
-  );
 
   return (
     <section
@@ -101,18 +84,7 @@ export function SubagentThreadView({ route }: { route: SubagentThreadRoute }) {
       <ReadOnlyThread
         controller={controller}
         head={
-          <div className="grid gap-3 pb-6">
-            <div>{backButton}</div>
-            <SubagentLine
-              subagent={subagent}
-              description={description}
-              rootConversationId={conversationId}
-              state={state}
-              framed
-              openable={false}
-            />
-            <p className="px-1 text-caption text-muted-foreground">{t("subagents.readOnly")}</p>
-          </div>
+          <p className="px-1 pb-4 text-caption text-muted-foreground">{t("subagents.readOnly")}</p>
         }
         loading={controller.snapshotStatus !== "ready"}
         loadingLabel={t("subagents.loading")}

@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 
-import { createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApiClient, type SubagentSummary } from "@work-shape/catalyst-api-client";
+import { UiRoot, uiLabelsEn } from "@work-shape/catalyst-ui";
 import { ToolCallPart } from "@work-shape/catalyst-chat-ui/tool-call";
 import { ToolDisplayPanelProvider } from "@work-shape/catalyst-chat-ui/tool-display-panel";
 import { WorkspaceApiClientProvider } from "@work-shape/catalyst-chat-ui/workspace-api-client";
+import { required } from "./support/assertions";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
 import {
   answeredSubagentState,
@@ -14,6 +17,8 @@ import {
   requestToolCallReveal,
   ResourcesPanel,
   routeConversationId,
+  SubagentCallsContext,
+  SubagentCard,
   subagentState,
   takeToolCallReveal,
   createQueryKeys,
@@ -94,7 +99,7 @@ describe("the address of a subagent's thread", () => {
   });
 });
 
-describe("the card of a run_agent call", () => {
+describe("the line of a run's run_agent calls", () => {
   function renderCall(
     call: { toolCallId: string; result?: unknown; isError?: boolean },
     subagents: SubagentSummary[]
@@ -144,28 +149,82 @@ describe("the card of a run_agent call", () => {
     );
   }
 
-  it("offers Stop and Open on a running subagent", () => {
-    const markup = renderCall({ toolCallId: "call_r" }, [
-      subagent({ runId: "r", description: LONG_DESCRIPTION })
+  it("draws the subagents a run started as one line that opens their list", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(createQueryKeys(API_BASE_URL).conversationSubagents("conv_1"), [
+      subagent({ runId: "a", status: "completed", endedAt: "2026-10-17T09:04:00.000Z" }),
+      subagent({ runId: "b", status: "completed", endedAt: "2026-10-17T09:02:00.000Z" }),
+      subagent({ runId: "c" }),
+      subagent({ runId: "d" })
     ]);
-    expect(markup).toContain('data-testid="subagent-card"');
-    expect(markup).toContain(">Stoppen<");
-    expect(markup).toContain(">Öffnen<");
-  });
+    const calls = ["a", "b", "c", "d"].map((id) => ({
+      toolCallId: `call_${id}`,
+      description: "Marktanalyse",
+      result: undefined
+    }));
+    // The rows read their threads for the action count; nothing answers here.
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        createElement(
+          UiRoot,
+          { mode: "light", labels: uiLabelsEn },
+          createElement(TranslationProvider, {
+            locale: "de",
+            children: createElement(
+              QueryClientProvider,
+              { client: queryClient },
+              createElement(WorkspaceApiClientProvider, {
+                apiBaseUrl: API_BASE_URL,
+                children: createElement(WorkspaceUiStateProvider, {
+                  route: {
+                    kind: "conversation",
+                    collaborationWorkspaceId: "cw_1",
+                    conversationId: "conv_1"
+                  },
+                  chat: undefined,
+                  onRouteChange: () => undefined,
+                  children: createElement(
+                    SubagentCallsContext.Provider,
+                    { value: calls },
+                    ...calls.map((call) =>
+                      createElement(SubagentCard, { key: call.toolCallId, ...call })
+                    )
+                  )
+                })
+              })
+            )
+          })
+        )
+      );
+    });
+    try {
+      const triggers = container.querySelectorAll<HTMLElement>(
+        '[data-testid="subagent-group-trigger"]'
+      );
+      expect(triggers).toHaveLength(1);
+      const trigger = required(triggers[0]);
+      expect(trigger.textContent).toBe("4 Subagenten · 2 fertig");
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
-  it("is starting until its subagent is known, with nothing to open", () => {
-    const markup = renderCall({ toolCallId: "call_new" }, []);
-    expect(markup).not.toContain(">Öffnen<");
-    expect(markup).not.toContain(">Stoppen<");
-  });
-
-  it("says how the subagent ended once the call answered, without Stop", () => {
-    const markup = renderCall(
-      { toolCallId: "call_f", result: { status: "failed", runId: "f", agent: "researcher" } },
-      [subagent({ runId: "f", status: "failed", endedAt: "2026-10-17T09:04:00.000Z" })]
-    );
-    expect(markup).toContain(">Öffnen<");
-    expect(markup).not.toContain(">Stoppen<");
+      await act(async () => trigger.click());
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      const rows = container.querySelectorAll('[data-testid="subagent-row"]');
+      expect([...rows].map((row) => row.getAttribute("data-state"))).toEqual([
+        "completed",
+        "completed",
+        "running",
+        "running"
+      ]);
+      expect(rows[0]?.closest('[data-state="closed"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("draws a refused call as any failed call", () => {
@@ -177,7 +236,7 @@ describe("the card of a run_agent call", () => {
       },
       []
     );
-    expect(markup).not.toContain('data-testid="subagent-card"');
+    expect(markup).not.toContain('data-testid="subagent-group"');
   });
 });
 

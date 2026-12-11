@@ -1,11 +1,16 @@
-import type { AgentRun, LocaleCode, SubagentSummary } from "@work-shape/catalyst-api-client";
+import type {
+  AgentRun,
+  ConversationThreadSnapshot,
+  LocaleCode,
+  SubagentSummary
+} from "@work-shape/catalyst-api-client";
 import type { BadgeTone } from "@work-shape/catalyst-ui";
 import { formatElapsed } from "../../shared/locale-format";
 import { modelDisplayLabel } from "../../shared/model-label";
 import type { TranslationKey } from "../../shared/i18n";
 import { isLiveRunStatus } from "../conversation/conversation-controller-state";
 
-// What a person reads of a subagent (CR-1): on its card in the parent's thread, in its row of
+// What a person reads of a subagent (CR-1): in the line of its run in the parent's thread, in its row of
 // the Resources panel and in the head of its own thread.
 
 /** The state of a subagent as the interface names it. `starting` is a call without its child yet. */
@@ -76,12 +81,46 @@ export function subagentNaming(
 export function subagentDuration(
   subagent: Pick<SubagentSummary, "startedAt" | "endedAt">,
   now: Date,
-  locale: LocaleCode,
-  soFar: (duration: string) => string
+  locale: LocaleCode
 ): string {
-  return subagent.endedAt === undefined
-    ? soFar(formatElapsed(subagent.startedAt, now, locale))
-    : formatElapsed(subagent.startedAt, new Date(subagent.endedAt), locale);
+  return formatElapsed(
+    subagent.startedAt,
+    subagent.endedAt === undefined ? now : new Date(subagent.endedAt),
+    locale
+  );
+}
+
+/** What the line of a run's subagents counts: all of them, and how each one stands. */
+export interface SubagentCounts {
+  total: number;
+  active: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+}
+
+export function countSubagents(states: readonly SubagentState[]): SubagentCounts {
+  const of = (state: SubagentState) => states.filter((item) => item === state).length;
+  return {
+    total: states.length,
+    active: states.filter(isSubagentActive).length,
+    completed: of("completed"),
+    failed: of("failed"),
+    cancelled: of("cancelled")
+  };
+}
+
+/** The tool calls a thread's snapshot shows of its runs, by id: the actions a subagent ran. */
+export function snapshotToolCallIds(
+  snapshot: Pick<ConversationThreadSnapshot, "activeRun" | "completedRunProjections">
+): string[] {
+  const projections = [
+    ...Object.values(snapshot.completedRunProjections ?? {}),
+    ...(snapshot.activeRun ? [snapshot.activeRun.projection] : [])
+  ];
+  return projections.flatMap((projection) =>
+    projection.parts.flatMap((part) => (part.type === "tool_call" ? [part.toolCallId] : []))
+  );
 }
 
 /** The subagents of a conversation as the Resources panel lists them: Active, then Done, newest first. */

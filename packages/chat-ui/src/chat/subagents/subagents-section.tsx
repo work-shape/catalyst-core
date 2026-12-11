@@ -1,9 +1,9 @@
 import type { SubagentSummary } from "@work-shape/catalyst-api-client";
-import { Disclosure, DisclosureContent, DisclosureTrigger } from "@work-shape/catalyst-ui";
+import { Disclosure, DisclosureContent, DisclosureTrigger, List } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
-import { SubagentLine } from "./subagent-card";
-import { groupSubagents, isSubagentActive, subagentState } from "./subagent-model";
-import { useFollowSubagent } from "./subagent-queries";
+import { useFoldedRows } from "../files/folded-rows";
+import { SubagentRow } from "./subagent-card";
+import { groupSubagents, subagentState } from "./subagent-model";
 
 /**
  * The section Subagents of the Resources panel, first in it: the conversation's subagents in
@@ -36,18 +36,12 @@ export function SubagentsSection({
           { key: "done", label: t("subagents.done"), items: done }
         ].map((group) =>
           group.items.length === 0 ? null : (
-            <section key={group.key} aria-label={group.label} className="grid gap-0.5">
-              <h3 className="px-2 pt-1 text-micro font-medium text-muted-foreground uppercase">
-                {group.label}
-              </h3>
-              {group.items.map((subagent) => (
-                <SubagentRow
-                  key={subagent.runId}
-                  conversationId={conversationId}
-                  subagent={subagent}
-                />
-              ))}
-            </section>
+            <SubagentGroupRows
+              key={group.key}
+              label={group.label}
+              conversationId={conversationId}
+              subagents={group.items}
+            />
           )
         )}
       </DisclosureContent>
@@ -55,26 +49,31 @@ export function SubagentsSection({
   );
 }
 
-function SubagentRow({
+function SubagentGroupRows({
+  label,
   conversationId,
-  subagent
+  subagents
 }: {
+  label: string;
   conversationId: string;
-  subagent: SubagentSummary;
+  subagents: readonly SubagentSummary[];
 }) {
-  const state = subagentState(subagent.status);
-  useFollowSubagent({
-    rootConversationId: conversationId,
-    threadId: subagent.threadId,
-    runId: subagent.runId,
-    active: isSubagentActive(state)
-  });
+  const { shown, toggle } = useFoldedRows(subagents);
   return (
-    <SubagentLine
-      subagent={subagent}
-      description={subagent.description}
-      rootConversationId={conversationId}
-      state={state}
-    />
+    <section aria-label={label} className="grid min-w-0 gap-0.5">
+      <h3 className="px-2 pt-1 text-micro font-medium text-muted-foreground uppercase">{label}</h3>
+      <List>
+        {shown.map((subagent) => (
+          <SubagentRow
+            key={subagent.runId}
+            subagent={subagent}
+            description={subagent.description}
+            rootConversationId={conversationId}
+            state={subagentState(subagent.status)}
+          />
+        ))}
+      </List>
+      {toggle}
+    </section>
   );
 }
