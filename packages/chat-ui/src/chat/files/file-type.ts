@@ -107,7 +107,20 @@ const FILE_TYPE_RULES: readonly FileTypeRule[] = [
     labelKey: "fileTypeImage",
     label: "Image",
     extension: "png",
-    extensions: ["png", "jpg", "jpeg", "webp", "gif", "svg"],
+    extensions: [
+      "png",
+      "jpg",
+      "jpeg",
+      "webp",
+      "gif",
+      "svg",
+      "heic",
+      "heif",
+      "avif",
+      "bmp",
+      "tif",
+      "tiff"
+    ],
     describes: includesAny("image")
   },
   {

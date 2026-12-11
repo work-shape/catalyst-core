@@ -35,6 +35,7 @@ export {
   type HoverCardProps,
   type HoverCardTriggerProps
 } from "./hover-card";
+export { Lightbox, type LightboxProps } from "./lightbox";
 export {
   Picker,
   PickerButton,

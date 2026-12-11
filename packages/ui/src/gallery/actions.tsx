@@ -1,4 +1,4 @@
-import { Ellipsis, Plus, Settings, Upload } from "lucide-react";
+import { Ellipsis, Image as ImageIcon, Plus, Settings, Upload } from "lucide-react";
 import { useState } from "react";
 import { Button, type ButtonSize, type ButtonVariant } from "../actions/button";
 import { FileDropZone } from "../actions/file-drop-zone";
@@ -8,6 +8,7 @@ import { IconButton, type IconButtonSize } from "../actions/icon-button";
 import { RunLiveOnce, type RunLiveOnceState } from "../actions/run-live-once";
 import { TextLink } from "../actions/text-link";
 import { ThumbnailButton } from "../actions/thumbnail-button";
+import { ThumbnailTile } from "../actions/thumbnail-tile";
 import { Starter, StarterList } from "../actions/starter";
 import { Choice, ChoiceList } from "../actions/choice";
 import { Badge } from "../status/badge";
@@ -125,6 +126,9 @@ function buttonLabel(variant: ButtonVariant, text: GalleryText): string {
   }
   return variant === "primary" ? text.save : text.cancel;
 }
+
+/** What the tiles of the ThumbnailTile sample show in place of a picture. */
+const thumbnailSample = { name: "photo.heic", more: "+4" };
 
 export const actionsGallery: GalleryGroup = {
   id: "actions",
@@ -246,6 +250,25 @@ export const actionsGallery: GalleryGroup = {
             <span className="block h-24 w-40 rounded bg-primary-soft" />
           </ThumbnailButton>
         </Samples>
+      )
+    },
+    {
+      name: "ThumbnailTile",
+      components: ["ThumbnailTile"],
+      render: (text) => (
+        <div className="grid w-80 grid-cols-4 gap-2">
+          <ThumbnailTile label={text.openThumbnail}>
+            <span className="absolute inset-0 bg-primary-soft" />
+          </ThumbnailTile>
+          <ThumbnailTile label={text.thumbnailOpening} loading>
+            <span className="absolute inset-0 bg-primary-soft" />
+          </ThumbnailTile>
+          <ThumbnailTile label={text.openThumbnail}>
+            <ImageIcon aria-hidden="true" className="size-5" />
+            <span className="max-w-full truncate text-caption">{thumbnailSample.name}</span>
+          </ThumbnailTile>
+          <ThumbnailTile label={text.moreThumbnails}>{thumbnailSample.more}</ThumbnailTile>
+        </div>
       )
     },
     {

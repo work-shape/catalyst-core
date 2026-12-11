@@ -24,6 +24,7 @@ import { CommandPalette, type CommandPaletteGroup } from "../overlays/command-pa
 import { ConfirmDialog, type ConfirmDialogTone } from "../overlays/confirm-dialog";
 import { Dialog, type DialogSize } from "../overlays/dialog";
 import { FormDialog } from "../overlays/form-dialog";
+import { Lightbox } from "../overlays/lightbox";
 import { Drawer, type DrawerSide } from "../overlays/drawer";
 import {
   DropdownMenu,
@@ -92,6 +93,30 @@ function DialogSamples({ text }: { text: GalleryText }) {
           </IconButton>
         </div>
       </Dialog>
+    </Samples>
+  );
+}
+
+const lightboxPictures = ["screenshot-1.png", "screenshot-2.png", "screenshot-3.png"] as const;
+
+function LightboxSamples({ text }: { text: GalleryText }) {
+  const [index, setIndex] = useState<number | undefined>(undefined);
+  return (
+    <Samples>
+      <Button variant="outline" onClick={() => setIndex(0)}>
+        {text.openLightbox}
+      </Button>
+      <Lightbox
+        open={index !== undefined}
+        label={text.lightboxLabel}
+        count={lightboxPictures.length}
+        index={index ?? 0}
+        caption={lightboxPictures[index ?? 0]}
+        onIndexChange={setIndex}
+        onClose={() => setIndex(undefined)}
+      >
+        <span className="block aspect-video w-2/3 rounded-md bg-primary-soft" />
+      </Lightbox>
     </Samples>
   );
 }
@@ -799,6 +824,11 @@ export const overlaysGallery: GalleryGroup = {
       name: "Dialog",
       components: ["Dialog"],
       render: (text) => <DialogSamples text={text} />
+    },
+    {
+      name: "Lightbox",
+      components: ["Lightbox"],
+      render: (text) => <LightboxSamples text={text} />
     },
     {
       name: "Drawer",
