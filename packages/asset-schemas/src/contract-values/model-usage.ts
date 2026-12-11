@@ -19,7 +19,7 @@ export const USAGE_COST_STATUSES = ["settled", "incomplete", "unpriced"] as cons
 /**
  * Why a run went on with its binding's fallback, as the person reads it: the model was
  * overloaded (`rate_limit`) or could not be reached (`unavailable`: a server error, a timeout or
- * a lost connection).
+ * a lost connection, or a request the model's route refused as it was).
  */
 export const MODEL_FALLBACK_REASONS = ["rate_limit", "unavailable"] as const;
 export type ModelFallbackReason = (typeof MODEL_FALLBACK_REASONS)[number];

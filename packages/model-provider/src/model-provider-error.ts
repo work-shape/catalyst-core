@@ -95,8 +95,8 @@ export class ModelProviderError extends AppError {
 
 /**
  * What the gateway throws for a call whose caller has a fallback, when the route failed while
- * the call had given the caller nothing: a rate limit at once, any other failure of the route
- * after the call's retries. The caller sends the call again to its fallback.
+ * the call had given the caller nothing: a rate limit or a refused request at once, any other
+ * failure of the route after the call's retries. The caller sends the call again to its fallback.
  */
 export class ModelRouteFailedError extends AppError {
   readonly reason: ModelFallbackReason;
@@ -116,12 +116,32 @@ export class ModelRouteFailedError extends AppError {
   }
 }
 
+// The codes with which providers refuse a request for what it says, not for what the route can
+// do: a fallback must not be sent what a content filter refused.
+const CONTENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "content_filter",
+  "content_policy_violation",
+  "responsibleaipolicyviolation"
+]);
+
 /**
  * Whether a provider error is a failure of the model's route that a fallback answers: overloaded
- * or down, the failures a call is sent again on.
+ * or down, the failures a call is sent again on, or a request the route refused with 400 as it
+ * was, such as a tool the deployed model does not support. The refusal is not sent again to the
+ * same route; another model may take it. A refusal of the request's content, a context too long,
+ * a rejected continuation and a refused key or right (401, 403) keep failing as they are.
  */
 export function isModelRouteFailure(error: unknown): error is ModelProviderError {
-  return error instanceof ModelProviderError && RETRYABLE_KINDS.has(error.kind);
+  if (!(error instanceof ModelProviderError)) return false;
+  if (RETRYABLE_KINDS.has(error.kind)) return true;
+  return (
+    error.kind === "invalid_request" &&
+    error.status === 400 &&
+    !(
+      typeof error.providerCode === "string" &&
+      CONTENT_REFUSAL_CODES.has(error.providerCode.toLowerCase())
+    )
+  );
 }
 
 /**
