@@ -18,6 +18,7 @@ import {
   asAgentRunId,
   asCollaborationWorkspaceId,
   asConversationId,
+  callerPresence,
   requireAuthScope,
   withoutAgentPreviewConfig
 } from "@work-shape/catalyst-core";
@@ -78,7 +79,8 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
     apiOperations["conversations.runs.start"],
     async ({ user, access, context, params, body, request }) => {
       // The descriptor carries one scope; starting a run needs this second one as well.
-      requireAuthScope(user, "run:start");
+      requireRunStartScope(user);
+      refuseKeyFollowUp(user, body.followUp);
       const conversationId = conversationIdParam(params);
       const localizedContext = withRequestLocale(context, options, request, body.locale);
       const started = body.retryRunId
@@ -114,7 +116,7 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
     apiOperations["conversations.runs.create"],
     async ({ user, access, context, body, request }) => {
       // The descriptor carries one scope; starting a run needs this second one as well.
-      requireAuthScope(user, "run:start");
+      requireRunStartScope(user);
       const localizedContext = withRequestLocale(context, options, request, body.locale);
       const started = await startWorkflow.createConversationAndStartMessageRun(
         user,
@@ -257,4 +259,29 @@ function readAfterSequence(
   }
   const parsed = Number(rawValue);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
+/**
+ * The second scope a start of a run needs: `run:start` of a session, and of a personal key the
+ * scope its descriptor asked already, `conversation_runs:start` (RUN-OUT). No key carries
+ * `run:start`.
+ */
+function requireRunStartScope(user: AuthenticatedUser): void {
+  requireAuthScope(
+    user,
+    callerPresence(user) === "personal_key" ? "conversation_runs:start" : "run:start"
+  );
+}
+
+/**
+ * A personal key sends no message to a chat whose run is still going (RUN-OUT): a queued
+ * message would start its turn later, away from the key's request. It waits for the run to end.
+ */
+function refuseKeyFollowUp(user: AuthenticatedUser, followUp: string | undefined): void {
+  if (followUp === undefined || callerPresence(user) !== "personal_key") return;
+  throw new AppError(
+    "VALIDATION_FAILED",
+    "An API key sends no follow-up to a running chat: wait until its run ended, then send the message",
+    { reason: "outside_key_follow_up" }
+  );
 }

@@ -268,14 +268,36 @@ export const PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS = [
 export type PersonalApiKeyAccountLevelAction =
   (typeof PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS)[number];
 
-/** What a key's scope may name: a right of the platform, or one of the account level. */
-export type PersonalApiKeyAction = PlatformAction | PersonalApiKeyAccountLevelAction;
+/**
+ * The conversations of a personal key (RUN-OUT): creating conversations and starting agent
+ * runs in them as its person, and reading back the conversations that key created. No grant
+ * gives it, as the account level: every person converses. It names no workspace or asset, and
+ * it carries `agent.use` (`PERSONAL_API_KEY_CARRIED_RIGHTS`), whose holder stays the person.
+ * The key `catalyst setup` creates never carries it; a person ticks it for one key.
+ */
+export const PERSONAL_API_KEY_CONVERSATION_ACTION = "conversation.start" as const;
+
+/** What a key's scope may name: a right of the platform, the account level or conversations. */
+export type PersonalApiKeyAction =
+  | PlatformAction
+  | PersonalApiKeyAccountLevelAction
+  | typeof PERSONAL_API_KEY_CONVERSATION_ACTION;
 
 /** Whether an action is of the account and workspaces level, which no grant gives. */
 export function isPersonalApiKeyAccountLevelAction(
   action: string
 ): action is PersonalApiKeyAccountLevelAction {
   return PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS.some((level) => level === action);
+}
+
+/**
+ * Whether a key's action is one no grant gives, which a person may put on a key without
+ * holding it as a right: the account and workspaces level and the conversations of a key.
+ */
+export function isPersonalApiKeyGrantlessAction(action: string): boolean {
+  return (
+    isPersonalApiKeyAccountLevelAction(action) || action === PERSONAL_API_KEY_CONVERSATION_ACTION
+  );
 }
 
 /**
@@ -293,7 +315,8 @@ export const PERSONAL_API_KEY_ACTIONS: readonly PersonalApiKeyAction[] = [
         isPersonalApiKeyInspectAction(action) ||
         PERSONAL_API_KEY_USE_ACTIONS.some((use) => use === action))
   ),
-  ...PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS
+  ...PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS,
+  PERSONAL_API_KEY_CONVERSATION_ACTION
 ];
 
 /** What a key's workspace and asset are compared with: the resource of a check. */
@@ -329,9 +352,13 @@ export function parsePersonalApiKeyScope(scope: string): PersonalApiKeyScope | u
   const known = PERSONAL_API_KEY_ACTIONS.find((candidate) => candidate === action);
   if (known === undefined) return undefined;
   if (separator === -1) return { action: known };
-  // These scopes read the instance itself or change the person's own account, so a workspace
-  // or asset cannot narrow them.
-  if (isPersonalApiKeyInspectAction(known) || known === PERSONAL_API_KEY_ACCOUNT_ACTION) {
+  // These scopes read the instance itself, change the person's own account or start the
+  // person's conversations, so a workspace or asset cannot narrow them.
+  if (
+    isPersonalApiKeyInspectAction(known) ||
+    known === PERSONAL_API_KEY_ACCOUNT_ACTION ||
+    known === PERSONAL_API_KEY_CONVERSATION_ACTION
+  ) {
     return undefined;
   }
   const resource = scope.slice(separator + 1);
@@ -389,10 +416,16 @@ function scopeCovers(
  * The rights no scope names that a key covers where it covers another action on the same
  * resource. Changing an agent's model settings is part of writing it: the key's scope for
  * `agent.write`, with its workspace and asset, says which agents, and the right itself stays
- * the owner's. Nothing else is carried this way.
+ * the owner's. Conversing with an agent is part of starting a conversation (RUN-OUT): a key
+ * that names `conversation.start` covers `agent.use` on every agent, and the person's own
+ * `agent.use` decides which. Nothing else is carried this way.
  */
-const PERSONAL_API_KEY_CARRIED_RIGHTS: ReadonlyMap<string, PlatformAction> = new Map([
-  ["agent_models.manage", "agent.write"]
+const PERSONAL_API_KEY_CARRIED_RIGHTS: ReadonlyMap<string, PersonalApiKeyAction> = new Map<
+  string,
+  PersonalApiKeyAction
+>([
+  ["agent_models.manage", "agent.write"],
+  ["agent.use", PERSONAL_API_KEY_CONVERSATION_ACTION]
 ]);
 
 /**
@@ -432,6 +465,15 @@ export function personalApiKeyLacksAction(
   return !personalApiKeyCovers(actor.keyScopes, action, resource, undefined);
 }
 
+/**
+ * The id of the personal key a call is made for, as authenticated by it or rebuilt for it later
+ * (a run the key started): its delegated actor. Nothing for a call no key stands behind.
+ */
+export function personalApiKeyIdOf(actor: AuthenticatedIdentity): string | undefined {
+  if (isAuthenticatedServicePrincipal(actor)) return undefined;
+  return actor.delegatedActor?.kind === "api_key" ? actor.delegatedActor.id : undefined;
+}
+
 /** Whether a scope of the key names the action, anywhere it may be limited to. */
 export function personalApiKeyNamesAction(scopes: readonly string[], action: string): boolean {
   return scopes.some((scope) => parsePersonalApiKeyScope(scope)?.action === action);
@@ -439,8 +481,8 @@ export function personalApiKeyNamesAction(scopes: readonly string[], action: str
 
 /**
  * The operation scopes a personal key's calls carry: reading the owner's own account, and the
- * asset operations of what its scopes read, write or publish. A key reaches no conversation
- * and no administration. `system.view` adds the read-only
+ * asset operations of what its scopes read, write or publish. A key reaches no conversation but
+ * those it created itself, and no administration. `system.view` adds the read-only
  * infrastructure check, still subject to the owner's current right. The instance level
  * (`usage.view`, `audit.view`, `system.view`) adds `instance:inspect` for the read-only
  * operations that name it; each of them asks the right of its own, of the key and of its
@@ -451,7 +493,9 @@ export function personalApiKeyNamesAction(scopes: readonly string[], action: str
  * CLI-PARITY-4. Every other operation under `data_store_rows:*` stays out of a key's reach.
  * The account and workspaces level adds `account:manage` and `workspaces:manage`, which only
  * the operations of CLI-PARITY-5 accept from a key; `me:write` and `collaboration_workspace:*`
- * stay off every key.
+ * stay off every key. `conversation.start` adds `conversation_runs:start`, which only the
+ * conversation operations of RUN-OUT accept from a key; `conversation:*` and `run:*` stay off
+ * every key.
  */
 export function operationScopesOfPersonalApiKey(
   scopes: readonly string[],
@@ -475,8 +519,35 @@ export function operationScopesOfPersonalApiKey(
     if (action === PERSONAL_API_KEY_WORKFLOW_USE_ACTION) granted.add("workflow_runs:use");
     if (action === PERSONAL_API_KEY_ACCOUNT_ACTION) granted.add("account:manage");
     if (action === PERSONAL_API_KEY_WORKSPACES_ACTION) granted.add("workspaces:manage");
+    if (action === PERSONAL_API_KEY_CONVERSATION_ACTION) granted.add("conversation_runs:start");
   }
   return [...granted];
+}
+
+/**
+ * The operation scopes of a key that a conversation's agent run the key started never carries
+ * (RUN-OUT): publishing and release. What the run does is asked by text from outside the
+ * instance, so a publish there stays a person's click, also where the key itself may publish.
+ * A skill the run writes then files a change request instead of going live.
+ */
+export const PERSONAL_API_KEY_RUN_WITHHELD_SCOPES = [
+  "config_assets:publish",
+  "config_assets:release"
+] as const satisfies readonly OperationScope[];
+
+/** Whether a scope is one a key's agent run never carries. */
+export function isPersonalApiKeyRunWithheldScope(scope: string): boolean {
+  return PERSONAL_API_KEY_RUN_WITHHELD_SCOPES.some((withheld) => withheld === scope);
+}
+
+/** The operation scopes the calls of an agent run a key started carry: the key's, but publishing. */
+export function operationScopesOfPersonalApiKeyRun(
+  scopes: readonly string[],
+  issuedAt: string
+): OperationScope[] {
+  return operationScopesOfPersonalApiKey(scopes, issuedAt).filter(
+    (scope) => !isPersonalApiKeyRunWithheldScope(scope)
+  );
 }
 
 /**

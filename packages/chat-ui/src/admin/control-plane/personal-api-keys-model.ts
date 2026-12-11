@@ -3,6 +3,7 @@ import {
   CONNECTION_ACTIONS,
   PERSONAL_API_KEY_ACCOUNT_ACTION,
   PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS,
+  PERSONAL_API_KEY_CONVERSATION_ACTION,
   PERSONAL_API_KEY_INSPECT_ACTIONS,
   PERSONAL_API_KEY_WORKSPACES_ACTION
 } from "@work-shape/catalyst-core";
@@ -112,6 +113,16 @@ export function personalKeyAccountOffer(context: PlatformContext | undefined): s
   return context === undefined ? [] : [...PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS];
 }
 
+/**
+ * The conversations a new key may carry (RUN-OUT): `conversation.start`, starting conversations
+ * and agent runs as the person and reading back the ones the key started. No grant gives it, so
+ * every person is offered it; it is never ticked in advance, also not for the key `catalyst
+ * setup` creates, and a key limited to a workspace does not carry it.
+ */
+export function personalKeyConversationOffer(context: PlatformContext | undefined): string[] {
+  return context === undefined ? [] : [PERSONAL_API_KEY_CONVERSATION_ACTION];
+}
+
 /** A workspace a key can be limited to, with what the person holds there. */
 export interface PersonalKeyWorkspace {
   id: string;
@@ -170,6 +181,7 @@ export function personalKeyActionsKeptIn(
     workspaces: readonly PersonalKeyWorkspace[];
     instanceActions: readonly string[];
     accountActions: readonly string[];
+    conversationActions?: readonly string[];
   },
   workspaceId: string
 ): string[] {
@@ -178,6 +190,7 @@ export function personalKeyActionsKeptIn(
     ...place.actions,
     ...place.useActions,
     ...(workspaceId ? [] : offer.instanceActions),
+    ...(workspaceId ? [] : (offer.conversationActions ?? [])),
     ...offer.accountActions.filter(
       (action) => !workspaceId || action !== PERSONAL_API_KEY_ACCOUNT_ACTION
     )
@@ -229,6 +242,7 @@ function actionsWithin(actions: readonly string[], limit: PersonalKeyLimit): str
     (action) =>
       !isPersonalKeyInstanceAction(action) &&
       action !== PERSONAL_API_KEY_ACCOUNT_ACTION &&
+      action !== PERSONAL_API_KEY_CONVERSATION_ACTION &&
       (action !== PERSONAL_API_KEY_WORKSPACES_ACTION || !limit.assetName.trim())
   );
 }

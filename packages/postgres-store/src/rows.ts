@@ -147,6 +147,7 @@ export function mapConversation(row: ConversationWithPeopleRow | undefined): Con
     collaborationWorkspaceId: asCollaborationWorkspaceId(collaborationWorkspaceId),
     createdByUserId,
     createdByExternalUserId,
+    ...(row.createdByKeyId === null ? {} : { createdByKeyId: row.createdByKeyId }),
     visibility: row.visibility,
     title: row.title,
     status: row.status,

@@ -27,6 +27,7 @@ import {
   DATA_STORE_DESCRIPTION_TOOL_NAME,
   DATA_STORE_USE_TOOL_NAME,
   asCollaborationWorkspaceId,
+  callerPresence,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
   actsAsThemselfInChat,
@@ -253,7 +254,9 @@ async function neverToolNames(
 
 /**
  * The listed tools of a right the person lacks, and the shared Connection tools they cannot
- * call in the chat's workspace (CONN-ACCESS-1). A run without a person withholds nothing.
+ * call in the chat's workspace (CONN-ACCESS-1). A run without a person withholds nothing. A run
+ * a personal key started (RUN-OUT) withholds too every Connection tool not exposed to outside
+ * clients, so what the key reads back names no Connection kept from it.
  */
 async function withheldToolNames(
   input: ConversationOfferInput,
@@ -279,7 +282,8 @@ async function withheldToolNames(
       ? await connectionTools.unusable({
           toolNames: agentToolNames,
           workspaceId: asCollaborationWorkspaceId(workspaceId),
-          access
+          access,
+          outside: callerPresence(user) === "personal_key"
         })
       : [])
   ];

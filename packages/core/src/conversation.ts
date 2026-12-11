@@ -248,6 +248,11 @@ export interface Conversation {
   collaborationWorkspaceId: CollaborationWorkspaceId;
   createdByUserId: string;
   createdByExternalUserId: string;
+  /**
+   * The personal API key that created it (RUN-OUT), set when it is created and never changed.
+   * A key reaches no other conversation. Absent on one a person created in a session.
+   */
+  createdByKeyId?: string;
   visibility: ConversationVisibility;
   /** First personal call; permanent even when that call fails. */
   personalDataAt?: ISODateString;
@@ -378,6 +383,8 @@ export interface CreateConversationInput {
   collaborationWorkspaceId: CollaborationWorkspaceId;
   createdByUserId: string;
   createdByExternalUserId: string;
+  /** The personal API key that creates it, where one does (RUN-OUT). */
+  createdByKeyId?: string;
   visibility: ConversationVisibility;
   title: string;
   retainedUntil: ISODateString;

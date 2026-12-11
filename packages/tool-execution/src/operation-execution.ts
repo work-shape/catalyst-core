@@ -16,10 +16,12 @@ import {
   dataStoreRefusalOf,
   mailSendReasonOf,
   isAppError,
+  callerPresence,
   exposureOfOrigin,
   hasAuthScope,
   isAuthenticatedServicePrincipal,
   isToolOperationAnswer,
+  isPersonalApiKeyRunWithheldScope,
   personalApiKeyLacksAction,
   moduleOffError,
   operationDenialError,
@@ -438,6 +440,22 @@ export async function authorizeOrigin(
       ...(definition.action === null ? {} : { action: definition.action }),
       reason: "user_only",
       message: `Only a person may call '${definition.name}', and a service principal is none`
+    };
+  }
+  // An agent that acts for a personal key, in a conversation the key started (RUN-OUT) or a step
+  // of a test run it started, publishes nothing: a publish asked by text from outside the
+  // instance stays a person's click, also where the key itself may publish.
+  if (
+    call.origin.kind === "agent" &&
+    callerPresence(call.actor) === "personal_key" &&
+    definition.scope !== null &&
+    isPersonalApiKeyRunWithheldScope(definition.scope)
+  ) {
+    return {
+      allowed: false,
+      ...(definition.action === null ? {} : { action: definition.action }),
+      reason: "user_only",
+      message: `An agent that acts for a personal API key does not call '${definition.name}': a person publishes in Catalyst`
     };
   }
   // A call made for a personal key away from its request, such as a step of a test run the key

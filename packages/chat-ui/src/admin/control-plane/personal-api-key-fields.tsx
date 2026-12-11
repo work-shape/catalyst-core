@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   CONNECTION_ACTIONS,
   PERSONAL_API_KEY_ACCOUNT_ACTION,
+  PERSONAL_API_KEY_CONVERSATION_ACTION,
   PERSONAL_API_KEY_WORKSPACES_ACTION
 } from "@work-shape/catalyst-core";
 import {
@@ -34,6 +35,9 @@ import {
 export function personalKeyActionLabel(action: string, t: TranslationContextValue["t"]): string {
   if (action === PERSONAL_API_KEY_ACCOUNT_ACTION) return t("personalApiKeys.accountManage");
   if (action === PERSONAL_API_KEY_WORKSPACES_ACTION) return t("personalApiKeys.workspacesManage");
+  if (action === PERSONAL_API_KEY_CONVERSATION_ACTION) {
+    return t("personalApiKeys.conversationStart");
+  }
   return actionLabel(action, t);
 }
 
@@ -55,6 +59,7 @@ export function PersonalKeyFields({
   everywhere,
   instanceActions = [],
   accountActions = [],
+  conversationActions = [],
   workspaces,
   onChange
 }: {
@@ -65,6 +70,8 @@ export function PersonalKeyFields({
   instanceActions?: readonly string[];
   /** The account and workspaces level offered: `account.manage` and the workspaces. */
   accountActions?: readonly string[];
+  /** The conversations offered: `conversation.start`, while no workspace is chosen. */
+  conversationActions?: readonly string[];
   /** The workspaces the key can be limited to, each with what the person holds there. */
   workspaces: readonly PersonalKeyWorkspace[];
   onChange(draft: PersonalKeyDraft): void;
@@ -77,7 +84,13 @@ export function PersonalKeyFields({
     workspace.name ?? t("personalApiKeys.workspacePersonal");
   const chosenWorkspace = workspaces.find((workspace) => workspace.id === draft.workspaceId);
   const { actions, useActions } = personalKeyOfferIn(everywhere, workspaces, draft.workspaceId);
-  const offered = [...actions, ...useActions, ...instanceActions, ...accountActions];
+  const offered = [
+    ...actions,
+    ...useActions,
+    ...instanceActions,
+    ...accountActions,
+    ...conversationActions
+  ];
   const allTicked = actions.every((action) => draft.actions.includes(action));
   const noneTicked = !actions.some((action) => draft.actions.includes(action));
   const tickAll = (checked: boolean) =>
@@ -111,7 +124,9 @@ export function PersonalKeyFields({
           // (connections-and-secrets.md, Exposure to outside clients).
           {...(action === CONNECTION_ACTIONS.use
             ? { description: t("personalApiKeys.connectionUseCopies") }
-            : {})}
+            : action === PERSONAL_API_KEY_CONVERSATION_ACTION
+              ? { description: t("personalApiKeys.conversationStartCopies") }
+              : {})}
           checked={draft.actions.includes(action)}
           onCheckedChange={toggle(action)}
         />
@@ -184,6 +199,15 @@ export function PersonalKeyFields({
           {boxes(accountShown)}
         </fieldset>
       ) : null}
+      {conversationActions.length > 0 && !draft.workspaceId ? (
+        <fieldset className="grid gap-2">
+          <legend className="text-label">{t("personalApiKeys.conversationLevel")}</legend>
+          <p className="text-caption text-muted-foreground">
+            {t("personalApiKeys.conversationLevelHint")}
+          </p>
+          {boxes(conversationActions)}
+        </fieldset>
+      ) : null}
       <Field label={t("personalApiKeys.workspace")} hint={t("personalApiKeys.workspaceHint")}>
         <Picker
           search={workspaces.length >= WORKSPACE_SEARCH_FROM_COUNT}
@@ -201,7 +225,7 @@ export function PersonalKeyFields({
               workspaceId,
               actions: personalKeyActionsKeptIn(
                 draft.actions,
-                { everywhere, workspaces, instanceActions, accountActions },
+                { everywhere, workspaces, instanceActions, accountActions, conversationActions },
                 workspaceId
               ),
               ...(workspaceId ? {} : { assetName: "" })

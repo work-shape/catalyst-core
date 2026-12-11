@@ -2,6 +2,7 @@ import type { Operation } from "@work-shape/catalyst-api-contract";
 import {
   AppError,
   PERSONAL_API_KEY_ACCOUNT_ACTION,
+  PERSONAL_API_KEY_CONVERSATION_ACTION,
   PERSONAL_API_KEY_ROW_USE_OPERATIONS,
   PERSONAL_API_KEY_WORKSPACES_ACTION,
   PERSONAL_API_KEY_WORKFLOW_USE_ACTION,
@@ -28,6 +29,9 @@ function useLevelNeed(operation: Operation): string | undefined {
   if (operation.personalKeyScope === "instance:inspect") return operation.requires?.[0];
   if (operation.personalKeyScope === "account:manage") return PERSONAL_API_KEY_ACCOUNT_ACTION;
   if (operation.personalKeyScope === "workspaces:manage") return PERSONAL_API_KEY_WORKSPACES_ACTION;
+  if (operation.personalKeyScope === "conversation_runs:start") {
+    return PERSONAL_API_KEY_CONVERSATION_ACTION;
+  }
   if (operation.personalKeyScope === "workflow_runs:use") {
     return PERSONAL_API_KEY_WORKFLOW_USE_ACTION;
   }
@@ -101,7 +105,12 @@ export function throwUnlessKeyCarriesUseLevel(
             "account and workspaces level",
             "the account and workspaces level, ticked in Settings > API keys"
           ]
-        : ["use level", "the use level (Verwenden)"];
+        : scope === "conversation_runs:start"
+          ? [
+              "conversations level",
+              "the conversations level, ticked in Settings > API keys, which starts conversations and agent runs and reads back the ones the key started"
+            ]
+          : ["use level", "the use level (Verwenden)"];
   throw new AppError(
     "FORBIDDEN",
     `The API key of this call does not carry the ${level}, which '${operation.id}' needs: its scopes must name '${needed}'. Use a key with ${pick}`,
