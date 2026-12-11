@@ -801,6 +801,7 @@ export function useWorkspaceChatModel({
       notice: runNotice.notice,
       ...(runNotice.report ? { noticeReport: runNotice.report } : {}),
       ...(runNotice.continueOffer ? { noticeContinue: runNotice.continueOffer } : {}),
+      ...(runNotice.retryOffer ? { noticeRetry: runNotice.retryOffer } : {}),
       draft: activeDraft.draft,
       composerFocusRequestId: chrome.composerFocusRequestId,
       locale: activeLocale,

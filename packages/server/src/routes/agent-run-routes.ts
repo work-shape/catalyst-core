@@ -81,16 +81,25 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
       requireAuthScope(user, "run:start");
       const conversationId = conversationIdParam(params);
       const localizedContext = withRequestLocale(context, options, request, body.locale);
-      const started = await startWorkflow.startMessageRun(conversationId, user, localizedContext, {
-        agentName: body.agentName,
-        modelBindingId: body.modelBindingId,
-        reasoningEffort: body.reasoningEffort,
-        access,
-        idempotencyKey: body.idempotencyKey,
-        text: body.message.text,
-        followUp: body.followUp,
-        ...(body.acceptGuardrailWarnings ? { acceptGuardrailWarnings: true } : {})
-      });
+      const started = body.retryRunId
+        ? // A failed run tried again: the same message, held as sending one is.
+          await startWorkflow.retryFailedRun(
+            conversationId,
+            asAgentRunId(body.retryRunId),
+            user,
+            localizedContext,
+            { access }
+          )
+        : await startWorkflow.startMessageRun(conversationId, user, localizedContext, {
+            agentName: body.agentName,
+            modelBindingId: body.modelBindingId,
+            reasoningEffort: body.reasoningEffort,
+            access,
+            idempotencyKey: body.idempotencyKey,
+            text: body.message.text,
+            followUp: body.followUp,
+            ...(body.acceptGuardrailWarnings ? { acceptGuardrailWarnings: true } : {})
+          });
       if ("followUp" in started) return queuedConversationRunResponseSchema.parse(started);
       return createStartRunResponse(
         request,
