@@ -3,6 +3,7 @@ export interface CopyTextGalleryText {
   copyTextLabelled: string;
   copyTextPlain: string;
   copyTextNarrow: string;
+  copyTextFolded: string;
   copyTextPending: string;
   copyTextLabel: string;
   copyTextMessage: string;
@@ -15,6 +16,7 @@ export const copyTextGalleryText: Record<"en" | "de", CopyTextGalleryText> = {
     copyTextLabelled: "With a label",
     copyTextPlain: "Without a label",
     copyTextNarrow: "Long text in a narrow column",
+    copyTextFolded: "Folded to four lines",
     copyTextPending: "Still being written",
     copyTextLabel: "Reply to the supplier",
     copyTextMessage:
@@ -27,6 +29,7 @@ export const copyTextGalleryText: Record<"en" | "de", CopyTextGalleryText> = {
     copyTextLabelled: "Mit Bezeichnung",
     copyTextPlain: "Ohne Bezeichnung",
     copyTextNarrow: "Langer Text in einer schmalen Spalte",
+    copyTextFolded: "Auf vier Zeilen gefaltet",
     copyTextPending: "Wird noch geschrieben",
     copyTextLabel: "Antwort an den Lieferanten",
     copyTextMessage:
