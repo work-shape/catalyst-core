@@ -7,6 +7,156 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.67 — 2026-12-11
+
+### Added
+
+- **Agent step boxes:** every command of an agent step with `workspace: true` runs in a box of
+  its run, a container that stays for the run: files in `/workspace` and the home folder are
+  there for the next command, a process left in the background ends with its command. The box
+  has no network, runs as an unprivileged user with every capability dropped, a read-only
+  root and limits of its own (1 CPU, 128 processes, 15-minute commands, 2-hour lifetime,
+  discarded after 15 idle minutes and started again from the workspace's record). Its memory
+  limit is `infrastructure.sandbox.memoryBytes`, and its files live inside it: the workspace
+  holds 1 GiB, at most half of it, and home, temporary and skills areas 384 MiB. The Execution
+  Workspace stays the record of its files.
+  Running out of memory, processes or disk ends a command with its own code, which the agent
+  is told. A box runs sandboxed where the engine has gVisor. `infrastructure.sandbox.boxSlots`
+  (default 1) sets how many boxes run at once; a run waits for a free one inside its deadline.
+  A box's command takes one of the command worker's slots, so it runs within the memory those
+  slots already count. The command worker sweeps boxes every minute, and with Workflows on its
+  startup memory check counts only the workspaces of idle boxes more: `boxSlots` times
+  1 GiB, at most half of `infrastructure.sandbox.memoryBytes`. Chats and code steps keep
+  a fresh container per command.
+- Shared Connection events can start Workflows after a quiet period and an optional completion marker (a bare file name); a subject still settling after `maxWaitHours` (24 unless set) is abandoned and its Workflows' owners are told. Connector types declare their event schemas, boundary check, a paged polling cursor (`hasMore`) and an inspection that is told the watched container; core preserves shared watches through publication, starts a watch with a changed settle rule from the old one, records subject tombstones, and dispatches each event once per Workflow with its payload as input.
+- A subject whose inspection fails keeps settling with its error while the rest of the watch goes on; one Workflow whose start fails is refused on its own, and the others of the watch start. A failing watch waits its poll interval before it tries again.
+- The boundary check of a publish calls the outside system before the publish transaction opens.
+- Workflow pages show watch status in English and German. Owners receive Inbox notices when settling times out, a start is refused, or a watch has failed for an hour. Terminal subject payloads expire after 30 days; audit records contain identifiers only.
+- **Named agents in agent steps:** `agent: <name>` on an `agent` step runs that agent of the instance or of the Workflow's workspace at its live revision, recorded on the Agent Run. The agent's instructions come first and the step's file is the task; its skills are listed and readable with `read_skill` (and mounted under `/skills/<name>` where the step has a workspace); its model is used unless the step names one. The step keeps the Workflow's `tools` and never gets the agent's own. Publish refuses an unknown agent, one of another workspace, and one limited to holders of `agent.use` that the Workflow's account may not use. An agent's publish question names the published Workflows that run it unattended.
+- **Unattended writes narrowed to the event's container:** a `tools` entry `{ operation, within: { ref: { step: <trigger>, path: input.<subject>.id } } }` lets the agent steps of a Workflow started only by its `connector_event` trigger call that changing operation without a confirmation: publishing confirms it, and the publish question names each granted operation in the reader's language. The call carries `ConnectorContext.callScope.within` with the container of the event that started the run; a Connector type intersects it with the Connection's boundary. A run started any other way gets no grant. A Connector type's static catalog declares which operations accept `within` (`ConnectorOperationDescriptor.within`); any other grant is refused at save and publish.
+- **Execution profiles and boxes with network (AW-5a):** an agent step with `workspace: true`
+  can name `profile:`, an execution profile of the instance: an image key of the release,
+  limits within the release's, and a network that is `none` or an allowlist of `{host, port}`
+  rules (an exact name or one leading `*.` label, port 443 by default, never an address or a
+  range). `packages.pypi` and `packages.npm` add a mirror's rule and set `PIP_INDEX_URL` or
+  `npm_config_registry` in the box. The release ships `standard`, without network. Profiles
+  are managed through `execution_profiles.list|get|put|delete` and `catalyst execution-profile
+list|get|put|delete`, behind the new module `agentWorkspaces` (off by default) and the new
+  right `execution_profiles.manage`, which administrators hold; each change is audited as
+  `execution_profile.updated` with the name and hosts. Publishing a Workflow whose step names a
+  profile with network names its hosts in the publish question and pins that network to the
+  published revision: a box of it refuses to start (`execution_profile_changed`) once the
+  profile reaches more than the pin; a profile the instance does not have is refused.
+  A box with network gets an internal network of its own and a sidecar, `sandbox-egress-proxy`,
+  from the runner image: HTTP `CONNECT` to a listed name only, resolved by the proxy and refused
+  on any private, loopback, link-local, metadata or reserved address, then only a TLS ClientHello
+  whose server name is that name and that carries no Encrypted Client Hello. Refused tunnels show
+  in the command's result as `blocked: host:port`. A box with network runs only under gVisor
+  (`sandboxed_runtime_unavailable`) and only on Docker 26.0.0, 25.0.5 or 23.0.11 or later
+  (`internal_dns_unsafe`); `infrastructure.sandbox.allowNetworkWithoutSandboxedRuntime: true`
+  lets it run without gVisor on a development machine and is refused with
+  `instance.holdsProductionData: true` or a remote `endpoint`. `instance.holdsProductionData` is
+  new, and config validation requires it, `true` or `false`, wherever `agentWorkspaces` runs
+  boxes on Docker. On an instance with production data a profile with network needs a separate
+  sandbox host (`separate_host_required`): an endpoint on another machine, never loopback,
+  `localhost` or a socket. Without an endpoint the Docker client runs without `DOCKER_HOST` and
+  `DOCKER_CONTEXT`. The host requirements are in the new docs page _Sandbox host and
+  box network_.
+  The shared check of outside addresses, which web access and Connections use too, now also
+  refuses local-use NAT64 addresses (`64:ff9b:1::/48`).
+- **Execution profiles in Settings (AW-5b):** with the module `agentWorkspaces` on, a holder of `execution_profiles.manage` finds Settings › Instance › Execution profiles. It lists the release's `standard` (read-only, marked as the release's) and the instance's profiles with image, hosts and revision, and adds, edits and removes a profile: image, limits in GiB and minutes with the release's ceiling at each field, network `none` or an allowlist of hosts and ports, and the `pypi` and `npm` mirrors. Beside the allowlist it says that an allowlist bounds where a box can reach and not what it can say there, warns where `allowNetworkWithoutSandboxedRuntime` is on (the list marks every profile with network there), and says that more hosts reach a published Workflow only after it is published again. A refusal of the server is shown at the field its reason names, in German and English; removing asks first and says that a step naming the profile fails at its next box start.
+- **`execution_profiles.list` tells what the release decides:** the answer has an optional `release` with the release's `images`, `networkWithoutSandboxedRuntime` and, where no profile of the instance may have network, `networkRefusal`. A client can say so before a profile is written.
+- **A tall dialog keeps its header in place:** bringing a field of a dialog's form into view no longer moves the dialog's header out of its frame.
+- **The `agent-workspace` image (AW-6):** an execution profile can name `image: agent-workspace`,
+  the runner image with Chromium and Playwright for Python and Node, which share one browser
+  (Chrome for Testing in its headless mode, Playwright 1.65.2). A managed Chromium policy turns
+  off Encrypted Client Hello, which a box's egress proxy refuses; Chromium takes the box's proxy
+  from `HTTPS_PROXY`, and every launch gets a fresh profile. The image holds no profile and no
+  credential, the policy turns off browser sign-in, and the box's sync never saves a browser
+  profile folder (one with `Local State` or `Default/Cookies`) as files of the step. A box of this image may run 512 processes (Chromium runs some two hundred
+  threads); its other limits are `standard`'s. Both Dockerfiles build the target
+  `agent-workspace`. A release manifest may carry the image under the optional key
+  `agent-workspace`; `catalyst-deploy` then writes `AGENT_WORKSPACE_IMAGE` into the host's env
+  file and pulls it, and the workspace command worker reads it from
+  `EXECUTION_WORKSPACE_AGENT_WORKSPACE_IMAGE` (or `infrastructure.sandbox.agentWorkspaceImage`;
+  the variable, once set, wins even when empty, so a release without the image runs none).
+  A profile with an image the deployment does not supply fails as its box starts, with
+  `execution_profile_image`.
+- **An agent step's files on the run page:** `workflows.get_step_transcript` names the files the
+  step saved in its workspace, without the step's input, each with an opaque `id`, and
+  `filesTruncated` past 200 files. The new `workflows.get_step_file`
+  (`GET /api/v1/workflow-runs/:runId/steps/:stepRunId/files/:fileId`) streams one of them from
+  the object store to a holder of `workflow.read_run_data`, each read recorded; the file's name
+  never appears in the request. The step's panel lists them with their sizes and shows PNG,
+  JPEG, WebP and GIF images, such as a browser's screenshots.
+- **The release runner image carries the egress proxy:** the deployment kit's `runner` stage
+  copies `sandbox-egress-proxy` from the installed `@work-shape/catalyst-tool-execution`, whose
+  `build` now writes it, so boxes with network start on a deployment built with the kit. Both
+  Dockerfiles check the proxy in the runner and agent-workspace images.
+- **Usage cost corrections:** a superadmin adds a correction to one UTC month of the instance's
+  usage: a signed amount in the Customer Rate Card's currency and a reason the customer reads,
+  where the provider's bill differs from what the rate card settled per call (ADR-0035). The
+  Usage page's monthly history shows each correction as a line of its own with its reason, and
+  the month's billable total includes it; admins who are no superadmin read them, a superadmin
+  adds them there (Add correction) and voids one (Void). A voided correction leaves the total and
+  keeps its row; nothing is edited or deleted. `usage.get_summary` answers per month
+  `corrections` (amount in micros, currency, month, reason, when it was added, never who) and
+  `billableTotalMicros`, absent while the month's cost is incomplete. Two registered operations,
+  `usage.corrections.add` (`POST /api/v1/instance/usage/corrections`) and
+  `usage.corrections.void` (`POST /api/v1/instance/usage/corrections/:correctionId/void`), are
+  refused to anyone but a superadmin in person. Each change is an audit event with the id, month,
+  amount and currency, never the reason. Corrections count against no spend limit and change no
+  usage event.
+- **Connector change classes:** an operation of a Connector type's static catalog may declare `changeClass` (`reversible`, `irreversible`, `outward`), and the Connection operation's definition carries it where the Connection accepted the operation as changing, so people may set "Always allow" for a reversible one. Without it the operation counts as `irreversible` as before; a catalog an outside system or an admin described never carries one.
+
+### Changed
+
+- **Generated files out of Git:** `packages/api-contract/openapi.json` and `packages/client-assembly/src/generated/platform-docs.json` are no longer committed. Each package writes its file on `pnpm install` (`prepare`), in `build` and before packing (`prepack`), so the published `@work-shape/catalyst-api-contract` still ships `openapi.json`. `pnpm check:openapi` is gone: the build lints the document. `pnpm check:contract` reads the baseline document from the newest final release's package on the registry instead of a Git tag. `pnpm generate:platform-docs` still writes the generated parts of the docs pages.
+- **Checks:** the nightly workflow is gone; it had been disabled since November, and the PR workflow runs the whole suite on every push to main. With it go the suites' time limit (`scripts/suite-time.mjs`), the scale tests (`tests/**/*.scale.test.ts`, `CATALYST_SCALE_TESTS`) and the Workflow engine's probes (`vitest.probes.config.ts`, `tests/probes/`, `tests/workflow-worker-kill.test.ts`, `pnpm --filter @work-shape/catalyst-workflows probes`), which only the nightly run ran. The release Check loses its `policy` and `browser` jobs: the jobs that start a run skip a dispatch outside `release/**`, and `check` stays the one aggregate. The PR jobs no longer print the runner's details.
+- **Tooling:** unused scripts are gone: `pnpm test:e2e:live-agent-artifacts`, `pnpm test:release:mirror` (`scripts/release/mirror-proof.mjs`), `scripts/release/rename-scope.mjs`, the one-time owner-reach preflights `scripts/preflight-owner-reach.sql` and `scripts/preflight-reference-owners.sql`, and the demo's `check:knowledge-worker-compose`. The duplicate aliases `pnpm test:e2e:chat` (use `pnpm test:e2e`) and `pnpm release:check:public` (`pnpm release:check` runs the same tarball check; `node scripts/release/check-public-tarball.mjs` still adds the npm install) are gone too.
+- **Checks:** `.github/scripts/check-policy.test.mjs` is gone, with its step in the PR workflow and the release Check. It pinned the workflows' own text, never failed in 60 days and had to be edited with every workflow change.
+- **Client assembly:** Sort module and platform orientation imports with the existing scoped Perfectionist import and export rules, preserving exported names and runtime behavior.
+- **AGENTS.md:** new migrations are generated on top of main's last and get a timestamp name; builders run `pnpm check:changed` locally.
+- **CI:** Check the current pull request commits, text and diff for denied names after a force-push.
+- **Staged attachments test no longer flaky:** the fake API of `tests/chat-ui-staged-attachments.test.ts` listed the same `Perso.pdf` for every conversation, so once an open conversation's list had loaded, the file picked there was taken for a duplicate; the test environment has no `window.confirm`, so asking about it failed and nothing was uploaded. A conversation now lists only the files uploaded to it, and the test picks its file after the list was read, so it no longer depends on which answers first.
+- **Chat UI:** Keep translation registries, refusal tables and Build barrels in sorted position so parallel features need not append to the same lines; scoped Perfectionist rules enforce import and export order.
+- Split contract values into domain files while preserving the existing exports and values.
+- **Package-local tests:** Vitest also discovers `packages/*/test/**/*.test.{ts,tsx}` and classifies those files like root tests (pure, Postgres, isolated, following runtime imports through `packages/<pkg>/test/support/`). The hand-kept lists in `vitest.projects.config.ts` and `scripts/changed-tests.mjs` are gone: a tag in the file name says what a test needs (`*.tooling.test.ts`, `*.isolated.test.ts`, `*.source.test.ts`, `*.built.test.ts`) and a comment at the top of the file says why. `pnpm typecheck:tests`, lint, Knip and the PR check's selection cover the new folders. The first single-package tests of auth, config-cli, imap-connector, model-provider and object-storage moved next to their packages; tests spanning packages stay in root `tests/`.
+
+### Fixed
+
+- **Agent box isolation check:** the check that a box of an agent step holds no file of the host now accepts Docker's own init at `/usr/sbin/docker-init`, which the box's `--init` mounts, and only when that mount is read-only. Docker 29 mounts it from the host's disk, so the check failed on every release run although the box was as isolated as before.
+- **One conversation per first message:** sending the first message of a new chat again, by an Enter and a click, a send after an answer that never arrived, or a send from a start page mounted again while the first was on its way, no longer creates a second conversation with the same title and its own run. The start page now keys the request by its draft rather than by each send, so the server answers a repeat with the conversation the first send created. Another draft, or the same text sent a minute after the first was answered, still starts a new conversation.
+- **Model fallback:** a call whose binding has a fallback now goes to the fallback when the provider refuses the request itself with HTTP 400 before the caller got anything, such as a deployment that does not support a tool the request carries. Until now every run on that binding failed with an internal error although the fallback would have answered. The refused request is not sent to the same route again; the person reads the generic "could not be reached" reason. Refusals for the request's content (content filter), a context that is too long, a rejected continuation and refused keys or rights (401, 403) still fail as before.
+- **One conversation per first message with files:** sending the first message of a new chat with files attached again no longer creates a second conversation, uploads the files a second time or starts a second run. The start page makes the conversation for the files under the draft's idempotency key, the same key its message starts under, so the server answers a repeat with the conversation the first send made. A send made while one is on its way joins it and sends nothing again. A draft whose files have already gone into the conversation counts as the same draft.
+- **`POST /api/v1/conversations` takes `idempotencyKey`:** a repeat under the same key by the same person answers the conversation the first call created and creates none. A call that failed leaves the key free.
+- **Chat:** The notice of a failed run offers "Try again" to the person whose run it was. It starts a new run on the same message, with its attachments, and adds no second message to the thread. The notice of a platform or model provider failure now says the reply could not be created and to try again, where it told the person to send the message again. `conversations.runs.start` takes `retryRunId` for this.
+- **Chat:** "Try again" on a failed run no longer fails for a missing function: the assistant panel imports the run idempotency key helper again, which two changes merged on the same day had dropped.
+- **Runner image builds in a deployment's build workspace:** the egress proxy is copied from the `tool-execution` package's own folder, so `docker/vivd-client.Dockerfile`'s `workspace-command-runner` target builds where the platform sits under `platform/`, as `pnpm check:images` and deployments build it. A pull request that changes a Dockerfile, `scripts/check-image-build.sh` or a package's install script (`preinstall`, `install`, `postinstall`, `prepare`) now builds the images in the PR check.
+- **`catalyst config push` writes a skill with files before the batch:** a skill with files beside `SKILL.md` and an agent that names it now go in one push; before, the agent was refused with "references missing skill". A refusal of the batch after such a skill was written says the skill stays.
+- **Workshaper:** no longer asks before saving a change to an App: the change the person asked for goes straight into the App's draft. It still asks before saving a change to an existing agent, skill, Workflow, Data Store or Connection.
+- **PR screenshots:** the browser runner executes each package's build script, including OpenAPI and platform documentation generation, so `scripts/lane/shots` works after generated JSON files leave Git.
+
+### Database
+
+- **Runtime units:** migration `20261210115724_runtime_units` adds the table `runtime_units`, one row per
+  box of an agent step: its owner run, provider, image, profile, isolation, network, state and
+  lifetime, never a command, output or file name. A new table, so no row is rewritten. A
+  rollback leaves the table unused; boxes the release started are removed by hand with
+  `docker rm -f $(docker ps -aq --filter label=catalyst.kind=agent_box)`.
+- **Named agents in agent steps:** migration `20261210130336_agent_run_agent_revision` adds the nullable column `agent_runs.agent_revision_id`, the revision of the agent a Workflow agent step named.
+- **Execution profiles:** migration `20261210142942_execution_profiles` adds two tables.
+  `execution_profiles` holds one row per profile an instance admin wrote: its name, definition
+  (image key, limits, network rules, package mirrors), revision, who changed it last and when.
+  `execution_profile_pins` holds, per published Workflow revision and profile, the network the
+  publish confirmed: rules only, never a secret. New tables, so no row is rewritten. A rollback
+  leaves them unused, and every box runs in `standard` again.
+- **Usage cost corrections:** migration `20261211070836_usage_cost_corrections` adds the table
+  `usage_cost_corrections`: per row the instance, the month (`date`, its first day), the signed
+  `amount_micros` (`bigint`, never 0), the currency, the reason, when and by whom (`user id`) it
+  was added, and when and by whom it was voided. A new table, so no row is rewritten. A rollback
+  leaves the table unused; the previous release's Usage page shows no correction.
+
 ## 0.8.0-rc.66 — 2026-12-10
 
 ### Added
