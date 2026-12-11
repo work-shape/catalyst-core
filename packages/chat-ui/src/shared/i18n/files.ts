@@ -28,6 +28,7 @@ export const files = defineTranslations({
     attachmentUploadUnreadable:
       "“{filename}” could not be read on your device. If it is in a cloud folder, download it first and add it again.",
     attachmentsCount: "{count} files",
+    attachmentsMorePictures: "Show {count} more pictures",
     attachmentsFailedCount: "{count} failed",
     attachmentsRemoveAll: "Remove all",
     attachmentsShowLess: "Show fewer",
@@ -51,6 +52,8 @@ export const files = defineTranslations({
     fileTypePresentation: "Presentation",
     fileTypeSpreadsheet: "Spreadsheet",
     fileTypeText: "Document",
+    imageViewerLabel: "Pictures of this message",
+    imageViewerNoPreview: "No preview for this picture",
     openArtifactPreview: "Open preview for {filename}",
     resourcesAnalyses: "Analyses",
     resourcesAttentionConflicting: "Conflicting values",
@@ -113,6 +116,7 @@ export const files = defineTranslations({
     attachmentUploadUnreadable:
       "„{filename}“ konnte auf deinem Gerät nicht gelesen werden. Liegt die Datei in einem Cloud-Ordner, lade sie zuerst herunter und füge sie erneut hinzu.",
     attachmentsCount: "{count} Dateien",
+    attachmentsMorePictures: "{count} weitere Bilder anzeigen",
     attachmentsFailedCount: "{count} fehlgeschlagen",
     attachmentsRemoveAll: "Alle entfernen",
     attachmentsShowLess: "Weniger anzeigen",
@@ -136,6 +140,8 @@ export const files = defineTranslations({
     fileTypePresentation: "Präsentation",
     fileTypeSpreadsheet: "Tabelle",
     fileTypeText: "Dokument",
+    imageViewerLabel: "Bilder dieser Nachricht",
+    imageViewerNoPreview: "Für dieses Bild gibt es keine Vorschau",
     openArtifactPreview: "Vorschau für {filename} öffnen",
     resourcesAnalyses: "Analysen",
     resourcesAttentionConflicting: "Widersprüchliche Werte",

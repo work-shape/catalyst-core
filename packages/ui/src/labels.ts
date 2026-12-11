@@ -49,6 +49,9 @@ export interface UiLabels {
   scheduleZoneInvalid: string;
   moveHere: string;
   close: string;
+  /** The arrows of a `Lightbox`: to the picture before and after. */
+  previous: string;
+  next: string;
   cancel: string;
   dismiss: string;
   remove: string;
@@ -211,6 +214,8 @@ export const uiLabelsEn: UiLabels = {
   sunday: "Sunday",
 
   close: "Close",
+  previous: "Previous",
+  next: "Next",
   cancel: "Cancel",
   dismiss: "Dismiss",
   remove: "Remove",
@@ -338,6 +343,8 @@ export const uiLabelsDe: UiLabels = {
   sunday: "Sonntag",
 
   close: "Schließen",
+  previous: "Zurück",
+  next: "Weiter",
   cancel: "Abbrechen",
   dismiss: "Ausblenden",
   remove: "Entfernen",

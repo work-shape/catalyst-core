@@ -1,6 +1,6 @@
 import { AttachmentPrimitive, useAuiState } from "@assistant-ui/react";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { cn, Spinner, ThumbnailButton } from "@work-shape/catalyst-ui";
 import { managedFileIdFromUrl, useAttachmentContentContext } from "./attachment-content";
 import { useOpenConversationFile } from "./conversation-file-presentation";
@@ -9,6 +9,14 @@ import { FileTypeIcon } from "./file-type-icon";
 import { useImageFailed } from "./image-failure";
 import { rasterImageType, viewerObjectUrl } from "./viewer-object-url";
 import { useTranslation } from "../../shared/i18n";
+
+/**
+ * The viewer of a sent message's pictures. Inside it a picture opens there, by the id of its
+ * attachment; outside it (the composer) a picture opens as the file it is.
+ */
+export const PictureViewerContext = createContext<
+  { open(attachmentId: string | undefined): void } | undefined
+>(undefined);
 
 /** `row` renders the file as a full-width list entry inside a grouped attachment card. */
 export type AttachmentPreviewVariant = "chip" | "row";
@@ -23,40 +31,13 @@ export function AttachmentPreview({
   const attachment = useAuiState((state) => state.attachment as AttachmentSnapshot);
   const imageUrl = useAttachmentImageUrl(attachment);
   const image = useImageFailed(imageUrl);
-  const managedFileId = managedFileIdFromAttachmentContent(attachment.content);
-  const attachmentContent = useAttachmentContentContext();
-  const openConversationFile = useOpenConversationFile();
+  const viewer = useContext(PictureViewerContext);
+  const file = useOpenAttachmentFile(attachment, !removable);
   const { t } = useTranslation();
-  const [opening, setOpening] = useState(false);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const conversationId = attachmentContent?.selectedConversationId;
-  const client = attachmentContent?.client;
   const filename = attachment.name || "Attached file";
-  const previewAvailable = Boolean(!removable && managedFileId && client && conversationId);
-
-  function openPreview() {
-    if (!managedFileId || !client || !conversationId || opening) {
-      return;
-    }
-    setOpening(true);
-    const done = () => {
-      if (mounted.current) {
-        setOpening(false);
-      }
-    };
-    openConversationFile({ client, conversationId, fileId: managedFileId, filename }).then(
-      done,
-      done
-    );
-  }
+  const { opening } = file;
+  const previewAvailable = file.available;
+  const openPreview = file.open;
 
   // An image that does not decode is shown as the file it is, which opens like any other.
   if (isImageAttachment(attachment) && !image.failed) {
@@ -65,7 +46,7 @@ export function AttachmentPreview({
       <img
         src={imageUrl}
         alt={attachment.name || t("attachmentImageFallbackAlt")}
-        className="max-h-72 w-auto max-w-full rounded object-contain"
+        className={cn("w-auto max-w-full rounded object-contain", viewer ? "max-h-60" : "max-h-72")}
         onError={image.onError}
       />
     ) : (
@@ -79,13 +60,14 @@ export function AttachmentPreview({
     const captionClassName = "truncate px-1 pb-1 text-xs text-muted-foreground";
     return (
       <AttachmentPrimitive.Root className="group/attachment relative max-w-xs">
-        {previewAvailable ? (
-          // The thumbnail opens the picture in the preview panel, as a file chip opens its file.
+        {viewer || previewAvailable ? (
+          // The thumbnail opens the picture: in the viewer of its message, or else in the
+          // preview panel, as a file chip opens its file.
           <ThumbnailButton
             label={t("openArtifactPreview", { filename })}
             caption={attachment.name ? <AttachmentPrimitive.Name /> : undefined}
             loading={opening}
-            onClick={openPreview}
+            onClick={viewer ? () => viewer.open(attachment.id) : openPreview}
           >
             {picture}
           </ThumbnailButton>
@@ -176,7 +158,56 @@ function RemoveAttachmentButton({ removable }: { removable: boolean }) {
   );
 }
 
-type AttachmentSnapshot = {
+/**
+ * Opens an attachment in the preview panel as the conversation file it is. Only a file the
+ * conversation holds can be opened, so a draft's file cannot.
+ */
+export function useOpenAttachmentFile(
+  attachment: AttachmentSnapshot,
+  enabled = true
+): { available: boolean; opening: boolean; open(): void } {
+  const managedFileId = managedFileIdFromAttachmentContent(attachment.content);
+  const attachmentContent = useAttachmentContentContext();
+  const openConversationFile = useOpenConversationFile();
+  const [opening, setOpening] = useState(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const conversationId = attachmentContent?.selectedConversationId;
+  const client = attachmentContent?.client;
+  const filename = attachment.name || "Attached file";
+
+  function open() {
+    if (!managedFileId || !client || !conversationId || opening) {
+      return;
+    }
+    setOpening(true);
+    const done = () => {
+      if (mounted.current) {
+        setOpening(false);
+      }
+    };
+    openConversationFile({ client, conversationId, fileId: managedFileId, filename }).then(
+      done,
+      done
+    );
+  }
+
+  return {
+    available: Boolean(enabled && managedFileId && client && conversationId),
+    opening,
+    open
+  };
+}
+
+export type AttachmentSnapshot = {
+  id?: string;
   type?: string;
   name?: string;
   contentType?: string;
@@ -226,7 +257,7 @@ type AttachmentImageSource =
       kind: "none";
     };
 
-function useAttachmentImageUrl(attachment: AttachmentSnapshot): string | undefined {
+export function useAttachmentImageUrl(attachment: AttachmentSnapshot): string | undefined {
   const attachmentContent = useAttachmentContentContext();
   const source = imageSourceFromAttachment(attachment);
   const sourceFile = source.kind === "file" ? source.file : undefined;
@@ -349,10 +380,26 @@ function imageSourceFromContent(
   };
 }
 
+/** Whether the attachment is a picture a browser can show: a raster image. */
 export function isImageAttachment(attachment: {
   type?: string;
   contentType?: string;
   name?: string;
 }): boolean {
   return Boolean(rasterImageType(attachment.contentType));
+}
+
+/**
+ * Whether the attachment is a picture at all, by its type or its name. A HEIC photo or an SVG is
+ * one, though a browser shows no preview of it.
+ */
+export function isPictureAttachment(attachment: {
+  type?: string;
+  contentType?: string;
+  name?: string;
+}): boolean {
+  return (
+    isImageAttachment(attachment) ||
+    resolveFileType({ filename: attachment.name, mimeType: attachment.contentType }).id === "image"
+  );
 }
