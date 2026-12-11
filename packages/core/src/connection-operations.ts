@@ -121,7 +121,11 @@ export function connectionExposureRefusal(
 /** One tool as the last discovery read it. Untrusted data. */
 export interface ConnectionCatalogEntry extends Omit<
   ConnectorOperationDescriptor,
-  "conversationFileFields" | "producesFiles" | "producesConversationFiles" | "answersStatusOnly"
+  | "conversationFileFields"
+  | "producesFiles"
+  | "producesConversationFiles"
+  | "answersStatusOnly"
+  | "changeClass"
 > {
   /**
    * sha256, hex, over the canonical JSON of name, description, inputSchema, outputSchema and
