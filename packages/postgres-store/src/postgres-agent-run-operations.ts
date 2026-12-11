@@ -149,8 +149,8 @@ async function completeRunStartCommand(
     .set({
       status: "completed",
       conversationId: input.conversationId,
-      userMessageId: input.userMessageId,
-      runId: input.runId,
+      userMessageId: input.userMessageId ?? null,
+      runId: input.runId ?? null,
       updatedAt: new Date(input.updatedAt)
     })
     .where(runStartCommandPendingClaimWhere(input))

@@ -236,7 +236,12 @@ export interface RunObservation {
   privatePartId?: string;
 }
 
-export type RunStartCommandKind = "start_conversation_run" | "create_conversation_run";
+/**
+ * What a key claims: a run in a conversation, a new conversation with its first run, or a new
+ * conversation alone, such as the one the files of a first message go to.
+ */
+export type RunStartCommandKind =
+  "start_conversation_run" | "create_conversation_run" | "create_conversation";
 
 export interface RunStartCommand {
   clientInstanceId: ClientInstanceId;
@@ -553,8 +558,9 @@ export interface CompleteRunStartCommandInput {
   commandKind: RunStartCommandKind;
   claimedAt?: ISODateString;
   conversationId: ConversationId;
-  userMessageId: MessageId;
-  runId: AgentRunId;
+  /** Unset for a conversation created alone, which has no message or run yet. */
+  userMessageId?: MessageId;
+  runId?: AgentRunId;
   updatedAt: ISODateString;
 }
 

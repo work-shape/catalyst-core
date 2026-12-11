@@ -278,20 +278,24 @@ export function createNewConversationKeys({
   createKey = createRunIdempotencyKey,
   now = Date.now
 }: { createKey?: () => string; now?: () => number } = {}) {
-  let held: { draft: string; key: string; answeredAt?: number } | undefined;
+  let held: { draft: string; files: string; key: string; answeredAt?: number } | undefined;
   return {
     keyFor(draft: NewConversationDraft): string {
       const identity = JSON.stringify([
         draft.collaborationWorkspaceId ?? null,
         draft.projectId ?? null,
         draft.visibility ?? null,
-        draft.text.trim(),
-        draft.attachmentsKey ?? null
+        draft.text.trim()
       ]);
+      const files = draft.attachmentsKey ?? "";
+      // The files of a draft leave the composer once its send has taken them into the
+      // conversation: a repeat without them is still the same draft.
+      const sameFiles = files === held?.files || files === "";
       const reusable =
         held?.draft === identity &&
+        sameFiles &&
         (held.answeredAt === undefined || now() - held.answeredAt < ANSWERED_DRAFT_REUSE_MS);
-      if (!reusable || !held) held = { draft: identity, key: createKey() };
+      if (!reusable || !held) held = { draft: identity, files, key: createKey() };
       return held.key;
     },
     /** The server answered the send under this key with its conversation. */

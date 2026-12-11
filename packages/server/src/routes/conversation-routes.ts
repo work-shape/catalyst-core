@@ -15,6 +15,7 @@ import { RunObservationWorkflow } from "../conversations/run-observation-service
 import type { Route } from "../http/route";
 import { conversationReaderOffer } from "../conversations/reader-offer";
 import { requireConversationAccess } from "../conversations/conversation-access";
+import { createConversationOnce } from "../conversations/create-conversation-once";
 import { searchConversationMessages, shownRecallHit } from "../conversations/conversation-recall";
 import { conversationIdParam, resolveRequestLocale, withRequestLocale } from "./request-context";
 import type { ResolvedChatServerOptions } from "../types";
@@ -63,9 +64,11 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
       ...(body.projectId ? { projectId: body.projectId } : {})
     };
     const callContext = withRequestLocale(context, options, request, body.locale);
-    return body.checkout
-      ? conversations.createAppCheckout(user, access, callContext, command)
-      : conversations.createConversation(user, callContext, command);
+    if (body.checkout) return conversations.createAppCheckout(user, access, callContext, command);
+    const create = () => conversations.createConversation(user, callContext, command);
+    return body.idempotencyKey
+      ? createConversationOnce(options, user, body.idempotencyKey, create)
+      : create();
   });
 
   route(apiOperations["conversations.messages.list"], ({ user, params }) =>

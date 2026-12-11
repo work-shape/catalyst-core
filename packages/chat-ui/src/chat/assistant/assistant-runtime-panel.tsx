@@ -319,7 +319,7 @@ function AssistantRuntimePane({
         attachmentsKey
       });
       // Files waiting in the composer go to the conversation made for them as the message is sent.
-      void sendStagedFiles()
+      void sendStagedFiles(idempotencyKey)
         .then((conversationId) =>
           startProductConversationRun({
             agentName: selectedAgentName,
