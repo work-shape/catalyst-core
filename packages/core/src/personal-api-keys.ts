@@ -279,9 +279,7 @@ export const PERSONAL_API_KEY_CONVERSATION_ACTION = "conversation.start" as cons
 
 /** What a key's scope may name: a right of the platform, the account level or conversations. */
 export type PersonalApiKeyAction =
-  | PlatformAction
-  | PersonalApiKeyAccountLevelAction
-  | typeof PERSONAL_API_KEY_CONVERSATION_ACTION;
+  PlatformAction | PersonalApiKeyAccountLevelAction | typeof PERSONAL_API_KEY_CONVERSATION_ACTION;
 
 /** Whether an action is of the account and workspaces level, which no grant gives. */
 export function isPersonalApiKeyAccountLevelAction(
@@ -463,15 +461,6 @@ export function personalApiKeyLacksAction(
 ): boolean {
   if (isAuthenticatedServicePrincipal(actor) || actor.keyScopes === undefined) return false;
   return !personalApiKeyCovers(actor.keyScopes, action, resource, undefined);
-}
-
-/**
- * The id of the personal key a call is made for, as authenticated by it or rebuilt for it later
- * (a run the key started): its delegated actor. Nothing for a call no key stands behind.
- */
-export function personalApiKeyIdOf(actor: AuthenticatedIdentity): string | undefined {
-  if (isAuthenticatedServicePrincipal(actor)) return undefined;
-  return actor.delegatedActor?.kind === "api_key" ? actor.delegatedActor.id : undefined;
 }
 
 /** Whether a scope of the key names the action, anywhere it may be limited to. */

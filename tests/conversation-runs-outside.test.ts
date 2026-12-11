@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import { parseClientInstanceConfig } from "@work-shape/catalyst-config-schema";
-import {
-  asAgentRunId,
-  asClientInstanceId,
-  type AgentRunStatus
-} from "@work-shape/catalyst-core";
+import { asAgentRunId, asClientInstanceId, type AgentRunStatus } from "@work-shape/catalyst-core";
 import { required, waitUntil } from "./support/assertions";
 import { createTestConfig, setTestAgent } from "./support/fixtures";
 import { createToolCallingModel, TOOL_CALLING_MODEL_PROVIDER } from "./support/held-model";

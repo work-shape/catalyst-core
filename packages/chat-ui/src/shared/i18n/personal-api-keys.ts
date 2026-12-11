@@ -138,8 +138,7 @@ export const personalApiKeys = defineTranslations({
     "personalApiKeys.conversationLevel": "Chats",
     "personalApiKeys.conversationLevelHint":
       "Erlaubt dem Schlüssel, als du Chats mit den Agenten zu starten, die du verwenden darfst, und ihnen Nachrichten und Dateien zu senden. Er liest nur die Chats, die er selbst gestartet hat. Bestätigungen warten in deiner Inbox; der Schlüssel bestätigt nie selbst. Sein Agent veröffentlicht nichts und nutzt eine Verbindung nur, wo ein Admin sie für externe Clients geöffnet hat. Nicht bei einem Schlüssel, der auf einen Arbeitsbereich begrenzt ist. Der Schlüssel, den catalyst setup anlegt, hat es nie.",
-    "personalApiKeys.conversationStart":
-      "Chats und Agentenläufe starten und ihre Antworten lesen",
+    "personalApiKeys.conversationStart": "Chats und Agentenläufe starten und ihre Antworten lesen",
     "personalApiKeys.conversationStartCopies":
       "Die Antworten und Dateien des Agenten werden auf den Computer kopiert, auf dem der Schlüssel liegt.",
     "personalApiKeys.workspace": "Auf einen Arbeitsbereich begrenzen",
