@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { StartConversationRunResponse } from "@work-shape/catalyst-api-client";
-import { ProductConversationRunTransport, startProductConversationRun } from "./support/chat-ui";
+import {
+  createNewConversationKeys,
+  ProductConversationRunTransport,
+  startProductConversationRun
+} from "./support/chat-ui";
 
 type ProductUiMessage = Parameters<
   ProductConversationRunTransport["sendMessages"]
@@ -235,6 +239,60 @@ describe("chat UI product run transport", () => {
     );
 
     expect(idempotencyKeys).toEqual(["idem-1", "idem-1"]);
+  });
+
+  it("answers a repeated first send of the same draft with the conversation the first created", async () => {
+    // The server creates one conversation per idempotency key and answers a repeat with it.
+    const conversationsByKey = new Map<string, string>();
+    const client = {
+      conversations: {
+        runs: {
+          async create(input: { body: { idempotencyKey: string } }) {
+            const key = input.body.idempotencyKey;
+            const conversationId =
+              conversationsByKey.get(key) ?? `conv_${conversationsByKey.size + 1}`;
+            conversationsByKey.set(key, conversationId);
+            return createStartResponse({ conversationId });
+          },
+          async start() {
+            throw new Error("startRun should not be called");
+          }
+        }
+      }
+    };
+    let clock = 0;
+    let minted = 0;
+    const keys = createNewConversationKeys({
+      createKey: () => `idem-${++minted}`,
+      now: () => clock
+    });
+    const draft = { collaborationWorkspaceId: "cw_test", text: "Plan the launch" };
+    const send = (text: string) =>
+      startProductConversationRun({
+        client,
+        collaborationWorkspaceId: "cw_test",
+        idempotencyKey: keys.keyFor({ ...draft, text }),
+        locale: "en",
+        text
+      });
+
+    // A click and an Enter, a send again after an answer that never arrived, or one from a pane
+    // mounted again: the same draft goes twice.
+    const first = await send("Plan the launch");
+    keys.answered("idem-1");
+    clock += 1_000;
+    const repeat = await send("Plan the launch ");
+
+    expect(repeat.conversation.id).toBe(first.conversation.id);
+    expect(conversationsByKey.size).toBe(1);
+
+    // Another draft, or the same text long after it was answered, starts a conversation of its own.
+    expect((await send("Plan the review")).conversation.id).toBe("conv_2");
+    clock += 60_000;
+    expect((await send("Plan the review")).conversation.id).toBe("conv_2");
+    keys.answered("idem-2");
+    clock += 60_000;
+    expect((await send("Plan the review")).conversation.id).toBe("conv_3");
   });
 
   it("sends a picture without text, and refuses a message with neither", async () => {

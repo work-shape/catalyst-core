@@ -252,6 +252,61 @@ function runStartRequest({
   };
 }
 
+/** What makes two sends from the start page the same first message of the same new chat. */
+export interface NewConversationDraft {
+  collaborationWorkspaceId?: string;
+  projectId?: string;
+  visibility?: "private";
+  text: string;
+  /** The files waiting to go with the message. */
+  attachmentsKey?: string;
+}
+
+/** How long a send that was answered still answers a repeat of the same draft. */
+const ANSWERED_DRAFT_REUSE_MS = 60_000;
+
+/**
+ * The idempotency key of the first message of a new conversation, one per draft, not one per
+ * send. A repeated send of the same draft carries the same key, so the server answers it with
+ * the conversation the first send created instead of creating a second one with the same
+ * title. Repeats include an Enter after a click, a send again after an answer that never
+ * arrived, and a send from a pane mounted again while the first was on its way. Another draft
+ * takes a new key. An answered send still holds its key for a short while, until the page
+ * has moved on to its conversation.
+ */
+export function createNewConversationKeys({
+  createKey = createRunIdempotencyKey,
+  now = Date.now
+}: { createKey?: () => string; now?: () => number } = {}) {
+  let held: { draft: string; key: string; answeredAt?: number } | undefined;
+  return {
+    keyFor(draft: NewConversationDraft): string {
+      const identity = JSON.stringify([
+        draft.collaborationWorkspaceId ?? null,
+        draft.projectId ?? null,
+        draft.visibility ?? null,
+        draft.text.trim(),
+        draft.attachmentsKey ?? null
+      ]);
+      const reusable =
+        held?.draft === identity &&
+        (held.answeredAt === undefined || now() - held.answeredAt < ANSWERED_DRAFT_REUSE_MS);
+      if (!reusable || !held) held = { draft: identity, key: createKey() };
+      return held.key;
+    },
+    /** The server answered the send under this key with its conversation. */
+    answered(key: string): void {
+      if (held?.key === key && held.answeredAt === undefined) held.answeredAt = now();
+    }
+  };
+}
+
+/**
+ * The start page's keys. They live outside the pane, which a new chat mounts again, so a send
+ * repeated after the remount still finds the first send's key.
+ */
+export const newConversationKeys = createNewConversationKeys();
+
 export function createRunIdempotencyKey(): string {
   const cryptoApi = globalThis.crypto;
   if (cryptoApi?.randomUUID) {
