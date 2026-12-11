@@ -7,6 +7,39 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.68 — 2026-12-11
+
+### Added
+
+- **Chats started from outside (RUN-OUT-1):** a personal API key whose scopes name `conversation.start` (Settings > API keys, "Chats"; never on the key `catalyst setup` creates, never limited to a workspace) creates conversations, starts and cancels agent runs, uploads draft attachments and reads back threads, messages, files and artifacts, as its person. The key reads back only the conversations it created itself; any other answers 404. Its run counts as unattended, so a confirmation waits in the person's Inbox, and the key decides nothing. In its run a Connection tool is offered and called only where its operation is exposed to `outside`, and nothing is published or released: a skill write files a change request. A key starts no build or chat about an asset and queues no follow-up. New CLI commands `catalyst chat create|start|send|show|cancel`.
+
+### Changed
+
+- **Chat:** a text to copy (a `copy` fence) that is longer than about eight lines shows its first eight in a reply, fades out and ends in "Show more"; "Show less" folds it again. The copy button takes the whole text either way, and a shorter text shows as before. `CopyText` of `@work-shape/catalyst-ui` has `foldLines` for it. A Markdown file's preview shows the text whole.
+- **Pictures of a message in one block:** a sent message with several files shows them in one attachment block whose header counts all of them. Its pictures are small square thumbnails, two rows at most, with a "+N" tile for the rest; the other files stay listed below. A thumbnail opens a viewer for the pictures of that message, with arrows, the arrow keys, Escape, and the file name and place ("3 / 12"). A message with a single picture keeps one medium preview that opens the same viewer. A picture a browser cannot show, such as a HEIC photo, is a tile with the file's icon and name. `@work-shape/catalyst-ui` gains `ThumbnailTile` and `Lightbox`, and `UiLabels` gains `previous` and `next`.
+- **Subagents in the chat:** the subagents a run starts stand in one compact line in the
+  conversation, such as "4 subagents · 2 done", with a spinner while one runs. The line unfolds
+  to a row per subagent, and a row opens the subagent. A subagent's thread shows its place in
+  the chat's head: the way back with the conversation's title, then the subagent's task, and at
+  the head's end its state and Stop while it runs. The agent picker, the back link and the card
+  above the thread are gone; one quiet line says the thread can be read, not answered.
+- **Subagents in Resources:** a subagent is one lean row in the panel and in the line of its
+  run: an icon for its state, its task in one line, and one line with the state, the duration,
+  the number of actions it ran, its agent and its model. The row opens the subagent, and a
+  running one has a small Stop. Nothing reaches past the panel's edge. The conversation's
+  subagents list carries each one's `actionCount`, so the interface reads no subagent's thread
+  to count.
+- **Resources panel:** a section with more than five entries shows its first five and a row
+  "Show all 37", which then reads "Show fewer". The heading keeps the count of all.
+
+### Fixed
+
+- **Subagents:** a subagent that waits for a free worker slot shows "Waiting for a free slot" on its card, its row and the head of its thread, with Stop, instead of "Running" with nothing but its task below. It shows Running once a worker takes it up. A test now holds that a parent waiting for its subagents gives up its worker slot: two parents of four subagents each finish on two slots.
+
+### Database
+
+- **Conversations of a key:** migration `20261211105250_conversation_created_by_key` adds the nullable column `conversations.created_by_key_id`, the personal API key that created the conversation. No row is rewritten. A rollback leaves the column unused; a key's conversations then stay with their person and are no longer read through a key.
+
 ## 0.8.0-rc.67 — 2026-12-11
 
 ### Added
