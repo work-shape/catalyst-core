@@ -150,7 +150,7 @@ describe("the notice of a run that ended as failed or cancelled", () => {
     message: "Written for operators",
     category: "runtime_interrupted"
   };
-  const stillInterrupted = "The reply was interrupted. Please send your message again.";
+  const stillInterrupted = "The reply could not be created. Please try again.";
 
   it("names a stopped or interrupted reply, never by the reason code or the worker's words", () => {
     const cancelled = { class: "run_cancelled" as const, message: "user_requested" };

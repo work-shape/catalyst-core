@@ -39,6 +39,7 @@ import {
   type CreateAgentRunInput,
   type PrepareConversationRunStartInput,
   type ConversationRunStartResult,
+  type PreparedConversationRunStart,
   type ReleaseRunStartCommandInput,
   type RunObservation,
   agentRunJobOptions,
@@ -278,6 +279,7 @@ async function prepareConversationRunStart(
         throw new AppError("CONFLICT", "Follow-up turn changed before dispatch");
     }
     const createdAt = input.run.startedAt ? new Date(input.run.startedAt) : new Date();
+    if (input.retryOfRunId) return retryFailedRun(tx, input, input.retryOfRunId, createdAt);
     const [earlierUserMessage] = await tx
       .select({ id: messages.id })
       .from(messages)
@@ -442,6 +444,89 @@ async function prepareConversationRunStart(
       firstUserMessage: earlierUserMessage === undefined
     };
   });
+}
+
+/**
+ * A new run on the input message of a failed one, under the conversation lock. Only the run
+ * the conversation ended on is tried again, by its own person: after a later run its message is
+ * no longer the last word, and the answer would land under another turn.
+ */
+async function retryFailedRun(
+  tx: PostgresConnection,
+  input: PrepareConversationRunStartInput,
+  retryOfRunId: AgentRunId,
+  createdAt: Date
+): Promise<PreparedConversationRunStart> {
+  const [latest] = await tx
+    .select({
+      id: agentRuns.id,
+      status: agentRuns.status,
+      ownerUserId: agentRuns.ownerUserId,
+      inputMessageId: agentRuns.inputMessageId
+    })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.clientInstanceId, input.clientInstanceId),
+        eq(agentRuns.conversationId, input.conversationId)
+      )
+    )
+    .orderBy(desc(agentRuns.startedAt), desc(agentRuns.id))
+    .limit(1);
+  if (
+    latest?.id !== retryOfRunId ||
+    latest.status !== "failed" ||
+    latest.ownerUserId !== input.ownerUserId ||
+    latest.inputMessageId !== input.userMessage.id
+  )
+    throw new AppError("CONFLICT", "This run can no longer be tried again", {
+      reason: "run_not_retryable"
+    });
+  const [messageRow] = await tx
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.clientInstanceId, input.clientInstanceId),
+        eq(messages.conversationId, input.conversationId),
+        eq(messages.id, input.userMessage.id),
+        eq(messages.role, "user")
+      )
+    )
+    .limit(1);
+  if (!messageRow) throw new AppError("NOT_FOUND", "Agent run input message is not available");
+  const [runRow] = await tx
+    .insert(agentRuns)
+    .values({
+      id: input.run.id,
+      clientInstanceId: input.clientInstanceId,
+      conversationId: input.conversationId,
+      ownerUserId: input.ownerUserId,
+      inputMessageId: messageRow.id,
+      agentName: input.run.agentName,
+      modelBindingId: input.run.modelBindingId,
+      reasoningEffort: input.run.reasoningEffort,
+      locale: input.run.locale,
+      authorizationContext: input.run.authorization,
+      status: "queued",
+      startedAt: createdAt,
+      updatedAt: createdAt,
+      lastSequence: 0,
+      correlationId: input.run.correlationId
+    })
+    .returning();
+  await tx
+    .update(conversations)
+    .set({ updatedAt: createdAt })
+    .where(
+      and(
+        eq(conversations.clientInstanceId, input.clientInstanceId),
+        eq(conversations.id, input.conversationId)
+      )
+    );
+  const run = mapAgentRun(runRow);
+  await enqueueJob(tx, executeAgentRunJob, { runId: run.id }, agentRunJobOptions(run));
+  return { userMessage: mapMessage(messageRow), run, firstUserMessage: false };
 }
 
 async function createAgentRun(

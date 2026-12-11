@@ -1183,6 +1183,13 @@ export const startConversationRunRequestSchema = z.object({
     .optional()
     .describe(
       "Send the message although a guardrail on chat input warns about it, after the person saw the warning. Without it a warning answers CONFLICT with the reason `chat_input_warning` and nothing is stored. A block is never overridden."
+    ),
+  retryRunId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Try this failed run again instead of sending a message. The new run answers the message the failed run answered, with its attachments, agent, model and effort, and no message is stored: `message`, `agentName`, `modelBindingId`, `reasoningEffort` and `followUp` are not read. Only the caller's own run that the conversation ended on is tried again; any other answers CONFLICT with the reason `run_not_retryable`, so a repeated request starts no second run."
     )
 });
 

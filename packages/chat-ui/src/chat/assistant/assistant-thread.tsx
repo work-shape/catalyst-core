@@ -43,6 +43,7 @@ import { ToolSubjectsProvider } from "./tool-subjects";
 import { FoldedCardsProvider } from "../conversation/card-fold-context";
 import { QuestionAnswersProvider } from "../questions/question-card";
 import { RunContinueAction, type RunContinue } from "./run-continue-action";
+import { RunRetryAction, type RunRetry } from "./run-retry-action";
 import { messageFeedbackSetup } from "../feedback/message-feedback";
 import {
   PlatformReportAction,
@@ -84,6 +85,7 @@ export function AssistantThread({
   notice,
   noticeReport,
   noticeContinue,
+  noticeRetry,
   usageNote,
   readerNote,
   usageLimit,
@@ -146,6 +148,8 @@ export function AssistantThread({
   noticeReport?: { runId: string; failure: PlatformFailure };
   /** Where the notice is of a rate-limited run: the button that goes on after the wait (T6). */
   noticeContinue?: RunContinue;
+  /** Where the notice is of the person's own failed run: the button that tries it again. */
+  noticeRetry?: RunRetry;
   /** The quiet note at 80 percent of the person's own spend limit. */
   usageNote?: { text: string; dismiss(): void };
   /** What the composer of a chat read from outside its workspace says of the agent. */
@@ -376,14 +380,22 @@ export function AssistantThread({
                     role="alert"
                     className="mb-2"
                     action={
-                      platformReport && noticeReport ? (
-                        <PlatformReportAction
-                          key={noticeReport.runId}
-                          setup={platformReport}
-                          runId={noticeReport.runId}
-                          failure={noticeReport.failure}
-                          variant="outline"
-                        />
+                      noticeRetry || (platformReport && noticeReport) ? (
+                        // Trying again comes first; the report is the quieter of the two.
+                        <>
+                          {noticeRetry ? (
+                            <RunRetryAction key={noticeRetry.runId} offer={noticeRetry} />
+                          ) : null}
+                          {platformReport && noticeReport ? (
+                            <PlatformReportAction
+                              key={noticeReport.runId}
+                              setup={platformReport}
+                              runId={noticeReport.runId}
+                              failure={noticeReport.failure}
+                              variant={noticeRetry ? "ghost" : "outline"}
+                            />
+                          ) : null}
+                        </>
                       ) : noticeContinue ? (
                         <RunContinueAction key={noticeContinue.runId} offer={noticeContinue} />
                       ) : undefined

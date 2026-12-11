@@ -272,6 +272,36 @@ export function rateLimitContinueOffer(
   };
 }
 
+/** The offer to try a failed run again on the same message, without sending it again. */
+export interface RunRetryOffer {
+  runId: string;
+}
+
+/**
+ * The offer of a run that failed where trying again can help, to the person whose run it was:
+ * a failure of the platform or the model provider, a run that did not start, a tool that did
+ * not answer. A failure with a remedy of its own offers none: another model, a usage limit, the
+ * wait after a rate limit, "continue" after a timeout, and what the application refused.
+ */
+export function runRetryOffer(
+  error: ConversationControllerState["error"],
+  run: { id: string; ownerUserId?: string | undefined } | undefined,
+  viewerId: string | undefined
+): RunRetryOffer | undefined {
+  if (run === undefined || error?.class !== "run_failed") return undefined;
+  if (viewerId === undefined || run.ownerUserId !== viewerId) return undefined;
+  if (error.category === "app_error") return undefined;
+  if (
+    error.code === MODEL_NOT_PRICED_CODE ||
+    error.code === PERSONAL_DATA_MODEL_REGION_CODE ||
+    error.code === MODEL_USAGE_LIMIT_REACHED_CODE ||
+    error.code === MODEL_RATE_LIMITED_CODE ||
+    error.code === "TIMEOUT"
+  )
+    return undefined;
+  return { runId: run.id };
+}
+
 /**
  * The notice of a reached usage limit: which limit and when it resets, where the run names
  * it, and otherwise only that a limit was reached. Never the server's message.
@@ -312,8 +342,8 @@ export function terminalRunNotice(
   if (error.code === MODEL_RATE_LIMITED_CODE) return t("runRateLimited");
   if (error.code === "TIMEOUT") return t("runTimedOut");
   // Only a refusal of the application speaks to the person. An internal, aborted or unknown
-  // failure carries the worker's words, such as "Agent run failed": it reads as interrupted.
-  // Only a cancellation says stopped.
+  // failure carries the worker's words, such as "Agent run failed": it reads as an answer that
+  // could not be created, to try again. Only a cancellation says stopped.
   if (error.category === "app_error") return error.message;
   if (error.code === RUN_NOT_STARTED_CODE) return t("runNotStarted");
   if (error.code === RUN_COMMAND_NOT_TAKEN_CODE) return t("runCommandNotTaken");

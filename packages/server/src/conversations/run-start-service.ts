@@ -530,16 +530,7 @@ export class RunStartWorkflow {
             modelBindingId: command.modelBindingId,
             reasoningEffort: command.reasoningEffort,
             locale: context.locale,
-            authorization: {
-              personalConnectionsAllowed:
-                isPersonInOwnSession(user) &&
-                user.authenticationMethod === "session-cookie" &&
-                user.sessionId !== undefined,
-              principal: context.principal ?? getAuthPrincipal(user),
-              subjectUserId: context.subjectUserId ?? getSubjectUserId(user),
-              delegatedActor: context.delegatedActor ?? user.delegatedActor,
-              scopes: [...(context.scopes ?? getAuthScopes(user))]
-            },
+            authorization: runAuthorization(user, context),
             status: "queued",
             idempotencyKey: command.idempotencyKey,
             correlationId: context.correlationId,
@@ -638,6 +629,95 @@ export class RunStartWorkflow {
       }
       throw error;
     }
+  }
+
+  /**
+   * Tries a failed run again: a new run on the same message, with the files it carried, and
+   * with the agent, model and effort the failed run was started with. No message is stored.
+   * The caller is held as for sending a message, and only tries their own run again; the store
+   * refuses any run but the one the conversation ended on.
+   */
+  async retryFailedRun(
+    conversationId: ConversationId,
+    runId: AgentRunId,
+    user: AuthenticatedUser,
+    context: RuntimeCallContext,
+    command: { access?: ActorAccess } = {}
+  ): Promise<StartedConversationMessageRun> {
+    const { conversation, outside } = await this.conversations.requireChatConversationReach(
+      conversationId,
+      user
+    );
+    const failed = await this.options.stores.agentRuns.getConversationAgentRun({
+      clientInstanceId: this.options.clientInstanceId,
+      conversationId,
+      runId
+    });
+    if (!failed || failed.ownerUserId !== getSubjectUserId(user)) {
+      throw new AppError("NOT_FOUND", "Agent run is not available");
+    }
+    if (failed.status !== "failed") {
+      throw new AppError("CONFLICT", "This run can no longer be tried again", {
+        reason: "run_not_retryable"
+      });
+    }
+    const preview = await previewForTurn(this.options, conversation, user, command.access);
+    // The failed run was accepted with its effort; the agent and the model are asked again.
+    const { agentName } = await this.resolveRunSelection(
+      await this.conversations.workspaceOfConversation(conversation),
+      failed.agentName,
+      failed.modelBindingId,
+      failed.reasoningEffort,
+      { user, access: command.access, correlationId: context.correlationId, outside },
+      true,
+      preview,
+      conversation.personalDataAt !== undefined,
+      { conversation, conversationId }
+    );
+    const prepared = await this.transact((stores) =>
+      stores.agentRuns.prepareConversationRunStart({
+        clientInstanceId: this.options.clientInstanceId,
+        conversationId,
+        ownerUserId: getSubjectUserId(user),
+        retryOfRunId: failed.id,
+        // The store reads the message itself; only its id says which one.
+        userMessage: { id: failed.inputMessageId, text: "" },
+        run: {
+          id: createPlatformId<"AgentRunId">("run"),
+          clientInstanceId: this.options.clientInstanceId,
+          conversationId,
+          ownerUserId: getSubjectUserId(user),
+          inputMessageId: failed.inputMessageId,
+          agentName,
+          modelBindingId: failed.modelBindingId,
+          reasoningEffort: failed.reasoningEffort,
+          locale: context.locale,
+          authorization: runAuthorization(user, context),
+          status: "queued",
+          correlationId: context.correlationId,
+          startedAt: new Date().toISOString()
+        }
+      })
+    );
+    // The worker reads the message again, and the files it carries, from the stored one.
+    const run = await this.options.agentRuntime.start(
+      {
+        agentName: prepared.run.agentName,
+        preview,
+        modelBindingId: prepared.run.modelBindingId,
+        reasoningEffort: prepared.run.reasoningEffort,
+        conversationId,
+        inputMessageId: prepared.userMessage.id,
+        preparedRun: { id: prepared.run.id, startedAt: prepared.run.startedAt },
+        message: { text: prepared.userMessage.text }
+      },
+      context
+    );
+    if (run.runId !== prepared.run.id) {
+      throw new AppError("INTERNAL", "Prepared agent run id was not started");
+    }
+    monitorRunLifecycle(this.options, { conversationId, user, context, runId: prepared.run.id });
+    return { userMessage: prepared.userMessage, run: prepared.run, runId: prepared.run.id };
   }
 
   async createConversationAndStartMessageRun(
@@ -861,6 +941,23 @@ export class RunStartWorkflow {
     }
     return message;
   }
+}
+
+/** What a run may do as its person, as the request that starts it holds them. */
+function runAuthorization(
+  user: AuthenticatedUser,
+  context: RuntimeCallContext
+): NonNullable<AgentRun["authorization"]> {
+  return {
+    personalConnectionsAllowed:
+      isPersonInOwnSession(user) &&
+      user.authenticationMethod === "session-cookie" &&
+      user.sessionId !== undefined,
+    principal: context.principal ?? getAuthPrincipal(user),
+    subjectUserId: context.subjectUserId ?? getSubjectUserId(user),
+    delegatedActor: context.delegatedActor ?? user.delegatedActor,
+    scopes: [...(context.scopes ?? getAuthScopes(user))]
+  };
 }
 
 function requireMessageText(text: string): void {

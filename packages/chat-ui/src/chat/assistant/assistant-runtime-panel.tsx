@@ -37,6 +37,7 @@ import {
 import { refusedRequest } from "../conversation/subject-run";
 import { readCompatibleMessageRunId } from "./assistant-message-compat";
 import { useTranslation } from "../../shared/i18n";
+import { apiErrorMessage } from "../../shared/workspace-utils";
 import { useAutoOpenPageSurface } from "../../studio/pages/page-card";
 import { useOpenConversationFile } from "../files/conversation-file-presentation";
 import {
@@ -152,6 +153,7 @@ function AssistantRuntimePane({
     notice,
     noticeReport,
     noticeContinue: continueOffer,
+    noticeRetry: retryOffer,
     draft,
     composerFocusRequestId,
     locale,
@@ -536,6 +538,54 @@ function AssistantRuntimePane({
     [canSend, continueOffer, continueText, runtime]
   );
 
+  // The button on a failed run's notice starts a new run on the same message: nothing is sent
+  // again, so the thread keeps the one message.
+  const retryRunId = retryOffer?.runId;
+  const noticeRetry = useMemo(
+    () =>
+      retryRunId === undefined || selectedConversationId === undefined
+        ? undefined
+        : {
+            runId: retryRunId,
+            canSend,
+            async retry() {
+              setOptimisticPendingIfActive(true);
+              try {
+                const response = await client.conversations.runs.start({
+                  params: { conversationId: selectedConversationId },
+                  body: {
+                    idempotencyKey: createRunIdempotencyKey(),
+                    retryRunId,
+                    locale,
+                    message: { text: "" }
+                  }
+                });
+                // A run tried again is never queued.
+                if (!("followUp" in response)) onRunStarted(response);
+              } catch (error) {
+                onStreamError(
+                  selectedConversationId,
+                  apiErrorMessage(error, t("runInterrupted")) ?? t("runInterrupted"),
+                  activeRef.current
+                );
+              } finally {
+                setOptimisticPendingIfActive(false);
+              }
+            }
+          },
+    [
+      canSend,
+      client,
+      locale,
+      onRunStarted,
+      onStreamError,
+      retryRunId,
+      selectedConversationId,
+      setOptimisticPendingIfActive,
+      t
+    ]
+  );
+
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <RuntimeMessagesBridge
@@ -577,6 +627,7 @@ function AssistantRuntimePane({
                 notice={visibleNotice}
                 noticeReport={visibleNotice === notice ? noticeReport : undefined}
                 noticeContinue={visibleNotice === notice ? noticeContinue : undefined}
+                noticeRetry={visibleNotice === notice ? noticeRetry : undefined}
                 usageNote={usageNote}
                 readerNote={readerNote?.text}
                 usageLimit={usageLimit}
