@@ -178,9 +178,10 @@ export function createWorkspaceConversationActions({
    * The conversation the files of a first message go to. It is made as that message is sent,
    * not when the files are picked, and opens once its run starts.
    */
-  function createConversationForFiles(files: File[]) {
+  function createConversationForFiles(files: File[], idempotencyKey?: string) {
     return client.conversations.create({
       body: {
+        ...(idempotencyKey ? { idempotencyKey } : {}),
         title: attachedFilesTitle(files, activeLocale),
         locale: activeLocale,
         ...(activeCollaborationWorkspaceId

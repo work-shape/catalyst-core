@@ -654,7 +654,12 @@ export const createConversationRequestSchema = z.object({
    * A project of the target workspace the caller is in the audience of. The conversation takes
    * the project's audience: shared in a shared project, private in a private one.
    */
-  projectId: z.string().min(1).optional()
+  projectId: z.string().min(1).optional(),
+  /**
+   * The caller's key for this create. A repeat under the same key, by the same person, is
+   * answered with the conversation the first call created, and creates none.
+   */
+  idempotencyKey: z.string().min(1).max(200).optional()
 });
 
 /**

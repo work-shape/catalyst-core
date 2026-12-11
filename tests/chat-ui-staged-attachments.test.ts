@@ -57,6 +57,8 @@ async function startPage(
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const calls: string[] = [];
+  // The server makes one conversation per idempotency key and answers a repeat with it.
+  const createdByKey = new Map<string, string>();
   let refusals = server.refusals ?? 0;
   // A conversation lists the files uploaded to it: one that is opened holds none, so a file
   // picked there is not taken for one it already has, however soon its list answers.
@@ -78,7 +80,19 @@ async function startPage(
       if (!files) {
         calls.push("create conversation");
         await server.createHeld;
-        return Response.json(conversation);
+        const sentBody: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
+        const key =
+          typeof sentBody === "object" &&
+          sentBody !== null &&
+          "idempotencyKey" in sentBody &&
+          typeof sentBody.idempotencyKey === "string"
+            ? sentBody.idempotencyKey
+            : undefined;
+        if (key === undefined) return Response.json(conversation);
+        const id =
+          createdByKey.get(key) ?? `conv_files${createdByKey.size ? createdByKey.size + 1 : ""}`;
+        createdByKey.set(key, id);
+        return Response.json({ ...conversation, id });
       }
       const conversationId = url.pathname.split("/")[4] ?? "";
       calls.push(`${method === "POST" ? "upload" : "list"} files of ${conversationId}`);
@@ -115,8 +129,10 @@ async function startPage(
       agentName: "file_agent",
       collaborationWorkspaceId: workspace,
       isAuthenticated: true,
-      createConversationForFiles: () =>
-        client.conversations.create({ body: { title: "Perso.pdf", locale: "de" } }),
+      createConversationForFiles: (_files, idempotencyKey) =>
+        client.conversations.create({
+          body: { title: "Perso.pdf", locale: "de", ...(idempotencyKey ? { idempotencyKey } : {}) }
+        }),
       showConversationForFiles: shown,
       onError: () => undefined
     });
@@ -145,6 +161,8 @@ async function startPage(
   return {
     controller: () => controller,
     calls,
+    /** The conversations the server made, by the key they were made under. */
+    createdByKey,
     shown,
     /** Lists still being read. */
     fetching: () => queryClient.isFetching(),
@@ -436,6 +454,45 @@ describe("files attached before the first message", () => {
       await page.submitted("conv_files");
       expect(await page.send()).toBeUndefined();
       expect(page.calls.filter((call) => call === "create conversation")).toHaveLength(1);
+    } finally {
+      await page.unmount();
+    }
+  });
+
+  it("make one conversation for a draft sent again, and upload its files once", async () => {
+    let answerCreate = () => {};
+    const createHeld = new Promise<void>((resolve) => {
+      answerCreate = resolve;
+    });
+    const page = await startPage({ createHeld });
+    try {
+      await act(async () => page.controller()?.onFilesSelected([pdf()]));
+      // A click and an Enter while the conversation is made: the second send joins the first.
+      const first = page.controller()?.sendStagedFiles("idem-draft");
+      const second = page.controller()?.sendStagedFiles("idem-draft");
+      let sent: (string | undefined)[] = [];
+      await act(async () => {
+        answerCreate();
+        sent = await Promise.all([first, second]);
+      });
+      expect(sent).toEqual(["conv_files", "conv_files"]);
+      expect(page.calls).toEqual([
+        "create conversation",
+        "upload files of conv_files",
+        "list files of conv_files"
+      ]);
+
+      // The page lost the conversation it made, and the same draft goes again with its files:
+      // the server answers the conversation the first send made, under the draft's key.
+      await page.openWorkspace("cw_personal", "conv_elsewhere");
+      await page.openWorkspace("cw_personal");
+      await act(async () => page.controller()?.onFilesSelected([pdf()]));
+      let again: string | undefined;
+      await act(async () => {
+        again = await page.controller()?.sendStagedFiles("idem-draft");
+      });
+      expect(again).toBe("conv_files");
+      expect([...page.createdByKey.values()]).toEqual(["conv_files"]);
     } finally {
       await page.unmount();
     }

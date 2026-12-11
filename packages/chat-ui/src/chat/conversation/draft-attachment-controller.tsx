@@ -26,8 +26,11 @@ export interface DraftAttachmentControllerInput {
   /** The open workspace; files waiting for a first message belong to it. */
   collaborationWorkspaceId: string | undefined;
   isAuthenticated: boolean;
-  /** Makes the conversation the files of a first message go to, without opening it. */
-  createConversationForFiles(files: File[]): Promise<CreatedConversation>;
+  /**
+   * Makes the conversation the files of a first message go to, without opening it. A repeat
+   * under the same idempotency key answers the conversation the first call made.
+   */
+  createConversationForFiles(files: File[], idempotencyKey?: string): Promise<CreatedConversation>;
   /** Opens a conversation whose files could not be got ready, so they can be retried there. */
   showConversationForFiles(conversation: CreatedConversation): void;
   /** The last draft attachment of the conversation was removed and no upload is in flight. */
@@ -49,9 +52,11 @@ export interface DraftAttachmentController {
    * The first message of a new conversation is sent: makes the conversation, uploads the files
    * waiting in the composer and answers once they are ready. Without such files it answers the
    * conversation an earlier send made, until `clearConversationUploads` acknowledges its message,
-   * and otherwise nothing.
+   * and otherwise nothing. The conversation is made under `idempotencyKey`, the key of the
+   * message's draft, so a repeated send of the draft finds the conversation the first made. A
+   * send while one is on its way answers with that one and sends nothing again.
    */
-  sendStagedFiles(): Promise<string | undefined>;
+  sendStagedFiles(idempotencyKey?: string): Promise<string | undefined>;
   onRemoveDraftAttachment(attachmentId: string): void;
   onRetryDraftAttachment(attachmentId: string): void;
   clearConversationUploads(conversationId: string): void;
@@ -92,6 +97,8 @@ export function useDraftAttachmentController(
   // The conversation a first send made, until its message was submitted: a send that failed,
   // in its files or in its message, goes on in it.
   const stagedConversation = useRef<CreatedConversation | undefined>(undefined);
+  /** The send of the staged files on its way, which a second send joins. */
+  const stagedSend = useRef<Promise<string | undefined> | undefined>(undefined);
   const ended = useRef(false);
   useEffect(() => {
     ended.current = false;
@@ -263,7 +270,17 @@ export function useDraftAttachmentController(
     ]);
   }
 
-  async function sendStagedFiles(): Promise<string | undefined> {
+  function sendStagedFiles(idempotencyKey?: string): Promise<string | undefined> {
+    const sending =
+      stagedSend.current ??
+      uploadStagedFiles(idempotencyKey).finally(() => {
+        stagedSend.current = undefined;
+      });
+    stagedSend.current = sending;
+    return sending;
+  }
+
+  async function uploadStagedFiles(idempotencyKey?: string): Promise<string | undefined> {
     const staged = latest.current.stagedFiles;
     if (staged.length === 0) {
       // A failed send's conversation takes the message, also once its files were all taken out.
@@ -290,7 +307,10 @@ export function useDraftAttachmentController(
     const conversation =
       stagedConversation.current ??
       (await input
-        .createConversationForFiles(staged.map((stagedFile) => stagedFile.file))
+        .createConversationForFiles(
+          staged.map((stagedFile) => stagedFile.file),
+          idempotencyKey
+        )
         .catch((error: unknown) => {
           restage();
           throw error;
