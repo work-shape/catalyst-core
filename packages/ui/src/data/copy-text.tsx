@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type HTMLAttributes } from "react";
+import { useId, useLayoutEffect, useRef, useState, type HTMLAttributes } from "react";
 import { cn } from "../cn";
 import { CopyButton } from "./copy-button";
 import { FoldToggle } from "./folded-text";
@@ -33,13 +33,14 @@ const FOLD_FADE =
 
 /**
  * Whether the text is longer than its fold, which is measured: the same text is long in a
- * narrow column and short in a wide one, and it grows while it is written.
+ * narrow column and short in a wide one, and it grows while it is written. It is measured
+ * before paint, so a long text never shows whole for a frame and moves the conversation.
  */
 function useLongText(foldLines: number | undefined, text: string) {
   const ref = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current;
     if (foldLines === undefined || !node) {
       return;
