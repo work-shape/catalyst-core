@@ -92,7 +92,8 @@ export function SubagentCard({
     rootConversationId: selectedConversationId,
     threadId: subagent?.threadId,
     runId: subagent?.runId,
-    active: active && subagent !== undefined
+    active: active && subagent !== undefined,
+    queued: state === "queued"
   });
 
   const cardRef = useRef<HTMLDivElement>(null);
@@ -180,7 +181,7 @@ export function SubagentLine({
       </Badge>
       {subagent ? (
         <span className="flex items-center gap-1.5">
-          {state === "running" ? (
+          {state === "running" || state === "queued" ? (
             <Button
               size="sm"
               variant="outline"

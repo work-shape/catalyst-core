@@ -151,7 +151,8 @@ const model = createSubagentModel();
 async function fixture(
   policies: CentralPolicySetting[] = [],
   unattended = false,
-  modelBindings?: NonNullable<Parameters<typeof createTestConfig>[0]>["modelBindings"]
+  modelBindings?: NonNullable<Parameters<typeof createTestConfig>[0]>["modelBindings"],
+  workerSlots?: number
 ) {
   executed.length = 0;
   model.reset();
@@ -163,7 +164,7 @@ async function fixture(
   config.infrastructure.models = { local: { provider: SUBAGENT_MODEL_PROVIDER, model: "local" } };
   const app: TestInstance = await createTestInstance({
     config,
-    env: {},
+    env: workerSlots ? { AGENT_RUN_WORKER_CONCURRENCY: String(workerSlots) } : {},
     capabilities: [model.capability],
     tools: [change],
     operations: { centralPolicySettings: () => policies },
@@ -309,6 +310,34 @@ describe("subagents of a chat agent", () => {
     }>();
     expect(snapshot.conversation.title).toBe("Markt");
     expect(snapshot.messages[0]).toMatchObject({ role: "user", text: "Research the market." });
+    await f.app.close();
+  });
+
+  it("gives up the parent's worker slot while it waits, so two parents of four on two slots finish", async () => {
+    const f = await fixture([], false, undefined, 2);
+    // Each child holds its model call until the test releases it.
+    const message = ["Eins", "Zwei", "Drei", "Vier"]
+      .map((description) => runAgent({ description, task: "/hold" }))
+      .join("\n");
+    const parents = [await f.say(message), await f.say(message)];
+    for (const parent of parents) await f.until(parent.runId, "waiting_for_subagents");
+    const children = (
+      await Promise.all(parents.map(async (parent) => f.children(parent.runId)))
+    ).flat();
+    expect(children).toHaveLength(8);
+    const childIds = children.map((child) => child.subagentRunId);
+
+    // Both parents wait without a job, so both slots go to children: a parent that kept its
+    // slot would leave one child running, and two such parents none.
+    await waitUntil(async () => {
+      const statuses = await Promise.all(childIds.map(async (id) => (await f.agentRun(id)).status));
+      return statuses.filter((status) => status === "running").length === 2;
+    }, "two children run at once");
+    expect(await f.openJobs(parents.map((parent) => parent.runId))).toEqual([]);
+
+    model.release();
+    for (const parent of parents) await f.until(parent.runId, "completed");
+    for (const id of childIds) expect((await f.agentRun(id)).status).toBe("completed");
     await f.app.close();
   });
 

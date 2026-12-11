@@ -47,7 +47,8 @@ function subagent(overrides: Partial<SubagentSummary> & Pick<SubagentSummary, "r
 describe("subagent states", () => {
   it("names a run's status as the card and the panel show it", () => {
     expect(subagentState(undefined)).toBe("starting");
-    expect(subagentState("queued")).toBe("running");
+    expect(subagentState("queued")).toBe("queued");
+    expect(subagentState("running")).toBe("running");
     expect(subagentState("cancelling")).toBe("stopping");
   });
 
@@ -149,6 +150,16 @@ describe("the card of a run_agent call", () => {
       subagent({ runId: "r", description: LONG_DESCRIPTION })
     ]);
     expect(markup).toContain('data-testid="subagent-card"');
+    expect(markup).toContain(">Stoppen<");
+    expect(markup).toContain(">Öffnen<");
+  });
+
+  it("says a subagent waits for a free slot while it is queued, with Stop and Open", () => {
+    const markup = renderCall({ toolCallId: "call_q" }, [
+      subagent({ runId: "q", status: "queued" })
+    ]);
+    expect(markup).toContain("Wartet auf einen freien Platz");
+    expect(markup).not.toContain(">Läuft<");
     expect(markup).toContain(">Stoppen<");
     expect(markup).toContain(">Öffnen<");
   });

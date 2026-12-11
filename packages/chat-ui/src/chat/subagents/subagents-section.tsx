@@ -67,7 +67,8 @@ function SubagentRow({
     rootConversationId: conversationId,
     threadId: subagent.threadId,
     runId: subagent.runId,
-    active: isSubagentActive(state)
+    active: isSubagentActive(state),
+    queued: state === "queued"
   });
   return (
     <SubagentLine

@@ -8,12 +8,16 @@ import { isLiveRunStatus } from "../conversation/conversation-controller-state";
 // What a person reads of a subagent (CR-1): on its card in the parent's thread, in its row of
 // the Resources panel and in the head of its own thread.
 
-/** The state of a subagent as the interface names it. `starting` is a call without its child yet. */
+/**
+ * The state of a subagent as the interface names it. `starting` is a call without its child
+ * yet; `queued` a child that waits for a free worker slot and has done nothing so far.
+ */
 export type SubagentState =
-  "starting" | "running" | "stopping" | "completed" | "failed" | "cancelled";
+  "starting" | "queued" | "running" | "stopping" | "completed" | "failed" | "cancelled";
 
 export function subagentState(status: AgentRun["status"] | undefined): SubagentState {
   if (status === undefined) return "starting";
+  if (status === "queued") return "queued";
   if (status === "cancelling") return "stopping";
   if (isLiveRunStatus(status)) return "running";
   return status === "completed" ? "completed" : status === "failed" ? "failed" : "cancelled";
@@ -30,11 +34,12 @@ export function answeredSubagentState(result: unknown): SubagentState | undefine
 
 /** Whether the subagent has not ended, so its card offers Stop and its row stands under Active. */
 export function isSubagentActive(state: SubagentState): boolean {
-  return state === "starting" || state === "running" || state === "stopping";
+  return state === "starting" || state === "queued" || state === "running" || state === "stopping";
 }
 
 const STATE_LABELS: Record<SubagentState, TranslationKey> = {
   starting: "subagents.statusStarting",
+  queued: "subagents.statusQueued",
   running: "subagents.statusRunning",
   stopping: "subagents.statusStopping",
   completed: "subagents.statusCompleted",
@@ -44,6 +49,7 @@ const STATE_LABELS: Record<SubagentState, TranslationKey> = {
 
 const STATE_TONES: Record<SubagentState, BadgeTone> = {
   starting: "info",
+  queued: "neutral",
   running: "info",
   stopping: "warning",
   completed: "success",
