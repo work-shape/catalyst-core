@@ -35,6 +35,8 @@ const NAMED = {
   floor:
     "A deny through a role or a group never reaches a superadmin (ADR-0028, amended 2026-10-21)",
   owner: "A superadmin as Owner of every shared workspace, deleting another owner's one (D6)",
+  usageCorrection:
+    "Adding or voiding a usage cost correction to a month's billable total (ADR-0035)",
   definition: "The definition of the check itself",
   notAGate: "Not a gate: no right is asked"
 } as const;
@@ -76,7 +78,16 @@ const ALLOWED: Record<string, { count: number; reason: Reason }> = {
     reason: NAMED.notAGate
   },
   // The local CLI key is made for the seed's superadmin.
-  "packages/client-assembly/src/local-key.ts": { count: 1, reason: NAMED.notAGate }
+  "packages/client-assembly/src/local-key.ts": { count: 1, reason: NAMED.notAGate },
+  // The operation's gate, and whether the usage view offers the add form and the void action.
+  "packages/server/src/usage/usage-corrections-service.ts": {
+    count: 1,
+    reason: NAMED.usageCorrection
+  },
+  "packages/chat-ui/src/admin/settings/pages/usage.tsx": {
+    count: 1,
+    reason: NAMED.usageCorrection
+  }
 };
 
 function sourceFiles(directory: string): string[] {
