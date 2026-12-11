@@ -331,6 +331,34 @@ describe("a run whose model binding names a fallback", () => {
     expect(requests.map((request) => request.model)).toEqual(["model-c"]);
   });
 
+  it("answers on the fallback when the primary refuses the request with 400 before answering", async () => {
+    const store = (await createTestInstance()).stores;
+    const conversation = await newConversation(store);
+    const requests: ModelCompletionRequest[] = [];
+    const runtime = runtimeWith(store, {
+      // As a deployment answers a tool its model does not support.
+      modelProvider: routes(
+        requests,
+        () =>
+          new ModelProviderError({
+            kind: "invalid_request",
+            message: "Model provider request failed",
+            status: 400,
+            providerMessage: "Tool 'web_search_preview' is not supported with model-a"
+          })
+      )
+    });
+
+    const ended = await turn(store, runtime, conversation.id);
+
+    expect(ended.type).toBe("run_completed");
+    // Not sent to the refusing route again.
+    expect(requests.map((request) => request.model)).toEqual(["model-a", "model-b"]);
+    const answer = await lastAnswer(store, conversation.id);
+    expect(answer?.text).toBe("From model-b.");
+    expect(readAssistantModelFallback(answer?.metadata)?.reason).toBe("unavailable");
+  });
+
   it("switches after the retries on a server error, and the rest of the run stays on the fallback", async () => {
     const store = (await createTestInstance()).stores;
     const conversation = await newConversation(store);
