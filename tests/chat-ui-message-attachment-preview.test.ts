@@ -221,6 +221,37 @@ describe("a picture sent with a message", () => {
     // No picture stands outside the block at full size.
     expect(host.querySelectorAll("img")).toHaveLength(3);
   });
+
+  it("shows a HEIC photo as a tile with its name that opens the file, not the viewer", async () => {
+    const heic = {
+      ...sourceFile,
+      resourceId: "resource_heic",
+      attachmentId: "att_file_photo.heic",
+      title: "photo.heic",
+      mimeType: "image/heic",
+      preview: { kind: "source_file", fileId: "file_photo.heic" },
+      download: { kind: "source_file", fileId: "file_photo.heic", filename: "photo.heic" }
+    };
+    fetchMock.mockImplementation(async (input) =>
+      String(input instanceof Request ? input.url : input).includes("/resources")
+        ? Response.json({ items: [sourceFile, heic] })
+        : new Response(PNG, { headers: { "content-type": "image/png" } })
+    );
+    await show([png("a.png"), { name: "photo.heic", mimeType: "image/heic" }]);
+
+    const tile = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open preview for photo.heic"]'
+    );
+    expect(tile?.querySelector("img")).toBeNull();
+    expect(tile?.textContent).toContain("photo.heic");
+    await act(async () => tile?.click());
+    await settle();
+
+    expect(host.querySelector("dialog")?.open).toBe(false);
+    expect(document.querySelector<HTMLElement>('[data-testid="panel"]')?.dataset.kind).toBe(
+      "file_preview"
+    );
+  });
 });
 
 describe("sent message attachment grouping", () => {

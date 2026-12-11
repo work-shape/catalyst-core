@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Button } from "../actions/button";
 import { IconButton } from "../actions/icon-button";
 import { useUiLabels } from "../ui-root";
@@ -39,6 +39,20 @@ export function Lightbox({
   const labels = useUiLabels("Lightbox");
   const hasPrevious = index > 0;
   const hasNext = index < count - 1;
+  const previousRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+
+  // The arrow toward the end is disabled there, and a disabled button drops the focus out of
+  // the viewer, where the arrow keys no longer reach it: the focus moves to the other arrow.
+  function go(to: number) {
+    const focused = document.activeElement;
+    if (to === 0 && focused === previousRef.current) {
+      nextRef.current?.focus();
+    } else if (to === count - 1 && focused === nextRef.current) {
+      previousRef.current?.focus();
+    }
+    onIndexChange(to);
+  }
 
   return (
     <ModalSurface
@@ -51,10 +65,14 @@ export function Lightbox({
         <div
           className="flex h-full flex-col"
           onKeyDown={(event) => {
+            // Alt with an arrow is the browser's back and forward.
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+              return;
+            }
             if (event.key === "ArrowLeft" && hasPrevious) {
-              onIndexChange(index - 1);
+              go(index - 1);
             } else if (event.key === "ArrowRight" && hasNext) {
-              onIndexChange(index + 1);
+              go(index + 1);
             }
           }}
         >
@@ -73,11 +91,12 @@ export function Lightbox({
           <div className="flex min-h-0 flex-1 items-center gap-2 px-3">
             {count > 1 ? (
               <IconButton
+                ref={previousRef}
                 variant="outline"
                 size="lg"
                 label={labels.previous}
                 disabled={!hasPrevious}
-                onClick={() => onIndexChange(index - 1)}
+                onClick={() => go(index - 1)}
               >
                 <ChevronLeft aria-hidden="true" />
               </IconButton>
@@ -87,11 +106,12 @@ export function Lightbox({
             </div>
             {count > 1 ? (
               <IconButton
+                ref={nextRef}
                 variant="outline"
                 size="lg"
                 label={labels.next}
                 disabled={!hasNext}
-                onClick={() => onIndexChange(index + 1)}
+                onClick={() => go(index + 1)}
               >
                 <ChevronRight aria-hidden="true" />
               </IconButton>
