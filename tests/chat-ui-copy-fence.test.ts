@@ -43,6 +43,7 @@ describe("a copy fence in chat Markdown", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -133,6 +134,34 @@ describe("a copy fence in chat Markdown", () => {
     expect(button()).toBeNull();
     await renderReply("````copy\nRun:\n```sh\nnpm test\n```\n````", true);
     expect(await copy()).toBe("Run:\n```sh\nnpm test\n```");
+  });
+
+  it("folds a long text in a reply and still copies all of it", async () => {
+    // happy-dom lays nothing out: a line is what lies between two line breaks, 24 px high.
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return (this.textContent ?? "").split("\n").length * 24;
+    });
+    const toggle = () => block()?.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    const text = Array.from({ length: 30 }, (_, index) => `Line ${index + 1}`).join("\n");
+
+    await renderReply(`\`\`\`copy\n${text}\n\`\`\``, false);
+    expect(body()).toBe(text);
+    expect(container.querySelector("[data-folded]")).not.toBeNull();
+    expect(toggle()?.textContent).toBe("Show more");
+    await act(async () => {
+      block()?.querySelector<HTMLButtonElement>("button:not([aria-expanded])")?.click();
+    });
+    expect(copied).toEqual([text]);
+
+    await act(async () => toggle()?.click());
+    expect(container.querySelector("[data-folded]")).toBeNull();
+    expect(toggle()?.textContent).toBe("Show less");
+
+    // A text of a few lines stays as it is.
+    await renderReply("```copy\nHello Ms Okafor,\nthanks.\n```", false);
+    expect(toggle()).toBeNull();
   });
 
   it("copies a text whose fence never closed once the reply has ended", async () => {

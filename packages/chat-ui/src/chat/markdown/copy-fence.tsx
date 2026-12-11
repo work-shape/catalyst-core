@@ -114,11 +114,16 @@ function fenceIsOpen(pre: FenceNode, source: string | undefined): boolean {
   return !(closing !== undefined && closing[0] === opening[0] && closing.length >= opening.length);
 }
 
-const WritingContext = createContext(false);
+/** How many lines of a text to copy a reply shows before "Show more". */
+const REPLY_FOLD_LINES = 8;
+
+const WritingContext = createContext<boolean | undefined>(undefined);
 
 /**
- * Says that the replies below are still being written. A `copy` fence without its closing
- * line then waits with its copy button; in a reply that has ended it offers what arrived.
+ * Says that what is below is a reply, and whether it is still being written. A `copy` fence
+ * without its closing line then waits with its copy button; in a reply that has ended it
+ * offers what arrived. In a reply a long text folds, so that a conversation with several
+ * drafts stays short; a Markdown file's preview shows it whole.
  */
 export const CopyFenceWritingProvider = WritingContext.Provider;
 
@@ -134,7 +139,8 @@ export function CopyFence({ text, label, open }: { text?: string; label?: string
       data-streamdown="copy-text"
       text={text ?? ""}
       label={label}
-      pending={writing && open !== undefined}
+      pending={writing === true && open !== undefined}
+      foldLines={writing === undefined ? undefined : REPLY_FOLD_LINES}
     />
   );
 }

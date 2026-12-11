@@ -15,6 +15,14 @@ export const copyTextGalleryEntry: GalleryEntry = {
       <Samples label={text.copyTextNarrow}>
         <CopyText className="w-56" label={text.copyTextLabel} text={text.copyTextLong} />
       </Samples>
+      <Samples label={text.copyTextFolded}>
+        <CopyText
+          className="w-full"
+          label={text.copyTextLabel}
+          text={text.copyTextLong}
+          foldLines={4}
+        />
+      </Samples>
       <Samples label={text.copyTextPending}>
         <CopyText
           className="w-full"
