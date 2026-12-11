@@ -566,7 +566,7 @@ export interface ModelUsageBackfillTarget {
   bindingId?: string;
 }
 
-export interface ModelUsageEventStore extends UsageSpendLimitStore {
+export interface ModelUsageEventStore extends UsageSpendLimitStore, UsageCostCorrectionStore {
   /**
    * Writes the event of a call nobody admitted, such as usage a tool reports, and adds it to
    * the counters of its day and month and to the sums of its day. Without `counted` the
@@ -773,6 +773,54 @@ export interface UsageSpendLimitStore {
     workspaces?: readonly string[];
     all?: boolean;
   }): Promise<UsageSpendCounter[]>;
+}
+
+/**
+ * A usage cost correction (ADR-0035): a signed amount an operator adds to one UTC month's
+ * billable total, where the provider bill differs from what the rate card settled per call.
+ * It changes no usage event and counts against no spend limit. A correction is never edited or
+ * deleted: a wrong one is voided, and its row stays.
+ */
+export interface UsageCostCorrection {
+  id: string;
+  /** The UTC calendar month it corrects, `YYYY-MM`. */
+  month: string;
+  /** Signed micros of `currency`, the Customer Rate Card's when it was added. Never 0. */
+  amountMicros: number;
+  currency: string;
+  /** Why, in words the customer reads on the Usage page. */
+  reason: string;
+  createdAt: ISODateString;
+  /** The superadmin who added it, by id. Never shown to the customer. */
+  createdBy: string;
+  voidedAt?: ISODateString;
+  voidedBy?: string;
+}
+
+/** The usage cost corrections of an instance (ADR-0035). */
+export interface UsageCostCorrectionStore {
+  addUsageCostCorrection(input: {
+    clientInstanceId: ClientInstanceId;
+    month: string;
+    amountMicros: number;
+    currency: string;
+    reason: string;
+    createdBy: string;
+  }): Promise<UsageCostCorrection>;
+  /**
+   * Marks one correction as voided by `voidedBy`, once: resolves with the correction as it is
+   * now, `changed` false where it was voided before, and nothing where the instance has none of
+   * this id.
+   */
+  voidUsageCostCorrection(input: {
+    clientInstanceId: ClientInstanceId;
+    id: string;
+    voidedBy: string;
+  }): Promise<{ correction: UsageCostCorrection; changed: boolean } | undefined>;
+  /** The corrections of the instance that are not voided, oldest month first. */
+  listUsageCostCorrections(input: {
+    clientInstanceId: ClientInstanceId;
+  }): Promise<UsageCostCorrection[]>;
 }
 
 export interface ModelUsageRecorder {

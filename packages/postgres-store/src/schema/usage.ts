@@ -275,3 +275,37 @@ export const usageSpendLimits = pgTable(
     )
   ]
 );
+
+/**
+ * Usage cost corrections (ADR-0035): a signed amount a superadmin adds to one UTC month's
+ * billable total, in micros of the Customer Rate Card's currency then. No usage event and no
+ * counter changes with it. A row is never updated but to void it and never deleted; the month's
+ * billable total is the settled cost of its events plus the amounts of its rows not voided.
+ */
+export const usageCostCorrections = pgTable(
+  "usage_cost_corrections",
+  {
+    id: text("id").primaryKey(),
+    clientInstanceId: text("client_instance_id").notNull(),
+    // The first day of the UTC month it corrects.
+    month: date("month", { mode: "string" }).notNull(),
+    amountMicros: bigint("amount_micros", { mode: "number" }).notNull(),
+    currency: text("currency").notNull(),
+    // What the customer reads beside the amount.
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    // Who added and who voided it, by id. Kept as text: the audit record is what names them.
+    createdByUserId: text("created_by_user_id").notNull(),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedByUserId: text("voided_by_user_id")
+  },
+  (table) => [
+    index("usage_cost_corrections_month_idx").on(table.clientInstanceId, table.month),
+    check("usage_cost_corrections_month_check", sql`extract(day from ${table.month}) = 1`),
+    check("usage_cost_corrections_amount_check", sql`${table.amountMicros} <> 0`),
+    check(
+      "usage_cost_corrections_voided_check",
+      sql`(${table.voidedAt} is null) = (${table.voidedByUserId} is null)`
+    )
+  ]
+);

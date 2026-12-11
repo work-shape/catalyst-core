@@ -10,7 +10,7 @@ import {
   Users,
   Workflow
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { PERSONAL_WORKSPACES_KEY, type ModelUsageRefusal } from "@work-shape/catalyst-core";
 import type {
   ModelUsageDailyBucket,
@@ -48,6 +48,13 @@ import {
 } from "@work-shape/catalyst-ui";
 import { formatDate, formatTime } from "../../shared/locale-format";
 import { usageCaller, usageRegion, usageStatus } from "./usage-attribution-labels";
+import {
+  AddCorrection,
+  CorrectionRows,
+  formatUtcMonth,
+  MonthBillable,
+  type UsageCorrectionActions
+} from "./usage-corrections";
 import {
   formatBillableCost,
   formatMicrosCost,
@@ -88,6 +95,11 @@ export interface UsageViewProps {
   /** The open tab, where the caller keeps it; else the page keeps it, starting on Overview. */
   tab?: UsageTab;
   onTabChange?(tab: UsageTab): void;
+  /**
+   * Adding and voiding usage cost corrections, for a superadmin; without it the monthly
+   * history shows them read-only.
+   */
+  corrections?: UsageCorrectionActions;
 }
 
 export function UsageView({ usage, error, onRetry, ...report }: UsageViewProps) {
@@ -122,7 +134,8 @@ function UsageReport({
   breakdown,
   users,
   tab,
-  onTabChange
+  onTabChange,
+  corrections
 }: Omit<UsageViewProps, "usage" | "error" | "onRetry"> & { usage: UsageSummary }) {
   const i18n = useTranslation();
   const { t, locale } = i18n;
@@ -198,6 +211,10 @@ function UsageReport({
         <MonthlyHistoryCard
           months={usage?.monthlyUsage ?? []}
           showWebSearchCosts={showWebSearchCosts}
+          {...(usage.spendBudget.currency === undefined
+            ? {}
+            : { currency: usage.spendBudget.currency })}
+          {...(corrections === undefined ? {} : { corrections })}
         />
 
         {showWebSearchCosts ? (
@@ -682,19 +699,35 @@ export function UsageActivityCard({ activity }: { activity: UsageActivity }) {
 
 function MonthlyHistoryCard({
   months,
-  showWebSearchCosts
+  showWebSearchCosts,
+  currency,
+  corrections
 }: {
   months: ModelUsageMonthlyBucket[];
   showWebSearchCosts: boolean;
+  /** The Customer Rate Card's currency, which a correction is added in. */
+  currency?: string;
+  corrections?: UsageCorrectionActions;
 }) {
   const i18n = useTranslation();
   const { t, locale } = i18n;
   const rows = [...months].reverse();
+  const columns = showWebSearchCosts ? 7 : 5;
+  const corrected = rows.some((month) => (month.corrections ?? []).length > 0);
   return (
     <Card data-testid="monthly-usage">
-      <CardHeader className="p-4 pb-2">
-        <CardTitle className="text-base">{t("settings.usageMonthlyTitle")}</CardTitle>
-        <p className="text-xs text-muted-foreground">{t("settings.usageMonthlyDescription")}</p>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 p-4 pb-2">
+        <div className="grid gap-1">
+          <CardTitle className="text-base">{t("settings.usageMonthlyTitle")}</CardTitle>
+          <p className="text-xs text-muted-foreground">{t("settings.usageMonthlyDescription")}</p>
+        </div>
+        {corrections && currency !== undefined && rows.length > 0 ? (
+          <AddCorrection
+            months={rows.map((month) => month.month)}
+            currency={currency}
+            onAdd={corrections.add}
+          />
+        ) : null}
       </CardHeader>
       <CardContent className="p-4 pt-1">
         {rows.length ? (
@@ -714,42 +747,54 @@ function MonthlyHistoryCard({
             </TableHeader>
             <TableBody>
               {rows.map((month, index) => (
-                <TableRow key={month.month}>
-                  <TableCell className="font-medium whitespace-nowrap">
-                    {formatUtcMonth(month.month, locale)}
-                    {index === 0 ? (
-                      <Badge className="ml-2">{t("settings.usageCurrentMonth")}</Badge>
+                <Fragment key={month.month}>
+                  <TableRow data-month={month.month}>
+                    <TableCell className="font-medium whitespace-nowrap">
+                      {formatUtcMonth(month.month, locale)}
+                      {index === 0 ? (
+                        <Badge className="ml-2">{t("settings.usageCurrentMonth")}</Badge>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {month.modelCallCount.toLocaleString(locale)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {month.totalTokens.toLocaleString(locale)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {month.cachedInputTokens.toLocaleString(locale)}
+                    </TableCell>
+                    {showWebSearchCosts ? (
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        {month.webSearchCallCount.toLocaleString(locale)}
+                      </TableCell>
                     ) : null}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">
-                    {month.modelCallCount.toLocaleString(locale)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">
-                    {month.totalTokens.toLocaleString(locale)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">
-                    {month.cachedInputTokens.toLocaleString(locale)}
-                  </TableCell>
-                  {showWebSearchCosts ? (
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {month.webSearchCallCount.toLocaleString(locale)}
+                    {showWebSearchCosts ? (
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        {formatWebSearchBillableCost(month.cost, i18n)}
+                      </TableCell>
+                    ) : null}
+                    <TableCell className="text-right font-medium whitespace-nowrap">
+                      <MonthBillable month={month} />
                     </TableCell>
-                  ) : null}
-                  {showWebSearchCosts ? (
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {formatWebSearchBillableCost(month.cost, i18n)}
-                    </TableCell>
-                  ) : null}
-                  <TableCell className="text-right font-medium whitespace-nowrap">
-                    {formatBillableCost(month.cost, i18n)}
-                  </TableCell>
-                </TableRow>
+                  </TableRow>
+                  <CorrectionRows
+                    month={month}
+                    columns={columns}
+                    {...(corrections === undefined ? {} : { actions: corrections })}
+                  />
+                </Fragment>
               ))}
             </TableBody>
           </Table>
         ) : (
           <p className="pt-1 text-sm text-muted-foreground">{t("settings.usageMonthlyEmpty")}</p>
         )}
+        {corrected ? (
+          <p className="pt-2 text-xs text-muted-foreground" data-testid="usage-corrections-note">
+            {t("usageReports.correctionsNote")}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -830,14 +875,6 @@ function formatUtcDay(date: string, locale: LocaleCode): string {
     month: "short",
     timeZone: "UTC"
   }).format(new Date(date));
-}
-
-function formatUtcMonth(month: string, locale: LocaleCode): string {
-  return new Intl.DateTimeFormat(locale, {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC"
-  }).format(new Date(`${month}-01`));
 }
 
 function shouldShowWebSearchCosts(usage: UsageSummary | undefined): boolean {

@@ -106,6 +106,8 @@
 {"name":"governance.config_assets_viewed","legacy":true,"audited":true,"phases":["after"]}
 {"name":"governance.config_assets_write_authorized","legacy":true,"audited":true,"phases":["after"]}
 {"name":"governance.policy_setting_changed","legacy":false,"audited":true,"phases":["after"]}
+{"name":"governance.usage_cost_correction_added","legacy":false,"audited":true,"phases":["after"]}
+{"name":"governance.usage_cost_correction_voided","legacy":false,"audited":true,"phases":["after"]}
 {"name":"governance.usage_limit_changed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"governance.usage_users_viewed","legacy":false,"audited":true,"phases":["after"]}
 {"name":"governance.usage_viewed","legacy":true,"audited":true,"phases":["after"]}

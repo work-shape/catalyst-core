@@ -1,5 +1,10 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { UsageBreakdownQuery, WorkspaceUsageQuery } from "@work-shape/catalyst-api-client";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  completedOutput,
+  type AddUsageCostCorrectionRequest,
+  type UsageBreakdownQuery,
+  type WorkspaceUsageQuery
+} from "@work-shape/catalyst-api-client";
 import { retryUnlessRefused } from "./workspace-queries";
 import { useInstance } from "./instance";
 
@@ -62,4 +67,28 @@ export function useWorkspaceMemberUsageQuery(input: {
       }),
     retry: retryUnlessRefused
   });
+}
+
+/**
+ * Adds or voids a usage cost correction (ADR-0035, superadmins only). The Usage page reads its
+ * summary again afterwards.
+ */
+export function useUsageCorrectionMutations(input: { heldMessage: string }) {
+  const { client, keys } = useInstance();
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: keys.usage() });
+  const add = useMutation({
+    mutationFn: async (body: AddUsageCostCorrectionRequest) =>
+      completedOutput(await client.usage.corrections.add({ body }), input.heldMessage),
+    onSuccess: refresh
+  });
+  const remove = useMutation({
+    mutationFn: async (correctionId: string) =>
+      completedOutput(
+        await client.usage.corrections.void({ params: { correctionId } }),
+        input.heldMessage
+      ),
+    onSuccess: refresh
+  });
+  return { add, remove };
 }

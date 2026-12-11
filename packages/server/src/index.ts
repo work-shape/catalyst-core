@@ -53,6 +53,7 @@ import { registerProjectRoutes } from "./projects/project-routes";
 export { ProjectFileService } from "./projects/project-files";
 export { ProjectSetupService } from "./projects/project-setup";
 import { registerPlatformReportRoutes } from "./platform-report/platform-report-routes";
+import { registerUsageCorrectionRoutes } from "./usage/usage-corrections-routes";
 import { registerUsageLimitRoutes } from "./usage/usage-limits-routes";
 import { registerExecutionProfileRoutes } from "./execution-profiles/execution-profile-routes";
 import { registerConversationCostRoute } from "./usage/conversation-cost-route";
@@ -334,6 +335,7 @@ export async function createChatServer(
   registerProjectRoutes(route, options);
   registerPlatformReportRoutes(route, options);
   registerUsageLimitRoutes(route, options);
+  registerUsageCorrectionRoutes(route, options);
   registerExecutionProfileRoutes(route, options);
   registerConversationCostRoute(route, options);
   registerPolicyRoutes(route, options);
