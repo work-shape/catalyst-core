@@ -12,6 +12,8 @@ import { createClientInstanceExecutionAssembly } from "./app";
 import type { ClientInstanceCapability } from "./capabilities";
 import { readClientInstanceEnv, type ClientInstanceEnv } from "./env";
 import { createClientInstanceAgentRunJobs } from "./agent-run-jobs";
+import type { AgentRunJobsOptions } from "@work-shape/catalyst-agent-runtime";
+import { createPostgresAgentRunSignals } from "@work-shape/catalyst-postgres-store";
 import { createJobWorker } from "./job-worker";
 import { runWorkerUntilStopped } from "./worker-lifecycle";
 import { registerModuleOperations } from "@work-shape/catalyst-server";
@@ -61,7 +63,8 @@ export async function createClientInstanceAgentRunWorker(
     clientInstanceId: execution.clientInstanceId,
     // The worker id names this process in the log lines of its jobs.
     logger: workerId ? execution.logger.child({ workerId }) : execution.logger,
-    ...createClientInstanceAgentRunJobs(execution)
+    // The API hears of every stored event at once, and the worker of a cancellation request.
+    ...createClientInstanceAgentRunJobs(execution, runSignalOptions(execution.store))
   });
   let stopped: (() => void) | undefined;
   const untilStopped = new Promise<void>((resolve) => {
@@ -111,3 +114,14 @@ export function readAgentRunWorkerDrainTimeoutMs(env: ClientInstanceEnv): number
 }
 
 export { readAgentRunWorkerConcurrency } from "./agent-run-jobs";
+
+function runSignalOptions(
+  store: Parameters<typeof createPostgresAgentRunSignals>[0]
+): Pick<AgentRunJobsOptions, "onObservation" | "cancellations"> {
+  const signals = createPostgresAgentRunSignals(store);
+  if (!signals) return {};
+  return {
+    onObservation: (runId) => signals.observations.notify(runId),
+    cancellations: signals.cancellations
+  };
+}

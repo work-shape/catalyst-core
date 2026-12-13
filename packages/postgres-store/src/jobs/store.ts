@@ -26,6 +26,7 @@ import type { PostgresConnection } from "../postgres-database";
 import { jobWakes, jobWorkerReports, platformJobs } from "../schema/jobs";
 import { productUsers } from "../schema/users";
 import { collaborationWorkspaces } from "../schema/workspaces";
+import { signalsOf } from "./signals";
 import { listJobOverview, retryJob, summarizeJobsByKind } from "./admin-queries";
 
 export type JobRow = typeof platformJobs.$inferSelect;
@@ -58,19 +59,24 @@ export function connectionOf(jobs: JobsStore): PostgresConnection {
 const enqueueListeners = new WeakMap<PostgresConnection, Set<() => void>>();
 
 /**
- * Calls `listener` after a job was enqueued through the stores of `connection` in this process
- * and its transaction committed. A worker uses it to poll at once instead of at its next
- * second. Returns the function that ends the subscription.
+ * Calls `listener` after a job was enqueued through the stores of `connection`, in this process
+ * or, through the database's signals, in another, and its transaction committed. A worker uses
+ * it to poll at once instead of at its next second. Returns the function that ends the
+ * subscription.
  */
 export function onJobsEnqueued(connection: PostgresConnection, listener: () => void): () => void {
+  const signals = signalsOf(connection);
+  if (signals) return signals.subscribe("jobs", "", listener);
   const listeners = enqueueListeners.get(connection) ?? new Set();
   enqueueListeners.set(connection, listeners);
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-/** Tells the workers of this process that the stores of `connection` committed a new job. */
+/** Tells the workers of every process that the stores of `connection` committed a new job. */
 export function notifyJobsEnqueued(connection: PostgresConnection): void {
+  const signals = signalsOf(connection);
+  if (signals) return signals.notify("jobs");
   for (const listener of enqueueListeners.get(connection) ?? []) listener();
 }
 
