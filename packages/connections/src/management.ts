@@ -33,6 +33,7 @@ import {
   type OperationPaging,
   type SecretState,
   type ConnectorTypeDefinition,
+  type ConnectorFolderAccess,
   requireOwnServersOn,
   isOwnServerOwner,
   notOwnerError,
@@ -203,6 +204,8 @@ export interface ConnectionView {
   testCredential?: ConnectionTestCredentialView;
   /** Only for a personal MCP Connection that takes each person's own token: the reader's. */
   ownToken?: ConnectionOwnTokenView;
+  /** Only for a shared Connection whose type's folders a person can choose by name. */
+  folderAccess?: ConnectorFolderAccess;
 }
 
 /** The reader's own token (PMCP-6). Never its value or a handle of it. */
@@ -731,7 +734,13 @@ export function createConnectionManagement(
         ...(oauth === undefined ? {} : { oauth }),
         ...(oauthApp === undefined ? {} : { oauthApp }),
         ...(testCredential === undefined ? {} : { testCredential }),
-        ...(ownToken === undefined ? {} : { ownToken })
+        ...(ownToken === undefined ? {} : { ownToken }),
+        // The shared sign-in is what lists the folders: a personal Connection has none.
+        ...(connection.type?.folderAccess !== undefined &&
+        connection.type.documentSource?.folders !== undefined &&
+        connection.config.credentialMode !== "user"
+          ? { folderAccess: connection.type.folderAccess }
+          : {})
       };
     },
 

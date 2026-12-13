@@ -1175,6 +1175,27 @@ export interface ConnectorTypeForm {
   sharedAccountNote?: LocalizedStringConfig;
 }
 
+/**
+ * Where a Connector type keeps the folders its operations work in. The setting holds
+ * `{ folders: string[], exclude?: string[] }`: folder ids of the outside system, each with
+ * everything below it, and patterns in the form of a Knowledge Base source's `exclude`. The
+ * type's own `settingsSchema` checks every write and its own code enforces the boundary; this
+ * only tells the Connection's page what to edit.
+ */
+export interface ConnectorFolderAccess {
+  /** The top-level setting, such as `fileAccess`. */
+  setting: string;
+  /** How many folders the setting takes at most. */
+  maxFolders: number;
+  /** How many patterns `exclude` takes at most. */
+  maxExcludes: number;
+  /**
+   * The member that, `true` in place of `folders`, stands for everything the account sees,
+   * where the type takes one. The page shows it and never sets it.
+   */
+  wholeMember?: string;
+}
+
 interface ConnectorTypeBase {
   /** The configured person-context header. Its value is derived from the acting identity. */
   personContextHeaderName?(settings: JsonObject): string | undefined;
@@ -1259,6 +1280,12 @@ interface ConnectorTypeBase {
    * which a person choosing folders calls.
    */
   documentSource?: DocumentSourceCapability;
+  /**
+   * The setting that bounds what the operations of a shared Connection of the type see: folders
+   * by id and patterns for what stays out. Beside `documentSource.folders`, the Connection's
+   * page lets who may change the Connection choose the folders by name.
+   */
+  folderAccess?: ConnectorFolderAccess;
   /** Events declared by this release; connectors hold no polling state. */
   events?: readonly ConnectorEventDefinition[];
   /** The type's card and form in the New connection dialog. */

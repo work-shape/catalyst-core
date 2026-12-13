@@ -33,6 +33,7 @@ import { ownSignInOf } from "./connection-people-model";
 import { usePersonalConnectionsQuery } from "../../shared/api/personal-connections";
 import type { SignInRead } from "./connection-sign-in-model";
 import { useInstance } from "../../shared/api/instance";
+import { useSourceFolders, type KnowledgeBaseSource } from "./knowledge-base-source";
 
 /** The action that lets a person test a Connection. */
 const CONNECTION_WRITE_ACTION = "connection.write";
@@ -234,6 +235,11 @@ export interface ConnectionSource {
    * holder of a right of its own, as far as the reader may be shown them.
    */
   useHolders(name: string): ConnectionHoldersRead;
+  /**
+   * A hook: the folders inside one folder of a Connection whose folders a person chooses by
+   * name, as a Knowledge Base's source reads them. Absent where the page offers no folder choice.
+   */
+  useSourceFolders?: KnowledgeBaseSource["useSourceFolders"];
   /** Where a service principal is read. */
   principalHref(principalId: string): string;
   /**
@@ -348,6 +354,7 @@ export function useConnectionSource(): ConnectionSource {
         "not_connected"
       );
     },
+    useSourceFolders,
     useHolders(name) {
       // Read under the Connection's own read right; the instance names only whom the reader
       // may be shown and counts the rest.
