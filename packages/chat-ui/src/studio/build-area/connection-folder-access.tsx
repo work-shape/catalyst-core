@@ -41,6 +41,8 @@ type FolderSource = Pick<ConnectionSource, "useSourceFolders">;
 
 /** How many folders' paths are read at once: each read is a call of the outside system. */
 const PATHS_AT_ONCE = 3;
+/** How many patterns a sentence names before it counts the rest. */
+const PATTERNS_NAMED = 4;
 
 /** What the Connection reaches, in one sentence. */
 function reachLine(t: Translate, form: FolderAccessForm): string {
@@ -333,11 +335,26 @@ function FolderAccessEditor({
   const tooManyFolders = form.folders.length > offer.maxFolders;
   const tooManyPatterns = form.exclude.length > offer.maxExcludes;
   const pattern = patternToAdd(form.exclude, typed);
-  // More than before: a folder that was not shared, or a pattern that no longer keeps out.
+  // More than before: a folder that was not shared, or a pattern that no longer keeps out. A
+  // pattern counts in every shared folder, so one taken away is named: it may show more than
+  // the one folder the reader ticked again.
+  const unhidden = stored.exclude.filter((entry) => !form.exclude.includes(entry));
   const widens =
     changed &&
-    (form.folders.some((folder) => !stored.folders.includes(folder)) ||
-      stored.exclude.some((entry) => !form.exclude.includes(entry)));
+    (form.folders.some((folder) => !stored.folders.includes(folder)) || unhidden.length > 0);
+  const unhiddenShown = unhidden.slice(0, PATTERNS_NAMED).join(", ");
+  const unhiddenLine =
+    unhidden.length === 0
+      ? undefined
+      : t("connectionFolders.unhides", {
+          patterns:
+            unhidden.length > PATTERNS_NAMED
+              ? t("connectionFolders.unhidesMore", {
+                  patterns: unhiddenShown,
+                  count: unhidden.length - PATTERNS_NAMED
+                })
+              : unhiddenShown
+        });
   const addPattern = () => {
     if (pattern === undefined) return;
     setForm({ ...form, exclude: [...form.exclude, pattern] });
@@ -446,6 +463,7 @@ function FolderAccessEditor({
             ? ` ${t("connectionFolders.noneDropsExcludes")}`
             : null}
           {reach !== "none" && widens ? ` ${t("connectionFolders.widens")}` : null}
+          {reach !== "none" && unhiddenLine ? ` ${unhiddenLine}` : null}
         </Banner>
       ) : null}
       {write.failure ? <RefusalNotice {...write.failure} /> : null}

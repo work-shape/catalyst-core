@@ -26,12 +26,12 @@ export const connectionFolders = defineTranslations({
       "At most {max} folders. Share a folder above them and leave out what should stay hidden.",
     "connectionFolders.pickTitle": "Share folders",
     "connectionFolders.pickDescription":
-      "Agents see everything in a ticked folder, with the folders below it and those added there later. Untick a folder below it to keep that one hidden.",
+      "Agents see everything in a ticked folder, with the folders below it and those added there later. Untick a folder below it to keep that one hidden, in every shared folder that holds one of that name.",
     "connectionFolders.excludeTitle": "Exceptions",
     "connectionFolders.excludeCountOne": "1 exception",
     "connectionFolders.excludeCount": "{count} exceptions",
     "connectionFolders.excludeHelp":
-      "What stays hidden inside the shared folders. Each exception is a pattern on the path below a shared folder: * stands for any text within a name, ** for any number of folders.",
+      "What stays hidden inside the shared folders. Each exception is a pattern on the path below a shared folder: * stands for any text within a name, ** for any number of folders. An exception counts in every shared folder.",
     "connectionFolders.exampleFolderPattern": "Archive/**",
     "connectionFolders.exampleFolder":
       "the folder Archive directly in a shared folder, with everything in it",
@@ -47,6 +47,8 @@ export const connectionFolders = defineTranslations({
     "connectionFolders.tooManyExcludes": "At most {max} exceptions.",
     "connectionFolders.afterSave": "After saving:",
     "connectionFolders.widens": "That is more than agents see now.",
+    "connectionFolders.unhides": "No longer hidden, in any shared folder: {patterns}.",
+    "connectionFolders.unhidesMore": "{patterns} and {count} more",
     "connectionFolders.noneDropsExcludes": "The exceptions are removed with the last folder.",
     "connectionFolders.signInStays": "Sign-in and credentials stay as they are."
   },
@@ -72,12 +74,12 @@ export const connectionFolders = defineTranslations({
       "Höchstens {max} Ordner. Gib einen Ordner darüber frei und nimm aus, was verborgen bleiben soll.",
     "connectionFolders.pickTitle": "Ordner freigeben",
     "connectionFolders.pickDescription":
-      "Agenten sehen alles in einem angehakten Ordner, mit den Ordnern darunter und denen, die dort später dazukommen. Ein Ordner darunter ohne Haken bleibt verborgen.",
+      "Agenten sehen alles in einem angehakten Ordner, mit den Ordnern darunter und denen, die dort später dazukommen. Ein Ordner darunter ohne Haken bleibt verborgen, und zwar in jedem freigegebenen Ordner, der einen gleichnamigen enthält.",
     "connectionFolders.excludeTitle": "Ausnahmen",
     "connectionFolders.excludeCountOne": "1 Ausnahme",
     "connectionFolders.excludeCount": "{count} Ausnahmen",
     "connectionFolders.excludeHelp":
-      "Was in den freigegebenen Ordnern verborgen bleibt. Jede Ausnahme ist ein Muster auf dem Pfad unterhalb eines freigegebenen Ordners: * steht für beliebigen Text in einem Namen, ** für beliebig viele Ordner.",
+      "Was in den freigegebenen Ordnern verborgen bleibt. Jede Ausnahme ist ein Muster auf dem Pfad unterhalb eines freigegebenen Ordners: * steht für beliebigen Text in einem Namen, ** für beliebig viele Ordner. Eine Ausnahme gilt in jedem freigegebenen Ordner.",
     "connectionFolders.exampleFolderPattern": "Archiv/**",
     "connectionFolders.exampleFolder":
       "der Ordner Archiv direkt in einem freigegebenen Ordner, mit allem darin",
@@ -94,6 +96,9 @@ export const connectionFolders = defineTranslations({
     "connectionFolders.tooManyExcludes": "Höchstens {max} Ausnahmen.",
     "connectionFolders.afterSave": "Nach dem Speichern:",
     "connectionFolders.widens": "Das ist mehr, als Agenten jetzt sehen.",
+    "connectionFolders.unhides":
+      "Nicht mehr verborgen, in keinem freigegebenen Ordner: {patterns}.",
+    "connectionFolders.unhidesMore": "{patterns} und {count} weitere",
     "connectionFolders.noneDropsExcludes": "Mit dem letzten Ordner entfallen auch die Ausnahmen.",
     "connectionFolders.signInStays": "Anmeldung und Zugangsdaten bleiben, wie sie sind."
   }
