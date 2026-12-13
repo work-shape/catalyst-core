@@ -4,6 +4,7 @@ import type {
   ConfigAssetStore,
   RuntimeAssetSnapshot
 } from "@work-shape/catalyst-core";
+import { configAssetKindSchema } from "@work-shape/catalyst-api-contract";
 import {
   agentConfigSchema,
   formerAgentToolWarnings,
@@ -37,12 +38,15 @@ export function createConfigAssetSource(input: {
   };
   return {
     async getSnapshot(): Promise<RuntimeAssetSnapshot> {
-      // Read for every turn and tool call: the skills come without their resources, which the
-      // store leaves out before they are read, and `getSkill` reads when a call needs them.
+      // Read for every turn and tool call: agents and skills alone, the skills without their
+      // resources, which the store leaves out before they are read; `getSkill` reads them
+      // when a call needs them.
       const [state, assets] = await Promise.all([
         input.store.getConfigAssetState({ clientInstanceId: input.clientInstanceId }),
         input.store.listActiveConfigAssets({
           clientInstanceId: input.clientInstanceId,
+          // An instance's other assets, Workflows among them, can be far larger.
+          kinds: configAssetKindSchema.options,
           withoutSkillResources: true
         })
       ]);

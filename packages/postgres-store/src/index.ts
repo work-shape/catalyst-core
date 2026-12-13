@@ -49,6 +49,7 @@ import type {
 } from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
 import { assertDatabaseMigrated } from "./migrations";
+import { PostgresSignals, registerSignals } from "./jobs/signals";
 import { createDatabaseReadinessCheck } from "./readiness";
 import { schema } from "./schema";
 import { createPostgresFollowUpStore } from "./postgres-follow-up-operations";
@@ -120,6 +121,11 @@ export interface PostgresStores extends PlatformStores {
 }
 
 export { createPostgresJobWorker, type CreatePostgresJobWorkerInput } from "./jobs/worker";
+export {
+  createPostgresAgentRunSignals,
+  type PostgresAgentRunSignal,
+  type PostgresAgentRunSignals
+} from "./postgres-agent-run-signals";
 export { DatabaseBehindError, migrateDatabase, type MigrateDatabaseInput } from "./migrations";
 export {
   inspectCapabilityRecordsAccess,
@@ -262,16 +268,23 @@ export async function createPostgresStores(
     schema,
     ...(onStatement ? { logger: { logQuery: (statement) => onStatement(statement) } } : {})
   });
+  // Jobs, stored run events and cancellation requests wake the waiters of every process.
+  const signals = new PostgresSignals(options.databaseUrl, sql, options.logger);
+  registerSignals(db, signals);
+  const close = async () => {
+    await signals.close();
+    await sql.end();
+  };
   const stores: PostgresStores = {
     ...bindStores(db, undefined, false, options.workflowEvents ?? false),
-    close: () => sql.end(),
+    close,
     readiness: createDatabaseReadinessCheck(sql, options.logger)
   };
   try {
     await assertDatabaseMigrated(sql);
     return stores;
   } catch (error) {
-    await sql.end();
+    await close();
     throw error;
   }
 }

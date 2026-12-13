@@ -14,6 +14,7 @@ import { workflowAgentSkillNames } from "./workflow-agent-actor";
 import { agentPublishQuestion } from "./agent-publish-question";
 import type { CatalogueEntry } from "@work-shape/catalyst-connections";
 import { createLogger } from "./logger";
+import { createPostgresAgentRunSignals } from "@work-shape/catalyst-postgres-store";
 import {
   StoreBackedAgentRuntime,
   createAgentRunSignal,
@@ -244,12 +245,16 @@ export async function createClientInstanceApp(
   // Only the API process seeds, before it takes a request. A worker reads what is stored.
   await seedInstance(execution);
   // A run is a row and a job. The API reads its events from the store; a worker executes it.
-  // Where that worker is in this process, the two tell each other and need not poll.
+  // The two tell each other, so neither waits for its next poll: in this process directly, and
+  // across processes through the database's signals.
   const inProcess =
     (input.agentRunWorker ?? "in_process") === "in_process"
       ? { observations: createAgentRunSignal(), cancellations: createAgentRunSignal() }
       : undefined;
-  const agentRuntime = new StoreBackedAgentRuntime({ store: store.agentRuns, ...inProcess });
+  const agentRuntime = new StoreBackedAgentRuntime({
+    store: store.agentRuns,
+    ...(inProcess ?? createPostgresAgentRunSignals(store))
+  });
   const { authAdapter, standaloneAuth, sessionToken, serviceAccessToken, allowedOrigins } =
     await createClientInstanceAuth({
       config,

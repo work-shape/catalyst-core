@@ -130,13 +130,13 @@ export interface AgentRunJobsOptions {
   /** How many runs this process executes at once. */
   slots: number;
   /**
-   * Called after an event of a run was stored. A process that serves the API too wakes its
-   * observers with it; a worker process of its own has no use for it.
+   * Called after an event of a run was stored. It wakes the run's observers, in this process
+   * or, through the database, in the API's.
    */
   onObservation?(runId: AgentRunId): void;
   /**
-   * Told by an API in this process when a run was asked to cancel, so the request is found at
-   * once. Without it, and across processes, it is found at the next look at the row.
+   * Told by the API when a run was asked to cancel, so the request is found at once. Without
+   * it the request is found at the next look at the row.
    */
   cancellations?: AgentRunSignal;
   /**

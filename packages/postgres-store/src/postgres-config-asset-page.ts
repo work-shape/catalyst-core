@@ -176,6 +176,9 @@ export async function listActiveConfigAssets(
   ];
   if (input.kind !== undefined) {
     conditions.push(eq(configAssets.kind, input.kind));
+  } else if (input.kinds !== undefined) {
+    if (input.kinds.length === 0) return [];
+    conditions.push(inArray(configAssets.kind, [...input.kinds]));
   }
   if (input.namePrefix !== undefined) {
     // A constant pattern, so the planner reads it as a range of the prefix index.

@@ -653,6 +653,8 @@ export interface ConfigAssetStore {
   listActiveConfigAssets(input: {
     clientInstanceId: ClientInstanceId;
     kind?: ConfigAssetKind;
+    /** Only assets of these kinds, where `kind` is not given. */
+    kinds?: readonly ConfigAssetKind[];
     /** Exclusive byte-order name cursor when reading one kind. */
     afterName?: string;
     /** At most this many active definitions; omitted by full-snapshot readers. */

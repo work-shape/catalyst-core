@@ -16,15 +16,16 @@ import {
 } from "@work-shape/catalyst-core";
 import { setTimeout as delay } from "node:timers/promises";
 
-// How often an observer reads the store for new events of a run that a worker in another
-// process executes. A token reaches the browser at most this long after it was stored.
+// How often an observer reads the store for new events of a run when no signal told it of
+// them. A token reaches the browser at most this long after it was stored.
 const OBSERVATION_POLL_INTERVAL_MS = 500;
 // Events one read of an observer returns.
 const OBSERVATION_BATCH_SIZE = 100;
 
 /**
- * A signal between the API and a worker that run in one process, keyed by run. It carries no
- * data: the one who hears it reads the store. Two processes have no such signal and poll.
+ * A signal between the API and a worker, keyed by run: in one process, or through the
+ * database across processes. It carries no data: the one who hears it reads the store. It
+ * only shortens a wait, so a signal that is lost costs a poll interval and nothing else.
  */
 export interface AgentRunSignal {
   /** Wakes everyone who waits for the run. */
@@ -64,13 +65,12 @@ export function createAgentRunSignal(): AgentRunSignal {
 export interface StoreBackedAgentRuntimeOptions {
   store: AgentRunStore & RunObservationStore;
   /**
-   * Present when the runs execute in this process. The worker tells of every stored event, so
-   * an observer reads it at once and not at its next poll.
+   * The worker tells of every stored event, so an observer reads it at once and not at its
+   * next poll.
    */
   observations?: AgentRunSignal;
   /**
-   * Present when the runs execute in this process. The worker hears of a cancellation request
-   * at once and not at its next look at the row.
+   * The worker hears of a cancellation request at once and not at its next look at the row.
    */
   cancellations?: AgentRunSignal;
 }
@@ -163,6 +163,8 @@ export class StoreBackedAgentRuntime implements AgentRuntime {
       reason
     });
     this.options.cancellations?.notify(runId);
+    // A run no worker holds is ended by the request itself: its observers read the end now.
+    this.options.observations?.notify(runId);
   }
 
   // Callers authorize access to the run's Conversation; any authorized viewer may observe or
