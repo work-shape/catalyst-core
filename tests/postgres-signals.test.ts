@@ -76,8 +76,8 @@ describe("signals between processes through Postgres", () => {
   });
 
   it("tells the observers and the worker of another process about their run alone", async () => {
-    const api = required(createPostgresAgentRunSignals(db.store), "signals of the first pool");
-    const worker = required(createPostgresAgentRunSignals(db.secondStore), "signals of the second");
+    const api = required(createPostgresAgentRunSignals(db.store));
+    const worker = required(createPostgresAgentRunSignals(db.secondStore));
     const runId = asAgentRunId(`run_${crypto.randomUUID()}`);
     const otherRunId = asAgentRunId(`run_${crypto.randomUUID()}`);
 
@@ -99,8 +99,8 @@ describe("signals between processes through Postgres", () => {
   });
 
   it("still hears signals after its listening connection was lost", async () => {
-    const api = required(createPostgresAgentRunSignals(db.store), "signals of the first pool");
-    const worker = required(createPostgresAgentRunSignals(db.secondStore), "signals of the second");
+    const api = required(createPostgresAgentRunSignals(db.store));
+    const worker = required(createPostgresAgentRunSignals(db.secondStore));
     const runId = asAgentRunId(`run_${crypto.randomUUID()}`);
     const observed = worker.observations.subscribe(runId);
     await waitUntil(() => listeners(db.second), "the second pool listens");
