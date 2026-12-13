@@ -213,7 +213,7 @@ interface KnowledgeSourceFolder {
 }
 
 /** The folders inside one folder of a source, read so far, and the way to the rest. */
-interface KnowledgeSourceFolders {
+export interface KnowledgeSourceFolders {
   /** The folder listed, with its path from the top; `/` for the top. */
   folder: KnowledgeSourceFolder & { path: string };
   folders: readonly KnowledgeSourceFolder[];
@@ -668,38 +668,7 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
           }
         : read;
     },
-    useSourceFolders: (connection, parent, enabled) => {
-      const query = useInfiniteQuery({
-        queryKey: keys.sourceFolders(connection, parent ?? ""),
-        queryFn: ({ pageParam, signal }) =>
-          client.connections.source_folders({
-            params: { name: connection },
-            query: {
-              ...(parent === undefined ? {} : { parent }),
-              ...(pageParam ? { pageToken: pageParam } : {})
-            },
-            signal
-          }),
-        initialPageParam: "",
-        getNextPageParam: (page) => page.nextPageToken,
-        enabled,
-        retry: false,
-        // Folders change rarely while a person chooses: going back shows them at once.
-        staleTime: SOURCE_FOLDERS_STALE_MS
-      });
-      const first = query.data?.pages[0];
-      return readStateOf(
-        t,
-        first === undefined
-          ? undefined
-          : {
-              folder: first.folder,
-              folders: query.data?.pages.flatMap((page) => page.folders) ?? [],
-              ...(query.hasNextPage ? { more: moreOf(query) } : {})
-            },
-        query
-      );
-    },
+    useSourceFolders,
     useSources: (knowledgeBase, publishedRevision) =>
       useRead(
         keys.knowledgeBase.sourcesAt(knowledgeBase, publishedRevision ?? ""),
@@ -791,6 +760,51 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
  * read is read again every few seconds while a document on it is still being indexed, so a
  * state changes on the page without a reload.
  */
+/**
+ * A hook: the folders inside one folder of a Connection whose type lets a person choose them
+ * (`connections.source_folders`), the top where `parent` is absent. A Knowledge Base's source
+ * and a Connection's own folders are chosen from the same read.
+ */
+export function useSourceFolders(
+  connection: string,
+  parent: string | undefined,
+  enabled: boolean
+): KnowledgeRead<KnowledgeSourceFolders> {
+  const { t } = useTranslation();
+  const { client } = useSettingsPage();
+  const { keys } = useInstance();
+  const query = useInfiniteQuery({
+    queryKey: keys.sourceFolders(connection, parent ?? ""),
+    queryFn: ({ pageParam, signal }) =>
+      client.connections.source_folders({
+        params: { name: connection },
+        query: {
+          ...(parent === undefined ? {} : { parent }),
+          ...(pageParam ? { pageToken: pageParam } : {})
+        },
+        signal
+      }),
+    initialPageParam: "",
+    getNextPageParam: (page) => page.nextPageToken,
+    enabled,
+    retry: false,
+    // Folders change rarely while a person chooses: going back shows them at once.
+    staleTime: SOURCE_FOLDERS_STALE_MS
+  });
+  const first = query.data?.pages[0];
+  return readStateOf(
+    t,
+    first === undefined
+      ? undefined
+      : {
+          folder: first.folder,
+          folders: query.data?.pages.flatMap((page) => page.folders) ?? [],
+          ...(query.hasNextPage ? { more: moreOf(query) } : {})
+        },
+    query
+  );
+}
+
 function useDocuments(
   client: ApiClient,
   knowledgeBase: string,

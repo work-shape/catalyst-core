@@ -6,11 +6,21 @@ import { z } from "zod";
 // offers it beside an MCP server and a REST API. It reaches nothing. Its folders are fixed
 // here, and the secret `refused-secret` is refused by its test, as a wrong one would be.
 
+const FOLDER_ACCESS_MAX = 5;
+const EXCLUDE_MAX = 50;
+
 const settings = z
   .object({
     accountId: z.string().min(1),
     region: z.literal("eu"),
-    testFolderId: z.string().min(1).default("100")
+    testFolderId: z.string().min(1).default("100"),
+    // The folders its (absent) operations would work in: only the Connection page edits it.
+    folderAccess: z
+      .strictObject({
+        folders: z.array(z.string().min(1)).min(1).max(FOLDER_ACCESS_MAX),
+        exclude: z.array(z.string().min(1).max(500)).max(EXCLUDE_MAX).optional()
+      })
+      .optional()
   })
   .strict();
 
@@ -23,6 +33,29 @@ const FOLDERS: Record<string, { id: string; name: string; text: string }[]> = {
   ],
   "200": [{ id: "item-other", name: "other.txt", text: "Outside the folder of the handbook." }]
 };
+
+/** The folders a person walks by name: each with its name and the folder it lies in. */
+const TREE: Record<string, { name: string; parent?: string }> = {
+  "300": { name: "Projects" },
+  "310": { name: "Harbour Street 12", parent: "300" },
+  "311": { name: "Contracts", parent: "310" },
+  "312": { name: "Plans", parent: "310" },
+  "313": { name: "Archive", parent: "310" },
+  "320": { name: "Mill Lane 4", parent: "300" },
+  "330": { name: "Station Road 7", parent: "300" },
+  "340": { name: "Archive", parent: "300" },
+  "400": { name: "Finance" },
+  "410": { name: "Invoices", parent: "400" },
+  "420": { name: "Payroll", parent: "400" },
+  "500": { name: "Templates" }
+};
+
+function treePath(id: string): string {
+  const folder = TREE[id];
+  if (folder === undefined) return "/";
+  const above = folder.parent === undefined ? "" : treePath(folder.parent);
+  return `${above === "/" ? "" : above}/${folder.name}`;
+}
 
 const MODIFIED_AT = "2026-10-01T08:00:00.000Z";
 
@@ -59,6 +92,11 @@ export const folderSourceConnector: ConnectorTypeDefinition = {
       { label: { en: "Client secret", de: "Client-Secret" }, secret: true }
     ]
   },
+  folderAccess: {
+    setting: "folderAccess",
+    maxFolders: FOLDER_ACCESS_MAX,
+    maxExcludes: EXCLUDE_MAX
+  },
   documentSource: {
     list: ({ boundary }) =>
       Promise.resolve({
@@ -75,6 +113,20 @@ export const folderSourceConnector: ConnectorTypeDefinition = {
           }))
         )
       }),
+    folders({ parentId }) {
+      if (parentId !== undefined && TREE[parentId] === undefined) {
+        return Promise.reject(new DocumentSourceError("not_found", "The folder is gone"));
+      }
+      return Promise.resolve({
+        folder:
+          parentId === undefined
+            ? { id: "0", name: "Test folders", path: "/" }
+            : { id: parentId, name: TREE[parentId]?.name ?? "", path: treePath(parentId) },
+        folders: Object.entries(TREE)
+          .filter(([, folder]) => folder.parent === parentId)
+          .map(([id, folder]) => ({ id, name: folder.name }))
+      });
+    },
     changes: () => Promise.resolve({ kind: "not_offered" }),
     async *fetch({ itemId }) {
       const item = Object.values(FOLDERS)

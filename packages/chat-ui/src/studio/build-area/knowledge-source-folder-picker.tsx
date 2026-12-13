@@ -154,6 +154,8 @@ export function KnowledgeSourceFolderPicker({
   connectionTitle,
   chosen: initial,
   exclude = "",
+  title,
+  description,
   onClose,
   onChoose
 }: {
@@ -165,6 +167,9 @@ export function KnowledgeSourceFolderPicker({
   chosen: readonly string[];
   /** The source's `exclude` as its form holds it, one pattern per line. */
   exclude?: string;
+  /** What the dialog is called and says, where the folders are chosen for something else. */
+  title?: string;
+  description?: string;
   onClose(): void;
   /** The ids of the folders ticked, and `exclude` with the folders left out below them. */
   onChoose(folders: string[], exclude: string): void;
@@ -205,8 +210,8 @@ export function KnowledgeSourceFolderPicker({
     <Dialog
       open
       size="md"
-      title={t("knowledgeSources.pickTitle")}
-      description={t("knowledgeSources.pickDescription")}
+      title={title ?? t("knowledgeSources.pickTitle")}
+      description={description ?? t("knowledgeSources.pickDescription")}
       onClose={onClose}
       footer={
         <>

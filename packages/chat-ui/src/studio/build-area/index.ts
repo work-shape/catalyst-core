@@ -121,6 +121,11 @@ export {
 } from "./connection-draft-card";
 export { ConnectionDraftHostProvider } from "./connection-draft-host";
 export { ConnectionEditor } from "./connection-editor";
+export {
+  folderAccessOf,
+  folderAccessReach,
+  withFolderAccess
+} from "./connection-folder-access-model";
 export * from "./connection-form-model";
 export * from "./connection-give";
 export {

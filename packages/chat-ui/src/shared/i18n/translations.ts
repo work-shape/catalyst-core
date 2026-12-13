@@ -35,6 +35,7 @@ import { configAssets } from "./config-assets";
 import { confirmations } from "./confirmations";
 import { connectionCatalogue } from "./connection-catalogue";
 import { connectionCreate } from "./connection-create";
+import { connectionFolders } from "./connection-folders";
 import { connectionGive } from "./connection-give";
 import { connectionPage } from "./connection-page";
 import { connectionSignIn } from "./connection-sign-in";
@@ -134,6 +135,7 @@ export const translations = combineTranslations(access)
   .and(connectionCatalogue)
   .and(connectionCreate)
   .and(connectionGive)
+  .and(connectionFolders)
   .and(connectionPage)
   .and(connections)
   .and(connectionSignIn)

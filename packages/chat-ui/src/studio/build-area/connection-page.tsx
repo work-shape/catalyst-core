@@ -59,6 +59,7 @@ import {
   waitsForDiscovery,
   type DiscoveryWait
 } from "./connection-form-model";
+import { ConnectionFolderAccess } from "./connection-folder-access";
 import { authSchemeLabel, connectorTypeLabel, CredentialModeField } from "./connection-form";
 import { ConnectionPeopleSection, PersonalSignInSection } from "./connection-people";
 import { isPersonalConfig, showsPeople } from "./connection-people-model";
@@ -371,6 +372,28 @@ export function ConnectionPage({
                 ]
               : discovered)
         ];
+  // The folders the Connection's operations work in, for who may change it: what agents see
+  // through it is theirs to read and set, and listing the folders by name needs the sign-in.
+  const folderAccess: PageSection[] =
+    detail?.folderAccess && mayChange && source.useSourceFolders
+      ? [
+          {
+            id: "folder-access",
+            label: t("connectionFolders.title"),
+            description: t("connectionFolders.description"),
+            body: (
+              <ConnectionFolderAccess
+                asset={asset}
+                title={title}
+                offer={detail.folderAccess}
+                source={source}
+                frame={editing}
+                written={written}
+              />
+            )
+          }
+        ]
+      : [];
   // What only whoever set a shared sign-in up reads, with the other technical details.
   const signInTechnical =
     detail?.oauth && !personal ? (
@@ -720,6 +743,7 @@ export function ConnectionPage({
           ) : null}
         </div>
         {main.map(section)}
+        {folderAccess.map(section)}
         {users.length === 0 ? null : (
           <p className="pb-6 text-body text-muted-foreground" data-connection-used-by-line="">
             {t("connectionPage.usedByLine", {
