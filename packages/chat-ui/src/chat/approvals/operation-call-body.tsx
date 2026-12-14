@@ -451,7 +451,9 @@ export function CallInputs({
               <span className="font-mono text-caption text-muted-foreground wrap-anywhere">
                 {input.key}
               </span>
-              <CodeBlock code={input.value} label={input.key} className="max-h-72" />
+              {/* What somebody decides on is read whole: a long line breaks, and none runs out of
+                  the card on a narrow screen. */}
+              <CodeBlock code={input.value} label={input.key} wrap className="max-h-72" />
               {input.truncated ? (
                 <span className="text-caption text-muted-foreground">
                   {input.length === undefined

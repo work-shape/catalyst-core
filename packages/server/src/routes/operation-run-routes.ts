@@ -67,8 +67,31 @@ export function registerOperationRunRoutes(route: Route, options: ResolvedChatSe
         access.require("audit.view", { kind: "operation_run", workspaceId: run.workspaceId });
       }
     }
-    return toOperationRunResource(run, await readOperationRunApps(apps, [run]));
+    const resource = toOperationRunResource(run, await readOperationRunApps(apps, [run]));
+    if (!isCallerOf(run, identity) || !offersAlwaysAllowNow(run)) return resource;
+    return { ...resource, confirmedBefore: await confirmedBefore(run) };
   });
+
+  /**
+   * How often the run's caller confirmed a call of its operation by their agents in the last
+   * 90 days, counted up to `CONFIRMED_BEFORE_READ` calls back: what a confirmation that offers
+   * "Always allow" tells the person it asks again (OP-6).
+   */
+  async function confirmedBefore(run: OperationRun): Promise<number> {
+    const earlier = await runs.list({
+      clientInstanceId,
+      filters: {
+        operation: run.operation,
+        actorId: run.actor.id,
+        originKind: "agent",
+        since: new Date(Date.now() - CONFIRMED_BEFORE_DAYS * 24 * 60 * 60 * 1000).toISOString()
+      },
+      page: { limit: CONFIRMED_BEFORE_READ }
+    });
+    return earlier.filter(
+      (other) => other.actor.kind === run.actor.kind && other.decision?.mode === "confirmed"
+    ).length;
+  }
 
   // A personal key lists only its owner's runs unless it also names `audit.view`, as `get_run`
   // reads another person's run (CLI-PARITY-6a). A person's own call is not narrowed.
@@ -105,6 +128,16 @@ function keyWithoutAuditView(identity: AuthenticatedIdentity): boolean {
     return false;
   }
   return !personalApiKeyNamesAction(identity.keyScopes ?? [], "audit.view");
+}
+
+/** How many of the caller's calls of the operation the count of earlier confirmations reads. */
+const CONFIRMED_BEFORE_READ = 50;
+/** How far back it looks. */
+const CONFIRMED_BEFORE_DAYS = 90;
+
+/** The run waits for its person's confirmation, and "Always allow" is one of the answers. */
+function offersAlwaysAllowNow(run: OperationRun): boolean {
+  return run.status === "pending_confirmation" && run.offersAlwaysAllow === true;
 }
 
 function isCallerOf(run: OperationRun, identity: AuthenticatedIdentity): boolean {
