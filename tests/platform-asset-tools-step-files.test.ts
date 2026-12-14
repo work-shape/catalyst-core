@@ -11,7 +11,7 @@ import {
 import {
   DETERMINISTIC_CAPABILITIES,
   isModelFunctionTool,
-  modelContentText,
+  modelContentWords,
   type ModelAdapterFactory,
   type ModelCompletion,
   type ModelAdapterRequest
@@ -123,7 +123,7 @@ function createWritingModel(): {
   const held = new Map<string, unknown>();
   const answerOf = (request: ModelAdapterRequest): ModelCompletion => {
     const asked = request.messages.findLastIndex((message) => message.role === "user");
-    const text = modelContentText(request.messages[asked]?.content ?? "");
+    const text = modelContentWords(request.messages[asked]?.content ?? "");
     const [, toolName, key] = /^\/tool (\S+) (\S+)$/u.exec(text.trim()) ?? [];
     const answered = request.messages.slice(asked + 1).some((message) => message.role === "tool");
     const offered = request.tools.some(

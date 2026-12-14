@@ -35,6 +35,7 @@ import {
   summarizeModelVisibleArtifactsNotLoaded,
   type ModelContextArtifactReader
 } from "./model-visible-artifacts";
+import { wallClockOf, zoneOf } from "./local-time";
 
 export type { ModelContextArtifactReader } from "./model-visible-artifacts";
 export {
@@ -57,6 +58,8 @@ export interface ModelContextProjectionOptions {
   clientInstanceId?: ClientInstanceId;
   artifactReader?: ModelContextArtifactReader;
   fileReader?: ModelContextFileReader;
+  /** The instance's zone, which a person's turn gives the time it was sent in. UTC without it. */
+  timeZone?: string;
 }
 
 export interface ModelContextFileReader {
@@ -273,15 +276,28 @@ export function dropCurrentSubmittedMessage(
 }
 
 /**
- * A person's turn with a marked first part that names its sender, where the thread names one: in
- * a chat more than one person reads or wrote in, so the agent answers the right person (SPC-1).
- * Inside the turn, never a system message: the name keeps its place in the thread and the
- * prompt's cached start stays the same. A name never spans lines.
+ * A person's turn with a marked first part: the local time it was sent, to the minute, and its
+ * sender where the thread names one, in a chat more than one person reads or wrote in, so the
+ * agent answers the right person (SPC-1). Inside the turn, never a system message: it keeps its
+ * place in the thread, and it is read from what the message stores, so an earlier turn reads
+ * the same in every later run and the prompt's cached start stays the same. A name never spans
+ * lines.
  */
-export function withSenderPart(content: ModelContent, sender: string | undefined): ModelContent {
-  const name = sender?.replace(/\s+/gu, " ").trim();
-  if (!name) return content;
-  const part: ModelContentPart = { type: "text", text: `[From: ${name}]\n`, sender: true };
+export function withTurnPart(
+  content: ModelContent,
+  turn: { sender?: string; sentAt?: string },
+  timeZone: string | undefined
+): ModelContent {
+  const name = turn.sender?.replace(/\s+/gu, " ").trim();
+  const sentAt = turn.sentAt ? new Date(turn.sentAt) : undefined;
+  const fields = [
+    name ? `From: ${name}` : undefined,
+    sentAt && !Number.isNaN(sentAt.getTime())
+      ? `Sent: ${wallClockOf(sentAt, zoneOf(timeZone)).minute}`
+      : undefined
+  ].filter((field): field is string => field !== undefined);
+  if (fields.length === 0) return content;
+  const part: ModelContentPart = { type: "text", text: `[${fields.join(" · ")}]\n`, turn: true };
   return [
     part,
     ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content)
@@ -313,13 +329,14 @@ async function toModelHistoryMessage(
       role: message.role,
       content:
         message.role === "user"
-          ? withSenderPart(
+          ? withTurnPart(
               await createUserMessageContent(
                 message.text,
                 readUserAttachmentManifest(message.metadata),
                 options
               ),
-              message.author?.displayLabel
+              { sender: message.author?.displayLabel, sentAt: message.createdAt },
+              options.timeZone
             )
           : message.text
     };

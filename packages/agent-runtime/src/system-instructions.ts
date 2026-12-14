@@ -5,6 +5,7 @@ import {
   type LocaleCode,
   type ProjectInstructions
 } from "@work-shape/catalyst-core";
+import { wallClockOf, zoneOf } from "./local-time";
 
 /** The read of an asset by its kind and name, a skill this agent does not hold among them. */
 const PLATFORM_ASSET_GET_TOOL = `${SUBJECT_TOOL_PREFIX}get`;
@@ -45,6 +46,18 @@ interface SystemSkillMetadata {
 
 export interface CreateSystemInstructionsOptions {
   currentDate?: Date;
+  /**
+   * The instance's zone (`clientInstance.timeZone`): the date is the one there, never UTC's, so
+   * after midnight the agent sees the new day. UTC where the instance names none.
+   */
+  timeZone?: string;
+  /**
+   * The person the run acts for, by the name people see. In a chat more than one person reads,
+   * each turn names its sender (SPC-1) and the context points there: one name here would be the
+   * wrong person's for the next sender's turn and change the prompt's cached start. Nothing
+   * for a run no person stands behind, a Workflow's account.
+   */
+  actsFor?: { name: string } | { namedByTurn: true };
   /**
    * The name people see the agent by, in the person's language. An admin may rename an agent
    * that ships with the platform; its shipped instructions name no fixed name, so the agent
@@ -133,11 +146,7 @@ export function createSystemInstructions(
     sections.push(projectInstructionsSection(options.projectInstructions));
   }
 
-  const runtimeContext = createRuntimeContext(
-    locale,
-    options.currentDate,
-    options.agentDisplayName
-  );
+  const runtimeContext = createRuntimeContext(locale, options);
   if (runtimeContext) {
     sections.push(`Runtime context:\n${runtimeContext}`);
   }
@@ -201,19 +210,30 @@ function createSubjectContext({ subject, toolNames, skillNames }: SubjectOffer):
 
 function createRuntimeContext(
   locale: LocaleCode | undefined,
-  currentDate: Date | undefined,
-  agentDisplayName: string | undefined
+  { currentDate, timeZone, agentDisplayName, actsFor }: CreateSystemInstructionsOptions
 ): string | undefined {
-  const name = agentDisplayName?.replace(/\s+/gu, " ").trim();
+  const name = oneLine(agentDisplayName);
+  const person = actsFor && "name" in actsFor ? oneLine(actsFor.name) : undefined;
+  const zone = zoneOf(timeZone);
   const lines = [
     name
       ? `- Your name, as people see it in the interface: "${name}". When you speak of yourself, use this name.`
       : undefined,
+    person ? `- You act for: ${person}.` : undefined,
+    actsFor && "namedByTurn" in actsFor
+      ? "- You act for the sender of the current message, named in its opening line."
+      : undefined,
     createSelectedLanguageContext(locale),
-    currentDate ? `- Current date: ${formatCurrentDate(currentDate, locale)}.` : undefined
+    currentDate
+      ? `- Current date: ${formatCurrentDate(currentDate, locale, zone)}, time zone ${zone}. A person's message opens with a line in brackets that gives the local time it was sent.`
+      : undefined
   ].filter((line): line is string => line !== undefined);
 
   return lines.length > 0 ? lines.join("\n") : undefined;
+}
+
+function oneLine(text: string | undefined): string | undefined {
+  return text?.replace(/\s+/gu, " ").trim() || undefined;
 }
 
 function createSelectedLanguageContext(locale: LocaleCode | undefined): string | undefined {
@@ -226,15 +246,14 @@ function createSelectedLanguageContext(locale: LocaleCode | undefined): string |
   return undefined;
 }
 
-function formatCurrentDate(date: Date, locale: LocaleCode | undefined): string {
+function formatCurrentDate(date: Date, locale: LocaleCode | undefined, timeZone: string): string {
   const dateLocale = locale === "de" ? "de-DE" : "en-GB";
   const displayDate = new Intl.DateTimeFormat(dateLocale, {
     day: "numeric",
     month: "long",
-    timeZone: "UTC",
+    timeZone,
     weekday: "long",
     year: "numeric"
   }).format(date);
-  const isoDate = date.toISOString().slice(0, 10);
-  return `${displayDate} (ISO: ${isoDate})`;
+  return `${displayDate} (ISO: ${wallClockOf(date, timeZone).isoDate})`;
 }

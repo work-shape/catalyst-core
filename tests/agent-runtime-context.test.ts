@@ -377,16 +377,23 @@ describe("local agent runtime", () => {
     expect(toolResultIndex).toBeGreaterThan(assistantToolCallIndex);
   });
 
-  it("adds the resolved locale and current date to system instructions", async () => {
+  /** One turn of a run at `now` in an instance whose zone is Europe/Berlin: what the model is sent. */
+  async function sentForOneTurn(input: {
+    now: string;
+    locale?: "de" | "en";
+    person: { id: string; displayLabel: string };
+    sender?: string;
+  }): Promise<ModelMessage[]> {
     const clientInstanceId = asClientInstanceId("locale-client");
     const context: RuntimeCallContext = {
       clientInstanceId,
       correlationId: "corr-locale",
-      locale: "de",
+      ...(input.locale ? { locale: input.locale } : {}),
       user: {
-        id: "user-1",
-        externalUserId: "user-1",
-        displayLabel: "User",
+        id: input.person.id,
+        externalUserId: input.person.id,
+        displayLabel: input.person.displayLabel,
+        email: "person@example.test",
         roles: ["user"],
         permissionRefs: [],
         clientInstanceId,
@@ -408,17 +415,7 @@ describe("local agent runtime", () => {
       id: "test-provider",
       async complete(request) {
         providerMessages = request.messages;
-        return {
-          text: "Erledigt.",
-          toolCalls: [],
-          usage: {
-            inputTokens: 0,
-            outputTokens: 0,
-            totalTokens: 0,
-            source: "not_reported",
-            webSearchCallCount: 0
-          }
-        };
+        return { text: "Done.", toolCalls: [], usage: noReportedUsage() };
       }
     };
     const runtime = new LocalAgentRuntime(
@@ -447,34 +444,59 @@ describe("local agent runtime", () => {
           budget: {},
           safeguards: {}
         }),
-        clock: {
-          now: () => new Date("2026-06-19T12:00:00.000Z")
-        }
+        clock: { now: () => new Date(input.now) },
+        timeZone: "Europe/Berlin"
       })
     );
-
     const run = await runtime.start(
       {
         agentName: "locale_agent",
         conversationId,
-        message: {
-          text: "Hallo"
-        }
+        message: { text: "Hello", ...(input.sender ? { sender: input.sender } : {}) }
       },
       context
     );
-
     for await (const event of runtime.observe(run.runId, context)) {
-      if (event.type === "run_completed") {
-        break;
-      }
+      if (event.type === "run_completed") break;
     }
+    return providerMessages;
+  }
 
-    expect(providerMessages[0]).toMatchObject({
-      role: "system",
-      content: expect.stringContaining("(locale: de)")
+  // After midnight in the instance's zone the agent sees the new day, not UTC's, and the time.
+  it("tells the agent the local date and the time of the turn, after UTC's midnight too", async () => {
+    const [system, user] = await sentForOneTurn({
+      now: "2026-12-13T23:30:00.000Z",
+      locale: "de",
+      person: { id: "user-1", displayLabel: "Mara Stein" }
     });
-    expect(providerMessages[0]?.content).toContain("2026-06-19");
+
+    expect(system?.content).toContain("(locale: de)");
+    expect(system?.content).toContain(
+      "- Current date: Montag, 14. Dezember 2026 (ISO: 2026-12-14), time zone Europe/Berlin."
+    );
+    expect(system?.content).toContain("- You act for: Mara Stein.");
+    expect(system?.content).not.toContain("person@example.test");
+    // The time is the turn's, so a later turn leaves the system prompt's cached start alone.
+    expect(system?.content).not.toContain("00:30");
+    expect(modelContentText(user?.content ?? "")).toBe("[Sent: Mon 2026-12-14 00:30]\nHello");
+  });
+
+  // SPC-1: in a chat more than one person reads, the turn's own line names who it acts for.
+  it("names the turn's sender in a chat others read, never one fixed person", async () => {
+    const [system, user] = await sentForOneTurn({
+      now: "2026-12-14T09:05:00.000Z",
+      locale: "en",
+      person: { id: "user-2", displayLabel: "Jana Weber" },
+      sender: "Jana Weber"
+    });
+
+    expect(system?.content).toContain(
+      "- You act for the sender of the current message, named in its opening line."
+    );
+    expect(system?.content).not.toContain("- You act for: ");
+    expect(modelContentText(user?.content ?? "")).toBe(
+      "[From: Jana Weber · Sent: Mon 2026-12-14 10:05]\nHello"
+    );
   });
 
   it("tells the agent the asset its conversation is about and offers the tools of that subject", async () => {

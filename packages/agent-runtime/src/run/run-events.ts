@@ -143,6 +143,11 @@ export interface LocalAgentRuntimeOptions {
   modelContext?: ModelContextProjectionOptions;
   artifactReader?: ModelContextArtifactReader;
   clock?: Clock;
+  /**
+   * The instance's zone (`clientInstance.timeZone`): a run's date and each person's turn time
+   * are read in it. UTC without it.
+   */
+  timeZone?: string;
   fileReader?: ModelContextFileReader;
   runFailureReporter?: (report: LocalAgentRunFailureReport) => void | Promise<void>;
   beforeEffect?: (effect: LocalAgentRuntimeEffect) => void | Promise<void>;

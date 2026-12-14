@@ -58,11 +58,11 @@ describe("model context projection", () => {
     expect(projected.map((each) => each.role)).toEqual(["user", "user"]);
     expect(projected[0]?.content).toEqual([
       // A name never spans lines; what the person wrote stays apart from it.
-      { type: "text", text: "[From: Jana Weber]\n", sender: true },
+      { type: "text", text: "[From: Jana Weber · Sent: Mon 2026-12-07 10:00]\n", turn: true },
       { type: "text", text: "Can you check the totals?" }
     ]);
     expect(modelContentWords(projected[0]?.content ?? "")).toBe("Can you check the totals?");
-    expect(projected[1]?.content).toBe("Alone here.");
+    expect(modelContentWords(projected[1]?.content ?? "")).toBe("Alone here.");
   });
   it("keeps refusal codes out of the model's words while retaining the stored error", async () => {
     const result: ToolExecutionResult = {
@@ -536,7 +536,9 @@ describe("model context projection", () => {
     const content = projected[0]?.content ?? "";
     expect(modelContentImages(content)[0]?.data).toEqual(imageBytes);
     // Providers refuse an empty text part, and the lines start the message without a gap.
-    expect(Array.isArray(content) && content.filter((part) => part.type === "text")).toEqual(
+    expect(
+      Array.isArray(content) && content.filter((part) => part.type === "text" && !("turn" in part))
+    ).toEqual(
       withModelContext
         ? [{ type: "text", text: "[Attached images]\n- screenshot.png (fileId: file_screenshot)" }]
         : []

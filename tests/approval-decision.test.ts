@@ -26,6 +26,7 @@ import { LocalAgentRuntime } from "@work-shape/catalyst-agent-runtime";
 import { ToolRegistry } from "@work-shape/catalyst-tool-execution";
 import { ModelUsageGovernance } from "@work-shape/catalyst-usage-governance";
 import { messageSchema } from "@work-shape/catalyst-api-contract";
+import { modelContentWords } from "@work-shape/catalyst-model-provider";
 import {
   dropCurrentSubmittedMessage,
   projectAgentVisibleHistory,
@@ -345,9 +346,12 @@ describe("approval decision history", () => {
     };
     expect(messageSchema.parse(unknown).metadata).toEqual(unknown.metadata);
     expect(readAgentRuntimeMessageMetadata(unknown.metadata)).toBeUndefined();
-    await expect(
-      projectAgentVisibleHistory([unknown], { toolOutput: { maxTokens: 1000 } })
-    ).resolves.toEqual([{ role: "user", content: input.text }]);
+    const [projected, ...rest] = await projectAgentVisibleHistory([unknown], {
+      toolOutput: { maxTokens: 1000 }
+    });
+    expect(rest).toEqual([]);
+    expect(projected?.role).toBe("user");
+    expect(modelContentWords(projected?.content ?? "")).toBe(input.text);
   });
 
   it("keeps every newly delivered decision even when their batch exceeds the history window", async () => {
@@ -531,7 +535,8 @@ describe("approval decision history", () => {
       expect(notes?.[0]?.content).toContain("The reviewer has taken over the revision");
       expect(notes?.[0]?.content).toContain("Include the appendix");
       expect(JSON.stringify(following)).not.toContain("PRIVATE_");
-      expect(following?.messages.at(-1)).toMatchObject({ role: "user", content: "Revise it" });
+      expect(following?.messages.at(-1)?.role).toBe("user");
+      expect(modelContentWords(following?.messages.at(-1)?.content ?? "")).toBe("Revise it");
       if (compact) {
         expect(following?.messages.map((message) => message.role)).toEqual([
           "system",

@@ -8,7 +8,7 @@ import {
   type RuntimeCallContext
 } from "@work-shape/catalyst-core";
 import {
-  modelContentText,
+  modelContentWords,
   OPENAI_RESPONSES_STRING_MAX_CHARS,
   OpenAiCompatibleChatProvider
 } from "@work-shape/catalyst-model-provider";
@@ -207,7 +207,7 @@ describe("local agent runtime", () => {
     expect(
       requests[1]?.messages.map((message) => ({
         role: message.role,
-        text: modelContentText(message.content)
+        text: modelContentWords(message.content)
       }))
     ).toEqual([
       { role: "system", text: expect.stringContaining("Help the user.") },
@@ -257,7 +257,7 @@ describe("local agent runtime", () => {
     expect(
       requests[2]?.messages.map((message) => ({
         role: message.role,
-        text: modelContentText(message.content)
+        text: modelContentWords(message.content)
       }))
     ).toEqual([
       { role: "system", text: expect.stringContaining("Help the user.") },

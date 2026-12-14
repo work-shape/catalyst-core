@@ -12,6 +12,7 @@ import { PLATFORM_TOOL_NAMES } from "@work-shape/catalyst-client-assembly";
 import {
   DeterministicModelProvider,
   modelContentText,
+  modelContentWords,
   type ModelCompletionRequest
 } from "@work-shape/catalyst-model-provider";
 import { defineTool, toolSuccess } from "@work-shape/catalyst-tool-sdk";
@@ -66,7 +67,7 @@ beforeEach(() => {
     requests.push(request);
     const completion = await this.complete(request);
     const prompt = request.messages.findLast((message) => message.role === "user");
-    if (modelContentText(prompt?.content ?? "") === "What is your marker?") {
+    if (modelContentWords(prompt?.content ?? "") === "What is your marker?") {
       completion.text = modelContentText(request.messages[0]?.content ?? "").includes(
         "DRAFT-MARKER"
       )
@@ -75,7 +76,7 @@ beforeEach(() => {
     }
     // Deliberately return a forbidden call even though it is absent from tools.
     if (
-      modelContentText(prompt?.content ?? "") === "Invent an asset call" &&
+      modelContentWords(prompt?.content ?? "") === "Invent an asset call" &&
       !request.messages.some((message) => message.role === "tool")
     )
       completion.toolCalls = [

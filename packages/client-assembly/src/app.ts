@@ -1097,6 +1097,7 @@ export async function createClientInstanceExecutionAssembly(
     maxSteps: config.runtime.maxSteps,
     repeatedToolCallLimit: config.runtime.repeatedToolCallLimit,
     modelContext: config.modelContext,
+    ...(config.clientInstance.timeZone ? { timeZone: config.clientInstance.timeZone } : {}),
     runFailureReporter: createRuntimeFailureReporter(logger),
     artifactReader: managedObjects
       ? { readArtifact: managedObjects.readArtifact.bind(managedObjects) }

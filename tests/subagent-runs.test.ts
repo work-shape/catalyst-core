@@ -15,6 +15,7 @@ import type { ClientInstanceCapability } from "@work-shape/catalyst-client-assem
 import {
   DETERMINISTIC_CAPABILITIES,
   modelContentText,
+  modelContentWords,
   parseToolInput,
   type ModelAdapterFactory,
   type ModelAdapterRequest,
@@ -71,7 +72,7 @@ function createSubagentModel() {
       .filter((message) => message.role === "tool")
       .map((message) => modelContentText(message.content));
     const answer = { toolCalls: [], sources: [], citations: [], usage: noUsage };
-    const said = modelContentText(request.messages[lastUser]?.content ?? "");
+    const said = modelContentWords(request.messages[lastUser]?.content ?? "");
     if (results.length > 0) {
       // This scripted parent can only make the call when its child's answer preserved the
       // operation. It deliberately does not infer the operation from the child's task.
@@ -238,7 +239,7 @@ async function fixture(
     requestsFor: (text: string) =>
       model.requests.filter(
         (request) =>
-          modelContentText(
+          modelContentWords(
             request.messages.find((message) => message.role === "user")?.content ?? ""
           ) === text
       )

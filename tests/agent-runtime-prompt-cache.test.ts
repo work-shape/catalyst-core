@@ -12,6 +12,7 @@ import { LocalAgentRuntime } from "@work-shape/catalyst-agent-runtime";
 import {
   ModelProviderError,
   modelContentText,
+  modelContentWords,
   type ModelCompletion,
   type ModelCompletionRequest
 } from "@work-shape/catalyst-model-provider";
@@ -435,7 +436,7 @@ describe("model requests of a conversation", () => {
       { kind: "checkpoint" }
     ]);
     // Sent again from the checkpoint on: what came before it stays in the checkpoint.
-    const sent = requests[1]?.messages.map((message) => modelContentText(message.content));
+    const sent = requests[1]?.messages.map((message) => modelContentWords(message.content));
     expect(sent).not.toContain("Before the checkpoint");
     expect(sent).toContain("After the checkpoint");
     const key = { ...at, providerId: "test-provider" };
