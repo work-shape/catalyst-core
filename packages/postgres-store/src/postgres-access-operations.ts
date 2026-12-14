@@ -66,11 +66,17 @@ function availableThroughMembership(
   )))`;
 }
 
-/** `inTransaction` is true for the store of a transaction, the only one that holds a lock. */
+/**
+ * `inTransaction` is true for the store of a transaction, the only one that holds a lock.
+ * `personalBuilding`: every person may build in their own Personal Workspace, so a person's load
+ * names it (`PersistedAccess.personalBuildWorkspaceId`).
+ */
 export function createPostgresAccessStore(
   db: PostgresConnection,
-  inTransaction = false
+  options: { inTransaction?: boolean; personalBuilding?: boolean } = {}
 ): AccessAdministrationStore {
+  const inTransaction = options.inTransaction ?? false;
+  const personalBuilding = options.personalBuilding ?? false;
   return {
     async lockRights(input) {
       if (!inTransaction) {
@@ -119,7 +125,15 @@ export function createPostgresAccessStore(
                   select array_agg(role.id) from roles role
                   where role.client_instance_id = ${input.clientInstanceId}
                     and ${productUsers.roles} ? role.id
-                ), '{}'::text[])`
+                ), '{}'::text[])`,
+                // The holder's own Personal Workspace, where the instance lets everybody build.
+                personalBuildWorkspaceId: personalBuilding
+                  ? sql<string | null>`(
+                      select own.id from collaboration_workspaces own
+                      where own.client_instance_id = ${input.clientInstanceId}
+                        and own.kind = 'personal' and own.personal_user_id = ${input.holder.id}
+                      limit 1)`
+                  : sql<string | null>`null`
               })
               .from(productUsers)
               .where(
@@ -136,7 +150,8 @@ export function createPostgresAccessStore(
                 status: servicePrincipals.status,
                 memberWorkspaceIds: sql<string[]>`'{}'::text[]`,
                 availableAssets: sql<NonNullable<PersistedAccess["availableAssets"]>>`'[]'::jsonb`,
-                storedRoleIds: sql<string[]>`'{}'::text[]`
+                storedRoleIds: sql<string[]>`'{}'::text[]`,
+                personalBuildWorkspaceId: sql<string | null>`null`
               })
               .from(servicePrincipals)
               .where(
@@ -184,7 +199,10 @@ export function createPostgresAccessStore(
         memberWorkspaceIds: holder[0]?.memberWorkspaceIds ?? [],
         availableAssets: holder[0]?.availableAssets ?? [],
         scopeAssignments: holder[0]?.scopeAssignments ?? [],
-        storedRoleIds: holder[0]?.storedRoleIds ?? []
+        storedRoleIds: holder[0]?.storedRoleIds ?? [],
+        ...(holder[0]?.personalBuildWorkspaceId
+          ? { personalBuildWorkspaceId: holder[0].personalBuildWorkspaceId }
+          : {})
       };
     },
 

@@ -25,7 +25,8 @@ import {
   agentBuildsAssets,
   agentUseRefusalOf,
   asUserId,
-  BUILDER_BUNDLE,
+  buildsInWorkspace,
+  chatReadOnlyBy,
   isAppError,
   PENDING_ATTACHMENT_STATUSES,
   createAuthorizer,
@@ -36,7 +37,9 @@ import {
   type AttachmentManifest,
   type AuthenticatedUser,
   type ClientInstanceId,
+  type CollaborationWorkspace,
   type ConfigAssetSource,
+  type Conversation,
   type JobWorker,
   type Logger,
   type OperationRegistry,
@@ -143,17 +146,22 @@ export function readAgentRunWorkerConcurrency(env: ClientInstanceEnv): number | 
 }
 
 /**
- * Whether `agent.use` refuses the owner the agent now (AGENT-USE-1), as a new start decides: an
- * agent that builds assets only for whoever may build in the workspace.
+ * Whether the owner may no longer use the scheduled run's agent there (AGENT-USE-1), as a new
+ * start decides: available in the chat's workspace, or one of the owner's own agents ("Only
+ * me") in a chat only they read; and `agent.use`, an agent that builds assets only for whoever
+ * may build where it runs.
  */
 async function scheduledAgentUseRefused(
   store: PlatformStores,
   assetSource: ConfigAssetSource,
   owner: AuthenticatedUser,
   agentName: string,
-  workspaceId: string
+  chat: {
+    workspace: CollaborationWorkspace;
+    conversation: Pick<Conversation, "kind" | "createdByUserId" | "visibility" | "people">;
+  }
 ): Promise<boolean> {
-  const [limited, asset, access, assets] = await Promise.all([
+  const [limited, asset, access, assets, availability] = await Promise.all([
     store.configAssets.listAgentUseLimits({ clientInstanceId: owner.clientInstanceId, agentName }),
     store.configAssets.getConfigAsset({
       clientInstanceId: owner.clientInstanceId,
@@ -161,8 +169,20 @@ async function scheduledAgentUseRefused(
       name: agentName
     }),
     createAuthorizer(store.access).forActor(owner),
-    assetSource.getSnapshot()
+    assetSource.getSnapshot(),
+    store.configAssets.listAgentAvailability({ clientInstanceId: owner.clientInstanceId })
   ]);
+  const home =
+    asset?.scope.kind === "workspace"
+      ? await store.workspaces.getWorkspace(owner.clientInstanceId, asset.scope.workspaceId)
+      : undefined;
+  const own =
+    home?.kind === "personal" &&
+    home.personalUserId === owner.id &&
+    chatReadOnlyBy(chat.conversation, chat.workspace, owner.id);
+  if (!own && !isAgentAvailableInWorkspace(availability.get(agentName), chat.workspace)) {
+    return true;
+  }
   const resource = {
     kind: "agent",
     name: agentName,
@@ -175,7 +195,7 @@ async function scheduledAgentUseRefused(
       access.authorize("agent.use", resource),
       limited.has(agentName),
       agent !== undefined && agentBuildsAssets(agent)
-        ? access.authorize(BUILDER_BUNDLE, { workspaceId })
+        ? buildsInWorkspace(access, own && home ? home : chat.workspace)
         : undefined
     ) !== undefined
   );
@@ -269,14 +289,14 @@ async function loadCurrentUser(
         collaborationWorkspaceId: workspace.id,
         userId: asUserId(run.ownerUserId)
       }));
-    const availability = await store.configAssets.listAgentAvailability({
-      clientInstanceId: run.clientInstanceId
-    });
     if (
+      !conversation ||
       !workspace ||
       !member ||
-      !isAgentAvailableInWorkspace(availability.get(run.agentName), workspace) ||
-      (await scheduledAgentUseRefused(store, assetSource, current, run.agentName, workspace.id))
+      (await scheduledAgentUseRefused(store, assetSource, current, run.agentName, {
+        workspace,
+        conversation
+      }))
     )
       throw new AppError(
         "FORBIDDEN",

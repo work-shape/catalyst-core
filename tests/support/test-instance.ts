@@ -198,19 +198,26 @@ export function createTestInstance(
 export function createTestInstanceWith(
   replace: (stores: TestStore) => Partial<TestServerOptions>,
   /** Registers fixture operations through the product's route helper, beside the product's. */
-  register?: (route: TestRoute) => void
+  register?: (route: TestRoute) => void,
+  /** What the stores are opened with beside the database, as the assembly opens them. */
+  storeOptions: { personalBuilding?: boolean } = {}
 ): Promise<TestInstance<TestStore>> {
   if (!testActive) preserveSuiteState = true;
-  return createDefaultInstance(replace, register);
+  return createDefaultInstance(replace, register, storeOptions);
 }
 
 async function createDefaultInstance(
   replace: (stores: TestStore) => Partial<TestServerOptions> = () => ({}),
-  register?: (route: TestRoute) => void
+  register?: (route: TestRoute) => void,
+  storeOptions: { personalBuilding?: boolean } = {}
 ): Promise<TestInstance<TestStore>> {
   const stores = addTestStoreHelpers(
     // The module `workflows` is on in the tests' instance: platform events queue their job.
-    await createPostgresStores({ databaseUrl: await fileTestDatabaseUrl(), workflowEvents: true })
+    await createPostgresStores({
+      databaseUrl: await fileTestDatabaseUrl(),
+      workflowEvents: true,
+      ...storeOptions
+    })
   );
   const config = createTestConfig();
   const state: Metadata = {

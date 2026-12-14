@@ -424,7 +424,8 @@ export async function createClientInstanceExecutionAssembly(
     secrets,
     poolSize: processOptions.poolSize ?? config.infrastructure.database.poolSize,
     logger,
-    workflowEvents: modules.isEnabled("workflows")
+    workflowEvents: modules.isEnabled("workflows"),
+    personalBuilding: config.administration.agentConfiguration.allowPersonalBuilding
   });
   const connectionParts = { config, modules, clientInstanceId, secrets, stores: store, logger };
   const connections = await createInstanceConnections(

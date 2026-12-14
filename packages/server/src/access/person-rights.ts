@@ -26,7 +26,8 @@ type ScopedRight = Pick<AccessEntry, "action" | "scopeKind" | "scopeId">;
  * resource, each membership of a Shared Workspace as the rights it carries
  * there, and each reference of a tool as the action `ref:<reference>`. A right a deny of the
  * person takes away is left out. The person's own Personal Workspace is the account itself, which
- * every account has and nobody gives, so its membership is not asked. Nor are a project's
+ * every account has and nobody gives, so its membership is not asked, nor building there
+ * (PERSONAL-BUILD-1). Nor are a project's
  * rights: membership alone carries them and nobody else can hold them, so whoever may change
  * the account's memberships changes them (PRJ-1).
  *
@@ -50,8 +51,10 @@ export async function personRights(
   const own = new Set<string>(
     workspaces.filter((workspace) => workspace.kind === "personal").map((workspace) => workspace.id)
   );
+  // Building in one's own Personal Workspace goes with the account too, never as a right held.
+  const { personalBuildWorkspaceId: _ownBuilding, ...rest } = loaded;
   const persisted = {
-    ...loaded,
+    ...rest,
     memberWorkspaceIds: (loaded.memberWorkspaceIds ?? []).filter((id) => !own.has(id)),
     holderActive: true
   };

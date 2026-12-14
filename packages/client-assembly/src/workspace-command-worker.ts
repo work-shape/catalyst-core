@@ -146,7 +146,8 @@ export async function createClientInstanceWorkspaceCommandWorker(
     secrets: infrastructure.secrets,
     poolSize: config.infrastructure.database.poolSize,
     logger,
-    workflowEvents: runsCodeSteps
+    workflowEvents: runsCodeSteps,
+    personalBuilding: config.administration.agentConfiguration.allowPersonalBuilding
   });
   const clientInstanceId = getClientInstanceId(config);
   const byteStore = await createWorkspacesStore(config, infrastructure.context);

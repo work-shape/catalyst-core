@@ -114,6 +114,24 @@ async function usableWorkspaces(
 }
 
 /**
+ * Whether the caller holds an action of a kind on what one of its own workspaces owns: a right
+ * that no grant row carries, as building in one's own Personal Workspace (PERSONAL-BUILD-1).
+ */
+export async function holdsActionInOwnWorkspace(
+  options: ContextOptions,
+  caller: Caller
+): Promise<boolean> {
+  if (isAuthenticatedServicePrincipal(caller.actor)) return false;
+  const own = await options.stores.workspaces.listWorkspacesForUser({
+    clientInstanceId: options.clientInstanceId,
+    userId: asUserId(caller.actor.id)
+  });
+  return own.some(
+    (workspace) => actionsOn(options, caller, { workspaceId: workspace.id }).length > 0
+  );
+}
+
+/**
  * The read actions of the registered kinds a grant row allows the caller on one asset or on one
  * workspace's assets, where its credential's scopes let it read. Read from the grant rows the
  * request's authorization already loaded: it sends no statement.

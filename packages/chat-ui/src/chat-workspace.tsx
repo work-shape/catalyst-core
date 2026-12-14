@@ -1257,12 +1257,19 @@ function ChatWorkspaceContent({
                                                           ...model.controlPlane.agentCreation,
                                                           startsIn: {
                                                             workspace:
-                                                              activeWorkspace?.kind === "shared"
+                                                              model.controlPlane.agentCreation
+                                                                .ownWorkspaceId !== undefined
                                                                 ? {
-                                                                    id: activeWorkspace.id,
-                                                                    name: activeWorkspace.name
+                                                                    id: model.controlPlane
+                                                                      .agentCreation.ownWorkspaceId,
+                                                                    name: t("build.placeMine")
                                                                   }
-                                                                : undefined,
+                                                                : activeWorkspace?.kind === "shared"
+                                                                  ? {
+                                                                      id: activeWorkspace.id,
+                                                                      name: activeWorkspace.name
+                                                                    }
+                                                                  : undefined,
                                                             mayChooseAll:
                                                               model.controlPlane.agentCreation
                                                                 .mayChooseAll
@@ -1270,7 +1277,9 @@ function ChatWorkspaceContent({
                                                           onStart: (start) =>
                                                             startNewAgent(
                                                               model.route.showRoute,
-                                                              start
+                                                              start,
+                                                              model.controlPlane.agentCreation
+                                                                ?.ownWorkspaceId
                                                             )
                                                         }
                                                       : undefined
@@ -1324,7 +1333,13 @@ function ChatWorkspaceContent({
                                                   workspaceId={
                                                     scheduledRoute.collaborationWorkspaceId
                                                   }
-                                                  agents={model.config.config.agents}
+                                                  // A scheduled chat is read by its owner alone, so
+                                                  // it may run one of the person's own agents
+                                                  // wherever the open chat stands.
+                                                  agents={[
+                                                    ...model.config.config.agents,
+                                                    ...model.config.ownAgentsElsewhere
+                                                  ]}
                                                   defaultAgentName={
                                                     model.config.config.defaultAgentName
                                                   }

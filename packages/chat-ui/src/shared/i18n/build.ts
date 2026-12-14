@@ -147,6 +147,12 @@ export const build = defineTranslations({
       "The model {model} is not allowed in the workspace {workspace}. An admin for all workspaces sets its models on Settings > All workspaces > Workspaces.",
     "build.refusedModelRequiredInWorkspace":
       "An agent of the workspace {workspace} needs a default model the workspace allows.",
+    "build.refusedToolNotUsable":
+      "You may not use the tool {tool} yourself, so your agent cannot have it.",
+    "build.refusedKnowledgeBaseNotUsable":
+      "You may not use the Knowledge Base {name} yourself, so your agent cannot have it.",
+    "build.refusedModelNotUsable":
+      "You may not use the model {model} yourself, so your agent cannot have it.",
     "build.refusedToolInWorkspace":
       "The tool {tool} is not allowed in the workspace {workspace}. An admin for all workspaces sets its tools on Settings > All workspaces > Workspaces.",
     "build.refusedEgress":
@@ -370,6 +376,12 @@ export const build = defineTranslations({
       "Das Modell {model} ist im Arbeitsbereich {workspace} nicht erlaubt. Seine Modelle legt ein Admin für alle Arbeitsbereiche unter Einstellungen > Alle Arbeitsbereiche > Arbeitsbereiche fest.",
     "build.refusedModelRequiredInWorkspace":
       "Ein Agent des Arbeitsbereichs {workspace} braucht ein Standardmodell, das der Arbeitsbereich erlaubt.",
+    "build.refusedToolNotUsable":
+      "Das Werkzeug {tool} darfst du selbst nicht nutzen, darum kann dein Agent es nicht bekommen.",
+    "build.refusedKnowledgeBaseNotUsable":
+      "Die Wissensbasis {name} darfst du selbst nicht nutzen, darum kann dein Agent sie nicht bekommen.",
+    "build.refusedModelNotUsable":
+      "Das Modell {model} darfst du selbst nicht nutzen, darum kann dein Agent es nicht bekommen.",
     "build.refusedToolInWorkspace":
       "Das Werkzeug {tool} ist im Arbeitsbereich {workspace} nicht erlaubt. Seine Werkzeuge legt ein Admin für alle Arbeitsbereiche unter Einstellungen > Alle Arbeitsbereiche > Arbeitsbereiche fest.",
     "build.refusedEgress":

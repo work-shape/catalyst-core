@@ -16,12 +16,18 @@ export async function createPlatformStore(input: {
   logger?: Logger;
   /** The module `workflows` is on: platform events queue the job that starts Workflow runs. */
   workflowEvents: boolean;
+  /**
+   * `administration.agentConfiguration.allowPersonalBuilding`: every person builds in their
+   * own Personal Workspace. The API and every worker read it alike.
+   */
+  personalBuilding: boolean;
 }): Promise<PlatformStores> {
   const secrets = input.secrets ?? createEnvironmentSecrets(input.env ?? {});
   return createPostgresStores({
     databaseUrl: await secrets.resolve(PLATFORM_SECRET_NAMES.databaseUrl),
     poolSize: input.poolSize,
     logger: input.logger ?? createLogger(),
-    workflowEvents: input.workflowEvents
+    workflowEvents: input.workflowEvents,
+    personalBuilding: input.personalBuilding
   });
 }

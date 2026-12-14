@@ -113,6 +113,20 @@ export interface PostgresStoresOptions {
    * starts its runs (EW-4): only where the module `workflows` is on. Off by default.
    */
   workflowEvents?: boolean;
+  /**
+   * Whether every person may build in their own Personal Workspace (PERSONAL-BUILD-1): the
+   * holder's load then names it (`PersistedAccess.personalBuildWorkspaceId`). Off by default;
+   * the API and the workers set it from the same release config.
+   */
+  personalBuilding?: boolean;
+}
+
+/** What the stores of one connection and of its transactions are bound with. */
+interface BindFlags {
+  /** False for the stores of the connection itself; a transaction's stores hold its locks. */
+  inTransaction: boolean;
+  workflowEvents: boolean;
+  personalBuilding: boolean;
 }
 
 export interface PostgresStores extends PlatformStores {
@@ -144,27 +158,25 @@ function handlePostgresNotice(notice: Notice, logger?: Logger): void {
 }
 
 /**
- * `enqueued` hears of every job the stores insert. `inTransaction` is false for the stores of
- * the connection itself, whose `transaction` tells the workers of this process once it committed.
- * `workflowEvents` is `PostgresStoresOptions.workflowEvents`.
+ * `enqueued` hears of every job the stores insert. Outside a transaction (`flags.inTransaction`
+ * false) the connection's `transaction` tells the workers of this process once it committed.
+ * The other flags are the `PostgresStoresOptions` of the same name.
  */
 function bindStores(
   db: PostgresConnection,
-  enqueued: () => void = () => notifyJobsEnqueued(db),
-  inTransaction = false,
-  workflowEvents = false
+  enqueued: () => void,
+  flags: BindFlags
 ): PlatformStores {
+  const { inTransaction, workflowEvents } = flags;
+  const inside = { ...flags, inTransaction: true };
   const transact: TransactWithStores = async (fn) => {
     // A nested transaction reports to the outermost one: nothing is visible before that commits.
-    if (inTransaction)
-      return db.transaction((tx) => fn(tx, bindStores(tx, enqueued, true, workflowEvents)));
+    if (inTransaction) return db.transaction((tx) => fn(tx, bindStores(tx, enqueued, inside)));
     let enqueuedInside = false;
     const noteEnqueued = () => {
       enqueuedInside = true;
     };
-    const result = await db.transaction((tx) =>
-      fn(tx, bindStores(tx, noteEnqueued, true, workflowEvents))
-    );
+    const result = await db.transaction((tx) => fn(tx, bindStores(tx, noteEnqueued, inside)));
     if (enqueuedInside) notifyJobsEnqueued(db);
     return result;
   };
@@ -197,7 +209,10 @@ function bindStores(
     }),
     apiAccess: bindOperations<ApiAccessStore>(db, apiAccessOperations),
     personalApiKeys: bindOperations<PersonalApiKeyStore>(db, personalApiKeyOperations),
-    access: createPostgresAccessStore(db, inTransaction),
+    access: createPostgresAccessStore(db, {
+      inTransaction,
+      personalBuilding: flags.personalBuilding
+    }),
     roles: createPostgresRoleStore(db),
     configAssets: bindOperations<ConfigAssetStore>(db, {
       ...configAssetOperations,
@@ -246,7 +261,7 @@ function bindStores(
       db.transaction(async (tx) => {
         if (!inTransaction)
           await tx.setTransaction({ isolationLevel: "repeatable read", accessMode: "read only" });
-        return fn(bindStores(tx, enqueued, true, workflowEvents));
+        return fn(bindStores(tx, enqueued, inside));
       })
   };
 }
@@ -276,7 +291,11 @@ export async function createPostgresStores(
     await sql.end();
   };
   const stores: PostgresStores = {
-    ...bindStores(db, undefined, false, options.workflowEvents ?? false),
+    ...bindStores(db, () => notifyJobsEnqueued(db), {
+      inTransaction: false,
+      workflowEvents: options.workflowEvents ?? false,
+      personalBuilding: options.personalBuilding ?? false
+    }),
     close,
     readiness: createDatabaseReadinessCheck(sql, options.logger)
   };

@@ -1011,13 +1011,45 @@ describe("Studio scope", () => {
     });
   });
 
-  it("opens Studio to nobody for their Personal Workspace alone", () => {
-    const alone = resolveBuildRights(
+  it("opens Studio for the Personal Workspace alone to whoever builds there, and to nobody else", () => {
+    const on = { allowAgentCreation: true };
+    const context = platformContext([], instanceActions([]));
+    // PERSONAL-BUILD-1: the instance names the person's rights on their own workspace.
+    const builder = resolveBuildRights(
       { permissions: [] },
-      { ...platformContext([], instanceActions([])), workspaces: [mine] }
+      {
+        ...context,
+        workspaces: [
+          {
+            ...mine,
+            actions: ["agent.read", "agent.write", "agent.publish", "agent.delete", "skill.read"]
+          }
+        ]
+      }
     );
-    expect(alone.readsAny).toBe(false);
-    expect(buildScopes(alone)).toEqual([]);
+    expect(builder.readsAny).toBe(true);
+    expect(builder.reads("agent")).toBe(true);
+    expect(builder.reads("skill")).toBe(true);
+    expect(builder.reads("connection")).toBe(false);
+    expect(buildScopes(builder)).toEqual([{ kind: "workspace", workspaceId: "cws_mine" }]);
+    expect(resolveBuildScope(builder, undefined, "cws_elsewhere")).toEqual({
+      kind: "workspace",
+      workspaceId: "cws_mine"
+    });
+    expect(buildWorkspaceName(builder, "cws_mine", "Only me")).toBe("Only me");
+    expect(builder.may("publish", { kind: "agent", workspaceId: "cws_mine" })).toBe(true);
+    expect(builder.may("write", { kind: "agent" })).toBe(false);
+    expect(builder.instanceWrite).toBe(false);
+    // A new agent is theirs to start there, and nowhere else.
+    expect(mayCreateAgents(builder, on, "cws_mine")).toBe(true);
+    expect(mayCreateAgents(builder, on)).toBe(false);
+    expect(mayCreateAgents(builder, { allowAgentCreation: false }, "cws_mine")).toBe(false);
+
+    // With the switch off the instance names no right there: Studio stays shut.
+    const plain = resolveBuildRights({ permissions: [] }, context);
+    expect(plain.readsAny).toBe(false);
+    expect(buildScopes(plain)).toEqual([]);
+    expect(mayCreateAgents(plain, on, "cws_mine")).toBe(false);
   });
 
   it("offers the instance first, then each workspace, and keeps the scope chosen last", () => {
@@ -1171,6 +1203,18 @@ describe("Studio refusals", () => {
     expect(refusalsOf(tool, undefined)).toEqual([]);
     expect(refusalsOf(model, "model")).toEqual([expect.stringContaining("reasoning")]);
     expect(refusalsOf(missing, "model")).toEqual([expect.stringContaining("Kai Spezis")]);
+  });
+
+  it("puts what a person may not use themselves at the field their agent asked it for", () => {
+    const [tool, knowledge, model] = [
+      { reason: "tool_not_usable", toolName: "documents.read" },
+      { reason: "knowledge_base_not_usable", knowledgeBase: "handbook" },
+      { reason: "model_not_usable", modelBindingId: "reasoning" }
+    ].map((details) => readBuildRefusal(refusal("FORBIDDEN", "Forbidden", details), t, "en"));
+
+    expect(refusalsOf(tool, "tools")).toEqual([expect.stringContaining("documents.read")]);
+    expect(refusalsOf(knowledge, "knowledge")).toEqual([expect.stringContaining("handbook")]);
+    expect(refusalsOf(model, "model")).toEqual([expect.stringContaining("reasoning")]);
   });
 
   it("sends each issue of a definition to the field its path names", () => {

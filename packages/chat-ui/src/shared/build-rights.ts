@@ -133,7 +133,9 @@ export function resolveBuildRights(
   };
   // Studio is open to a reader with a right on the instance's or a Shared Workspace's assets.
   // To that reader it also offers the Personal Workspace, where what the reader's agent made in
-  // a personal conversation stands (manager, 2026-10-14); it opens Studio to nobody alone.
+  // a personal conversation stands (manager, 2026-10-14). A reader who holds a right on what
+  // their own Personal Workspace owns, as every person does where the instance lets each build
+  // there, is offered Studio for that workspace alone (PERSONAL-BUILD-1).
   const inWorkspaces = (context?.workspaces ?? []).filter(
     (workspace) => workspace.kind === "shared"
   );
@@ -152,7 +154,8 @@ export function resolveBuildRights(
   const readsInstance =
     instanceRead || instanceWrite || onInstance.length > 0 || onSingleAssets.length > 0;
 
-  const readsAny = readsInstance || inWorkspaces.length > 0;
+  const buildsOwn = ownWorkspaces.some((workspace) => workspace.actions.length > 0);
+  const readsAny = readsInstance || inWorkspaces.length > 0 || buildsOwn;
   return {
     readsAny,
     reads: (kind) =>
@@ -161,7 +164,9 @@ export function resolveBuildRights(
         return name !== undefined && onInstance.includes(name);
       }) ||
       onSingleAssets.includes(action(kind, "read") ?? "") ||
-      inWorkspaces.some((workspace) => verbs.some((verb) => holdsIn(kind, verb, workspace.id))),
+      [...inWorkspaces, ...ownWorkspaces].some((workspace) =>
+        verbs.some((verb) => holdsIn(kind, verb, workspace.id))
+      ),
     instanceWrite,
     readsInstance,
     holdsInWorkspace: holdsIn,
@@ -184,15 +189,16 @@ export function resolveBuildRights(
 }
 
 /**
- * The reader may start a new agent: the instance lets agents be created in the interface, and
- * the reader holds the right to write one somewhere. The list of agents in Build offers its
- * button by the same two.
+ * The reader may start a new agent in the workspace named, or without one among the instance's
+ * own agents: the instance lets agents be created in the interface, and the reader holds the
+ * right to write one there. The list of agents in Build offers its button by the same two.
  */
 export function mayCreateAgents(
   rights: Pick<BuildRights, "mayCreate">,
-  management: { allowAgentCreation: boolean } | undefined
+  management: { allowAgentCreation: boolean } | undefined,
+  workspaceId?: string
 ): boolean {
-  return management?.allowAgentCreation === true && rights.mayCreate(AGENT_ASSET_KIND);
+  return management?.allowAgentCreation === true && rights.mayCreate(AGENT_ASSET_KIND, workspaceId);
 }
 
 /** The owner Studio works in: the instance's own assets, or what one workspace owns. */

@@ -81,7 +81,8 @@ export async function createClientInstanceArtifactPreviewWorker(
     poolSize: config.infrastructure.database.poolSize,
     logger,
     // It writes no record of an event a Workflow trigger names.
-    workflowEvents: false
+    workflowEvents: false,
+    personalBuilding: config.administration.agentConfiguration.allowPersonalBuilding
   });
   const clientInstanceId = getClientInstanceId(config);
   const sourceReader = input.sourceReaderFactory

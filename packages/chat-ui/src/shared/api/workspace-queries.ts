@@ -116,9 +116,15 @@ export function useWorkspaceConfigQuery(input: {
 
 export function useCollaborationWorkspacesQuery(input: { enabled: boolean }) {
   const { client, keys } = useInstance();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: keys.collaborationWorkspaces(),
-    queryFn: () => listCollaborationWorkspacesWithPersonal(client.workspaces),
+    // What the person may do in a Personal Workspace made on this visit was read without it, so
+    // the platform context is read again, as Studio opens on it (PERSONAL-BUILD-1).
+    queryFn: () =>
+      listCollaborationWorkspacesWithPersonal(client.workspaces, () =>
+        queryClient.invalidateQueries({ queryKey: keys.platformContext() })
+      ),
     enabled: input.enabled
   });
 }
@@ -127,20 +133,22 @@ export function useCollaborationWorkspacesQuery(input: { enabled: boolean }) {
  * Reading the list creates nothing, so a person's first visit finds no Personal Workspace.
  * Only then is it created; every later load is the one reading request.
  */
-export async function listCollaborationWorkspacesWithPersonal<
-  Workspace extends { kind: string }
->(workspaces: {
-  list(input: {
-    query: { limit: number; cursor?: string };
-  }): Promise<{ items: Workspace[]; nextCursor?: string }>;
-  ensure_personal(): Promise<unknown>;
-}): Promise<Workspace[]> {
+export async function listCollaborationWorkspacesWithPersonal<Workspace extends { kind: string }>(
+  workspaces: {
+    list(input: {
+      query: { limit: number; cursor?: string };
+    }): Promise<{ items: Workspace[]; nextCursor?: string }>;
+    ensure_personal(): Promise<unknown>;
+  },
+  onCreated?: () => unknown
+): Promise<Workspace[]> {
   const list = () => listAll((paging) => workspaces.list({ query: paging }));
   const listed = await list();
   if (listed.some((workspace) => workspace.kind === "personal")) {
     return listed;
   }
   await workspaces.ensure_personal();
+  void onCreated?.();
   return list();
 }
 

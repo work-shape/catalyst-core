@@ -264,6 +264,15 @@ export function useControlPlaneModel({
 
   const canViewBuild = Boolean(build.enabled && build.page?.visible(viewer));
   const buildRights = resolveBuildRights(user, platformContext);
+  const management = config?.features.configAssets;
+  // A new agent is the instance's for whoever writes those. Anybody else who builds in their
+  // own Personal Workspace starts one there.
+  const createsOnInstance = mayCreateAgents(buildRights, management);
+  const ownWorkspaceId = createsOnInstance
+    ? undefined
+    : buildRights.workspaces.find(
+        (workspace) => workspace.personal && mayCreateAgents(buildRights, management, workspace.id)
+      )?.id;
 
   return {
     canViewBuild,
@@ -274,9 +283,10 @@ export function useControlPlaneModel({
       (buildRights.mayCreate(CONNECTION_ASSET_KIND) ||
         buildRights.may("write", { kind: CONNECTION_ASSET_KIND })),
     agentCreation:
-      canViewBuild && mayCreateAgents(buildRights, config?.features.configAssets)
+      canViewBuild && (createsOnInstance || ownWorkspaceId !== undefined)
         ? {
             mayChooseAll: buildRights.instanceWrite,
+            ...(ownWorkspaceId === undefined ? {} : { ownWorkspaceId }),
             // Ids are unique on the instance: the check names no workspace.
             checkName: (name) =>
               createAssetWrites(client).checkName({ kind: AGENT_ASSET_KIND, name })

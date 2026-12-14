@@ -23,7 +23,7 @@ import type {
 } from "./ids";
 import type { JsonObject } from "./json";
 import { SUBJECT_TOOL_PREFIX } from "./conversation";
-import type { AccessDecision } from "./permissions";
+import type { AccessDecision, ActorAccess } from "./permissions";
 import { assetObjectPrefix, type FileSetId } from "./pages";
 import type { StorePage } from "./paging";
 
@@ -233,6 +233,27 @@ export function agentBuildsAssets(agent: { toolNames: readonly string[] }): bool
 
 /** The bundle whose holder builds in a workspace; instance admins hold it everywhere. */
 export const BUILDER_BUNDLE = "builder";
+
+/**
+ * Whether the caller builds in the workspace, as an agent that builds assets asks it: Builder
+ * there, or, in a Personal Workspace, the right to write its agents, which the instance gives
+ * its owner where everybody may build there (PERSONAL-BUILD-1). Only a Personal Workspace takes
+ * the write right for Builder.
+ */
+export function buildsInWorkspace(
+  access: Pick<ActorAccess, "authorize">,
+  workspace: { kind: CollaborationWorkspaceKind; id?: string }
+): AccessDecision {
+  const builder = access.authorize(
+    BUILDER_BUNDLE,
+    workspace.id === undefined ? {} : { workspaceId: workspace.id }
+  );
+  if (builder.allowed || workspace.kind !== "personal" || workspace.id === undefined) {
+    return builder;
+  }
+  const writes = access.authorize("agent.write", { kind: "agent", workspaceId: workspace.id });
+  return writes.allowed ? writes : builder;
+}
 
 /**
  * Why `agent.use` refuses an agent that is available where the caller is (AGENT-USE-1), from

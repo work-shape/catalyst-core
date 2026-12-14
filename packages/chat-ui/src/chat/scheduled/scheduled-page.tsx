@@ -33,7 +33,7 @@ const FALLBACK_TIME_ZONE = "UTC";
 /** What the workspace shell gives the page. */
 export interface ScheduledPageProps {
   workspaceId: string;
-  /** The agents the open workspace offers: the only ones a scheduled prompt may ask. */
+  /** The agents a scheduled prompt may ask: the ones the open workspace offers, and the person's own. */
   agents: readonly ScheduledAgent[];
   defaultAgentName: string | undefined;
   /** Where the person connects their personal connections. Absent where they cannot open it. */

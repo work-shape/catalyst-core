@@ -36,7 +36,8 @@ describe("the migration boundary", () => {
     const store = await createPlatformStore({
       env: { DATABASE_URL: databaseUrl },
       poolSize: 2,
-      workflowEvents: false
+      workflowEvents: false,
+      personalBuilding: false
     });
     await store.close?.();
   }

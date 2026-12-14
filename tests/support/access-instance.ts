@@ -438,7 +438,9 @@ export async function setupAccessInstance(
       },
       ...options.server?.(stores, config, kinds)
     }),
-    options.register
+    options.register,
+    // The stores read who builds in their own Personal Workspace from the config, as assembled.
+    { personalBuilding: config.administration.agentConfiguration.allowPersonalBuilding }
   );
   const { stores } = instance;
   const createUser = (displayLabel: string, roles: UserRole[], permissions: string[] = []) =>

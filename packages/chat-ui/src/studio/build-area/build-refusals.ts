@@ -71,6 +71,7 @@ interface RefusalDetails {
   reason?: string;
   toolName?: string;
   modelBindingId?: string;
+  knowledgeBase?: string;
   /** The workspace whose build limits a refusal names, by its name. */
   workspace?: string;
   /** The file of a folder a refusal names. */
@@ -210,6 +211,7 @@ export function readRefusalDetails(error: unknown): RefusalDetails {
     reason: text(details, "reason"),
     toolName: text(details, "toolName"),
     modelBindingId: text(details, "modelBindingId"),
+    knowledgeBase: text(details, "knowledgeBase"),
     workspace: text(details, "workspace"),
     path: text(details, "path"),
     folder: text(details, "folder"),
@@ -334,6 +336,25 @@ export function readBuildRefusal(
     return refused({
       field: "model",
       message: t("build.refusedModelRequiredInWorkspace", { workspace })
+    });
+  }
+  // An agent of a Personal Workspace reaches no further than its person (PERSONAL-BUILD-1).
+  if (details.reason === "tool_not_usable" && details.toolName !== undefined) {
+    return refused({
+      field: "tools",
+      message: t("build.refusedToolNotUsable", { tool: details.toolName })
+    });
+  }
+  if (details.reason === "knowledge_base_not_usable" && details.knowledgeBase !== undefined) {
+    return refused({
+      field: "knowledge",
+      message: t("build.refusedKnowledgeBaseNotUsable", { name: details.knowledgeBase })
+    });
+  }
+  if (details.reason === "model_not_usable" && details.modelBindingId !== undefined) {
+    return refused({
+      field: "model",
+      message: t("build.refusedModelNotUsable", { model: details.modelBindingId })
     });
   }
   const folder = folderRefusal(details, t, locale);

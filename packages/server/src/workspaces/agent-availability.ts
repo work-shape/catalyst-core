@@ -4,7 +4,7 @@ import {
   INSTANCE_ASSET_SCOPE,
   agentBuildsAssets,
   agentUseRefusalOf,
-  BUILDER_BUNDLE,
+  buildsInWorkspace,
   getSubjectUserId,
   isPersonInOwnSession,
   createAuthorizer,
@@ -106,10 +106,7 @@ export function agentUseRefusal(
     ),
     limited.has(agentName),
     agent !== undefined && agentBuildsAssets(agent)
-      ? access.authorize(
-          BUILDER_BUNDLE,
-          workspace.id === undefined ? {} : { workspaceId: workspace.id }
-        )
+      ? buildsInWorkspace(access, workspace)
       : undefined
   );
 }

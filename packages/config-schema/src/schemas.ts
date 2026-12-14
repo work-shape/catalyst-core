@@ -319,6 +319,12 @@ export const administrationConfigSchema = z
         allowAgentDeletion: z.boolean().default(false),
         allowDefaultAgentChange: z.boolean().default(false),
         allowSkillEditing: z.boolean().default(false),
+        /**
+         * Every person may build agents and skills in their own Personal Workspace
+         * (PERSONAL-BUILD-1). The editing limits above still bind them as everyone; their agents
+         * never reach a tool, Knowledge Base or model the person could not use themselves.
+         */
+        allowPersonalBuilding: z.boolean().default(false),
         agentSkillChanges: z
           .object({
             enabled: z.boolean().default(false),

@@ -240,8 +240,8 @@ const agentToolNamesSchema = z.object({ toolNames: z.array(z.string()) });
  * That they may use the agent was asked as the run started, and is asked again before a call
  * that waited is executed; that the agent lists the tool is asked of every agent call before
  * this check. A personal Connection, a person's own server, a key, a service principal, a
- * Workflow's agent step, a draft's preview, a code tool's handler call and a tool the server
- * binds to a conversation's subject are not such a call.
+ * Workflow's agent step, a draft's preview, a code tool's handler call, a tool the server
+ * binds to a conversation's subject and an agent a Personal Workspace owns are not such a call.
  */
 async function agentCarriesSharedTool(
   deps: ConnectionOperationSourceDeps,
@@ -278,7 +278,12 @@ async function agentCarriesSharedTool(
     return false;
   }
   const parsed = agentToolNamesSchema.safeParse(agent.config);
-  return parsed.success && parsed.data.toolNames.includes(origin.toolName);
+  if (!parsed.success || !parsed.data.toolNames.includes(origin.toolName)) return false;
+  // An agent of a Personal Workspace hands no shared tool on (PERSONAL-BUILD-1): one person
+  // built it, so its person's own `connection.use` decides.
+  if (agent.scope.kind !== "workspace") return true;
+  const owner = await stores.workspaces.getWorkspace(clientInstanceId, agent.scope.workspaceId);
+  return owner !== undefined && owner.kind !== "personal";
 }
 
 /**
