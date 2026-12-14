@@ -53,6 +53,7 @@ import {
 } from "../asset-kinds/shared";
 import type { AssetWorkflowOptions } from "../types";
 import { decide, deleteDecision, errorIssues } from "./asset-access";
+import { personalAgentReachRefusal } from "./personal-agent-reach";
 import {
   INVALID_ASSET_SET_MESSAGE,
   assetSetOf,
@@ -573,14 +574,15 @@ export async function findChangedAgentRefusals(
   }
   // A write has one owner: the workspace whose build limits bind the agents it owns.
   const lists = await loadAgentLists(options, toolTargets.scope.workspaceId);
-  for (const { agent } of changed) {
+  for (const { agent, stored: before } of changed) {
     const error =
       lists.workspace &&
-      buildLimitRefusal(access, workspaceLimits(lists.workspace), agent, {
+      (buildLimitRefusal(access, workspaceLimits(lists.workspace), agent, {
         kind: "agent",
         name: agent.name,
         workspaceId: lists.workspace.id
-      });
+      }) ??
+        (await personalAgentReachRefusal(options, access, lists.workspace, agent, before)));
     if (error) refusals.push({ agentName: agent.name, error });
   }
   return { lists, modelIssues, refusals, warnings };
