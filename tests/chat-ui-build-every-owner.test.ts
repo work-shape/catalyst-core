@@ -66,7 +66,7 @@ function skill(name: string, workspaceId: string | undefined) {
  * `held` gives the skills each owner holds; every list read is recorded as owner and page size.
  */
 async function mountSkills(
-  held: { instance: string[]; personal: string[] },
+  held: { instance: string[]; personal: string[]; shipped?: string[] },
   /** The list Studio opens on. */
   startOn: "skills" | "agents" = "skills",
   options: {
@@ -120,11 +120,18 @@ async function mountSkills(
     if (listedKind(request, url) === "skill") {
       const owners = ownersOf(url);
       reads.push(owners.join(","));
+      const text = url.searchParams.get("text") ?? "";
       const items = [
         ...(owners.includes("instance") ? held.instance.map((name) => skill(name, undefined)) : []),
+        ...(owners.includes("instance")
+          ? (held.shipped ?? []).map((name) => ({
+              ...skill(name, undefined),
+              attributes: { origin: "release" }
+            }))
+          : []),
         ...(owners.includes(PERSONAL) ? held.personal.map((name) => skill(name, PERSONAL)) : [])
       ].toSorted((one, other) => one.name.localeCompare(other.name));
-      return Response.json({ items });
+      return Response.json({ items: items.filter((item) => item.name.includes(text)) });
     }
     return Response.json({ error: { code: "NOT_FOUND", message: "none" } }, { status: 404 });
   };
@@ -246,6 +253,35 @@ describe("a Studio list of a kind a workspace can own", () => {
       document.querySelector(`a[href$="/${name}"]`)?.closest("li")?.textContent ?? "";
     expect(row("house-style")).toContain("Everyone");
     expect(row("my-notes")).toContain("Only me");
+  });
+
+  // The platform's skills stood among the team's own, each with a badge, so nobody saw which
+  // skills the team maintains.
+  it("folds what the platform ships under the team's own, and opens it for a search that matches", async () => {
+    await mountSkills({
+      instance: ["house-style"],
+      personal: ["my-notes"],
+      shipped: ["pdf-forms"]
+    });
+    await until(() => expect(shown("house-style")).toBe(true));
+
+    const section = () => document.querySelector("[data-build-platform-section]");
+    expect(section()?.textContent).toBe("From the platform1");
+    expect(shown("pdf-forms")).toBe(false);
+
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!search) throw new Error("The list has no search");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        search,
+        "pdf"
+      );
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await until(() => expect(shown("house-style")).toBe(false));
+    await until(() => expect(section()?.querySelector('a[href$="/pdf-forms"]')).not.toBeNull());
+    // The section's line says whose the row is: the row names neither the platform nor a place.
+    expect(section()?.querySelector("li")?.textContent).not.toMatch(/Platform|Everyone/u);
   });
 
   it("narrows to each owner Wo offers, and widens again", async () => {

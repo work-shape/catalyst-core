@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { ShippedGuardrailView } from "@work-shape/catalyst-api-client";
-import { Badge, Checkbox, Chip, ConfirmDialog, InlineError, Switch } from "@work-shape/catalyst-ui";
+import { Badge, Checkbox, ConfirmDialog, InlineError, Switch } from "@work-shape/catalyst-ui";
 import { formatMomentShort } from "../../shared/locale-format";
 import { personName } from "../../shared/person-name";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
@@ -32,8 +32,8 @@ export const SHIPPED_WORDS: Readonly<
 };
 
 /**
- * The guardrails the platform ships, as the first rows of the Guardrails list: each marked as
- * shipped with the platform, with what it does, its state and its switch for an instance admin.
+ * The guardrails the platform ships, as the rows of the Guardrails list's section "From the
+ * platform": each with what it does, its state and its switch for an instance admin.
  * They are instance guardrails: the list shows them in the instance's scope and where the search
  * matches their title. Switching one off asks first and says what changes; switching it on again
  * does not. Nobody else can switch it, and the line under it says who switched it last.
@@ -79,12 +79,9 @@ export function ShippedGuardrailsLead({
         key: `shipped:${guardrail.name}`,
         title,
         chips: (
-          <>
-            <Chip size="sm">{t("guardrails.shippedHeading")}</Chip>
-            <Badge tone={outcome.tone} dot>
-              {t(outcome.label)}
-            </Badge>
-          </>
+          <Badge tone={outcome.tone} dot>
+            {t(outcome.label)}
+          </Badge>
         ),
         description: (
           <>

@@ -40,7 +40,8 @@ import {
   type BuildAssetRow,
   type BuildAssetStart,
   type BuildKind,
-  type BuildListLead
+  type BuildListLead,
+  type BuildListLeadRow
 } from "./build-asset-kind";
 import { useBuildAssetKinds } from "./build-asset-kinds";
 import {
@@ -75,6 +76,7 @@ import {
 import { readBuildRefusal } from "./build-refusals";
 import { AssetPlaceLine, AssetPlacesProvider, assetPlace } from "./asset-place";
 import { scrollPageToTop } from "./build-scroll";
+import { PlatformListSection } from "./platform-list-section";
 import { BUILT_WITH_AGENT, BuildListEmpty } from "./build-list-empty";
 import { BuildWithAgentDialog } from "../build-with-agent-dialog";
 import {
@@ -617,6 +619,14 @@ function BuildList({
   const [now] = useState(() => new Date());
   const settledText = useSettledText(view.text);
   const list = source.useList(entry.kind, { text: settledText });
+  // What the platform ships stands in a section of its own with its count (`platformSection`):
+  // the list is read whole, so the count and both sections are whole too.
+  const platform = entry.platformSection;
+  const readsWhole = platform !== undefined && list.hasMore && !list.loadingMore && !list.error;
+  const { loadMore } = list;
+  useEffect(() => {
+    if (readsWhole) loadMore();
+  }, [readsWhole, loadMore]);
   // A row that offers its delete in place, such as an incomplete Connection (`rowRemovable`).
   const [removing, setRemoving] = useState<BuildAssetRow>();
   const rowRemovable = (asset: BuildAssetRow) =>
@@ -713,8 +723,9 @@ function BuildList({
   const hidden = (asset: BuildAssetRow) => editable?.listHides?.(asset, state.canCreate) === true;
   const unfiltered = source.useList(entry.kind, { text: "" });
 
-  // A row of the list, or of the kind's section below it (`listAside`).
-  const assetRow = (asset: BuildAssetRow) => {
+  // A row of the list, or of a section below it (`listAside`, `platformSection`). A row of the
+  // platform's section names neither: the section's line says it for all of them.
+  const assetRow = (asset: BuildAssetRow, shipped = false) => {
     const title = asset.title.trim() || asset.name;
     const own = entry.row?.(asset, t);
     const rowText = entry.rowText?.(asset)?.trim();
@@ -756,7 +767,7 @@ function BuildList({
         // for, as of a person's own server (`rowPlace`).
         chips={
           <>
-            {place ? (
+            {shipped ? null : place ? (
               <ScopeChip size="sm" scope={place.scope} name={place.name} />
             ) : entry.rowOmitsPlace?.(asset) ? null : (
               <AssetPlaceLine owner={asset.scope} />
@@ -789,6 +800,19 @@ function BuildList({
       />
     );
   };
+  const leadRow = (row: BuildListLeadRow) => (
+    <ListRow
+      key={row.key}
+      leading={<RowMark entry={entry} title={row.title} />}
+      title={row.title}
+      descriptionWraps="always"
+      description={row.description}
+      chips={row.chips}
+      actions={row.actions}
+      actionsVisible
+    />
+  );
+  const shipped = (asset: BuildAssetRow) => platform?.holds?.(asset) === true;
   const aside = entry.listAside;
   const inAside = (asset: BuildAssetRow) => aside?.holds(asset) === true;
   const asideRows = aside
@@ -803,6 +827,13 @@ function BuildList({
     const rows = (list.rows ?? (listError && leadRows?.length ? [] : undefined))?.filter(
       (asset) => !inAside(asset) && !hidden(asset)
     );
+    // The team's own first; what the platform ships below, in its section.
+    const ownRows = rows?.filter((asset) => !shipped(asset)) ?? [];
+    const shippedRows = rows?.filter(shipped) ?? [];
+    const ownLead = platform?.holdsLead ? [] : (leadRows ?? []);
+    const shippedLead = platform?.holdsLead ? (leadRows ?? []) : [];
+    const ownCount = ownRows.length + ownLead.length;
+    const shippedCount = shippedRows.length + shippedLead.length;
     // A short list is read at a glance: its search comes with enough rows to need one, and
     // stays while it narrows them.
     const searches =
@@ -879,24 +910,27 @@ function BuildList({
                   ? t("build.noneInPlace", { place: scopeName(scope) })
                   : t("build.noMatch", { query: settledText.trim() })}
               </EmptyState>
-            ) : (
+            ) : ownCount > 0 ? (
               <List aria-label={t(entry.label)}>
-                {leadRows.map((row) => (
-                  <ListRow
-                    key={row.key}
-                    leading={<RowMark entry={entry} title={row.title} />}
-                    title={row.title}
-                    descriptionWraps="always"
-                    description={row.description}
-                    chips={row.chips}
-                    actions={row.actions}
-                    actionsVisible
-                  />
-                ))}
-                {rows.map(assetRow)}
+                {ownLead.map(leadRow)}
+                {ownRows.map((asset) => assetRow(asset))}
               </List>
+            ) : filtered || listError ? null : (
+              // Nothing of the team's own yet: the list says so above what the platform ships.
+              <EmptyState layout="inline" icon={<RegistryIcon name={entry.icon} />}>
+                {t(editable && !state.canCreate ? editable.emptyReadOnlyText : entry.emptyText)}
+              </EmptyState>
             )}
-            {list.hasMore ? (
+            {shippedCount > 0 ? (
+              <PlatformListSection
+                count={shippedCount}
+                opens={filtered || ownCount === 0 || platform?.startsOpen === true}
+              >
+                {shippedLead.map(leadRow)}
+                {shippedRows.map((asset) => assetRow(asset, true))}
+              </PlatformListSection>
+            ) : null}
+            {list.hasMore && platform === undefined ? (
               <Button
                 variant="outline"
                 className="justify-self-start"
@@ -928,7 +962,7 @@ function BuildList({
         description={aside.description ? t(aside.description) : undefined}
         data-build-list-aside=""
       >
-        <List aria-label={t(aside.title)}>{asideRows.map(assetRow)}</List>
+        <List aria-label={t(aside.title)}>{asideRows.map((asset) => assetRow(asset))}</List>
       </Section>
     ) : null;
 
