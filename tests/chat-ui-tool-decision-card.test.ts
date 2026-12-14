@@ -104,7 +104,7 @@ describe("the confirmation card", () => {
     const markup = renderView(waiting);
     expect(markup).toContain('data-testid="tool-decision-card"');
     expect(markup).toContain('data-input-key="offer.amount"');
-    // Denying is one click: no reason field until the person asks for one.
+    // The reason belongs to Deny: no field for it before the person denies.
     expect(markup).not.toContain("<textarea");
     expect(markup).not.toContain('data-testid="tool-decision-outcome"');
   });
@@ -248,6 +248,25 @@ describe("Always allow on the confirmation card (OP-6)", () => {
   it("is offered only where the call offers it", () => {
     expect(text(renderView(waiting))).not.toContain("Always allow");
     expect(text(renderView(offered))).toContain("Allow Always allow Deny");
+  });
+
+  it("suggests it to somebody who allowed the same thing before, and to nobody else", () => {
+    const view = (decision: ToolDecision, allowedBefore: number) =>
+      inLocale(
+        "en",
+        createElement(ToolDecisionCardView, {
+          decision,
+          title: "Create an offer",
+          toolName: TOOL,
+          answer: idle,
+          allowedBefore
+        })
+      );
+    expect(view(offered, 0)).not.toContain('data-testid="tool-decision-suggestion"');
+    expect(text(view(offered, 2))).toContain("You have allowed this 2 times before. Always allow?");
+    expect(view(offered, 2)).toContain('data-suggested="true"');
+    // A call that does not offer it suggests nothing, however often it was allowed.
+    expect(view(waiting, 2)).not.toContain('data-testid="tool-decision-suggestion"');
   });
 
   it("is left out in an embedding host's session, which the server refuses it", () => {

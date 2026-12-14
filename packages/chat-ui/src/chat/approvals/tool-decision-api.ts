@@ -36,6 +36,8 @@ export function useWaitingOperationRunQuery(operationRunId: string): {
   approvalRequestId: string | undefined;
   /** The run's answer is still awaited: the card holds its buttons until it knows. */
   held: boolean;
+  /** How often the person allowed this operation before, where the card offers "Always allow". */
+  confirmedBefore: number | undefined;
 } {
   const { client, keys } = useInstance();
   const embedded = useEmbeddedSession();
@@ -47,6 +49,7 @@ export function useWaitingOperationRunQuery(operationRunId: string): {
   });
   return {
     approvalRequestId: embedded ? undefined : run.data?.approvalRequestId,
-    held: !embedded && run.isPending
+    held: !embedded && run.isPending,
+    confirmedBefore: embedded ? undefined : run.data?.confirmedBefore
   };
 }

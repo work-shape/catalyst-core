@@ -1,6 +1,7 @@
 import { Ellipsis, Image as ImageIcon, Plus, Settings, Upload } from "lucide-react";
 import { useState } from "react";
 import { Button, type ButtonSize, type ButtonVariant } from "../actions/button";
+import { ButtonGroup } from "../actions/button-group";
 import { FileDropZone } from "../actions/file-drop-zone";
 import { FilePicker } from "../actions/file-picker";
 import { FloatingControl } from "../actions/floating-control";
@@ -164,6 +165,23 @@ export const actionsGallery: GalleryGroup = {
             </Button>
           </Samples>
         </>
+      )
+    },
+    {
+      name: "ButtonGroup",
+      components: ["ButtonGroup"],
+      render: (text) => (
+        <Samples>
+          <ButtonGroup>
+            <Button size="sm">{text.save}</Button>
+            <Button size="sm" variant="outline">
+              {text.publish}
+            </Button>
+          </ButtonGroup>
+          <Button size="sm" variant="ghost">
+            {text.cancel}
+          </Button>
+        </Samples>
       )
     },
     {

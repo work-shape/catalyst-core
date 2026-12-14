@@ -11,6 +11,8 @@ export const confirmations = defineTranslations({
     "confirm.alwaysAllowHint":
       "Always allow also lets your scheduled runs do this without asking. You can change it in Settings.",
     "confirm.alwaysAllowed": "Allowed. From now on this runs without asking you.",
+    "confirm.allowedBeforeOnce": "You have allowed this once before. Always allow?",
+    "confirm.allowedBefore": "You have allowed this {count} times before. Always allow?",
     "confirm.alwaysAllowRefused":
       "Always allow is no longer available for this action. Allow or deny it this once.",
     "confirm.description":
@@ -34,6 +36,8 @@ export const confirmations = defineTranslations({
     "confirm.alwaysAllowHint":
       "Immer erlauben gilt auch für deine geplanten Ausführungen. Du kannst es in den Einstellungen ändern.",
     "confirm.alwaysAllowed": "Erlaubt. Ab jetzt läuft das, ohne dich zu fragen.",
+    "confirm.allowedBeforeOnce": "Du hast das schon einmal erlaubt. Immer erlauben?",
+    "confirm.allowedBefore": "Du hast das schon {count}× erlaubt. Immer erlauben?",
     "confirm.alwaysAllowRefused":
       "Immer erlauben ist für diese Aktion nicht mehr verfügbar. Erlaube oder lehne sie dieses eine Mal ab.",
     "confirm.description":

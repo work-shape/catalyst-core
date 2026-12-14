@@ -67,10 +67,11 @@ test("Deny with a reason gives the agent a denied result that names the reason",
   await askFor(page, `Order new meters ${Date.now()}`);
   const card = page.getByTestId("tool-decision-card");
   await expect(card).toBeVisible();
-  // Denying needs no reason; this person gives one.
-  await card.getByRole("button", { name: "Add a reason", exact: true }).click();
+  // Deny asks what the agent should do differently. The answer may stay empty; this person
+  // gives one.
+  await card.getByRole("button", { name: "Deny", exact: true }).click();
   const reason = "The meters were replaced last month.";
-  await card.getByRole("textbox", { name: /Reason/u }).fill(reason);
+  await card.getByRole("textbox", { name: /do differently/u }).fill(reason);
   await card.getByRole("button", { name: "Deny", exact: true }).click();
   // Nothing ran, and the agent read why.
   await expect(page.getByText(/Tool work completed/u).last()).toBeVisible();

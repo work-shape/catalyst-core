@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import {
   Banner,
   Button,
+  ButtonGroup,
   Card,
   Chip,
   Disclosure,
@@ -158,7 +159,7 @@ function ToolConfirmation({
     );
   }
   const shown = run.held ? { ...answer, pending: true } : answer;
-  const props = { decision, title, toolName, answer: shown };
+  const props = { decision, title, toolName, answer: shown, allowedBefore: run.confirmedBefore };
   // An agent's publish of an App asks "For whom?" first (SHARE-1); a Workflow's publish says
   // what goes live, and a Knowledge Base's add_files which files it adds (ACCEPT-FIX-11 C1).
   const appCall = appPublishCall(decision);
@@ -310,7 +311,8 @@ export function ToolDecisionCardView({
   toolName,
   answer,
   ask,
-  summary
+  summary,
+  allowedBefore = 0
 }: {
   decision: ToolDecision;
   title: string;
@@ -320,12 +322,17 @@ export function ToolDecisionCardView({
   ask?: AppPublishConfirmationAsk;
   /** What the call does in words, as for a scheduled prompt. Its raw input moves to details. */
   summary?: ReactNode;
+  /** How often the person allowed this operation before: from the first time, the card suggests "Always allow". */
+  allowedBefore?: number;
 }) {
   const { locale, t } = useTranslation();
   // "Always allow" sets the person's own confirmations: an embedding host's session is refused it.
   const embedded = useEmbeddedSession();
   const offersAlwaysAllow = decision.alwaysAllow === true && !embedded;
-  const [reasonOpen, setReasonOpen] = useState(false);
+  // Somebody who allowed the same thing before is asked whether to allow it for good.
+  const suggestsAlwaysAllow = offersAlwaysAllow && allowedBefore > 0;
+  // Deny asks first what the agent should do differently; the answer may stay empty.
+  const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
   // The answer shows until the run records it, which takes the card away in every tab.
   const outcome = takenOutcome(answer.decided);
@@ -356,8 +363,17 @@ export function ToolDecisionCardView({
   const inputsInDetails =
     ask !== undefined || agent !== undefined || mail !== undefined || summary !== undefined;
 
-  function deny(event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
+  const allowDisabled = answer.pending || (ask !== undefined && !ask.ready);
+  function allow(always: boolean) {
+    answer.decide({
+      decision: "confirm",
+      ...(always ? { alwaysAllow: true as const } : {}),
+      ...(ask?.audience === undefined ? {} : { audience: ask.audience })
+    });
+  }
+
+  function deny(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     const trimmed = reason.trim();
     answer.decide({ decision: "decline", ...(trimmed ? { reason: trimmed } : {}) });
   }
@@ -416,9 +432,9 @@ export function ToolDecisionCardView({
         </DisclosureContent>
       </Disclosure>
       {outcome ? null : (
-        <form className="grid min-w-0 gap-2" onSubmit={deny}>
-          {reasonOpen ? (
-            <Field label={t("toolDecisionReason")} hint={t("toolDecisionReasonHint")} optional>
+        <form className="@container grid min-w-0 gap-2" onSubmit={deny}>
+          {declining ? (
+            <Field label={t("toolDecisionReason")} optional>
               <Textarea
                 autoFocus
                 rows={2}
@@ -426,65 +442,91 @@ export function ToolDecisionCardView({
                 value={reason}
                 disabled={answer.pending}
                 onChange={(event) => setReason(event.target.value)}
+                onKeyDown={(event) => {
+                  // Enter sends, as in the composer; Shift+Enter starts a new line.
+                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
+                    return;
+                  }
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }}
               />
             </Field>
+          ) : suggestsAlwaysAllow ? (
+            <p className="text-body text-foreground" data-testid="tool-decision-suggestion">
+              {allowedBefore === 1
+                ? t("confirm.allowedBeforeOnce")
+                : t("confirm.allowedBefore", { count: allowedBefore })}
+            </p>
           ) : null}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={answer.pending || (ask !== undefined && !ask.ready)}
-              onClick={() =>
-                answer.decide({
-                  decision: "confirm",
-                  ...(ask?.audience === undefined ? {} : { audience: ask.audience })
-                })
-              }
-            >
-              {t("toolDecisionAllow")}
-            </Button>
-            {/* Offered only where it would let the next call run (OP-6). */}
-            {offersAlwaysAllow ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={answer.pending || (ask !== undefined && !ask.ready)}
-                data-testid="tool-decision-always-allow"
-                onClick={() =>
-                  answer.decide({
-                    decision: "confirm",
-                    alwaysAllow: true,
-                    ...(ask?.audience === undefined ? {} : { audience: ask.audience })
-                  })
-                }
-              >
-                {t("confirm.alwaysAllow")}
-              </Button>
-            ) : null}
-            <Button type="submit" size="sm" variant="outline" disabled={answer.pending}>
-              {t("toolDecisionDeny")}
-            </Button>
-            {reasonOpen ? null : (
-              <Button
-                type="button"
-                size="sm"
-                variant="link"
-                disabled={answer.pending}
-                onClick={() => setReasonOpen(true)}
-              >
-                {t("toolDecisionAddReason")}
-              </Button>
+            {declining ? (
+              <>
+                <Button type="submit" size="sm" variant="outline" disabled={answer.pending}>
+                  {t("toolDecisionDeny")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={answer.pending}
+                  onClick={() => setDeclining(false)}
+                >
+                  {t("toolDecisionDenyBack")}
+                </Button>
+              </>
+            ) : (
+              <>
+                {/* The two ways to allow are one group; Deny stands apart, and quieter. In a
+                    narrow card each takes a row of its own, so no button wraps by chance. */}
+                <ButtonGroup className="@max-sm:w-full">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={suggestsAlwaysAllow ? "outline" : "primary"}
+                    className="@max-sm:flex-1"
+                    disabled={allowDisabled}
+                    onClick={() => allow(false)}
+                  >
+                    {t("toolDecisionAllow")}
+                  </Button>
+                  {/* Offered only where it would let the next call run (OP-6). */}
+                  {offersAlwaysAllow ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={suggestsAlwaysAllow ? "primary" : "outline"}
+                      className="@max-sm:flex-1"
+                      disabled={allowDisabled}
+                      data-testid="tool-decision-always-allow"
+                      data-suggested={suggestsAlwaysAllow || undefined}
+                      onClick={() => allow(true)}
+                    >
+                      {t("confirm.alwaysAllow")}
+                    </Button>
+                  ) : null}
+                </ButtonGroup>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground @max-sm:w-full"
+                  disabled={answer.pending}
+                  onClick={() => setDeclining(true)}
+                >
+                  {t("toolDecisionDeny")}
+                </Button>
+              </>
             )}
             {answer.pending ? <Spinner size="sm" /> : null}
             <span
-              className="ml-auto text-caption text-muted-foreground"
+              className="ml-auto text-caption text-muted-foreground @max-sm:ml-0"
               data-testid="tool-decision-expires"
             >
               {t("toolDecisionExpires", { date: formatApprovalDate(decision.expiresAt, locale) })}
             </span>
           </div>
-          {offersAlwaysAllow ? (
+          {offersAlwaysAllow && !declining ? (
             <p className="text-caption text-muted-foreground">{t("confirm.alwaysAllowHint")}</p>
           ) : null}
           {answer.failure ? (
