@@ -71,6 +71,11 @@ export interface StartAgentRunInput {
     attachmentManifest?: AttachmentManifest;
     /** Its sender's name, in a chat more than one person reads (SPC-1). */
     sender?: string;
+    /**
+     * When the stored message was sent. The turn gives its time from it, as every later run's
+     * history does, so the prompt's cached start stays the same. The run's start without it.
+     */
+    sentAt?: ISODateString;
   };
   /** Set where the run waited for a decision and goes on where it stopped. */
   resume?: AgentRunResume;

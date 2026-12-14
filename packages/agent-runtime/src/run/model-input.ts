@@ -291,7 +291,8 @@ export class ModelInput {
       clientInstanceId: context.clientInstanceId,
       artifactReader: this.options.artifactReader,
       logger: this.options.logger,
-      fileReader: this.options.fileReader
+      fileReader: this.options.fileReader,
+      ...(this.options.timeZone ? { timeZone: this.options.timeZone } : {})
     };
   }
 

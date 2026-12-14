@@ -3,6 +3,7 @@ import { createPlatformId, defineProvider } from "@work-shape/catalyst-core";
 import {
   DETERMINISTIC_CAPABILITIES,
   modelContentText,
+  modelContentWords,
   parseToolInput,
   type ModelAdapterFactory,
   type ModelAdapterRequest,
@@ -89,7 +90,7 @@ export function createToolCallingModel(): {
     if (results.length > 0) {
       return { ...answer, text: `Tool work completed:\n\n${results.join("\n\n")}` };
     }
-    const said = modelContentText(request.messages[lastUser]?.content ?? "");
+    const said = modelContentWords(request.messages[lastUser]?.content ?? "");
     const toolCalls = said.split("\n").flatMap((line) => {
       const [, toolName, json = "{}"] = line.trim().match(/^\/tool\s+(\S+)\s*(.*)$/u) ?? [];
       return toolName

@@ -12,6 +12,7 @@ import {
   SUBJECT_TOOL_PREFIX,
   WORKSPACE_OPEN_TOOL_NAME,
   asUserId,
+  callerPresence,
   getRuntimeSubjectUserId,
   systemClock,
   unknownToJsonValue,
@@ -50,7 +51,7 @@ import {
   createAssistantFinalMetadata,
   createAssistantToolCallsMetadata,
   createSubmittedUserMessageContent,
-  withSenderPart
+  withTurnPart
 } from "../model-context-projection";
 import {
   describeAgentDataTools,
@@ -219,6 +220,7 @@ export class TurnLoop {
       input.message.attachmentManifest,
       this.modelInput.modelContextOptions(context)
     );
+    const now = this.options.clock?.now() ?? systemClock.now();
     const systemMessage: ModelMessage = {
       role: "system",
       content: createSystemInstructions(
@@ -228,7 +230,9 @@ export class TurnLoop {
             : ""),
         context.locale,
         {
-          currentDate: this.options.clock?.now() ?? systemClock.now(),
+          currentDate: now,
+          ...(this.options.timeZone ? { timeZone: this.options.timeZone } : {}),
+          ...actsForOf(input, context),
           // A Workflow step's agent has no name people see.
           ...(input.workflowAgent
             ? {}
@@ -249,7 +253,15 @@ export class TurnLoop {
     };
     const userMessage: ModelMessage = {
       role: "user",
-      content: withSenderPart(userContent, input.message.sender)
+      // The time the stored message was sent, so later runs read this turn the same.
+      content: withTurnPart(
+        userContent,
+        {
+          sender: input.message.sender,
+          sentAt: input.message.sentAt ?? now.toISOString()
+        },
+        this.options.timeZone
+      )
     };
     return {
       ...this.previewNotesOf(agent, input, context),
@@ -1118,17 +1130,35 @@ export class TurnLoop {
       messages.push({
         role: "user",
         // A steer is always the run's own person's: the turn's sender.
-        content: withSenderPart(
+        content: withTurnPart(
           await createSubmittedUserMessageContent(
             message.text,
             undefined,
             this.modelInput.modelContextOptions(context)
           ),
-          input.message.sender
+          { sender: input.message.sender, sentAt: message.createdAt },
+          this.options.timeZone
         )
       });
     }
   }
+}
+
+/**
+ * Whom the run acts for, as its runtime context names them: the turn's own sender line in a
+ * chat more than one person reads (SPC-1), else the run's person by the name people see.
+ * Nothing where no person stands behind the run, a Workflow's account, and no email for a
+ * person without a name.
+ */
+function actsForOf(
+  input: StartAgentRunInput,
+  context: RuntimeCallContext
+): { actsFor?: { name: string } | { namedByTurn: true } } {
+  if (input.message.sender?.trim()) return { actsFor: { namedByTurn: true } };
+  const { user } = context;
+  if (callerPresence(user) === "service" || user.principal?.kind === "service") return {};
+  const name = user.displayLabel.trim();
+  return name && name !== user.email ? { actsFor: { name } } : {};
 }
 
 /** What a model of the run is sent beside the messages. */

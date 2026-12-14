@@ -672,7 +672,8 @@ async function reconstructInput(
     message: {
       text: message.text,
       attachmentManifest: attachmentManifest?.attachments.length ? attachmentManifest : undefined,
-      ...(message.author ? { sender: message.author.displayLabel } : {})
+      ...(message.author ? { sender: message.author.displayLabel } : {}),
+      sentAt: message.createdAt
     }
   };
 }

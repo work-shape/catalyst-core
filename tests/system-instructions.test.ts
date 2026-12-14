@@ -60,7 +60,9 @@ describe("system instructions", () => {
     expect(content).toContain("Never ask for keys or passwords in chat");
     // No orientation for an agent that is given none.
     expect(content).not.toContain("How this platform works:");
-    expect(content).toContain("- Current date: Freitag, 19. Juni 2026 (ISO: 2026-06-19).");
+    expect(content).toContain(
+      "- Current date: Freitag, 19. Juni 2026 (ISO: 2026-06-19), time zone UTC."
+    );
     expect(content).toContain("Use customer workflow rules.");
   });
 
