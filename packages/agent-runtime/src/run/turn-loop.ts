@@ -606,7 +606,10 @@ export class TurnLoop {
     }
   }
 
-  /** A run that starts: the conversation's history, then its input message. */
+  /**
+   * A run that starts: the conversation's history, then its input message. A retry goes on
+   * from the complete steps of the failed attempt, which stand as the run's own (RETRY-1).
+   */
   private async startEntry(
     runId: AgentRunId,
     input: StartAgentRunInput,
@@ -616,14 +619,19 @@ export class TurnLoop {
   ): Promise<StepEntry> {
     const { systemMessage, userMessage } = setup;
     // What a run on this model starts from: the history as that model's provider continues it.
-    const historyFor = async (on: ModelSetup) => {
+    const historyFor = async (on: ModelSetup, earlierAttemptsOf?: AgentRunId) => {
       const history = await this.modelInput.loadModelHistory(
         input,
         context,
         on.modelSelection.provider,
-        { compactionEnabled: on.compactionEnabled, model: on.modelSelection.model }
+        {
+          compactionEnabled: on.compactionEnabled,
+          model: on.modelSelection.model,
+          ...(earlierAttemptsOf ? { earlierAttemptsOf } : {})
+        }
       );
       return {
+        earlierAttempts: history.earlierAttempts ?? [],
         messages: [
           withHistoryPointer(systemMessage, history.historyCut, on),
           ...history.messages,
@@ -634,10 +642,10 @@ export class TurnLoop {
         ...(history.historyCut ? { historyCut: history.historyCut } : {})
       };
     };
-    const start = await historyFor(model.current);
+    const start = await historyFor(model.current, runId);
     return {
       ...(start.historyCut ? { historyCut: start.historyCut } : {}),
-      messages: start.messages,
+      messages: [...start.messages, ...start.earlierAttempts],
       ownMessagesFrom: start.messages.length,
       firstStep: 0,
       repeatedToolCalls: new Map(),

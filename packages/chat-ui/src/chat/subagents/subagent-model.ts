@@ -116,6 +116,30 @@ export function countSubagents(states: readonly SubagentState[]): SubagentCounts
   };
 }
 
+/**
+ * The `run_agent` calls of one message by the run that made them, in call order. A run tried
+ * again stands in the message of the failed attempt it goes on from, and each attempt counts
+ * only its own subagents (RETRY-1). A call whose subagent the list does not hold yet stands
+ * with the call before it.
+ */
+export function subagentCallsByRun<Call extends { toolCallId: string }>(
+  calls: readonly Call[],
+  subagents: readonly Pick<SubagentSummary, "toolCallId" | "parentRunId">[] | undefined
+): Call[][] {
+  const groups: Array<{ runId: string | undefined; calls: Call[] }> = [];
+  for (const call of calls) {
+    const runId = subagents?.find((item) => item.toolCallId === call.toolCallId)?.parentRunId;
+    const last = groups.at(-1);
+    if (last && (runId === undefined || last.runId === undefined || last.runId === runId)) {
+      last.runId ??= runId;
+      last.calls.push(call);
+    } else {
+      groups.push({ runId, calls: [call] });
+    }
+  }
+  return groups.map((group) => group.calls);
+}
+
 /** The tool calls a thread's snapshot shows of its runs, by id: the actions a subagent ran. */
 export function snapshotToolCallIds(
   snapshot: Pick<ConversationThreadSnapshot, "activeRun" | "completedRunProjections">

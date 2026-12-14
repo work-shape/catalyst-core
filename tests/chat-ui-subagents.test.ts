@@ -19,6 +19,7 @@ import {
   routeConversationId,
   SubagentCallsContext,
   SubagentCard,
+  subagentCallsByRun,
   subagentState,
   takeToolCallReveal,
   createQueryKeys,
@@ -56,6 +57,22 @@ describe("subagent states", () => {
     expect(subagentState("queued")).toBe("queued");
     expect(subagentState("running")).toBe("running");
     expect(subagentState("cancelling")).toBe("stopping");
+  });
+
+  it("counts the subagents of a run tried again apart from the failed attempt's (RETRY-1)", () => {
+    // One message holds both attempts; the retry's last call has no subagent listed yet.
+    const listed = [
+      subagent({ runId: "a", parentRunId: "run_failed" }),
+      subagent({ runId: "b", parentRunId: "run_failed" }),
+      subagent({ runId: "c", parentRunId: "run_retry" })
+    ];
+    const calls = ["a", "b", "c", "d"].map((id) => ({ toolCallId: `call_${id}` }));
+    expect(
+      subagentCallsByRun(calls, listed).map((group) => group.map((call) => call.toolCallId))
+    ).toEqual([
+      ["call_a", "call_b"],
+      ["call_c", "call_d"]
+    ]);
   });
 
   it("reads how a subagent ended from its call's answer", () => {

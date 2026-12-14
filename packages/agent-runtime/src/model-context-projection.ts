@@ -8,6 +8,7 @@ import {
   readAssistantFinalMetadata,
   readAssistantProviderContinuation,
   readAssistantReasoningSummaries,
+  readAgentRuntimeMessageMetadata,
   readAssistantToolCallsMetadata,
   readToolResultMetadata as readAgentRuntimeToolResultMetadata,
   readUserMessageMetadata,
@@ -134,6 +135,48 @@ export async function projectRunOwnMessages(
     })
   );
   return projected.filter((message): message is ModelMessage => message !== undefined);
+}
+
+/**
+ * The run that wrote a row: a step and its results, and the steers it took in (FU-2). Other
+ * rows, an answer included, belong to no run's steps.
+ */
+export function stepRunIdOf(message: ChatMessage): string | undefined {
+  if (message.role === "user") {
+    return readUserMessageMetadata(message.metadata)?.steered?.runId;
+  }
+  const runtime = readAgentRuntimeMessageMetadata(message.metadata);
+  return runtime?.kind === "assistant_tool_calls" || runtime?.kind === "tool_result"
+    ? runtime.runId
+    : undefined;
+}
+
+/**
+ * The steps a failed attempt on the run's input message left (RETRY-1): a run that tries a
+ * failed one again goes on from them instead of doing their work again, subagents included.
+ * Only complete steps count, each call with its result; a step the failure cut off is done
+ * again. A run that is no retry finds none: nothing but its own rows follows its input message.
+ */
+export async function projectEarlierAttempts(
+  persisted: ChatMessage[],
+  runId: string,
+  inputMessageId: string | undefined,
+  options: ModelContextProjectionOptions
+): Promise<ModelMessage[]> {
+  const inputIndex = inputMessageId
+    ? persisted.findIndex((message) => message.id === inputMessageId)
+    : -1;
+  if (inputIndex < 0) return [];
+  const steps = persisted.slice(inputIndex + 1).filter((message) => {
+    const of = stepRunIdOf(message);
+    return of !== undefined && of !== runId;
+  });
+  if (steps.length === 0) return [];
+  const projected = await projectAgentVisibleHistory(steps, options);
+  // The attempt goes on from its last answered call: a step's text that lost its calls is not
+  // the model's last word.
+  while (projected.at(-1)?.role === "assistant") projected.pop();
+  return projected;
 }
 
 /** Decisions are asynchronous observations, first consumed by the following user turn.

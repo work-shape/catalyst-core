@@ -32,6 +32,7 @@ import {
   subagentDuration,
   subagentNaming,
   subagentState,
+  subagentCallsByRun,
   subagentStateLabel,
   takeToolCallReveal,
   type SubagentCounts,
@@ -107,18 +108,27 @@ export const SubagentCallsContext = createContext<readonly SubagentCall[] | unde
 /**
  * A `run_agent` call in the parent's thread. The subagents a run starts stand in one compact
  * line, "4 subagents · 2 done", which unfolds to a row each; a row opens the subagent's thread.
- * The line is drawn where the run's first call stands.
+ * The line is drawn where the run's first call stands, one line for each run of the message.
  */
 export function SubagentCard({ toolCallId, description, result }: SubagentCall) {
   const calls = useContext(SubagentCallsContext);
+  const { selectedConversationId } = useWorkspaceRouteState();
+  const query = useSubagentsQuery({ conversationId: selectedConversationId, enabled: true });
   const alone = useMemo(
     () => [{ toolCallId, description, result }],
     [description, result, toolCallId]
   );
-  if (calls === undefined || !calls.some((call) => call.toolCallId === toolCallId)) {
-    return <SubagentGroup calls={alone} />;
-  }
-  return calls[0]?.toolCallId === toolCallId ? <SubagentGroup calls={calls} /> : null;
+  const ofRun = useMemo(
+    () =>
+      calls === undefined
+        ? undefined
+        : subagentCallsByRun(calls, query.data).find((group) =>
+            group.some((call) => call.toolCallId === toolCallId)
+          ),
+    [calls, query.data, toolCallId]
+  );
+  if (ofRun === undefined) return <SubagentGroup calls={alone} />;
+  return ofRun[0]?.toolCallId === toolCallId ? <SubagentGroup calls={ofRun} /> : null;
 }
 
 function SubagentGroup({ calls }: { calls: readonly SubagentCall[] }) {

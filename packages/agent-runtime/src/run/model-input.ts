@@ -31,6 +31,7 @@ import {
 import {
   dropCurrentSubmittedMessage,
   projectAgentVisibleHistory,
+  projectEarlierAttempts,
   orderApprovalDecisionsForModel,
   readAssistantProviderContinuation,
   selectRecentCompleteHistory,
@@ -187,9 +188,16 @@ export class ModelInput {
        * with on it is sent again, so the request starts as that run's last one did.
        */
       model?: string;
+      /**
+       * The run that starts: given, the steps a failed attempt on its input message left are
+       * read too, for a retry to go on from (RETRY-1).
+       */
+      earlierAttemptsOf?: AgentRunId;
     }
   ): Promise<{
     messages: ModelMessage[];
+    /** The failed attempt's complete steps, sent after the input message. */
+    earlierAttempts?: ModelMessage[];
     providerContinuation?: ModelCompletion["continuation"];
     /** The continuation is the last run's reasoning on the model, not the compaction checkpoint. */
     fromTurn?: true;
@@ -204,6 +212,15 @@ export class ModelInput {
     const history = orderApprovalDecisionsForModel(
       dropCurrentSubmittedMessage(persistedMessages, input.message.text, input.inputMessageId)
     );
+    const attempts = options.earlierAttemptsOf
+      ? await projectEarlierAttempts(
+          persistedMessages,
+          options.earlierAttemptsOf,
+          input.inputMessageId,
+          this.modelContextOptions(context)
+        )
+      : [];
+    const earlier = attempts.length > 0 ? { earlierAttempts: attempts } : {};
     const { compactionEnabled } = options;
     if (options.withoutCheckpoint) {
       // What a conversation that never compacted sends: all of its history, no continuation.
@@ -216,6 +233,7 @@ export class ModelInput {
       const historyCut = cutOf(history, sent, input.inputMessageId);
       return {
         messages: await projectAgentVisibleHistory(sent, this.modelContextOptions(context)),
+        ...earlier,
         ...(historyCut ? { historyCut } : {})
       };
     }
@@ -273,6 +291,7 @@ export class ModelInput {
     const historyCut = cutOf(history, activeHistory, input.inputMessageId);
     return {
       messages: await projectAgentVisibleHistory(activeHistory, this.modelContextOptions(context)),
+      ...earlier,
       ...(historyCut ? { historyCut } : {}),
       ...(checkpoint
         ? {
