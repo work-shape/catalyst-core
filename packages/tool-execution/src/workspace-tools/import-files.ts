@@ -37,6 +37,8 @@ export function workspaceImportFilesTool(deps: WorkspaceToolDependencies) {
     group: "files",
     icon: "files",
     effect: "changing",
+    // It changes only the conversation's own files and sends nothing (CS-9b).
+    reachesOwnOnly: true,
     // Runs on the agent's own call. Without a mode the instance default for changes would apply.
     permission: { mode: "allow" },
     description:

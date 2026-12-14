@@ -33,6 +33,8 @@ export function workspaceWriteFileTool(deps: WorkspaceToolDependencies) {
     group: "files",
     icon: "text",
     effect: "changing",
+    // It changes only the conversation's own files and sends nothing (CS-9b).
+    reachesOwnOnly: true,
     // It reaches only the workspace of the run's own thread, so a Workflow agent step with a
     // workspace, whose run is its service principal's, may call it too.
     auth: "principal",

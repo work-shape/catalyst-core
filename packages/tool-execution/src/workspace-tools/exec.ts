@@ -54,6 +54,8 @@ export function workspaceExecTool(deps: WorkspaceToolDependencies) {
     group: "files",
     icon: "code",
     effect: "changing",
+    // It changes only the conversation's own files, in a sandbox with no network (CS-9b).
+    reachesOwnOnly: true,
     // It reaches only the workspace of the run's own thread, so a Workflow agent step with a
     // workspace, whose run is its service principal's, may call it too.
     auth: "principal",

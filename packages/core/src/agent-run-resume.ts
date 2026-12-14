@@ -24,6 +24,13 @@ export type ToolDecisionMode = (typeof TOOL_DECISION_MODES)[number];
 export type ToolDecisionOutcome = (typeof TOOL_DECISION_OUTCOMES)[number];
 
 /**
+ * Why a waiting call's card offers no "Always allow" where only a floor of the platform holds
+ * it: `personal_data`, the chat holds data of the person's own Connections and the call's
+ * target is one others see or outside (CS-9b; Felix, 2026-12-14).
+ */
+export type AlwaysAllowWithheld = "personal_data";
+
+/**
  * What the tool runner answers for a call that waits for a decision instead of a result: the
  * call is not executed, and its Operation Run waits. Only a call that an Agent Run's worker
  * makes can wait; every other surface is refused such a call.
@@ -42,6 +49,8 @@ export interface ToolDecisionWait {
   simulation?: JsonValue;
   /** The person may answer "Always allow": see `offersAlwaysAllow` of the Operation Run. */
   alwaysAllow?: true;
+  /** Why "Always allow" is not offered, where the card says it. */
+  alwaysAllowWithheld?: AlwaysAllowWithheld;
   /** The guardrails that warned on the call, or will ask for an approval after it (GR-3). */
   guardrails?: GuardrailAnswerRef[];
   expiresAt: ISODateString;

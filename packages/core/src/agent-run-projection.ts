@@ -98,6 +98,7 @@ export function applyAgentRunObservation(
         inputPreview: event.inputPreview,
         ...(event.simulation === undefined ? {} : { simulation: event.simulation }),
         ...(event.alwaysAllow ? { alwaysAllow: true as const } : {}),
+        ...(event.alwaysAllowWithheld ? { alwaysAllowWithheld: event.alwaysAllowWithheld } : {}),
         ...(event.guardrails?.length ? { guardrails: event.guardrails } : {}),
         expiresAt: event.expiresAt
       }

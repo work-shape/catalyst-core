@@ -446,6 +446,12 @@ function definitionOf(
       : {}),
     ...(producesFiles(connection, operation.name) ? { producesFiles: true as const } : {}),
     ...(changeClass === undefined ? {} : { changeClass }),
+    // A change of the person's own account stays with them, unless it goes out to others.
+    ...(connection.config.credentialMode === "user" &&
+    operation.effect === "changing" &&
+    changeClass !== "outward"
+      ? { reachesOwnOnly: true as const }
+      : {}),
     // A shared Connection's test credential is its test target (ADR-0031, DT-3): where one is
     // set, every call of a draft goes there, reading and changing alike. Asked only for a draft.
     // A type whose results are private has none: no draft App or Workflow reaches it.

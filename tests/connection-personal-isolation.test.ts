@@ -869,6 +869,7 @@ describe("personal Connection context isolation", () => {
       name: operation,
       effect: "changing",
       personalConnection: true,
+      reachesOwnOnly: true,
       defaultPolicy: "allow",
       action: null,
       authorize: () => ({ allowed: true }),

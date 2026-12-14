@@ -224,6 +224,19 @@ describe("Always allow for a changing tool of a person's own server", () => {
     expect(next.operationRun).toMatchObject({ operation: CHANGE, status: "done" });
     expect(next.operationRun.decision).toBeUndefined();
 
+    // A chat that holds her personal data keeps it: a change of her own Connection stays with
+    // her (CS-9b; Felix, 2026-12-14).
+    const marked = asConversationId(await newChat(carol));
+    await world.instance.stores.conversations.markPersonalData({
+      clientInstanceId,
+      conversationId: marked,
+      userId: carolId,
+      at: new Date().toISOString()
+    });
+    const inMarked = await call(CHANGE, marked);
+    expect(inMarked.status).toBe("completed");
+    expect(inMarked.operationRun).toMatchObject({ operation: CHANGE, status: "done" });
+
     const other = await call(OTHER_CHANGE);
     expect(other.status).toBe("waiting_for_decision");
     expect(other.operationRun).toMatchObject({ status: "pending_confirmation" });

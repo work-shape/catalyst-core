@@ -1,5 +1,6 @@
 import {
   personalDataConversation,
+  inChatOthersRead,
   createOperationRegistry,
   getSubjectUserId,
   isAgentAvailableInWorkspace,
@@ -121,6 +122,8 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
   const policy: RunOperationDeps["policy"] = {
     personalConversation: (id, runId) =>
       personalDataConversation(options.stores, clientInstanceId, id, runId),
+    readOnlyBy: async (id, userId) =>
+      !(await inChatOthersRead(options.stores, clientInstanceId, id, userId)),
     privatePart: async (runId) =>
       (await options.stores.conversations.getRunPrivatePart({ clientInstanceId, runId })) !==
       undefined,
