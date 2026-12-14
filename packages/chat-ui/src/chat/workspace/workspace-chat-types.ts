@@ -16,7 +16,7 @@ import type { ThemeInputs } from "@work-shape/catalyst-ui/theme";
 import { type ControlPlaneModel } from "../../admin/control-plane/control-plane-model";
 import { type CollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
 import type { ChatShellAdministration } from "../../shared/page-definition";
-import type { ResolvedThemeMode } from "../../shared/theme";
+import type { ResolvedThemeMode, ThemeModePreference } from "../../shared/theme";
 import type { WorkspaceRoute } from "../../shared/workspace-route";
 import { type AgentListStatus } from "../../studio/agents/agents-model";
 import type { BuildWorkspace } from "../../shared/build-rights";
@@ -187,7 +187,9 @@ interface WorkspaceConfigModel {
   activeAgentLoading: boolean;
   selectAgentName(agentName: string | undefined): void;
   selectLocale(locale: LocaleCode): void;
-  toggleTheme(): void;
+  /** What the person chose, or the instance's default while they chose nothing. */
+  themePreference: ThemeModePreference;
+  selectThemePreference(preference: ThemeModePreference): void;
   attachmentsEnabled: boolean;
   attachmentAccept: string;
 }

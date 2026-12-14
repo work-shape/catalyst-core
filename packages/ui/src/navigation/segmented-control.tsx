@@ -5,6 +5,14 @@ import { CountBadge } from "../status/count-badge";
 
 export type SegmentedControlSize = "sm" | "md";
 
+/** The tray a set of segments sits in. `DropdownMenuChoice` is the same tray inside a menu. */
+export const segmentedTrayClassName =
+  "items-stretch gap-0.5 rounded-full border border-input bg-secondary p-0.5";
+
+/** One segment, without the state that says it is the chosen one. */
+export const segmentedItemClassName =
+  "inline-flex items-center justify-center gap-1.5 rounded-full border border-transparent px-3 whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground active:bg-state-pressed disabled:pointer-events-none disabled:opacity-50 data-[state=checked]:border-primary-border data-[state=checked]:bg-primary-soft data-[state=checked]:text-primary-soft-foreground [&_svg]:size-4 [&_svg]:shrink-0";
+
 const traySizes: Record<SegmentedControlSize, string> = {
   sm: "h-6 text-caption font-medium",
   md: "h-control-sm text-label"
@@ -39,7 +47,8 @@ export function SegmentedControl({
       orientation="horizontal"
       data-size={size}
       className={cn(
-        "group/segmented inline-flex w-fit shrink-0 items-stretch gap-0.5 rounded-full border border-input bg-secondary p-0.5",
+        "group/segmented inline-flex w-fit shrink-0",
+        segmentedTrayClassName,
         traySizes[size],
         className
       )}
@@ -69,7 +78,8 @@ export function SegmentedControlItem({
   return (
     <RadioGroup.Item
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-full border border-transparent px-3 whitespace-nowrap text-muted-foreground group-data-[size=sm]/segmented:px-2 transition-colors hover:text-foreground active:bg-state-pressed focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-50 data-[state=checked]:border-primary-border data-[state=checked]:bg-primary-soft data-[state=checked]:text-primary-soft-foreground [&_svg]:size-4 [&_svg]:shrink-0",
+        segmentedItemClassName,
+        "group-data-[size=sm]/segmented:px-2 focus-visible:focus-ring",
         className
       )}
       {...props}

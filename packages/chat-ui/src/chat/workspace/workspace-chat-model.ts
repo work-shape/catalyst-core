@@ -403,8 +403,9 @@ export function useWorkspaceChatModel({
   });
   const supportedLocales =
     config?.localization.supportedLocales ?? preferences.supportedFallbackLocales;
-  const { resolvedThemeMode, theme, toggleTheme, themePreference, selectThemePreference } =
-    useWorkspaceTheme(config?.ui);
+  const { resolvedThemeMode, theme, themePreference, selectThemePreference } = useWorkspaceTheme(
+    config?.ui
+  );
   const dockChat = useChatDock({
     route,
     docked,
@@ -621,7 +622,8 @@ export function useWorkspaceChatModel({
       activeAgentLoading: picks.activeAgentLoading,
       selectAgentName: picks.selectAgentName,
       selectLocale,
-      toggleTheme,
+      themePreference,
+      selectThemePreference,
       attachmentsEnabled: attachments.enabled,
       attachmentAccept: attachments.accept
     },

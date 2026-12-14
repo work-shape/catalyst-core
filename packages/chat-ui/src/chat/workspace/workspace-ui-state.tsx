@@ -476,26 +476,20 @@ export function useWorkspaceTheme(ui: SafeConfig["ui"] | undefined): {
   /** What the person chose, or the instance's default while they chose nothing. */
   themePreference: ThemeModePreference;
   selectThemePreference(preference: ThemeModePreference): void;
-  toggleTheme(): void;
 } {
   const { selectThemeMode, systemThemeMode, themeOverride } = useWorkspacePreferences();
   const themePreference = themeOverride ?? ui?.defaultThemeMode ?? "system";
   const resolvedThemeMode = resolveThemeModePreference(themePreference, systemThemeMode);
   const theme = resolvedThemeMode === "dark" ? ui?.darkTheme : ui?.theme;
 
-  const toggleTheme = useCallback(() => {
-    selectThemeMode(resolvedThemeMode === "dark" ? "light" : "dark");
-  }, [resolvedThemeMode, selectThemeMode]);
-
   return useMemo(
     () => ({
       resolvedThemeMode,
       theme,
       themePreference,
-      selectThemePreference: selectThemeMode,
-      toggleTheme
+      selectThemePreference: selectThemeMode
     }),
-    [resolvedThemeMode, selectThemeMode, theme, themePreference, toggleTheme]
+    [resolvedThemeMode, selectThemeMode, theme, themePreference]
   );
 }
 

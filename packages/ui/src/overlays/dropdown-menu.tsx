@@ -7,9 +7,11 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type KeyboardEvent,
   type ReactNode
 } from "react";
 import { cn } from "../cn";
+import { segmentedItemClassName, segmentedTrayClassName } from "../navigation/segmented-control";
 import { useOverlayContainer } from "../ui-root";
 import { ANCHORED_COLLISION_PADDING, anchoredPanelClassName } from "./popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
@@ -324,6 +326,85 @@ export function DropdownMenuCheckboxItem({
         <Check aria-hidden="true" />
       </DropdownMenuPrimitive.ItemIndicator>
     </DropdownMenuPrimitive.CheckboxItem>
+  );
+}
+
+export interface DropdownMenuChoiceProps {
+  /** Names the choice for assistive technology. */
+  label: string;
+  value: string;
+  onValueChange(value: string): void;
+  children: ReactNode;
+}
+
+/**
+ * One of a few values, set from inside a menu: the segments of a `SegmentedControl` across the
+ * menu's width. The menu stays open, so the person sees what the choice did. The up and down
+ * keys pass through it as through any items, and left and right move along the row.
+ */
+export function DropdownMenuChoice({
+  label,
+  value,
+  onValueChange,
+  children
+}: DropdownMenuChoiceProps) {
+  function moveAlongRow(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+      return;
+    }
+    const items = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        '[role="menuitemradio"]:not([data-disabled])'
+      )
+    ];
+    const index = items.findIndex((item) => item === document.activeElement);
+    const next = items[index + (event.key === "ArrowRight" ? 1 : -1)];
+    if (index !== -1 && next) {
+      event.preventDefault();
+      next.focus();
+    }
+  }
+  return (
+    <DropdownMenuPrimitive.RadioGroup
+      aria-label={label}
+      value={value}
+      onValueChange={onValueChange}
+      onKeyDown={moveAlongRow}
+      className={cn("my-1 flex h-control-sm text-label", segmentedTrayClassName)}
+    >
+      {children}
+    </DropdownMenuPrimitive.RadioGroup>
+  );
+}
+
+export interface DropdownMenuChoiceItemProps {
+  value: string;
+  children: ReactNode;
+  icon?: ReactNode;
+  disabled?: boolean;
+}
+
+export function DropdownMenuChoiceItem({
+  value,
+  children,
+  icon,
+  disabled
+}: DropdownMenuChoiceItemProps) {
+  return (
+    <DropdownMenuPrimitive.RadioItem
+      value={value}
+      disabled={disabled}
+      onSelect={(event) => event.preventDefault()}
+      // As every menu item, the segment the pointer or the keyboard is on shows by its fill, and
+      // the chosen one by a firmer border: a focus ring would follow the pointer here.
+      className={cn(
+        segmentedItemClassName,
+        "min-w-0 flex-auto cursor-default gap-1 px-1.5 outline-none select-none data-highlighted:text-foreground data-highlighted:not-data-[state=checked]:bg-state-hover data-highlighted:data-[state=checked]:border-primary-soft-foreground data-highlighted:data-[state=checked]:text-primary-soft-foreground data-disabled:pointer-events-none data-disabled:opacity-50"
+      )}
+    >
+      {icon}
+      <span className="truncate">{children}</span>
+    </DropdownMenuPrimitive.RadioItem>
   );
 }
 
