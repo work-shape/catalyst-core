@@ -39,6 +39,7 @@ import {
 import {
   ModelRouteFailedError,
   isModelProviderContinuationRejected,
+  isModelProviderImageRejected,
   withStorableToolInput,
   type ModelCompletion,
   type ModelMessage,
@@ -46,6 +47,7 @@ import {
   type ModelToolCall
 } from "@work-shape/catalyst-model-provider";
 import type { RunState } from "../run-state";
+import { omitAllModelInputImages } from "../model-input-image-budget";
 import { createSystemInstructions } from "../system-instructions";
 import {
   createAssistantFinalMetadata,
@@ -822,6 +824,8 @@ export class TurnLoop {
      * and the run has a fallback, the run switches to the fallback, once, for the rest of the run,
      * and sends the call there. The switch is a model switch: the request goes on from what a run
      * on the fallback would start from, without the continuation and reasoning of the other model.
+     * Where the provider cannot read an image of the request, the run goes on without the images
+     * it holds so far, each named in its place, and sends the call again.
      */
     const callModel = async (
       request: { tools?: ModelTool[]; withoutContinuation?: true } = {}
@@ -841,6 +845,21 @@ export class TurnLoop {
           setup.agentScope
         );
       } catch (error) {
+        if (isModelProviderImageRejected(error)) {
+          const withoutImages = omitAllModelInputImages(messages);
+          // A request without images is not refused for one; without any, the error stands.
+          if (withoutImages.omittedImageCount === 0) throw error;
+          this.options.logger?.warn(
+            {
+              type: "model_input.rejected_images_omitted",
+              runId,
+              omittedImageCount: withoutImages.omittedImageCount
+            },
+            "Model provider could not read an image; the run goes on without the request's images"
+          );
+          messages = withoutImages.messages;
+          return callModel(request);
+        }
         const to = model.fallback;
         if (!to || !(error instanceof ModelRouteFailedError)) throw error;
         const switched = {

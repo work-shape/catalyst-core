@@ -28,6 +28,17 @@ const VISUAL_CONTEXT_LOADED_HEADER = "[Visual context loaded]";
 // no room for them.
 const VISUAL_CONTEXT_NOT_LOADED_HEADER =
   "[Visual context not loaded: older images are not kept in model context. To see one again, repeat the tool call that produced it with the values below.]";
+// Stands where an image was that is not a whole image of its type, such as one cut off while it
+// was written. Loading it again loads the same bytes.
+const VISUAL_CONTEXT_UNREADABLE_HEADER =
+  "[Visual context not loaded: these files are not complete images, perhaps cut off while they were written. Create them again before you view them again.]";
+// Stands where the images were of a request the model provider refused for an image it could not
+// read. It does not say which, so every image of the request was left out.
+const VISUAL_CONTEXT_REJECTED_HEADER =
+  "[Visual context not loaded: the model provider could not read an image of this request, so its images were left out. A file that is broken has to be created again; the others can be viewed again with the values below.]";
+
+/** Why images are left out of a request. */
+export type ModelImageOmission = "no_room" | "unreadable" | "rejected";
 
 type ModelImagePart = Extract<ModelContentPart, { type: "image" }>;
 
@@ -61,13 +72,14 @@ export function summarizeModelVisibleArtifactsNotLoaded(
 }
 
 /**
- * The same content without the given images. A line in their place says what was left out: for
- * an image a tool loaded, the values to load it again with; for an image the user attached, that
- * it was too large, since no tool call brings it back.
+ * The same content without the given images. A line in their place says what was left out and
+ * why: for an image a tool loaded, the values to load it again with; for an image the user
+ * attached, why it was left out, since no tool call brings it back.
  */
 export function omitModelVisibleImages(
   content: ModelContent,
-  omitted: ReadonlySet<ModelImagePart>
+  omitted: ReadonlySet<ModelImagePart>,
+  reason: ModelImageOmission = "no_room"
 ): ModelContent {
   if (typeof content === "string" || omitted.size === 0) {
     return content;
@@ -94,15 +106,23 @@ export function omitModelVisibleImages(
     if (text.endsWith(VISUAL_CONTEXT_LOADED_HEADER)) {
       text = text.slice(0, -VISUAL_CONTEXT_LOADED_HEADER.length).trimEnd();
     }
-    notes.push(
-      [VISUAL_CONTEXT_NOT_LOADED_HEADER, ...reloadable.map((label) => `- ${label}`)].join("\n")
-    );
+    const header =
+      reason === "unreadable"
+        ? VISUAL_CONTEXT_UNREADABLE_HEADER
+        : reason === "rejected"
+          ? VISUAL_CONTEXT_REJECTED_HEADER
+          : VISUAL_CONTEXT_NOT_LOADED_HEADER;
+    notes.push([header, ...reloadable.map((label) => `- ${label}`)].join("\n"));
   }
   const other = images.filter((image) => image.source?.kind !== "tool_result");
   if (other.length > 0) {
     const names = other.flatMap((image) => (image.source ? [image.source.label] : []));
+    const why =
+      reason === "no_room"
+        ? "too large to include in the model input"
+        : "not readable as an image by the model";
     notes.push(
-      `[${other.length === 1 ? "1 image was" : `${other.length} images were`} too large to include in the model input and ${other.length === 1 ? "was" : "were"} left out${names.length > 0 ? `: ${names.join(", ")}` : ""}.]`
+      `[${other.length === 1 ? "1 image was" : `${other.length} images were`} ${why} and ${other.length === 1 ? "was" : "were"} left out${names.length > 0 ? `: ${names.join(", ")}` : ""}.]`
     );
   }
   const remaining = content.filter((part) => part.type === "image" && !omitted.has(part));

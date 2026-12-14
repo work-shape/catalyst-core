@@ -7,7 +7,11 @@ import {
   type ModelProviderConfig,
   type RuntimeCallContext
 } from "@work-shape/catalyst-core";
-import { modelContentImages, modelContentText } from "@work-shape/catalyst-model-provider";
+import {
+  ModelProviderError,
+  modelContentImages,
+  modelContentText
+} from "@work-shape/catalyst-model-provider";
 import { ToolRegistry } from "@work-shape/catalyst-tool-execution";
 import { defineTool } from "@work-shape/catalyst-tool-sdk";
 import { ModelUsageGovernance } from "@work-shape/catalyst-usage-governance";
@@ -26,7 +30,7 @@ describe("local agent runtime", () => {
     await f.runToEnd("And what about the signature?", []);
 
     // The second request of the first run answers the two tool calls of that run.
-    expect(f.imageSizes(1)).toEqual([8, 8]);
+    expect(f.imageSizes(1)).toEqual([64, 64]);
     expect(f.text(1)).toContain("[Visual context loaded]");
     // The next run carries no image and read none from storage.
     expect(f.imageSizes(2)).toEqual([]);
@@ -110,6 +114,29 @@ describe("local agent runtime", () => {
     expect(f.text(1)).not.toContain("[Visual context loaded]");
   });
 
+  it("leaves a page image cut off while it was written out of the request and goes on", async () => {
+    const f = await pageImageFixture("page-images-cut-off", { cutOffPages: [2] });
+
+    await f.runToEnd("Check pages one and two", [1, 2]);
+
+    expect(f.imageSizes(1)).toEqual([64]);
+    const text = f.text(1);
+    expect(text).toContain("[Visual context not loaded: these files are not complete images");
+    expect(text.slice(text.indexOf("not complete images"))).toContain("page: 2");
+  });
+
+  it("sends the request again without its images where the provider cannot read one", async () => {
+    const f = await pageImageFixture("page-images-rejected", { rejectImagesOnce: true });
+
+    await f.runToEnd("Check page one", [1]);
+
+    // The refused request held the page; the one sent again holds none and names it.
+    expect(f.imageSizes(1)).toEqual([64]);
+    expect(f.imageSizes(2)).toEqual([]);
+    expect(f.text(2)).toContain("the model provider could not read an image of this request");
+    expect(f.text(2)).toContain("artifactId: art_page_1");
+  });
+
   it("answers from a stored checkpoint whose later tool results held page images", async () => {
     const f = await pageImageFixture("page-images-checkpoint", { compactOnToolCalls: true });
 
@@ -136,7 +163,15 @@ describe("local agent runtime", () => {
  */
 async function pageImageFixture(
   name: string,
-  options: { imageBytes?: number; compactOnToolCalls?: boolean; attachedImages?: number } = {}
+  options: {
+    imageBytes?: number;
+    compactOnToolCalls?: boolean;
+    attachedImages?: number;
+    /** Pages whose stored image ends before its end marker, as one cut off while written. */
+    cutOffPages?: number[];
+    /** The provider refuses the first request with an image, as one it cannot read. */
+    rejectImagesOnce?: boolean;
+  } = {}
 ) {
   const clientInstanceId = asClientInstanceId(`${name}-client`);
   const context: RuntimeCallContext = {
@@ -171,6 +206,7 @@ async function pageImageFixture(
   const requests: Parameters<FakeModelProvider["complete"]>[0][] = [];
   let pagesToView: number[] = [];
   let artifactReads = 0;
+  let rejected = false;
   const runtime = new LocalAgentRuntime(
     withTestModelGateway({
       assetSource: createStaticConfigAssetSource({
@@ -195,6 +231,17 @@ async function pageImageFixture(
         async complete(request) {
           // The runtime goes on appending to the list it passed, so keep what this request held.
           requests.push({ ...request, messages: [...request.messages] });
+          const hasImages = request.messages.some(
+            (message) => modelContentImages(message.content).length > 0
+          );
+          if (options.rejectImagesOnce && hasImages && !rejected) {
+            rejected = true;
+            throw new ModelProviderError({
+              kind: "image_rejected",
+              status: 400,
+              message: "Model provider could not read an image in the request"
+            });
+          }
           const pages = pagesToView;
           pagesToView = [];
           if (pages.length === 0) {
@@ -244,14 +291,19 @@ async function pageImageFixture(
         };
       },
       artifactReader: {
-        async readArtifact() {
+        async readArtifact({ artifactId }) {
           artifactReads += 1;
-          return { bytes: new Uint8Array(options.imageBytes ?? 8), mimeType: "image/png" };
+          const image = pngOfSize(options.imageBytes ?? 64);
+          const cutOff = options.cutOffPages?.some((page) => artifactId === `art_page_${page}`);
+          return {
+            bytes: cutOff ? image.subarray(0, image.byteLength - 12) : image,
+            mimeType: "image/png"
+          };
         }
       },
       fileReader: {
         async readFile() {
-          return { bytes: new Uint8Array(options.imageBytes ?? 8), mimeType: "image/png" };
+          return { bytes: pngOfSize(options.imageBytes ?? 64), mimeType: "image/png" };
         }
       },
       usageGovernance: new ModelUsageGovernance({ store: store.usage, budget: {}, safeguards: {} })
@@ -304,7 +356,7 @@ async function pageImageFixture(
                       attachmentId: asConversationAttachmentId(`att_photo_${index + 1}`),
                       filename: `photo-${index + 1}.png`,
                       mimeType: "image/png",
-                      byteSize: options.imageBytes ?? 8,
+                      byteSize: options.imageBytes ?? 64,
                       status: "ready",
                       modelVisibility: { type: "image" as const, mimeType: "image/png" as const }
                     }))
@@ -322,4 +374,12 @@ async function pageImageFixture(
       }
     }
   };
+}
+
+/** Bytes of the given size that begin with the PNG signature and end with its IEND chunk. */
+function pngOfSize(size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  bytes.set([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82], size - 12);
+  return bytes;
 }

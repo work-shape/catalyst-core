@@ -1,9 +1,10 @@
 import {
+  isCompleteImageData,
   modelContentImages,
   type ModelContentPart,
   type ModelMessage
 } from "@work-shape/catalyst-model-provider";
-import { omitModelVisibleImages } from "./model-visible-artifacts";
+import { omitModelVisibleImages, type ModelImageOmission } from "./model-visible-artifacts";
 
 type ModelImagePart = Extract<ModelContentPart, { type: "image" }>;
 
@@ -20,7 +21,7 @@ type ModelImagePart = Extract<ModelContentPart, { type: "image" }>;
 // fit six times, and a run above about 22 viewed pages can still pass the provider's limit.
 export const MODEL_INPUT_IMAGES_MAX_BYTES = 32 * 1024 * 1024;
 
-export interface ModelInputImageBudgetResult {
+export interface ModelInputImagesResult {
   messages: ModelMessage[];
   /** How many images were left out of the request. */
   omittedImageCount: number;
@@ -34,7 +35,7 @@ export interface ModelInputImageBudgetResult {
 export function applyModelInputImageBudget(
   messages: ModelMessage[],
   maxBytes: number = MODEL_INPUT_IMAGES_MAX_BYTES
-): ModelInputImageBudgetResult {
+): ModelInputImagesResult {
   const newestUserIndex = messages.findLastIndex((message) => message.role === "user");
   const newestFirst = messages
     .flatMap((message, index) =>
@@ -57,13 +58,49 @@ export function applyModelInputImageBudget(
       remainingBytes -= image.data.byteLength;
     }
   }
+  return omitImages(messages, omitted, "no_room");
+}
+
+/**
+ * Leaves out every image that is not a whole image of the type it is declared as, such as a
+ * page image cut off while it was written: the model provider would refuse the whole request
+ * for it. A line in its place tells the model.
+ */
+export function omitUnreadableModelInputImages(messages: ModelMessage[]): ModelInputImagesResult {
+  const unreadable = new Set(
+    messages.flatMap((message) =>
+      modelContentImages(message.content).filter(
+        (image) => !isCompleteImageData(image.data, image.mimeType)
+      )
+    )
+  );
+  return omitImages(messages, unreadable, "unreadable");
+}
+
+/**
+ * Leaves out every image of a request the model provider refused for an image it could not
+ * read. It does not say which one, so none is sent again.
+ */
+export function omitAllModelInputImages(messages: ModelMessage[]): ModelInputImagesResult {
+  return omitImages(
+    messages,
+    new Set(messages.flatMap((message) => modelContentImages(message.content))),
+    "rejected"
+  );
+}
+
+function omitImages(
+  messages: ModelMessage[],
+  omitted: ReadonlySet<ModelImagePart>,
+  reason: ModelImageOmission
+): ModelInputImagesResult {
   if (omitted.size === 0) {
     return { messages, omittedImageCount: 0 };
   }
   return {
     messages: messages.map((message) => ({
       ...message,
-      content: omitModelVisibleImages(message.content, omitted)
+      content: omitModelVisibleImages(message.content, omitted, reason)
     })),
     omittedImageCount: omitted.size
   };

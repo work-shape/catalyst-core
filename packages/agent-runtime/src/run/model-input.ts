@@ -38,7 +38,8 @@ import {
 } from "../model-context-projection";
 import {
   applyModelInputImageBudget,
-  MODEL_INPUT_IMAGES_MAX_BYTES
+  MODEL_INPUT_IMAGES_MAX_BYTES,
+  omitUnreadableModelInputImages
 } from "../model-input-image-budget";
 import type { RunState } from "../run-state";
 import type { RunEvents } from "./run-events";
@@ -360,7 +361,19 @@ export class ModelInput {
             tool.name !== WEB_DOWNLOAD_TOOL_NAME
         )
       : tools;
-    const withinImageBudget = applyModelInputImageBudget(messages);
+    const readable = omitUnreadableModelInputImages(messages);
+    if (readable.omittedImageCount > 0) {
+      this.options.logger?.warn(
+        {
+          type: "model_input.unreadable_images_omitted",
+          runId,
+          conversationId: input.conversationId,
+          omittedImageCount: readable.omittedImageCount
+        },
+        "Images that are not complete left out of the model request"
+      );
+    }
+    const withinImageBudget = applyModelInputImageBudget(readable.messages);
     if (withinImageBudget.omittedImageCount > 0) {
       this.options.logger?.warn(
         {

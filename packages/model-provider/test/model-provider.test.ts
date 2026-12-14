@@ -1664,6 +1664,65 @@ describe("OpenAI-compatible model provider", () => {
     });
   });
 
+  it("names a request refused for an image the provider cannot read, and only one with images", async () => {
+    // The answer Azure OpenAI gives for image bytes it cannot read, with the generic code.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            error: {
+              message: "The image data you provided does not represent a valid image.",
+              type: "invalid_request_error",
+              param: "input",
+              code: "invalid_value"
+            }
+          },
+          { status: 400 }
+        )
+      )
+    );
+    const clientInstanceId = asClientInstanceId("client-test");
+    const context = {
+      clientInstanceId,
+      correlationId: "corr-test",
+      user: {
+        id: "user-test",
+        externalUserId: "user-test",
+        displayLabel: "User",
+        roles: ["user"],
+        permissionRefs: [],
+        clientInstanceId,
+        authSource: "test" as const
+      }
+    };
+    const provider = new OpenAiCompatibleChatProvider({
+      id: "azure-eu",
+      api: "responses",
+      model: "gpt-test",
+      baseUrl: "https://example.test/openai/v1",
+      apiKey: "test"
+    });
+    const send = (messages: ModelMessage[]) =>
+      provider
+        .complete({ providerId: "azure-eu", model: "gpt-test", messages, tools: [] }, context)
+        .catch((error: unknown) => error);
+
+    const withImage = await send([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "look" },
+          { type: "image", mimeType: "image/png", data: new Uint8Array([0x89, 0x50]) }
+        ]
+      }
+    ]);
+    const withoutImage = await send([{ role: "user", content: "look" }]);
+
+    expect(withImage).toMatchObject({ kind: "image_rejected", status: 400 });
+    expect(withoutImage).toMatchObject({ kind: "invalid_request", status: 400 });
+  });
+
   it("lets the deterministic provider make one call per step for a message of several", async () => {
     // A run of several steps for the e2e checks: each `/tool` line is the call of one step.
     const complete = (
