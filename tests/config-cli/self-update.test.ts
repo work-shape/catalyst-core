@@ -29,6 +29,7 @@ interface Fake {
   host: SelfUpdateHost;
   runs: { file: string; args: readonly string[]; againFrom?: string }[];
   errors: string[];
+  files: Record<string, string>;
 }
 
 function fake(overrides: Partial<SelfUpdateHost> & { files?: Record<string, string> } = {}): Fake {
@@ -42,7 +43,6 @@ function fake(overrides: Partial<SelfUpdateHost> & { files?: Record<string, stri
   const host: SelfUpdateHost = {
     argv: ["context", "--json"],
     env: {},
-    interactive: true,
     platform: "darwin",
     execPath: "/usr/local/bin/node",
     packageRoot: PACKAGE_ROOT,
@@ -66,13 +66,14 @@ function fake(overrides: Partial<SelfUpdateHost> & { files?: Record<string, stri
       }
       return { status: 3, stdout: "", stderr: "" };
     },
+    exclusive: (work) => work(),
     stderr: (text) => errors.push(text),
     exit: (code) => {
       throw new Exited(code);
     },
     ...overrides
   };
-  return { host, runs, errors };
+  return { host, runs, errors, files };
 }
 
 const mismatch = () => new CliVersionError("0.8.0-rc.30", "0.8.0-rc.31+build.7");
@@ -86,6 +87,7 @@ function instance(...versions: string[]) {
 }
 
 describe("CLI self-update", () => {
+  // No terminal: the way a coding agent runs the CLI.
   it("installs the instance's version where this CLI is installed and runs the command again once", () => {
     const { host, runs, errors } = fake();
     expect(() => updateToServerVersion(mismatch(), host)).toThrow(new Exited(3));
@@ -106,12 +108,22 @@ describe("CLI self-update", () => {
     // The command run again knows it is one, so it never updates a second time.
     expect(runs[2]?.againFrom).toBe("0.8.0-rc.30");
     expect(errors).toEqual([
-      "The instance runs 0.8.0-rc.31; installing @work-shape/catalyst-cli@0.8.0-rc.31 in place of 0.8.0-rc.30 and running the command again.\n"
+      "The instance runs 0.8.0-rc.31; updating @work-shape/catalyst-cli from 0.8.0-rc.30 to 0.8.0-rc.31 and running the command again.\n"
     ]);
   });
 
+  it("runs the command again without a second install when a command beside it installed the version", () => {
+    const { host, runs, files } = fake();
+    host.exclusive = (work) => {
+      // The other command finished its install while this one waited for the lock.
+      files[`${PACKAGE_ROOT}/package.json`] = JSON.stringify({ version: "0.8.0-rc.31" });
+      return work();
+    };
+    expect(() => updateToServerVersion(mismatch(), host)).toThrow(new Exited(3));
+    expect(runs.map(({ args }) => args.at(-1))).toEqual(["--global", "--json"]);
+  });
+
   it.each([
-    ["no terminal", { interactive: false }],
     ["CI", { env: { CI: "true" } }],
     ["the opt-out", { env: { CATALYST_NO_AUTO_UPDATE: "1" } }],
     ["the command run again", { env: { CATALYST_CLI_UPDATED_FROM: "0.8.0-rc.29" } }]
@@ -153,17 +165,19 @@ describe("CLI self-update", () => {
     );
   });
 
-  it("leaves a copy npm does not manage globally alone", () => {
+  it("names the same command run with the instance's version for a run of npx", () => {
     const { host, runs } = fake({
+      argv: ["context", "--from", "it's.json"],
       packageRoot: "/Users/a/.npm/_npx/1f2e/node_modules/@work-shape/catalyst-cli"
     });
-    expect(updateToServerVersion(mismatch(), host)).toBeInstanceOf(CliVersionError);
-    expect(runs.map(({ args }) => args.at(-1))).toEqual(["--global"]);
+    expect(updateToServerVersion(mismatch(), host).message).toBe(
+      "Catalyst CLI 0.8.0-rc.30 does not match server 0.8.0-rc.31+build.7; run: npx @work-shape/catalyst-cli@0.8.0-rc.31 context --from 'it'\\''s.json'"
+    );
+    expect(runs).toEqual([]);
   });
 
   it("names the project's own install command for a CLI a project installed", () => {
     const { host, runs } = fake({
-      interactive: false,
       packageRoot: "/work/site/node_modules/.pnpm/x/node_modules/@work-shape/catalyst-cli",
       files: { "/work/site/package.json": "{}", "/work/site/pnpm-lock.yaml": "" }
     });

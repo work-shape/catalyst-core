@@ -1,9 +1,22 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { posix, win32 } from "node:path";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { type ConfigCliEnv, environmentUpdatedFrom, readConfigCliEnv } from "./env";
+import { processStdinRead } from "./input";
 import { CliVersionError, older, releaseVersionOf } from "./instance-output";
 
 /** The package that is installed. Fixed: nothing the instance answers names another. */
@@ -22,8 +35,6 @@ export interface SelfUpdateHost {
   /** The arguments of the command, run again after the update. */
   argv: readonly string[];
   env: ConfigCliEnv;
-  /** Whether a person is at the terminal: standard input and standard error are both one. */
-  interactive: boolean;
   platform: NodeJS.Platform;
   execPath: string;
   /** The folder of the package this process runs from. */
@@ -38,6 +49,11 @@ export interface SelfUpdateHost {
    * again, on the terminal, told the version it was updated from.
    */
   run: (file: string, args: readonly string[], options: { againFrom?: string }) => Ran;
+  /**
+   * Runs the work while no other `catalyst` process updates this install: an agent often runs
+   * several commands at once, and two npm installs of one package at once can break it.
+   */
+  exclusive: <T>(work: () => T) => T;
   stderr: (text: string) => void;
   exit: (code: number) => never;
 }
@@ -46,10 +62,12 @@ function isSet(value: string | undefined): boolean {
   return value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
 }
 
-/** A person at a terminal, no CI, no opt-out, and not already the command run again. */
-function mayUpdateItself(env: ConfigCliEnv, interactive: boolean): boolean {
+/**
+ * No CI, no opt-out, and not already the command run again. With or without a terminal: most
+ * commands are run by a coding agent, which has none.
+ */
+function mayUpdateItself(env: ConfigCliEnv): boolean {
   return (
-    interactive &&
     !isSet(env.CATALYST_NO_AUTO_UPDATE) &&
     !isSet(env.CI) &&
     env.CATALYST_CLI_UPDATED_FROM === undefined
@@ -59,19 +77,34 @@ function mayUpdateItself(env: ConfigCliEnv, interactive: boolean): boolean {
 type Installation =
   | { kind: "project"; folder: string; command: string }
   | { kind: "pnpm-global"; command: string }
+  | { kind: "runner"; command: string }
   | { kind: "elsewhere" };
+
+/** An argument as a shell takes it back: quoted where it holds more than plain characters. */
+function shellArgument(argument: string, platform: NodeJS.Platform): string {
+  if (/^[A-Za-z0-9_./:=@%+,-]+$/u.test(argument)) return argument;
+  // PowerShell's single quotes double a quote inside; a POSIX shell closes and reopens them.
+  const quote = platform === "win32" ? "''" : "'\\''";
+  return `'${argument.replaceAll("'", quote)}'`;
+}
 
 /**
  * A CLI that a project installed: the folder before the first `node_modules` of its path holds
- * a `package.json` and is no npx or pnpm dlx cache. Answers the command that installs the
- * version there with the project's package manager.
+ * a `package.json`. Answers the command that installs the version there with the project's
+ * package manager. A run of npx or pnpm dlx has no install to update: it answers the same
+ * command run with the version.
  */
 function projectInstallation(host: SelfUpdateHost, version: string): Installation {
   const path = host.platform === "win32" ? win32 : posix;
   const parts = host.packageRoot.split(path.sep);
   const first = parts.indexOf("node_modules");
-  if (first <= 0 || parts.includes("_npx") || parts.includes("dlx")) return { kind: "elsewhere" };
   const spec = `${PACKAGE}@${version}`;
+  const runner = parts.includes("_npx") ? "npx" : parts.includes("dlx") ? "pnpm dlx" : undefined;
+  if (runner !== undefined) {
+    const args = host.argv.map((argument) => shellArgument(argument, host.platform));
+    return { kind: "runner", command: [runner, spec, ...args].join(" ") };
+  }
+  if (first <= 0) return { kind: "elsewhere" };
   // pnpm keeps its global packages in a project of its own: <pnpm home>/global/<n>/.
   if (parts[first - 2] === "global" && /^[0-9]+$/u.test(parts[first - 1] ?? "")) {
     return { kind: "pnpm-global", command: `pnpm add --global ${spec}` };
@@ -138,8 +171,9 @@ function installedVersion(host: SelfUpdateHost): { version?: string; bin?: strin
 /**
  * On a CLI that does not match its instance: installs the instance's version of the CLI where
  * this one is installed globally and runs the same command again, once, with one line saying
- * so. Answers the error to report where it did not: today's, or for a project's CLI the
- * project's install command.
+ * so, at a terminal or not. Answers the error to report where it did not: today's, for a
+ * project's CLI the project's install command, for a run of npx or pnpm dlx the same command
+ * run with the instance's version.
  */
 export function updateToServerVersion(
   mismatch: CliVersionError,
@@ -159,7 +193,7 @@ export function updateToServerVersion(
   }
   // Only ever forward: an older version on an instance's word stays the person's decision.
   if (!older(mismatch.cliVersion, version)) return mismatch;
-  if (!mayUpdateItself(host.env, host.interactive)) return mismatch;
+  if (!mayUpdateItself(host.env)) return mismatch;
   const npm = npmCommand(host);
   if (npm === undefined) return mismatch;
   const path = host.platform === "win32" ? win32 : posix;
@@ -180,28 +214,33 @@ export function updateToServerVersion(
   if (!ours) return mismatch;
 
   host.stderr(
-    `The instance runs ${version}; installing ${PACKAGE}@${version} in place of ${mismatch.cliVersion} and running the command again.\n`
+    `The instance runs ${version}; updating ${PACKAGE} from ${mismatch.cliVersion} to ${version} and running the command again.\n`
   );
-  const install = host.run(
-    npm.file,
-    [
-      ...npm.args,
-      "install",
-      "--global",
-      "--no-fund",
-      "--no-audit",
-      "--loglevel=error",
-      `${PACKAGE}@${version}`
-    ],
-    {}
-  );
-  const installed = installedVersion(host);
-  if (install.status !== 0 || installed.version !== version) {
-    host.stderr(
-      `Could not install ${PACKAGE}@${version}: ${lastErrorLine(`${install.stdout}\n${install.stderr}`)}\n`
+  const failure = host.exclusive(() => {
+    // A command run at the same time may have installed it while this one waited.
+    if (installedVersion(host).version === version) return undefined;
+    const install = host.run(
+      npm.file,
+      [
+        ...npm.args,
+        "install",
+        "--global",
+        "--no-fund",
+        "--no-audit",
+        "--loglevel=error",
+        `${PACKAGE}@${version}`
+      ],
+      {}
     );
+    return install.status === 0 && installedVersion(host).version === version
+      ? undefined
+      : lastErrorLine(`${install.stdout}\n${install.stderr}`);
+  });
+  if (failure !== undefined) {
+    host.stderr(`Could not install ${PACKAGE}@${version}: ${failure}\n`);
     return mismatch;
   }
+  const installed = installedVersion(host);
   const entry = path.resolve(host.packageRoot, installed.bin ?? "dist/index.js");
   if (!entry.startsWith(host.packageRoot + path.sep)) return mismatch;
   const again = host.run(host.execPath, [entry, ...host.argv], {
@@ -253,13 +292,16 @@ export function enableSelfUpdate(
 }
 
 function processHost(argv: readonly string[]): SelfUpdateHost {
+  const packageRoot = realpathSync(fileURLToPath(new URL("..", import.meta.url))).replace(
+    /[\\/]$/u,
+    ""
+  );
   return {
     argv,
     env: readConfigCliEnv(),
-    interactive: process.stdin.isTTY === true && process.stderr.isTTY === true,
     platform: process.platform,
     execPath: process.execPath,
-    packageRoot: realpathSync(fileURLToPath(new URL("..", import.meta.url))).replace(/[\\/]$/u, ""),
+    packageRoot,
     exists: existsSync,
     readText: (path) => {
       try {
@@ -277,11 +319,17 @@ function processHost(argv: readonly string[]): SelfUpdateHost {
       }
     },
     run: (file, args, options) => {
+      // Input the command read before its first request is gone: the command run again gets it.
+      const input = options.againFrom === undefined ? undefined : processStdinRead();
       const result = spawnSync(file, args, {
         shell: false,
         windowsHide: true,
         ...(options.againFrom !== undefined
-          ? { stdio: "inherit", env: environmentUpdatedFrom(options.againFrom) }
+          ? {
+              stdio: [input === undefined ? "inherit" : "pipe", "inherit", "inherit"],
+              ...(input === undefined ? {} : { input }),
+              env: environmentUpdatedFrom(options.againFrom)
+            }
           : { encoding: "utf8", timeout: INSTALL_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 })
       });
       return {
@@ -290,7 +338,62 @@ function processHost(argv: readonly string[]): SelfUpdateHost {
         stderr: typeof result.stderr === "string" ? result.stderr : ""
       };
     },
+    exclusive: (work) => {
+      const release = lockInstall(packageRoot);
+      try {
+        return work();
+      } finally {
+        release();
+      }
+    },
     stderr: (text) => process.stderr.write(text),
     exit: (code) => process.exit(code)
   };
+}
+
+function errorCode(error: unknown): unknown {
+  return error instanceof Error && "code" in error ? error.code : undefined;
+}
+
+function holderAlive(lock: string): boolean {
+  try {
+    if (Date.now() - statSync(lock).mtimeMs > INSTALL_TIMEOUT_MS) return false;
+    const pid = Number(readFileSync(lock, "utf8"));
+    if (!Number.isInteger(pid) || pid <= 0) return true;
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: the process lives, under another user.
+    return errorCode(error) === "EPERM";
+  }
+}
+
+/**
+ * Takes a lock file of this install in the temporary folder, waiting while a live process holds
+ * it; one whose process ended or that is older than an install may take is taken over. Past
+ * the longest wait the update goes ahead without it. Answers how to release it.
+ */
+function lockInstall(packageRoot: string): () => void {
+  const lock = join(
+    tmpdir(),
+    `catalyst-cli-update-${createHash("sha256").update(packageRoot).digest("hex").slice(0, 16)}.lock`
+  );
+  const deadline = Date.now() + INSTALL_TIMEOUT_MS + 30_000;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() < deadline) {
+    try {
+      const file = openSync(lock, "wx");
+      writeSync(file, String(process.pid));
+      closeSync(file);
+      return () => rmSync(lock, { force: true });
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") return () => undefined;
+      if (!holderAlive(lock)) {
+        rmSync(lock, { force: true });
+        continue;
+      }
+      Atomics.wait(pause, 0, 0, 250);
+    }
+  }
+  return () => undefined;
 }
