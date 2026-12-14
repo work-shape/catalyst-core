@@ -48,6 +48,7 @@ administration:
     allowAgentDeletion: false
     allowDefaultAgentChange: false
     allowSkillEditing: false
+    allowPersonalBuilding: false
 
 ui:
   clientName: Example Company

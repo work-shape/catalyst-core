@@ -38,7 +38,8 @@ export async function seedStandaloneAuth(
   const store = await createPlatformStore({
     secrets,
     poolSize: config.infrastructure.database.poolSize,
-    workflowEvents: false
+    workflowEvents: false,
+    personalBuilding: config.administration.agentConfiguration.allowPersonalBuilding
   });
 
   try {

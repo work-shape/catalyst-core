@@ -132,6 +132,7 @@ administration:
     allowAgentDeletion: true
     allowDefaultAgentChange: true
     allowSkillEditing: true
+    allowPersonalBuilding: true
     agentSkillChanges:
       enabled: true
       allowSkillCreation: true

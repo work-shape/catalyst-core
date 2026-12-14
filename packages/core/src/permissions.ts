@@ -158,6 +158,23 @@ export const WORKSPACE_MEMBER_ACTIONS = [
 ] as const satisfies readonly PlatformAction[];
 
 /**
+ * What a person holds in their own Personal Workspace where the instance lets everybody build
+ * there (PERSONAL-BUILD-1): their agents and skills, nothing else. It is a membership entry, so
+ * it is never handed on and never a grant row, and a covering deny still wins. Apps, Workflows,
+ * Data Stores and Connections stay with who holds them.
+ */
+export const PERSONAL_BUILD_ACTIONS = [
+  "agent.read",
+  "agent.write",
+  "agent.use",
+  "agent.publish",
+  "agent.delete",
+  "skill.read",
+  "skill.write",
+  "skill.delete"
+] as const satisfies readonly PlatformAction[];
+
+/**
  * The verbs each bundle of a workspace carries on every kind a workspace can own: Builder reads
  * and writes, Publisher publishes. Neither deletes on every kind.
  */
@@ -262,6 +279,12 @@ export interface PersistedAccess {
   storedRoleIds?: readonly string[];
   /** Only use is inherited from availability; settings, writes and secrets stay explicit. */
   availableAssets?: readonly { assetId: string; kind: WorkspaceUseAssetKind }[];
+  /**
+   * The holder's own Personal Workspace, present only where the instance lets every person
+   * build there (PERSONAL-BUILD-1). The evaluator reads it as `PERSONAL_BUILD_ACTIONS` on what
+   * that one workspace owns.
+   */
+  personalBuildWorkspaceId?: string;
 }
 
 export interface AccessStore {
@@ -428,6 +451,17 @@ export function listAccessEntries(holder: AccessHolder, persisted: PersistedAcce
         effect: "allow",
         scopeKind: "workspace",
         scopeId: workspaceId,
+        source: "membership"
+      });
+    }
+  }
+  if (holder.kind === "user" && persisted.personalBuildWorkspaceId !== undefined) {
+    for (const action of PERSONAL_BUILD_ACTIONS) {
+      entries.push({
+        action,
+        effect: "allow",
+        scopeKind: "workspace",
+        scopeId: persisted.personalBuildWorkspaceId,
         source: "membership"
       });
     }
