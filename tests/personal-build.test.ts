@@ -94,6 +94,8 @@ describe("a plain user with personal building on", () => {
   it("creates, writes, publishes and deletes an agent and a skill in their own Personal Workspace", async () => {
     const t = await setupAccessInstance(ON);
     const home = await homeOf(t, t.kai.id);
+    // The agent page's choosers read the instance's models and tools.
+    await t.expectOk(t.kai.id, "platform.references.get", {});
     expect((await put(t, t.kai.id, "kai-helper", home)).statusCode).toBe(200);
     expect(
       (await put(t, t.kai.id, "kai-helper", home, { instructions: "Help more." })).statusCode
@@ -207,6 +209,7 @@ describe("a plain user with personal building on", () => {
 
   it("holds nothing with the switch off", async () => {
     const t = await setupAccessInstance();
+    expect((await t.call(t.kai.id, "platform.references.get", {})).statusCode).toBe(403);
     const home = await homeOf(t, t.kai.id);
     expect(refusalOf(await put(t, t.kai.id, "kai-helper", home))).toMatchObject({
       status: 403,
