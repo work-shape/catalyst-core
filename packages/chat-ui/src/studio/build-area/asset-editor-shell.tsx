@@ -5,18 +5,14 @@ import {
   DisclosureContent,
   DisclosureTrigger,
   DropdownMenuItem,
-  FloatingControl,
   FormNotice,
   Page,
-  PageBar,
   PageFooter,
   PageHeader,
   PageLead,
   PageOutline,
   SaveBar,
   Section,
-  SegmentedControl,
-  SegmentedControlItem,
   type PageHeaderAction
 } from "@work-shape/catalyst-ui";
 import { DocsReference } from "../../shared/docs-links";
@@ -316,6 +312,36 @@ export function AssetEditorShell({
           // Publish is the one button beside "Chat": every other action of the page stands in
           // the "…" menu, the kind's first.
           primaryAction={primaryAction ?? actions.primaryAction}
+          // The language of the page's texts stays in the head, never over the texts.
+          choice={
+            missingTranslations === undefined
+              ? undefined
+              : {
+                  label: t("build.textsIn"),
+                  value: language,
+                  onValueChange: (next) =>
+                    setLanguage(
+                      ASSET_LANGUAGES.find((candidate) => candidate === next) ?? language
+                    ),
+                  options: ASSET_LANGUAGES.map((candidate) => {
+                    const missing = missingTranslations[candidate];
+                    return {
+                      value: candidate,
+                      label: t(
+                        candidate === "en" ? "configEnglishLanguage" : "configGermanLanguage"
+                      ),
+                      ...(candidate !== language && missing > 0 ? { count: missing } : {}),
+                      ...(missing > 0
+                        ? {
+                            title: t(missing === 1 ? "build.textMissing" : "build.textsMissing", {
+                              count: missing
+                            })
+                          }
+                        : {})
+                    };
+                  })
+                }
+          }
           menu={
             menuActions.length === 0 && !menu && !actions.menu ? undefined : (
               <>
@@ -390,52 +416,6 @@ export function AssetEditorShell({
           </Banner>
         )}
         {notices}
-        {missingTranslations ? (
-          // The switch stays under the head while the reader scrolls through the texts.
-          <PageBar>
-            {/* One control over the texts that scroll under it: the label leads the choice. */}
-            <FloatingControl
-              className="items-center gap-2 border py-0.5 pr-0.5 pl-3 shadow-control"
-              data-asset-language=""
-            >
-              <span className="text-caption font-medium text-muted-foreground" aria-hidden="true">
-                {t("build.textsIn")}
-              </span>
-              <SegmentedControl
-                size="sm"
-                label={t("build.textsIn")}
-                value={language}
-                onValueChange={(next) =>
-                  setLanguage(ASSET_LANGUAGES.find((candidate) => candidate === next) ?? language)
-                }
-              >
-                {ASSET_LANGUAGES.map((candidate) => (
-                  <SegmentedControlItem
-                    key={candidate}
-                    value={candidate}
-                    count={
-                      candidate !== language && missingTranslations[candidate] > 0
-                        ? missingTranslations[candidate]
-                        : undefined
-                    }
-                    title={
-                      missingTranslations[candidate] > 0
-                        ? t(
-                            missingTranslations[candidate] === 1
-                              ? "build.textMissing"
-                              : "build.textsMissing",
-                            { count: missingTranslations[candidate] }
-                          )
-                        : undefined
-                    }
-                  >
-                    {t(candidate === "en" ? "configEnglishLanguage" : "configGermanLanguage")}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            </FloatingControl>
-          </PageBar>
-        ) : null}
         <AssetLanguageProvider value={language}>
           {sections.map(renderSection)}
           {settings === undefined || settings.sections.length === 0 ? null : (

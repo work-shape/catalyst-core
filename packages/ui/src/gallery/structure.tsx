@@ -1,7 +1,6 @@
 import { ArrowLeft, Download, Maximize2, MessageSquare, Minimize2, Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "../actions/button";
-import { FloatingControl } from "../actions/floating-control";
 import { IconButton } from "../actions/icon-button";
 import { EmptyState } from "../feedback/empty-state";
 import { DropdownMenuItem } from "../overlays/dropdown-menu";
@@ -23,7 +22,7 @@ import {
   DisclosureTrigger,
   type DisclosureVariant
 } from "../structure/disclosure";
-import { Page, PageBar, PageFooter, type PageWidth } from "../structure/page";
+import { Page, PageFooter, type PageWidth } from "../structure/page";
 import { PageHeader, PageHeaderBack, PageHeaderShellAction } from "../structure/page-header";
 import { PageLead } from "../structure/page-lead";
 import { Section, type SectionLayout } from "../structure/section";
@@ -415,17 +414,12 @@ export const structureGallery: GalleryGroup = {
   entries: [
     {
       name: "Page",
-      components: ["Page", "PageFooter", "PageBar"],
+      components: ["Page", "PageFooter"],
       render: (text) => (
         <div className="grid gap-3">
           {/* A page that scrolls ends with the page-end space; with a footer the space is above it. */}
           <div className="h-56 overflow-y-auto rounded-lg border" data-gallery-sample="page-footer">
             <Page width="narrow">
-              <PageBar>
-                <FloatingControl className="border px-3 py-1 text-caption text-muted-foreground shadow-control">
-                  {text.pageBarPinned}
-                </FloatingControl>
-              </PageBar>
               <p className="min-h-64 rounded-md bg-muted px-3 py-2 text-caption text-muted-foreground">
                 {pageWidthLabel("narrow", text)}
               </p>

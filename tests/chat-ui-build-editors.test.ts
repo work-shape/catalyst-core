@@ -550,15 +550,11 @@ describe("texts per language", () => {
     expect(language(page("de"), "en")).toContain(">1<");
   });
 
-  // fix(studio): the switch scrolled away with a long page; then its row hid the texts under it.
-  it("keeps the switch reachable under the page's head, as a control the texts scroll under", () => {
-    const markup = page("en");
-    const bar = /<div([^>]*)><span([^>]*)><span[^>]*>Texts in<\/span>/u.exec(markup);
-    expect(bar?.[1]).toContain('data-page-bar=""');
-    expect(bar?.[1]).toMatch(/class="[^"]*\bsticky\b/u);
-    // Only the control has a ground: the row beside it shows the page.
-    expect(bar?.[1]).not.toMatch(/\bbg-/u);
-    expect(bar?.[2]).toMatch(/class="[^"]*\bbg-background\b/u);
+  // fix(studio): the switch scrolled away with a long page; pinned in the content it hid the texts.
+  it("keeps the switch in the page's head, which stays while the page scrolls", () => {
+    const head = /<header[^>]*data-page-head[^>]*>.*?<\/header>/su.exec(page("en"))?.[0] ?? "";
+    expect(head).toContain('aria-label="Texts in"');
+    expect(language(head, "de")).not.toBe("");
   });
 });
 

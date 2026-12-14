@@ -7,18 +7,15 @@ export function pageHead(from: Element): HTMLElement | null {
 
 /**
  * How much of the top of the scroll area stays covered while the `Page` that `from` stands in
- * scrolls: its pinned head and the `PageBar`s under it, as tall as they are on this screen. A
- * section scrolled to rests below them.
+ * scrolls: its pinned head, as tall as it is on this screen. A section scrolled to rests below
+ * it.
  */
 export function pagePinnedHeight(from: Element): number {
   const page = from.closest("[data-page]");
   if (!page) {
     return 0;
   }
-  return [...page.querySelectorAll("[data-page-head], [data-page-bar]")].reduce(
-    (height, pinned) => height + pinned.getBoundingClientRect().height,
-    0
-  );
+  return page.querySelector("[data-page-head]")?.getBoundingClientRect().height ?? 0;
 }
 
 /**
