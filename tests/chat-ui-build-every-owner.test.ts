@@ -121,6 +121,8 @@ async function mountSkills(
       const owners = ownersOf(url);
       reads.push(owners.join(","));
       const text = url.searchParams.get("text") ?? "";
+      // A search is read a moment later than the list it narrows, as over a network.
+      if (text) await new Promise((resolve) => setTimeout(resolve, 100));
       const items = [
         ...(owners.includes("instance") ? held.instance.map((name) => skill(name, undefined)) : []),
         ...(owners.includes("instance")
