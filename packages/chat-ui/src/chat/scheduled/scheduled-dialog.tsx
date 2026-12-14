@@ -17,7 +17,7 @@ import {
   type ScheduledStartInput
 } from "./scheduled-model";
 
-/** An agent the person may choose: the agents the open workspace offers. */
+/** An agent the person may choose: the agents the open workspace offers, and their own. */
 export interface ScheduledAgent {
   name: string;
   displayName: string;

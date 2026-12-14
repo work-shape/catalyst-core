@@ -3,6 +3,7 @@ import type { CheckName } from "../../shared/api/asset-writes";
 import type { BuildAssetStart } from "../build-area/build-asset-kind";
 import { requestBuildStart } from "../build-area/build-create-request";
 import { AGENTS_BUILD_PATH, buildRouteOfLocation } from "../../shared/build-route";
+import { showOwnerInStudio } from "../../shared/build-rights";
 import type { WorkspaceRoute } from "../../shared/routes";
 
 /** One agent as the instance answers it for the agent picker. */
@@ -14,6 +15,11 @@ export interface AgentCreation {
   mayChooseAll: boolean;
   /** Asks the instance whether a new agent could take the address, as it is typed. */
   checkName: CheckName;
+  /**
+   * The viewer creates agents in their own Personal Workspace alone: the new agent is made
+   * there, for them only.
+   */
+  ownWorkspaceId?: string;
 }
 
 /** How the list of the open workspace's agents stands. */
@@ -51,8 +57,11 @@ export function agentStudioRoute(agentName: string): WorkspaceRoute {
  */
 export function startNewAgent(
   showRoute: (route: WorkspaceRoute) => void,
-  start: BuildAssetStart
+  start: BuildAssetStart,
+  ownWorkspaceId?: string
 ): void {
+  // Studio writes a new asset to the owner it works in.
+  if (ownWorkspaceId !== undefined) showOwnerInStudio(ownWorkspaceId);
   requestBuildStart(AGENTS_BUILD_PATH, start);
   showRoute(agentsStudioRoute());
 }
