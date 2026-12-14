@@ -1,11 +1,12 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
+import { CONTRACT_REVISION, RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
 import {
   CliVersionError,
   enableSelfUpdate,
   instanceFetch,
+  noticeNewerSameContract,
   npmCommand,
   refreshWrittenSkills,
   releaseVersionOf,
@@ -28,11 +29,14 @@ class Exited extends Error {
 interface Fake {
   host: SelfUpdateHost;
   runs: { file: string; args: readonly string[]; againFrom?: string }[];
+  started: { args: readonly string[]; env: Record<string, string> }[];
   errors: string[];
+  files: Record<string, string>;
 }
 
 function fake(overrides: Partial<SelfUpdateHost> & { files?: Record<string, string> } = {}): Fake {
   const runs: Fake["runs"] = [];
+  const started: Fake["started"] = [];
   const errors: string[] = [];
   const files: Record<string, string> = {
     [NPM_CLI]: "",
@@ -42,7 +46,6 @@ function fake(overrides: Partial<SelfUpdateHost> & { files?: Record<string, stri
   const host: SelfUpdateHost = {
     argv: ["context", "--json"],
     env: {},
-    interactive: true,
     platform: "darwin",
     execPath: "/usr/local/bin/node",
     packageRoot: PACKAGE_ROOT,
@@ -66,26 +69,32 @@ function fake(overrides: Partial<SelfUpdateHost> & { files?: Record<string, stri
       }
       return { status: 3, stdout: "", stderr: "" };
     },
+    exclusive: (work) => work(),
+    startDetached: (_file, args, env) => started.push({ args, env }),
+    backgroundFailure: { read: () => undefined, write: () => undefined },
     stderr: (text) => errors.push(text),
     exit: (code) => {
       throw new Exited(code);
     },
     ...overrides
   };
-  return { host, runs, errors };
+  return { host, runs, started, errors, files };
 }
 
 const mismatch = () => new CliVersionError("0.8.0-rc.30", "0.8.0-rc.31+build.7");
 
-/** An instance whose answers name these versions in turn. */
+/** An instance whose answers name these versions in turn, and a contract revision. */
 function instance(...versions: string[]) {
   return instanceFetch(async () => {
     const version = versions.shift() ?? RELEASE_VERSION;
-    return new Response("{}", { headers: { "catalyst-server-version": version } });
+    return new Response("{}", {
+      headers: { "catalyst-server-version": version, "catalyst-contract-revision": "0" }
+    });
   });
 }
 
 describe("CLI self-update", () => {
+  // No terminal: the way a coding agent runs the CLI.
   it("installs the instance's version where this CLI is installed and runs the command again once", () => {
     const { host, runs, errors } = fake();
     expect(() => updateToServerVersion(mismatch(), host)).toThrow(new Exited(3));
@@ -99,6 +108,8 @@ describe("CLI self-update", () => {
         "--no-fund",
         "--no-audit",
         "--loglevel=error",
+        "--fetch-timeout=30000",
+        "--fetch-retries=1",
         "@work-shape/catalyst-cli@0.8.0-rc.31"
       ],
       ["/usr/local/bin/node", `${PACKAGE_ROOT}/dist/index.js`, "context", "--json"]
@@ -106,12 +117,22 @@ describe("CLI self-update", () => {
     // The command run again knows it is one, so it never updates a second time.
     expect(runs[2]?.againFrom).toBe("0.8.0-rc.30");
     expect(errors).toEqual([
-      "The instance runs 0.8.0-rc.31; installing @work-shape/catalyst-cli@0.8.0-rc.31 in place of 0.8.0-rc.30 and running the command again.\n"
+      "The instance runs 0.8.0-rc.31; updating @work-shape/catalyst-cli from 0.8.0-rc.30 to 0.8.0-rc.31 and running the command again.\n"
     ]);
   });
 
+  it("runs the command again without a second install when a command beside it installed the version", () => {
+    const { host, runs, files } = fake();
+    host.exclusive = (work) => {
+      // The other command finished its install while this one waited for the lock.
+      files[`${PACKAGE_ROOT}/package.json`] = JSON.stringify({ version: "0.8.0-rc.31" });
+      return work();
+    };
+    expect(() => updateToServerVersion(mismatch(), host)).toThrow(new Exited(3));
+    expect(runs.map(({ args }) => args.at(-1))).toEqual(["--global", "--json"]);
+  });
+
   it.each([
-    ["no terminal", { interactive: false }],
     ["CI", { env: { CI: "true" } }],
     ["the opt-out", { env: { CATALYST_NO_AUTO_UPDATE: "1" } }],
     ["the command run again", { env: { CATALYST_CLI_UPDATED_FROM: "0.8.0-rc.29" } }]
@@ -153,17 +174,19 @@ describe("CLI self-update", () => {
     );
   });
 
-  it("leaves a copy npm does not manage globally alone", () => {
+  it("names the same command run with the instance's version for a run of npx", () => {
     const { host, runs } = fake({
+      argv: ["context", "--from", "it's.json"],
       packageRoot: "/Users/a/.npm/_npx/1f2e/node_modules/@work-shape/catalyst-cli"
     });
-    expect(updateToServerVersion(mismatch(), host)).toBeInstanceOf(CliVersionError);
-    expect(runs.map(({ args }) => args.at(-1))).toEqual(["--global"]);
+    expect(updateToServerVersion(mismatch(), host).message).toBe(
+      "Catalyst CLI 0.8.0-rc.30 does not match server 0.8.0-rc.31+build.7; run: npx @work-shape/catalyst-cli@0.8.0-rc.31 context --from 'it'\\''s.json'"
+    );
+    expect(runs).toEqual([]);
   });
 
   it("names the project's own install command for a CLI a project installed", () => {
     const { host, runs } = fake({
-      interactive: false,
       packageRoot: "/work/site/node_modules/.pnpm/x/node_modules/@work-shape/catalyst-cli",
       files: { "/work/site/package.json": "{}", "/work/site/pnpm-lock.yaml": "" }
     });
@@ -216,6 +239,47 @@ describe("CLI self-update", () => {
     }
     expect(later.runs).toEqual([]);
     expect(later.errors).toEqual([]);
+  });
+
+  it("goes on against a newer release of its contract and updates in the background once", async () => {
+    const { host, runs, started, errors } = fake();
+    const off = enableSelfUpdate(host.argv, host);
+    const send = instanceFetch(async () => {
+      return new Response("{}", {
+        headers: {
+          "catalyst-server-version": "999.0.0",
+          "catalyst-contract-revision": String(CONTRACT_REVISION)
+        }
+      });
+    });
+    try {
+      expect((await send("https://instance.test/api/v1/context")).status).toBe(200);
+      expect((await send("https://instance.test/api/v1/assets")).status).toBe(200);
+    } finally {
+      off();
+    }
+    expect(errors).toEqual([
+      `The instance runs 999.0.0; this CLI ${RELEASE_VERSION} still works with it; updating @work-shape/catalyst-cli to 999.0.0 in the background.\n`
+    ]);
+    expect(started).toEqual([
+      {
+        args: [`${PACKAGE_ROOT}/dist/index.js`],
+        env: { CATALYST_CLI_BACKGROUND_UPDATE: "999.0.0" }
+      }
+    ]);
+    // Only the check that this is the global install ran; the install is the other process's.
+    expect(runs.map(({ args }) => args.at(-1))).toEqual(["--global"]);
+  });
+
+  it("names the command instead of trying again once the background update failed", () => {
+    const { host, started, errors } = fake();
+    host.backgroundFailure.read = (version) =>
+      version === "999.0.0" ? "npm error code EACCES" : undefined;
+    noticeNewerSameContract("0.8.0-rc.30", "999.0.0", host);
+    expect(errors).toEqual([
+      "The instance runs 999.0.0; this CLI 0.8.0-rc.30 still works with it; updating it failed (npm error code EACCES); to update run: npm install --global @work-shape/catalyst-cli@999.0.0\n"
+    ]);
+    expect(started).toEqual([]);
   });
 
   it("never installs an older version than the one installed", () => {

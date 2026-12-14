@@ -1,4 +1,4 @@
-import { RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
+import { CONTRACT_REVISION, RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
 export { skillSecretWarnings } from "./asset-kinds/skill-secret-warnings";
 import { registerWorkflowUnpublishRoute } from "./workflows/workflow-unpublish";
 import { registerScheduledStartRoutes } from "./routes/scheduled-start-routes";
@@ -274,6 +274,8 @@ export async function createChatServer(
   // Available even when authentication or response parsing fails in an outside CLI.
   app.addHook("onRequest", async (_request, reply) => {
     void reply.header("catalyst-server-version", RELEASE_VERSION);
+    // A CLI of an older release of the same revision keeps working instead of stopping.
+    void reply.header("catalyst-contract-revision", String(CONTRACT_REVISION));
   });
 
   await app.register(cors, {
