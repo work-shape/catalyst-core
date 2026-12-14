@@ -41,10 +41,7 @@ export function registerPlatformRoutes(route: Route, options: ChatServerOptions)
   });
 
   // A right in one's own workspace that no grant row carries counts too (PERSONAL-BUILD-1).
-  async function requireReferenceReader(
-    caller: Parameters<typeof usableActions>[1],
-    what: string
-  ) {
+  async function requireReferenceReader(caller: Parameters<typeof usableActions>[1], what: string) {
     if (
       usableActions(options, caller).length === 0 &&
       readActionsOnSingleAssets(options, caller).length === 0 &&

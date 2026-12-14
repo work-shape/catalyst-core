@@ -126,7 +126,9 @@ export async function holdsActionInOwnWorkspace(
     clientInstanceId: options.clientInstanceId,
     userId: asUserId(caller.actor.id)
   });
-  return own.some((workspace) => actionsOn(options, caller, { workspaceId: workspace.id }).length > 0);
+  return own.some(
+    (workspace) => actionsOn(options, caller, { workspaceId: workspace.id }).length > 0
+  );
 }
 
 /**
