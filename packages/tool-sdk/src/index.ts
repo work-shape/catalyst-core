@@ -36,6 +36,13 @@ export interface ToolDefinition<TInput = unknown, TOutput = unknown> extends Too
    * a person; one that declares none counts as `irreversible`.
    */
   changeClass?: OperationChangeClass;
+  /**
+   * Set on a changing tool whose change stays with the person a call acts for, such as one that
+   * writes only the calling conversation's own files and sends nothing anywhere. In a chat only
+   * that person reads, the personal data the chat holds does not make its call ask first.
+   * Never set on a tool that reaches anything other people see or an outside host.
+   */
+  reachesOwnOnly?: true;
   inputSchema: z.ZodType<TInput>;
   outputSchema?: z.ZodType<TOutput>;
   inputJsonSchema?: JsonObject;

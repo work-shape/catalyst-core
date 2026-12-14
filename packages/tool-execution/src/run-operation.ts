@@ -11,6 +11,7 @@ import {
   operationDenialError,
   recordsAllowedCalls,
   type ActorAccess,
+  type AlwaysAllowWithheld,
   type GuardrailAnswerRef,
   type JsonObject,
   type NewOperationRun,
@@ -545,6 +546,7 @@ async function admit(context: RunContext, surface: OperationAuthorization): Prom
   }
   const { policy, approvalAskedBy } = guarded;
   const offers = "offersAlwaysAllow" in guarded && guarded.offersAlwaysAllow === true;
+  const withheld = "alwaysAllowWithheld" in guarded ? guarded.alwaysAllowWithheld : undefined;
   // What the person is shown of the guardrails where the call waits (GR-3).
   const shown = guarded.shown ?? [];
   // A call of a test run resolves `confirm` as its tester's own call when their start was the
@@ -628,7 +630,7 @@ async function admit(context: RunContext, surface: OperationAuthorization): Prom
       ending:
         policy.deliver === "inbox"
           ? await holdInInbox(context, policy, offers, shown)
-          : await holdForConfirmation(context, offers, shown)
+          : await holdForConfirmation(context, offers, shown, withheld)
     };
   }
   if (policy.next === "await_approval") {
@@ -726,7 +728,9 @@ async function holdForConfirmation(
   /** Its person may answer "Always allow" (OP-6). */
   offersAlwaysAllow: boolean,
   /** The guardrails the card shows beside the call (GR-3). */
-  guardrails: readonly GuardrailAnswerRef[]
+  guardrails: readonly GuardrailAnswerRef[],
+  /** Why the card offers no "Always allow", where it says it. */
+  withheld?: AlwaysAllowWithheld
 ): Promise<OperationEnding> {
   const { run, definition, call, now } = context;
   // A read that records only its refusals has no run that could wait.
@@ -760,6 +764,7 @@ async function holdForConfirmation(
       ...(simulation === undefined ? {} : { simulation }),
       inputHash: run.inputHash,
       ...(offersAlwaysAllow ? { alwaysAllow: true as const } : {}),
+      ...(withheld ? { alwaysAllowWithheld: withheld } : {}),
       ...(guardrails.length > 0 ? { guardrails: [...guardrails] } : {})
     },
     run: pending

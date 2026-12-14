@@ -458,6 +458,14 @@ export function ToolDecisionCardView({
                 ? t("confirm.allowedBeforeOnce")
                 : t("confirm.allowedBefore", { count: allowedBefore })}
             </p>
+          ) : decision.alwaysAllowWithheld === "personal_data" && !offersAlwaysAllow ? (
+            // Where the suggestion would stand: why this is allowed once only (CS-9b).
+            <p
+              className="text-caption text-muted-foreground"
+              data-testid="tool-decision-always-allow-withheld"
+            >
+              {t("confirm.onceForPersonalData")}
+            </p>
           ) : null}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {declining ? (

@@ -264,6 +264,15 @@ interface OperationDefinitionBase<Input, Output> {
   /** Personal connection calls retain metadata only, including while waiting. */
   personalConnection?: true;
   /**
+   * Set on a changing operation whose change stays with the person a call acts for: it reaches
+   * only the calling conversation's own files, or that person's own account through their own
+   * personal Connection, and it sends nothing to anyone else. In a chat only that person reads,
+   * the personal data the chat holds raises no floor on its call, so the admin's `allow` and
+   * the person's "Always allow" hold (CS-9b; Felix, 2026-12-14). Never set on an `outward`
+   * change.
+   */
+  reachesOwnOnly?: true;
+  /**
    * A workspace mailbox's operation (CONN-ACCESS-1): its calls retain metadata only, as a
    * personal Connection's do, and it is a team resource where it is available, so a call marks
    * no chat and leaves web access on.

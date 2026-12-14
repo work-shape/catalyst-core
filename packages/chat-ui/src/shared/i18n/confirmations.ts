@@ -15,6 +15,8 @@ export const confirmations = defineTranslations({
     "confirm.allowedBefore": "You have allowed this {count} times before. Always allow?",
     "confirm.alwaysAllowRefused":
       "Always allow is no longer available for this action. Allow or deny it this once.",
+    "confirm.onceForPersonalData":
+      "Can only be allowed once: this chat holds data from your personal connections, and others can see where this goes.",
     "confirm.description":
       "Choose for each action whether your agents ask you first. This applies to your own conversations and scheduled runs, never to other people's or to Workflows. Your administrator's settings still apply.",
     "confirm.actions": "Actions",
@@ -40,6 +42,8 @@ export const confirmations = defineTranslations({
     "confirm.allowedBefore": "Du hast das schon {count}× erlaubt. Immer erlauben?",
     "confirm.alwaysAllowRefused":
       "Immer erlauben ist für diese Aktion nicht mehr verfügbar. Erlaube oder lehne sie dieses eine Mal ab.",
+    "confirm.onceForPersonalData":
+      "Nur einmal erlaubbar, weil dieser Chat Daten aus deinen persönlichen Verbindungen enthält und das Ziel für andere sichtbar ist.",
     "confirm.description":
       "Wähle für jede Aktion, ob deine Agenten dich vorher fragen. Das gilt für deine eigenen Unterhaltungen und geplanten Ausführungen, nie für die anderer Personen oder für Workflows. Die Einstellungen deines Administrators gelten weiter.",
     "confirm.actions": "Aktionen",

@@ -76,6 +76,8 @@ export function workspaceHtmlToPdfTool(
     group: "files",
     icon: "file",
     effect: "changing",
+    // It changes only the conversation's own files and sends nothing (CS-9b).
+    reachesOwnOnly: true,
     // Runs on the agent's own call, like workspace.write_file and workspace.promote_artifact.
     permission: { mode: "allow" },
     description: [

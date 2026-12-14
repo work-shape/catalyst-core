@@ -141,6 +141,12 @@ export interface RunOperationDeps {
     /** Includes a subagent's root conversation. Rechecked whenever policy is resolved. */
     personalConversation?(id: ConversationId, runId?: AgentRunId): Promise<boolean>;
     /**
+     * Whether nobody but `userId` reads the conversation, by its root chat. A call of an
+     * operation that `reachesOwnOnly` takes no personal-data floor only where it answers true.
+     * Without it, or where it cannot be read, the floor holds.
+     */
+    readOnlyBy?(id: ConversationId, userId: string): Promise<boolean>;
+    /**
      * Whether the agent run holds a private part (SPC-3): a call there that needs another
      * person's approval is refused, since its payload would show them the data.
      */

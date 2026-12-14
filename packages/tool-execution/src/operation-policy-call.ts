@@ -8,6 +8,7 @@ import {
   mayAlwaysAllow,
   offersAlwaysAllow,
   type ActorAccess,
+  type AlwaysAllowWithheld,
   type OperationApproval,
   type OperationCall,
   type OperationRun,
@@ -45,31 +46,31 @@ export interface OperationPolicyContext {
 // What the policy asks of one call: what it is resolved from, and what the guardrails of the
 // call's before-events add to it.
 
-/** What the policy is resolved from for this call, before a guardrail answered. */
-async function policyInputOf(context: OperationPolicyContext): Promise<PolicyInput> {
+/**
+ * What the policy is resolved from for this call, before a guardrail answered. Where the
+ * personal data of the conversation raised the floor, `withoutPersonalFloor` is the same input
+ * without it, so the card can say that this floor is why "Always allow" is not offered.
+ */
+async function policyInputOf(
+  context: OperationPolicyContext
+): Promise<{ input: PolicyInput; withoutPersonalFloor?: PolicyInput }> {
   const { definition, call, resource, deps, runtime } = context;
-  let callFloor = await definition.policyFloorOf?.(
+  const callFloor = await definition.policyFloorOf?.(
     call.origin,
     call.input,
     call.actor,
     call.workspaceId
   );
-  if (
-    call.origin.kind === "agent" &&
-    definition.effect === "changing" &&
-    !definition.personalConnection &&
-    (await deps.policy.personalConversation?.(call.origin.conversationId, call.origin.agentRunId))
-  ) {
-    callFloor = stricterPolicy("confirm", callFloor);
-  }
+  const personalFloor = await personalDataFloor(context);
   const workerCall =
     call.origin.kind === "agent" && runtime.runFence?.runId === call.origin.agentRunId;
   const person = await personOf(context);
-  return {
-    definition:
-      callFloor === undefined
-        ? definition
-        : { ...definition, policyFloor: stricterPolicy(callFloor, definition.policyFloor) },
+  const withFloor = (floor: PolicyValue | undefined): PolicyInput["definition"] =>
+    floor === undefined
+      ? definition
+      : { ...definition, policyFloor: stricterPolicy(floor, definition.policyFloor) };
+  const input: PolicyInput = {
+    definition: withFloor(personalFloor ? stricterPolicy(personalFloor, callFloor) : callFloor),
     origin: call.origin,
     instanceDefaults: deps.policy.instanceDefaults,
     centralSettings: await deps.policy.centralSettings(),
@@ -108,6 +109,38 @@ async function policyInputOf(context: OperationPolicyContext): Promise<PolicyInp
       (workerCall && runtime.unattended === true && runtime.subagent !== true) ||
       (call.origin.kind === "cli" && call.origin.unattended === true)
   };
+  return personalFloor
+    ? { input, withoutPersonalFloor: { ...input, definition: withFloor(callFloor) } }
+    : { input };
+}
+
+/**
+ * The floor the personal data of a conversation raises on an agent's changing call (CS-9b,
+ * CS-9d): once a personal Connection ran there, a change is at least `confirm`, so no admin's
+ * `allow` and no "Always allow" lets it carry that data to other people or outside unasked.
+ * A change that stays with the person (`reachesOwnOnly`: the chat's own files, the person's own
+ * Connection) takes none in a chat only that person reads (Felix, 2026-12-14). A read that
+ * cannot be made keeps the floor.
+ */
+async function personalDataFloor(
+  context: OperationPolicyContext
+): Promise<PolicyValue | undefined> {
+  const { definition, call, deps } = context;
+  if (call.origin.kind !== "agent" || definition.effect !== "changing") return undefined;
+  const { conversationId, agentRunId } = call.origin;
+  if (!(await deps.policy.personalConversation?.(conversationId, agentRunId))) return undefined;
+  if (
+    definition.reachesOwnOnly === true &&
+    definition.changeClass !== "outward" &&
+    call.actor !== undefined &&
+    !isAuthenticatedServicePrincipal(call.actor) &&
+    (await deps.policy
+      .readOnlyBy?.(conversationId, getSubjectUserId(call.actor))
+      .catch(() => false)) === true
+  ) {
+    return undefined;
+  }
+  return "confirm";
 }
 
 /**
@@ -163,6 +196,8 @@ export async function resolveGuardedPolicy(context: OperationPolicyContext): Pro
       policy: PolicyResolution;
       approvalAskedBy?: GuardrailNamed;
       offersAlwaysAllow?: true;
+      /** Why the card offers no "Always allow" where only the personal-data floor holds it. */
+      alwaysAllowWithheld?: AlwaysAllowWithheld;
       /** The answers the person is shown where the call waits (GR-3). */
       shown?: GuardrailAnswerRef[];
       /**
@@ -174,7 +209,7 @@ export async function resolveGuardedPolicy(context: OperationPolicyContext): Pro
   | { denial: OperationDenial; policy: PolicyResolution }
 > {
   const { definition } = context;
-  const policyInput = await policyInputOf(context);
+  const { input: policyInput, withoutPersonalFloor } = await policyInputOf(context);
   const before = resolvePolicy(policyInput);
   if (before.next === "refuse")
     return { denial: policyDenial(before, definition.name), policy: before };
@@ -200,10 +235,16 @@ export async function resolveGuardedPolicy(context: OperationPolicyContext): Pro
     // The card offers "Always allow" only where it would let this call run: the admin
     // permits it and no floor, guardrail or approval would still hold the call.
     const offers = offersAlwaysAllow({ ...policyInput, guardrailOutcome }, policy);
+    const withheld =
+      !offers &&
+      policy.next === "await_confirmation" &&
+      withoutPersonalFloor !== undefined &&
+      personalFloorWithholds({ ...withoutPersonalFloor, guardrailOutcome });
     return {
       policy,
       ...(asking ? { approvalAskedBy: asking } : {}),
       ...(offers ? { offersAlwaysAllow: true as const } : {}),
+      ...(withheld ? { alwaysAllowWithheld: "personal_data" as const } : {}),
       ...(guardrailOutcome === "require_approval" ? { guardrailAsked: true as const } : {}),
       ...withShown
     };
@@ -219,6 +260,15 @@ export async function resolveGuardedPolicy(context: OperationPolicyContext): Pro
           )
         : policyDenial(policy, definition.name)
   };
+}
+
+/**
+ * Whether the personal-data floor is what holds a waiting call to one confirmation: without it
+ * the call would run, or its card would offer "Always allow".
+ */
+function personalFloorWithholds(withoutFloor: PolicyInput): boolean {
+  const resolution = resolvePolicy(withoutFloor);
+  return resolution.next === "run" || offersAlwaysAllow(withoutFloor, resolution);
 }
 
 /**

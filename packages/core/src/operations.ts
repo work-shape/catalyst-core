@@ -17,7 +17,7 @@ import type { OperationDenial } from "./operation-denial";
 import type { StructuredResultPublication } from "./structured-result";
 import type { ISODateString } from "./time";
 import type { ToolExecutionRequest, ToolExecutionResult } from "./tool-execution";
-import type { ToolDecisionWait } from "./agent-run-resume";
+import type { AlwaysAllowWithheld, ToolDecisionWait } from "./agent-run-resume";
 
 export { IDEMPOTENCY_KEY_MAX_LENGTH, type OperationEffect };
 export type { OperationDraftContext } from "./identity";
@@ -230,6 +230,8 @@ export type OperationResult<TOutput = unknown> =
       approvalRequestId?: string;
       /** Its person may answer "Always allow" (OP-6): see `offersAlwaysAllow` of the run. */
       alwaysAllow?: true;
+      /** Why "Always allow" is not offered, where the card says it. */
+      alwaysAllowWithheld?: AlwaysAllowWithheld;
       /** The guardrails that warned on the call, or will ask for an approval after it (GR-3). */
       guardrails?: GuardrailAnswerRef[];
     }

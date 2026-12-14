@@ -269,6 +269,15 @@ describe("Always allow on the confirmation card (OP-6)", () => {
     expect(view(waiting, 2)).not.toContain('data-testid="tool-decision-suggestion"');
   });
 
+  it("says why it is allowed once only where the chat's personal data holds it (CS-9b)", () => {
+    const withheld: ToolDecision = { ...waiting, alwaysAllowWithheld: "personal_data" };
+    const shown = text(renderView(withheld));
+    expect(shown).toContain("Allow Deny");
+    expect(shown).not.toContain("Always allow");
+    expect(shown).toContain("Can only be allowed once");
+    expect(text(renderView(waiting))).not.toContain("Can only be allowed once");
+  });
+
   it("is left out in an embedding host's session, which the server refuses it", () => {
     const shown = text(
       inLocale(

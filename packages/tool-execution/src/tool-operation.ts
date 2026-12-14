@@ -149,6 +149,7 @@ export function toolOperation(
   return {
     ...toolOperationPolicy(tool),
     ...(tool.effect === "changing" && tool.changeClass ? { changeClass: tool.changeClass } : {}),
+    ...(tool.effect === "changing" && tool.reachesOwnOnly ? { reachesOwnOnly: true as const } : {}),
     // Every call of a tool is recorded, a reading one too: the run holds the tool's usage and
     // is the trace of what the agent did.
     ...(tool.effect === "reading" ? { recordsEveryCall: true } : {}),
@@ -543,6 +544,9 @@ export function createToolOperationRunner(
             : {}),
           ...(result.status === "pending_confirmation" && result.alwaysAllow
             ? { alwaysAllow: true as const }
+            : {}),
+          ...(result.status === "pending_confirmation" && result.alwaysAllowWithheld
+            ? { alwaysAllowWithheld: result.alwaysAllowWithheld }
             : {}),
           ...(result.guardrails?.length ? { guardrails: result.guardrails } : {}),
           expiresAt: result.expiresAt
