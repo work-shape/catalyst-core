@@ -213,7 +213,7 @@ describe("an agent of Only me in its owner's own chats", () => {
     }
   });
 
-  it("is refused in a chat the team reads, to another member, to its owner's key and for a scheduled prompt", async () => {
+  it("is refused in a chat the team reads, to another member, to its owner's key and for another member's scheduled prompt", async () => {
     const { t, team, chat, start, marked } = await setup();
     const shared = await chat(t.kai.id, team);
     expect(shared.visibility).toBe("workspace");
@@ -247,9 +247,9 @@ describe("an agent of Only me in its owner's own chats", () => {
     expect(started.statusCode, started.body).toBe(404);
     expect(await marked(own.id)).toBe(false);
 
-    // A scheduled prompt.
+    // Another member's scheduled prompt. Its owner schedules it (personal-build.test.ts).
     await t.expectRefused(
-      t.kai.id,
+      t.lena.id,
       "scheduled_starts.create",
       {
         payload: {

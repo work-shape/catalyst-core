@@ -23,7 +23,8 @@ import type { ChatServerOptions } from "../types";
 import {
   agentUseRefusalIn,
   callerAccess,
-  getWorkspaceAssetSnapshot
+  getWorkspaceAssetSnapshot,
+  ownAgents
 } from "../workspaces/agent-availability";
 import { checkChatInput } from "./chat-input-check";
 
@@ -105,6 +106,23 @@ export function createScheduledPromptHandler(options: ChatServerOptions, now: ()
         workspaceBefore && ownerBefore && ownerAccess
           ? await getWorkspaceAssetSnapshot(options, workspaceBefore, ownerAccess)
           : undefined;
+      // One of the owner's own agents ("Only me") runs in the scheduled chat, which only they
+      // read; the chat is marked personal as it is made, as a chat that chooses one is.
+      const ownAgent =
+        ownerBefore &&
+        ownerAccess &&
+        assets &&
+        !assets.agents.some((agent) => agent.name === previous.agentName)
+          ? (
+              await ownAgents(
+                options,
+                { user: scheduledOwner(ownerBefore), access: ownerAccess },
+                previous.agentName
+              )
+            ).length > 0
+          : false;
+      const offered =
+        ownAgent || (assets?.agents.some((agent) => agent.name === previous.agentName) ?? false);
       if (
         workspaceBefore &&
         ownerAccess &&
@@ -127,7 +145,7 @@ export function createScheduledPromptHandler(options: ChatServerOptions, now: ()
         ownerBefore?.status === "active" &&
         workspaceBefore &&
         (job.payload.manual || previous.state === "active") &&
-        assets?.agents.some((agent) => agent.name === previous.agentName)
+        offered
           ? await promptBlocked(options, {
               messageId,
               start: previous,
@@ -199,8 +217,7 @@ export function createScheduledPromptHandler(options: ChatServerOptions, now: ()
           if (!owner || owner.status !== "active") history.reason = "owner_unavailable";
           else if (!workspace || !member) history.reason = "workspace_unavailable";
           else {
-            if (!assets?.agents.some((agent) => agent.name === start.agentName))
-              history.reason = "agent_unavailable";
+            if (!offered) history.reason = "agent_unavailable";
             else if (blocked) history.reason = "guardrail_blocked";
             else {
               const user = scheduledOwner(owner);
@@ -215,6 +232,13 @@ export function createScheduledPromptHandler(options: ChatServerOptions, now: ()
                   moment.getTime() + options.config.retention.conversationDays * 86_400_000
                 ).toISOString()
               });
+              if (ownAgent)
+                await tx.conversations.markPersonalData({
+                  clientInstanceId: options.clientInstanceId,
+                  conversationId: conversation.id,
+                  userId: owner.id,
+                  at: moment.toISOString()
+                });
               const prepared = await tx.agentRuns.prepareConversationRunStart({
                 clientInstanceId: options.clientInstanceId,
                 conversationId: conversation.id,

@@ -25,6 +25,7 @@ import { ConversationWorkflow } from "./conversation-service";
 import {
   callerAccess,
   getWorkspaceAssetSnapshot,
+  ownAgents,
   requireAgentUse
 } from "../workspaces/agent-availability";
 import { scheduledOwner, scheduledPromptJob, schedulePromptJob } from "./scheduled-start-job";
@@ -103,7 +104,8 @@ export class ScheduledStartsWorkflow {
 
   /**
    * A prompt is made for an agent its owner may use in the workspace: available there, and
-   * `agent.use` where the agent is limited to it (AGENT-USE-1).
+   * `agent.use` where the agent is limited to it (AGENT-USE-1), or one of the owner's own agents
+   * ("Only me"), which a scheduled chat may run because only its owner reads it.
    */
   async requireAgent(
     caller: { user: AuthenticatedUser; access: ActorAccess; correlationId: string },
@@ -123,7 +125,10 @@ export class ScheduledStartsWorkflow {
     if (!member)
       throw new AppError("NOT_FOUND", "This workspace is not available for your scheduled prompts");
     const assets = await getWorkspaceAssetSnapshot(this.options, workspace, access);
-    if (!assets.agents.some((agent) => agent.name === agentName)) {
+    if (
+      !assets.agents.some((agent) => agent.name === agentName) &&
+      (await ownAgents(this.options, { user, access }, agentName)).length === 0
+    ) {
       await requireAgentUse(this.options, {
         actor: user,
         access,
