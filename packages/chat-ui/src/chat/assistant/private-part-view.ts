@@ -143,8 +143,11 @@ export function withPrivatePartsApart(messages: UIMessage[]): UIMessage[] {
   });
 }
 
-/** An empty system row: the thread shows nothing for it. */
-function separator(beforeId: string): UIMessage {
+/**
+ * An empty system row: the thread shows nothing for it. It keeps the assistant messages on
+ * either side apart, which assistant-ui would join into one.
+ */
+export function separator(beforeId: string): UIMessage {
   return {
     id: `${beforeId}:apart`,
     role: "system",

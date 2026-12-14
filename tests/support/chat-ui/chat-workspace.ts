@@ -86,3 +86,4 @@ export {
 } from "../../../packages/chat-ui/src/chat/workspace/workspace-chat-state";
 export { runNoticeOf } from "../../../packages/chat-ui/src/chat/workspace/chat-model-run-stream";
 export { createChatSend } from "../../../packages/chat-ui/src/chat/workspace/chat-model-send";
+export { withStreamedRun } from "../../../packages/chat-ui/src/chat/workspace/chat-model-conversation-list";

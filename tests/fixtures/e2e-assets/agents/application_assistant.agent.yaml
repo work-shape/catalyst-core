@@ -8,6 +8,7 @@ toolNames:
   - demo.workflow_summary
   - demo.weather_forecast
   - show_view
+  - run_agent
   - read_skill
   - propose_skill_change
   - e2e.record_note
