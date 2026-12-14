@@ -368,13 +368,10 @@ export function useBuildSource(): BuildSource {
           ? { owners: buildOwnersValue(rights) }
           : undefined;
       const owner: { workspaceId?: string; owners?: string } = every ?? inScope(kind);
+      const ownerKey =
+        owner.owners === undefined ? (owner.workspaceId ?? "") : `every:${owner.owners}`;
       const query = useInfiniteQuery({
-        queryKey: keys.assetList(
-          kind,
-          owner.owners === undefined ? (owner.workspaceId ?? "") : `every:${owner.owners}`,
-          text,
-          locale
-        ),
+        queryKey: keys.assetList(kind, ownerKey, text, locale),
         queryFn: ({ pageParam, signal }) =>
           client.assets.list({
             params: { kind },
@@ -388,7 +385,15 @@ export function useBuildSource(): BuildSource {
             signal
           }),
         initialPageParam: undefined as string | undefined,
-        getNextPageParam: (page) => page.nextCursor
+        getNextPageParam: (page) => page.nextCursor,
+        // While a new search is read the list keeps the rows it shows, its search box and an
+        // open section included, instead of a skeleton in their place. Another kind or owner
+        // starts empty: its old rows would be someone else's.
+        placeholderData: (previous, previousQuery) =>
+          previousQuery !== undefined &&
+          sameListBesidesText(previousQuery.queryKey, keys.assetList(kind, ownerKey, text, locale))
+            ? previous
+            : undefined
       });
       return {
         rows: query.data?.pages.flatMap((page) => page.items),
@@ -564,4 +569,13 @@ async function made<Output>(
           () => []
         );
   throw new PendingApprovalError(approverNames);
+}
+
+/** Whether two list keys name the same kind, owner and language, whatever their texts. */
+function sameListBesidesText(previous: readonly unknown[], next: readonly unknown[]): boolean {
+  const textAt = next.length - 2;
+  return (
+    previous.length === next.length &&
+    next.every((part, index) => index === textAt || part === previous[index])
+  );
 }
