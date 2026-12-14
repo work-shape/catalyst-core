@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
+import { CONTRACT_REVISION, RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
 import { cliCompatibilityError, runCli } from "@work-shape/catalyst-cli";
 import { createTemporaryDirectory, writeMinimalManifest } from "../support/config-cli";
 
@@ -60,6 +60,13 @@ describe("CLI/server compatibility", () => {
     expect(cliCompatibilityError(RELEASE_VERSION, `${RELEASE_VERSION}+build.1`)).toBeUndefined();
     expect(cliCompatibilityError("0.8.0-rc.1", "0.8.0-rc.2")).toBeInstanceOf(Error);
     expect(cliCompatibilityError("0.8.0", "0.8.1")).toBeInstanceOf(Error);
+    // A newer server of the CLI's contract revision is accepted; an older one never.
+    const revision = String(CONTRACT_REVISION);
+    expect(cliCompatibilityError("0.8.0-rc.1", "0.8.0-rc.2", revision)).toBeUndefined();
+    expect(cliCompatibilityError("0.8.0-rc.2", "0.8.0-rc.1", revision)).toBeInstanceOf(Error);
+    expect(
+      cliCompatibilityError("0.8.0-rc.1", "0.8.0-rc.2", String(CONTRACT_REVISION + 1))
+    ).toBeInstanceOf(Error);
     expect(cliCompatibilityError("0.8.0", "not a version; secret")).toMatchObject({
       message: expect.not.stringContaining("secret")
     });

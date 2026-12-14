@@ -37,6 +37,7 @@
       "./openapi.json": "./openapi.json"
     }
   },
+  "catalystContractRevision": 1,
   "scripts": {
     "build": "tsx --conditions=development scripts/write-openapi.ts --lint && tsup src/index.ts --format esm --dts",
     "check:contract": "tsx --conditions=development scripts/check-contract.ts",
