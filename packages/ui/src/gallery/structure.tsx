@@ -1,6 +1,7 @@
 import { ArrowLeft, Download, Maximize2, MessageSquare, Minimize2, Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "../actions/button";
+import { FloatingControl } from "../actions/floating-control";
 import { IconButton } from "../actions/icon-button";
 import { EmptyState } from "../feedback/empty-state";
 import { DropdownMenuItem } from "../overlays/dropdown-menu";
@@ -420,7 +421,11 @@ export const structureGallery: GalleryGroup = {
           {/* A page that scrolls ends with the page-end space; with a footer the space is above it. */}
           <div className="h-56 overflow-y-auto rounded-lg border" data-gallery-sample="page-footer">
             <Page width="narrow">
-              <PageBar className="text-caption text-muted-foreground">{text.pageBarPinned}</PageBar>
+              <PageBar>
+                <FloatingControl className="border px-3 py-1 text-caption text-muted-foreground shadow-control">
+                  {text.pageBarPinned}
+                </FloatingControl>
+              </PageBar>
               <p className="min-h-64 rounded-md bg-muted px-3 py-2 text-caption text-muted-foreground">
                 {pageWidthLabel("narrow", text)}
               </p>

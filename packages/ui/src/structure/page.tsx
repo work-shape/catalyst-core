@@ -210,10 +210,14 @@ export function PageFooter({
 }
 
 /**
- * A row of the content that stays reachable while the `Page` scrolls, such as the switch of the
- * language its texts are shown in. It is pinned directly below the page's detail head, as tall
- * as the head is on this screen, and goes no further than the element it stands in, so it
- * never adds to the scrolling at the page's end. A section scrolled to rests below it.
+ * A control of the content that stays reachable while the `Page` scrolls, such as the switch of
+ * the language its texts are shown in. It is pinned directly below the page's detail head, as
+ * tall as the head is on this screen, at the end of the content column, and goes no further
+ * than the element it stands in, so it never adds to the scrolling at the page's end.
+ *
+ * The row itself has no ground: the content scrolls under it up to the head and stays visible
+ * and clickable beside the control. The control brings its own opaque ground, a
+ * `FloatingControl`.
  */
 export function PageBar({ className, ...props }: Omit<ComponentProps<"div">, "ref">) {
   const ref = useRef<HTMLDivElement>(null);
@@ -224,7 +228,7 @@ export function PageBar({ className, ...props }: Omit<ComponentProps<"div">, "re
       data-page-bar=""
       className={cn(
         // Under the head's layer; the token stands in until the head is measured.
-        "sticky top-(--page-bar-top,var(--layout-header)) z-[calc(var(--layer-sticky-header)-1)] bg-background py-2",
+        "pointer-events-none sticky top-(--page-bar-top,var(--layout-header)) z-[calc(var(--layer-sticky-header)-1)] flex justify-end py-2 *:pointer-events-auto",
         className
       )}
       {...props}

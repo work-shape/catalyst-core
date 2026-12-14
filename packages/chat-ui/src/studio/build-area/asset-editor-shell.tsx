@@ -5,6 +5,7 @@ import {
   DisclosureContent,
   DisclosureTrigger,
   DropdownMenuItem,
+  FloatingControl,
   FormNotice,
   Page,
   PageBar,
@@ -391,40 +392,48 @@ export function AssetEditorShell({
         {notices}
         {missingTranslations ? (
           // The switch stays under the head while the reader scrolls through the texts.
-          <PageBar className="flex flex-wrap items-center justify-end gap-2">
-            <span className="text-label text-muted-foreground">{t("build.textsIn")}</span>
-            <SegmentedControl
-              size="sm"
-              label={t("build.textsIn")}
-              value={language}
-              onValueChange={(next) =>
-                setLanguage(ASSET_LANGUAGES.find((candidate) => candidate === next) ?? language)
-              }
+          <PageBar>
+            {/* One control over the texts that scroll under it: the label leads the choice. */}
+            <FloatingControl
+              className="items-center gap-2 border py-0.5 pr-0.5 pl-3 shadow-control"
+              data-asset-language=""
             >
-              {ASSET_LANGUAGES.map((candidate) => (
-                <SegmentedControlItem
-                  key={candidate}
-                  value={candidate}
-                  count={
-                    candidate !== language && missingTranslations[candidate] > 0
-                      ? missingTranslations[candidate]
-                      : undefined
-                  }
-                  title={
-                    missingTranslations[candidate] > 0
-                      ? t(
-                          missingTranslations[candidate] === 1
-                            ? "build.textMissing"
-                            : "build.textsMissing",
-                          { count: missingTranslations[candidate] }
-                        )
-                      : undefined
-                  }
-                >
-                  {t(candidate === "en" ? "configEnglishLanguage" : "configGermanLanguage")}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
+              <span className="text-caption font-medium text-muted-foreground" aria-hidden="true">
+                {t("build.textsIn")}
+              </span>
+              <SegmentedControl
+                size="sm"
+                label={t("build.textsIn")}
+                value={language}
+                onValueChange={(next) =>
+                  setLanguage(ASSET_LANGUAGES.find((candidate) => candidate === next) ?? language)
+                }
+              >
+                {ASSET_LANGUAGES.map((candidate) => (
+                  <SegmentedControlItem
+                    key={candidate}
+                    value={candidate}
+                    count={
+                      candidate !== language && missingTranslations[candidate] > 0
+                        ? missingTranslations[candidate]
+                        : undefined
+                    }
+                    title={
+                      missingTranslations[candidate] > 0
+                        ? t(
+                            missingTranslations[candidate] === 1
+                              ? "build.textMissing"
+                              : "build.textsMissing",
+                            { count: missingTranslations[candidate] }
+                          )
+                        : undefined
+                    }
+                  >
+                    {t(candidate === "en" ? "configEnglishLanguage" : "configGermanLanguage")}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            </FloatingControl>
           </PageBar>
         ) : null}
         <AssetLanguageProvider value={language}>
