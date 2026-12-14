@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   Archive,
   Bot,
   ChevronDown,
@@ -6,6 +7,7 @@ import {
   Copy,
   Ellipsis,
   Link,
+  List as ListIcon,
   Lock,
   Pencil,
   Play,
@@ -29,6 +31,8 @@ import { Drawer, type DrawerSide } from "../overlays/drawer";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
+  DropdownMenuChoice,
+  DropdownMenuChoiceItem,
   DropdownMenuContent,
   DropdownMenuCopyItem,
   DropdownMenuGroup,
@@ -369,6 +373,7 @@ function CommandPaletteSample({ text }: { text: GalleryText }) {
 function DropdownMenuSamples({ text }: { text: GalleryText }) {
   const [showDrafts, setShowDrafts] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
+  const [panel, setPanel] = useState("preview");
   return (
     <Samples>
       <DropdownMenu>
@@ -436,6 +441,19 @@ function DropdownMenuSamples({ text }: { text: GalleryText }) {
               {text.menuShowArchived}
             </DropdownMenuCheckboxItem>
           </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuChoice
+            label={text.segmentPreviewLabel}
+            value={panel}
+            onValueChange={setPanel}
+          >
+            <DropdownMenuChoiceItem value="preview" icon={<AppWindow aria-hidden="true" />}>
+              {text.segmentPreview}
+            </DropdownMenuChoiceItem>
+            <DropdownMenuChoiceItem value="files" icon={<ListIcon aria-hidden="true" />}>
+              {text.segmentFiles}
+            </DropdownMenuChoiceItem>
+          </DropdownMenuChoice>
         </DropdownMenuContent>
       </DropdownMenu>
     </Samples>
@@ -865,6 +883,8 @@ export const overlaysGallery: GalleryGroup = {
         "DropdownMenuItem",
         "DropdownMenuCopyItem",
         "DropdownMenuCheckboxItem",
+        "DropdownMenuChoice",
+        "DropdownMenuChoiceItem",
         "DropdownMenuSeparator"
       ],
       render: (text) => <DropdownMenuSamples text={text} />

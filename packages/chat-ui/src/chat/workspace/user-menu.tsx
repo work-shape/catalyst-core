@@ -3,15 +3,19 @@ import {
   Languages,
   LogOut,
   MessageSquareText,
+  Monitor,
   Moon,
   Sun,
-  UserRound
+  UserRound,
+  type LucideIcon
 } from "lucide-react";
 import type { ApiUser } from "@work-shape/catalyst-api-client";
 import {
   Avatar,
   Button,
   DropdownMenu,
+  DropdownMenuChoice,
+  DropdownMenuChoiceItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -21,36 +25,46 @@ import {
   useSidebarCollapsed
 } from "@work-shape/catalyst-ui";
 import type { PlatformIdentity } from "../../admin/control-plane/control-plane-model";
-import { useTranslation } from "../../shared/i18n";
-import type { ResolvedThemeMode } from "../../shared/theme";
+import { useTranslation, type TranslationKey } from "../../shared/i18n";
+import type { ThemeModePreference } from "../../shared/theme";
+
+const themeChoices: readonly {
+  value: ThemeModePreference;
+  labelKey: TranslationKey;
+  Icon: LucideIcon;
+}[] = [
+  { value: "light", labelKey: "settings.themeLight", Icon: Sun },
+  { value: "dark", labelKey: "settings.themeDark", Icon: Moon },
+  { value: "system", labelKey: "settings.themeSystem", Icon: Monitor }
+];
 
 /**
  * The account menu in the rail's footer: who is signed in, the ways to the user's own Settings
- * pages, the theme switch, general feedback, the way to the documentation and sign out. It
+ * pages, the theme choice (the one of Language and appearance), general feedback, the way to the documentation and sign out. It
  * opens upward, and to the side of the collapsed rail.
  */
 export function UserMenu({
   user,
   signingOut,
-  themeMode,
+  themePreference,
   platform,
   docsUrl,
   onOpenProfile,
   onOpenLanguageAppearance,
-  onToggleTheme,
+  onSelectThemePreference,
   onSendFeedback,
   onSignOut
 }: {
   user: ApiUser | undefined;
   signingOut: boolean;
-  themeMode: ResolvedThemeMode;
+  themePreference: ThemeModePreference;
   /** The instance and its release, named at the foot of the menu once the instance answered. */
   platform?: PlatformIdentity;
   /** Where the instance's documentation is read. Without it the menu has no such item. */
   docsUrl?: string;
   onOpenProfile: () => void;
   onOpenLanguageAppearance: () => void;
-  onToggleTheme: () => void;
+  onSelectThemePreference: (preference: ThemeModePreference) => void;
   /** Opens general feedback. Without it, as with the module off, the menu has no such item. */
   onSendFeedback?: (() => void) | undefined;
   onSignOut: () => void;
@@ -99,12 +113,22 @@ export function UserMenu({
           >
             {t("settings.languageAppearance")}
           </DropdownMenuItem>
-          <DropdownMenuItem
-            icon={themeMode === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-            onSelect={onToggleTheme}
+          <DropdownMenuChoice
+            label={t("settings.theme")}
+            value={themePreference}
+            onValueChange={(value) => {
+              const next = themeChoices.find((choice) => choice.value === value);
+              if (next) {
+                onSelectThemePreference(next.value);
+              }
+            }}
           >
-            {t(themeMode === "dark" ? "switchToLightTheme" : "switchToDarkTheme")}
-          </DropdownMenuItem>
+            {themeChoices.map(({ value, labelKey, Icon }) => (
+              <DropdownMenuChoiceItem key={value} value={value} icon={<Icon aria-hidden="true" />}>
+                {t(labelKey)}
+              </DropdownMenuChoiceItem>
+            ))}
+          </DropdownMenuChoice>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         {onSendFeedback ? (

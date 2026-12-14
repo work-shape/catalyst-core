@@ -12,6 +12,8 @@ export { FormDialog, type FormDialogProps } from "./form-dialog";
 export {
   DropdownMenu,
   DropdownMenuCheckboxItem,
+  DropdownMenuChoice,
+  DropdownMenuChoiceItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuCopyItem,
@@ -19,6 +21,8 @@ export {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   type DropdownMenuCheckboxItemProps,
+  type DropdownMenuChoiceItemProps,
+  type DropdownMenuChoiceProps,
   type DropdownMenuContentProps,
   type DropdownMenuGroupProps,
   type DropdownMenuCopyItemProps,

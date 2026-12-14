@@ -557,7 +557,7 @@ function ChatWorkspaceContent({
     <UserMenu
       user={model.auth.user}
       signingOut={model.auth.signingOut}
-      themeMode={themeMode}
+      themePreference={model.config.themePreference}
       platform={model.controlPlane.platform}
       docsUrl={model.config.config.ui.docsUrl}
       onOpenProfile={() => {
@@ -568,7 +568,7 @@ function ChatWorkspaceContent({
         model.chrome.closeSidebarDrawer();
         model.auth.openSettings("language-appearance");
       }}
-      onToggleTheme={model.config.toggleTheme}
+      onSelectThemePreference={model.config.selectThemePreference}
       onSendFeedback={
         generalFeedbackOffered(model.config.config)
           ? () => {
