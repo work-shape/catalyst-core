@@ -17,7 +17,7 @@ it("shows and hides the password without sending the form", async () => {
     root.render(
       createElement(
         UiRoot,
-        { labels: uiLabelsDe },
+        { labels: uiLabelsDe, mode: "light" },
         createElement(
           "form",
           { onSubmit },
