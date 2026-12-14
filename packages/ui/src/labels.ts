@@ -63,6 +63,9 @@ export interface UiLabels {
   copied: string;
   /** Beside the switch of a `CodeFile` that breaks long lines. */
   wrapLines: string;
+  /** The button of a `PasswordInput`, while the password is hidden and while it shows. */
+  passwordShow: string;
+  passwordHide: string;
   showMore: string;
   showLess: string;
   expand: string;
@@ -226,6 +229,8 @@ export const uiLabelsEn: UiLabels = {
   copy: "Copy",
   copied: "Copied",
   wrapLines: "Wrap lines",
+  passwordShow: "Show password",
+  passwordHide: "Hide password",
   showMore: "Show more",
   showLess: "Show less",
   expand: "Expand",
@@ -355,6 +360,8 @@ export const uiLabelsDe: UiLabels = {
   copy: "Kopieren",
   copied: "Kopiert",
   wrapLines: "Zeilen umbrechen",
+  passwordShow: "Passwort anzeigen",
+  passwordHide: "Passwort verbergen",
   showMore: "Mehr anzeigen",
   showLess: "Weniger anzeigen",
   expand: "Aufklappen",

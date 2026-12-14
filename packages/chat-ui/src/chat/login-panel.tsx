@@ -16,7 +16,9 @@ import {
   CardTitle,
   Checkbox,
   cn,
+  Field,
   Input,
+  PasswordInput,
   UiRoot
 } from "@work-shape/catalyst-ui";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -341,15 +343,14 @@ export function LoginPanel({
               </label>
             ) : null}
             {mode !== "requestReset" && mode !== "secondFactor" ? (
-              <label className="grid gap-1.5 text-sm font-medium">
-                <span>{mode === "setPassword" ? t("newPassword") : t("password")}</span>
-                <Input
+              // A Field, not a wrapping label: the show button must stay out of the field's name.
+              <Field label={mode === "setPassword" ? t("newPassword") : t("password")}>
+                <PasswordInput
                   autoComplete={mode === "setPassword" ? "new-password" : "current-password"}
-                  type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                 />
-              </label>
+              </Field>
             ) : null}
             {mode === "setPassword" && password.length > 0 && password.length < 8 ? (
               <p className="text-sm text-muted-foreground">{t("newPasswordTooShort")}</p>

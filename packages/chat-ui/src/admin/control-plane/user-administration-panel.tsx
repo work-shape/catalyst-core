@@ -31,7 +31,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  readOf
+  readOf,
+  PasswordInput
 } from "@work-shape/catalyst-ui";
 import {
   DEFAULT_ROWS_PER_PAGE,
@@ -50,7 +51,7 @@ import {
   type UserStatusFilter
 } from "./user-administration-model";
 import { UserDetail } from "./user-administration-detail";
-import { CreateUserFields, MaskedPasswordInput } from "./user-administration-fields";
+import { CreateUserFields } from "./user-administration-fields";
 import { Field, FormNotice, StatusBadge, UserAvatar } from "./user-administration-primitives";
 import { UserPermissionOverview } from "./user-permission-overview";
 import { useTranslation } from "../../shared/i18n";
@@ -574,7 +575,8 @@ function CreateUserDialog({
               hint={t("settings.userInitialPasswordShownOnce")}
             >
               <div className="flex gap-2">
-                <MaskedPasswordInput
+                <PasswordInput
+                  className="font-mono"
                   readOnly
                   value={createdResult.password}
                   onFocus={(event) => event.currentTarget.select()}

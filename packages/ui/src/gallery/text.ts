@@ -91,6 +91,8 @@ export interface GalleryText
   renameField: string;
   searchPlaceholder: string;
   invalidValue: string;
+  password: string;
+  passwordSample: string;
   instructions: string;
   instructionsSample: string;
   codeSample: string;
@@ -366,6 +368,8 @@ export const galleryText: Record<GalleryLanguage, GalleryText> = {
     renameField: "New name",
     searchPlaceholder: "Search agents",
     invalidValue: "Not a valid name",
+    password: "Password",
+    passwordSample: "correct horse battery",
     instructions: "Instructions",
     instructionsSample: "Answer briefly and name your sources.",
     codeSample: "name: support-assistant\nmodel: default",
@@ -680,6 +684,8 @@ export const galleryText: Record<GalleryLanguage, GalleryText> = {
     renameField: "Neuer Name",
     searchPlaceholder: "Agenten suchen",
     invalidValue: "Kein gültiger Name",
+    password: "Passwort",
+    passwordSample: "korrekt Pferd Batterie",
     instructions: "Anweisungen",
     instructionsSample: "Antworte kurz und nenne deine Quellen.",
     codeSample: "name: support-assistent\nmodel: default",

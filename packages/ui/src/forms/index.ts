@@ -14,6 +14,7 @@ export {
   type TextareaProps,
   type TextareaVariant
 } from "./input";
+export { PasswordInput, type PasswordInputProps } from "./password-input";
 export {
   NameWithAddress,
   addressOf,
