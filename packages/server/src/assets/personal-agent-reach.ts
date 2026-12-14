@@ -56,7 +56,15 @@ export async function personalAgentReachRefusal(
   }
   const storedBindings = new Set(bindingsOf(stored));
   const added = bindingsOf(agent).filter((id) => !storedBindings.has(id));
-  if (added.length === 0) return undefined;
+  // A provider named without a binding runs the agent on that provider's model, so it is a
+  // model choice like a binding: one the person already runs on, or the instance's default.
+  const defaultProvider = options.configAssets.validationRefs.modelProviderIds[0];
+  const provider = agent.modelProviderId;
+  const addsProvider =
+    provider !== undefined &&
+    provider !== defaultProvider &&
+    provider !== readDefinitionField(stored, "modelProviderId");
+  if (added.length === 0 && !addsProvider) return undefined;
   if (
     access.authorize("agent_models.manage", { kind: "agent", workspaceId: workspace.id }).allowed
   ) {
@@ -69,12 +77,23 @@ export async function personalAgentReachRefusal(
   );
   const usable = new Set(offered.agents.flatMap((candidate) => bindingsOf(candidate)));
   const modelBindingId = added.find((id) => !usable.has(id));
-  return modelBindingId === undefined
-    ? undefined
-    : new AppError("FORBIDDEN", `You may not use the model binding '${modelBindingId}' yourself`, {
-        reason: "model_not_usable",
-        modelBindingId
-      });
+  if (modelBindingId !== undefined) {
+    return new AppError(
+      "FORBIDDEN",
+      `You may not use the model binding '${modelBindingId}' yourself`,
+      { reason: "model_not_usable", modelBindingId }
+    );
+  }
+  if (
+    addsProvider &&
+    !offered.agents.some((candidate) => (candidate.modelProviderId ?? defaultProvider) === provider)
+  ) {
+    return new AppError("FORBIDDEN", `You may not use the model provider '${provider}' yourself`, {
+      reason: "model_not_usable",
+      modelProviderId: provider
+    });
+  }
+  return undefined;
 }
 
 /**

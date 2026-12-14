@@ -185,7 +185,14 @@ describe("a plain user with personal building on", () => {
   });
 
   it("gives their agent no model binding they cannot use themselves", async () => {
-    const t = await setupAccessInstance({ ...ON, storedAssetSource: true });
+    const t = await setupAccessInstance({
+      ...ON,
+      storedAssetSource: true,
+      models: {
+        local: { provider: "deterministic", model: "local" },
+        second: { provider: "deterministic", model: "second" }
+      }
+    });
     const home = await homeOf(t, t.kai.id);
     // What is offered to Kai in his Personal Workspace runs on `plain`; nothing on `other`.
     const bound = (modelBindingId: string) => ({ modelProviderId: undefined, modelBindingId });
@@ -203,6 +210,14 @@ describe("a plain user with personal building on", () => {
         details: { reason: "model_not_usable", modelBindingId: "other" }
       });
     }
+    // A provider named without a binding is a model choice too.
+    expect(
+      refusalOf(await put(t, t.kai.id, "kai-provider", home, { modelProviderId: "second" }))
+    ).toEqual({
+      status: 403,
+      code: "FORBIDDEN",
+      details: { reason: "model_not_usable", modelProviderId: "second" }
+    });
     // Who manages models picks any binding.
     expect((await put(t, t.root.id, "kai-other", home, bound("other"))).statusCode).toBe(200);
   });
