@@ -110,6 +110,14 @@ describe("execution workspace source attachments", () => {
           fileId: attachment.fileId
         });
         expect(new TextDecoder().decode(source.bytes)).toBe(content);
+        // A Connection that files it elsewhere reads the same bytes in pieces.
+        const streamed = await handler.streamConversationFile?.({
+          conversationId,
+          fileId: attachment.fileId
+        });
+        const pieces: Uint8Array[] = [];
+        for await (const piece of required(streamed).stream()) pieces.push(piece);
+        expect(Buffer.concat(pieces).toString("utf8")).toBe(content);
         const manifest = handler.createAttachmentManifest([attachment]);
         expect(manifest.attachments[0]).toMatchObject({
           fileId: attachment.fileId,

@@ -206,6 +206,9 @@ export function createExecutionWorkspaceSourceAttachmentHandler(
     readConversationFile(file) {
       return service.readConversationFile(file);
     },
+    streamConversationFile(file) {
+      return service.streamConversationFile(file);
+    },
     blockingDraftAttachmentMessage(attachments) {
       if (attachments.some((attachment) => attachment.status === "failed")) {
         return "Remove or retry failed file attachments before sending.";
@@ -641,6 +644,28 @@ class ExecutionWorkspaceSourceAttachmentService {
     byteSize: number;
     bytes: Uint8Array;
   }> {
+    const { objectKey, ...file } = await this.sourceFileOf(input);
+    return { ...file, bytes: await readObjectBytes(this.objectStore, objectKey) };
+  }
+
+  async streamConversationFile(input: { conversationId: ConversationId; fileId: string }): Promise<{
+    fileId: ManagedFileId;
+    filename: string;
+    mimeType?: string;
+    byteSize: number;
+    stream(): AsyncIterable<Uint8Array>;
+  }> {
+    const { objectKey, ...file } = await this.sourceFileOf(input);
+    const objectStore = this.objectStore;
+    return {
+      ...file,
+      async *stream() {
+        yield* (await objectStore.get(objectKey)).body;
+      }
+    };
+  }
+
+  private async sourceFileOf(input: { conversationId: ConversationId; fileId: string }) {
     const attachment = await this.files.findConversationAttachmentByFile({
       clientInstanceId: this.clientInstanceId,
       conversationId: input.conversationId,
@@ -666,7 +691,7 @@ class ExecutionWorkspaceSourceAttachmentService {
       fileId: file.id,
       filename: attachment.filename,
       byteSize: attachment.byteSize,
-      bytes: await readObjectBytes(this.objectStore, file.objectKey),
+      objectKey: file.objectKey,
       ...(mimeType ? { mimeType } : {})
     };
   }

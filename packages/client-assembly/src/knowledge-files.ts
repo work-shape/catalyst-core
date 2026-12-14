@@ -27,7 +27,8 @@ import {
 interface ConversationFileParts {
   clientInstanceId: ClientInstanceId;
   stores: PlatformStores;
-  attachments: Pick<ChatAttachmentService, "readConversationFile"> | undefined;
+  attachments:
+    Pick<ChatAttachmentService, "readConversationFile" | "streamConversationFile"> | undefined;
 }
 
 /**
@@ -63,6 +64,7 @@ async function openConversationFile(
   ) {
     return undefined;
   }
+  const streamFile = attachments.streamConversationFile?.bind(attachments);
   return {
     filename: attachment.filename,
     ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
@@ -73,7 +75,15 @@ async function openConversationFile(
         fileId: ref.fileId
       });
       return file.bytes;
-    }
+    },
+    // Read in pieces where the attachment service can: a file a Connection files elsewhere.
+    ...(streamFile
+      ? {
+          async *stream() {
+            yield* (await streamFile({ conversationId, fileId: ref.fileId })).stream();
+          }
+        }
+      : {})
   };
 }
 
@@ -123,7 +133,8 @@ export function createConnectionConversationFiles(
             byteSize: file.byteSize,
             name: file.filename,
             ...(file.mimeType === undefined ? {} : { mediaType: file.mimeType }),
-            read: file.read
+            read: file.read,
+            ...(file.stream ? { stream: file.stream } : {})
           };
         }
       }
@@ -150,7 +161,8 @@ export function createConnectionConversationFiles(
         byteSize: file.byteSize,
         ...(name ? { name } : {}),
         ...(file.mimeType === undefined ? {} : { mediaType: file.mimeType }),
-        read: file.read
+        read: file.read,
+        stream: file.stream
       };
     }
   };

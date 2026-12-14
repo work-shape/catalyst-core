@@ -1345,6 +1345,23 @@ function createCompositeAttachmentService(
         input.fileId
       );
     },
+    async streamConversationFile(input) {
+      return tryAttachmentHandlers(
+        handlers,
+        async (handler) => {
+          if (handler.streamConversationFile) return handler.streamConversationFile(input);
+          // A handler that cannot stream is read whole, as it was before streaming.
+          const { bytes, ...file } = await handler.readConversationFile(input);
+          return {
+            ...file,
+            async *stream() {
+              yield bytes;
+            }
+          };
+        },
+        input.fileId
+      );
+    },
     async readPreparedText(input) {
       // A handler that prepares no text, or does not hold the file, leaves it to the next.
       for (const handler of handlers) {

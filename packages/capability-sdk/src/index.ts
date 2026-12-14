@@ -533,6 +533,12 @@ export interface ReadConversationFileResult {
   bytes: Uint8Array;
 }
 
+/** A conversation's file opened to be read a piece at a time, such as one filed elsewhere. */
+export interface StreamedConversationFile extends Omit<ReadConversationFileResult, "bytes"> {
+  /** The bytes in pieces, from the start on each call, never held whole. */
+  stream(): AsyncIterable<Uint8Array>;
+}
+
 /** The text a handler prepared of a conversation's file, such as a PDF's extracted text. */
 export interface PreparedFileText {
   text: string;
@@ -577,6 +583,12 @@ export interface ClientInstanceAttachmentHandler {
    */
   adoptLegacyAttachments?(input: { limit: number }): Promise<number>;
   readConversationFile(input: ReadConversationFileInput): Promise<ReadConversationFileResult>;
+  /**
+   * The file `readConversationFile` reads, opened to stream: what a Connection files elsewhere,
+   * up to far larger than a whole read should hold. `NOT_FOUND` where it does not hold the file.
+   * Without it, the file is read whole.
+   */
+  streamConversationFile?(input: ReadConversationFileInput): Promise<StreamedConversationFile>;
   /**
    * The text the handler prepared of a file, as the agent reads it: what the guardrails on chat
    * input check before the message is stored (GR-4). Undefined where it prepares no text of the
@@ -701,6 +713,11 @@ export interface ManagedObjectFileRead {
   mimeType?: string;
 }
 
+export interface ManagedObjectFileStream extends Omit<ManagedObjectFileRead, "bytes"> {
+  /** The bytes in pieces, from the start on each call, never held whole. */
+  stream(): AsyncIterable<Uint8Array>;
+}
+
 export interface ManagedObjectArtifactRead {
   record: ManagedArtifactRecord;
   bytes: Uint8Array;
@@ -712,6 +729,8 @@ export interface ManagedObjectAccess {
   createStreamedFile(input: CreateManagedObjectStreamedFileInput): Promise<ManagedFileRecord>;
   createArtifact(input: CreateManagedObjectArtifactInput): Promise<ManagedArtifactRecord>;
   readFile(input: ReadManagedObjectFileInput): Promise<ManagedObjectFileRead>;
+  /** The file `readFile` reads, refused alike, opened to read in pieces. */
+  streamFile?(input: ReadManagedObjectFileInput): Promise<ManagedObjectFileStream>;
   readArtifact(input: ReadManagedObjectArtifactInput): Promise<ManagedObjectArtifactRead>;
   deleteConversationObjects(input: {
     conversationId: ConversationId;
@@ -867,6 +886,15 @@ class DefaultManagedObjectAccess implements ManagedObjectAccess {
   }
 
   async readFile(input: ReadManagedObjectFileInput): Promise<ManagedObjectFileRead> {
+    const { record } = await this.streamFile(input);
+    return {
+      record,
+      bytes: await readObjectBytes(this.byteStore, record.objectKey),
+      mimeType: record.mimeType
+    };
+  }
+
+  async streamFile(input: ReadManagedObjectFileInput): Promise<ManagedObjectFileStream> {
     const record = await this.files.getManagedFile({
       clientInstanceId: this.clientInstanceId,
       fileId: input.fileId
@@ -879,10 +907,13 @@ class DefaultManagedObjectAccess implements ManagedObjectAccess {
         reason: "knowledge_original_released"
       });
     }
+    const byteStore = this.byteStore;
     return {
       record,
-      bytes: await readObjectBytes(this.byteStore, record.objectKey),
-      mimeType: record.mimeType
+      mimeType: record.mimeType,
+      async *stream() {
+        yield* (await byteStore.get(record.objectKey)).body;
+      }
     };
   }
 

@@ -290,6 +290,14 @@ export interface ConnectorOperationDescriptor {
    */
   conversationFileFields?: string[];
   /**
+   * The operation reads the files its `conversationFileFields` name a piece at a time through
+   * `ConnectorInputFile.stream`, such as an upload in parts: each may then be up to
+   * `CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES` instead of `CONNECTION_INPUT_FILE_MAX_BYTES`, and a
+   * call may take up to `CONNECTION_FILE_TRANSFER_TIMEOUT_MS`. `read` stays bounded as for any
+   * operation. Only a release's static catalog is read for it.
+   */
+  streamsInputFiles?: true;
+  /**
    * The operation saves files into the calling conversation's execution workspace through
    * `ConnectorContext.outputFiles`, such as a download. Only a release's static catalog is read
    * for it. A call outside an agent's conversation is refused before the type runs.
@@ -372,8 +380,21 @@ export interface ConnectionWorkspaceFiles {
   ): Promise<{ path: string; byteSize: number }>;
 }
 
-/** The largest conversation file one Connection call is handed (25 MiB). */
+/** The largest conversation file one Connection call is handed, or reads whole (25 MiB). */
 export const CONNECTION_INPUT_FILE_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * The largest conversation file an operation that `streamsInputFiles` is handed (256 MiB): a
+ * scanned document bundle, read in pieces, so no call holds it whole.
+ */
+export const CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES = 256 * 1024 * 1024;
+
+/**
+ * The longest one call of an operation that `streamsInputFiles` may take (10 minutes): room
+ * for a file at `CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES` on a slow line. Its type's own time
+ * limit does not shorten it.
+ */
+export const CONNECTION_FILE_TRANSFER_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** The most files one array field of `conversationFileFields` names. */
 export const CONNECTION_INPUT_FILE_LIST_MAX = 10;
@@ -425,7 +446,12 @@ export interface ConnectionConversationAttachments {
   ): Promise<SavedConversationFile>;
 }
 
-/** A conversation file a call may read. `read` never answers more than the bound above. */
+/**
+ * A conversation file a call may read. `read` answers it whole and never more than
+ * `CONNECTION_INPUT_FILE_MAX_BYTES`; a larger file is refused there (`input_file_too_large`).
+ * `stream` answers it in pieces from its start, as often as it is called, never more than the
+ * operation's bound in all.
+ */
 export interface ConnectorInputFile {
   readonly byteSize: number;
   /** The file's own name, without a path, where the conversation knows it. */
@@ -433,7 +459,16 @@ export interface ConnectorInputFile {
   /** Its media type, where the conversation knows it. */
   readonly mediaType?: string;
   read(): Promise<Uint8Array>;
+  stream(): AsyncIterable<Uint8Array>;
 }
+
+/**
+ * A conversation file as its store opens it. Without `stream` the platform streams what `read`
+ * answers, which holds the file whole: a store of files larger than a whole read takes gives it.
+ */
+export type OpenedConversationFile = Omit<ConnectorInputFile, "stream"> & {
+  stream?(): AsyncIterable<Uint8Array>;
+};
 
 /**
  * Opens a file of a conversation for one Connection call, as `actor` may open it now. Nothing
@@ -443,7 +478,7 @@ export interface ConnectionConversationFiles {
   open(
     actor: AuthenticatedIdentity,
     ref: { conversationId: string; fileId: string }
-  ): Promise<ConnectorInputFile | undefined>;
+  ): Promise<OpenedConversationFile | undefined>;
 }
 
 /** The bounds of one Connector type. A refusal names the bound that was reached. */

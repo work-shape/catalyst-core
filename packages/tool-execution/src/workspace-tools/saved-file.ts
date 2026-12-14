@@ -133,6 +133,8 @@ export interface OpenedWorkspaceFile {
   byteSize: number;
   mimeType?: string;
   read(): Promise<Uint8Array>;
+  /** The bytes a piece at a time, from the start on each call, never held whole. */
+  stream(): AsyncIterable<Uint8Array>;
 }
 
 /**
@@ -163,7 +165,10 @@ export async function openWorkspaceFile(
   return {
     byteSize: file.byteSize,
     ...(file.mimeType ? { mimeType: file.mimeType } : {}),
-    read: () => readObjectBytes(objectStore, file.objectKey)
+    read: () => readObjectBytes(objectStore, file.objectKey),
+    async *stream() {
+      yield* (await objectStore.get(file.objectKey)).body;
+    }
   };
 }
 

@@ -40,6 +40,11 @@ interface ReadConversationFileResult {
   bytes: Uint8Array;
 }
 
+interface StreamedConversationFileResult extends Omit<ReadConversationFileResult, "bytes"> {
+  /** The bytes in pieces, from the start on each call, never held whole. */
+  stream(): AsyncIterable<Uint8Array>;
+}
+
 export interface UploadDraftAttachmentResult {
   attachment: ConversationAttachment;
   outcome: (typeof ATTACHMENT_CREATE_OUTCOMES)[number];
@@ -80,6 +85,10 @@ export interface ChatAttachmentService {
    */
   adoptLegacyAttachments?(input: { limit: number }): Promise<number>;
   readConversationFile(input: ReadConversationFileInput): Promise<ReadConversationFileResult>;
+  /** The file `readConversationFile` reads, opened to stream, such as one a Connection files. */
+  streamConversationFile?(
+    input: ReadConversationFileInput
+  ): Promise<StreamedConversationFileResult>;
   /**
    * The text an attachment handler prepared of a file, such as a PDF's extracted text, for the
    * guardrails on chat input. Undefined where no handler prepared text of it.
