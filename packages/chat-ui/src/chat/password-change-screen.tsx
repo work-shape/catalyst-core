@@ -8,7 +8,7 @@ import {
   CardTitle,
   Field,
   FormNotice,
-  Input
+  PasswordInput
 } from "@work-shape/catalyst-ui";
 import { useChangeCurrentUserPasswordMutation } from "../shared/api/workspace-mutations";
 import { useTranslation } from "../shared/i18n";
@@ -69,8 +69,7 @@ export function PasswordChangeScreen({
   }
 
   const field = (value: string, change: (next: string) => void, autoComplete: string) => (
-    <Input
-      type="password"
+    <PasswordInput
       autoComplete={autoComplete}
       value={value}
       onChange={(event) => {

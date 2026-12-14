@@ -1,6 +1,13 @@
 import { type FormEvent, useState } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
-import { Button, Field, FormNotice, Input, PageHeader, Section } from "@work-shape/catalyst-ui";
+import {
+  Button,
+  Field,
+  FormNotice,
+  PageHeader,
+  PasswordInput,
+  Section
+} from "@work-shape/catalyst-ui";
 import { useChangeCurrentUserPasswordMutation } from "../../../shared/api/workspace-mutations";
 import { useTranslation } from "../../../shared/i18n";
 import { TwoFactorSection } from "./two-factor-section";
@@ -50,8 +57,7 @@ export function SecurityPage() {
   }
 
   const field = (value: string, change: (next: string) => void, autoComplete: string) => (
-    <Input
-      type="password"
+    <PasswordInput
       autoComplete={autoComplete}
       value={value}
       onChange={(event) => {

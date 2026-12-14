@@ -35,7 +35,7 @@ test.describe("login", () => {
 
     await expect(page.getByRole("main", { name: "Sign in" })).toBeVisible();
     await page.getByLabel("Email").fill(normalUser.email);
-    await page.getByLabel("Password").fill(normalUser.password);
+    await page.getByLabel("Password", { exact: true }).fill(normalUser.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(page.getByRole("button", { name: "E2E User account" })).toBeVisible();

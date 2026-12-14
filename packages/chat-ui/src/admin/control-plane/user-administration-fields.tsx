@@ -1,5 +1,3 @@
-import { useState, type FocusEvent } from "react";
-import { Eye, EyeOff } from "lucide-react";
 import {
   Button,
   Checkbox,
@@ -7,6 +5,7 @@ import {
   DisclosureContent,
   DisclosureTrigger,
   Input,
+  PasswordInput,
   Select
 } from "@work-shape/catalyst-ui";
 import {
@@ -165,10 +164,11 @@ export function CreateUserFields({
       {form.createPasswordSignIn && !form.sendInvitation ? (
         <Field label={t("settings.passwordInitial")} hint={t("settings.userInitialPasswordHint")}>
           <div className="flex gap-2">
-            <MaskedPasswordInput
+            <PasswordInput
+              className="font-mono"
               value={form.password}
               autoComplete="new-password"
-              onChange={(password) => onChange({ ...form, password })}
+              onChange={(event) => onChange({ ...form, password: event.target.value })}
             />
             <Button
               type="button"
@@ -196,53 +196,6 @@ export function CreateUserFields({
         </DisclosureContent>
       </Disclosure>
     </>
-  );
-}
-
-export function MaskedPasswordInput({
-  value,
-  onChange,
-  autoComplete,
-  readOnly = false,
-  disabled = false,
-  onFocus
-}: {
-  value: string;
-  onChange?(value: string): void;
-  autoComplete?: string;
-  readOnly?: boolean;
-  disabled?: boolean;
-  onFocus?(event: FocusEvent<HTMLInputElement>): void;
-}) {
-  const { t } = useTranslation();
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <div className="relative min-w-0 flex-1">
-      <Input
-        type={visible ? "text" : "password"}
-        value={value}
-        autoComplete={autoComplete}
-        readOnly={readOnly}
-        disabled={disabled}
-        spellCheck={false}
-        className="font-mono pr-10"
-        onFocus={onFocus}
-        onChange={(event) => onChange?.(event.target.value)}
-      />
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="absolute right-1 top-1/2 size-8 -translate-y-1/2 text-muted-foreground"
-        aria-label={t(visible ? "settings.passwordHide" : "settings.passwordShow")}
-        disabled={disabled}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setVisible((currentVisible) => !currentVisible)}
-      >
-        {visible ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-      </Button>
-    </div>
   );
 }
 

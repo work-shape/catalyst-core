@@ -28,9 +28,10 @@ import {
   Dialog,
   Input,
   KeyValue,
-  KeyValueList
+  KeyValueList,
+  PasswordInput
 } from "@work-shape/catalyst-ui";
-import { MaskedPasswordInput, UserFields } from "./user-administration-fields";
+import { UserFields } from "./user-administration-fields";
 import {
   STANDALONE_AUTH_SOURCE,
   authSourceLabel,
@@ -623,7 +624,8 @@ function PasswordCard({
                 hint={t("settings.userOneTimePasswordShownOnce", { name })}
               >
                 <div className="flex gap-2">
-                  <MaskedPasswordInput
+                  <PasswordInput
+                    className="font-mono"
                     readOnly
                     value={dialog.created}
                     onFocus={(event) => event.currentTarget.select()}

@@ -9,6 +9,7 @@ import { ComposerFrame } from "../forms/composer-frame";
 import { Field } from "../forms/field";
 import { IconPicker } from "../forms/icon-picker";
 import { Input, Textarea } from "../forms/input";
+import { PasswordInput } from "../forms/password-input";
 import { NameWithAddress, addressOf, type NameAndAddress } from "../forms/name-with-address";
 import { ProposedValue } from "../forms/proposed-value";
 import { RadioGroup } from "../forms/radio-group";
@@ -371,6 +372,19 @@ export const formsGallery: GalleryGroup = {
           />
           <Input aria-label={text.name} defaultValue={text.invalidValue} invalid />
           <Input aria-label={text.name} placeholder={text.disabled} disabled />
+        </div>
+      )
+    },
+    {
+      name: "PasswordInput",
+      components: ["PasswordInput"],
+      render: (text) => (
+        <div className="grid max-w-sm gap-3">
+          <Field label={text.password}>
+            <PasswordInput autoComplete="off" defaultValue={text.passwordSample} />
+          </Field>
+          <PasswordInput size="sm" aria-label={text.password} autoComplete="off" />
+          <PasswordInput aria-label={text.password} autoComplete="off" disabled />
         </div>
       )
     },
