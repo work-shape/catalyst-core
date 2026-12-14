@@ -10,7 +10,7 @@ import { useFieldControl } from "./field-control";
 export type FieldSize = "sm" | "md";
 
 /**
- * The frame shared by Input, Textarea and Select: one line at rest, the focus line in its place.
+ * The frame Input, Textarea and Select share: one line at rest, the focus line in its place.
  * A read-only field keeps its text at full strength and takes the quiet line of a border: it is
  * there to be read.
  */

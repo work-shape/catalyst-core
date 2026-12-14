@@ -34,7 +34,7 @@ import { LocaleSelector } from "./locale-selector";
 
 const DEFAULT_LOGIN_LOCALES: LocaleCode[] = [...localeCodes];
 
-/** `secondFactor`: the password was right and the account asks for a code (TWO-FACTOR-1). */
+/** `secondFactor`: the password was right, and the account asks for a code (TWO-FACTOR-1). */
 type LoginMode = "signIn" | "requestReset" | "setPassword" | "secondFactor";
 
 /**
