@@ -11,6 +11,7 @@ import {
 } from "@work-shape/catalyst-core";
 import {
   WEB_SEARCH_MODEL_TOOL_NAME,
+  modelContentImages,
   type ModelAdapterEmbedding,
   type ModelAdapterEmbeddingRequest,
   type ModelAdapterTranscription,
@@ -48,6 +49,7 @@ import {
 } from "./openai-compatible-mapping";
 import {
   isEncryptedContentRejected,
+  isImageDataRejected,
   readProviderErrorMessage,
   readProviderErrorMetadata
 } from "./provider-error";
@@ -179,7 +181,7 @@ export class OpenAiCompatibleChatProvider {
     });
 
     if (!response.ok) {
-      throw await this.createProviderError(response);
+      throw await this.createProviderError(response, request);
     }
 
     const payload = (await this.readResponseJson(response)) as OpenAiCompatibleResponse;
@@ -221,7 +223,7 @@ export class OpenAiCompatibleChatProvider {
     });
 
     if (!response.ok) {
-      throw await this.createProviderError(response);
+      throw await this.createProviderError(response, request);
     }
     if (!response.body) {
       throw new AppError("INTERNAL", "Model provider stream returned no response body", {
@@ -486,6 +488,18 @@ export class OpenAiCompatibleChatProvider {
       request?.continuation !== undefined &&
       response.status === 400 &&
       isEncryptedContentRejected(payload);
+    if (
+      response.status === 400 &&
+      request?.messages.some((message) => modelContentImages(message.content).length > 0) &&
+      isImageDataRejected(payload)
+    ) {
+      return new ModelProviderError({
+        ...typed,
+        kind: "image_rejected",
+        message: "Model provider could not read an image in the request",
+        details: { providerId: this.id, status: response.status, ...metadata }
+      });
+    }
     return new ModelProviderError({
       ...typed,
       kind: continuationRejected

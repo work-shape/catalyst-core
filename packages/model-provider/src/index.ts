@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./tool-input";
+export * from "./model-image-data";
 export * from "./model-provider-error";
 export * from "./retry";
 export * from "./gateway";

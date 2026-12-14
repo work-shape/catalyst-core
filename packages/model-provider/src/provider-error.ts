@@ -49,6 +49,29 @@ export function isEncryptedContentRejected(payload: unknown): boolean {
   );
 }
 
+// The codes with which providers refuse an image they cannot read.
+const IMAGE_REJECTED_CODES: ReadonlySet<string> = new Set([
+  "invalid_image",
+  "invalid_image_format",
+  "image_parse_error"
+]);
+
+/**
+ * Whether a provider refused the request for an image in it that it cannot read. Azure OpenAI
+ * answers with the generic code `invalid_value`, so for that code the message decides, and only
+ * whether it names an image: the caller asks this only of a request that held images.
+ */
+export function isImageDataRejected(payload: unknown): boolean {
+  const error = isRecord(payload) ? (isRecord(payload.error) ? payload.error : payload) : {};
+  if (typeof error.code !== "string") return false;
+  if (IMAGE_REJECTED_CODES.has(error.code)) return true;
+  return (
+    error.code === "invalid_value" &&
+    typeof error.message === "string" &&
+    /\bimage\b/iu.test(error.message)
+  );
+}
+
 /** Keep the shared parser's advice in the milliseconds the model retry loop uses. */
 function retryAfter(value: string | null | undefined): { retryAfterMs?: number } {
   const seconds = retryAfterSeconds(value ?? undefined);

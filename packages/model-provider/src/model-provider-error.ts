@@ -20,6 +20,7 @@ export type ModelProviderErrorKind =
   | "network"
   | "context_length_exceeded"
   | "continuation_rejected"
+  | "image_rejected"
   | "invalid_request"
   | "invalid_response";
 
@@ -183,6 +184,14 @@ export function isBusyProviderIdentifier(...identifiers: unknown[]): boolean {
  */
 export function isModelProviderContinuationRejected(error: unknown): boolean {
   return error instanceof ModelProviderError && error.kind === "continuation_rejected";
+}
+
+/**
+ * Whether a provider error says it could not read an image in the request. No route reads it
+ * either, so the caller leaves the request's images out and sends it again.
+ */
+export function isModelProviderImageRejected(error: unknown): error is ModelProviderError {
+  return error instanceof ModelProviderError && error.kind === "image_rejected";
 }
 
 /** Cuts a provider's message to the limit and to one line. */
