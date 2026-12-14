@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+// Isolated: it mounts a UiRoot and sets React's act flag, and keeps both off the shared pool's
+// document and globals.
 
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
