@@ -6,6 +6,7 @@ import {
   CliVersionError,
   enableSelfUpdate,
   instanceFetch,
+  noticeNewerSameContract,
   npmCommand,
   refreshWrittenSkills,
   releaseVersionOf,
@@ -70,6 +71,7 @@ function fake(overrides: Partial<SelfUpdateHost> & { files?: Record<string, stri
     },
     exclusive: (work) => work(),
     startDetached: (_file, args, env) => started.push({ args, env }),
+    backgroundFailure: { read: () => undefined, write: () => undefined },
     stderr: (text) => errors.push(text),
     exit: (code) => {
       throw new Exited(code);
@@ -267,6 +269,17 @@ describe("CLI self-update", () => {
     ]);
     // Only the check that this is the global install ran; the install is the other process's.
     expect(runs.map(({ args }) => args.at(-1))).toEqual(["--global"]);
+  });
+
+  it("names the command instead of trying again once the background update failed", () => {
+    const { host, started, errors } = fake();
+    host.backgroundFailure.read = (version) =>
+      version === "999.0.0" ? "npm error code EACCES" : undefined;
+    noticeNewerSameContract("0.8.0-rc.30", "999.0.0", host);
+    expect(errors).toEqual([
+      "The instance runs 999.0.0; this CLI 0.8.0-rc.30 still works with it; updating it failed (npm error code EACCES); to update run: npm install --global @work-shape/catalyst-cli@999.0.0\n"
+    ]);
+    expect(started).toEqual([]);
   });
 
   it("never installs an older version than the one installed", () => {

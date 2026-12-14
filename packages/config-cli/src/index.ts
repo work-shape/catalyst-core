@@ -5,7 +5,7 @@ import { commandGroups } from "./command-groups";
 import { assetsGroup } from "./command-groups/assets";
 import type { CliRuntimeOptions } from "./cli-runtime";
 import { readConfigCliEnv } from "./env";
-import { enableSelfUpdate, updateInBackground } from "./self-update";
+import { enableSelfUpdate, updateInBackground, waitForUpdateInProgress } from "./self-update";
 import { refreshWrittenSkills } from "./setup";
 
 export * from "./api";
@@ -57,6 +57,7 @@ if (entryPath && import.meta.url === pathToFileURL(realpathSync(entryPath)).href
     updateInBackground(env.CATALYST_CLI_BACKGROUND_UPDATE);
     process.exit(0);
   }
+  waitForUpdateInProgress();
   if (env.CATALYST_CLI_UPDATED_FROM !== undefined) {
     // The command run again after this version replaced an older one: skills setup wrote follow.
     const refreshed = await refreshWrittenSkills(env).catch(() => []);

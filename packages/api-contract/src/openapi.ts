@@ -28,6 +28,8 @@ export const RELEASE_VERSION = packageManifest.version;
  * The revision of the wire contract this release speaks. Releases of one revision serve each
  * other's callers, so a CLI accepts a newer server of its revision; `pnpm check:contract`
  * fails a change that breaks the newest published release of the revision until it is raised.
+ * Sign-in under `/api/auth` is not in the document: a change there that breaks a CLI raises it
+ * by hand.
  */
 export const CONTRACT_REVISION: number = packageManifest.catalystContractRevision;
 const releaseVersion = RELEASE_VERSION;

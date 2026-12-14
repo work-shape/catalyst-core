@@ -10,6 +10,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
   writeSync
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,6 +65,14 @@ export interface SelfUpdateHost {
    * several commands at once, and two npm installs of one package at once can break it.
    */
   exclusive: <T>(work: () => T) => T;
+  /**
+   * Why the update to the version in the background failed, kept for the commands after it;
+   * `write` with no reason forgets it.
+   */
+  backgroundFailure: {
+    read: (version: string) => string | undefined;
+    write: (version: string, reason?: string) => void;
+  };
   /** Starts a program that outlives this process, with these variables added to its own. */
   startDetached: (file: string, args: readonly string[], env: Record<string, string>) => void;
   stderr: (text: string) => void;
@@ -312,26 +321,36 @@ export function noticeNewerSameContract(
     host.stderr(`${still}; ${where}: ${project.command}\n`);
     return;
   }
+  const manual = `npm install --global ${PACKAGE}@${version}`;
+  const failed = host.backgroundFailure.read(version);
+  if (failed !== undefined) {
+    host.stderr(`${still}; updating it failed (${failed}); to update run: ${manual}\n`);
+    return;
+  }
   const entry = installedEntry(host);
   if (mayUpdateItself(host.env) && entry !== undefined && globalNpm(host) !== undefined) {
     host.stderr(`${still}; updating ${PACKAGE} to ${version} in the background.\n`);
     host.startDetached(host.execPath, [entry], { CATALYST_CLI_BACKGROUND_UPDATE: version });
     return;
   }
-  host.stderr(`${still}; to update run: npm install --global ${PACKAGE}@${version}\n`);
+  host.stderr(`${still}; to update run: ${manual}\n`);
 }
 
 /**
  * The process `noticeNewerSameContract` starts: installs the version where this CLI is
  * installed globally, then lets the new version refresh the skills `catalyst setup` wrote.
- * Says nothing; a failure leaves the next command to try again.
+ * Says nothing itself: a failure is kept for the next command to report.
  */
 export function updateInBackground(version: string, host: SelfUpdateHost = processHost([])): void {
   const release = releaseVersionOf(version);
   if (release === undefined || !older(RELEASE_VERSION, release)) return;
   if (!mayUpdateItself(host.env)) return;
   const npm = globalNpm(host);
-  if (npm === undefined || installRelease(host, npm, release) !== undefined) return;
+  if (npm === undefined) return;
+  const failure = installRelease(host, npm, release);
+  // Kept, so that the next commands say why and name the command instead of trying again.
+  host.backgroundFailure.write(release, failure);
+  if (failure !== undefined) return;
   const entry = installedEntry(host);
   if (entry !== undefined)
     host.run(host.execPath, [entry, "--version"], { againFrom: RELEASE_VERSION });
@@ -389,11 +408,13 @@ export function enableSelfUpdate(
   };
 }
 
+function installedPackageRoot(): string {
+  return realpathSync(fileURLToPath(new URL("..", import.meta.url))).replace(/[\\/]$/u, "");
+}
+
 function processHost(argv: readonly string[]): SelfUpdateHost {
-  const packageRoot = realpathSync(fileURLToPath(new URL("..", import.meta.url))).replace(
-    /[\\/]$/u,
-    ""
-  );
+  const packageRoot = installedPackageRoot();
+  const failedFile = updateFile(packageRoot, "failed");
   return {
     argv,
     env: readConfigCliEnv(),
@@ -444,6 +465,24 @@ function processHost(argv: readonly string[]): SelfUpdateHost {
         release();
       }
     },
+    backgroundFailure: {
+      read: (version) => {
+        try {
+          const [failed, ...reason] = readFileSync(failedFile, "utf8").split("\n");
+          return failed === version ? reason.join(" ").trim() || "npm gave no reason" : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+      write: (version, reason) => {
+        try {
+          if (reason === undefined) rmSync(failedFile, { force: true });
+          else writeFileSync(failedFile, `${version}\n${reason}\n`);
+        } catch {
+          // Without the note the next command tries again.
+        }
+      }
+    },
     startDetached: (file, args, env) => {
       try {
         spawn(file, args, {
@@ -486,11 +525,25 @@ function lockHolder(lock: string): "held" | "gone" | "stale" {
  * it; one whose process ended or that is older than an install may take is taken over. Past
  * the longest wait the update goes ahead without it. Answers how to release it.
  */
+/** A file of the update of this install in the temporary folder: its lock, or its failure. */
+function updateFile(packageRoot: string, suffix: "lock" | "failed"): string {
+  const id = createHash("sha256").update(packageRoot).digest("hex").slice(0, 16);
+  return join(tmpdir(), `catalyst-cli-update-${id}.${suffix}`);
+}
+
+/**
+ * Waits while another process updates this install, so that a command started meanwhile
+ * never loads a package npm is replacing.
+ */
+export function waitForUpdateInProgress(): void {
+  const lock = updateFile(installedPackageRoot(), "lock");
+  const deadline = Date.now() + INSTALL_TIMEOUT_MS + 15_000;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() < deadline && lockHolder(lock) === "held") Atomics.wait(pause, 0, 0, 250);
+}
+
 function lockInstall(packageRoot: string): () => void {
-  const lock = join(
-    tmpdir(),
-    `catalyst-cli-update-${createHash("sha256").update(packageRoot).digest("hex").slice(0, 16)}.lock`
-  );
+  const lock = updateFile(packageRoot, "lock");
   const deadline = Date.now() + INSTALL_TIMEOUT_MS + 15_000;
   const pause = new Int32Array(new SharedArrayBuffer(4));
   while (Date.now() < deadline) {
