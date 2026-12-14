@@ -388,7 +388,9 @@ describe("pasted tools of a REST API (ACCEPT-2e)", () => {
     const manage = () => page.querySelector<HTMLElement>('[data-connections-tab="manage"]');
     await vi.waitFor(() => expect(manage()).not.toBeNull(), WAIT);
     await act(async () => {
+      // Released too: a press left down in react-dom stops onSelect in later files of the worker.
       manage()?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      manage()?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
       manage()?.click();
     });
     await vi.waitFor(() => expect(newConnection()).toBeDefined(), WAIT);

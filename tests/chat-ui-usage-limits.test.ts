@@ -897,8 +897,11 @@ async function openTab(container: HTMLElement, name: string) {
       (candidate) => candidate.textContent === name
     )
   );
+  // Press and release: a press left down stays down in react-dom for every later file of
+  // the worker, and no field after it reports a caret move (onSelect).
   await act(async () => {
     tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    tab.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
   });
 }
 
