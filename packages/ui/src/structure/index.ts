@@ -16,7 +16,7 @@ export {
   type DisclosureProps,
   type DisclosureVariant
 } from "./disclosure";
-export { Page, PageBar, PageFooter, type PageProps, type PageWidth } from "./page";
+export { Page, PageFooter, type PageProps, type PageWidth } from "./page";
 export { pagePinnedHeight } from "./page-head";
 export { PageLead } from "./page-lead";
 export {
@@ -25,6 +25,8 @@ export {
   PageHeaderShellAction,
   usePageHeaderControlSize,
   type PageHeaderAction,
+  type PageHeaderChoice,
+  type PageHeaderChoiceOption,
   type PageHeaderControlSize,
   type PageHeaderBackProps,
   type PageHeaderProps,

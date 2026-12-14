@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, HTMLAttributes } from "react";
 import { cn } from "../cn";
 import { CountBadge } from "../status/count-badge";
 
-export type SegmentedControlSize = "sm" | "md";
+export type SegmentedControlSize = "sm" | "md" | "lg";
 
 /** The tray a set of segments sits in. `DropdownMenuChoice` is the same tray inside a menu. */
 export const segmentedTrayClassName =
@@ -15,7 +15,9 @@ export const segmentedItemClassName =
 
 const traySizes: Record<SegmentedControlSize, string> = {
   sm: "h-6 text-caption font-medium",
-  md: "h-control-sm text-label"
+  md: "h-control-sm text-label",
+  // As tall as a button of the default size, for a row of such buttons.
+  lg: "h-control-md text-label"
 };
 
 export interface SegmentedControlProps extends Omit<

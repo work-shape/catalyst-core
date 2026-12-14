@@ -15,13 +15,18 @@ import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { Button } from "../actions/button";
 import { IconButton } from "../actions/icon-button";
 import { cn } from "../cn";
+import { SegmentedControl, SegmentedControlItem } from "../navigation/segmented-control";
 import {
   DropdownMenu,
+  DropdownMenuChoice,
+  DropdownMenuChoiceItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "../overlays/dropdown-menu";
+import { CountBadge } from "../status/count-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../overlays/tooltip";
 import { useUiLabels } from "../ui-root";
 
@@ -123,6 +128,30 @@ export interface PageHeaderProps extends Omit<HTMLAttributes<HTMLElement>, "titl
    * always last, also without items when the secondary actions moved into it.
    */
   menu?: ReactNode;
+  /**
+   * One of a few values the whole page is shown in, such as the language of its texts. It
+   * stands first among the actions, as tall as they are, so it is reachable while the page
+   * scrolls and never over the content. In a narrow window it is the first thing in the "…"
+   * menu, and the name keeps its room.
+   */
+  choice?: PageHeaderChoice;
+}
+
+/** A head's choice: a `SegmentedControl` in the row, a `DropdownMenuChoice` in the menu. */
+export interface PageHeaderChoice {
+  /** Names the choice: before the segments where there is room, and over them in the menu. */
+  label: string;
+  value: string;
+  onValueChange(value: string): void;
+  options: readonly PageHeaderChoiceOption[];
+}
+
+export interface PageHeaderChoiceOption {
+  value: string;
+  label: string;
+  /** A plain count after the label. */
+  count?: number;
+  title?: string;
 }
 
 /** One secondary action of a head: a button in the row, an item of the "…" menu without room. */
@@ -405,20 +434,114 @@ function ActionShape({ action }: { action: PageHeaderAction }) {
   );
 }
 
+// How a head's choice stands by the head's own width, which a panel beside the page narrows as a
+// small window does: in the "…" menu, in the row, or in the row with its label before it.
+const CHOICE_IN_ROW_REM = 44;
+const CHOICE_LABELLED_REM = 56;
+
+type ChoicePlace = "menu" | "row" | "labelled";
+
+function useChoicePlace(head: RefObject<HTMLElement | null>, has: boolean): ChoicePlace {
+  // Until the head is measured, the row: what a render without a window shows.
+  const [place, setPlace] = useState<ChoicePlace>("labelled");
+  useLayoutEffect(() => {
+    const element = head.current;
+    if (!has || !element) {
+      return undefined;
+    }
+    const measure = () => {
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const width = element.getBoundingClientRect().width / rem;
+      // A head without a layout has no width to go by.
+      if (width === 0) {
+        return;
+      }
+      setPlace(
+        width >= CHOICE_LABELLED_REM ? "labelled" : width >= CHOICE_IN_ROW_REM ? "row" : "menu"
+      );
+    };
+    measure();
+    // The head's width does not depend on where the choice stands, so this never loops.
+    const resized = new ResizeObserver(measure);
+    resized.observe(element);
+    return () => resized.disconnect();
+  }, [head, has]);
+  return place;
+}
+
+/** A head's choice in the row of its actions, as tall as the buttons beside it. */
+function HeadChoice({ choice, labelled }: { choice: PageHeaderChoice; labelled: boolean }) {
+  const size = usePageHeaderControlSize();
+  return (
+    <span data-slot="page-header-choice" className="flex shrink-0 items-center gap-2">
+      {labelled ? (
+        <span className="text-label text-muted-foreground" aria-hidden="true">
+          {choice.label}
+        </span>
+      ) : null}
+      <SegmentedControl
+        size={size === "sm" ? "md" : "lg"}
+        label={choice.label}
+        value={choice.value}
+        onValueChange={choice.onValueChange}
+      >
+        {choice.options.map((option) => (
+          <SegmentedControlItem
+            key={option.value}
+            value={option.value}
+            count={option.count}
+            title={option.title}
+          >
+            {option.label}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+    </span>
+  );
+}
+
 /** The head's "…": its menu's items, after the secondary actions that had no room in the row. */
 function HeadMenu({
   folded,
+  choice,
   children
 }: {
   folded: readonly PageHeaderAction[];
+  /** The head's choice where the row has no room for it. */
+  choice?: PageHeaderChoice | undefined;
   children: ReactNode;
 }) {
+  const hasItems = folded.length > 0 || (children !== undefined && children !== null);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <HeadMenuButton />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {choice === undefined ? null : (
+          <>
+            <DropdownMenuGroup label={choice.label}>
+              <DropdownMenuChoice
+                label={choice.label}
+                value={choice.value}
+                onValueChange={choice.onValueChange}
+              >
+                {choice.options.map((option) => (
+                  <DropdownMenuChoiceItem key={option.value} value={option.value}>
+                    {option.label}
+                    {option.count === undefined ? null : (
+                      <>
+                        {" "}
+                        <CountBadge count={option.count} tone="muted" />
+                      </>
+                    )}
+                  </DropdownMenuChoiceItem>
+                ))}
+              </DropdownMenuChoice>
+            </DropdownMenuGroup>
+            {hasItems ? <DropdownMenuSeparator /> : null}
+          </>
+        )}
         {folded.map((action) => (
           <DropdownMenuItem
             key={action.label}
@@ -470,6 +593,7 @@ export function PageHeader({
   secondaryActions = [],
   primaryAction,
   menu,
+  choice,
   ...props
 }: PageHeaderProps) {
   const Heading = headingLevel === 1 ? "h1" : "h2";
@@ -482,13 +606,20 @@ export function PageHeader({
   const fold = useActionsFolded();
   const folded = fold.folded ? secondaryActions : [];
   const hasMenu = menu !== undefined && menu !== null;
+  const choicePlace = useChoicePlace(fold.head, choice !== undefined);
+  const rowChoice = choicePlace === "menu" ? undefined : choice;
+  const menuChoice = choicePlace === "menu" ? choice : undefined;
   const hasActions =
+    choice !== undefined ||
     (ownShellAction !== null && ownShellAction !== undefined) ||
     secondaryActions.length > 0 ||
     primaryAction !== undefined ||
     hasMenu;
   const actions = hasActions ? (
     <div className="flex max-w-full shrink-0 items-center gap-2">
+      {rowChoice === undefined ? null : (
+        <HeadChoice choice={rowChoice} labelled={choicePlace === "labelled"} />
+      )}
       {ownShellAction === null || ownShellAction === undefined ? null : (
         <span ref={fold.shell} className="flex shrink-0">
           {ownShellAction}
@@ -502,10 +633,15 @@ export function PageHeader({
           {primaryAction}
         </span>
       )}
-      {hasMenu || folded.length > 0 ? (
+      {hasMenu || folded.length > 0 || menuChoice !== undefined ? (
         // Where the head has a menu, its button stands in every state and counts as kept.
-        <span ref={hasMenu ? fold.menu : undefined} className="flex shrink-0">
-          <HeadMenu folded={folded}>{menu}</HeadMenu>
+        <span
+          ref={hasMenu || menuChoice !== undefined ? fold.menu : undefined}
+          className="flex shrink-0"
+        >
+          <HeadMenu folded={folded} choice={menuChoice}>
+            {menu}
+          </HeadMenu>
         </span>
       ) : null}
     </div>
