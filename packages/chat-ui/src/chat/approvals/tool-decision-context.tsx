@@ -60,8 +60,8 @@ export function useRunWaitsFor(): ToolDecision["mode"] | undefined {
   return modes.includes("confirm") ? "confirm" : modes[0];
 }
 
-/** Whether one of these tool calls waits for a decision. */
-export function useWaitsForDecision(toolCallIds: readonly string[]): boolean {
+/** The tool calls the run waits on for a decision, by call id. */
+export function useWaitingToolCallIds(): ReadonlySet<string> {
   const decisions = useContext(ToolDecisionsContext);
-  return toolCallIds.some((toolCallId) => decisions.has(toolCallId));
+  return useMemo(() => new Set(decisions.keys()), [decisions]);
 }

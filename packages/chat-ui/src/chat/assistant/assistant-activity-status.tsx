@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Hourglass } from "lucide-react";
-import { Spinner } from "@work-shape/catalyst-ui";
+import { Button, Spinner } from "@work-shape/catalyst-ui";
 import { formatElapsedSeconds } from "./thread-time";
 import { useTranslation } from "../../shared/i18n";
 import { useRunWaitsFor } from "../approvals/tool-decision-context";
@@ -48,6 +48,7 @@ export function AssistantActivityStatus({
   waitingSubagents?: readonly WaitingSubagent[];
 }) {
   const waitsForSubagents = (waitingSubagents?.length ?? 0) > 0;
+  const waitsForDecision = useRunWaitsFor() !== undefined;
   const label = useAssistantActivityLabel({
     activity,
     preparingToolName,
@@ -92,9 +93,23 @@ export function AssistantActivityStatus({
       <span className="text-xs opacity-50" aria-hidden="true">
         ·
       </span>
-      <span key={heldLabel} className="shrink-0 animate-in fade-in duration-200">
-        {heldLabel}
-      </span>
+      {waitsForDecision ? (
+        // The run waits for a decision: the row leads to the card where it is taken.
+        <Button
+          key={heldLabel}
+          variant="link"
+          size="sm"
+          className="h-auto shrink-0 px-0 animate-in fade-in duration-200"
+          data-testid="run-activity-decision"
+          onClick={(event) => showWaitingDecision(event.currentTarget.ownerDocument)}
+        >
+          {heldLabel}
+        </Button>
+      ) : (
+        <span key={heldLabel} className="shrink-0 animate-in fade-in duration-200">
+          {heldLabel}
+        </span>
+      )}
       {subagentDetails ? (
         <span
           className="min-w-0 truncate text-xs opacity-75"
@@ -106,6 +121,14 @@ export function AssistantActivityStatus({
       ) : null}
     </div>
   );
+}
+
+/** Brings the card of the decision the run waits for into view, with its first answer focused. */
+function showWaitingDecision(document: Document): void {
+  const card = document.querySelector<HTMLElement>('[data-testid="tool-decision-card"]');
+  if (!card) return;
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+  card.querySelector<HTMLElement>("button:not([disabled])")?.focus({ preventScroll: true });
 }
 
 function useAssistantActivityLabel({

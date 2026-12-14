@@ -1095,11 +1095,11 @@ describe("one card per App and per preview in a conversation", () => {
       { type: "text", text: "Saved Findings.", status: { type: "complete" } }
     ];
     const folded = foldedCards(parts);
-    expect(createCompletedAssistantWorkIndices(parts, 3, folded)).toEqual([0, 1]);
-    expect(createVisibleFinalAssistantPartIndices(parts, 3, folded)).toEqual([3, 2]);
+    expect(createCompletedAssistantWorkIndices(parts, 3, { folded })).toEqual([0, 1]);
+    expect(createVisibleFinalAssistantPartIndices(parts, 3, { folded })).toEqual([3, 2]);
     // Without folds, every save stood as a card of its own.
     expect(createCompletedAssistantWorkIndices(parts, 3)).toEqual([]);
-    const groupBy = createAssistantMessageGroupBy(folded);
+    const groupBy = createAssistantMessageGroupBy({ folded }, parts);
     expect(parts.slice(0, 3).map((value) => groupBy(value, {}))).toEqual([
       ["group-work"],
       ["group-work"],

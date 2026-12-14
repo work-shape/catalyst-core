@@ -49,6 +49,7 @@ import type {
 import {
   privatePartOf,
   privatePartRow,
+  separator,
   shownPrivatePart,
   withPrivatePartsApart,
   withPrivatePartShown,
@@ -119,10 +120,24 @@ export function toUiMessages(
   );
   const activeRunMessages = activeRun ? toActiveRunUiMessages(activeRun, privateParts) : [];
   const activeRunMessage = activeRunMessages.at(-1);
-  if (!activeRunMessage || leftNothingToShow(activeRun, activeRunMessage)) {
-    return withPrivatePartsApart([...projectedMessages, ...activeRunMessages.slice(0, -1)]);
-  }
-  return withPrivatePartsApart([...projectedMessages, ...activeRunMessages]);
+  const shownActiveRun =
+    !activeRunMessage || leftNothingToShow(activeRun, activeRunMessage)
+      ? activeRunMessages.slice(0, -1)
+      : activeRunMessages;
+  return withPrivatePartsApart(runsApart(projectedMessages, shownActiveRun));
+}
+
+/**
+ * The live run after the stored ones, as an answer of its own. A run started again on the same
+ * message, as after a failed run, follows the earlier run's answer with no message between, and
+ * assistant-ui would join the two into one that keeps the earlier run's id and metadata: the
+ * live run's message then read as finished, and its card folded into the earlier work.
+ */
+function runsApart(stored: UIMessage[], live: UIMessage[]): UIMessage[] {
+  const first = live[0];
+  return stored.at(-1)?.role === "assistant" && first?.role === "assistant"
+    ? [...stored, separator(first.id), ...live]
+    : [...stored, ...live];
 }
 
 /**
@@ -320,10 +335,26 @@ function toPersistedUiMessages(
   };
 
   const partRows = privatePartRows(messages, privateParts, activeRunId);
-  const rows = messages.flatMap((message): UIMessage[] => [
-    ...partRows.before(message),
-    ...shown(message)
-  ]);
+  const rows: UIMessage[] = [];
+  // The run of the last answer in `rows`: the answers of two runs stay apart (`runsApart`).
+  let answerRunId: string | undefined;
+  for (const message of messages) {
+    rows.push(...partRows.before(message));
+    const pieces = shown(message);
+    const runId = readCompatibleMessageRunId(message);
+    const first = pieces[0];
+    if (
+      first?.role === "assistant" &&
+      rows.at(-1)?.role === "assistant" &&
+      runId !== undefined &&
+      answerRunId !== undefined &&
+      runId !== answerRunId
+    ) {
+      rows.push(separator(first.id));
+    }
+    rows.push(...pieces);
+    if (pieces.at(-1)?.role === "assistant") answerRunId = runId;
+  }
   return [...rows, ...partRows.rest()];
 }
 

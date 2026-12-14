@@ -17,7 +17,8 @@ import {
   activeAgentNameFor,
   conversationAgentPickFor,
   isOwnChat,
-  workspaceScopedConfigFor
+  workspaceScopedConfigFor,
+  withStreamedRun
 } from "./support/chat-ui";
 
 const noop = () => undefined;
@@ -248,6 +249,19 @@ describe("workspace rail rows by right and state", () => {
     const waiting = renderRail(undefined, undefined, [runWith("waiting_for_decision")]);
     expect(waiting).not.toContain("conversation-running-indicator");
     expect(waiting).toContain('data-testid="conversation-waits-for-you"');
+
+    // The list is not read again while this tab's stream follows the run: once the person
+    // decided, the row shows the run going on from the stream, not the list's last "waits".
+    // Fails without it: the row said "waits for you" while the chat showed the agent working.
+    const rows = withStreamedRun(
+      [runWith("waiting_for_decision")],
+      new Set(),
+      runWith("running").activeRun
+    );
+    expect(rows[0]?.activeRun?.status).toBe("running");
+    const live = renderRail(undefined, undefined, [...rows]);
+    expect(live).toContain('data-testid="conversation-running-indicator"');
+    expect(live).not.toContain("conversation-waits-for-you");
   });
 });
 

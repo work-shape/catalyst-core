@@ -1,5 +1,4 @@
-import { useWaitsForDecision } from "../approvals/tool-decision-context";
-import { readGuardrailRefusal } from "../guardrails/guardrail-answer-model";
+import { useWaitingToolCallIds } from "../approvals/tool-decision-context";
 import {
   ActionBarPrimitive,
   AttachmentPrimitive,
@@ -218,14 +217,20 @@ function AssistantMessage({
   // An earlier save of an App or preview of a folder, in this or another message, is a line in
   // the run's work: the newest one is the card (APPCARD-1).
   const folded = useFoldedCards();
-  const groupBy = useMemo(() => createAssistantMessageGroupBy(folded), [folded]);
+  // A call the run waits on for the person's decision is where they answer: it never folds.
+  const waiting = useWaitingToolCallIds();
+  const folds = useMemo(() => ({ folded, waiting }), [folded, waiting]);
+  const groupBy = useMemo(
+    () => createAssistantMessageGroupBy(folds, messageParts),
+    [folds, messageParts]
+  );
   const completedWorkIndices = useMemo(
-    () => createCompletedAssistantWorkIndices(messageParts, finalTextIndex, folded),
-    [finalTextIndex, folded, messageParts]
+    () => createCompletedAssistantWorkIndices(messageParts, finalTextIndex, folds),
+    [finalTextIndex, folds, messageParts]
   );
   const visibleFinalPartIndices = useMemo(
-    () => createVisibleFinalAssistantPartIndices(messageParts, finalTextIndex, folded),
-    [finalTextIndex, folded, messageParts]
+    () => createVisibleFinalAssistantPartIndices(messageParts, finalTextIndex, folds),
+    [finalTextIndex, folds, messageParts]
   );
   // The Knowledge Base passages the answer cites stand in one row under it, one chip per
   // document, not one part each.
@@ -308,7 +313,6 @@ function AssistantMessage({
                     summary
                     durationMs={runDurationMs}
                     autoCollapse={autoCollapseCompletedWorkSummary}
-                    stopped={stoppedByGuardrail(messageParts, completedWorkIndices)}
                   >
                     <AssistantWorkTimeline
                       items={completedWorkTimelineItems}
@@ -449,8 +453,6 @@ function renderAssistantGroupedPart({
           count={renderableIndices.length}
           only={onlyToolCall(messageParts, renderableIndices)}
           last={lastToolCall(messageParts, renderableIndices)}
-          toolCallIds={toolCallIdsOf(messageParts, renderableIndices)}
-          stopped={stoppedByGuardrail(messageParts, renderableIndices)}
           summary={false}
         >
           {renderableIndices.map((index) => (
@@ -509,8 +511,6 @@ function AssistantWorkTimeline({
               count={renderableIndices.length}
               only={onlyToolCall(messageParts, renderableIndices)}
               last={lastToolCall(messageParts, renderableIndices)}
-              toolCallIds={toolCallIdsOf(messageParts, renderableIndices)}
-              stopped={stoppedByGuardrail(messageParts, renderableIndices)}
               nested
               summary={false}
             >
@@ -606,62 +606,35 @@ function lastToolCall(
   return undefined;
 }
 
-/** The tool calls of a group. */
-function toolCallIdsOf(parts: readonly PartState[], indices: readonly number[]): string[] {
-  return indices.flatMap((index) => {
-    const part = parts[index];
-    return part?.type === "tool-call" ? [part.toolCallId] : [];
-  });
-}
-
-/**
- * Whether a guardrail refused a call of a group: its card holds the guardrail's answer, which
- * the person reads where they act, so the group opens on it (GR-3).
- */
-function stoppedByGuardrail(parts: readonly PartState[], indices: readonly number[]): boolean {
-  return indices.some((index) => {
-    const part = parts[index];
-    return part?.type === "tool-call" && readGuardrailRefusal(part.result) !== undefined;
-  });
-}
-
 function AssistantWorkGroup({
   count,
   only,
   last,
-  toolCallIds = [],
   children,
   nested = false,
   summary,
   durationMs,
-  autoCollapse = false,
-  stopped = false
+  autoCollapse = false
 }: {
   count: number;
   /** The group's one tool call, where it holds a single call. */
   only?: ToolCallPartState;
   /** The group's last tool call. */
   last?: ToolCallPartState;
-  /** The group's tool calls: one that waits for a decision keeps the group open. */
-  toolCallIds?: readonly string[];
   children: ReactNode;
   nested?: boolean;
   summary: boolean;
   durationMs?: number;
   autoCollapse?: boolean;
-  /** A guardrail refused a call of the group: it starts open and does not fold itself. */
-  stopped?: boolean;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(autoCollapse || stopped);
+  const [open, setOpen] = useState(autoCollapse);
   const [suppressOpenAnimation, setSuppressOpenAnimation] = useState(autoCollapse);
-  // A call that waits for a decision shows its card, so the person sees what to answer.
-  const waitsForDecision = useWaitsForDecision(toolCallIds);
 
   // The whole timer lives in this effect, so a second run of it, as StrictMode makes one,
   // starts the timer its cleanup has just cleared.
   useEffect(() => {
-    if (!summary || !autoCollapse || stopped) {
+    if (!summary || !autoCollapse) {
       return;
     }
     const timeout = globalThis.setTimeout(() => {
@@ -669,7 +642,7 @@ function AssistantWorkGroup({
       setOpen(false);
     }, WORK_SUMMARY_AUTO_COLLAPSE_DELAY_MS);
     return () => globalThis.clearTimeout(timeout);
-  }, [autoCollapse, stopped, summary]);
+  }, [autoCollapse, summary]);
 
   const countLabel = summary ? (
     formatWorkHistoryLabel(t("workHistory"), durationMs)
@@ -685,7 +658,7 @@ function AssistantWorkGroup({
         "chat-tool-work max-w-5xl",
         nested ? "chat-tool-work-nested my-0" : "mt-4 first:mt-0"
       )}
-      open={open || waitsForDecision}
+      open={open}
       onOpenChange={setOpen}
       variant="ghost"
     >

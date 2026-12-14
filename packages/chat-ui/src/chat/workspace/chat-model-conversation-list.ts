@@ -79,16 +79,19 @@ export function useChatConversationList({
     }
   }, [conversationActivity.clearUnreadConversation, selectedConversationId]);
 
-  const conversations = useMemo(() => {
-    if (conversationActivity.locallyUnreadConversationIds.size === 0) {
-      return serverConversations;
-    }
-    return serverConversations.map((conversation) =>
-      conversationActivity.locallyUnreadConversationIds.has(conversation.id)
-        ? { ...conversation, unread: true }
-        : conversation
-    );
-  }, [conversationActivity.locallyUnreadConversationIds, serverConversations]);
+  // The row of the conversation on screen shows its run as the stream follows it, as the thread
+  // does: the list is not read again while the stream goes, so a run that waited for a decision
+  // and went on would still say it waits.
+  const streamedRun = running && activeRun ? activeRun.run : undefined;
+  const conversations = useMemo(
+    () =>
+      withStreamedRun(
+        serverConversations,
+        conversationActivity.locallyUnreadConversationIds,
+        streamedRun
+      ),
+    [conversationActivity.locallyUnreadConversationIds, serverConversations, streamedRun]
+  );
   // The rail holds the pages a person has loaded. The open conversation may be older than
   // those, and the thread on screen already holds what its row shows. Try's is in no list.
   const openThread = listedOpenThread(thread, selectedConversationId, dock);
@@ -128,6 +131,31 @@ export function useChatConversationList({
       query.refetch().catch(() => undefined);
     }
   };
+}
+
+/**
+ * The rail's rows with what this tab knows better than the last read of the list: what it has
+ * not read yet, and the run its stream follows, in the row of that run's conversation.
+ */
+export function withStreamedRun(
+  conversations: readonly ConversationListItem[],
+  locallyUnread: ReadonlySet<string>,
+  streamedRun: ConversationListItem["activeRun"]
+): readonly ConversationListItem[] {
+  if (locallyUnread.size === 0 && streamedRun === undefined) {
+    return conversations;
+  }
+  return conversations.map((conversation) => {
+    const unread = locallyUnread.has(conversation.id);
+    const streamed = streamedRun?.conversationId === conversation.id;
+    return unread || streamed
+      ? {
+          ...conversation,
+          ...(unread ? { unread: true } : {}),
+          ...(streamed ? { activeRun: streamedRun } : {})
+        }
+      : conversation;
+  });
 }
 
 /** A rename and a delete of a conversation of the open workspace, from its row. */
