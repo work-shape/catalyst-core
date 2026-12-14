@@ -7,6 +7,7 @@ import {
   openSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeSync
@@ -21,8 +22,11 @@ import { CliVersionError, older, releaseVersionOf } from "./instance-output";
 
 /** The package that is installed. Fixed: nothing the instance answers names another. */
 const PACKAGE = "@work-shape/catalyst-cli";
-/** The longest an install may take before it counts as failed. */
-const INSTALL_TIMEOUT_MS = 5 * 60_000;
+/**
+ * The longest an install may take before it counts as failed: short enough that an agent's
+ * call, often stopped after two minutes, still gets the error when the registry is unreachable.
+ */
+const INSTALL_TIMEOUT_MS = 90_000;
 
 interface Ran {
   status: number | null;
@@ -82,7 +86,8 @@ type Installation =
 
 /** An argument as a shell takes it back: quoted where it holds more than plain characters. */
 function shellArgument(argument: string, platform: NodeJS.Platform): string {
-  if (/^[A-Za-z0-9_./:=@%+,-]+$/u.test(argument)) return argument;
+  // `,` and `@` mean something to PowerShell, so they are quoted too.
+  if (/^[A-Za-z0-9_./:=%+-]+$/u.test(argument)) return argument;
   // PowerShell's single quotes double a quote inside; a POSIX shell closes and reopens them.
   const quote = platform === "win32" ? "''" : "'\\''";
   return `'${argument.replaceAll("'", quote)}'`;
@@ -228,6 +233,8 @@ export function updateToServerVersion(
         "--no-fund",
         "--no-audit",
         "--loglevel=error",
+        "--fetch-timeout=30000",
+        "--fetch-retries=1",
         `${PACKAGE}@${version}`
       ],
       {}
@@ -355,16 +362,19 @@ function errorCode(error: unknown): unknown {
   return error instanceof Error && "code" in error ? error.code : undefined;
 }
 
-function holderAlive(lock: string): boolean {
+/** Whether the lock is held, gone (released since), or stale: its process ended or it is too old. */
+function lockHolder(lock: string): "held" | "gone" | "stale" {
   try {
-    if (Date.now() - statSync(lock).mtimeMs > INSTALL_TIMEOUT_MS) return false;
+    if (Date.now() - statSync(lock).mtimeMs > INSTALL_TIMEOUT_MS) return "stale";
     const pid = Number(readFileSync(lock, "utf8"));
-    if (!Number.isInteger(pid) || pid <= 0) return true;
+    if (!Number.isInteger(pid) || pid <= 0) return "held";
     process.kill(pid, 0);
-    return true;
+    return "held";
   } catch (error) {
+    const code = errorCode(error);
+    if (code === "ENOENT") return "gone";
     // EPERM: the process lives, under another user.
-    return errorCode(error) === "EPERM";
+    return code === "EPERM" ? "held" : "stale";
   }
 }
 
@@ -378,7 +388,7 @@ function lockInstall(packageRoot: string): () => void {
     tmpdir(),
     `catalyst-cli-update-${createHash("sha256").update(packageRoot).digest("hex").slice(0, 16)}.lock`
   );
-  const deadline = Date.now() + INSTALL_TIMEOUT_MS + 30_000;
+  const deadline = Date.now() + INSTALL_TIMEOUT_MS + 15_000;
   const pause = new Int32Array(new SharedArrayBuffer(4));
   while (Date.now() < deadline) {
     try {
@@ -388,8 +398,17 @@ function lockInstall(packageRoot: string): () => void {
       return () => rmSync(lock, { force: true });
     } catch (error) {
       if (errorCode(error) !== "EEXIST") return () => undefined;
-      if (!holderAlive(lock)) {
-        rmSync(lock, { force: true });
+      const holder = lockHolder(lock);
+      if (holder === "gone") continue;
+      if (holder === "stale") {
+        // Renamed first, so that of the commands that found it stale only one removes it.
+        const taken = `${lock}.${String(process.pid)}`;
+        try {
+          renameSync(lock, taken);
+          rmSync(taken, { force: true });
+        } catch {
+          // Another command took it over first.
+        }
         continue;
       }
       Atomics.wait(pause, 0, 0, 250);

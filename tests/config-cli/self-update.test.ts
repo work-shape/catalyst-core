@@ -101,6 +101,8 @@ describe("CLI self-update", () => {
         "--no-fund",
         "--no-audit",
         "--loglevel=error",
+        "--fetch-timeout=30000",
+        "--fetch-retries=1",
         "@work-shape/catalyst-cli@0.8.0-rc.31"
       ],
       ["/usr/local/bin/node", `${PACKAGE_ROOT}/dist/index.js`, "context", "--json"]
