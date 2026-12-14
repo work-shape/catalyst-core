@@ -1205,6 +1205,18 @@ describe("Studio refusals", () => {
     expect(refusalsOf(missing, "model")).toEqual([expect.stringContaining("Kai Spezis")]);
   });
 
+  it("puts what a person may not use themselves at the field their agent asked it for", () => {
+    const [tool, knowledge, model] = [
+      { reason: "tool_not_usable", toolName: "documents.read" },
+      { reason: "knowledge_base_not_usable", knowledgeBase: "handbook" },
+      { reason: "model_not_usable", modelBindingId: "reasoning" }
+    ].map((details) => readBuildRefusal(refusal("FORBIDDEN", "Forbidden", details), t, "en"));
+
+    expect(refusalsOf(tool, "tools")).toEqual([expect.stringContaining("documents.read")]);
+    expect(refusalsOf(knowledge, "knowledge")).toEqual([expect.stringContaining("handbook")]);
+    expect(refusalsOf(model, "model")).toEqual([expect.stringContaining("reasoning")]);
+  });
+
   it("sends each issue of a definition to the field its path names", () => {
     const outcome = readBuildRefusal(
       refusal("VALIDATION_FAILED", "The definition is invalid", {
