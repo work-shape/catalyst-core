@@ -22,6 +22,7 @@ describe("administration config", () => {
       allowAgentDeletion: false,
       allowDefaultAgentChange: false,
       allowSkillEditing: false,
+      allowPersonalBuilding: false,
       agentSkillChanges: { enabled: false, allowSkillCreation: false }
     });
   });
@@ -50,6 +51,7 @@ describe("administration config", () => {
       allowAgentDeletion: false,
       allowDefaultAgentChange: false,
       allowSkillEditing: false,
+      allowPersonalBuilding: false,
       agentSkillChanges: { enabled: false, allowSkillCreation: false }
     });
   });
