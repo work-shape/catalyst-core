@@ -124,6 +124,7 @@ export interface ConnectionCatalogEntry extends Omit<
   | "conversationFileFields"
   | "producesFiles"
   | "producesConversationFiles"
+  | "streamsInputFiles"
   | "answersStatusOnly"
   | "changeClass"
 > {
@@ -252,6 +253,11 @@ export const CONNECTION_CALL_REASONS = {
   input_file_unavailable: "NOT_FOUND",
   /** The conversation file the input names is over `CONNECTION_INPUT_FILE_MAX_BYTES`. */
   input_file_too_large: "VALIDATION_FAILED",
+  /**
+   * The conversation file an operation that `streamsInputFiles` is handed is over
+   * `CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES`.
+   */
+  input_file_over_transfer_limit: "VALIDATION_FAILED",
   /** Something else already has the name the call would write. Nothing was changed. */
   target_exists: "CONFLICT",
   /** The item changed since the call read it, so the call did not replace or delete it. */
@@ -335,6 +341,7 @@ const CONNECTION_CALL_MESSAGES: Record<ConnectionCallReason, string> = {
     "granted writes run only in a run its connector event started, inside that event's container",
   input_file_unavailable: "the file is not available to this call in this conversation",
   input_file_too_large: "the file is larger than a Connection call takes",
+  input_file_over_transfer_limit: "the file is larger than one file transfer of a Connection takes",
   target_exists: "something else already has this name; nothing was changed",
   target_changed: "the item changed since it was read; nothing was changed",
   item_protected: "the connection never changes this item",
@@ -489,6 +496,8 @@ const CONNECTION_CALL_SENTENCES: Record<
     `${c} did not run this action because the file is not one that can be used from this conversation. Only a file attached to this conversation can be used. Nothing was sent, and trying again will not help.`,
   input_file_too_large: (c) =>
     `${c} did not run this action because the file is larger than the 25 MiB an action takes. Nothing was sent, and trying again will not help.`,
+  input_file_over_transfer_limit: (c) =>
+    `${c} did not run this action because the file is larger than the 256 MiB one file transfer takes. Nothing was sent, and trying again will not help. The file can be sent in smaller parts, such as a document split in two.`,
   target_exists: (c) =>
     `${c} did not write the file because a different item already has this name there. Nothing was changed, and trying again will not help. Choose another name, or ask the person what to do.`,
   target_changed: (c) =>

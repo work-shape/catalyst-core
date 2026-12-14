@@ -115,7 +115,10 @@ const chatFile = (name: string, mediaType: string, bytes: Buffer): ConnectorInpu
   byteSize: bytes.length,
   name,
   mediaType,
-  read: () => Promise.resolve(new Uint8Array(bytes))
+  read: () => Promise.resolve(new Uint8Array(bytes)),
+  async *stream() {
+    yield await Promise.resolve(new Uint8Array(bytes));
+  }
 });
 
 describe("the Connector type imap", () => {
@@ -876,7 +879,10 @@ describe("the Connector type imap", () => {
       });
       const unread = (byteSize: number): ConnectorInputFile => ({
         byteSize,
-        read: () => Promise.reject(new Error("not read"))
+        read: () => Promise.reject(new Error("not read")),
+        stream: () => {
+          throw new Error("not read");
+        }
       });
       expect(
         await reasonOf(

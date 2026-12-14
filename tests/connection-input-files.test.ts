@@ -10,6 +10,7 @@ import {
 import {
   AppError,
   CONNECTION_INPUT_FILE_MAX_BYTES,
+  CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES,
   asConversationId,
   asManagedFileId,
   createPlatformId,
@@ -183,6 +184,48 @@ describe("a conversation file as an operation's input", () => {
     ).toBe("input_file_too_large");
   });
 
+  it("streams a file over 25 MiB to an operation that streams, up to 256 MiB", async () => {
+    const streaming = { ...filing, streamsInputFiles: true as const };
+    const t = await fixtureOn(setupAccessInstance, { catalog: [streaming] });
+    await t.seed("crm", { operations: [operationOf("file_it", { effect: "changing" })] });
+    const MiB = new Uint8Array(1024 * 1024);
+    const pieces = (count: number) =>
+      async function* () {
+        for (let at = 0; at < count; at += 1) yield await Promise.resolve(MiB);
+      };
+    t.setBehaviour(async (_operation, _input, context) => {
+      const file = required(context.inputFiles?.fileId);
+      let streamed = 0;
+      for await (const piece of file.stream()) streamed += piece.byteLength;
+      const whole = await file.read().then(
+        () => "read",
+        (error: unknown) => connectionCallReasonOf(error) ?? "failed"
+      );
+      return { streamed, whole };
+    });
+    const sized = (byteSize: number, count: number): ConnectionConversationFiles => ({
+      open: () =>
+        Promise.resolve({
+          byteSize,
+          read: () => Promise.reject(new Error("never read whole")),
+          stream: pieces(count)
+        })
+    });
+    // 40 MiB arrives in pieces; a whole read stays bounded at 25 MiB.
+    expect(await direct(t, sized(40 * MiB.byteLength, 40))).toEqual({
+      streamed: 40 * MiB.byteLength,
+      whole: "input_file_too_large"
+    });
+    // Over the bound by its record: refused before anything outside is contacted.
+    t.executed.length = 0;
+    expect(await refusal(direct(t, sized(CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES + 1, 0)))).toBe(
+      "input_file_over_transfer_limit"
+    );
+    expect(t.executed).toEqual([]);
+    // And by what is streamed, whatever the record says.
+    expect(await refusal(direct(t, sized(1, 257)))).toBe("input_file_over_transfer_limit");
+  });
+
   it("takes an array field as up to ten files, each checked as one field is", async () => {
     const attaching: ConnectorOperationDescriptor = {
       name: "attach_them",
@@ -333,7 +376,15 @@ describe("which conversation file a person may open", () => {
     const deck = "outputs/deck.pptx";
     const openFile = vi.fn(({ path }: { path: string }) =>
       Promise.resolve(
-        path === deck ? { byteSize: 7, read: () => Promise.resolve(BYTES) } : undefined
+        path === deck
+          ? {
+              byteSize: 7,
+              read: () => Promise.resolve(BYTES),
+              async *stream() {
+                yield await Promise.resolve(BYTES);
+              }
+            }
+          : undefined
       )
     );
     const stepThread = "conv_step";

@@ -14,8 +14,10 @@ import {
   connectionCallReasonOf,
   CONNECTION_CONVERSATION_FILE_MAX_BYTES,
   CONNECTION_INPUT_FILE_LIST_MAX,
+  CONNECTION_FILE_TRANSFER_TIMEOUT_MS,
   CONNECTION_INPUT_FILE_MAX_BYTES,
   CONNECTION_OUTPUT_FILE_MAX_BYTES,
+  CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES,
   connectionOperationName,
   isAppError,
   operationDenialError,
@@ -88,14 +90,35 @@ export const CONNECTION_MAX_WAITING_CALLS = 64;
  */
 export const CONNECTION_SECRET_ECHO_MIN_CHARS = 8;
 
-/** The bounds of a call of one type: the type's own, never beyond the platform's. */
-export function connectionCallLimits(type: Pick<ConnectorTypeDefinition, "limits">): {
+/**
+ * Whether a call of the operation streams the files it is handed (`streamsInputFiles`), by its
+ * release's static catalog alone.
+ */
+function streamsInputFiles(
+  type: Pick<ConnectorTypeDefinition, "catalog"> | undefined,
+  operationName: string
+): boolean {
+  return type?.catalog?.find((entry) => entry.name === operationName)?.streamsInputFiles === true;
+}
+
+/**
+ * The bounds of a call of one type: the type's own, never beyond the platform's. A call of an
+ * operation that streams the files it is handed (`operationName`, `streamsInputFiles`) has the
+ * time of a file transfer instead.
+ */
+export function connectionCallLimits(
+  type: Pick<ConnectorTypeDefinition, "limits" | "catalog">,
+  operationName?: string
+): {
   callTimeoutMs: number;
   resultMaxBytes: number;
   maxParallelCalls: number;
   slotWaitMs: number;
 } {
-  const callTimeoutMs = connectorTimeLimitMs(type);
+  const callTimeoutMs =
+    operationName !== undefined && streamsInputFiles(type, operationName)
+      ? CONNECTION_FILE_TRANSFER_TIMEOUT_MS
+      : connectorTimeLimitMs(type);
   return {
     callTimeoutMs,
     resultMaxBytes: Math.min(type.limits.resultMaxBytes, CONNECTION_RESULT_MAX_BYTES),
@@ -103,7 +126,7 @@ export function connectionCallLimits(type: Pick<ConnectorTypeDefinition, "limits
       1,
       Math.min(type.limits.maxParallelCalls, CONNECTION_MAX_PARALLEL_CALLS)
     ),
-    slotWaitMs: Math.min(CONNECTION_SLOT_WAIT_MS, callTimeoutMs)
+    slotWaitMs: Math.min(CONNECTION_SLOT_WAIT_MS, connectorTimeLimitMs(type))
   };
 }
 
@@ -450,7 +473,9 @@ interface OpenedInputFiles {
  * in a conversation has a file to name. A string field names one file, an array of strings up
  * to `CONNECTION_INPUT_FILE_LIST_MAX`, each checked alike, and a field left out none. A file the
  * caller may not open there answers as one that does not exist. The reader holds the size
- * bound, whatever the record of the file says.
+ * bound, whatever the record of the file says: a whole read `CONNECTION_INPUT_FILE_MAX_BYTES`,
+ * a stream the operation's, which is `CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES` for one that
+ * `streamsInputFiles`.
  */
 async function openInputFiles(
   deps: ConnectionOperationSourceDeps,
@@ -473,6 +498,12 @@ async function openInputFiles(
     throw connectionCallError("input_file_unavailable");
   }
   const conversationFiles = deps.conversationFiles;
+  const streams = found.descriptor.streamsInputFiles === true;
+  const maxBytes = streams
+    ? CONNECTION_STREAMED_INPUT_FILE_MAX_BYTES
+    : CONNECTION_INPUT_FILE_MAX_BYTES;
+  const tooLarge = () =>
+    connectionCallError(streams ? "input_file_over_transfer_limit" : "input_file_too_large");
   const open = async (fileId: JsonValue | undefined): Promise<ConnectorInputFile> => {
     if (typeof fileId !== "string") throw connectionCallError("input_invalid");
     const file = await conversationFiles.open(actor, {
@@ -480,19 +511,29 @@ async function openInputFiles(
       fileId
     });
     if (file === undefined) throw connectionCallError("input_file_unavailable");
-    if (file.byteSize > CONNECTION_INPUT_FILE_MAX_BYTES) {
-      throw connectionCallError("input_file_too_large");
-    }
+    if (file.byteSize > maxBytes) throw tooLarge();
+    const read = async () => {
+      if (file.byteSize > CONNECTION_INPUT_FILE_MAX_BYTES) {
+        throw connectionCallError("input_file_too_large");
+      }
+      const bytes = await file.read();
+      if (bytes.byteLength > CONNECTION_INPUT_FILE_MAX_BYTES) {
+        throw connectionCallError("input_file_too_large");
+      }
+      return bytes;
+    };
     return {
       byteSize: file.byteSize,
       ...(file.name === undefined ? {} : { name: file.name }),
       ...(file.mediaType === undefined ? {} : { mediaType: file.mediaType }),
-      read: async () => {
-        const bytes = await file.read();
-        if (bytes.byteLength > CONNECTION_INPUT_FILE_MAX_BYTES) {
-          throw connectionCallError("input_file_too_large");
+      read,
+      async *stream() {
+        let streamed = 0;
+        for await (const piece of file.stream?.() ?? [await file.read()]) {
+          streamed += piece.byteLength;
+          if (streamed > maxBytes) throw tooLarge();
+          yield piece;
         }
-        return bytes;
       }
     };
   };
@@ -991,7 +1032,7 @@ async function call(
 
   const heldSignIn = await heldSignInCheck(deps, first.connection, context);
   const jsonInput = toJsonInput(input);
-  const limits = connectionCallLimits(first.type);
+  const limits = connectionCallLimits(first.type, target.operationName);
 
   const { release } = await slots.acquire(first.connection.assetId, limits, context.runtime.signal);
   let sourceLease: Promise<() => Promise<void>> | undefined;
@@ -1172,6 +1213,7 @@ async function call(
       },
       {
         signal: context.runtime.signal,
+        timeoutMs: limits.callTimeoutMs,
         // The health is the live credential's: what a test credential met says nothing of it.
         record: context.target === "test" ? false : undefined
       }

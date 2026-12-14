@@ -404,7 +404,7 @@ function definitionOf(
   const state = stateOf(connection, operation);
   const descriptor = isCallable(connection, state) ? state.descriptor : undefined;
   const limits = connection.type
-    ? connectionCallLimits(connection.type)
+    ? connectionCallLimits(connection.type, operation.name)
     : { callTimeoutMs: CONNECTION_CALL_TIMEOUT_MS, slotWaitMs: CONNECTION_SLOT_WAIT_MS };
   const resource = connectionResourceOf(connection);
   const changeClass = changeClassOf(connection, operation);

@@ -58,6 +58,7 @@ const REASONS: ConnectionCallReason[] = [
   "outside_run_container",
   "input_file_unavailable",
   "input_file_too_large",
+  "input_file_over_transfer_limit",
   "target_exists",
   "target_changed",
   "item_protected",
