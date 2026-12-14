@@ -3,11 +3,8 @@ import {
   asMessageId,
   asToolCallId,
   modelReaderOf,
-  readAgentRuntimeMessageMetadata,
-  readUserMessageMetadata,
   type AgentRunId,
   type AgentRunResumeState,
-  type ChatMessage,
   type ConversationHistoryStore,
   type MessageId,
   type ModelProviderConfig,
@@ -18,7 +15,11 @@ import {
   type ToolDecisionRunner
 } from "@work-shape/catalyst-core";
 import type { ModelMessage, ModelToolCall } from "@work-shape/catalyst-model-provider";
-import { projectRunOwnMessages } from "../model-context-projection";
+import {
+  projectEarlierAttempts,
+  projectRunOwnMessages,
+  stepRunIdOf
+} from "../model-context-projection";
 import type { RunState } from "../run-state";
 import { emitToolCallEnd } from "../tool-call-execution";
 import type { ModelInput } from "./model-input";
@@ -36,9 +37,10 @@ import {
 /**
  * The one boundary of a resumed run's model input: the conversation's history up to the run's
  * input message and that message, as the run started with them, then the messages the run
- * wrote itself after it. A run whose answer compacted the context starts at the step message
- * of that answer instead, as it did while it worked. Nothing another run or person wrote
- * after the input message is part of it, except the steers the run itself took in.
+ * wrote itself after it, after the steps of the failed attempt a retry goes on from. A run
+ * whose answer compacted the context starts at the step message of that answer instead, as it
+ * did while it worked. Nothing else another run or person wrote after the input message is
+ * part of it, except the steers the run itself took in.
  */
 export async function resumedModelMessages(input: {
   runId: AgentRunId;
@@ -64,7 +66,9 @@ export async function resumedModelMessages(input: {
   if (inputIndex < 0) {
     throw new AppError("NOT_FOUND", "Agent run input message is not available");
   }
-  const own = persisted.slice(inputIndex + 1).filter((message) => runIdOf(message) === input.runId);
+  const own = persisted
+    .slice(inputIndex + 1)
+    .filter((message) => stepRunIdOf(message) === input.runId);
   const options = {
     ...input.modelInput.modelContextOptions(context),
     // The paused step's calls as the model wrote them, a call whose input could not be read
@@ -98,21 +102,17 @@ export async function resumedModelMessages(input: {
       input.withPointer(input.systemMessage, history.historyCut),
       ...history.messages,
       input.userMessage,
+      // A retry goes on from the failed attempt's steps, as it started (RETRY-1).
+      ...(await projectEarlierAttempts(
+        persisted,
+        input.runId,
+        startInput.inputMessageId,
+        input.modelInput.modelContextOptions(context)
+      )),
       ...(await projectRunOwnMessages(own, options))
     ],
     ...(history.historyCut ? { historyCut: history.historyCut } : {})
   };
-}
-
-/** The run a row belongs to: its own steps and results, and the steers it took in (FU-2). */
-function runIdOf(message: ChatMessage): string | undefined {
-  if (message.role === "user") {
-    return readUserMessageMetadata(message.metadata)?.steered?.runId;
-  }
-  const runtime = readAgentRuntimeMessageMetadata(message.metadata);
-  return runtime?.kind === "assistant_tool_calls" || runtime?.kind === "tool_result"
-    ? runtime.runId
-    : undefined;
 }
 
 function toModelToolCall(call: PausedToolCall): ModelToolCall {

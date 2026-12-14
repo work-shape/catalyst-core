@@ -64,6 +64,7 @@ const noUsage: ModelCompletion["usage"] = {
 function createSubagentModel() {
   const requests: ModelAdapterRequest[] = [];
   let hold = deferred<void>();
+  let failedOnce = false;
   const answerTo = (request: ModelAdapterRequest): ModelCompletion => {
     requests.push(request);
     const lastUser = request.messages.findLastIndex((message) => message.role === "user");
@@ -73,6 +74,12 @@ function createSubagentModel() {
       .map((message) => modelContentText(message.content));
     const answer = { toolCalls: [], sources: [], citations: [], usage: noUsage };
     const said = modelContentWords(request.messages[lastUser]?.content ?? "");
+    // A message that says `/fail-once` fails its first answer to tool results, as a provider
+    // that goes down after the subagents ended.
+    if (results.length > 0 && said.includes("/fail-once") && !failedOnce) {
+      failedOnce = true;
+      throw new Error("The provider is down");
+    }
     if (results.length > 0) {
       // This scripted parent can only make the call when its child's answer preserved the
       // operation. It deliberately does not infer the operation from the child's task.
@@ -143,6 +150,7 @@ function createSubagentModel() {
     reset() {
       requests.length = 0;
       hold = deferred<void>();
+      failedOnce = false;
     }
   };
 }
@@ -582,6 +590,38 @@ describe("subagents of a chat agent", () => {
         userId: (await f.agentRun(said.runId)).ownerUserId,
         collaborationWorkspaceId: root.collaborationWorkspaceId
       });
+    }
+    await f.app.close();
+  });
+});
+
+describe("trying a failed parent again (RETRY-1)", () => {
+  it("goes on from the subagents the failed attempt finished and starts none again", async () => {
+    const f = await fixture();
+    const message = [
+      runAgent({ description: "Markt", task: "Research the market." }),
+      runAgent({ description: "Kosten", task: "Research the costs." }),
+      "/fail-once"
+    ].join("\n");
+    const said = await f.say(message);
+    await f.until(said.runId, "failed");
+    expect(await f.children(said.runId)).toHaveLength(2);
+
+    const retried = await f.app.call("conversations.runs.start", {
+      params: { conversationId: said.conversationId },
+      payload: { idempotencyKey: "retry", retryRunId: said.runId, message: { text: "" } }
+    });
+    expect(retried.statusCode, retried.body).toBe(200);
+    const retryRunId = retried.json<{ run: { id: string } }>().run.id;
+    await f.until(retryRunId, "completed");
+
+    expect(await f.children(retryRunId)).toEqual([]);
+    expect(await f.subagents(said.conversationId)).toHaveLength(2);
+    const answer = required(
+      (await f.events(retryRunId)).filter((event) => event.type === "message_completed").at(-1)
+    );
+    for (const task of ["Research the market.", "Research the costs."]) {
+      expect(JSON.stringify(answer)).toContain(`I received: ${task}`);
     }
     await f.app.close();
   });
