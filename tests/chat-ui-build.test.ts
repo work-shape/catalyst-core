@@ -294,24 +294,15 @@ describe("Studio frame", () => {
   });
 
   it("gives a custom skill named like a shipped one the generic icon, never the shipped one", () => {
-    const markup = render(
-      { kindPath: "skills" },
-      {
-        source: source({
-          lists: {
-            skill: {
-              rows: [
-                row("skill", "pdf", { title: "PDF", attributes: { icon: "pdf" } }),
-                row("skill", "platform.pdf", {
-                  title: "PDF",
-                  attributes: { origin: "release", icon: "pdf" }
-                })
-              ]
-            }
-          }
-        })
-      }
-    );
+    // Each alone: beside a skill of the team's own, the shipped one is folded away.
+    const markup = [
+      row("skill", "pdf", { title: "PDF", attributes: { icon: "pdf" } }),
+      row("skill", "platform.pdf", { title: "PDF", attributes: { origin: "release", icon: "pdf" } })
+    ]
+      .map((listed) =>
+        render({ kindPath: "skills" }, { source: source({ lists: { skill: { rows: [listed] } } }) })
+      )
+      .join("");
     const rowOf = (name: string) =>
       new RegExp(
         `<li[^>]*>(?:(?!</li>).)*href="/build/skills/${name}"(?:(?!</li>).)*</li>`,

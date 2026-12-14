@@ -53,8 +53,8 @@ function ShippedGuardrailsOf({
 }
 
 /**
- * Guardrails in Studio: a list that starts with the guardrails the release ships, with their
- * switches, and a
+ * Guardrails in Studio: the instance's own, below them the guardrails the release ships with
+ * their switches, and a
  * page that shows one Guardrail with its hits. The kind has no editor and no button that
  * starts one until EW-6b. A row says in one line when the guardrail runs and what it does, and
  * its badge what a hit does.
@@ -68,6 +68,8 @@ export const guardrailKind: BuildListedKind = {
   emptyText: "guardrails.empty",
   icon: "guardrail",
   ListLead: ShippedGuardrailRows,
+  // The shipped guardrails stand below the instance's own, open: each holds its switch.
+  platformSection: { holdsLead: true, startsOpen: true },
   view: { Page: GuardrailAssetPage, missingText: "guardrails.missing" },
   // When it runs and what it does, in one line: the description is on its page.
   RowLine: ({ asset }) => (

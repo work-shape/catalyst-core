@@ -427,7 +427,8 @@ describe("the Guardrails list", () => {
     searchLabel: "guardrails.search",
     emptyText: "guardrails.empty",
     icon: "guardrail",
-    ListLead: (props) => createElement(ShippedGuardrailsLead, { read, ...props })
+    ListLead: (props) => createElement(ShippedGuardrailsLead, { read, ...props }),
+    platformSection: { holdsLead: true, startsOpen: true }
   });
   const source = (scope: BuildScope, rows: BuildAssetRow[], listError?: string): BuildSource => {
     const permissions = ["config_assets.read", "config_assets.write"];
@@ -509,12 +510,14 @@ describe("the Guardrails list", () => {
       )
     );
 
-  it("shows the shipped guardrail, on and switchable, before the instance's own", () => {
+  it("shows the shipped guardrail, on and switchable, open below the instance's own", () => {
     const markup = renderList({ rows: [own("privacy-check")] });
     const list = markup.slice(markup.indexOf('aria-label="Guardrails"'));
     expect(list).toMatch(/role="switch"[^>]*aria-checked="true"/u);
     expect(list).not.toMatch(/<button[^>]*role="switch"[^>]* disabled=""/u);
-    expect(list.indexOf("privacy-check")).toBeGreaterThan(list.indexOf(shipped.displayName));
+    const section = list.indexOf('aria-label="From the platform"');
+    expect(section).toBeGreaterThan(list.indexOf("privacy-check"));
+    expect(list.indexOf(shipped.displayName)).toBeGreaterThan(section);
   });
 
   // Fails without the fix: a failed read of the instance's own hid the shipped guardrail.
@@ -522,7 +525,8 @@ describe("the Guardrails list", () => {
     const failed = "The guardrails could not be loaded.";
     const markup = renderList({ listError: failed });
     expect(markup).toContain(failed);
-    expect(markup.slice(markup.indexOf('aria-label="Guardrails"'))).toMatch(
+    expect(markup).not.toContain("No further guardrails yet");
+    expect(markup.slice(markup.indexOf('aria-label="From the platform"'))).toMatch(
       /role="switch"[^>]*aria-checked="true"/u
     );
     const alone = renderList({ listError: failed, read: ready([]) });

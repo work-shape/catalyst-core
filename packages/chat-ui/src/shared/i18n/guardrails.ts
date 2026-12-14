@@ -5,7 +5,6 @@ export const guardrails = defineTranslations({
     "guardrails.kind": "Guardrails",
     "guardrails.description":
       "Guardrails that come with the system setup always apply; further ones are written with the CLI and enforce once published. An admin for all workspaces switches the guardrail the platform ships here.",
-    "guardrails.shippedHeading": "Shipped with the platform",
     "guardrails.shippedPublishTitle": "Publishing needs approval from an admin for all workspaces",
     "guardrails.shippedPublishText":
       "A new version that reaches more goes live once an admin for all workspaces approved it: an App's or a workspace agent's first publish, a new action that changes something, a new host, Connection, Data Store, tool or model, or more people who can use it. Any other new version goes live with its publisher's own click; a Workflow's always waits. An admin's own Publish is the approval.",
@@ -135,7 +134,6 @@ export const guardrails = defineTranslations({
     "guardrails.kind": "Leitplanken",
     "guardrails.description":
       "Die Leitplanken aus der Einrichtung des Systems gelten immer; weitere werden mit der CLI geschrieben und gelten, sobald sie veröffentlicht sind. Die Leitplanke der Plattform schaltet ein Admin für alle Arbeitsbereiche hier um.",
-    "guardrails.shippedHeading": "Mit der Plattform geliefert",
     "guardrails.shippedPublishTitle":
       "Veröffentlichen braucht die Freigabe eines Admins für alle Arbeitsbereiche",
     "guardrails.shippedPublishText":

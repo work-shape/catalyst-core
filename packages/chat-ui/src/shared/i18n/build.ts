@@ -129,6 +129,7 @@ export const build = defineTranslations({
     "build.noneInPlace": "Nothing under “{place}” yet.",
     "build.noSkillsChosen": "No skills chosen.",
     "build.platform": "Platform",
+    "build.fromPlatform": "From the platform",
     "build.pendingApproval":
       "This change waits for an approval. Nothing was changed yet and your text is still here.",
     "build.pendingApprovalBy":
@@ -358,6 +359,7 @@ export const build = defineTranslations({
     "build.noneInPlace": "Unter „{place}“ gibt es noch nichts.",
     "build.noSkillsChosen": "Keine Skills ausgewählt.",
     "build.platform": "Plattform",
+    "build.fromPlatform": "Von der Plattform",
     "build.pendingApproval":
       "Diese Änderung wartet auf eine Freigabe. Es wurde noch nichts geändert und dein Text ist noch da.",
     "build.pendingApprovalBy":

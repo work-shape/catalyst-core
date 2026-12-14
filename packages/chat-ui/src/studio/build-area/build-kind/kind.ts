@@ -84,6 +84,20 @@ interface BuildKindBase {
     description?: TranslationKey;
     holds(asset: BuildAssetRow): boolean;
   };
+  /**
+   * What of the list ships with the platform: it stands below the team's own, folded under one
+   * line with its count ("From the platform"), and its rows carry no mark or place of their
+   * own. The search and the owner filter narrow it too, and a search that matches one of its
+   * rows opens it. Without it every row stands in the one list.
+   */
+  platformSection?: {
+    /** The assets the platform ships. */
+    holds?(asset: BuildAssetRow): boolean;
+    /** The rows the kind adds (`ListLead`) are the platform's. */
+    holdsLead?: true;
+    /** The section starts open, where its rows hold a state people act on, such as a switch. */
+    startsOpen?: true;
+  };
   /** The row's badges, such as the default marker. */
   badges?(asset: BuildAssetRow, t: (key: TranslationKey) => string): ReactNode;
   /**

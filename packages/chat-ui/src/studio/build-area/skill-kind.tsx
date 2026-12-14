@@ -1,4 +1,4 @@
-import { Badge, Page, SkeletonPage, SkillIcon } from "@work-shape/catalyst-ui";
+import { Page, SkeletonPage, SkillIcon } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
 import { useSettingsPage } from "../../shared/settings-page-context";
 import { useAgentDraft } from "./agent-draft-source";
@@ -33,10 +33,8 @@ export const skillKind: BuildAssetKind = {
     const { icon, summary } = skillFacts(asset);
     return { leading: <SkillIcon icon={icon} size="lg" />, description: summary };
   },
-  badges: (asset, t) =>
-    asset.attributes?.origin === "release" ? (
-      <Badge data-skill-origin="release">{t("build.platform")}</Badge>
-    ) : null,
+  // The skills a release ships stand below the team's own, under one line that says so.
+  platformSection: { holds: (asset) => asset.attributes?.origin === "release" },
   shippedTitle: shippedSkillTitle,
   importDialog: { label: "skillImport.action", Dialog: SkillImportDialog },
   Editor: SkillAssetEditor
