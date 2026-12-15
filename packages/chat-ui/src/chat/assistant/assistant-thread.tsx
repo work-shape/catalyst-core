@@ -34,7 +34,11 @@ import { MessageTryRunLine } from "../dock/try-run-lines";
 import { DayMarkersProvider, MessageDayMarker } from "./message-day-marker";
 import { AgentChangeLinesProvider, MessageAgentChangeLine } from "./agent-change-line";
 import { useTranslation } from "../../shared/i18n";
-import { useFooterKeepsThreadInView, useKeepReadingPlace } from "./reading-place";
+import {
+  useFooterKeepsThreadInView,
+  useKeepReadingPlace,
+  useThreadKeepsItsFloor
+} from "./reading-place";
 import type { SendBlock } from "./send-block";
 import { useMoveWithPanels } from "../surface/panel-move";
 import { findRunActivity, findWaitedSubagents, shouldShowRunActivity } from "./thread-activity";
@@ -257,6 +261,14 @@ export function AssistantThread({
   useKeepReadingPlace(columnRef);
   // A notice that appears over the composer moves the thread up instead of covering it.
   useFooterKeepsThreadInView(columnRef, composerRef);
+  // A thread that gets shorter for a moment while an answer is worked on does not jump.
+  const floorRef = useRef<HTMLDivElement>(null);
+  useThreadKeepsItsFloor(
+    columnRef,
+    floorRef,
+    Boolean(conversationRunning || optimisticPending),
+    conversationId
+  );
 
   // An existing conversation stays readable; only the composer is blocked.
   if (noAgentsMessage && !messagesEnabled) {
@@ -360,6 +372,8 @@ export function AssistantThread({
                 />
               </div>
             ) : null}
+
+            <div ref={floorRef} aria-hidden="true" className="shrink-0" />
 
             {/* The one composer: the start page only changes where it sits. */}
             <ThreadPrimitive.ViewportFooter
