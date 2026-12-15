@@ -111,6 +111,17 @@ describe("platform.capabilities.get", () => {
     expect(own?.agents).toEqual([{ name: "caller", title: "Caller" }]);
   });
 
+  it("names every agent as the user of a package whose tool every agent is given", async () => {
+    const t = await setup({
+      modules: { feedback: { enabled: true } },
+      furtherToolNames: ["feedback.send_general"]
+    });
+    const packages = await read(t, t.admin.id);
+
+    expect(packages.find((item) => item.module === "feedback")?.everyAgent).toBe(true);
+    expect(packages.find((item) => item.kind === "own")?.everyAgent).toBeUndefined();
+  });
+
   it("refuses a user who holds no right on any kind anywhere", async () => {
     const { t } = await instance();
     await t.expectRefused(
