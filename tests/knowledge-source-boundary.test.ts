@@ -33,6 +33,14 @@ function excludedByRule(pattern: string, path: string): boolean {
   );
   const given = segmentsOf(path);
   if (!given.length) return false;
+  // Only a literal directory tree names the same folder in every spelling.
+  const prefix = wanted.slice(0, -1);
+  if (wanted.at(-1) === "**" && prefix.every((part) => !/[*?]/u.test(part))) {
+    return (
+      given.length > prefix.length &&
+      prefix.every((part, i) => part.toLowerCase() === given[i]?.toLowerCase())
+    );
+  }
   const segmentMatches = (pattern: string[], name: string[], i = 0, j = 0): boolean => {
     if (i === pattern.length) return j === name.length;
     if (pattern[i] === "*")
@@ -75,7 +83,15 @@ describe("the exclude of a source", () => {
     ["Old/**", "/Old", false, "the folder itself"],
     ["Old/**", "/Old/", false, "the folder with a trailing slash"],
     ["Old/**", "/Older/file.pdf", false, "a folder that starts alike"],
-    ["old/**", "/Old/file.pdf", false, "another case"],
+    ["old/**", "/Old/file.pdf", true, "the folder in another case"],
+    ["old/**", "/Old", false, "a file named like the folder"],
+    ["old/**", "/Older/file.pdf", false, "a different folder"],
+    ["old/file.pdf", "/Old/file.pdf", false, "a literal file path"],
+    ["old/*", "/Old/file.pdf", false, "a wildcard file"],
+    ["o*/**", "/Old/file.pdf", false, "a wildcard folder"],
+    ["**/old/**", "/x/Old/file.pdf", false, "a wildcard ancestor"],
+    ["old/**/x/**", "/Old/a/x/file.pdf", false, "a wildcard descendant"],
+    ["a/old/**/**", "/A/OLD/file.pdf", true, "repeated trailing globstars"],
     [`${nfc}/**`, `/${nfc}/file.pdf`, true, "an umlaut"],
     [`${nfc}/**`, `/${nfd}/file.pdf`, true, "the same umlaut, decomposed in the path"],
     [`${nfd}*/**`, `/${nfc} 2019/file.pdf`, true, "a decomposed umlaut beside a star"],
@@ -206,6 +222,26 @@ describe("the exclude of a source", () => {
 });
 
 describe("the folders a listing need not walk", () => {
+  it("folds only literal trees on folder sources, even with a shared rule list", () => {
+    const rules = ["projekte/müller/**", "A*/**", "**/Old/**", "Exact.txt"];
+    const folder = source(rules);
+    const web = { id: "web", connection: "c", pages: ["https://example.org"], exclude: rules };
+    const path = "/Projekte/MÜLLER".normalize("NFD");
+    const item = { name: "x.pdf", path: path + "/x.pdf", parents: ["root"] };
+    expect(required(sourceExcludesFolder(folder))(path)).toBe(true);
+    expect(required(sourceExcludesFolder(folder))(path + "/child")).toBe(true);
+    expect(withinSource(folder, item)).toBe(false);
+    expect(required(sourceExcludesFolder(web))(path)).toBe(false);
+    expect(withinSource(web, { ...item, parents: web.pages })).toBe(true);
+    expect(
+      withinSource({ ...web, include: rules, exclude: [] }, { ...item, parents: web.pages })
+    ).toBe(false);
+    expect(required(sourceExcludesFolder(folder))("/abc")).toBe(false);
+    expect(required(sourceExcludesFolder(folder))("/x/old")).toBe(false);
+    expect(excludedNow(rules, "/exact.txt")).toBe(false);
+    expect(excludedNow(rules, "/Exact.txt")).toBe(true);
+  });
+
   it("names a folder an exclude leaves out with everything below it, and no other", () => {
     const skips = required(
       sourceExcludesFolder(

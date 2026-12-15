@@ -125,6 +125,123 @@ describe("a source at knowledge.maxDocuments", () => {
 describe("a source's listing", () => {
   const { setup } = useKnowledgeSync();
 
+  it("hides an already indexed folder across case changes before the next full pass", async () => {
+    const world = await setup();
+    world.world.put(file("legacy-hidden.txt"));
+    world.world.put(file("legacy-visible.txt"));
+    await world.drain(await world.sync());
+    await world.publishSources([
+      { id: SOURCE, connection: "fixture", folders: ["folder", "other"], exclude: ["archiv/**"] }
+    ]);
+    await world.worker.runDue();
+    // Simulate a listing made before the fix, with the current rule already published.
+    await world.sql`update catalyst_kb.source_items set path='/ARCHIV/legacy-hidden.txt' where name='legacy-hidden.txt'`;
+    const [row] =
+      await world.sql`select managed_file_id from catalyst_kb.documents where file_name='legacy-hidden.txt'`;
+    const fileId = String(required(row).managed_file_id);
+    expect(await world.knowledge.hitDocument(world.files, fileId)).toBeUndefined();
+    const hits = await world.instance.api.call("knowledge_bases.search", {
+      params: { knowledgeBase: KB },
+      payload: { query: "legacy" }
+    });
+    expect(hits.statusCode, hits.body).toBe(200);
+    expect(hits.body).toContain("legacy-visible.txt");
+    expect(hits.body).not.toContain("legacy-hidden.txt");
+  });
+
+  it("does not fetch an excluded file queued by a listing before the upgrade", async () => {
+    const fetches = vi.fn();
+    const world = await setup((source) => ({
+      ...source,
+      fetch(input, context) {
+        fetches(input.itemId);
+        return source.fetch(input, context);
+      }
+    }));
+    await world.publishSources([
+      { id: SOURCE, connection: "fixture", folders: ["folder", "other"], exclude: ["archiv/**"] }
+    ]);
+    await world.worker.runDue();
+    world.world.put(file("queued.txt"));
+    const run = await world.sync();
+    await world.worker.runDue();
+    const rows = await world.sql`update catalyst_kb.source_items set path='/ARCHIV/queued.txt'
+      where state='discovered' returning id`;
+    expect(rows).toHaveLength(1);
+    await world.drain(run);
+    expect(fetches).not.toHaveBeenCalled();
+    expect(await world.sql`select state from catalyst_kb.source_items`).toEqual([
+      { state: "withdrawn" }
+    ]);
+  });
+
+  it("withdraws an excluded item fetched before the upgrade that awaits its handoff, freeing the fetch window", async () => {
+    let flaky: string | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      fetch(input, context) {
+        if (input.itemId === flaky) {
+          flaky = undefined;
+          throw new Error("A passing source failure");
+        }
+        return source.fetch(input, context);
+      }
+    }));
+    await world.publishSources([
+      { id: SOURCE, connection: "fixture", folders: ["folder", "other"], exclude: ["archiv/**"] }
+    ]);
+    await world.worker.runDue();
+    world.world.put(file("hidden.txt"));
+    world.world.put(file("kept.txt"));
+    flaky = world.world.put(file("later.txt"));
+    const run = await world.sync();
+    await world.worker.runDue();
+    await world.platform`update platform_jobs set run_after=now() where status='queued' and kind='knowledge_base.fetch'`;
+    await world.worker.runDue();
+    // Both were fetched and adopted; `later.txt` waits for its retry, so the run goes on.
+    expect((await items(world)).map((row) => row.state)).toEqual([
+      "fetched",
+      "fetched",
+      "discovered"
+    ]);
+    // As a worker stopped before the handoff, under a listing made before the fix: the retry
+    // carries both fetched items, and no index job was queued for them.
+    await world.platform`delete from platform_jobs where kind='knowledge_base.index' and status='queued'`;
+    await world.sql`update catalyst_kb.source_items set path='/ARCHIV/hidden.txt' where name='hidden.txt'`;
+    const ids = (await world.sql`select id from catalyst_kb.source_items order by name`).map(
+      (row) => String(row.id)
+    );
+    const retried = await world.platform`update platform_jobs
+      set payload=jsonb_set(payload::jsonb,'{sourceItemIds}',to_jsonb(${ids}::text[]))
+      where kind='knowledge_base.fetch' and status='queued' returning id`;
+    expect(retried).toHaveLength(1);
+    await vi.waitFor(
+      async () => {
+        await world.platform`update platform_jobs set run_after=now() where status='queued' and kind='knowledge_base.fetch'`;
+        await world.worker.runDue();
+        expect(await items(world)).toMatchObject([
+          { name: "hidden.txt", state: "withdrawn" },
+          { name: "kept.txt", state: "fetched" },
+          { name: "later.txt", state: "fetched" }
+        ]);
+      },
+      { timeout: 20_000 }
+    );
+    expect(await ended(world, run)).toMatchObject({ state: "done" });
+    // `kept.txt` is handed off again and indexed; nothing is left holding the window.
+    await vi.waitFor(
+      async () => {
+        await world.worker.runDue();
+        expect(
+          await world.sql`select count(*)::int as n from catalyst_kb.contents c
+            join catalyst_kb.documents d on d.content_sha256=c.sha256 and d.withdrawn_at is null
+            where c.state='pending'`
+        ).toEqual([{ n: 0 }]);
+      },
+      { timeout: 20_000 }
+    );
+  }, 120_000);
+
   it("asks the source to skip the folders its exclude leaves out", async () => {
     const asked: DocumentSourceListInput[] = [];
     const world = await setup((source) => ({

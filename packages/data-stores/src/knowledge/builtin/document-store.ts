@@ -5,7 +5,7 @@ import { createKnowledgePageCacheStore } from "./page-cache-store";
 import { documentOfFile } from "./document-of-file";
 import { heldInFetchWindow } from "./fetch-window";
 import { processingContents } from "./processing-store";
-import { visibleSourceHits } from "./source-visibility";
+import { visibleSourceDocumentIds, visibleSourceHits } from "./source-visibility";
 import { z } from "zod";
 import {
   AppError,
@@ -367,10 +367,24 @@ export function createBuiltinDocumentStore(
         }
       );
     },
-    documentOfFile(fileId, signal) {
-      return inStore("Reading a document", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, (sql) =>
-        documentOfFile(sql, fileId)
+    async documentOfFile(fileId, signal) {
+      const document = await inStore(
+        "Reading a document",
+        KNOWLEDGE_DOCUMENTS_TIMEOUT_MS,
+        signal,
+        (sql) => documentOfFile(sql, fileId)
       );
+      // A citation can outlive the source boundary under which the document was indexed.
+      if (!document?.synced) return document;
+      const visible = await visibleSourceDocumentIds(
+        runtime,
+        target.assetId,
+        target.name,
+        [document.documentId],
+        (work) =>
+          inStore("Checking source visibility", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work)
+      );
+      return visible.has(document.documentId) ? document : undefined;
     },
     readContent(contentSha256, signal) {
       return inStore("Reading the content", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, async (sql) => {
