@@ -129,6 +129,40 @@ export function createSourceStore(
     withdraw(payload: KnowledgeSyncJobPayload, ids: readonly string[]) {
       return change((sql) => withdrawSourceItems(sql, stores, runtime, payload, ids));
     },
+    /**
+     * Withdraws items this run fetched, only as they were read: still fetched, at the version
+     * and path read. An item listed again since keeps its document.
+     */
+    withdrawFetched(
+      payload: KnowledgeSyncJobPayload,
+      rows: readonly Pick<SourceItem, "id" | "version" | "path">[]
+    ) {
+      return change(async (sql) => {
+        const still = z.array(idSchema).parse(
+          await sql.run(
+            `select i.id from catalyst_kb.source_items i
+             join unnest($1::text[],$2::text[],$3::text[]) as v(id,version,path)
+               on v.id=i.id and v.version=i.version and v.path=i.path
+             where i.source_id=$4::text and i.state='fetched' and i.enqueued_run_id=$5::text`,
+            [
+              rows.map((row) => row.id),
+              rows.map((row) => row.version),
+              rows.map((row) => row.path),
+              payload.sourceId,
+              payload.syncRunId
+            ]
+          )
+        );
+        if (!still.length) return 0;
+        return withdrawSourceItems(
+          sql,
+          stores,
+          runtime,
+          payload,
+          still.map((row) => row.id)
+        );
+      });
+    },
     async start(payload: KnowledgeSyncJobPayload, mode: KnowledgeListingMode) {
       const target = await sourceTarget({ data: runtime }, payload, stores);
       if (!target) throw new AppError("CONFLICT", "The published source is unavailable");

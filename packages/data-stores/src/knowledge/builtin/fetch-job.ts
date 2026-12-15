@@ -1,5 +1,5 @@
 import { sourceBoundary } from "../source-urls";
-import { sourceBoundaryKey } from "../source-boundary";
+import { sourceBoundaryKey, sourceExcludesPath } from "../source-boundary";
 import { sourceAuthority, type SourceAuthority } from "../source-principal";
 import { enqueueOriginalRelease, hasStoredKnowledgeExtraction } from "../original-release";
 import { removeAbandonedSourceSpools, sourceSpool } from "./source-spool";
@@ -393,7 +393,19 @@ export function createKnowledgeFetchHandler(runtime: SourceJobRuntime): Register
         const fetched = new Set(
           known.filter((row) => row.state === "fetched").map((row) => row.id)
         );
-        await handoff([...fetched]);
+        // The cursor key survives upgrades. An old listing may have used stricter casing: an
+        // item it fetched that `exclude` now leaves out is withdrawn, not handed off, so its
+        // pending content does not hold the fetch window.
+        const excluded = known.filter(
+          (row) => fetched.has(row.id) && sourceExcludesPath(found.source, row.path)
+        );
+        if (excluded.length)
+          await sourceTransaction(runtime.data, payload, control, (store) =>
+            store.withdrawFetched(payload, excluded)
+          );
+        await handoff(
+          known.filter((row) => fetched.has(row.id) && !excluded.includes(row)).map((row) => row.id)
+        );
         for (let start = 0; start < payload.sourceItemIds.length; start += FETCH_GROUP_ITEMS) {
           const groupIds = payload.sourceItemIds
             .slice(start, start + FETCH_GROUP_ITEMS)
@@ -434,6 +446,12 @@ export function createKnowledgeFetchHandler(runtime: SourceJobRuntime): Register
               await adopt(group);
               await queueAgain(runtime, control, payload, [...retry, ...rest, ...later()], 0);
               return;
+            }
+            if (sourceExcludesPath(found.source, item.path)) {
+              await sourceTransaction(runtime.data, payload, control, (store) =>
+                store.withdraw(payload, [item.id])
+              );
+              continue;
             }
             try {
               group.push({

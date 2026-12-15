@@ -24,7 +24,14 @@ export function withinSource(
       (source.folders
         ? documentNameMatches(source.include, item.name)
         : documentPathMatches(source.include, item.path))) &&
-    !(source.exclude && documentPathMatches(source.exclude, item.path))
+    !sourceExcludesPath(source, item.path)
+  );
+}
+
+/** Use the picker’s casing rule only for literal trees, never for a web address. */
+export function sourceExcludesPath(source: SyncedSource, path: string): boolean {
+  return (
+    !!source.exclude && documentPathMatches(source.exclude, path, source.folders ? "fold" : "exact")
   );
 }
 
@@ -38,7 +45,7 @@ export function sourceExcludesFolder(
 ): ((path: string) => boolean) | undefined {
   const exclude = source.exclude;
   if (!exclude) return undefined;
-  return (path) => documentFolderMatches(exclude, path);
+  return (path) => documentFolderMatches(exclude, path, source.folders ? "fold" : "exact");
 }
 
 /** Schedules do not change which documents the source covers. */

@@ -7,8 +7,9 @@
 // Which rules are the chooser's: those it wrote while it is open. A rule it found may be typed by
 // hand and cannot be told from one it wrote earlier, so it goes only when the person ticks
 // exactly its folder. Keeping one leaves a folder out; dropping one could read a folder someone
-// kept out. Folder names are compared without case, as Dropbox treats them; the sync compares a
-// pattern as written, so a new rule is written in the case the source lists the folder.
+// kept out. Folder names are compared without case, as Dropbox treats them, and so does the sync
+// for a folder a rule names exactly; a new rule is still written in the case the source lists the
+// folder, for a sync that compares it as written.
 
 /** The longest pattern the definition takes. */
 const PATTERN_MAX_CHARS = 500;
@@ -383,8 +384,9 @@ export function withFolderUnread(selection: FolderSelection, id: string): Folder
 }
 
 /**
- * The `exclude` a selection stores. The sync compares a pattern as written, so where a chosen
- * folder lists a left-out folder in another case, that spelling is written beside the rule.
+ * The `exclude` a selection stores. Where a chosen folder lists a left-out folder in another
+ * case, that spelling is written beside the rule: the sync now leaves the folder out in any case,
+ * but one from before compares the pattern as written.
  */
 export function excludeToStore(exclude: string, selection: FolderSelection): string {
   const text = withExcludedFolders(exclude, selection.excluded);

@@ -4,7 +4,7 @@
 // segment, `?` for one. Every other character stands for itself, brackets, braces, parentheses
 // and a backslash included, so `Projekt [alt]/**` names that folder; `**` inside a name is `*`,
 // and a literal `*` or `?` cannot be written. A dot is not special: `Old/**` holds
-// `/Old/.git/config` as well. Case counts as written; patterns, paths and names are compared in
+// `/Old/.git/config` as well. Only literal folder exclusions on folder sources ignore case. Compare in
 // Unicode NFC, so `Müller` matches however a source composes the umlaut. Empty and `.` segments
 // are dropped, and `..` drops the segment before it, in a pattern and a path alike.
 
@@ -54,6 +54,8 @@ function compiledPattern(segments: readonly string[]): RegExp {
 interface CompiledPatterns {
   /** `<folder>/**` without a wildcard in the folder: the folder's joined segments. */
   folders: ReadonlySet<string>;
+  /** The same paths folded like the picker, used only for folder-source exclusions. */
+  foldedFolders: ReadonlySet<string>;
   globs: readonly RegExp[];
   /** Of each other pattern ending in `**`, the part before it: what a folder must match. */
   prefixes: readonly RegExp[];
@@ -80,7 +82,8 @@ function compiled(patterns: readonly string[]): CompiledPatterns {
     globs.push(compiledPattern(segments));
     if (folder) prefixes.push(compiledPattern(folder));
   }
-  const result = { folders, globs, prefixes };
+  const foldedFolders = new Set(Array.from(folders, (folder) => folder.toLowerCase()));
+  const result = { folders, foldedFolders, globs, prefixes };
   compiledLists.set(patterns, result);
   return result;
 }
@@ -92,14 +95,30 @@ function ancestorsOf(segments: readonly string[]): string[] {
   return ancestors;
 }
 
+type FolderCase = "exact" | "fold";
+
+function hasFolder(rules: CompiledPatterns, folder: string, mode: FolderCase): boolean {
+  return mode === "fold"
+    ? rules.foldedFolders.has(folder.toLowerCase())
+    : rules.folders.has(folder);
+}
+
 /** Whether a path matches one of the patterns, or lies in a folder a `<folder>/**` names. */
-export function documentPathMatches(patterns: readonly string[], path: string): boolean {
-  const { folders, globs } = compiled(patterns);
+export function documentPathMatches(
+  patterns: readonly string[],
+  path: string,
+  literalFolders: FolderCase = "exact"
+): boolean {
+  const rules = compiled(patterns);
   const segments = segmentsOf(path);
   if (!segments.length) return false;
-  if (folders.size && ancestorsOf(segments).some((folder) => folders.has(folder))) return true;
+  if (
+    rules.folders.size &&
+    ancestorsOf(segments).some((folder) => hasFolder(rules, folder, literalFolders))
+  )
+    return true;
   const joined = segments.join("/");
-  return globs.some((glob) => glob.test(joined));
+  return rules.globs.some((glob) => glob.test(joined));
 }
 
 /**
@@ -117,12 +136,17 @@ export function documentNameMatches(patterns: readonly string[], name: string): 
  * ending in `**` names it or a folder above it. The top is no segment: only the literal `/**`
  * names it.
  */
-export function documentFolderMatches(patterns: readonly string[], path: string): boolean {
-  const { folders, prefixes } = compiled(patterns);
+export function documentFolderMatches(
+  patterns: readonly string[],
+  path: string,
+  literalFolders: FolderCase = "exact"
+): boolean {
+  const rules = compiled(patterns);
   const segments = segmentsOf(path);
   const chain = [...ancestorsOf(segments), ...(segments.length ? [segments.join("/")] : [])];
   return chain.some(
     (folder) =>
-      folders.has(folder) || (folder !== "" && prefixes.some((prefix) => prefix.test(folder)))
+      hasFolder(rules, folder, literalFolders) ||
+      (folder !== "" && rules.prefixes.some((prefix) => prefix.test(folder)))
   );
 }
