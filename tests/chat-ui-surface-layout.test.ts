@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scrollTopKeepingPlace } from "@work-shape/catalyst-chat-ui/reading-place";
+import { floorRepair, scrollTopKeepingPlace } from "@work-shape/catalyst-chat-ui/reading-place";
 import {
   clampSurfaceWidth,
   SPLIT_MIN_FALLBACK_PX,
@@ -66,5 +66,57 @@ describe("the reader's place when the thread wraps anew", () => {
         blockTop: { before: 96, now: 96 }
       })
     ).toBe(3348);
+  });
+});
+
+describe("the thread's floor while an answer is worked on", () => {
+  // A reader at the end of a turn that assistant-ui keeps at the top with 570 px of space.
+  const atEnd = { scrollTopBefore: 1036, reserveBefore: 570, holding: true };
+
+  it("grows the space under the turn by what a shrinking row pulled the thread down", () => {
+    // The activity row (40 px) leaves when the run ends; the browser pulled the thread down.
+    expect(floorRepair({ ...atEnd, scrollTop: 996, maxScrollTop: 996, reserve: 570 })).toEqual({
+      to: "reserve",
+      by: 40
+    });
+  });
+
+  it("holds the height in its own spacer while the space is gone for a moment", () => {
+    expect(
+      floorRepair({ ...atEnd, scrollTop: 466, maxScrollTop: 466, reserve: undefined })
+    ).toEqual({ to: "floor", by: 570 });
+    // Outside a run and its short hold, a space that goes is let go.
+    expect(
+      floorRepair({
+        ...atEnd,
+        holding: false,
+        scrollTop: 466,
+        maxScrollTop: 466,
+        reserve: undefined
+      })
+    ).toBeUndefined();
+  });
+
+  it("leaves a reader who scrolled up alone", () => {
+    expect(
+      floorRepair({ ...atEnd, scrollTop: 600, maxScrollTop: 996, reserve: 570 })
+    ).toBeUndefined();
+  });
+
+  it("leaves a thread without space under its turn", () => {
+    // A long answer leaves no space; its end getting shorter moves it as anywhere else.
+    expect(
+      floorRepair({ ...atEnd, reserveBefore: 0, scrollTop: 996, maxScrollTop: 996, reserve: 0 })
+    ).toBeUndefined();
+    // No turn kept at the top at all, such as an opened conversation.
+    expect(
+      floorRepair({
+        ...atEnd,
+        reserveBefore: undefined,
+        scrollTop: 996,
+        maxScrollTop: 996,
+        reserve: undefined
+      })
+    ).toBeUndefined();
   });
 });
