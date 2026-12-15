@@ -1,5 +1,6 @@
 import type { CapabilityPackage } from "@work-shape/catalyst-api-contract";
 import { TOOL_OPERATION_PREFIX, type ActorAccess } from "@work-shape/catalyst-core";
+import { EVERY_AGENT_TOOL_NAMES } from "@work-shape/catalyst-tool-execution";
 import { readableAgents, type ReadableAgent } from "../assets/readable-agents";
 import { configAssetReferences } from "../config-assets/config-asset-service";
 import type { ChatServerOptions } from "../types";
@@ -39,7 +40,16 @@ export async function readCapabilities(
     tools.length + skillsOf.length === 0
       ? []
       : [
-          { ...head, tools: [...tools], skills: skillsOf, agents: usersOf(agents, tools, skillsOf) }
+          {
+            ...head,
+            tools: [...tools],
+            skills: skillsOf,
+            agents: usersOf(agents, tools, skillsOf),
+            // A tool every agent is given makes every agent a user, not only those that list it.
+            ...(head.enabled && tools.some((tool) => EVERY_AGENT_TOOL_NAMES.includes(tool.name))
+              ? { everyAgent: true }
+              : {})
+          }
         ];
   const skillsOfModule = (module: string | undefined) =>
     skills

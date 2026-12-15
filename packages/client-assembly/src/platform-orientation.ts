@@ -15,7 +15,6 @@ import { SHOWN_BESIDE_CHAT } from "./orientation/shown";
 import { WORDS } from "./orientation/words";
 import { CATALYST_INTERNAL_AGENT_PROMPT } from "@work-shape/catalyst-agent-runtime";
 import {
-  ASK_QUESTION_TOOL_NAME,
   CONVERSATION_RENAME_TOOL_NAME,
   DATA_STORE_DESCRIPTION_TOOL_NAME,
   DATA_STORE_USE_TOOL_NAME,
@@ -25,7 +24,7 @@ import {
 } from "@work-shape/catalyst-core";
 import type { PlatformInstructions } from "@work-shape/catalyst-server";
 import {
-  GENERAL_FEEDBACK_TOOL_NAME,
+  EVERY_AGENT_TOOL_NAMES,
   SCHEDULED_START_TOOL_NAMES
 } from "@work-shape/catalyst-tool-execution";
 import {
@@ -117,8 +116,7 @@ export function agentListableToolNames(enabledByRelease: Iterable<string>): stri
       ...PLATFORM_TOOL_NAMES,
       ...PLATFORM_MODULE_TOOL_NAMES,
       "read_skill",
-      ASK_QUESTION_TOOL_NAME,
-      GENERAL_FEEDBACK_TOOL_NAME,
+      ...EVERY_AGENT_TOOL_NAMES,
       // Reach only the chat they are called in (RECALL-1), offered in every chat.
       ...HISTORY_TOOL_NAMES,
       // Reach the other chats of the project they are called in (RECALL-2).

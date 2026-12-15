@@ -138,7 +138,11 @@ function PackageRow({ item, ownTools }: { item: CapabilityPackage; ownTools?: Bu
   const counts = [
     toolCount > 0 ? count(t, "tools", toolCount) : undefined,
     item.skills.length > 0 ? count(t, "skills", item.skills.length) : undefined,
-    item.enabled ? count(t, "agents", item.agents.length) : undefined
+    item.enabled
+      ? item.everyAgent
+        ? t("capabilities.everyAgent")
+        : count(t, "agents", item.agents.length)
+      : undefined
   ].filter((part) => part !== undefined);
   return (
     <ListRow
@@ -203,7 +207,7 @@ function PackageRow({ item, ownTools }: { item: CapabilityPackage; ownTools?: Bu
         ) : null}
         {item.enabled ? (
           <Part title={t("capabilities.usedBy")}>
-            <UsedBy agents={item.agents} />
+            <UsedBy agents={item.agents} everyAgent={item.everyAgent === true} />
           </Part>
         ) : null}
       </div>
@@ -348,10 +352,31 @@ function GroupedTools({ tools }: { tools: readonly CapabilityTool[] }) {
   );
 }
 
-/** The agents that use the package, each a link to its page. */
-function UsedBy({ agents }: { agents: CapabilityPackage["agents"] }) {
+/**
+ * The agents that use the package, each a link to its page. Where every agent is given one of
+ * its tools, that alone: a list of those that name it would leave out the others.
+ */
+function UsedBy({
+  agents,
+  everyAgent
+}: {
+  agents: CapabilityPackage["agents"];
+  everyAgent: boolean;
+}) {
   const { t } = useTranslation();
   const { href, open } = useBuildNavigation();
+  if (everyAgent) {
+    return (
+      <List aria-label={t("capabilities.usedBy")}>
+        <ListRow
+          size="compact"
+          data-capability-every-agent=""
+          leading={<Bot aria-hidden="true" className="size-4 text-muted-foreground" />}
+          title={t("capabilities.everyAgent")}
+        />
+      </List>
+    );
+  }
   if (agents.length === 0) {
     return <p className="text-body text-muted-foreground">{t("capabilities.usedByNone")}</p>;
   }

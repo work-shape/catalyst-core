@@ -1,7 +1,7 @@
 import {
   createScheduledStartTools,
   createGeneralFeedbackTool,
-  GENERAL_FEEDBACK_TOOL_NAME,
+  EVERY_AGENT_TOOL_NAMES,
   createDataStoreDescriptionTool,
   createDataStoreUseTool,
   DATA_STORE_USE_VERBS,
@@ -20,7 +20,6 @@ import {
   type SharedChatOffer
 } from "@work-shape/catalyst-connections";
 import {
-  ASK_QUESTION_TOOL_NAME,
   HISTORY_TOOL_NAMES,
   PROJECT_CONVERSATION_TOOL_NAMES,
   DATA_STORE_ASSET_KIND,
@@ -714,8 +713,7 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         // through an outside service; the tool exists only where the renderer runs.
         ...(input.hasTool(WRITE_FILE_TOOL) ? [HTML_TO_PDF_TOOL_NAME] : []),
         ...(folder ? PROJECT_FOLDER_TOOLS : []),
-        ASK_QUESTION_TOOL_NAME,
-        GENERAL_FEEDBACK_TOOL_NAME,
+        ...EVERY_AGENT_TOOL_NAMES,
         // Every chat's agent reaches what fell out of its context (RECALL-1); a subagent's or
         // a Workflow step's thread is no chat and holds what its own run sent.
         ...(conversation.kind === "chat" ? HISTORY_TOOL_NAMES : []),
