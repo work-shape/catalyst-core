@@ -138,6 +138,7 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
   // The sentence a publish question opens with, the same for a read and a held publish. It
   // dry-evaluates runtime admission without executing a step, calling a model or keeping hits.
   const publishNarrator = createPublishNarrator({
+    logger: options.logger,
     clientInstanceId,
     ...(options.config.clientInstance.timeZone === undefined
       ? {}

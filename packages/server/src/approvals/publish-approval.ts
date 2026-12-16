@@ -468,6 +468,7 @@ async function publishReview(
     next && viewer && options.narrator && asset?.id === subject.assetId
       ? await options.narrator
           .narrate({
+            assetId: asset.id,
             kind: subject.kind,
             name: subject.name,
             scope: asset.scope,
