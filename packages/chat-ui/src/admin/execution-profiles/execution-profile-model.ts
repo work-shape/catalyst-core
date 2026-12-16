@@ -105,6 +105,18 @@ function limitText(key: LimitKey, value: number | undefined, locale: string): st
 }
 
 /**
+ * The most each limit of a profile of this image may be, and what a limit it leaves empty is:
+ * the release's limits for the image, or `standard`'s where the server says none for it.
+ */
+export function ceilingsOfImage(
+  release: ExecutionProfileReleaseView | undefined,
+  image: string,
+  standard: Limits
+): Limits {
+  return release?.imageCeilings?.[image] ?? standard;
+}
+
+/**
  * A number as typed, with a comma or a point; nothing for an empty field, `null` for no number.
  * For a whole number a separator is refused: "1.000" is a thousand to one reader and one to
  * another.

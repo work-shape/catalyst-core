@@ -18,6 +18,10 @@ import { createTestFetch } from "./support/test-instance";
 // recorded as `execution_profile.updated` with the profile's name and hosts.
 
 const GIB = 1024 * 1024 * 1024;
+const imageCeilings = {
+  runner: expect.objectContaining({ pids: 128, memoryBytes: 4 * GIB }),
+  "agent-workspace": expect.objectContaining({ pids: 512, memoryBytes: 4 * GIB })
+};
 const instances: AccessInstance[] = [];
 const directories: string[] = [];
 afterEach(async () => {
@@ -210,23 +214,29 @@ describe("execution profiles", () => {
     const listed = await t.expectOk(t.admin.id, "execution_profiles.list");
     expect(listed.json().release).toEqual({
       images: ["runner", "agent-workspace"],
+      imageCeilings,
       networkWithoutSandboxedRuntime: false,
       networkRefusal: "separate_host_required"
     });
   });
 
-  it("tells with the list what the release decides: its images and the development switch", async () => {
+  it("tells with the list what the release decides: its image limits and the development switch", async () => {
     const plain = await setup();
     expect(
       (await plain.expectOk(plain.admin.id, "execution_profiles.list")).json().release
-    ).toEqual({ images: ["runner", "agent-workspace"], networkWithoutSandboxedRuntime: false });
+    ).toEqual({
+      images: ["runner", "agent-workspace"],
+      imageCeilings,
+      networkWithoutSandboxedRuntime: false
+    });
     const development = await setup({ networkWithoutSandboxedRuntime: true });
     const listed = await development.expectOk(development.admin.id, "execution_profiles.list");
     expect(listed.json().release).toEqual({
       images: ["runner", "agent-workspace"],
+      imageCeilings,
       networkWithoutSandboxedRuntime: true
     });
-    // `standard` carries the ceilings: the release's limits within this instance.
+    // The runner's limits stay unchanged.
     expect(listed.json().items[0]).toMatchObject({
       name: "standard",
       fromRelease: true,

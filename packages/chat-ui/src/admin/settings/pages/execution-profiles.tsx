@@ -37,6 +37,7 @@ import { formatMomentShort } from "../../../shared/locale-format";
 import {
   LIMIT_FIELDS,
   MIRROR_KINDS,
+  ceilingsOfImage,
   emptyForm,
   formOfProfile,
   inputOfForm,
@@ -71,8 +72,9 @@ export function ExecutionProfilesPage() {
   const [editing, setEditing] = useState<Editing | undefined>();
   const [removing, setRemoving] = useState<ExecutionProfileView | undefined>();
   const data = profiles.data;
-  // `standard` holds the release's limits within this instance: the most a profile may have.
-  const ceilings = data?.items.find((profile) => profile.fromRelease)?.limits ?? {};
+  // `standard` holds the release's limits within this instance: the most a profile may have
+  // where the server says no limits by image.
+  const standardLimits = data?.items.find((profile) => profile.fromRelease)?.limits ?? {};
 
   return (
     <>
@@ -95,7 +97,7 @@ export function ExecutionProfilesPage() {
           <ProfilesView
             profiles={listed.items}
             release={listed.release}
-            ceilings={ceilings}
+            standardLimits={standardLimits}
             onEdit={(profile) => setEditing({ profile })}
             onRemove={setRemoving}
           />
@@ -106,7 +108,7 @@ export function ExecutionProfilesPage() {
           key={editing.profile?.name ?? ""}
           profile={editing.profile}
           release={data.release}
-          ceilings={ceilings}
+          standardLimits={standardLimits}
           existingNames={data?.items.map((item) => item.name) ?? []}
           onSave={(name, body) => mutations.put.mutateAsync({ name, body })}
           onClose={() => setEditing(undefined)}
@@ -135,13 +137,13 @@ export function ExecutionProfilesPage() {
 function ProfilesView({
   profiles,
   release,
-  ceilings,
+  standardLimits,
   onEdit,
   onRemove
 }: {
   profiles: readonly ExecutionProfileView[];
   release: ExecutionProfileReleaseView | undefined;
-  ceilings: Limits;
+  standardLimits: Limits;
   onEdit(profile: ExecutionProfileView): void;
   onRemove(profile: ExecutionProfileView): void;
 }) {
@@ -159,7 +161,7 @@ function ProfilesView({
           <ProfileRow
             key={profile.name}
             profile={profile}
-            ceilings={ceilings}
+            ceilings={ceilingsOfImage(release, profile.image, standardLimits)}
             unsandboxed={
               release?.networkWithoutSandboxedRuntime === true && profile.hosts.length > 0
             }
@@ -205,6 +207,7 @@ function ProfileRow({
   onRemove
 }: {
   profile: ExecutionProfileView;
+  /** The limits of its image: what a limit it leaves empty is. */
   ceilings: Limits;
   /** Its boxes have network and run without the sandboxed runtime: the development switch. */
   unsandboxed: boolean;
@@ -326,7 +329,7 @@ function ProfileRow({
 function ProfileDialog({
   profile,
   release,
-  ceilings,
+  standardLimits,
   existingNames,
   onSave,
   onClose
@@ -334,7 +337,7 @@ function ProfileDialog({
   /** The profile that is edited; none for a new one. */
   profile: ExecutionProfileView | undefined;
   release: ExecutionProfileReleaseView | undefined;
-  ceilings: Limits;
+  standardLimits: Limits;
   existingNames: readonly string[];
   onSave(name: string, body: ExecutionProfileInput): Promise<unknown>;
   onClose(): void;
@@ -345,6 +348,8 @@ function ProfileDialog({
     profile ? formOfProfile(profile, locale) : emptyForm(release)
   );
   const [errors, setErrors] = useState<FieldErrors>({});
+  // The ceilings are the chosen image's, and change with it.
+  const ceilings = ceilingsOfImage(release, form.image, standardLimits);
   // Counts the refused attempts, so the first marked field is brought into view after each.
   const [refusedAttempts, setRefusedAttempts] = useState(0);
   const fields = useRef<HTMLDivElement>(null);
@@ -451,7 +456,14 @@ function ProfileDialog({
         >
           <Select
             value={form.image}
-            onChange={(event) => change({ image: event.target.value }, "image")}
+            onChange={(event) =>
+              // A limit's message named the ceiling of the image left.
+              change(
+                { image: event.target.value },
+                "image",
+                ...LIMIT_FIELDS.map(({ key }) => `limit.${key}`)
+              )
+            }
           >
             {images.map((image) => (
               <option key={image} value={image}>
