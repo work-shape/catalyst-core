@@ -254,6 +254,133 @@ describe("a picture sent with a message", () => {
   });
 });
 
+/** How often the content of the attached file `name` was fetched. */
+function contentRequests(name: string): number {
+  return fetchMock.mock.calls.filter(([input]) =>
+    String(input instanceof Request ? input.url : input).includes(`/files/file_${name}/content`)
+  ).length;
+}
+
+/** The content of the files named fails to load; every other file is a PNG. */
+function failContent(...names: string[]) {
+  const resources = ["a.png", "b.png", "c.png", "photo.png"].map((name) => ({
+    ...sourceFile,
+    resourceId: `resource_${name}`,
+    attachmentId: `att_file_${name}`,
+    title: name,
+    preview: { kind: "source_file", fileId: `file_${name}` },
+    download: { kind: "source_file", fileId: `file_${name}`, filename: name }
+  }));
+  fetchMock.mockImplementation(async (input) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/resources")) {
+      return Response.json({ items: resources });
+    }
+    return names.some((name) => url.includes(`/files/file_${name}/content`))
+      ? Response.json({ error: { code: "internal", message: "Unavailable" } }, { status: 500 })
+      : new Response(PNG, { headers: { "content-type": "image/png" } });
+  });
+}
+
+async function press(key: string) {
+  const target = host.querySelector("dialog button");
+  await act(async () => {
+    target?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+  await settle();
+}
+
+describe("the pictures of a sent message in the viewer", () => {
+  it("shows each picture from the one fetch of its thumbnail", async () => {
+    await show([png("a.png"), png("b.png"), pdf("one.pdf")]);
+    const thumbnail = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open preview for a.png"]'
+    );
+    const thumbnailSrc = thumbnail?.querySelector("img")?.getAttribute("src");
+    expect(thumbnailSrc).toMatch(/^blob:/u);
+
+    await act(async () => thumbnail?.click());
+    await settle();
+    expect(host.querySelector("dialog img")?.getAttribute("src")).toBe(thumbnailSrc);
+    await press("ArrowRight");
+    expect(host.querySelector("dialog")?.textContent).toContain("b.png");
+    await press("ArrowLeft");
+
+    expect(contentRequests("a.png")).toBe(1);
+    expect(contentRequests("b.png")).toBe(1);
+  });
+
+  it("shows a picture that cannot be fetched as its file, and pages past it", async () => {
+    failContent("b.png");
+    await show([png("a.png"), png("b.png"), png("c.png"), pdf("one.pdf")]);
+
+    const failed = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open preview for b.png"]'
+    );
+    expect(failed?.querySelector("img")).toBeNull();
+    expect(failed?.textContent).toContain("b.png");
+    expect(failed?.disabled).toBe(false);
+
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('button[aria-label="Open preview for a.png"]')?.click()
+    );
+    await settle();
+    await press("ArrowRight");
+    const viewer = host.querySelector("dialog");
+    expect(viewer?.open).toBe(true);
+    expect(viewer?.textContent).toContain("No preview for this picture");
+    expect(viewer?.querySelector("svg.animate-spin")).toBeNull();
+    const openFile = Array.from(viewer?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "Open file"
+    );
+    expect(openFile, "the viewer offers the file").toBeDefined();
+
+    await press("ArrowRight");
+    expect(viewer?.textContent).toContain("c.png");
+    expect(viewer?.querySelector("img")).not.toBeNull();
+    expect(contentRequests("b.png")).toBe(1);
+
+    await press("ArrowLeft");
+    const action = Array.from(viewer?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "Open file"
+    );
+    await act(async () => action?.click());
+    await settle();
+    expect(host.querySelector("dialog")?.open).toBe(false);
+    expect(document.querySelector('[data-testid="panel"]')).not.toBeNull();
+  });
+
+  it("opens a failed thumbnail as its file, not in the viewer", async () => {
+    failContent("b.png");
+    await show([png("a.png"), png("b.png")]);
+    expect(contentRequests("b.png")).toBe(1);
+
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('button[aria-label="Open preview for b.png"]')?.click()
+    );
+    await settle();
+
+    expect(host.querySelector("dialog")?.open).toBe(false);
+    expect(document.querySelector('[data-testid="panel"]')).not.toBeNull();
+  });
+
+  it("shows a lone picture that cannot be fetched as its file chip, which opens the file", async () => {
+    failContent("photo.png");
+    await show([png("photo.png")]);
+
+    const chip = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open preview for photo.png"]'
+    );
+    expect(host.querySelector("img")).toBeNull();
+    expect(chip?.textContent).toContain("photo.png");
+    await act(async () => chip?.click());
+    await settle();
+
+    expect(host.querySelector("dialog")?.open).toBe(false);
+    expect(document.querySelector('[data-testid="panel"]')).not.toBeNull();
+  });
+});
+
 describe("sent message attachment grouping", () => {
   it("collapses long stacks into a card that reveals the remainder on demand", () => {
     expect(planAttachmentGroup(4, false)).toEqual({ layout: "inline", visible: 4, hidden: 0 });

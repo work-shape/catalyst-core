@@ -1,7 +1,8 @@
 import { MessagePrimitive, useAuiState } from "@assistant-ui/react";
 import { Paperclip } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn, Lightbox, ThumbnailTile } from "@work-shape/catalyst-ui";
+import { useAttachmentContentContext } from "./attachment-content";
 import {
   AttachmentPreview,
   isImageAttachment,
@@ -13,6 +14,7 @@ import {
   ViewerPicture,
   WideAttachmentThumbnail
 } from "./attachment-thumbnail";
+import { createMessagePictures, MessagePicturesContext } from "./message-pictures";
 import { useTranslation } from "../../shared/i18n";
 
 /** Short stacks stay inline; longer ones use a card and collapse when they exceed its capacity. */
@@ -87,10 +89,28 @@ export function MessageAttachments() {
       open(attachmentId: string | undefined) {
         const at = viewable.findIndex((index) => attachments?.[index]?.id === attachmentId);
         setViewerAt(at === -1 ? undefined : at);
+      },
+      close() {
+        setViewerAt(undefined);
       }
     }),
     [attachments, viewable]
   );
+  // The message's pictures are fetched once for its thumbnails and its viewer, and their
+  // addresses are revoked with the message or when its client or conversation changes.
+  const attachmentContent = useAttachmentContentContext();
+  const client = attachmentContent?.client;
+  const conversationId = attachmentContent?.selectedConversationId;
+  const pictures = useMemo(
+    () =>
+      client && conversationId
+        ? createMessagePictures((fileId) =>
+            client.conversations.files.get_content({ params: { conversationId, fileId } })
+          )
+        : undefined,
+    [client, conversationId]
+  );
+  useEffect(() => () => pictures?.clear(), [pictures]);
   const total = images.length + files.length;
 
   if (total === 0) {
@@ -162,62 +182,64 @@ export function MessageAttachments() {
   );
 
   return (
-    <PictureViewerContext.Provider value={viewer}>
-      {block ? (
-        card(
-          total,
-          <>
-            <div className="grid grid-cols-4 gap-2 p-3 @sm:grid-cols-6">
-              {images.slice(0, wide.shown).map((index, position) => (
-                <MessagePrimitive.AttachmentByIndex
-                  key={index}
-                  index={index}
-                  components={{
-                    Attachment:
-                      position < narrow.shown ? AttachmentThumbnail : WideAttachmentThumbnail
-                  }}
-                />
-              ))}
-              {narrow.hidden > 0 ? moreTile(narrow.hidden, narrow.shown, "@sm:hidden") : null}
-              {wide.hidden > 0 ? moreTile(wide.hidden, wide.shown, "hidden @sm:block") : null}
-            </div>
-            {files.length > 0 ? (
-              <div className="border-t">
-                {fileRows(expanded ? files.length : Math.min(files.length, COLLAPSED_LIMIT))}
+    <MessagePicturesContext.Provider value={pictures}>
+      <PictureViewerContext.Provider value={viewer}>
+        {block ? (
+          card(
+            total,
+            <>
+              <div className="grid grid-cols-4 gap-2 p-3 @sm:grid-cols-6">
+                {images.slice(0, wide.shown).map((index, position) => (
+                  <MessagePrimitive.AttachmentByIndex
+                    key={index}
+                    index={index}
+                    components={{
+                      Attachment:
+                        position < narrow.shown ? AttachmentThumbnail : WideAttachmentThumbnail
+                    }}
+                  />
+                ))}
+                {narrow.hidden > 0 ? moreTile(narrow.hidden, narrow.shown, "@sm:hidden") : null}
+                {wide.hidden > 0 ? moreTile(wide.hidden, wide.shown, "hidden @sm:block") : null}
               </div>
-            ) : null}
-          </>
-        )
-      ) : plan.layout === "inline" ? (
-        <div className="flex max-w-[min(42rem,88%)] flex-wrap justify-end gap-1.5">
-          {[...images, ...files].map((index) => (
-            <MessagePrimitive.AttachmentByIndex
-              key={index}
-              index={index}
-              components={{ Attachment: AttachmentChip }}
-            />
-          ))}
-        </div>
-      ) : (
-        card(files.length, fileRows(plan.visible))
-      )}
-      <Lightbox
-        open={shownAt !== undefined}
-        label={t("imageViewerLabel")}
-        count={viewable.length}
-        index={viewerAt ?? 0}
-        caption={shownAt === undefined ? undefined : attachments?.[shownAt]?.name}
-        onIndexChange={setViewerAt}
-        onClose={() => setViewerAt(undefined)}
-      >
-        {shownAt === undefined ? null : (
-          <MessagePrimitive.AttachmentByIndex
-            key={shownAt}
-            index={shownAt}
-            components={{ Attachment: ViewerPicture }}
-          />
+              {files.length > 0 ? (
+                <div className="border-t">
+                  {fileRows(expanded ? files.length : Math.min(files.length, COLLAPSED_LIMIT))}
+                </div>
+              ) : null}
+            </>
+          )
+        ) : plan.layout === "inline" ? (
+          <div className="flex max-w-[min(42rem,88%)] flex-wrap justify-end gap-1.5">
+            {[...images, ...files].map((index) => (
+              <MessagePrimitive.AttachmentByIndex
+                key={index}
+                index={index}
+                components={{ Attachment: AttachmentChip }}
+              />
+            ))}
+          </div>
+        ) : (
+          card(files.length, fileRows(plan.visible))
         )}
-      </Lightbox>
-    </PictureViewerContext.Provider>
+        <Lightbox
+          open={shownAt !== undefined}
+          label={t("imageViewerLabel")}
+          count={viewable.length}
+          index={viewerAt ?? 0}
+          caption={shownAt === undefined ? undefined : attachments?.[shownAt]?.name}
+          onIndexChange={setViewerAt}
+          onClose={() => setViewerAt(undefined)}
+        >
+          {shownAt === undefined ? null : (
+            <MessagePrimitive.AttachmentByIndex
+              key={shownAt}
+              index={shownAt}
+              components={{ Attachment: ViewerPicture }}
+            />
+          )}
+        </Lightbox>
+      </PictureViewerContext.Provider>
+    </MessagePicturesContext.Provider>
   );
 }

@@ -1,12 +1,21 @@
 import { AttachmentPrimitive, useAuiState } from "@assistant-ui/react";
 import { X } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from "react";
 import { cn, Spinner, ThumbnailButton } from "@work-shape/catalyst-ui";
 import { managedFileIdFromUrl, useAttachmentContentContext } from "./attachment-content";
 import { useOpenConversationFile } from "./conversation-file-presentation";
 import { resolveFileType } from "./file-type";
 import { FileTypeIcon } from "./file-type-icon";
 import { useImageFailed } from "./image-failure";
+import { MessagePicturesContext, type MessagePicture } from "./message-pictures";
 import { rasterImageType, viewerObjectUrl } from "./viewer-object-url";
 import { useTranslation } from "../../shared/i18n";
 
@@ -15,7 +24,7 @@ import { useTranslation } from "../../shared/i18n";
  * attachment; outside it (the composer) a picture opens as the file it is.
  */
 export const PictureViewerContext = createContext<
-  { open(attachmentId: string | undefined): void } | undefined
+  { open(attachmentId: string | undefined): void; close(): void } | undefined
 >(undefined);
 
 /** `row` renders the file as a full-width list entry inside a grouped attachment card. */
@@ -29,7 +38,8 @@ export function AttachmentPreview({
   variant?: AttachmentPreviewVariant;
 }) {
   const attachment = useAuiState((state) => state.attachment as AttachmentSnapshot);
-  const imageUrl = useAttachmentImageUrl(attachment);
+  const picture = useAttachmentImage(attachment);
+  const imageUrl = picture.url;
   const image = useImageFailed(imageUrl);
   const viewer = useContext(PictureViewerContext);
   const file = useOpenAttachmentFile(attachment, !removable);
@@ -39,10 +49,11 @@ export function AttachmentPreview({
   const previewAvailable = file.available;
   const openPreview = file.open;
 
-  // An image that does not decode is shown as the file it is, which opens like any other.
-  if (isImageAttachment(attachment) && !image.failed) {
+  // An image that cannot be fetched or does not decode is shown as the file it is, which opens
+  // like any other.
+  if (isImageAttachment(attachment) && !picture.failed && !image.failed) {
     const cardClassName = "grid gap-1 overflow-hidden rounded-md border bg-card p-1 shadow-xs";
-    const picture = imageUrl ? (
+    const shown = imageUrl ? (
       <img
         src={imageUrl}
         alt={attachment.name || t("attachmentImageFallbackAlt")}
@@ -69,11 +80,11 @@ export function AttachmentPreview({
             loading={opening}
             onClick={viewer ? () => viewer.open(attachment.id) : openPreview}
           >
-            {picture}
+            {shown}
           </ThumbnailButton>
         ) : (
           <figure className={cardClassName}>
-            {picture}
+            {shown}
             {attachment.name ? (
               <figcaption className={captionClassName}>
                 <AttachmentPrimitive.Name />
@@ -257,15 +268,42 @@ type AttachmentImageSource =
       kind: "none";
     };
 
-export function useAttachmentImageUrl(attachment: AttachmentSnapshot): string | undefined {
+/**
+ * The address of an attachment's picture, once there is one, and whether it could not be
+ * fetched. Inside a sent message the picture is fetched once for the message, which its
+ * thumbnail and its viewer share; elsewhere (the composer) each place fetches its own.
+ */
+export function useAttachmentImage(attachment: AttachmentSnapshot): MessagePicture {
   const attachmentContent = useAttachmentContentContext();
+  const pictures = useContext(MessagePicturesContext);
   const source = imageSourceFromAttachment(attachment);
   const sourceFile = source.kind === "file" ? source.file : undefined;
   const sourceKind = source.kind;
   const sourceUrl = source.kind === "direct" || source.kind === "managed" ? source.url : undefined;
+  const managedFileId = sourceKind === "managed" ? managedFileIdFromUrl(sourceUrl) : undefined;
+  const sharedFileId = pictures ? managedFileId : undefined;
   const [objectUrl, setObjectUrl] = useState<string | undefined>(undefined);
+  const [fetchFailed, setFetchFailed] = useState(false);
+  const subscribe = useCallback(
+    (listener: () => void) => pictures?.subscribe(listener) ?? (() => undefined),
+    [pictures]
+  );
+  const readShared = () => (sharedFileId ? pictures?.read(sharedFileId) : undefined);
+  const shared = useSyncExternalStore(subscribe, readShared, readShared);
 
   useEffect(() => {
+    if (sharedFileId) {
+      pictures?.load(sharedFileId);
+    }
+  }, [pictures, sharedFileId]);
+
+  useEffect(() => {
+    setFetchFailed(false);
+    if (sharedFileId) {
+      setObjectUrl(undefined);
+      return undefined;
+    }
+
     if (sourceKind === "direct" || sourceKind === "none") {
       setObjectUrl(undefined);
       return undefined;
@@ -281,9 +319,11 @@ export function useAttachmentImageUrl(attachment: AttachmentSnapshot): string | 
       return () => URL.revokeObjectURL(nextUrl);
     }
 
-    const fileId = managedFileIdFromUrl(sourceUrl);
+    const fileId = managedFileId;
     if (!fileId || !attachmentContent?.client || !attachmentContent.selectedConversationId) {
+      // Nothing can fetch the picture, so nothing waits for it.
       setObjectUrl(undefined);
+      setFetchFailed(true);
       return undefined;
     }
 
@@ -303,6 +343,7 @@ export function useAttachmentImageUrl(attachment: AttachmentSnapshot): string | 
       .catch(() => {
         if (active) {
           setObjectUrl(undefined);
+          setFetchFailed(true);
         }
       });
 
@@ -315,12 +356,19 @@ export function useAttachmentImageUrl(attachment: AttachmentSnapshot): string | 
   }, [
     attachmentContent?.client,
     attachmentContent?.selectedConversationId,
+    managedFileId,
+    sharedFileId,
     sourceFile,
-    sourceKind,
-    sourceUrl
+    sourceKind
   ]);
 
-  return sourceKind === "direct" ? sourceUrl : objectUrl;
+  if (sourceKind === "direct") {
+    return { url: sourceUrl, failed: false };
+  }
+  if (sharedFileId) {
+    return { url: shared?.url, failed: shared?.failed ?? false };
+  }
+  return { url: objectUrl, failed: fetchFailed };
 }
 
 function imageSourceFromAttachment(attachment: AttachmentSnapshot): AttachmentImageSource {
