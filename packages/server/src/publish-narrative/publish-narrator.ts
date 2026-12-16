@@ -20,6 +20,7 @@ import {
   type ConfigAssetRecord,
   type ConfigAssetStore,
   type JsonObject,
+  type Logger,
   type LocaleCode,
   type OperationDefinition,
   type BeforeActionCheck,
@@ -27,6 +28,7 @@ import {
   type PlatformStores,
   type PublishNarrative,
   type PublishNarrativeAudience,
+  type PublishNarrativeStoreReaders,
   type PublishNarrativeStoredData
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
@@ -72,6 +74,7 @@ type NarratedAsset = Pick<
 >;
 
 export interface PublishNarratorOptions {
+  logger?: Pick<Logger, "warn">;
   clientInstanceId: ClientInstanceId;
   stores: {
     configAssets: {
@@ -111,6 +114,7 @@ export interface PublishNarratorOptions {
 }
 
 export interface PublishNarrateInput {
+  assetId?: string;
   audienceLabel?: string;
   kind: string;
   name: string;
@@ -139,18 +143,44 @@ export function unavailablePublishNarrative(locale: LocaleCode): PublishNarrativ
   };
 }
 
+class NarrationTimeout extends Error {}
+type Failure = "operation" | "check" | "readers" | "timeout" | "summary";
+type Report = (reason: Failure) => void;
+
 export function createPublishNarrator(options: PublishNarratorOptions): PublishNarrator {
   return {
     async narrate(input) {
-      if (input.kind === WORKFLOW_ASSET_KIND) {
-        const facts = workflowFacts(input.config, input.name);
-        return facts && withinNarrationBudget(narrateWorkflow(options, input, facts));
+      // Never pass exception text, configuration, step names or user-supplied values to logs.
+      let finished = false;
+      const reported = new Set<Failure>();
+      const report: Report = (reason) => {
+        if (finished || reported.has(reason)) return;
+        reported.add(reason);
+        options.logger?.warn({
+          event: "publish_narrative_failed",
+          assetId: input.assetId,
+          revision: input.revision,
+          reason
+        });
+      };
+      try {
+        if (input.kind === WORKFLOW_ASSET_KIND) {
+          const facts = workflowFacts(input.config, input.name);
+          return (
+            facts && (await withinNarrationBudget(narrateWorkflow(options, input, facts, report)))
+          );
+        }
+        if (input.kind === APP_ASSET_KIND) {
+          const facts = appFacts(input.config, input.name);
+          return facts && (await withinNarrationBudget(narrateApp(options, input, facts)));
+        }
+        return undefined;
+      } catch (error) {
+        report(error instanceof NarrationTimeout ? "timeout" : "summary");
+        throw error;
+      } finally {
+        finished = true;
       }
-      if (input.kind === APP_ASSET_KIND) {
-        const facts = appFacts(input.config, input.name);
-        return facts && withinNarrationBudget(narrateApp(options, input, facts));
-      }
-      return undefined;
     }
   };
 }
@@ -162,7 +192,7 @@ async function withinNarrationBudget<T>(work: Promise<T>): Promise<T> {
       work,
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(
-          () => reject(new Error("Publish narration timed out")),
+          () => reject(new NarrationTimeout("Publish narration timed out")),
           NARRATION_BUDGET_MS
         );
       })
@@ -310,19 +340,27 @@ async function mailRecipients(
 async function narrateWorkflow(
   options: PublishNarratorOptions,
   input: PublishNarrateInput,
-  facts: WorkflowFacts
+  facts: WorkflowFacts,
+  report: Report
 ): Promise<PublishNarrative> {
   const deadline = Date.now() + NARRATION_BUDGET_MS - NARRATION_FINISH_MARGIN_MS;
+  const failed = new Set<string>();
   const definitions = new Map(
     await Promise.all(
-      once(facts.calls.map((step) => step.operation)).map(
-        async (operation) => [operation, await options.resolve(operation)] as const
-      )
+      once(facts.calls.map((step) => step.operation)).map(async (operation) => {
+        try {
+          return [operation, await options.resolve(operation)] as const;
+        } catch {
+          failed.add(operation);
+          report("operation");
+          return [operation, undefined] as const;
+        }
+      })
     )
   );
   const [sentence, stops, missingRights] = await Promise.all([
-    workflowSentence(options, input, facts, definitions),
-    stepStops(options, facts, definitions, deadline),
+    workflowSentence(options, input, facts, definitions, report),
+    stepStops(options, facts, definitions, deadline, failed, report),
     accountRightWarnings(options, input, facts)
   ]);
   return {
@@ -378,7 +416,8 @@ async function workflowSentence(
   options: PublishNarratorOptions,
   input: PublishNarrateInput,
   facts: WorkflowFacts,
-  definitions: ReadonlyMap<string, OperationDefinition | undefined>
+  definitions: ReadonlyMap<string, OperationDefinition | undefined>,
+  report: Report
 ): Promise<WorkflowSentence> {
   const names = namers(options, input.access, input.locale);
   const reads: string[] = [];
@@ -415,6 +454,25 @@ async function workflowSentence(
   const kind = options.kinds?.get(WORKFLOW_ASSET_KIND);
   const account =
     input.config && kind?.readRunsAs ? await kind.readRunsAs(input.config) : facts.runAs;
+  let readers: readonly PublishNarrativeStoreReaders[] | undefined;
+  if (options.storedData && writtenStores.length > 0) {
+    const stores = once(writtenStores);
+    try {
+      readers = await options.storedData.storeReaders(input.access, stores);
+    } catch {
+      // Reuse the access-checked titles. A failed lookup cannot establish that nobody reads a store.
+      report("readers");
+      readers = await Promise.all(
+        stores.map(async (store) => ({
+          store,
+          title: await names.store(store),
+          readers: [],
+          hidden: 0,
+          truncated: true
+        }))
+      );
+    }
+  }
   return {
     title: oneLine(facts.title),
     // A schedule without a zone of its own runs in the instance's (spec events :203).
@@ -444,19 +502,17 @@ async function workflowSentence(
     children: await Promise.all(facts.children.map(names.workflow)),
     agentSteps: facts.agentSteps,
     agentTools: facts.agentTools.length,
-    ...(options.storedData && writtenStores.length > 0
+    ...(readers
       ? {
-          readers: (await options.storedData.storeReaders(input.access, once(writtenStores))).map(
-            (store) => ({
-              ...store,
-              title: oneLine(store.title),
-              readers: store.readers.map((reader) => ({
-                ...reader,
-                title: oneLine(reader.title),
-                audience: audienceOnOneLine(reader.audience)
-              }))
-            })
-          )
+          readers: readers.map((store) => ({
+            ...store,
+            title: oneLine(store.title),
+            readers: store.readers.map((reader) => ({
+              ...reader,
+              title: oneLine(reader.title),
+              audience: audienceOnOneLine(reader.audience)
+            }))
+          }))
         }
       : {})
   };
@@ -471,7 +527,9 @@ async function stepStops(
   options: PublishNarratorOptions,
   facts: WorkflowFacts,
   definitions: ReadonlyMap<string, OperationDefinition | undefined>,
-  deadline: number
+  deadline: number,
+  failed: ReadonlySet<string>,
+  report: Report
 ): Promise<StepStop[]> {
   const checks = options.checks?.previewSession?.() ?? options.checks;
   const unchecked = (step: WorkflowFacts["calls"][number]): StepStop[] => [
@@ -568,8 +626,14 @@ async function stepStops(
       const index = next++;
       const step = facts.calls[index];
       if (!step) return;
-      const checked = await check(step);
-      if (!expired) results[index] = checked;
+      if (failed.has(step.operation)) continue;
+      try {
+        const checked = await check(step);
+        if (!expired) results[index] = checked;
+      } catch {
+        // Keep this slot's conservative warning and continue checking the other steps.
+        if (!expired) report("check");
+      }
     }
   };
   let timer: ReturnType<typeof setTimeout> | undefined;

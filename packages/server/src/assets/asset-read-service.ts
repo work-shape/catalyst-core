@@ -381,6 +381,7 @@ export class AssetReadWorkflow {
     const publishNarrative = locale
       ? await this.options.operationCalls?.publishNarrator
           ?.narrate({
+            assetId: asset.id,
             kind: target.kind.kind,
             name: asset.name,
             scope: asset.scope,
