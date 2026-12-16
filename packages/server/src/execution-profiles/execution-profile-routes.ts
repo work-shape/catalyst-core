@@ -7,6 +7,7 @@ import {
   AppError,
   STANDARD_EXECUTION_PROFILE,
   checkExecutionProfileDefinition,
+  executionProfileCeilings,
   executionProfileHosts,
   getSubjectUserId,
   isAuthenticatedServicePrincipal,
@@ -99,6 +100,9 @@ export function registerExecutionProfileRoutes(route: Route, options: ChatServer
         // whether a profile with network is refused or runs without the sandboxed runtime.
         release: {
           images: [...current.images],
+          imageCeilings: Object.fromEntries(
+            current.images.map((image) => [image, executionProfileCeilings(current, image)])
+          ),
           networkWithoutSandboxedRuntime: current.networkWithoutSandboxedRuntime === true,
           ...(current.networkRefusal ? { networkRefusal: current.networkRefusal } : {})
         }

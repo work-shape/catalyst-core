@@ -432,6 +432,19 @@ function typeInto(field: HTMLInputElement, value: string) {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+function choose(field: HTMLSelectElement, value: string) {
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+  set?.call(field, value);
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** A release whose `agent-workspace` allows more processes than `runner`, as Chromium needs. */
+const IMAGE_RELEASE: ExecutionProfileReleaseView = {
+  images: ["runner", "agent-workspace"],
+  networkWithoutSandboxedRuntime: false,
+  imageCeilings: { runner: CEILINGS, "agent-workspace": { ...CEILINGS, pids: 512 } }
+};
+
 /** The operations that write the profile of the fixtures, `python-packages`. */
 const WRITES = ["execution_profiles.put", "execution_profiles.delete"] as const;
 
@@ -608,6 +621,84 @@ describe("Settings > Instance > Execution profiles", () => {
       // Typing in the row takes the message back.
       await act(async () => typeInto(host, "example.org"));
       expect(rows[1]?.textContent).not.toContain("An address is not allowed");
+    } finally {
+      await page.unmount();
+    }
+  });
+
+  it("lists a limit a profile leaves empty as its image's, and as standard's for an older server", async () => {
+    const browser = profile({
+      name: "browser",
+      image: "agent-workspace",
+      limits: {},
+      network: { mode: "none" },
+      packages: {},
+      hosts: []
+    });
+    const detailsOf = async (container: HTMLElement) => {
+      const row = container.querySelector('[data-name="browser"]');
+      const open = row?.querySelector<HTMLButtonElement>("button[aria-expanded]");
+      await act(async () => open?.click());
+      return row?.textContent ?? "";
+    };
+    const current = await openPage({ items: [standard, browser], release: IMAGE_RELEASE });
+    try {
+      expect(await detailsOf(current.container)).toContain("Processes512 (the release's)");
+    } finally {
+      await current.unmount();
+    }
+    const older = await openPage({ items: [standard, browser] });
+    try {
+      expect(await detailsOf(older.container)).toContain("Processes128 (the release's)");
+    } finally {
+      await older.unmount();
+    }
+  });
+
+  it("bounds the limits by the chosen image, and again when it is switched", async () => {
+    const browser = profile({ image: "agent-workspace", limits: { pids: 512 } });
+    const page = await openPage({ items: [standard, browser], release: IMAGE_RELEASE });
+    try {
+      await act(async () => button("Edit python-packages").click());
+      const opened = dialogForm();
+      const field = () => {
+        const element = opened.querySelector<HTMLElement>('[data-limit="pids"]');
+        if (!element) throw new Error("Missing process limit");
+        return element;
+      };
+      const pids = field().querySelector<HTMLInputElement>("input");
+      const image = opened.querySelector<HTMLSelectElement>("select");
+      if (!pids || !image) throw new Error("No processes or image field");
+      expect(pids.value).toBe("512");
+      expect(field().textContent).toContain("At most 512");
+
+      await act(async () => typeInto(pids, "513"));
+      await act(async () => opened.requestSubmit());
+      await waitForText(field(), "At most 512, the release's limit.");
+      expect(page.writes).toEqual([]);
+
+      // `runner` allows fewer: the saved 512 is above its ceiling, not kept.
+      await act(async () => typeInto(pids, "512"));
+      await act(async () => choose(image, "runner"));
+      expect(field().textContent).toContain("At most 128");
+      await act(async () => opened.requestSubmit());
+      await waitForText(field(), "At most 128, the release's limit.");
+      await act(async () => typeInto(pids, "129"));
+      await act(async () => opened.requestSubmit());
+      await waitForText(field(), "At most 128, the release's limit.");
+      expect(page.writes).toEqual([]);
+
+      // Back on `agent-workspace` the message of `runner`'s ceiling goes, and 512 is sent.
+      await act(async () => choose(image, "agent-workspace"));
+      expect(field().textContent).not.toContain("the release's limit");
+      expect(field().textContent).toContain("At most 512");
+      await act(async () => typeInto(pids, "512"));
+      await act(async () => opened.requestSubmit());
+      await vi.waitFor(() => expect(page.writes).toHaveLength(1));
+      expect(page.writes[0]?.body).toMatchObject({
+        image: "agent-workspace",
+        limits: { pids: 512 }
+      });
     } finally {
       await page.unmount();
     }
