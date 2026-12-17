@@ -11,6 +11,7 @@ import {
   type KnowledgeSearchHit,
   type KnowledgeSearchSignal
 } from "@work-shape/catalyst-core";
+import { passageLink } from "./youtube-captions";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
 import {
   keywordColumn,
@@ -207,7 +208,9 @@ function hitOf(row: z.infer<typeof hitRow>): KnowledgeSearchHit {
     ...(row.heading === null ? {} : { heading: row.heading }),
     text: row.text,
     score: row.score,
-    ...(row.origin_link === null ? {} : { originLink: row.origin_link })
+    ...(row.origin_link === null
+      ? {}
+      : { originLink: passageLink(row.origin_link, row.file_name, row.text) })
   };
 }
 

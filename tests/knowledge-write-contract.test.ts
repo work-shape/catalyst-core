@@ -104,6 +104,31 @@ describe("KBW-0 write contracts", () => {
     expect(KNOWLEDGE_WRITE_OPERATIONS.extract_fields).not.toHaveProperty("batch");
   });
 
+  it("requires a video ID, permission and bounded, ordered YouTube cues", () => {
+    const cue = { startMs: 155, endMs: 325, text: "Example" };
+    const youtube = { rightsConfirmed: true, title: "Demonstration", cues: [cue] };
+    const row = { itemId: "youtube:abcDEF_12-3", youtube };
+    const schema = KNOWLEDGE_WRITE_OPERATIONS.ingest.inputSchema;
+    expect(schema.parse({ items: [row] })).toEqual({ items: [row] });
+    for (const invalid of [
+      { ...row, itemId: "youtube:abcDEF_12-3&token=foreign" },
+      { ...row, originLink: "https://example.test/untrusted" },
+      { ...row, text: "second content" },
+      { ...row, youtube: { ...youtube, rightsConfirmed: false } },
+      { ...row, youtube: { ...youtube, title: "../example" } },
+      { ...row, youtube: { ...youtube, cues: [] } },
+      { ...row, youtube: { ...youtube, cues: [cue, { ...cue, startMs: 0 }] } },
+      ...[
+        { startMs: -1 },
+        { startMs: 1.5 },
+        { endMs: 155 },
+        { text: " " },
+        { text: "x".repeat(513) }
+      ].map((change) => ({ ...row, youtube: { ...youtube, cues: [{ ...cue, ...change }] } }))
+    ])
+      expect(schema.safeParse({ items: [invalid] }).success).toBe(false);
+  });
+
   it("parses inline and dataset ingestion and refuses absent or competing contents", () => {
     expectTypeOf<{
       itemId: string;

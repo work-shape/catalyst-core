@@ -29,6 +29,7 @@ import {
   type PlatformStores,
   type WorkflowDatasetReference
 } from "@work-shape/catalyst-core";
+import { captionDocument } from "./youtube-captions";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
 import type { DataStoreRuntime } from "../../runtime";
 import type { KnowledgeIngestCall, KnowledgeWorkflowIncarnation } from "../source-port";
@@ -140,6 +141,12 @@ function isObject(value: unknown): value is JsonObject {
 /** The identity of an item, as far as it has one: never its content. */
 function identityOf(row: unknown): JsonObject {
   if (!isObject(row)) return {};
+  // A rejected caption row can carry arbitrary extra fields. Only its video ID
+  // is needed to keep the previous version named during a complete pass.
+  if ("youtube" in row)
+    return typeof row.itemId === "string" && /^youtube:[A-Za-z0-9_-]{11}$/u.test(row.itemId)
+      ? { itemId: row.itemId }
+      : {};
   const identity: JsonObject = {};
   for (const key of ["itemId", "version", "name", "path", "originLink"] as const) {
     const value = row[key];
@@ -192,6 +199,7 @@ function classify(row: unknown, position: number, connections: readonly string[]
     return refused(position, row, "knowledge_item_invalid", field);
   }
   const item = parsed.data;
+  if (item.youtube !== undefined) return { ok: true, position, item: captionDocument(item) };
   if (item.text === undefined)
     return refused(position, row, "knowledge_item_invalid", "fileId (not_supported_yet)");
   return {
@@ -916,6 +924,11 @@ async function tallyPass(
           })
         : await inlinePage(runtime, payload, control, offset, TALLY_PAGE_ROWS);
     for (const row of rows) {
+      if (isObject(row) && "youtube" in row) {
+        const entry = classify(row, 0, []);
+        tallyFirstPass(stop, "txt", entry.ok ? Buffer.byteLength(entry.item.text) : 0);
+        continue;
+      }
       const name = isObject(row) && typeof row.name === "string" ? row.name : "";
       const text = isObject(row) && typeof row.text === "string" ? row.text : "";
       tallyFirstPass(stop, textFormat(name).format, Buffer.byteLength(text));

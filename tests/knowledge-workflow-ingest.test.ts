@@ -51,6 +51,70 @@ describe("a Workflow puts documents into a Knowledge Base (KBW-1)", { timeout: 6
       ).toEqual([]);
     });
 
+  it("refreshes one authorized YouTube video and withdraws its timed passages", async () => {
+    const w = await world();
+    const run = await w.startRun();
+    const itemId = "youtube:abcDEF_12-3";
+    const video = (text: string) => ({
+      itemId,
+      youtube: {
+        rightsConfirmed: true,
+        title: "Demonstration",
+        cues: [{ startMs: 65_125, endMs: 69_900, text }]
+      }
+    });
+    const ingest = async (text: string) => {
+      const result = await run.call("ingest", { items: [video(text)] });
+      const ended = await settle(w, operationRunOf(result));
+      expect(ended.output?.value).toMatchObject({ accepted: 1, done: 1, failed: 0 });
+      const rows =
+        await w.sql`select id, version from catalyst_kb.source_items where source_id=${SOURCE} and item_id=${itemId}`;
+      expect(rows).toHaveLength(1);
+      return required(rows[0]);
+    };
+    const search = async (query: string) => {
+      const answer = await w.instance.api.call("knowledge_bases.search", {
+        params: { knowledgeBase: KB },
+        payload: { query }
+      });
+      expect(answer.statusCode, answer.body).toBe(200);
+      return JSON.stringify(answer.json());
+    };
+    const first = await ingest("zqbeforex");
+    expect(await ingest("zqbeforex")).toEqual(first);
+    expect(await search("zqbeforex")).toContain("00:01:05.125");
+    const next = await ingest("zqafterx");
+    expect(next.id).toBe(first.id);
+    expect(next.version).not.toBe(first.version);
+    expect(await search("zqbeforex")).not.toContain("zqbeforex");
+    expect(await search("zqafterx")).toContain("https://www.youtube.com/watch?v=abcDEF_12-3&t=65s");
+
+    // A bad refresh names the existing item without overwriting it or disclosing the captions.
+    const rejected = video("private caption");
+    rejected.youtube.rightsConfirmed = false;
+    const dataset = await run.dataset([
+      { ...rejected, originLink: "https://example.test/untrusted" }
+    ]);
+    const invalid = await settle(w, operationRunOf(await run.call("ingest", { dataset })));
+    const outcome = knowledgeIngestOutputSchema.parse(invalid.output?.value);
+    expect(outcome).toMatchObject({ accepted: 0, failed: 1, failures: { rowCount: 1 } });
+    await run.endStep(run.lastStep());
+    const failures = await w.datasets.reader({
+      id: outcome.failures.$dataset,
+      runId: run.runId,
+      reference: outcome.failures
+    });
+    for await (const row of failures.rows) {
+      expect(row).toMatchObject({ code: "knowledge_item_invalid", item: { itemId } });
+      expect(JSON.stringify(row)).not.toContain("untrusted");
+      expect(JSON.stringify(row)).not.toContain("private caption");
+    }
+    expect(await search("zqafterx")).toContain("abcDEF_12-3");
+    const withdrawal = await run.call("withdraw", { itemIds: [itemId] });
+    expect(withdrawal.result).toMatchObject({ status: "done", output: { withdrawn: 1 } });
+    expect(await search("zqafterx")).not.toContain("abcDEF_12-3");
+  });
+
   it("takes a dataset in one Operation Run, every item indexed or failed, one bad item failing alone", async () => {
     const w = await world();
     const run = await w.startRun();

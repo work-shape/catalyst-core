@@ -246,3 +246,34 @@ monthly-row lock plus an indexed document update; no list or sum grows with the 
 Field evidence in extraction and records proposals uses the instance `localization.defaultLocale`, never the caller’s interface language.
 
 Keyword search stems words by the languages a Knowledge Base lists in `indexing.languages` (KB-12): one full-text column and GIN index on its chunks per language, German and English where it lists none. A published change rebuilds the columns in the background through the re-index job, without an embedding call; search reads the old columns until the switch (`src/knowledge/builtin/keyword-languages.ts`).
+
+### YouTube captions from a data Workflow
+
+A Workflow with `knowledge_base.ingest` can supply timed captions it is authorized to share
+with **every reader of the Knowledge Base**. Confirm that scope before importing. The
+confirmation records the Workflow's assertion. Catalyst cannot verify YouTube ownership
+or observe changes in video access. The import makes no request to YouTube and takes no
+URL, credential, or video file. Normal Knowledge Base retention, search permissions and
+approved EU embedding settings apply. Keep captions in the document and its input dataset,
+out of audit events, failure messages and logs.
+
+Pass a row like this in `knowledge.<id>.ingest` as an item or a dataset row.
+
+```json
+{
+  "itemId": "youtube:abcDEF_12-3",
+  "youtube": {
+    "rightsConfirmed": true,
+    "title": "Demonstration",
+    "cues": [{ "startMs": 65125, "endMs": 69900, "text": "A timed caption." }]
+  }
+}
+```
+
+Use one row per video, ordered by cue start. A refreshed row with the same ID replaces
+the transcript. A passage links to the first cue it contains, rounded down to seconds.
+For revoked permission, call `knowledge.<id>.withdraw` from the same Workflow with
+`{"itemIds":["youtube:abcDEF_12-3"]}` and stop supplying that video. Withdrawal immediately
+excludes the document from search. Normal purge and backup rotation follow. An invalid
+refresh leaves the prior version searchable. Use `complete: true` only for a complete
+snapshot of **all** items in that Workflow's source.
