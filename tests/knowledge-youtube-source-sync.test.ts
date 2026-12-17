@@ -98,11 +98,75 @@ describe("YouTube captions through the sync engine", () => {
       expect(visible).toHaveLength(4);
       return visible;
     });
+    // The cursor after the Workflow document must cross all three captions to reach the upload.
+    const uploadedAt = "2026-01-02T00:00:00.000Z";
+    const captionedAt = "2026-01-03T00:00:00.000Z";
+    await world.sql`update catalyst_kb.documents set added_at =
+      case when source_item_id is null then ${uploadedAt}::timestamptz else ${captionedAt}::timestamptz end`;
+    await world.sql`update catalyst_kb.contents c set updated_at = d.added_at
+      from catalyst_kb.documents d where c.sha256 = d.content_sha256`;
+    await world.sql`insert into catalyst_kb.contents (sha256, format, state, updated_at, processor_revision)
+      select repeat('a',64), 'txt', 'extracted', '2026-01-01T00:00:00Z', c.processor_revision
+      from catalyst_kb.contents c join catalyst_kb.documents d on d.content_sha256 = c.sha256
+      where d.source_item_id is null`;
+    await world.sql`insert into catalyst_kb.source_items
+      (id,source_id,item_id,version,path,name,mime,size,modified_at,state,document_id)
+      values ('item','workflow:import@1','report','1','/report.txt','report.txt','text/plain',1,now(),'fetched','report')`;
+    await world.sql`insert into catalyst_kb.documents
+      (id,managed_file_id,content_sha256,title,file_name,added_at,source_item_id)
+      values ('report','report-file',repeat('a',64),'Report','report.txt','2026-01-04T00:00:00Z','item')`;
+
+    async function listing(limit: number, cursor?: string) {
+      const result = await world.instance.api.call("knowledge_bases.list_documents", {
+        params: { knowledgeBase: "sync-test" },
+        query: { limit: String(limit), ...(cursor ? { cursor } : {}) }
+      });
+      expect(result.statusCode, result.body).toBe(200);
+      return result.json<{
+        documents: { fileName: string }[];
+        summary?: { count: number; lastIngestedAt?: string };
+        nextCursor?: string;
+      }>();
+    }
+    async function expectIndependentDocuments() {
+      const first = await listing(1);
+      expect(first.documents).toMatchObject([{ fileName: "report.txt" }]);
+      expect(first.summary).toMatchObject({ count: 2, lastIngestedAt: uploadedAt });
+      const second = await listing(1, required(first.nextCursor));
+      expect(second.documents).toMatchObject([{ fileName: "notes.txt" }]);
+      expect(second.nextCursor).toBeUndefined();
+    }
+
     const [grant] =
       await world.platform`delete from permission_grants where action='connection.use' and holder_id in
       (select id from service_principals where owner_kind='knowledge_base' and owner_asset_id=${world.record.id}) returning *`;
     expect(await names()).toEqual(["notes.txt"]);
+    await expectIndependentDocuments();
+
     await world.platform`insert into permission_grants ${world.platform(required(grant))}`;
     expect(await names()).toEqual(before);
+    const restored = await listing(5);
+    expect(restored.summary).toMatchObject({ count: 5, lastIngestedAt: captionedAt });
+    expect(restored.documents.map((doc) => doc.fileName).sort()).toEqual(
+      [...before, "report.txt"].sort()
+    );
+
+    // A stale target can still point at the owned store after its definition disappears.
+    const stale = required(
+      world.dataStores.knowledgeBackend.documentStore({
+        backend: "builtin",
+        assetId: world.record.id,
+        name: "missing",
+        methods: ["keyword"]
+      })
+    );
+    const page = await stale.listDocuments({ limit: 5 });
+    expect(page.documents.map((doc) => doc.fileName)).toEqual(["report.txt", "notes.txt"]);
+    expect(page.summary).toMatchObject({ count: 2, lastIngestedAt: uploadedAt });
+
+    // The Connection is still granted. The new boundary hides the captions before cleanup.
+    await world.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
+    expect(await names()).toEqual(["notes.txt"]);
+    await expectIndependentDocuments();
   }, 120_000);
 });

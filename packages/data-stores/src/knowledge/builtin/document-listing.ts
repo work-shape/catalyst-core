@@ -11,8 +11,15 @@ import {
   type KnowledgeDocumentEntry
 } from "@work-shape/catalyst-core";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
+import {
+  INDEPENDENT_DOCUMENT,
+  SOURCE_VISIBILITY_COLUMNS,
+  sourceVisibilityRow,
+  type createSourceVisibility
+} from "./source-visibility";
 
-const documentRow = z.object({
+const documentRow = sourceVisibilityRow.extend({
+  source_id: z.string().nullable(),
   fields_pending: z.boolean(),
   fields_pending_reason: z
     .discriminatedUnion("reason", [
@@ -25,7 +32,6 @@ const documentRow = z.object({
       })
     ])
     .nullable(),
-  id: z.string(),
   managed_file_id: z.string(),
   file_name: z.string(),
   title: z.string(),
@@ -33,8 +39,6 @@ const documentRow = z.object({
   state: z.enum(KNOWLEDGE_CONTENT_STATES),
   failure_code: z.string().nullable(),
   page_count: z.number().int().nullable(),
-  source_id: z.string().nullable(),
-  source_path: z.string().nullable(),
   origin_link: z.string().nullable(),
   added_at: z.string(),
   updated_at: z.string(),
@@ -77,26 +81,75 @@ const summaryRow = z.object({
   last_ingested_at: z.string().nullable()
 });
 
-/** One page and, on the first page, the state of all retained documents, aggregated in SQL. */
+type Read = <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>;
+type Visibility = Awaited<ReturnType<typeof createSourceVisibility>>;
+
+const summaryItem = sourceVisibilityRow.extend({
+  state: z.enum(KNOWLEDGE_CONTENT_STATES),
+  updated_at: z.string()
+});
+const DOCUMENT_BATCH = 500;
+
+/** Aggregate uploads and Workflow documents directly in SQL. Only granted sources
+ * need per-item boundary checks, read in batches under the executor's byte limit. */
+async function visibleTotals(read: Read, visibility: Visibility) {
+  const totals = await read(async (sql) => {
+    const [row] = await sql.run(`
+      select count(*)::pg_catalog.int4 as count,
+        coalesce(bool_or(c.state = 'pending'), false) as pending,
+        (count(*) filter (where c.state = 'failed'))::pg_catalog.int4 as failed,
+        to_char(max(c.updated_at) filter (where c.state = 'extracted') at time zone 'UTC', ${ISO_UTC}) as last_ingested_at
+      from catalyst_kb.documents d
+      join catalyst_kb.contents c on c.sha256 = d.content_sha256
+      left join catalyst_kb.source_items s on s.id = d.source_item_id
+      where d.withdrawn_at is null and ${INDEPENDENT_DOCUMENT}
+    `);
+    return summaryRow.parse(row);
+  });
+  if (!visibility.sourceIds.length) return totals;
+  let after: string | null = null;
+  for (;;) {
+    const rows = await read(async (sql) =>
+      z.array(summaryItem).parse(
+        await sql.run(
+          `select d.id, ${SOURCE_VISIBILITY_COLUMNS}, c.state,
+             to_char(c.updated_at at time zone 'UTC', ${ISO_UTC}) as updated_at
+           from catalyst_kb.documents d
+           join catalyst_kb.contents c on c.sha256 = d.content_sha256
+           join catalyst_kb.source_items s on s.id = d.source_item_id
+           left join catalyst_kb.sync_runs seen on seen.id = s.seen_run_id
+           where d.withdrawn_at is null and d.source_item_id is not null
+             and s.source_id = any($1::pg_catalog.text[])
+             and ($2::pg_catalog.text is null or d.id > $2::pg_catalog.text)
+           order by d.id limit $3::pg_catalog.int4`,
+          [visibility.sourceIds, after, DOCUMENT_BATCH]
+        )
+      )
+    );
+    for (const row of rows) {
+      if (!visibility.visible(row)) continue;
+      totals.count++;
+      if (row.state === "failed") totals.failed++;
+      if (row.state === "pending") totals.pending = true;
+      if (
+        row.state === "extracted" &&
+        (!totals.last_ingested_at || row.updated_at > totals.last_ingested_at)
+      )
+        totals.last_ingested_at = row.updated_at;
+    }
+    const last = rows.at(-1);
+    if (!last || rows.length < DOCUMENT_BATCH) return totals;
+    after = last.id;
+  }
+}
+
 export async function listKnowledgeDocuments(
-  sql: PostgresChangeStatements,
+  read: Read,
+  visibility: Visibility,
   input: { limit: number; after?: [string, string] }
 ) {
-  const { after } = input;
-  const [totals] =
-    after === undefined
-      ? z.array(summaryRow).parse(
-          await sql.run(`
-    select count(*)::int as count,
-      coalesce(bool_or(c.state = 'pending'), false) as pending,
-      (count(*) filter (where c.state = 'failed'))::int as failed,
-      to_char(max(c.updated_at) filter (where c.state = 'extracted') at time zone 'UTC', ${ISO_UTC}) as last_ingested_at
-    from catalyst_kb.documents d
-    join catalyst_kb.contents c on c.sha256 = d.content_sha256
-    where d.withdrawn_at is null
-  `)
-        )
-      : [];
+  let { after } = input;
+  const totals = after === undefined ? await visibleTotals(read, visibility) : undefined;
   const summary = totals
     ? {
         count: totals.count,
@@ -110,31 +163,46 @@ export async function listKnowledgeDocuments(
         ...(totals.last_ingested_at ? { lastIngestedAt: totals.last_ingested_at } : {})
       }
     : undefined;
-  const rows = z.array(documentRow).parse(
-    await sql.run(
-      `select d.id, d.managed_file_id, d.file_name, d.title, c.format, c.state,
-               c.failure_code, c.page_count, s.source_id, s.path as source_path, d.origin_link, d.fields_pending,
-               d.fields_pending_reason,
+  // Look ahead by one visible document. Internally advance past every row scanned, even
+  // a whole batch of hidden rows. Only a visible document can supply the public cursor.
+  const documents: z.infer<typeof documentRow>[] = [];
+  let batch = input.limit + 1;
+  while (documents.length <= input.limit) {
+    const rows = await read(async (sql) =>
+      z.array(documentRow).parse(
+        await sql.run(
+          `select d.id, d.managed_file_id, d.file_name, d.title, c.format, c.state,
+               c.failure_code, c.page_count, s.source_id, ${SOURCE_VISIBILITY_COLUMNS},
+               d.origin_link, d.fields_pending, d.fields_pending_reason,
                to_char(d.added_at at time zone 'UTC', ${ISO_UTC}) as added_at,
                to_char(c.updated_at at time zone 'UTC', ${ISO_UTC}) as updated_at,
                d.added_at::pg_catalog.text as cursor_at
              from catalyst_kb.documents d
              join catalyst_kb.contents c on c.sha256 = d.content_sha256
              left join catalyst_kb.source_items s on s.id = d.source_item_id
+             left join catalyst_kb.sync_runs seen on seen.id = s.seen_run_id
              where d.withdrawn_at is null
+               and (${INDEPENDENT_DOCUMENT} or s.source_id = any($4::pg_catalog.text[]))
                and ($1::pg_catalog.text is null
                  or (d.added_at, d.id) < ($1::pg_catalog.timestamptz, $2::pg_catalog.text))
              order by d.added_at desc, d.id desc
              limit $3::pg_catalog.int4`,
-      [after?.[0] ?? null, after?.[1] ?? null, input.limit + 1]
-    )
-  );
-  const page = rows.slice(0, input.limit);
+          [after?.[0] ?? null, after?.[1] ?? null, batch, visibility.sourceIds]
+        )
+      )
+    );
+    documents.push(...rows.filter(visibility.visible));
+    const scanned = rows.at(-1);
+    if (!scanned || rows.length < batch) break;
+    after = [scanned.cursor_at, scanned.id];
+    batch = DOCUMENT_BATCH;
+  }
+  const page = documents.slice(0, input.limit);
   const last = page.at(-1);
   return {
     ...(summary ? { summary } : {}),
     documents: page.map(entryOf),
-    ...(rows.length > input.limit && last
+    ...(documents.length > input.limit && last
       ? { nextCursor: encodePageCursor([last.cursor_at, last.id]) }
       : {})
   };
@@ -170,7 +238,7 @@ function entryOf(row: z.infer<typeof documentRow>): KnowledgeDocumentEntry {
       : {}),
     ...(row.state === "pending" && waitCode.success ? { waitCode: waitCode.data } : {}),
     ...(row.source_id === null ? {} : { sourceId: row.source_id }),
-    ...(row.source_path === null ? {} : { folder: knowledgeDocumentFolder(row.source_path) }),
+    ...(row.path === null ? {} : { folder: knowledgeDocumentFolder(row.path) }),
     ...(row.origin_link === null ? {} : { originLink: row.origin_link }),
     addedAt: row.added_at,
     updatedAt: row.updated_at

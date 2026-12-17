@@ -5,7 +5,11 @@ import { createKnowledgePageCacheStore } from "./page-cache-store";
 import { documentOfFile } from "./document-of-file";
 import { heldInFetchWindow } from "./fetch-window";
 import { processingContents } from "./processing-store";
-import { visibleSourceDocumentIds, visibleSourceHits } from "./source-visibility";
+import {
+  createSourceVisibility,
+  visibleSourceDocumentIds,
+  visibleSourceHits
+} from "./source-visibility";
 import { z } from "zod";
 import {
   AppError,
@@ -1070,8 +1074,10 @@ export function createBuiltinDocumentStore(
       // Decode before entering the executor: callback errors become database failures there.
       const after =
         input.cursor === undefined ? undefined : decodeKnowledgeDocumentCursor(input.cursor);
-      return inStore("Listing the documents", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, (sql) =>
-        listKnowledgeDocuments(sql, { limit: input.limit, ...(after ? { after } : {}) })
+      return listKnowledgeDocuments(
+        (work) => inStore("Listing the documents", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work),
+        await createSourceVisibility(runtime, target.assetId, target.name),
+        { limit: input.limit, ...(after ? { after } : {}) }
       );
     },
 
