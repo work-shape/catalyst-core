@@ -1,8 +1,13 @@
 import { z } from "zod";
-import type { KnowledgeSearchAnswer } from "@work-shape/catalyst-core";
+import {
+  AppError,
+  DocumentSourceError,
+  type KnowledgeSearchAnswer
+} from "@work-shape/catalyst-core";
 import type { DataStoreRuntime } from "../../runtime";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
 import { knowledgeBaseDefinitionSchema } from "../definition";
+import { requireSourceUse } from "../source-principal";
 import { sourceBoundaryKey, withinSource } from "../source-boundary";
 
 /** A boundary publish commits in the platform database, while tombstones are batched in
@@ -86,6 +91,27 @@ async function visibleSources(
   });
   if (!asset || asset.id !== knowledgeBaseId || asset.status !== "active") return none;
   const definition = knowledgeBaseDefinitionSchema.parse(asset.publishedConfig);
+  // A grant can disappear without a publish or a sync. Check each represented Connection
+  // once per read, leaving uploads and Workflow-fed documents independent of those grants.
+  const sourceIds = new Set(rows.map((row) => row.source_id));
+  const connections = new Set(
+    definition.sources
+      ?.filter((source) => sourceIds.has(source.id))
+      .map((source) => source.connection)
+  );
+  const denied = new Set<string>();
+  for (const connection of connections) {
+    try {
+      await requireSourceUse(runtime.stores, runtime.clientInstanceId, knowledgeBaseId, connection);
+    } catch (error) {
+      if (
+        (error instanceof DocumentSourceError && error.sourceCode === "unauthorized") ||
+        (error instanceof AppError && error.code === "NOT_FOUND")
+      )
+        denied.add(connection);
+      else throw error;
+    }
+  }
   const hidden = new Set(
     rows
       .filter((row) => {
@@ -95,6 +121,7 @@ async function visibleSources(
         const source = definition.sources?.find((source) => source.id === row.source_id);
         return (
           !source ||
+          denied.has(source.connection) ||
           !row.parents ||
           // No operated source predates migration 5. Trust its null listing key;
           // a known key is trusted only at the boundary that listed the item.

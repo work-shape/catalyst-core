@@ -20,6 +20,7 @@ export * from "./http-api/connector";
 export { connectionHealthAfter, type ConnectorFailure, type ConnectorPurpose } from "./invoke";
 export * from "./mcp/connector";
 export * from "./web";
+export * from "./youtube";
 export * from "./oauth";
 export * from "./operation-source";
 export * from "./own-server-tools";

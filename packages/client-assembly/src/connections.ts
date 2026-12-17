@@ -28,6 +28,7 @@ import {
   createManagedOAuthClients,
   createMcpConnectorType,
   createWebConnectorType,
+  createYouTubeConnectorType,
   discoverConnection,
   endStaleManagedSignIns,
   expandReleaseConnections,
@@ -72,6 +73,7 @@ import {
   requestConnectionDiscovery,
   type ChatServerOptions
 } from "@work-shape/catalyst-server";
+import { youtubeCaptionDocument } from "@work-shape/catalyst-data-stores";
 import { createImapConnectorType } from "@work-shape/catalyst-imap-connector";
 import {
   getOwnMailboxEgressPatterns,
@@ -273,6 +275,7 @@ async function buildInstanceConnections(
     createWebConnectorType(
       config.instance.publicUrl === undefined ? {} : { instanceUrl: config.instance.publicUrl }
     ),
+    createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument }),
     ...types
   ]);
   // Every shipped entry is checked now, so a broken one stops the start; an entry that

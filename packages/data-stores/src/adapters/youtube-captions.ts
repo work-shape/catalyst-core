@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { KnowledgeIngestItem } from "@work-shape/catalyst-core";
 
-type CaptionItem = Extract<KnowledgeIngestItem, { youtube: unknown }>;
+type Captions = Extract<KnowledgeIngestItem, { youtube: unknown }>["youtube"];
 
 function clock(ms: number): string {
   const hours = Math.floor(ms / 3_600_000)
@@ -17,7 +17,13 @@ function cueText(text: string): string {
 }
 
 /** Convert before the normal source writer, so a video shares its grants and lifecycle. */
-export function captionDocument({ itemId, youtube }: CaptionItem) {
+export function captionDocument<T extends Pick<Captions, "title" | "cues">>({
+  itemId,
+  youtube
+}: {
+  itemId: string;
+  youtube: T;
+}) {
   const videoId = itemId.slice("youtube:".length);
   const name = `${youtube.title} [${videoId}].txt`;
   const text = youtube.cues
