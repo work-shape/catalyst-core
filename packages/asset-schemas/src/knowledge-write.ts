@@ -121,7 +121,12 @@ const youtubeCaptions = z.strictObject({
         z.strictObject({
           startMs: captionTime,
           endMs: captionTime,
-          text: z.string().trim().min(1).max(512)
+          text: z
+            .string()
+            .trim()
+            .min(1)
+            .max(512)
+            .regex(/^[^\p{Cc}]+$/u)
         })
       )
       .min(1)

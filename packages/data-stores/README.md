@@ -271,9 +271,15 @@ Pass a row like this in `knowledge.<id>.ingest` as an item or a dataset row.
 ```
 
 Use one row per video, ordered by cue start. A refreshed row with the same ID replaces
-the transcript. A passage links to the first cue it contains, rounded down to seconds.
+the transcript. A passage that begins with a complete timestamp links to that cue,
+rounded down to seconds. A passage starting mid-cue keeps the video link without an offset.
+
 For revoked permission, call `knowledge.<id>.withdraw` from the same Workflow with
 `{"itemIds":["youtube:abcDEF_12-3"]}` and stop supplying that video. Withdrawal immediately
-excludes the document from search. Normal purge and backup rotation follow. An invalid
-refresh leaves the prior version searchable. Use `complete: true` only for a complete
-snapshot of **all** items in that Workflow's source.
+excludes the document from search. Normal purge and backup rotation follow.
+
+For a valid video ID with a `youtube` field, missing or false `rightsConfirmed` fails
+the item and withdraws the existing video from this source as soon as the page is processed,
+even in a partial pass. A malformed refresh with confirmed rights leaves the prior version
+searchable. Use `complete: true` only for a complete snapshot of **all** items in that
+Workflow's source.

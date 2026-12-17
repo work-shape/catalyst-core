@@ -123,6 +123,8 @@ describe("KBW-0 write contracts", () => {
         { startMs: 1.5 },
         { endMs: 155 },
         { text: " " },
+        { text: "invalid\u0000caption" },
+        { text: "invalid\u0007caption" },
         { text: "x".repeat(513) }
       ].map((change) => ({ ...row, youtube: { ...youtube, cues: [{ ...cue, ...change }] } }))
     ])
