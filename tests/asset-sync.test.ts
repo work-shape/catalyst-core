@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { createToolAssetKind } from "@work-shape/catalyst-client-assembly";
+import { createGuardrailAssetKind } from "@work-shape/catalyst-server";
 import { agent, clientInstanceId, errorSchema, skill } from "./support/access-instance";
+import { noIban } from "./support/guardrails";
 import {
   setupWorkspaceHolder as setup,
   type WorkspaceHolderInstance
@@ -32,14 +35,17 @@ const appliedSchema = z.object({
   warnings: z.array(z.unknown())
 });
 
-describe("the revision each item of a batch is made against", () => {
-  let t: WorkspaceHolderInstance;
-  beforeAll(async () => {
-    t = await setup({ furtherToolNames: ["read_skill"] });
-    // Lena writes skills of Kai's workspace and may not read them.
-    await t.grant(t.lena.id, "skill.write", { workspaceId: t.kaiTeam });
+let t: WorkspaceHolderInstance;
+beforeAll(async () => {
+  t = await setup({
+    furtherToolNames: ["read_skill"],
+    furtherKinds: [createToolAssetKind(), createGuardrailAssetKind()]
   });
+  // Lena writes skills of Kai's workspace and may not read them.
+  await t.grant(t.lena.id, "skill.write", { workspaceId: t.kaiTeam });
+});
 
+describe("the revision each item of a batch is made against", () => {
   const revisionsOf = async (kind: string, name: string) =>
     (await t.stores.configAssets.listConfigAssetRevisions({ clientInstanceId, kind, name })).length;
   const version = async () =>
@@ -215,5 +221,91 @@ describe("the revision each item of a batch is made against", () => {
     expect(again.json()).toEqual(first.json());
     expect(await revisionsOf("skill", "kai-once")).toBe(1);
     expect((await sync(t, t.kai.id, batch)).statusCode).toBe(412);
+  });
+});
+
+describe("scoped writes in an asset batch", () => {
+  const tool = (name: string, input: Record<string, unknown> = { type: "object" }) =>
+    ({
+      type: "put",
+      kind: "tool",
+      config: {
+        name,
+        type: "result",
+        title: { en: "Submit review" },
+        summary: { en: "Submit a finished review." },
+        description: "Call when the review is finished.",
+        input,
+        result: { kind: "review.document_check", title: "Review" }
+      },
+      expectedRevision: null
+    }) satisfies Item;
+  const brokenTool = (name: string) =>
+    tool(name, { type: "object", properties: { a: { $ref: "#/definitions/nowhere" } } });
+  const guardrail = (name: string, workspace: string) =>
+    ({
+      type: "put",
+      kind: "guardrail",
+      config: { name, ...noIban({ filter: { kind: "skill", workspace } }) },
+      expectedRevision: null
+    }) satisfies Item;
+
+  it.each(["assets.sync_check", "assets.sync"] as const)(
+    "%s refuses an unusable tool input schema like a single put and writes nothing",
+    async (operation) => {
+      const item = brokenTool("broken");
+      const single = await t.call(t.admin.id, "assets.put", {
+        params: { kind: item.kind, name: item.config.name },
+        payload: { workspaceId: t.kaiTeam, config: item.config, expectedRevision: null }
+      });
+      expect(single.statusCode, single.body).toBe(422);
+      const reason = refusalOf(single).details?.reason;
+      expect(reason).toBe("tool_input_schema_unusable");
+
+      const items = [guardrail("beside-tool", t.kaiTeam), item];
+      const refused = await t.call(t.admin.id, operation, {
+        payload: { workspaceId: t.kaiTeam, items }
+      });
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect(refusalOf(refused).details).toMatchObject({
+        reason: "sync_refused",
+        items: [
+          { name: "beside-tool", status: "not_applied" },
+          {
+            kind: "tool",
+            name: "broken",
+            status: "refused",
+            error: { code: "VALIDATION_FAILED", reason }
+          }
+        ]
+      });
+      expect(await t.stored("guardrail", "beside-tool")).toBeUndefined();
+      expect(await t.stored("tool", "broken")).toBeUndefined();
+    }
+  );
+
+  it("reports a guardrail targeting another workspace alongside every other refusal", async () => {
+    const refused = await sync(t, t.admin.id, [
+      guardrail("outside", t.lenaTeam),
+      brokenTool("also_broken")
+    ]);
+    expect(refused.statusCode, refused.body).toBe(422);
+    expect(refusalOf(refused).details?.items).toMatchObject([
+      { name: "outside", status: "refused", error: { reason: "guardrail_filter_outside_scope" } },
+      { name: "also_broken", status: "refused", error: { reason: "tool_input_schema_unusable" } }
+    ]);
+    expect(await t.stored("guardrail", "outside")).toBeUndefined();
+    expect(await t.stored("tool", "also_broken")).toBeUndefined();
+  });
+
+  it("accepts a tool and a guardrail targeting its own workspace", async () => {
+    const items = [tool("submit_review"), guardrail("inside", t.kaiTeam)];
+    await t.expectOk(t.admin.id, "assets.sync_check", {
+      payload: { workspaceId: t.kaiTeam, items }
+    });
+    const applied = await sync(t, t.admin.id, items);
+    expect(applied.statusCode, applied.body).toBe(200);
+    expect(await t.stored("tool", "submit_review")).toMatchObject({ revision: 1 });
+    expect(await t.stored("guardrail", "inside")).toMatchObject({ revision: 1 });
   });
 });

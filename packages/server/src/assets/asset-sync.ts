@@ -8,6 +8,7 @@ import {
   asCollaborationWorkspaceId,
   auditActorFromIdentity,
   isAppError,
+  isRecord,
   type ActorAccess,
   type AuthenticatedIdentity,
   type ConfigAssetMutation,
@@ -100,8 +101,9 @@ const conflictsSchema = z.object({
  * Applies puts and deletes, all of them or none: among what one workspace owns where the batch
  * names one, anywhere among the instance's own assets for a release, which names none. Every item is checked as the
  * single operation would check it: the right on its asset, the revision it was made against,
- * the definition and the instance's rules. An asset the batch does not name is neither read
- * for its revision nor written, so a change of it never refuses the batch.
+ * the definition and the instance's rules. Each put asks its kind's `assertScopedWrite` hook
+ * about the validated definition before the batch writes anything. An asset the batch does not
+ * name is neither read for its revision nor written, so a change of it never refuses the batch.
  *
  * A kind with a draft and a published revision has its draft moved by a put and nothing else:
  * the published revision stays, and so does the version of the set the runtime reads. A kind
@@ -349,15 +351,32 @@ async function checkBatch(
   }
   for (const entry of ready()) {
     if (entry.item.type !== "put" || entry.refusal) continue;
+    const next = acceptedByName(entry.kind.kind).get(entry.name);
     entry.refusal = refusalOf(() =>
       assertUpsertWithinLimits(call.access, "sync", entry.kind, {
         name: entry.name,
         resource: accessResource(entry.kind.kind, entry.name, entry.scope, entry.asset?.id),
         current: storedByName(entry.kind.kind).get(entry.name),
-        next: acceptedByName(entry.kind.kind).get(entry.name),
+        next,
         workspaceModels: choosesWorkspaceModels(changed.lists)
       })
     );
+    if (entry.refusal) continue;
+    try {
+      await entry.kind.assertScopedWrite?.({
+        clientInstanceId: options.clientInstanceId,
+        scope: entry.scope,
+        name: entry.name,
+        definition: next,
+        stores: options.stores,
+        actor: call.actor
+      });
+    } catch (error) {
+      if (!isAppError(error)) throw error;
+      entry.refusal = toRefusal(error);
+      if (isRecord(error.details) && typeof error.details.reason === "string")
+        entry.refusal.reason = error.details.reason;
+    }
   }
   // A save of a skill that is there: live, or a request where its writer may not make it live
   // (SKILL-LIVE-1). A draft from before that waits to be decided first.
