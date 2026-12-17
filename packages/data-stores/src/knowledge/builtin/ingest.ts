@@ -29,8 +29,8 @@ import {
   type PlatformStores,
   type WorkflowDatasetReference
 } from "@work-shape/catalyst-core";
-import { captionDocument } from "./youtube-captions";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
+import { youtubeCaptionDocument } from "../../registration";
 import type { DataStoreRuntime } from "../../runtime";
 import type { KnowledgeIngestCall, KnowledgeWorkflowIncarnation } from "../source-port";
 import { SOURCE_WITHDRAWAL_APPROVAL } from "../source-withdrawal-approval";
@@ -199,7 +199,7 @@ function classify(row: unknown, position: number, connections: readonly string[]
     return refused(position, row, "knowledge_item_invalid", field);
   }
   const item = parsed.data;
-  if (item.youtube !== undefined) return { ok: true, position, item: captionDocument(item) };
+  if (item.youtube !== undefined) return { ok: true, position, item: youtubeCaptionDocument(item) };
   if (item.text === undefined)
     return refused(position, row, "knowledge_item_invalid", "fileId (not_supported_yet)");
   return {
