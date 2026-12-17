@@ -30,6 +30,8 @@ export interface ItemRefusal {
     | "CONFLICT"
     | "VALIDATION_FAILED";
   message: string;
+  /** The reason a kind gave for refusing a scoped write. */
+  reason?: string;
   /** The right the caller lacks, for a refusal of rights. */
   action?: string;
   /** What the asset is at, for an item made against another revision, told to its readers. */
