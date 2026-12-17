@@ -7,6 +7,17 @@ The entries of the next release are files in `changes/unreleased/`, one per chan
 adds such a file and does not edit this one (see "Changelog" in README.md). The release folds them
 in, and `pnpm changelog` prints the next release's section as it will read.
 
+## 0.8.0-rc.71 — 2026-12-17
+
+### Fixed
+
+- **Chat:** A conversation whose reader is at its end no longer jumps when the thread gets shorter for a moment while an answer is worked on.
+- **Knowledge Bases:** Folders left out of a source stay out of search even when the source reports their names with different capitalization.
+- **Chat:** A sent picture whose file cannot be loaded shows as its file, which opens on a click, and the viewer says it has no preview and offers the file instead of loading without end. The thumbnails and the viewer of a message show each picture from one download.
+- **Execution profiles:** Settings now shows and checks the limits of the selected image. A workspace profile can use its full process allowance when created or edited.
+- **Workflow publishing:** Previews keep the summary and flag incomplete checks when a step or its audience cannot be inspected.
+- **The capabilities page names every agent where every agent gets a tool:** a package with a tool that every agent is given, whatever its definition lists, such as Feedback with "Send feedback" or the general tools with the question to the person, now says "All agents" under "Used by" and in its count. Before, it listed only the agents that named the tool themselves.
+
 ## 0.8.0-rc.70 — 2026-12-14
 
 ### Changed
