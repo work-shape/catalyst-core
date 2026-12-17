@@ -13,6 +13,18 @@ const refusal = z.object({
   error: z.object({ errors: z.array(z.object({ reason: z.string() })) })
 });
 const unavailable = "The caption service did not answer as expected";
+const deniedItems = new Set([
+  "playlistItemsNotAccessible",
+  "playlistForbidden",
+  "videoForbidden",
+  "captionForbidden"
+]);
+const missingItems = new Set([
+  "playlistNotFound",
+  "playlistItemNotFound",
+  "videoNotFound",
+  "captionNotFound"
+]);
 
 export function youtubeApi(transport: SourceHttpTransport, context: ConnectorContext) {
   async function get(path: string, params: Record<string, string>) {
@@ -31,24 +43,26 @@ export function youtubeApi(transport: SourceHttpTransport, context: ConnectorCon
     });
     const { status, headers } = response;
     if (status === 200) return response;
-    // A quota refusal also uses HTTP 403. Treating it as lost access would withdraw a video.
-    let quota = false;
-    if (status === 403) {
+    // Only an item-level refusal can withdraw a document. Account and project failures
+    // can affect every request, including requests that name a single video.
+    let reasons: string[] = [];
+    if (status === 403 || status === 404) {
       const parsed = refusal.safeParse(await readSourceJson(response, unavailable));
       if (!parsed.success) throw new DocumentSourceError("unavailable", unavailable);
-      if (parsed.data.error.errors.some(({ reason }) => reason === "insufficientPermissions"))
-        throw new DocumentSourceError("unauthorized", "The token lacks the required scope");
-      quota = parsed.data.error.errors.some(({ reason }) =>
-        /quota|rateLimit|dailyLimit/iu.test(reason)
-      );
+      reasons = parsed.data.error.errors.map(({ reason }) => reason);
     } else response.close();
+    const quota = reasons.some((reason) => /quota|rateLimit|dailyLimit/iu.test(reason));
     if (quota || status === 429 || status >= 500)
       throw new DocumentSourceError("rate_limited", "Retry the caption request later", {
         retryAfterMs: (retryAfterSeconds(headers["retry-after"]) ?? 60) * 1000
       });
     if (status === 401) throw new DocumentSourceError("unauthorized", "The token was refused");
-    if (status === 403) throw new DocumentSourceError("forbidden", "Access was refused");
-    if (status === 404) throw new DocumentSourceError("not_found", "The resource is unavailable");
+    if (reasons.includes("insufficientPermissions"))
+      throw new DocumentSourceError("unauthorized", "The token lacks the required scope");
+    if (status === 403 && reasons.length && reasons.every((reason) => deniedItems.has(reason)))
+      throw new DocumentSourceError("forbidden", "Access was refused");
+    if (status === 404 && reasons.length && reasons.every((reason) => missingItems.has(reason)))
+      throw new DocumentSourceError("not_found", "The resource is unavailable");
     throw new DocumentSourceError("unavailable", unavailable);
   }
 

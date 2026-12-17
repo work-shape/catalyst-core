@@ -20,7 +20,7 @@ function timestamp(value: string) {
   );
 }
 
-function readCue(block: string, previous: number): Cue {
+function readCue(block: string, previous: number): Cue | undefined {
   const [index, range, ...lines] = block.trim().split(/\r?\n/u);
   if (!index || !/^\d+$/u.test(index) || !range) invalid();
   const [start, end] = range.split(" --> ");
@@ -28,7 +28,8 @@ function readCue(block: string, previous: number): Cue {
   const startMs = timestamp(start);
   const endMs = timestamp(end);
   const text = lines.join(" ").trim();
-  if (!text || endMs <= startMs || startMs < previous) invalid();
+  if (!text || endMs === startMs) return;
+  if (endMs < startMs || startMs < previous) invalid();
   return { startMs, endMs, text };
 }
 
@@ -43,11 +44,13 @@ export async function* readCues(chunks: AsyncIterable<string>) {
     for (const block of blocks) {
       if (!block.trim()) continue;
       const cue = readCue(block, previous);
+      if (!cue) continue;
       previous = cue.startMs;
       cues.push(cue);
     }
     if (cues.length) yield cues;
   }
-  if (pending.trim()) yield [readCue(pending, previous)];
-  else if (previous < 0) invalid();
+  const last = pending.trim() ? readCue(pending, previous) : undefined;
+  if (last) yield [last];
+  else if (previous < 0) throw new DocumentSourceError("not_found", "The caption track is empty");
 }

@@ -114,15 +114,14 @@ describe("YouTube document source", () => {
     expect(last.nextPageToken).toBeUndefined();
   });
 
-  async function listed() {
-    const fixture = playlistFixture();
+  async function listed(fixture = playlistFixture()) {
     const { source } = fixture;
     const item = required((await source.list({ boundary }, context)).items[0]);
-    async function fetch() {
+    async function fetch(folderIds = boundary.folderIds) {
       const pieces: Uint8Array[] = [];
       for await (const chunk of source.fetch(
         {
-          boundary,
+          boundary: { folderIds },
           itemId: item.id,
           version: item.version,
           maxBytes: 1000
@@ -134,6 +133,104 @@ describe("YouTube document source", () => {
     }
     return { ...fixture, item, fetch };
   }
+
+  it.each([undefined, "privacyStatusUnspecified"])(
+    "keeps a deleted video with status %s on the page without requesting its captions",
+    async (privacyStatus) => {
+      const { source, intercept, item, fetch } = await listed();
+      const requests: string[] = [];
+      intercept((url) => {
+        if (url.pathname.endsWith("/playlistItems"))
+          return response({
+            items: [A, C].map((videoId) => ({
+              snippet: {
+                playlistId: "playlist",
+                resourceId: { videoId },
+                title: videoId === A ? "Deleted video" : title,
+                publishedAt: "2026-01-01T00:00:00Z"
+              },
+              status:
+                videoId === C ? { privacyStatus: "unlisted" } : privacyStatus && { privacyStatus }
+            })),
+            nextPageToken: "2"
+          });
+        requests.push(url.href);
+      });
+      const page = await source.list({ boundary }, context);
+      expect(page.items.map(({ id }) => id)).toEqual([item.id, `youtube:${C}`]);
+      expect(page.items[0]?.version).not.toBe(item.version);
+      expect(page.nextPageToken).toBeDefined();
+      await expect(fetch()).rejects.toMatchObject({
+        sourceCode: "forbidden",
+        message: expect.not.stringContaining("Deleted video")
+      });
+      expect(requests).toEqual([expect.stringContaining(`videoId=${C}`)]);
+    }
+  );
+
+  it("strips control characters from titles during listing and fetch", async () => {
+    const fixture = playlistFixture();
+    fixture.video(A).title = "First\u0000\r\nLast\u007f";
+    const { item, fetch } = await listed(fixture);
+    expect(item.name).toBe(`FirstLast [${A}].txt`);
+    expect(await fetch()).toContain(`quartz original ${A}`);
+  });
+
+  it.each([
+    [403, "playlistItemsNotAccessible"],
+    [403, "unknownReason"],
+    [404, "playlistNotFound"]
+  ] as const)("checks the next playlist after a %s %s", async (status, reason) => {
+    const { intercept, fetch } = await listed();
+    intercept((url) =>
+      url.searchParams.get("playlistId") === "gone"
+        ? response({ error: { errors: [{ reason }] } }, status)
+        : undefined
+    );
+    expect(await fetch(["gone", "playlist"])).toContain(`quartz original ${A}`);
+  });
+
+  it("does not infer removal when one playlist is missing and another lookup is inconclusive", async () => {
+    const { intercept, fetch } = await listed();
+    intercept((url) =>
+      url.searchParams.get("playlistId") === "gone"
+        ? response({ error: { errors: [{ reason: "playlistNotFound" }] } }, 404)
+        : response({ error: { errors: [{ reason: "accessNotConfigured" }] } }, 403)
+    );
+    await expect(fetch(["gone", "playlist"])).rejects.toMatchObject({ sourceCode: "unavailable" });
+  });
+
+  function track(id: string, trackKind = "standard") {
+    return {
+      id,
+      etag: id,
+      snippet: { videoId: A, trackKind, status: "serving", lastUpdated: "2026-01-02T00:00:00Z" }
+    };
+  }
+
+  it("chooses a stable uploaded track across different listing and fetch orders", async () => {
+    const fixture = playlistFixture([A]);
+    const tracks = [track("a", "ASR"), track("c"), track("b")];
+    fixture.intercept((url) => {
+      if (url.pathname.endsWith("/captions")) return response({ items: tracks });
+      if (url.pathname.includes("/captions/"))
+        return response(`1\n00:00:00,000 --> 00:00:01,000\n${url.pathname}`);
+    });
+    const { item, source, fetch } = await listed(fixture);
+    tracks.reverse();
+    expect((await source.list({ boundary }, context)).items[0]?.version).toBe(item.version);
+    expect(await fetch()).toContain("/captions/b");
+  });
+
+  it("rejects a caption id that could change the download path", async () => {
+    const { source, intercept } = playlistFixture([A]);
+    intercept((url) =>
+      url.pathname.endsWith("/captions") ? response({ items: [track("..")] }) : undefined
+    );
+    await expect(source.list({ boundary }, context)).rejects.toMatchObject({
+      sourceCode: "unavailable"
+    });
+  });
 
   it("preserves cue times and rechecks access, membership and version before downloading", async () => {
     const { source, video, videos, item, fetch } = await listed();
@@ -164,12 +261,43 @@ describe("YouTube document source", () => {
     );
   });
 
+  it("skips empty and zero-length cues including the final unterminated cue", async () => {
+    const { intercept, fetch } = await listed();
+    intercept((url) =>
+      url.pathname.includes("/captions/")
+        ? response(
+            "1\n00:00:00,000 --> 00:00:01,000\n\n" +
+              "2\n00:00:01,000 --> 00:00:01,000\nSkip\n\n" +
+              "3\n00:00:02,000 --> 00:00:03,000\nKeep\n\n" +
+              "4\n00:00:03,000 --> 00:00:04,000\n  "
+          )
+        : undefined
+    );
+    expect(await fetch()).toBe("[00:00:02.000–00:00:03.000] Keep");
+  });
+
+  it.each(["", "1\n00:00:01,000 --> 00:00:01,000\nSkip"])(
+    "reports a track with no usable cues as missing (case %#)",
+    async (body) => {
+      const { intercept, fetch } = await listed();
+      intercept((url) => (url.pathname.includes("/captions/") ? response(body) : undefined));
+      await expect(fetch()).rejects.toMatchObject({ sourceCode: "not_found" });
+    }
+  );
+
   it.each([
     [403, "insufficientPermissions", "unauthorized"],
+    [403, "accessNotConfigured", "unavailable"],
+    [403, "ipRefererBlocked", "unavailable"],
+    [403, "channelSuspended", "unavailable"],
+    [403, "youtubeSignupRequired", "unavailable"],
+    [403, "unknownReason", "unavailable"],
+    [404, "unknownReason", "unavailable"],
     [403, "quotaExceeded", "rate_limited"],
     [429, "rateLimitExceeded", "rate_limited"],
     [503, "internalError", "rate_limited"],
-    [403, "forbidden", "forbidden"],
+    [403, "forbidden", "unavailable"],
+    [403, "captionForbidden", "forbidden"],
     [404, "captionNotFound", "not_found"]
   ] as const)("maps %s %s without provider text", async (status, reason, sourceCode) => {
     const { intercept, fetch } = await listed();

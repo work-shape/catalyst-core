@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { eventually, required } from "./support/assertions";
+import { createMultipartFilePayload } from "./support/chat-server-attachment-harness";
 import { useKnowledgeSync } from "./support/knowledge-sync";
 import { A, B, C, playlistFixture, response, title } from "./youtube-source-fixture";
 
 describe("YouTube captions through the sync engine", () => {
   const { setup } = useKnowledgeSync({ methods: ["keyword"] });
 
-  async function playlist() {
+  async function playlist(withFileRoute = false) {
     const fixture = playlistFixture();
-    const world = await setup(() => fixture.source);
+    const world = await setup(() => fixture.source, undefined, withFileRoute);
     await world.publishSources([{ id: "source", connection: "fixture", folders: ["playlist"] }]);
     await world.drain(await world.sync("full"));
     async function search() {
@@ -78,10 +79,30 @@ describe("YouTube captions through the sync engine", () => {
     }
   }, 120_000);
 
-  it("hides indexed captions as soon as the ingestion principal loses connection.use", async () => {
-    const { world, search } = await playlist();
-    await world.platform`delete from permission_grants where action='connection.use' and holder_id in
-      (select id from service_principals where owner_kind='knowledge_base' and owner_asset_id=${world.record.id})`;
-    expect(await search()).toEqual([]);
+  it("hides only captions while connection.use is revoked and restores them without a sync", async () => {
+    const { world, search } = await playlist(true);
+    const upload = await world.instance.api.call("knowledge_bases.upload_file", {
+      params: { knowledgeBase: "sync-test" },
+      ...createMultipartFilePayload({
+        fieldName: "file",
+        filename: "notes.txt",
+        contentType: "text/plain",
+        content: "quartz notes"
+      })
+    });
+    expect(upload.statusCode, upload.body).toBe(200);
+    const names = async () => (await search()).map((hit) => hit.fileName).sort();
+    const before = await eventually(async () => {
+      await world.worker.runDue();
+      const visible = await names();
+      expect(visible).toHaveLength(4);
+      return visible;
+    });
+    const [grant] =
+      await world.platform`delete from permission_grants where action='connection.use' and holder_id in
+      (select id from service_principals where owner_kind='knowledge_base' and owner_asset_id=${world.record.id}) returning *`;
+    expect(await names()).toEqual(["notes.txt"]);
+    await world.platform`insert into permission_grants ${world.platform(required(grant))}`;
+    expect(await names()).toEqual(before);
   }, 120_000);
 });

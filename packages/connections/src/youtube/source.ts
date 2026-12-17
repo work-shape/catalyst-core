@@ -20,7 +20,7 @@ const title = z
   .string()
   .min(1)
   .max(500)
-  .regex(/^[^\p{Cc}]+$/u);
+  .transform((value) => value.replace(/\p{Cc}/gu, "") || "Untitled");
 const playlist = z.object({ id: playlistId, snippet: z.object({ title }) });
 const channel = z.object({
   snippet: z.object({ title }),
@@ -34,14 +34,15 @@ const video = z.object({
     publishedAt: z.iso.datetime({ offset: true }),
     resourceId: z.object({ videoId })
   }),
-  status: z.object({ privacyStatus: z.enum(["public", "unlisted", "private"]) })
+  status: z.object({ privacyStatus: z.string() }).optional().catch(undefined)
 });
 const caption = z.object({
-  id: z.string().min(1),
+  id: z.string().regex(/^[\w-]+$/u),
   etag: z.string().min(1),
   snippet: z.object({
     videoId,
     status: z.string(),
+    trackKind: z.string().optional(),
     lastUpdated: z.iso.datetime({ offset: true }),
     isDraft: z.boolean().optional()
   })
@@ -50,9 +51,15 @@ const position = z.object({ folder: z.number().int().nonnegative(), token: z.str
 
 async function trackFor(api: Api, id: string) {
   const page = await api.list("captions", { part: "snippet", videoId: id }, caption);
-  return page.items.find(
-    ({ snippet }) => snippet.videoId === id && snippet.status === "serving" && !snippet.isDraft
-  );
+  return page.items
+    .filter(
+      ({ snippet }) => snippet.videoId === id && snippet.status === "serving" && !snippet.isDraft
+    )
+    .sort((a, b) => {
+      const priority =
+        Number(b.snippet.trackKind === "standard") - Number(a.snippet.trackKind === "standard");
+      return priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    })[0];
 }
 
 // Keep an inaccessible item in the listing with a distinct version. Its fetch can withdraw
@@ -63,7 +70,8 @@ async function describeVideo(api: Api, entry: z.infer<typeof video>, format: Cap
   const itemId = `youtube:${id}`;
   const document = format({ itemId, youtube: { title: snippet.title, cues: [] } });
   let track: Awaited<ReturnType<typeof trackFor>>;
-  let denied = status.privacyStatus === "private";
+  const privacy = status?.privacyStatus;
+  let denied = privacy !== "public" && privacy !== "unlisted";
   if (!denied) {
     try {
       track = await trackFor(api, id);
@@ -77,7 +85,7 @@ async function describeVideo(api: Api, entry: z.infer<typeof video>, format: Cap
     }
   }
   const version = createHash("sha256")
-    .update(JSON.stringify([document.name, status.privacyStatus, denied, track]))
+    .update(JSON.stringify([document.name, privacy, denied, track]))
     .digest("hex");
   const item: DocumentSourceItem = {
     id: itemId,
@@ -92,8 +100,8 @@ async function describeVideo(api: Api, entry: z.infer<typeof video>, format: Cap
   return { item, track, denied };
 }
 
-function playlistItems(api: Api, id: string, filter: Record<string, string>) {
-  return api.list(
+async function playlistItems(api: Api, id: string, filter: Record<string, string>) {
+  const page = await api.list(
     "playlistItems",
     {
       part: "snippet,status",
@@ -101,8 +109,14 @@ function playlistItems(api: Api, id: string, filter: Record<string, string>) {
       maxResults: "10",
       ...filter
     },
-    video
+    z.unknown()
   );
+  const items = [];
+  for (const raw of page.items) {
+    const entry = video.safeParse(raw);
+    if (entry.success) items.push(entry.data);
+  }
+  return { items, nextPageToken: page.nextPageToken };
 }
 
 export function createYouTubeSource(transport: SourceHttpTransport, format: CaptionDocument) {
@@ -178,16 +192,30 @@ export function createYouTubeSource(transport: SourceHttpTransport, format: Capt
       if (!id || !boundary || boundary.web)
         throw new DocumentSourceError("forbidden", "A playlist boundary is required");
       const api = youtubeApi(transport, context);
+      let failure: DocumentSourceError | undefined;
       for (const parent of boundary.folderIds) {
-        const page = await playlistItems(api, parent, { videoId: id });
+        let page;
+        try {
+          page = await playlistItems(api, parent, { videoId: id });
+        } catch (error) {
+          if (
+            !(error instanceof DocumentSourceError) ||
+            !["forbidden", "not_found", "unavailable"].includes(error.sourceCode)
+          )
+            throw error;
+          // A later playlist can prove membership. An inconclusive lookup cannot prove removal.
+          if (!failure || error.sourceCode === "unavailable") failure = error;
+          continue;
+        }
         const entry = page.items.find(
           ({ snippet }) => snippet.playlistId === parent && snippet.resourceId.videoId === id
         );
         if (!entry) continue;
         const { item, track, denied } = await describeVideo(api, entry, format);
-        if (denied) throw new DocumentSourceError("forbidden", "Video access was refused");
-        if (!track || version !== item.version)
-          throw new DocumentSourceError("not_found", "Caption version not found");
+        if (denied || !track || version !== item.version) {
+          if (denied) failure ??= new DocumentSourceError("forbidden", "Video access was refused");
+          continue;
+        }
         let size = 0;
         for await (const cues of readCues(api.download(track.id, maxBytes))) {
           const document = format({ itemId, youtube: { title: entry.snippet.title, cues } });
@@ -199,7 +227,7 @@ export function createYouTubeSource(transport: SourceHttpTransport, format: Capt
         }
         return;
       }
-      throw new DocumentSourceError("not_found", "Video no longer in playlist");
+      throw failure ?? new DocumentSourceError("not_found", "Video no longer in playlist");
     }
   } satisfies DocumentSourceCapability;
 }
