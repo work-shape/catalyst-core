@@ -48,14 +48,13 @@ import {
   KNOWLEDGE_REMOVE_REFUSALS,
   type KnowledgeDocumentTally
 } from "./knowledge-base-model";
-import {
-  sourceSyncMarks,
-  startedSyncsEnded,
-  type KnowledgeBaseSource,
-  type KnowledgeDocument,
-  type KnowledgeOpenableFile,
-  type KnowledgeSourceStatus
+import type {
+  KnowledgeBaseSource,
+  KnowledgeDocument,
+  KnowledgeOpenableFile,
+  KnowledgeSourceStatus
 } from "./knowledge-base-source";
+import { useSyncNotice } from "./knowledge-sync-notice";
 import type { ActionNotice } from "./build-model";
 import { ReleasedSourcesContext } from "./knowledge-base-sources";
 import { KnowledgeUploadSection } from "./knowledge-base-upload";
@@ -263,32 +262,27 @@ export function KnowledgeDocuments({
   const setAdding = onAdding ?? setAddingHere;
   const intake = useKnowledgeIntake(source, knowledgeBase, publishedRevision);
   const [syncing, setSyncing] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<ActionNotice>();
-  // Where Sync now started every source: their last syncs before it. Its notice stands only
-  // until each of them ended another or left the published sources; their rows say how.
-  const [syncStarted, setSyncStarted] = useState<ReadonlyMap<string, string | undefined>>();
-  const shownSyncNotice =
-    syncNotice !== undefined &&
-    syncStarted !== undefined &&
-    startedSyncsEnded(syncStarted, intake.synced)
-      ? undefined
-      : syncNotice;
+  // That Sync now started every source stands until each of their syncs ended or the source
+  // left the published ones; their rows then say how. While the sources are read, it stands.
+  const {
+    notice: syncNotice,
+    say: saySync,
+    started: syncStarted
+  } = useSyncNotice(intake.way === "pending" ? undefined : intake.synced);
   // Every synced source at once: the same call as Sync now of each one's own row.
   const syncAll = async () => {
     const { syncSource } = source;
     if (!syncSource) return;
     setSyncing(true);
-    setSyncNotice(undefined);
-    setSyncStarted(undefined);
-    const before = sourceSyncMarks(intake.synced);
+    saySync(undefined);
+    const before = intake.synced;
     const answers = await Promise.all(
       intake.synced.map((entry) => syncSource(knowledgeBase, entry.id))
     );
     setSyncing(false);
     const refused = answers.find((answer) => !answer.ok);
     if (refused === undefined) {
-      setSyncStarted(before);
-      setSyncNotice({ tone: "success", text: t("knowledgeSources.syncStarted") });
+      syncStarted({ tone: "success", text: t("knowledgeSources.syncStarted") }, before);
       return;
     }
     const reason = refused.refused
@@ -296,7 +290,7 @@ export function KnowledgeDocuments({
       : (refused.message ?? t("knowledgeSources.syncFailed"));
     const started = answers.filter((answer) => answer.ok).length;
     // Of several sources, the ones that did start are said too.
-    setSyncNotice({
+    saySync({
       tone: "error",
       text:
         started === 0
@@ -438,9 +432,9 @@ export function KnowledgeDocuments({
           </div>
         )}
       </div>
-      {shownSyncNotice ? (
-        <FormNotice tone={shownSyncNotice.tone} data-knowledge-sync-notice="">
-          {shownSyncNotice.text}
+      {syncNotice ? (
+        <FormNotice tone={syncNotice.tone} data-knowledge-sync-notice="">
+          {syncNotice.text}
         </FormNotice>
       ) : null}
       {added === undefined ? null : (
