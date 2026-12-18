@@ -14,22 +14,16 @@ describe("scheduled YouTube listings", () => {
     sourceDefaults: { fixture: playlistFixture().source.schedule ?? {} }
   });
 
-  it("checks captions only at the daily full pass across scheduled ticks", async () => {
-    const fixture = playlistFixture([A, C, B], 2);
+  it("spends two units and makes no caption requests on an unchanged nightly pass", async () => {
+    const fixture = playlistFixture();
     expect(fixture.source.schedule?.changes).toBe(1_440);
     const world = await setup(() => fixture.source);
     await world.publishSources([{ id: "source", connection: "fixture", folders: ["playlist"] }]);
     await world.drain(await world.sync("full"));
     // The store stamps runs with wall time, so put the import on the tick's clock.
-    clock = new Date("2025-01-06T02:00:00Z");
+    clock = new Date("2026-01-10T02:00:00Z");
     await world.sql`update catalyst_kb.sync_runs set started_at=${clock}, ended_at=${clock}`;
-    fixture.pages.length = 0;
-    const captions: string[] = [];
-    fixture.intercept((url) => {
-      if (url.pathname.endsWith("/captions"))
-        captions.push(required(url.searchParams.get("videoId")));
-      return undefined;
-    });
+    fixture.resetCalls();
     async function tick(at: string) {
       clock = new Date(at);
       await world.instance.stores.jobs.enqueue(sourceTickJob, {}, { clientInstanceId });
@@ -37,15 +31,17 @@ describe("scheduled YouTube listings", () => {
       await world.worker.runDue();
     }
 
-    await tick("2025-01-06T02:15:00Z");
-    await tick("2025-01-06T02:30:00Z");
-    await tick("2025-01-07T01:59:00Z");
+    await tick("2026-01-10T02:15:00Z");
+    await tick("2026-01-10T02:30:00Z");
+    await tick("2026-01-11T01:59:00Z");
     expect(fixture.pages).toEqual([]);
-    expect(captions).toEqual([]);
-    await tick("2025-01-07T02:00:00Z");
-    await tick("2025-01-07T02:15:00Z");
-    expect(fixture.pages).toEqual(["0", "2"]);
-    expect(captions).toEqual([A, C, B]);
+    expect(fixture.quota()).toBe(0);
+    fixture.advanceDays(1);
+    await tick("2026-01-11T02:00:00Z");
+    await tick("2026-01-11T02:15:00Z");
+    expect(fixture.pages).toEqual(["0"]);
+    expect(fixture.calls).toEqual({ playlistItems: 1, videos: 1, captions: 0, downloads: 0 });
+    expect(fixture.quota()).toBe(2);
   }, 120_000);
 
   it("refuses a changes poll more often than once a day", async () => {
@@ -64,8 +60,7 @@ describe("scheduled YouTube listings", () => {
 describe("YouTube captions through the sync engine", () => {
   const { setup } = useKnowledgeSync({ methods: ["keyword"] });
 
-  async function playlist(withFileRoute = false) {
-    const fixture = playlistFixture([A, C, B], 2);
+  async function playlist(withFileRoute = false, fixture = playlistFixture()) {
     const world = await setup(() => fixture.source, undefined, withFileRoute);
     await world.publishSources([{ id: "source", connection: "fixture", folders: ["playlist"] }]);
     await world.drain(await world.sync("full"));
@@ -82,22 +77,28 @@ describe("YouTube captions through the sync engine", () => {
     return { world, search, fixture };
   }
 
-  it("resumes a failed page, withdraws a private video and confirms a removal above 20%", async () => {
-    const { world, search, fixture } = await playlist();
-    fixture.pages.length = 0;
+  it("retries page two after videos.list fails, withdraws a private video and confirms a removal above 20%", async () => {
+    const { world, search, fixture } = await playlist(false, playlistFixture([A, C, B], 1));
+    fixture.resetCalls();
     fixture.video(A).text = "revised";
+    fixture.video(A).caption = "false";
     fixture.videos.delete(B);
     fixture.video(C).privacy = "private";
+    const captions: string[] = [];
+    const membership: string[] = [];
     let failures = 0;
     fixture.intercept((url) => {
-      if (url.searchParams.get("pageToken") !== "2" || failures) return;
+      const id = url.searchParams.get("videoId");
+      if (id && url.pathname.endsWith("/playlistItems")) membership.push(id);
+      if (id && url.pathname.endsWith("/captions")) captions.push(id);
+      if (!url.pathname.endsWith("/videos") || url.searchParams.get("id") !== C || failures) return;
       failures++;
       return response({ message: title }, 503);
     });
     const run = await world.sync("changes");
     await world.worker.runDue();
     expect(failures).toBe(1);
-    expect(fixture.pages).toEqual(["0", "2"]);
+    expect(fixture.pages).toEqual(["0", "1"]);
     expect(
       await world.sql`select state, withdrawn from catalyst_kb.sync_runs where id=${run}`
     ).toEqual([{ state: "running", withdrawn: 0 }]);
@@ -114,13 +115,15 @@ describe("YouTube captions through the sync engine", () => {
       expect(pending.some((hit) => hit.fileName.includes(C))).toBe(false);
       return required(inbox.json<{ items: { id: string }[] }>().items[0]);
     });
-    expect(fixture.pages).toEqual(["0", "2", "2"]);
+    expect(fixture.pages).toEqual(["0", "1", "1", "2"]);
+    expect(membership).toContain(C);
     const decision = await world.instance.api.call("approval_requests.decide", {
       params: { requestId: request.id },
       payload: { decision: "approve" }
     });
     expect(decision.statusCode, decision.body).toBe(200);
     await world.drain(run);
+    expect(captions).toEqual([A]);
     expect(await search()).toMatchObject([
       {
         fileName: `${title}${A} [${A}].txt`,

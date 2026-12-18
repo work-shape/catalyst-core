@@ -123,7 +123,7 @@ describe("YouTube document source", () => {
 
   it("meets the shared document source contract", async () => {
     const large = "videoDDDDDD";
-    const { source, videos, video } = playlistFixture([A, B, C, large], 2);
+    const { source, videos, video, advanceDays } = playlistFixture([A, B, C, large], 2);
     video(large).text = "x".repeat(1024);
     expect(
       await verifyDocumentSource({
@@ -145,6 +145,8 @@ describe("YouTube document source", () => {
         },
         async changeBytes(id) {
           video(id.slice("youtube:".length)).text = "new";
+          // In-place caption edits are visible by the next forced check, within 30 days.
+          advanceDays(30);
         },
         async rename(id) {
           video(id.slice("youtube:".length)).title = "Renamed";
@@ -183,6 +185,39 @@ describe("YouTube document source", () => {
     });
     expect((await folders({ parentId: "playlist" }, context)).folders).toEqual([]);
     expect(await source.changes({ boundary }, context)).toEqual({ kind: "not_offered" });
+  });
+
+  it("lists 120 videos for six units without caption requests", async () => {
+    const ids = Array.from({ length: 120 }, (_, i) => String(i).padStart(11, "0"));
+    const { source, calls, quota } = playlistFixture(ids);
+    const listedIds: string[] = [];
+    let pageToken: string | undefined;
+    do {
+      const page = await source.list({ boundary, pageToken }, context);
+      listedIds.push(...page.items.map(({ id }) => id));
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    expect(listedIds).toEqual(ids.map((id) => `youtube:${id}`));
+    expect(calls).toEqual({ playlistItems: 3, videos: 3, captions: 0, downloads: 0 });
+    expect(quota()).toBe(6);
+  });
+
+  it("staggers checks so each video rolls exactly once in 30 days", async () => {
+    const { source, advanceDays } = playlistFixture();
+    let previous = await source.list({ boundary }, context);
+    const rollovers = new Map<string, number>();
+    for (let day = 1; day <= 30; day++) {
+      advanceDays(1);
+      const current = await source.list({ boundary }, context);
+      for (const [index, item] of current.items.entries()) {
+        if (item.version === previous.items[index]?.version) continue;
+        expect(rollovers.has(item.id)).toBe(false);
+        rollovers.set(item.id, day);
+      }
+      previous = current;
+    }
+    expect(rollovers.size).toBe(3);
+    expect(new Set(rollovers.values()).size).toBeGreaterThan(1);
   });
 
   it("retries the same playlist page after a temporary refusal", async () => {
@@ -224,8 +259,7 @@ describe("YouTube document source", () => {
   it.each([undefined, "privacyStatusUnspecified"])(
     "keeps a deleted video with status %s on the page without requesting its captions",
     async (privacyStatus) => {
-      const { source, intercept, item, fetch } = await listed();
-      const requests: string[] = [];
+      const { source, intercept, item, fetch, calls } = await listed();
       intercept((url) => {
         if (url.pathname.endsWith("/playlistItems"))
           return response({
@@ -241,7 +275,7 @@ describe("YouTube document source", () => {
             })),
             nextPageToken: "2"
           });
-        requests.push(url.href);
+        return undefined;
       });
       const page = await source.list({ boundary }, context);
       expect(page.items.map(({ id }) => id)).toEqual([item.id, `youtube:${C}`]);
@@ -251,7 +285,7 @@ describe("YouTube document source", () => {
         sourceCode: "forbidden",
         message: expect.not.stringContaining("Deleted video")
       });
-      expect(requests).toEqual([expect.stringContaining(`videoId=${C}`)]);
+      expect(calls.captions).toBe(0);
     }
   );
 
@@ -295,7 +329,7 @@ describe("YouTube document source", () => {
     };
   }
 
-  it("chooses a stable uploaded track across different listing and fetch orders", async () => {
+  it("chooses a stable uploaded track at fetch regardless of track order", async () => {
     const fixture = playlistFixture([A]);
     const tracks = [track("a", "ASR"), track("c"), track("b")];
     fixture.intercept((url) => {
@@ -303,33 +337,64 @@ describe("YouTube document source", () => {
       if (url.pathname.includes("/captions/"))
         return response(`1\n00:00:00,000 --> 00:00:01,000\n${url.pathname}`);
     });
-    const { item, source, fetch } = await listed(fixture);
+    const { calls, fetch } = await listed(fixture);
+    expect(calls.captions).toBe(0);
+    expect(await fetch()).toContain("/captions/b");
     tracks.reverse();
-    expect((await source.list({ boundary }, context)).items[0]?.version).toBe(item.version);
     expect(await fetch()).toContain("/captions/b");
   });
 
   it("rejects a caption id that could change the download path", async () => {
-    const { source, intercept } = playlistFixture([A]);
-    intercept((url) =>
+    const fixture = playlistFixture([A]);
+    fixture.intercept((url) =>
       url.pathname.endsWith("/captions") ? response({ items: [track("..")] }) : undefined
     );
-    await expect(source.list({ boundary }, context)).rejects.toMatchObject({
-      sourceCode: "unavailable"
+    const { fetch, calls } = await listed(fixture);
+    await expect(fetch()).rejects.toMatchObject({ sourceCode: "unavailable" });
+    expect(calls.downloads).toBe(0);
+  });
+
+  it("keeps the version on a rename or caption text edit until the forced check", async () => {
+    const { source, item, video, advanceDays } = await listed();
+    video(A).text = "edited";
+    const current = async () => required((await source.list({ boundary }, context)).items[0]);
+    expect((await current()).version).toBe(item.version);
+    video(A).title = "Renamed";
+    expect(await current()).toMatchObject({
+      version: item.version,
+      name: `Renamed [${A}].txt`,
+      modifiedAt: "2026-01-01T00:00:00Z"
     });
+    advanceDays(30);
+    expect((await current()).version).not.toBe(item.version);
+  });
+
+  it("downloads a delayed fetch under the listing's epoch after rollover", async () => {
+    const { source, item, advanceDays, fetch, calls, resetCalls } = await listed();
+    advanceDays(30);
+    expect((await source.list({ boundary }, context)).items[0]?.version).not.toBe(item.version);
+    resetCalls();
+    expect(await fetch()).toContain(`quartz original ${A}`);
+    expect(calls).toEqual({ playlistItems: 1, videos: 1, captions: 1, downloads: 1 });
   });
 
   it("preserves cue times and rechecks access, membership and version before downloading", async () => {
-    const { source, video, videos, item, fetch } = await listed();
+    const fixture = playlistFixture();
+    const { source, video, videos, item, fetch } = await listed(fixture);
     expect(item.originLink).toBe(`https://www.youtube.com/watch?v=${A}`);
     expect(await fetch()).toBe(`[00:01:05.125–00:01:09.900] quartz original ${A}`);
+    video(A).privacy = "unlisted";
+    expect((await listed(fixture)).item.version).not.toBe(item.version);
     video(A).privacy = "private";
     const changed = await source.list({ boundary }, context);
     expect(changed.items[0]?.version).not.toBe(item.version);
     await expect(fetch()).rejects.toMatchObject({ sourceCode: "forbidden" });
     video(A).privacy = "public";
-    video(A).text = "new";
+    video(A).caption = "false";
+    const flipped = await listed(fixture);
+    expect(flipped.item.version).not.toBe(item.version);
     await expect(fetch()).rejects.toMatchObject({ sourceCode: "not_found" });
+    expect(await flipped.fetch()).toContain(`quartz original ${A}`);
     videos.delete(A);
     await expect(fetch()).rejects.toMatchObject({ sourceCode: "not_found" });
   });

@@ -116,9 +116,13 @@ export function playlistFixture(ids = [A, C, B], pageSize = 50) {
     }
     return response({}, 404);
   };
+  let time = Date.parse("2026-01-10T02:00:00Z");
   const source = required(
-    createYouTubeConnectorType({ transport, captionDocument: youtubeCaptionDocument })
-      .documentSource
+    createYouTubeConnectorType({
+      now: () => time,
+      transport,
+      captionDocument: youtubeCaptionDocument
+    }).documentSource
   );
   return {
     source,
@@ -129,6 +133,9 @@ export function playlistFixture(ids = [A, C, B], pageSize = 50) {
     calls,
     quota,
     resetCalls,
+    advanceDays(days: number) {
+      time += days * 86_400_000;
+    },
     intercept: (handler: typeof refuse) => {
       refuse = handler;
     }

@@ -128,7 +128,7 @@ it("refreshes once on a 401 before expiry and keeps using the new token for this
   api = playlistFixture([A]);
   api.intercept((url) => {
     if (url.pathname.endsWith("/playlistItems")) {
-      // The playlist succeeds. The following captions request gets the first 401.
+      // The playlist succeeds. The following videos request gets the first 401.
       world.oauth.expireAccessTokens();
       api.intercept(undefined);
     }

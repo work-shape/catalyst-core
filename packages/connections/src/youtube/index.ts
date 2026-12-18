@@ -23,6 +23,7 @@ export interface YouTubeConnectorOptions {
   /** The same formatter as the Knowledge Base Workflow import, supplied by the assembly. */
   captionDocument: CaptionDocument;
   transport?: SourceHttpTransport;
+  now?: () => number;
 }
 
 export function createYouTubeConnectorType(
@@ -30,7 +31,8 @@ export function createYouTubeConnectorType(
 ): ConnectorTypeDefinition {
   const source = createYouTubeSource(
     options.transport ?? sourceHttpTransport,
-    options.captionDocument
+    options.captionDocument,
+    options.now ?? Date.now
   );
   return {
     type: YOUTUBE_CONNECTOR_TYPE,
