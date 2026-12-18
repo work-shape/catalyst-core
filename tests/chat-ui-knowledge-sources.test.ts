@@ -382,6 +382,16 @@ describe("what a published source does right now", () => {
     schedule: every15
   };
 
+  it("explains how to restore a missing source grant after a refused sync", () => {
+    const refused: KnowledgeSourceStatus = {
+      ...idle,
+      last: { ...required(idle.last), state: "failed", failureCode: "knowledge_source_refused" }
+    };
+    const status = { sources: [refused] };
+    expect(render("en", { status })).toContain("republish");
+    expect(render("de", { status })).toContain("erneut veröffentlichen");
+  });
+
   // fix: a running sync gives its count only while items still wait.
   it("counts the items through only while some still wait", () => {
     const page = render("en", {

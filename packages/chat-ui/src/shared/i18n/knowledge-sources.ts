@@ -135,6 +135,8 @@ export const knowledgeSources = defineTranslations({
     "knowledgeSources.stateCurrent": "Up to date",
     "knowledgeSources.stateUnreachable": "Source unreachable",
     "knowledgeSources.stateRefused": "Access refused",
+    "knowledgeSources.refusedHelp":
+      "Check the connection’s sign-in. If the knowledge base lost access, ask a publisher who can use the connection to republish the knowledge base.",
     "knowledgeSources.stateFailed": "Last sync failed",
     "knowledgeSources.stateNever": "Not synced yet",
     "knowledgeSources.found": "{count} found",
@@ -351,6 +353,8 @@ export const knowledgeSources = defineTranslations({
     "knowledgeSources.stateCurrent": "Aktuell",
     "knowledgeSources.stateUnreachable": "Quelle nicht erreichbar",
     "knowledgeSources.stateRefused": "Zugang abgelehnt",
+    "knowledgeSources.refusedHelp":
+      "Prüfe die Anmeldung der Verbindung. Hat die Wissensbasis den Zugriff verloren, muss jemand mit Nutzungsrecht für die Verbindung die Wissensbasis erneut veröffentlichen.",
     "knowledgeSources.stateFailed": "Letzte Synchronisierung fehlgeschlagen",
     "knowledgeSources.stateNever": "Noch nicht synchronisiert",
     "knowledgeSources.found": "{count} gefunden",
