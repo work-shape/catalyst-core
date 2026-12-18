@@ -449,7 +449,7 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
       let after = "",
         queued = 0;
       for (;;) {
-        const ids = await changeSourceStore(runtime, id, signal, async (sql, name) => {
+        const batch = await changeSourceStore(runtime, id, signal, async (sql, name) => {
           await sql.run("lock table catalyst_kb.documents in share row exclusive mode");
           const rows = z
             .array(sourceVisibilityRow)
@@ -467,8 +467,9 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
                 ]
               )
             );
+          const next = rows.length === RETRY_BATCH_ITEMS ? rows.at(-1)?.id : undefined;
           let ids = rows.map((r) => r.id);
-          if (!ids.length) return ids;
+          if (!ids.length) return { next, queued: 0 };
           await sql.run(
             "select c.sha256 from catalyst_kb.contents c join catalyst_kb.documents d on d.content_sha256=c.sha256 join catalyst_kb.source_items i on i.document_id=d.id where i.id=any($1::text[]) order by c.sha256 for share of c",
             [ids]
@@ -480,7 +481,7 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
               signal
             });
             ids = rows.filter(visibility.visible).map((row) => row.id);
-            if (!ids.length) return ids;
+            if (!ids.length) return { next, queued: 0 };
           }
           if (reprocess)
             await sql.run(
@@ -528,11 +529,11 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
             );
             if (run.created) await sourceSyncStarted(stores, runtime, current);
           });
-          return ids;
+          return { next, queued: ids.length };
         });
-        queued += ids.length;
-        if (ids.length < RETRY_BATCH_ITEMS) return queued;
-        after = ids.at(-1) ?? after;
+        queued += batch.queued;
+        if (!batch.next) return queued;
+        after = batch.next;
       }
     }
   };

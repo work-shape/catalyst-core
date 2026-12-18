@@ -289,6 +289,25 @@ describe("YouTube captions through the sync engine", () => {
     expect(await retry({ all: true })).toEqual({ queued: 3 });
   }, 120_000);
 
+  it("continues a retry past a full batch outside the published boundary", async () => {
+    const { world } = await playlist();
+    await world.sql`insert into catalyst_kb.source_items
+      (id,source_id,item_id,version,path,name,mime,size,modified_at,state,failure_code,parents)
+      select 'hidden-' || n,'source','hidden-' || n,'1','/hidden.txt','hidden.txt','text/plain',
+        1,now(),'failed','knowledge_fetch_failed','["other"]'::jsonb from generate_series(1,100) n`;
+    await world.sql`update catalyst_kb.source_items set state='failed', failure_code='knowledge_fetch_failed'
+      where item_id=${"youtube:" + A}`;
+    const result = await world.instance.api.call("knowledge_bases.retry_documents", {
+      params: { knowledgeBase: "sync-test" },
+      payload: { source: "source", failureCode: "knowledge_fetch_failed" }
+    });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json()).toEqual({ queued: 1 });
+    expect(
+      await world.sql`select item_id from catalyst_kb.source_items where state='discovered'`
+    ).toEqual([{ item_id: "youtube:" + A }]);
+  }, 120_000);
+
   it("stops resolving retry visibility when the request aborts during the grant check", async () => {
     const { world } = await playlist();
     const [caption] = await world.sql<
