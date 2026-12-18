@@ -85,13 +85,14 @@ export function playlistFixture(ids = [A, C, B], pageSize = 50) {
     }
     if (url.pathname.endsWith("/videos")) {
       const ids = required(url.searchParams.get("id")).split(",");
-      if (ids.length > 50 || url.searchParams.get("part") !== "contentDetails")
+      if (ids.length > 50 || url.searchParams.get("part") !== "contentDetails,status")
         return response({}, 400);
       return response({
         items: ids
           .filter((id) => videos.has(id))
           .map((id) => ({
             id,
+            status: { privacyStatus: video(id).privacy, uploadStatus: "processed" },
             contentDetails: { caption: video(id).caption }
           }))
       });

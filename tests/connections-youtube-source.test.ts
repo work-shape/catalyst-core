@@ -289,6 +289,29 @@ describe("YouTube document source", () => {
     }
   );
 
+  it.each(["missing", "private", "failed", "rejected", "deleted"])(
+    "denies a public playlist entry when videos.list reports it as %s",
+    async (state) => {
+      const fixture = playlistFixture([A]);
+      const original = await listed(fixture);
+      fixture.intercept((url) => {
+        if (!url.pathname.endsWith("/videos")) return;
+        const status = {
+          privacyStatus: state === "private" ? "private" : "public",
+          uploadStatus: state === "private" ? "processed" : state
+        };
+        return response({
+          items: state === "missing" ? [] : [{ id: A, status, contentDetails: { caption: "true" } }]
+        });
+      });
+      const current = await listed(fixture);
+      await expect(current.fetch()).rejects.toMatchObject({ sourceCode: "forbidden" });
+      expect(current.item.version).not.toBe(original.item.version);
+      await expect(original.fetch()).rejects.toMatchObject({ sourceCode: "forbidden" });
+      expect(fixture.calls.captions).toBe(0);
+    }
+  );
+
   it("strips control characters from titles during listing and fetch", async () => {
     const fixture = playlistFixture();
     fixture.video(A).title = "First\u0000\r\nLast\u007f";

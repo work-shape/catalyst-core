@@ -38,7 +38,8 @@ const video = z.object({
 });
 const details = z.object({
   id: videoId,
-  contentDetails: z.object({ caption: z.string().optional() })
+  contentDetails: z.object({ caption: z.string().optional() }).optional(),
+  status: z.object({ privacyStatus: z.string().optional(), uploadStatus: z.string() })
 });
 const caption = z.object({
   id: z.string().regex(/^[\w-]+$/u),
@@ -64,17 +65,29 @@ async function trackFor(api: Api, id: string) {
     })[0];
 }
 
-async function captionFlags(api: Api, ids: string[]) {
-  if (!ids.length) return new Map<string, string | undefined>();
-  const page = await api.list("videos", { part: "contentDetails", id: ids.join(",") }, details);
-  return new Map(page.items.map(({ id, contentDetails }) => [id, contentDetails.caption]));
+async function videoDetails(api: Api, ids: string[]) {
+  if (!ids.length) return new Map<string, z.infer<typeof details>>();
+  const page = await api.list(
+    "videos",
+    { part: "contentDetails,status", id: ids.join(",") },
+    details
+  );
+  return new Map(page.items.map((item) => [item.id, item]));
 }
 
-function videoState(entry: z.infer<typeof video>, flag: string | undefined) {
-  const privacy = entry.status?.privacyStatus;
-  const denied = privacy !== "public" && privacy !== "unlisted";
+function accessible(privacy: string | undefined) {
+  return privacy === "public" || privacy === "unlisted";
+}
+
+function videoState(entry: z.infer<typeof video>, item: z.infer<typeof details> | undefined) {
+  const privacy = item?.status.privacyStatus;
+  const upload = item?.status.uploadStatus;
+  const denied =
+    !accessible(entry.status?.privacyStatus) ||
+    !accessible(privacy) ||
+    (upload !== "processed" && upload !== "uploaded");
   const hash = createHash("sha256")
-    .update(JSON.stringify([privacy, denied, flag]))
+    .update(JSON.stringify([privacy, denied, item?.contentDetails?.caption]))
     .digest("hex");
   return { hash, denied };
 }
@@ -89,7 +102,7 @@ function epoch(id: string, day: number) {
 // confirmation for items missing from the entire listing.
 function describeVideo(
   entry: z.infer<typeof video>,
-  flag: string | undefined,
+  item: z.infer<typeof details> | undefined,
   day: number,
   format: CaptionDocument
 ): DocumentSourceItem {
@@ -97,7 +110,7 @@ function describeVideo(
   const id = snippet.resourceId.videoId;
   const itemId = `youtube:${id}`;
   const document = format({ itemId, youtube: { title: snippet.title, cues: [] } });
-  const { hash } = videoState(entry, flag);
+  const { hash } = videoState(entry, item);
   return {
     id: itemId,
     name: document.name,
@@ -186,13 +199,13 @@ export function createYouTubeSource(
       const page = await playlistItems(api, id, cursor.token ? { pageToken: cursor.token } : {});
       if (page.items.some(({ snippet }) => snippet.playlistId !== id))
         throw new DocumentSourceError("unavailable", "Unexpected playlist membership");
-      const flags = await captionFlags(
+      const videos = await videoDetails(
         api,
         page.items.map(({ snippet }) => snippet.resourceId.videoId)
       );
       const day = Math.floor(now() / 86_400_000);
       const items = page.items.map((entry) =>
-        describeVideo(entry, flags.get(entry.snippet.resourceId.videoId), day, format)
+        describeVideo(entry, videos.get(entry.snippet.resourceId.videoId), day, format)
       );
       const folder = page.nextPageToken ? cursor.folder : cursor.folder + 1;
       return {
@@ -231,8 +244,8 @@ export function createYouTubeSource(
           ({ snippet }) => snippet.playlistId === parent && snippet.resourceId.videoId === id
         );
         if (!entry) continue;
-        const flags = await captionFlags(api, [id]);
-        const { hash, denied } = videoState(entry, flags.get(id));
+        const videos = await videoDetails(api, [id]);
+        const { hash, denied } = videoState(entry, videos.get(id));
         if (denied) {
           failure ??= new DocumentSourceError("forbidden", "Video access was refused");
           continue;
