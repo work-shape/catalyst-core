@@ -1,10 +1,11 @@
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   createPostgresExecutor,
   type PostgresChangeInput,
   type PostgresExecutor
 } from "@work-shape/catalyst-postgres-connector";
+import { changeWhole } from "../packages/data-stores/src/verbs";
 import { required } from "./support/assertions";
 import { executorFailure as failure, useCustomerDatabase } from "./support/customer-database";
 import { beforeAllWithPostgres as beforeAll } from "./support/postgres-hooks";
@@ -76,9 +77,6 @@ describe("a change through the Postgres executor", () => {
   });
 
   it("changeWhole reports a caught statement failure and rolls back earlier writes", async () => {
-    const { changeWhole } = await vi.importActual<
-      typeof import("../packages/data-stores/src/verbs")
-    >("../packages/data-stores/src/verbs");
     const before = await visits();
     const writing = changeWhole(
       { runtime: { server: { executor: calls() } } },
@@ -95,6 +93,27 @@ describe("a change through the Postgres executor", () => {
     expect(await failure(writing)).toMatchObject({
       kind: "failed",
       sqlState: "22012",
+      changeRolledBack: true
+    });
+    expect(await visits()).toEqual(before);
+  });
+
+  it("changeWhole rolls back an insert when work catches invalid run parameters", async () => {
+    const before = await visits();
+    const writing = changeWhole(
+      { runtime: { server: { executor: calls() } } },
+      asWriter(),
+      async (sql) => {
+        await sql.run("insert into reporting.visits (note) values ('lost')");
+        // Binding fails locally, leaving the transaction free to commit the insert.
+        await sql.run("select $1", [{ type: "integer", value: "invalid" }]).catch(() => undefined);
+        return {};
+      }
+    );
+
+    expect(await failure(writing)).toMatchObject({
+      kind: "query_rejected",
+      message: "Parameter 1 does not match its type",
       changeRolledBack: true
     });
     expect(await visits()).toEqual(before);

@@ -163,6 +163,27 @@ it("rolls back when an unawaited next fails during cursor cleanup", async () => 
   expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
 });
 
+it("preserves the SQLSTATE when closing a suspended cursor fails after work", async () => {
+  const { executor, cursor, run } = fixture();
+  cursor.mockImplementationOnce(async function* () {
+    try {
+      yield [];
+    } finally {
+      throw { code: "34000", message: "private cursor name" };
+    }
+  });
+  const result = executor.change(target, async (change) => {
+    await change.batches("select 1")[Symbol.asyncIterator]().next();
+  });
+  await expect(result).rejects.toMatchObject({
+    kind: "failed",
+    sqlState: "34000",
+    message: "The query failed."
+  });
+  await expect(result).rejects.not.toHaveProperty("changeRolledBack");
+  expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
+});
+
 it("rolls back when an unawaited chain issues a second statement after work ends", async () => {
   const { executor, run } = fixture();
   run.mockImplementationOnce(async () => {
@@ -192,6 +213,14 @@ it("keeps the first statement failure even when work catches both", async () => 
     sqlState: "42P01",
     changeRolledBack: true
   });
+});
+
+it("fails a transaction when the read limit prevents commit", async () => {
+  const { executor, run } = fixture();
+  vi.spyOn(PostgresConnection.prototype, "readLimitPassed", "get").mockReturnValue(true);
+  const result = executor.change(target, async () => "done");
+  await expect(result).rejects.toMatchObject({ kind: "failed", changeRolledBack: true });
+  expect(run).not.toHaveBeenCalled();
 });
 
 it("does not mark a commit failure as rolled back", async () => {

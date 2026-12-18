@@ -523,7 +523,12 @@ async function transacted<T>(
     outcome = { ok: false, error };
   }
   // A connection that read too much is closed, and asking it again would open another.
-  if (connection.readLimitPassed) return { outcome, clean: false };
+  if (connection.readLimitPassed) {
+    if (outcome.ok && shape.onSuccess === "commit") {
+      outcome = { ok: false, error: new ChangeRolledBack(new PostgresExecutorError("failed")) };
+    }
+    return { outcome, clean: false };
+  }
   const ending = outcome.ok ? shape.onSuccess : shape.onFailure;
   try {
     // Sent together, so that the two cost one round trip.

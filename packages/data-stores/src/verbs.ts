@@ -84,7 +84,7 @@ export function tableUnknown(table: string): AppError {
  */
 export class CommitOutcomeUnknown extends Error {
   constructor(readonly failure: unknown) {
-    super("The change failed while its transaction was being kept");
+    super("The change failed while its transaction was being kept", { cause: failure });
   }
 }
 
