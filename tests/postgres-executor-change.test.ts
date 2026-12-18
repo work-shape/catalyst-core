@@ -146,6 +146,19 @@ describe("a change through the Postgres executor", () => {
     expect(seen).toEqual([1]);
   });
 
+  it("rolls back the first write of an unawaited chain when the second is refused", async () => {
+    const before = await visits();
+    const writing = calls().change(asWriter(), async (change) => {
+      void change
+        .run("insert into reporting.visits (note) values ('first write')")
+        .then(() => change.run("insert into reporting.visits (note) values ('second write')"))
+        .catch(() => undefined);
+    });
+
+    expect(await failure(writing)).toMatchObject({ kind: "query_rejected" });
+    expect(await visits()).toEqual(before);
+  });
+
   it("reports a failed unawaited fetch and rolls back the change", async () => {
     const before = await visits();
     const reading = calls().change(asWriter(), async (change) => {

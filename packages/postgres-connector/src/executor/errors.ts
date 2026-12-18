@@ -35,6 +35,8 @@ const FIXED_SENTENCES: Record<FixedSentenceKind, string> = {
  */
 export class PostgresExecutorError extends Error {
   readonly kind: PostgresExecutorErrorKind;
+  /** A remembered statement failure prevented COMMIT after the change callback returned. */
+  declare changeRolledBack?: true;
   /** The SQLSTATE the database answered with, when it answered. */
   readonly sqlState: string | undefined;
 

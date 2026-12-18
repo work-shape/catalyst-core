@@ -1,5 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { PostgresExecutorError } from "../src/executor/errors";
 import { createPostgresExecutor, type PostgresChangeInput } from "../src/executor/executor";
 import { PostgresConnection } from "../src/executor/pool";
 
@@ -40,20 +41,29 @@ it("refuses a captured run after a change returns without touching the session",
   const { executor, run } = fixture();
   const captured = await executor.change(target, async (change) => change.run);
   run.mockClear();
-  await expect(async () => captured("select 1")).rejects.toMatchObject({ kind: "query_rejected" });
+  await expect(captured("select 1")).rejects.toMatchObject({ kind: "query_rejected" });
   expect(run).not.toHaveBeenCalled();
+});
+
+it("rejects run with invalid parameters through its promise", async () => {
+  const { executor, run } = fixture();
+  const result = executor.change(target, async (change) =>
+    change.run("select $1", [{ type: "integer", value: "invalid" }]).catch(() => "recovered")
+  );
+  await expect(result).resolves.toBe("recovered");
+  expect(run.mock.calls).toEqual([["commit"], ["discard all"]]);
 });
 
 it("refuses a captured script after work rejects without touching the session", async () => {
   const { executor, script } = fixture();
-  let captured: () => Promise<void>;
+  let captured!: () => Promise<void>;
   await expect(
     executor.change(target, async (change) => {
       captured = () => change.script("select 1");
       throw new Error("stop");
     })
   ).rejects.toMatchObject({ kind: "failed" });
-  await expect(async () => captured()).rejects.toMatchObject({ kind: "query_rejected" });
+  await expect(captured()).rejects.toMatchObject({ kind: "query_rejected" });
   expect(script).not.toHaveBeenCalled();
 });
 
@@ -77,6 +87,22 @@ it("rolls back when an unawaited next fails during cursor cleanup", async () => 
   expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
 });
 
+it("rolls back when an unawaited chain issues a second statement after work ends", async () => {
+  const { executor, run } = fixture();
+  run.mockImplementationOnce(async () => {
+    await setImmediate();
+    return [];
+  });
+  const result = executor.change(target, async (change) => {
+    void change
+      .run("select 1")
+      .then(() => change.run("select 2"))
+      .catch(() => undefined);
+  });
+  await expect(result).rejects.toMatchObject({ kind: "query_rejected", changeRolledBack: true });
+  expect(run.mock.calls).toEqual([["select 1", []], ["rollback"], ["discard all"]]);
+});
+
 it("keeps the first statement failure even when work catches both", async () => {
   const { executor, run, script } = fixture();
   run.mockRejectedValueOnce({ code: "42P01" });
@@ -85,7 +111,31 @@ it("keeps the first statement failure even when work catches both", async () => 
     await change.run("select * from missing").catch(() => undefined);
     await change.script("select 1").catch(() => undefined);
   });
-  await expect(result).rejects.toMatchObject({ kind: "query_rejected", sqlState: "42P01" });
+  await expect(result).rejects.toMatchObject({
+    kind: "query_rejected",
+    sqlState: "42P01",
+    changeRolledBack: true
+  });
+});
+
+it("does not mark a commit failure as rolled back", async () => {
+  const { executor, run } = fixture();
+  run.mockRejectedValueOnce({ code: "ECONNRESET" });
+  const result = executor.change(target, async () => undefined);
+  await expect(result).rejects.toMatchObject({ kind: "unavailable" });
+  await expect(result).rejects.not.toHaveProperty("changeRolledBack");
+  expect(run.mock.calls).toEqual([["commit"], ["discard all"]]);
+});
+
+it("prefers the error thrown by work over a caught statement failure", async () => {
+  const { executor, run } = fixture();
+  run.mockRejectedValueOnce({ code: "42P01" });
+  const result = executor.change(target, async (change) => {
+    await change.run("select * from missing").catch(() => undefined);
+    throw new PostgresExecutorError("cancelled");
+  });
+  await expect(result).rejects.toMatchObject({ kind: "cancelled" });
+  expect(run.mock.calls.slice(1)).toEqual([["rollback"], ["discard all"]]);
 });
 
 it("returns the work result after a caught statement failure with transaction: false", async () => {
@@ -102,13 +152,31 @@ it("rolls back when work catches a failed batch type lookup", async () => {
   const { executor, columns, run, cursor } = fixture();
   columns.mockResolvedValueOnce([{ name: "n", typeOid: 23 }]);
   run.mockRejectedValueOnce({ code: "42501", message: "internal catalog error" });
+  let caught: unknown;
   const result = executor.change(target, async (change) => {
     const batches = change.batches("select 1 as n")[Symbol.asyncIterator]();
-    await batches.next().catch(() => undefined);
+    await batches.next().catch((error: unknown) => {
+      caught = error;
+    });
   });
-  await expect(result).rejects.toMatchObject({ kind: "failed", sqlState: "42501" });
+  const failure = { kind: "failed", sqlState: "42501", message: "The query failed." };
+  await expect(result).rejects.toMatchObject(failure);
+  expect(caught).toBeInstanceOf(PostgresExecutorError);
+  expect(caught).toMatchObject(failure);
   expect(cursor).not.toHaveBeenCalled();
   expect(run.mock.calls.slice(1)).toEqual([["rollback"], ["discard all"]]);
+});
+
+it("can recover from a failed batch type lookup with transaction: false", async () => {
+  const { executor, columns, run } = fixture();
+  columns.mockResolvedValueOnce([{ name: "n", typeOid: 23 }]);
+  run.mockRejectedValueOnce({ code: "42501", message: "internal catalog error" });
+  const result = executor.change({ ...target, transaction: false }, async (change) => {
+    const batches = change.batches("select 1 as n")[Symbol.asyncIterator]();
+    return batches.next().catch(() => "recovered");
+  });
+  await expect(result).resolves.toBe("recovered");
+  expect(run.mock.calls.slice(1)).toEqual([["discard all"]]);
 });
 
 it("waits for an unawaited script before deciding to commit", async () => {
