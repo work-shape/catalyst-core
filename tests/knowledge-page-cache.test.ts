@@ -5,13 +5,12 @@ import {
   KNOWLEDGE_BASE_ASSET_KIND,
   KNOWLEDGE_SOURCE_UNREACHABLE,
   knowledgePageCachePrefix,
-  StoreBackedAuditRecorder,
   type DocumentSourceCapability
 } from "@work-shape/catalyst-core";
 import { required } from "./support/assertions";
-import { clientInstanceId } from "./support/data-store-instance";
 import { asMember, developmentAuth } from "./support/knowledge-files";
-import { knowledgePublisher, useKnowledgeSync } from "./support/knowledge-sync";
+import { reader, synced, type World } from "./support/knowledge-page-cache";
+import { useKnowledgeSync } from "./support/knowledge-sync";
 
 // KB-13b: a cited page of a synced document whose original was released after extraction is
 // fetched through the source's Connection into a page cache of 7 days, bounded per Knowledge
@@ -20,8 +19,6 @@ import { knowledgePublisher, useKnowledgeSync } from "./support/knowledge-sync";
 
 const KB = "sync-test";
 const encode = (text: string) => new TextEncoder().encode(text);
-
-type World = Awaited<ReturnType<ReturnType<typeof useKnowledgeSync>["setup"]>>;
 
 /** A source whose fetches are counted, and which a test can take down. */
 function countedSource() {
@@ -37,27 +34,6 @@ function countedSource() {
   return { state, wrap };
 }
 
-/** Puts the files, syncs them, and answers each one's document id by file name. */
-async function synced(world: World, files: Record<string, string>) {
-  const items: Record<string, string> = {};
-  for (const [name, text] of Object.entries(files))
-    items[name] = world.world.put({
-      folderId: "folder",
-      name,
-      mime: "text/plain",
-      bytes: encode(text)
-    });
-  await world.drain(await world.sync());
-  const rows = await world.sql`select d.id, i.name, i.item_id from catalyst_kb.documents d
-    join catalyst_kb.source_items i on i.id = d.source_item_id`;
-  const ids: Record<string, string> = {};
-  for (const row of rows) ids[String(row.name)] = String(row.id);
-  expect(
-    await world.platform`select distinct status from managed_files where owner_id=${world.record.id}`
-  ).toEqual([{ status: "released" }]);
-  return { ids, items };
-}
-
 async function replaceContent(world: World, documentId: string, replacementId: string) {
   await world.sql`update catalyst_kb.documents set content_sha256=(
     select content_sha256 from catalyst_kb.documents where id=${replacementId}
@@ -67,16 +43,6 @@ async function replaceContent(world: World, documentId: string, replacementId: s
 async function revokeSourceGrant(world: World) {
   await world.platform`delete from permission_grants where action='connection.use'
     and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
-}
-
-function reader(world: World) {
-  return new StoreBackedAuditRecorder({
-    clientInstanceId,
-    store: world.instance.stores.audit
-  }).bind({
-    actor: knowledgePublisher,
-    correlationId: "corr_page"
-  });
 }
 
 async function open(world: World, documentId: string, signal?: AbortSignal) {

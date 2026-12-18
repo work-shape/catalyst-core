@@ -3,6 +3,7 @@ import { decodePageCursor } from "@work-shape/catalyst-core";
 import { sourceBoundaryKey } from "@work-shape/catalyst-data-stores";
 import { clientInstanceId } from "./support/data-store-instance";
 import { required } from "./support/assertions";
+import { reader, synced } from "./support/knowledge-page-cache";
 import { useKnowledgeSync } from "./support/knowledge-sync";
 
 describe("Knowledge Base document listing", () => {
@@ -183,8 +184,10 @@ describe("Knowledge Base document listing", () => {
     expect(await count()).toBe(0);
   });
 
-  it("does not let the ingestion principal use an owner-only Connection through its grant", async () => {
-    const { world, store } = await seeded(undefined, 1);
+  it("hides the document and its cached citation when a granted Connection becomes owner-only", async () => {
+    const world = await setup();
+    const store = storeFor(world);
+    const { ids } = await synced(world, { "plan.txt": "Plan page." });
     const { users, workspaces } = world.instance.stores;
     const owner = await users.createUser({ clientInstanceId, displayLabel: "Owner" });
     const personal = await workspaces.ensurePersonalWorkspace({
@@ -193,10 +196,18 @@ describe("Knowledge Base document listing", () => {
     });
     await world.platform`update config_assets set scope_kind='workspace',scope_id=${personal.id}
       where kind='connection' and name='fixture'`;
+    const { documents } = await store.listDocuments({ limit: 1 });
+    expect(documents.map((doc) => doc.id)).toEqual([ids["plan.txt"]]);
+    const fileId = required(documents[0]).fileId;
+    const hit = required(await world.knowledge.hitDocument(world.files, fileId));
+    expect(await hit.openOriginal(reader(world))).toMatchObject({ kind: "page_cache" });
+
     await world.platform`update config_asset_revisions set config=config ||
       jsonb_build_object('ownerOnly',true,'ownerPrincipalId',${owner.id}::text)
       where id=(select active_revision_id from config_assets where kind='connection' and name='fixture')`;
     expect((await store.listDocuments({ limit: 1 })).documents).toEqual([]);
+    expect(await world.knowledge.hitDocument(world.files, fileId)).toBeUndefined();
+    await expect(hit.openOriginal(reader(world))).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("aggregates granted sources without patterns in SQL, respecting ancestry and legacy keys", async () => {
