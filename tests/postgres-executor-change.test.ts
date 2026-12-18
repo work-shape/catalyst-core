@@ -100,6 +100,14 @@ describe("a change through the Postgres executor", () => {
     expect(await firstStatement({ transaction: false })).toEqual([{ first_statement: true }]);
   });
 
+  it("can continue after a caught statement failure outside a transaction", async () => {
+    const result = await calls().change(asWriter({ transaction: false }), async (change) => {
+      await change.run("select 1 / 0").catch(() => undefined);
+      return change.run("select 1 as n");
+    });
+    expect(result).toEqual([{ n: 1 }]);
+  });
+
   it.each([
     { source: "without routine metadata", routine: undefined },
     { source: "from PL/pgSQL RAISE", routine: "exec_stmt_raise" }
@@ -117,6 +125,144 @@ describe("a change through the Postgres executor", () => {
       kind: "failed",
       sqlState: "23514",
       constraint: undefined
+    });
+  });
+
+  it.each([
+    { sqlState: "28000", kind: "failed" },
+    { sqlState: "42P01", kind: "query_rejected" }
+  ])("maps SQLSTATE $sqlState raised while fetching a later batch", async ({ sqlState, kind }) => {
+    const seen: number[] = [];
+    const reading = calls().change(asWriter(), async (change) => {
+      await change.script(`
+        create function pg_temp.fail_fetch() returns int language plpgsql as
+        $$ begin raise exception using errcode = '${sqlState}'; end $$`);
+      const sql =
+        "select case when n = 2 then pg_temp.fail_fetch() else n end from generate_series(1, 2) n";
+      for await (const batch of change.batches(sql, [], 1)) seen.push(batch.length);
+    });
+
+    expect(await failure(reading)).toMatchObject({ kind, sqlState });
+    expect(seen).toEqual([1]);
+  });
+
+  it("rolls back the first write of an unawaited chain when the second is refused", async () => {
+    const before = await visits();
+    const writing = calls().change(asWriter(), async (change) => {
+      void change
+        .run("insert into reporting.visits (note) values ('first write')")
+        .then(() => change.run("insert into reporting.visits (note) values ('second write')"))
+        .catch(() => undefined);
+    });
+
+    expect(await failure(writing)).toMatchObject({ kind: "query_rejected" });
+    expect(await visits()).toEqual(before);
+  });
+
+  it("reports a failed unawaited fetch and rolls back the change", async () => {
+    const before = await visits();
+    const reading = calls().change(asWriter(), async (change) => {
+      await change.run("insert into reporting.visits (note) values ('lost')");
+      const cursor = change
+        .batches("select 1 / (2 - n) as value from generate_series(1, 2) n", [], 1)
+        [Symbol.asyncIterator]();
+      expect((await cursor.next()).value).toEqual([{ value: 1 }]);
+      void cursor.next().catch(() => undefined);
+    });
+
+    expect(await failure(reading)).toMatchObject({ kind: "failed", sqlState: "22012" });
+    expect(await visits()).toEqual(before);
+  });
+
+  it.each(["run", "script", "batches"] as const)(
+    "rejects %s while a cursor is open",
+    async (method) => {
+      const reading = calls().change(asWriter({ timeoutMs: 500 }), async (change) => {
+        for await (const batch of change.batches("select generate_series(1, 3)", [], 1)) {
+          if (method === "batches") {
+            await change.batches("select 1", [], 1)[Symbol.asyncIterator]().next();
+          } else await change[method]("select 1");
+          return batch;
+        }
+      });
+
+      expect(await failure(reading)).toMatchObject({
+        kind: "query_rejected",
+        message: expect.stringContaining("End the batches loop")
+      });
+    }
+  );
+
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    "rejects invalid batchRows %s",
+    async (batchRows) => {
+      const reading = calls().change(asWriter(), async (change) => {
+        for await (const batch of change.batches("select 1", [], batchRows)) return batch;
+      });
+      expect(await failure(reading)).toMatchObject({
+        kind: "query_rejected",
+        message: expect.stringContaining("positive integer")
+      });
+    }
+  );
+
+  it("closes a partially consumed iterator before committing", async () => {
+    const reading = calls().change(asWriter({ timeoutMs: 500 }), async (change) => {
+      const cursor = change
+        .batches("select generate_series(1, 3) as n", [], 1)
+        [Symbol.asyncIterator]();
+      expect((await cursor.next()).value).toEqual([{ n: 1 }]);
+      return cursor;
+    });
+    const cursor = await reading;
+    expect((await cursor.next()).done).toBe(true);
+  });
+
+  it("cancels a change when aborted between batches", async () => {
+    const controller = new AbortController();
+    const seen: number[] = [];
+    const reading = calls().change(asWriter({ signal: controller.signal }), async (change) => {
+      for await (const batch of change.batches("select generate_series(1, 3)", [], 1)) {
+        seen.push(batch.length);
+        controller.abort();
+      }
+    });
+
+    expect(await failure(reading)).toMatchObject({ kind: "cancelled" });
+    expect(seen).toEqual([1]);
+  });
+
+  it("rolls back a write when the batch consumer throws", async () => {
+    const before = await visits();
+    const seen: number[] = [];
+    const reading = calls().change(asWriter(), async (change) => {
+      await change.run("insert into reporting.visits (note) values ('lost')");
+      for await (const batch of change.batches("select generate_series(1, 200)")) {
+        seen.push(batch.length);
+        throw new Error("The consumer stopped");
+      }
+    });
+
+    expect(await failure(reading)).toMatchObject({ kind: "failed" });
+    expect(seen).toHaveLength(1);
+    expect(await visits()).toEqual(before);
+  });
+
+  it("reads batches outside a transaction and releases the cursor on break", async () => {
+    const result = await calls().change(asWriter({ transaction: false }), async (change) => {
+      const seen = [];
+      for await (const batch of change.batches("select generate_series(1, 5) as n", [], 2)) {
+        seen.push(batch);
+        if (seen.length === 2) break;
+      }
+      return { seen, next: await change.run("select 6 as n") };
+    });
+    expect(result).toEqual({
+      seen: [
+        [{ n: 1 }, { n: 2 }],
+        [{ n: 3 }, { n: 4 }]
+      ],
+      next: [{ n: 6 }]
     });
   });
 

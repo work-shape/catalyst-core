@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import net, { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { inspect } from "node:util";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import {
   createPostgresExecutor,
@@ -111,6 +111,45 @@ describe("Postgres executor on a customer's database", () => {
     }
   );
 
+  it("settles pending statements before a cursor close failure ends a nontransactional change", async () => {
+    const { PostgresConnection } = await vi.importActual<
+      typeof import("../packages/postgres-connector/src/executor/pool")
+    >("../packages/postgres-connector/src/executor/pool");
+    const session = PostgresConnection.prototype;
+    const pending = deferred<undefined>();
+    const run = vi.spyOn(session, "run");
+    const script = vi.spyOn(session, "script").mockReturnValueOnce(pending.promise);
+    const cursor = vi.spyOn(session, "cursor").mockImplementationOnce(async function* () {
+      try {
+        yield [];
+      } finally {
+        setImmediate(() => pending.resolve(undefined));
+        throw { code: "34000" };
+      }
+    });
+    onTestFinished(() => {
+      cursor.mockRestore();
+      script.mockRestore();
+      run.mockRestore();
+    });
+
+    let resetBeforeSettlement: boolean | undefined;
+    const result = calls().change(
+      { ...asWriter(), transaction: false, timeoutMs: 2000 },
+      async (change) => {
+        void change
+          .script("select 1")
+          .then(() => {
+            resetBeforeSettlement = run.mock.calls.some(([sql]) => sql === "discard all");
+          })
+          .catch(() => undefined);
+        await change.batches("select 2")[Symbol.asyncIterator]().next();
+      }
+    );
+    expect(await failure(result)).toMatchObject({ sqlState: "34000" });
+    expect(resetBeforeSettlement).toBe(false);
+  });
+
   describe("results", () => {
     it("streams past the inline row and byte caps without retaining the result", async () => {
       const query = {
@@ -143,6 +182,32 @@ describe("Postgres executor on a customer's database", () => {
         rows: [{ alive: 1 }]
       });
     });
+
+    it.each([
+      { sqlState: "42P01", kind: "query_rejected" },
+      { sqlState: "28000", kind: "failed" }
+    ])("maps SQLSTATE $sqlState raised in a later stream batch", async ({ sqlState, kind }) => {
+      await sql()`create or replace function public.fail_fetch(state text) returns int language plpgsql as
+        $$ begin raise exception using errcode = state; end $$`;
+      onTestFinished(async () => {
+        await sql()`drop function public.fail_fetch(text)`;
+      });
+      let seen = 0;
+      const reading = calls().stream(
+        {
+          ...asReader(),
+          sql: "select case when n = 101 then public.fail_fetch($1) else n end from generate_series(1, 101) n",
+          parameters: [sqlState],
+          rowBytes: 64
+        },
+        async ({ rows }) => {
+          for await (const _row of rows) seen++;
+        }
+      );
+      expect(await failure(reading)).toMatchObject({ kind, sqlState });
+      expect(seen).toBe(100);
+    });
+
     it("returns typed columns and values in their JSON forms", async () => {
       const result = await calls().query({
         ...asReader(),
