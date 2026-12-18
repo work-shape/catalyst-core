@@ -2,6 +2,7 @@ import {
   AppError,
   asUserId,
   evaluateAccess,
+  grantAuditMetadata,
   isAuthenticatedServicePrincipal,
   isGrantableAction,
   isGrantableAt,
@@ -22,7 +23,6 @@ import {
   type CollaborationWorkspaceId,
   type GrantScopeAsset,
   type HeldRight,
-  type JsonObject,
   type OperationAuthorization,
   type PersistedAccess,
   type OperationExecutionContext,
@@ -813,22 +813,4 @@ function conditionsView(
 function originView(entry: AccessEntry, place: PlaceNames) {
   const { action: _action, ...origin } = entry;
   return { ...origin, ...place };
-}
-
-/**
- * Holder kind and id, action and scope; for a service principal's row the principal under the
- * key its other audit events carry, and the asset as the scope id. No name of another user
- * leaves through the audit log.
- */
-export function grantAuditMetadata(grant: PermissionGrant): JsonObject {
-  return {
-    grantId: grant.id,
-    holderKind: grant.holderKind,
-    holderId: grant.holderId,
-    ...(grant.holderKind === "service_principal" ? { servicePrincipalId: grant.holderId } : {}),
-    action: grant.action,
-    effect: grant.effect,
-    scopeKind: grant.scopeKind,
-    ...(grant.scopeId === undefined ? {} : { scopeId: grant.scopeId })
-  };
 }

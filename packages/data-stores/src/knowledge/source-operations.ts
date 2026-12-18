@@ -163,7 +163,7 @@ export function sourceOperation(
         ...sourceNamesRight(target.resource),
         inputSchema: knowledgeSourceItemsInputSchema,
         outputSchema: knowledgeSourceItemsOutputSchema,
-        execute: (input, context) => {
+        execute: async (input, context) => {
           const parsed = knowledgeSourceItemsInputSchema.parse(input);
           requireSource(parsed.source);
           return sources.items(

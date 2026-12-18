@@ -99,6 +99,31 @@ export function sourceFormat(item: {
   return knowledgeDocumentFormatOf({ filename: item.name, mimeType: item.mime });
 }
 
+export async function changeSourceStore<T>(
+  runtime: DataStoreRuntime,
+  knowledgeBaseId: string,
+  signal: AbortSignal,
+  work: (sql: PostgresChangeStatements, name: string) => Promise<T>,
+  stores: PlatformStores = runtime.stores
+): Promise<T> {
+  signal.throwIfAborted();
+  const record = await stores.dataStores.getDataStore({
+    clientInstanceId: runtime.clientInstanceId,
+    id: knowledgeBaseId
+  });
+  if (!record || record.status !== "ready" || !record.ownerKnowledgeBaseId)
+    throw new AppError("CONFLICT", "The source's owned store is not ready");
+  const name = record.ownerKnowledgeBaseId;
+  return runtime.server.executor.change(
+    {
+      ...runtime.server.asPlatform(record.location.database),
+      timeoutMs: SOURCE_STORE_TIMEOUT_MS,
+      signal
+    },
+    (sql) => work(sql, name)
+  );
+}
+
 export function createSourceStore(
   runtime: DataStoreRuntime,
   knowledgeBaseId: string,
@@ -109,20 +134,7 @@ export function createSourceStore(
   async function change<T>(work: (sql: PostgresChangeStatements) => Promise<T>): Promise<T> {
     signal.throwIfAborted();
     if (statements) return work(statements);
-    const record = await stores.dataStores.getDataStore({
-      clientInstanceId: runtime.clientInstanceId,
-      id: knowledgeBaseId
-    });
-    if (!record || record.status !== "ready" || !record.ownerKnowledgeBaseId)
-      throw new AppError("CONFLICT", "The source's owned store is not ready");
-    return runtime.server.executor.change(
-      {
-        ...runtime.server.asPlatform(record.location.database),
-        timeoutMs: SOURCE_STORE_TIMEOUT_MS,
-        signal
-      },
-      work
-    );
+    return changeSourceStore(runtime, knowledgeBaseId, signal, work, stores);
   }
   return {
     change,

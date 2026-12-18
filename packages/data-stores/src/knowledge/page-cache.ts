@@ -17,6 +17,7 @@ import {
   KNOWLEDGE_SOURCE_UNREACHABLE,
   knowledgePageCachePrefix,
   ObjectNotFound,
+  raceSignal,
   subjectDedupeKey,
   type CallAudit,
   type BuiltinKnowledgeTarget,
@@ -29,6 +30,9 @@ import type { KnowledgeBaseDefinition } from "./definition";
 import type { KnowledgePageSourcePort, KnowledgeRuntime } from "./runtime";
 
 export type { KnowledgePageSourcePort };
+import type { AuditablePageCache } from "./builtin/page-cache-store";
+import { createSourceVisibility } from "./builtin/source-visibility";
+import { sourceBoundaryKey } from "./source-boundary";
 import { sourceAuthority } from "./source-principal";
 import { sourceSpool } from "./builtin/source-spool";
 
@@ -42,6 +46,8 @@ import { sourceSpool } from "./builtin/source-spool";
 
 /** How long one fetch through the source may take, credentials and the whole stream included. */
 const PAGE_FETCH_TIMEOUT_MS = 60_000;
+/** One budget for all reads that explain a discarded fetch. */
+const PAGE_AUDIT_TIMEOUT_MS = 5_000;
 /** How many expired entries one round of the expiry job deletes. */
 const EXPIRE_BATCH = 200;
 
@@ -143,7 +149,7 @@ export async function cachePageOriginal(
 ): Promise<string> {
   const { store, documentId } = input;
   const port = runtime.pageSource;
-  const cache = store.pageCache;
+  const cache: AuditablePageCache | undefined = store.pageCache;
   if (!port || !cache) throw unavailable();
   // A withdrawn or removed document reads nothing here, also from the cache.
   const found = await cache.read(documentId, signal);
@@ -174,6 +180,54 @@ export async function cachePageOriginal(
     });
   };
 
+  const classifyMiss = async (auditSignal: AbortSignal) => {
+    // A miss alone cannot tell a withdrawal from a loss of access. Only the
+    // audit needs to distinguish them. Never retry the open on this evidence.
+    const visibility = await createSourceVisibility(
+      runtime,
+      input.knowledgeBaseId,
+      input.knowledgeBase,
+      {
+        represented: new Set([source.id]),
+        signal: auditSignal
+      }
+    );
+    const allowed = visibility.sources.get(source.id);
+    if (!allowed)
+      return visibility.published(source.id) ? "source_unauthorized" : "source_not_found";
+    if (sourceBoundaryKey(allowed) === sourceBoundaryKey(source)) return "source_not_found";
+    // A changed boundary may still cover the item. Check for withdrawal
+    // before attributing the miss to a narrower boundary.
+    return (await cache.isLive?.(documentId, auditSignal)) === false
+      ? "source_not_found"
+      : "source_unauthorized";
+  };
+
+  // Classification uses a timeout independent of the reader's signal.
+  // The preceding cache read and write still use the reader's signal and can
+  // abort before we reach this audit.
+  const auditDisappearance = async (classify: (auditSignal: AbortSignal) => Promise<string>) => {
+    if (!input.reader) return;
+    const auditSignal = AbortSignal.timeout(PAGE_AUDIT_TIMEOUT_MS);
+    // The config store cannot take a signal, so also bound the wait for its answer.
+    const failure = await raceSignal(
+      classify(auditSignal),
+      auditSignal,
+      () => new AppError("TIMEOUT", "The page fetch audit timed out.")
+    ).catch((error: unknown) => {
+      runtime.logger.warn(
+        {
+          knowledgeBaseId: input.knowledgeBaseId,
+          source: source.id,
+          code: error instanceof AppError ? error.code : "INTERNAL"
+        },
+        "Could not determine why a cited page fetch was discarded"
+      );
+      return "source_unauthorized";
+    });
+    await audit({ failure });
+  };
+
   const directory = await sourceSpool(runtime.clientInstanceId, input.knowledgeBaseId);
   const path = join(directory, "page");
   try {
@@ -182,7 +236,7 @@ export async function cachePageOriginal(
     const deadline = AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS);
     const callSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
     try {
-      // The ingestion principal's own right on the Connection, read afresh before and after.
+      // Check the ingestion principal before and after opening credentials.
       const authority = await sourceAuthority(
         runtime.stores,
         runtime.clientInstanceId,
@@ -210,7 +264,6 @@ export async function cachePageOriginal(
         }
       }
       await pipeline(bytes(), createWriteStream(path), { signal: callSignal });
-      await authority.require();
     } catch (error) {
       // The reader went away: nothing was fetched for them, and nothing is said.
       if (signal?.aborted) throw error;
@@ -221,6 +274,14 @@ export async function cachePageOriginal(
       );
       await audit({ failure: `source_${code}` });
       throw unreachable();
+    }
+    // A publish can narrow the source while the provider is streaming. The cache
+    // read checks the current boundary, grant and live document together.
+    const current = await cache.read(documentId, signal);
+    if (!current || current.source.contentSha256 !== item.contentSha256) {
+      if (current) await audit({ failure: "source_changed" });
+      else await auditDisappearance(classifyMiss);
+      throw unavailable();
     }
     // Bytes other than the indexed content are not the page the passage cites.
     if (hash.digest("hex") !== found.source.contentSha256) {
@@ -248,8 +309,12 @@ export async function cachePageOriginal(
       throw error;
     }
     if (!kept.kept) {
-      // Withdrawn while it was fetched: never served, and nothing of it stays.
+      // The locked write checks liveness and content. A live replacement has a new hash.
       await deleteObjects(files, [objectKey]);
+      await auditDisappearance(async (auditSignal) => {
+        const replacement = await cache.read(documentId, auditSignal);
+        return replacement ? "source_changed" : classifyMiss(auditSignal);
+      });
       throw unavailable();
     }
     await audit({ bytes: size });

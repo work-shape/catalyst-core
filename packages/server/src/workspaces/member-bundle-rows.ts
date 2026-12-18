@@ -1,11 +1,11 @@
 import {
   WORKSPACE_BUNDLES,
+  grantAuditMetadata,
   type ClientInstanceId,
   type PermissionGrant,
   type PlatformStores,
   type WorkspaceBundle
 } from "@work-shape/catalyst-core";
-import { grantAuditMetadata } from "../access/access-service";
 import type { WorkspaceChangeCall } from "./workspace-service-types";
 
 /** Builder or Publisher of one member in one Shared Workspace (AP-3). */

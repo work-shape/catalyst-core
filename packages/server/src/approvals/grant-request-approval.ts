@@ -4,6 +4,7 @@ import {
   asCollaborationWorkspaceId,
   asUserId,
   createAuthorizer,
+  grantAuditMetadata,
   type ApprovalRequestContext,
   type ApprovalRequestHandler,
   type ApprovalStaleness,
@@ -13,7 +14,6 @@ import {
   type JsonObject
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
-import { grantAuditMetadata } from "../access/access-service";
 import { requireManageableHolder } from "../access/grant-holder-rules";
 import { authorizeHeldRightsWithin } from "../access/held-rights-within";
 import { requireAuthorized } from "../access/rights-held";

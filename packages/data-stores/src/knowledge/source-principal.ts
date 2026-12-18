@@ -6,12 +6,15 @@ import {
   CONNECTION_ACTIONS,
   createActorAccess,
   DocumentSourceError,
-  LEGACY_LIST_GRANTOR,
+  authorizeHeldRights,
+  grantAuditMetadata,
   requireHeldRights,
   type ActorAccess,
+  type CallAudit,
   type ClientInstanceId,
   type PlatformStores
 } from "@work-shape/catalyst-core";
+import { assetResource } from "../store-audience";
 import { KNOWLEDGE_SOURCE_SYNC_OFF, type KnowledgeBaseDefinition } from "./definition";
 import { sourceBoundaryKey } from "./source-boundary";
 import {
@@ -44,6 +47,8 @@ export async function publishSourcePrincipal(
     assetId: string;
     name: string;
     access: ActorAccess;
+    publisherId: string;
+    audit: CallAudit;
     sources: Source[];
     documentSourceOffered?: (config: unknown) => boolean;
     /** The defaults and floor of each connector type, which a source's schedule is held to. */
@@ -62,26 +67,20 @@ export async function publishSourcePrincipal(
         { exposeMessage: true }
       );
   }
+  const transfer = { lends: { label: `Knowledge Base ${input.name}` } };
   const connections = await Promise.all(
     sources.map(async (source) => {
       const asset = await sourceConnection(stores, clientInstanceId, source.connection);
       // What the source reads decides whose Connection it uses: its Connection, folders and
       // patterns. A schedule changes when it reads, not what, so changing it alone lends nothing.
-      if (
-        !previous.some(
-          (old) => old.id === source.id && sourceBoundaryKey(old) === sourceBoundaryKey(source)
-        )
-      )
-        requireHeldRights(
-          access,
-          [
-            {
-              action: CONNECTION_ACTIONS.use,
-              resource: { kind: CONNECTION_ASSET_KIND, assetId: asset.id, name: asset.name }
-            }
-          ],
-          { lends: { label: `Knowledge Base ${input.name}` } }
-        );
+      const lends = !previous.some(
+        (old) => old.id === source.id && sourceBoundaryKey(old) === sourceBoundaryKey(source)
+      );
+      const right = {
+        action: CONNECTION_ACTIONS.use,
+        resource: assetResource(asset)
+      };
+      if (lends) requireHeldRights(access, [right], transfer);
       assertAboveFloor(
         source,
         sourceDefaultsOfType(input.sourceDefaults ?? {}, connectorTypeOf(asset.config)).minChanges
@@ -93,7 +92,7 @@ export async function publishSourcePrincipal(
           { reason: "document_source_unavailable" },
           { exposeMessage: true }
         );
-      return asset;
+      return right;
     })
   );
   const owner = { kind: "knowledge_base", assetId };
@@ -113,32 +112,36 @@ export async function publishSourcePrincipal(
     holderId: principal.id,
     action: CONNECTION_ACTIONS.use
   });
-  for (const grant of grants)
-    if (
-      grant.scopeKind === "asset" &&
-      !connections.some((connection) => connection.id === grant.scopeId)
-    )
-      await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
-  for (const connection of connections) {
-    const held = await stores.access.listGrants({
+  const missing = new Map(connections.map((right) => [right.resource.assetId, right]));
+  for (const grant of grants) {
+    if (grant.scopeKind !== "asset" || !grant.scopeId) continue;
+    if (!connections.some((right) => right.resource.assetId === grant.scopeId)) {
+      const revoked = await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
+      if (revoked)
+        await input.audit.record("permission.revoked", {
+          subject: revoked.id,
+          payload: grantAuditMetadata(revoked)
+        });
+    } else if (grant.effect === "allow") missing.delete(grant.scopeId);
+  }
+  for (const [scopeId, right] of missing) {
+    // A move or reinstall can drop the grant even for an unchanged boundary.
+    // Only a holder can restore it. Other publishers can still edit the title.
+    if (!authorizeHeldRights(access, [right], transfer).allowed) continue;
+    const grant = await stores.access.createGrant({
       clientInstanceId,
       holderKind: "service_principal",
       holderId: principal.id,
       action: CONNECTION_ACTIONS.use,
+      effect: "allow",
       scopeKind: "asset",
-      scopeId: connection.id
+      scopeId,
+      grantedBy: asUserId(input.publisherId)
     });
-    if (!held.some((grant) => grant.effect === "allow"))
-      await stores.access.createGrant({
-        clientInstanceId,
-        holderKind: "service_principal",
-        holderId: principal.id,
-        action: CONNECTION_ACTIONS.use,
-        effect: "allow",
-        scopeKind: "asset",
-        scopeId: connection.id,
-        grantedBy: asUserId(LEGACY_LIST_GRANTOR)
-      });
+    await input.audit.record("permission.granted", {
+      subject: grant.id,
+      payload: grantAuditMetadata(grant)
+    });
   }
   return principal;
 }

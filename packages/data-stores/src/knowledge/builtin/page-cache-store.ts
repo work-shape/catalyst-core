@@ -33,9 +33,31 @@ const entryRow = z.object({
   byte_size: z.coerce.number()
 });
 
-export function createKnowledgePageCacheStore(change: Change): KnowledgePageCacheStore {
+/** Internal to the fetch audit. A live row can be hidden by a boundary change.
+ * Never use liveness alone to authorize a read. */
+export interface AuditablePageCache extends KnowledgePageCacheStore {
+  isLive?(documentId: string, signal?: AbortSignal): Promise<boolean>;
+}
+
+export function createKnowledgePageCacheStore(
+  change: Change,
+  documentVisible: (id: string, signal?: AbortSignal) => Promise<boolean>
+): AuditablePageCache {
   return {
-    read(documentId, signal) {
+    isLive(documentId, signal) {
+      return change(async (sql) => {
+        const rows = await sql.run(
+          `select 1 from catalyst_kb.documents d
+           join catalyst_kb.source_items i on i.id = d.source_item_id
+           where d.id = $1::text and ${LIVE}`,
+          [documentId]
+        );
+        return rows.length > 0;
+      }, signal);
+    },
+    async read(documentId, signal) {
+      // A cached original can outlive both its grant and the boundary that admitted it.
+      if (!(await documentVisible(documentId, signal))) return undefined;
       return change(async (sql) => {
         const [row] = z.array(readRow).parse(
           await sql.run(

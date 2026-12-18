@@ -272,9 +272,12 @@ export function extractFieldsOperation(
             )
           )
         });
-      } catch {
+      } catch (error) {
         // Admission can be invalidated before the provider is called: no charge was possible.
-        if (!called) await settle(0);
+        if (!called) {
+          await settle(0);
+          throw error;
+        }
         throw failure("knowledge_field_extraction_failed");
       }
       // Account for a reported cost even if parsing or schema validation below fails.

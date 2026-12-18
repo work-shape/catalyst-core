@@ -484,6 +484,7 @@ export function useKnowledgeSync({
       knowledge,
       instance,
       sql,
+      logger,
       logs,
       platform,
       worker,

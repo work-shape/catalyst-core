@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  AppError,
   DocumentSourceError,
   KNOWLEDGE_BASE_ASSET_KIND,
   KNOWLEDGE_SOURCE_UNREACHABLE,
@@ -57,6 +58,17 @@ async function synced(world: World, files: Record<string, string>) {
   return { ids, items };
 }
 
+async function replaceContent(world: World, documentId: string, replacementId: string) {
+  await world.sql`update catalyst_kb.documents set content_sha256=(
+    select content_sha256 from catalyst_kb.documents where id=${replacementId}
+  ) where id=${documentId}`;
+}
+
+async function revokeSourceGrant(world: World) {
+  await world.platform`delete from permission_grants where action='connection.use'
+    and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
+}
+
 function reader(world: World) {
   return new StoreBackedAuditRecorder({
     clientInstanceId,
@@ -67,12 +79,12 @@ function reader(world: World) {
   });
 }
 
-async function open(world: World, documentId: string) {
+async function open(world: World, documentId: string, signal?: AbortSignal) {
   const opened = await world.knowledge.openDocument(
     world.files,
     KB,
     documentId,
-    undefined,
+    signal,
     reader(world)
   );
   const chunks: Uint8Array[] = [];
@@ -100,6 +112,241 @@ async function runExpiry(world: World) {
 
 describe("the page cache of cited synced documents (KB 76)", () => {
   const { setup } = useKnowledgeSync();
+
+  it("discards a fetch when the source narrows during the provider call", async () => {
+    let narrow: (() => Promise<void>) | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      async *fetch(input, context) {
+        yield* source.fetch(input, context);
+        await narrow?.();
+      }
+    }));
+    const { ids } = await synced(world, { "plan.txt": "Plan page." });
+    narrow = () =>
+      world.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
+    await expect(open(world, required(ids["plan.txt"]))).rejects.toMatchObject({
+      code: "NOT_FOUND"
+    });
+    expect(await cachedObjects(world)).toEqual([]);
+    expect(await fetchEvents(world)).toMatchObject([{ reason: "source_unauthorized" }]);
+  });
+
+  async function discardedFetch(change: "withdrawal" | "replacement", onRead: () => void) {
+    let afterFetch: (() => Promise<void>) | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      async *fetch(input, context) {
+        yield* source.fetch(input, context);
+        await afterFetch?.();
+      }
+    }));
+    const { ids } = await synced(world, { "plan.txt": "Plan page.", "other.txt": "Other page." });
+    const documentId = required(ids["plan.txt"]);
+    const warn = vi.spyOn(world.logger, "warn");
+    // Arm the hook only once the next config read belongs to the audit.
+    const interceptAuditRead = () => {
+      const assets = world.instance.stores.configAssets;
+      const get = assets.getConfigAsset.bind(assets);
+      vi.spyOn(assets, "getConfigAsset").mockImplementationOnce(async (input) => {
+        onRead();
+        return get(input);
+      });
+    };
+    if (change === "withdrawal") {
+      afterFetch = async () => {
+        await world.sql`update catalyst_kb.documents set withdrawn_at=now() where id=${documentId}`;
+        interceptAuditRead();
+      };
+    } else {
+      const put = world.objects.put.bind(world.objects);
+      vi.spyOn(world.objects, "put").mockImplementationOnce(async (...args) => {
+        const result = await put(...args);
+        await replaceContent(world, documentId, required(ids["other.txt"]));
+        interceptAuditRead();
+        return result;
+      });
+    }
+    return { world, documentId, warn };
+  }
+
+  it.each(["withdrawal", "replacement"] as const)(
+    "warns once and keeps NOT_FOUND and the audit when classification fails after %s",
+    async (change) => {
+      const error =
+        change === "withdrawal" ? new AppError("TIMEOUT", "Plan page.") : new Error("Plan page.");
+      const { world, documentId, warn } = await discardedFetch(change, () => {
+        throw error;
+      });
+      await expect(open(world, documentId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(await cachedObjects(world)).toEqual([]);
+      expect(await fetchEvents(world)).toMatchObject([
+        {
+          status: "failed",
+          reason: "source_unauthorized",
+          metadata: { failure: "source_unauthorized" }
+        }
+      ]);
+      expect(warn.mock.calls).toEqual([
+        [
+          {
+            knowledgeBaseId: world.record.id,
+            source: "source",
+            code: change === "withdrawal" ? "TIMEOUT" : "INTERNAL"
+          },
+          "Could not determine why a cited page fetch was discarded"
+        ]
+      ]);
+    }
+  );
+
+  it.each([
+    { change: "withdrawal", reason: "source_not_found" },
+    { change: "replacement", reason: "source_changed" }
+  ] as const)(
+    "keeps NOT_FOUND and audits $change when the reader aborts during classification",
+    async ({ change, reason }) => {
+      const controller = new AbortController();
+      const { world, documentId, warn } = await discardedFetch(change, () => controller.abort());
+      await expect(open(world, documentId, controller.signal)).rejects.toMatchObject({
+        code: "NOT_FOUND"
+      });
+      expect(controller.signal.aborted).toBe(true);
+      expect(await cachedObjects(world)).toEqual([]);
+      expect(await fetchEvents(world)).toMatchObject([
+        { status: "failed", reason, metadata: { failure: reason } }
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["Knowledge Base deletion", "source removal", "withdrawal with a wider boundary"])(
+    "audits a fetch interrupted by %s as source_not_found",
+    async (change) => {
+      let afterFetch: (() => Promise<void>) | undefined;
+      const world = await setup((source) => ({
+        ...source,
+        async *fetch(input, context) {
+          yield* source.fetch(input, context);
+          await afterFetch?.();
+        }
+      }));
+      const { ids } = await synced(world, { "plan.txt": "Plan page." });
+      const documentId = required(ids["plan.txt"]);
+      afterFetch = async () => {
+        if (change === "Knowledge Base deletion") {
+          const assets = world.instance.stores.configAssets;
+          const get = assets.getConfigAsset.bind(assets);
+          vi.spyOn(assets, "getConfigAsset").mockImplementation(async (input) =>
+            input.kind === KNOWLEDGE_BASE_ASSET_KIND ? undefined : get(input)
+          );
+        } else if (change === "source removal") {
+          await world.publishSources([]);
+        } else {
+          await world.publishSources([
+            { id: "source", connection: "fixture", folders: ["folder", "other", "more"] }
+          ]);
+          await world.sql`update catalyst_kb.documents set withdrawn_at=now() where id=${documentId}`;
+        }
+      };
+      await expect(open(world, documentId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(await cachedObjects(world)).toEqual([]);
+      expect(await fetchEvents(world)).toMatchObject([
+        { status: "failed", reason: "source_not_found", metadata: { failure: "source_not_found" } }
+      ]);
+    }
+  );
+
+  it("audits a fetch interrupted by sync withdrawal as source_not_found", async () => {
+    let withdraw: (() => Promise<void>) | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      async *fetch(input, context) {
+        yield* source.fetch(input, context);
+        await withdraw?.();
+      }
+    }));
+    const { ids, items } = await synced(world, { "plan.txt": "Plan page." });
+    withdraw = async () => {
+      world.world.remove(required(items["plan.txt"]));
+      await world.drain(await world.sync("changes"));
+    };
+    await expect(open(world, required(ids["plan.txt"]))).rejects.toMatchObject({
+      code: "NOT_FOUND"
+    });
+    expect(await cachedObjects(world)).toEqual([]);
+    expect(await fetchEvents(world)).toMatchObject([
+      { status: "failed", reason: "source_not_found", metadata: { failure: "source_not_found" } }
+    ]);
+  });
+
+  it.each([
+    { change: "deletion", reason: "source_not_found" },
+    { change: "replacement", reason: "source_changed" },
+    { change: "replacement outside a narrowed boundary", reason: "source_unauthorized" },
+    { change: "replacement after grant revocation", reason: "source_unauthorized" }
+  ])(
+    "audits a fetch interrupted by $change during the object write as $reason",
+    async ({ change, reason }) => {
+      const world = await setup();
+      const { ids } = await synced(world, { "plan.txt": "Plan page.", "other.txt": "Other page." });
+      const documentId = required(ids["plan.txt"]);
+      const put = world.objects.put.bind(world.objects);
+      vi.spyOn(world.objects, "put").mockImplementationOnce(async (...args) => {
+        const result = await put(...args);
+        if (change === "deletion") {
+          await world.sql`delete from catalyst_kb.documents where id=${documentId}`;
+        } else {
+          if (change === "replacement outside a narrowed boundary")
+            await world.publishSources([
+              { id: "source", connection: "fixture", folders: ["other"] }
+            ]);
+          if (change === "replacement after grant revocation") await revokeSourceGrant(world);
+          await replaceContent(world, documentId, required(ids["other.txt"]));
+        }
+        return result;
+      });
+      await expect(open(world, documentId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(await cachedObjects(world)).toEqual([]);
+      expect(await fetchEvents(world)).toMatchObject([
+        { status: "failed", reason, metadata: { failure: reason } }
+      ]);
+    }
+  );
+
+  it("audits a fetch that loses its grant while streaming without serving the page", async () => {
+    let revoke: (() => Promise<void>) | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      async *fetch(input, context) {
+        yield* source.fetch(input, context);
+        await revoke?.();
+      }
+    }));
+    const { ids } = await synced(world, { "plan.txt": "Plan page." });
+    revoke = () => revokeSourceGrant(world);
+    await expect(open(world, required(ids["plan.txt"]))).rejects.toMatchObject({
+      code: "NOT_FOUND"
+    });
+    expect(await cachedObjects(world)).toEqual([]);
+    const events = await fetchEvents(world);
+    expect(events).toMatchObject([{ status: "failed", reason: "source_unauthorized" }]);
+    expect(JSON.stringify(events)).not.toContain("Plan page.");
+  });
+
+  it("rechecks a retained hit before returning pages or a copy", async () => {
+    const world = await setup();
+    await synced(world, { "plan.txt": "Plan page." });
+    // Model the interval between indexing and release of the source copy.
+    const [file] = await world.platform`update managed_files set status='available'
+      where owner_id=${world.record.id} returning id`;
+    const hit = required(await world.knowledge.hitDocument(world.files, String(required(file).id)));
+    expect(await hit.openOriginal(reader(world))).toEqual({ kind: "copy" });
+    expect(await hit.document.pages()).toEqual([{ page: 1, text: "Plan page." }]);
+    await revokeSourceGrant(world);
+    await expect.soft(hit.document.pages()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(hit.openOriginal(reader(world))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
 
   it("fetches a released original on a miss, serves the cache on a hit, and audits the fetch without content", async () => {
     const source = countedSource();

@@ -18,9 +18,14 @@ type Change = <T>(
   signal?: AbortSignal
 ) => Promise<T>;
 
-export function createKnowledgeFieldStore(change: Change): KnowledgeFieldStore {
+export function createKnowledgeFieldStore(
+  change: Change,
+  documentVisible: (id: string, signal?: AbortSignal) => Promise<boolean>
+): KnowledgeFieldStore {
   return {
-    document(id, signal) {
+    async document(id, signal) {
+      // Both field extraction and opening an original resolve the document here.
+      if (!(await documentVisible(id, signal))) return undefined;
       return change(async (sql) => {
         const [row] = await sql.run(
           `select d.content_sha256 as "contentHash", d.managed_file_id as "fileId", c.format,
@@ -72,8 +77,8 @@ export function createKnowledgeFieldStore(change: Change): KnowledgeFieldStore {
         return rows.length > 0;
       }, signal);
     },
-    settle(input, signal) {
-      return change(async (sql) => {
+    async settle(input, signal) {
+      const settled = await change(async (sql) => {
         await sql.run(
           "update catalyst_kb.field_budgets set spent=greatest(0,spent-$3::numeric+$4::numeric) where month=$1::text and currency=$2::text",
           [input.month, input.currency, input.reserved, input.cost]
@@ -84,6 +89,8 @@ export function createKnowledgeFieldStore(change: Change): KnowledgeFieldStore {
         );
         return active.length > 0;
       }, signal);
+      // Account for the call even if access was revoked while it ran.
+      return settled && documentVisible(input.documentId, signal);
     }
   };
 }

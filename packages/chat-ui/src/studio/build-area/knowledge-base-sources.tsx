@@ -630,6 +630,9 @@ function SourceItem({
             {facts === "" ? null : (
               <span className="text-caption text-muted-foreground">{facts}</span>
             )}
+            {view?.state === "refused" ? (
+              <p className="text-caption text-foreground">{t("knowledgeSources.refusedHelp")}</p>
+            ) : null}
             {liveLine === undefined ? null : (
               <p
                 className="flex min-w-0 items-center gap-1.5 text-caption text-foreground"
