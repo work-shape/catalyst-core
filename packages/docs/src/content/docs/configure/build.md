@@ -43,7 +43,7 @@ If Google refuses sign-in, reconnect the Connection. Losing Google sign-in alone
 
 To hide synced documents, remove the source and publish the Knowledge Base. This removes its `connection.use` grant when no other source in that Knowledge Base uses the Connection. Moving the Connection to another workspace also drops the grant. Making the Connection inactive or deleting it affects everyone who uses it. You cannot revoke the Knowledge Base’s grant directly through the permissions API.
 
-To restore a missing grant, have a publisher who holds transferable `connection.use` on the active Connection republish the Knowledge Base. Live documents within the published source boundary become visible again without a sync.
+To restore a missing grant, ask someone to republish the Knowledge Base. They need permission to publish it and their own right to use the active Connection (`connection.use`). Availability or workspace membership alone isn’t enough. Live documents within the published source boundary become visible again without a sync.
 
 Narrowing or removing a source or losing access to its Connection immediately hides affected captions from search, the document list and summary, field extraction, Workflow `pending`, and live results in `source_items` and `locate`. Document and citation opens are blocked even on cache hits. With a grant, `source_items` still lists withdrawn items with names, paths, IDs and any origin link. Without a grant or after removal, only `locate` by source-item ID returns a tombstone with the source, item IDs, state and dates.
 

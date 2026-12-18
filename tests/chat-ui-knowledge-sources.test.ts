@@ -388,8 +388,20 @@ describe("what a published source does right now", () => {
       last: { ...required(idle.last), state: "failed", failureCode: "knowledge_source_refused" }
     };
     const status = { sources: [refused] };
-    expect(render("en", { status })).toContain("republish");
-    expect(render("de", { status })).toContain("erneut veröffentlichen");
+    const en = render("en", { status });
+    const de = render("de", { status });
+    expect.soft(en).toContain("republish");
+    expect
+      .soft(en)
+      .toContain("permission to publish it and their own right to use this connection");
+    expect.soft(en).toContain("Availability or workspace membership alone");
+    expect.soft(de).toContain("erneut veröffentlichen");
+    expect
+      .soft(de)
+      .toContain(
+        "sie veröffentlichen dürfen und selbst das Recht haben, diese Verbindung zu nutzen"
+      );
+    expect.soft(de).toContain("Verfügbarkeit oder Mitgliedschaft im Arbeitsbereich allein");
   });
 
   // fix: a running sync gives its count only while items still wait.
