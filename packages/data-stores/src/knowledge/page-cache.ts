@@ -182,7 +182,7 @@ export async function cachePageOriginal(
     const deadline = AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS);
     const callSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
     try {
-      // The ingestion principal's own right on the Connection, read afresh before and after.
+      // Check the ingestion principal before and after opening credentials.
       const authority = await sourceAuthority(
         runtime.stores,
         runtime.clientInstanceId,
@@ -210,7 +210,6 @@ export async function cachePageOriginal(
         }
       }
       await pipeline(bytes(), createWriteStream(path), { signal: callSignal });
-      await authority.require();
     } catch (error) {
       // The reader went away: nothing was fetched for them, and nothing is said.
       if (signal?.aborted) throw error;
@@ -222,6 +221,10 @@ export async function cachePageOriginal(
       await audit({ failure: `source_${code}` });
       throw unreachable();
     }
+    // A publish can narrow the source while the provider is streaming. The cache
+    // read checks the current boundary, grant and live document together.
+    const current = await cache.read(documentId, signal);
+    if (!current || current.source.contentSha256 !== item.contentSha256) throw unavailable();
     // Bytes other than the indexed content are not the page the passage cites.
     if (hash.digest("hex") !== found.source.contentSha256) {
       await audit({ bytes: size, failure: "source_changed" });

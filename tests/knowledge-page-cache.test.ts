@@ -101,6 +101,39 @@ async function runExpiry(world: World) {
 describe("the page cache of cited synced documents (KB 76)", () => {
   const { setup } = useKnowledgeSync();
 
+  it("discards a fetch when the source narrows during the provider call", async () => {
+    let narrow: (() => Promise<void>) | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      async *fetch(input, context) {
+        yield* source.fetch(input, context);
+        await narrow?.();
+      }
+    }));
+    const { ids } = await synced(world, { "plan.txt": "Plan page." });
+    narrow = () =>
+      world.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
+    await expect(open(world, required(ids["plan.txt"]))).rejects.toMatchObject({
+      code: "NOT_FOUND"
+    });
+    expect(await cachedObjects(world)).toEqual([]);
+  });
+
+  it("rechecks a retained hit before returning pages or a copy", async () => {
+    const world = await setup();
+    await synced(world, { "plan.txt": "Plan page." });
+    // Model the interval between indexing and release of the source copy.
+    const [file] = await world.platform`update managed_files set status='available'
+      where owner_id=${world.record.id} returning id`;
+    const hit = required(await world.knowledge.hitDocument(world.files, String(required(file).id)));
+    expect(await hit.openOriginal(reader(world))).toEqual({ kind: "copy" });
+    expect(await hit.document.pages()).toEqual([{ page: 1, text: "Plan page." }]);
+    await world.platform`delete from permission_grants where action='connection.use'
+      and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
+    await expect.soft(hit.document.pages()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(hit.openOriginal(reader(world))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   it("fetches a released original on a miss, serves the cache on a hit, and audits the fetch without content", async () => {
     const source = countedSource();
     const world = await setup(source.wrap);
