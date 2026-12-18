@@ -14,35 +14,45 @@ describe("scheduled YouTube listings", () => {
     sourceDefaults: { fixture: playlistFixture().source.schedule ?? {} }
   });
 
-  it("spends two units and makes no caption requests on an unchanged nightly pass", async () => {
-    const fixture = playlistFixture();
-    expect(fixture.source.schedule?.changes).toBe(1_440);
-    const world = await setup(() => fixture.source);
-    await world.publishSources([{ id: "source", connection: "fixture", folders: ["playlist"] }]);
-    await world.drain(await world.sync("full"));
-    // The store stamps runs with wall time, so put the import on the tick's clock.
-    clock = new Date("2026-01-10T02:00:00Z");
-    await world.sql`update catalyst_kb.sync_runs set started_at=${clock}, ended_at=${clock}`;
-    fixture.resetCalls();
-    async function tick(at: string) {
-      clock = new Date(at);
-      await world.instance.stores.jobs.enqueue(sourceTickJob, {}, { clientInstanceId });
-      await world.worker.runDue();
-      await world.worker.runDue();
-    }
+  it.each(["default", "explicit"])(
+    "lists once for two units with the %s daily schedule and no caption requests",
+    async (schedule) => {
+      const fixture = playlistFixture();
+      const world = await setup(() => fixture.source);
+      await world.publishSources([
+        {
+          id: "source",
+          connection: "fixture",
+          folders: ["playlist"],
+          ...(schedule === "explicit" ? { schedule: { changes: 1_440 } } : {})
+        }
+      ]);
+      await world.drain(await world.sync("full"));
+      // The store stamps runs with wall time, so put the import on the tick's clock.
+      clock = new Date("2026-01-10T02:00:00Z");
+      await world.sql`update catalyst_kb.sync_runs set started_at=${clock}, ended_at=${clock}`;
+      fixture.resetCalls();
+      async function tick(at: string) {
+        clock = new Date(at);
+        await world.instance.stores.jobs.enqueue(sourceTickJob, {}, { clientInstanceId });
+        await world.worker.runDue();
+        await world.worker.runDue();
+      }
 
-    await tick("2026-01-10T02:15:00Z");
-    await tick("2026-01-10T02:30:00Z");
-    await tick("2026-01-11T01:59:00Z");
-    expect(fixture.pages).toEqual([]);
-    expect(fixture.quota()).toBe(0);
-    fixture.advanceDays(1);
-    await tick("2026-01-11T02:00:00Z");
-    await tick("2026-01-11T02:15:00Z");
-    expect(fixture.pages).toEqual(["0"]);
-    expect(fixture.calls).toEqual({ playlistItems: 1, videos: 1, captions: 0, downloads: 0 });
-    expect(fixture.quota()).toBe(2);
-  }, 120_000);
+      await tick("2026-01-10T02:15:00Z");
+      await tick("2026-01-10T02:30:00Z");
+      await tick("2026-01-11T01:59:00Z");
+      expect(fixture.pages).toEqual([]);
+      expect(fixture.quota()).toBe(0);
+      fixture.advanceDays(1);
+      await tick("2026-01-11T02:00:00Z");
+      await tick("2026-01-11T02:15:00Z");
+      expect(fixture.pages).toEqual(["0"]);
+      expect(fixture.calls).toEqual({ playlistItems: 1, videos: 1, captions: 0, downloads: 0 });
+      expect(fixture.quota()).toBe(2);
+    },
+    120_000
+  );
 
   it("refuses a changes poll more often than once a day", async () => {
     const world = await setup(() => playlistFixture().source);
@@ -53,7 +63,6 @@ describe("scheduled YouTube listings", () => {
       code: "VALIDATION_FAILED",
       details: { reason: "knowledge_source_changes_below_floor" }
     });
-    await world.publishSources([{ ...source, schedule: { changes: 1_440 } }]);
   });
 });
 
