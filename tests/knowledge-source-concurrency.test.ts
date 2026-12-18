@@ -6,14 +6,15 @@ import { fileTestDatabaseUrl } from "./support/test-database";
 import { useKnowledgeSync } from "./support/knowledge-sync";
 import { eventually, required } from "./support/assertions";
 const KB = "sync-test";
+const file = (name: string, folderId = "folder") => ({
+  folderId,
+  name,
+  mime: "text/plain",
+  bytes: new TextEncoder().encode(name)
+});
+
 describe("source concurrency (SRC-3a)", () => {
   const { setup } = useKnowledgeSync();
-  const file = (name: string) => ({
-    folderId: "folder",
-    name,
-    mime: "text/plain",
-    bytes: new TextEncoder().encode(name)
-  });
   it("drops a hit whose document is purged while its published-boundary check waits", async () => {
     const world = await setup();
     world.world.put(file("purged-during-search.txt"));
@@ -354,6 +355,63 @@ describe("publish-triggered initial sync", () => {
     expect(await jobState(world)).toMatchObject([
       { status: "succeeded", attempts: 1, operation: "done" }
     ]);
+  });
+
+  it("ends a deferred sync when the source is removed during provisioning", async () => {
+    const world = await setup();
+    const name = "removed-while-provisioning";
+    await world.publishSources([keep], { name });
+    await world.worker.runDue();
+    expect(await jobState(world)).toMatchObject([
+      { status: "queued", attempts: 0, delayed: true, operation: "running" }
+    ]);
+
+    await world.publishSources([], { name });
+    await world.platform`update platform_jobs set run_after = now() where kind = 'knowledge_base.sync'`;
+    await world.worker.runDue();
+    expect(
+      await world.instance.stores.dataStores.findDataStoreByName({
+        clientInstanceId,
+        name: `knowledge-base:${name}`
+      })
+    ).toMatchObject({ status: "provisioning" });
+    expect(world.openSource).not.toHaveBeenCalled();
+    expect(await jobState(world)).toMatchObject([
+      { status: "succeeded", attempts: 1, operation: "done" }
+    ]);
+  });
+
+  it("uses only the current folders when a source is re-added before its old job runs", async () => {
+    const world = await setup();
+    world.world.put(file("removed-report.txt"));
+    world.world.put(file("current-report.txt", "other"));
+    await world.publishSources([keep, { ...added, folders: ["folder"] }]);
+    const [original] = await world.platform`
+      select payload->>'syncRunId' as run from platform_jobs where kind = 'knowledge_base.sync'`;
+    const run = String(required(original).run);
+    await world.publishSources([keep]);
+    await world.publishSources([keep, { ...added, folders: ["other"] }]);
+    // Keep the new job out of the way so only the old job can supply the search hit.
+    await world.platform`update platform_jobs set run_after = now() + interval '1 day'
+      where kind = 'knowledge_base.sync' and payload->>'syncRunId' <> ${run}`;
+    await world.worker.runDue();
+    expect(await world.sql`select id from catalyst_kb.sync_runs`).toEqual([{ id: run }]);
+    expect(await world.sql`select name from catalyst_kb.source_items`).toEqual([
+      { name: "current-report.txt" }
+    ]);
+    await eventually(async () => {
+      await world.worker.runDue();
+      expect(await world.sql`select state from catalyst_kb.source_counts where items > 0`).toEqual([
+        { state: "indexed" }
+      ]);
+    });
+    const hits = await world.instance.api.call("knowledge_bases.search", {
+      params: { knowledgeBase: KB },
+      payload: { query: "report" }
+    });
+    expect(hits.statusCode, hits.body).toBe(200);
+    expect(hits.body).toContain("current-report.txt");
+    expect(hits.body).not.toContain("removed-report.txt");
   });
 
   it("stops deferring when provisioning records its terminal failure", async () => {
