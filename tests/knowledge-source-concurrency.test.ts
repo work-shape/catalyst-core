@@ -307,6 +307,42 @@ describe("publish-triggered initial sync", () => {
     ]);
   });
 
+  it("defers a new source after republishing a failed store and syncs once it is ready", async () => {
+    const world = await setup();
+    const name = "republished-store";
+    await world.publishSources([], { name });
+    const stores = world.instance.stores.dataStores;
+    const store = () =>
+      stores.findDataStoreByName({ clientInstanceId, name: `knowledge-base:${name}` });
+    const record = required(await store());
+    await world.platform`update platform_jobs set status = 'failed'
+      where kind = 'data_store.provision' and subject = ${record.id}`;
+    await stores.putDataStore({
+      ...record,
+      failure: { code: "platform_role_lacks_privilege", message: "Publish again" }
+    });
+
+    await world.publishSources([keep], { name });
+    await world.worker.runDue();
+    expect(await jobState(world)).toMatchObject([
+      { status: "queued", attempts: 0, delayed: true, operation: "running" }
+    ]);
+    expect(world.openSource).not.toHaveBeenCalled();
+    expect((await store())?.failure).toBeUndefined();
+
+    const provisioner = getTestJobs(world.instance.api);
+    await eventually(async () => {
+      await provisioner.runDue();
+      expect((await store())?.level).toBe(world.record.level);
+    });
+    await world.platform`update platform_jobs set run_after = now() where kind = 'knowledge_base.sync'`;
+    await world.worker.runDue();
+    expect(world.openSource).toHaveBeenCalled();
+    expect(await jobState(world)).toMatchObject([
+      { status: "succeeded", attempts: 1, operation: "done" }
+    ]);
+  });
+
   it("retires a queued initial sync without writing or retrying when publish removes its source before the first run", async () => {
     const world = await setup();
     await world.publishSources([keep, added]);
