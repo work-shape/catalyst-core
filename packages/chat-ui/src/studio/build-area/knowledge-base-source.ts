@@ -68,6 +68,47 @@ export function sourcesStillSyncing(sources: KnowledgeSources): boolean {
   );
 }
 
+/**
+ * What tells the syncs of one source apart: its last sync that ended. A sync that ends since,
+ * done, failed or refused, puts another one there. Absent for a source no sync ended for yet.
+ */
+export function sourceSyncMark(status: Pick<KnowledgeSourceStatus, "last">): string | undefined {
+  return status.last === undefined
+    ? undefined
+    : `${status.last.syncRunId}@${status.last.endedAt ?? ""}`;
+}
+
+/** The marks of the sources as one read names them, by the source's id. */
+export function sourceSyncMarks(
+  sources: readonly KnowledgeSourceStatus[]
+): ReadonlyMap<string, string | undefined> {
+  return new Map(sources.map((status) => [status.id, sourceSyncMark(status)]));
+}
+
+/**
+ * Whether a sync of a source both reads name ended between them. The documents it synced then
+ * changed, though none of the documents read so far said so.
+ */
+export function sourcesSyncEnded(before: KnowledgeSources, after: KnowledgeSources): boolean {
+  const marks = sourceSyncMarks(before.sources);
+  return after.sources.some(
+    (status) => marks.has(status.id) && marks.get(status.id) !== sourceSyncMark(status)
+  );
+}
+
+/**
+ * Whether every sync started with the sources at `started` has ended: each of those sources
+ * names another last sync, or is no longer among `sources`. Until then the page may say that
+ * the sync runs; after it the source's own state says how it ended.
+ */
+export function startedSyncsEnded(
+  started: ReadonlyMap<string, string | undefined>,
+  sources: readonly KnowledgeSourceStatus[]
+): boolean {
+  const now = sourceSyncMarks(sources);
+  return [...started].every(([id, mark]) => !now.has(id) || now.get(id) !== mark);
+}
+
 const MINUTE_MS = 60_000;
 /**
  * How long after a source's next sync is expected its state is read once more: the instance
@@ -669,16 +710,29 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
         : read;
     },
     useSourceFolders,
-    useSources: (knowledgeBase, publishedRevision) =>
-      useRead(
-        keys.knowledgeBase.sourcesAt(knowledgeBase, publishedRevision ?? ""),
-        (signal) => client.knowledge_bases.sources({ params: { knowledgeBase }, signal }),
+    useSources: (knowledgeBase, publishedRevision) => {
+      const key = keys.knowledgeBase.sourcesAt(knowledgeBase, publishedRevision ?? "");
+      return useRead(
+        key,
+        async (signal) => {
+          const before = queryClient.getQueryData<KnowledgeSources>(key);
+          const after = await client.knowledge_bases.sources({ params: { knowledgeBase }, signal });
+          // A sync that ended added, changed or withdrew documents: the list, which reads again
+          // by itself only while one of its documents is indexed, reads them anew.
+          if (before !== undefined && sourcesSyncEnded(before, after)) {
+            queryClient
+              .invalidateQueries({ queryKey: keys.knowledgeBase.documents(knowledgeBase) })
+              .catch(() => undefined);
+          }
+          return after;
+        },
         {
           enabled: publishedRevision !== undefined,
           pollWhile: sourcesStillSyncing,
           readAgainIn: (sources) => sourcesReadAgainIn(sources, new Date())
         }
-      ),
+      );
+    },
     usePublishedSources: (knowledgeBase, owner, publishedRevision) =>
       useRead(
         keys.knowledgeBase.publishedSources(knowledgeBase, owner ?? "", publishedRevision ?? ""),

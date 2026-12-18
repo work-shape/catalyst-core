@@ -13,7 +13,9 @@ import {
   sourceDraftChange,
   sourceNextSyncAt,
   sourcesReadAgainIn,
+  sourcesSyncEnded,
   sourceStateView,
+  startedSyncsEnded,
   syncsByItself,
   type KnowledgeBaseSource,
   type KnowledgeRead,
@@ -427,6 +429,47 @@ describe("what a published source does right now", () => {
     ).toBeUndefined();
     expect(sourcesReadAgainIn({ sources: [running] }, before)).toBeUndefined();
     expect(sourcesReadAgainIn({ sources: [fullOnly] }, before)).toBeUndefined();
+  });
+
+  // fix: the page followed no sync to its end. The documents it synced stayed unread until a
+  // reload, and the notice that a sync started stood beside its failure.
+  it("tells a sync that ended since an earlier read, whether it was done, failed or refused", () => {
+    const ended = (state: "done" | "failed", syncRunId = "sync_1") => ({
+      ...idle,
+      last: {
+        ...required(idle.last),
+        syncRunId,
+        state,
+        startedAt: "2026-10-21T08:20:00.000Z",
+        endedAt: "2026-10-21T08:21:00.000Z",
+        ...(state === "failed" ? { failureCode: "knowledge_source_refused" as const } : {})
+      }
+    });
+    const runningAgain = { ...idle, running: { ...initialSync, mode: "changes" as const } };
+    expect(sourcesSyncEnded({ sources: [idle] }, { sources: [idle] })).toBe(false);
+    expect(sourcesSyncEnded({ sources: [idle] }, { sources: [runningAgain] })).toBe(false);
+    expect(sourcesSyncEnded({ sources: [runningAgain] }, { sources: [ended("done")] })).toBe(true);
+    expect(sourcesSyncEnded({ sources: [idle] }, { sources: [ended("failed")] })).toBe(true);
+    // A first sync ends where none had ended before.
+    expect(sourcesSyncEnded({ sources: [running] }, { sources: [ended("done")] })).toBe(true);
+    // A source the earlier read did not name was published since: nothing of it ended.
+    expect(sourcesSyncEnded({ sources: [] }, { sources: [ended("done")] })).toBe(false);
+
+    const started = new Map([["handbook-folders", "sync_0@2026-10-21T08:00:20.000Z"]]);
+    expect(startedSyncsEnded(started, [idle])).toBe(false);
+    expect(startedSyncsEnded(started, [runningAgain])).toBe(false);
+    expect(startedSyncsEnded(started, [ended("failed")])).toBe(true);
+    // A source removed from the published revision has nothing left to sync.
+    expect(startedSyncsEnded(started, [])).toBe(true);
+    const both = new Map([...started, ["archive", undefined]]);
+    const archive = { ...running, id: "archive", connection: "archive" };
+    expect(startedSyncsEnded(both, [ended("done"), archive])).toBe(false);
+    expect(
+      startedSyncsEnded(both, [
+        ended("done"),
+        { ...archive, ...ended("done", "sync_2"), id: "archive" }
+      ])
+    ).toBe(true);
   });
 });
 

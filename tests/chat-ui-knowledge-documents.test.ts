@@ -10,6 +10,7 @@ import {
   KNOWLEDGE_DOCUMENT_FAILURES,
   KnowledgeAddDialog,
   KnowledgeDocuments,
+  KnowledgeSourcesSection,
   knowledgeStateStillChanging,
   nextUpload,
   queueUploads,
@@ -23,7 +24,8 @@ import {
   type KnowledgeBaseState,
   type KnowledgeDocument,
   type KnowledgeOpenableFile,
-  type KnowledgeRead
+  type KnowledgeRead,
+  type KnowledgeSourceStatus
 } from "@work-shape/catalyst-chat-ui/build-area";
 import { UiRoot, uiLabelsDe, uiLabelsEn } from "@work-shape/catalyst-ui";
 import { required } from "./support/assertions";
@@ -512,6 +514,135 @@ describe("the Documents section", () => {
     expect(documentsStillIndexing(documents.filter((each) => each.state !== "pending"))).toBe(
       false
     );
+  });
+});
+
+// fix: after Sync now the page said "The sync has started." for good, beside the source's
+// refusal or failure, and after the source was removed. The notice now stands only until the
+// sync it started ended.
+describe("the notice of a sync someone started", () => {
+  const counts = {
+    discovered: 0,
+    added: 0,
+    changed: 0,
+    moved: 0,
+    withdrawn: 0,
+    failed: 0,
+    skipped: 0
+  };
+  const idle: KnowledgeSourceStatus = {
+    id: "ablage",
+    connection: "ablage",
+    items: { discovered: 0, fetched: 0, indexed: 1, failed: 0, withdrawn: 0 },
+    failures: [],
+    last: {
+      syncRunId: "sync_0",
+      source: "ablage",
+      mode: "changes",
+      state: "done",
+      counts,
+      bytesFetched: 0,
+      startedAt: "2026-12-18T08:00:00.000Z",
+      endedAt: "2026-12-18T08:00:20.000Z"
+    }
+  };
+  const syncing: KnowledgeSourceStatus = {
+    ...idle,
+    running: { syncRunId: "sync_1", mode: "changes", startedAt: "2026-12-18T09:00:00.000Z" }
+  };
+  const refused: KnowledgeSourceStatus = {
+    ...idle,
+    last: {
+      ...required(idle.last),
+      syncRunId: "sync_1",
+      state: "failed",
+      failureCode: "knowledge_source_refused",
+      startedAt: "2026-12-18T09:00:00.000Z",
+      endedAt: "2026-12-18T09:00:02.000Z"
+    }
+  };
+  let current: KnowledgeSourceStatus[] = [idle];
+  const synced = () =>
+    plantedSource({
+      useDocuments: () =>
+        ready({ documents: [document_("richtlinie", "indexed", { sourceId: "ablage" })] }),
+      useSources: () => ready({ sources: current }),
+      syncSource: async () => ({ ok: true, data: {} })
+    });
+
+  beforeEach(() => {
+    current = [idle];
+  });
+
+  it("leaves the Documents section once the sync ended, refused or not, or its source left", async () => {
+    const notice = () => document.querySelector("[data-knowledge-sync-notice]")?.textContent;
+    const source = synced();
+    show(section(source));
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-knowledge-sync]")?.click()
+    );
+    expect(notice()).toBe("The sync has started.");
+    current = [syncing];
+    show(section(source));
+    expect(notice()).toBe("The sync has started.");
+    current = [refused];
+    show(section(source));
+    expect(notice()).toBeUndefined();
+
+    show(section(source), "de");
+    current = [idle];
+    show(section(source), "de");
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-knowledge-sync]")?.click()
+    );
+    expect(notice()).toBe("Die Synchronisierung läuft.");
+    current = [];
+    show(section(source), "de");
+    expect(notice()).toBeUndefined();
+  });
+
+  it("leaves the source's own card once the sync ended, and a refused call still says so", async () => {
+    const source = synced();
+    const card = () =>
+      createElement(KnowledgeSourcesSection, {
+        source,
+        knowledgeBase: "objektunterlagen",
+        published: 1,
+        owner: undefined,
+        sources: [{ id: "ablage", connection: "ablage", folders: "100", include: "", exclude: "" }],
+        canWrite: true,
+        onChange: () => undefined
+      });
+    const notice = () => document.querySelector("[data-knowledge-source-notice]")?.textContent;
+    const syncNow = () => document.querySelector<HTMLButtonElement>("[data-knowledge-source-sync]");
+    show(card());
+    if (syncNow() === null) {
+      await act(async () =>
+        document
+          .querySelector<HTMLButtonElement>("[data-knowledge-source] button[aria-expanded]")
+          ?.click()
+      );
+    }
+    await act(async () => syncNow()?.click());
+    expect(notice()).toBe("The sync has started.");
+    current = [syncing];
+    show(card());
+    expect(notice()).toBe("The sync has started.");
+    current = [refused];
+    show(card());
+    expect(notice()).toBeUndefined();
+    expect(
+      document
+        .querySelector("[data-knowledge-source-status]")
+        ?.getAttribute("data-knowledge-source-status")
+    ).toBe("refused");
+
+    source.syncSource = async () => ({ ok: false, refused: true, message: undefined });
+    await act(async () => syncNow()?.click());
+    expect(notice()).toBe("You may not change this knowledge base.");
+    current = [{ ...refused, last: { ...required(refused.last), syncRunId: "sync_2" } }];
+    show(card());
+    expect(notice()).toBe("You may not change this knowledge base.");
   });
 });
 
