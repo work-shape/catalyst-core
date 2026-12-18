@@ -171,14 +171,16 @@ export async function visibleSourceHits(
   knowledgeBaseId: string,
   name: string,
   answer: KnowledgeSearchAnswer,
-  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
+  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>,
+  signal?: AbortSignal
 ): Promise<KnowledgeSearchAnswer> {
   const rows = await visibleSourceRows(
     runtime,
     knowledgeBaseId,
     name,
     answer.hits.map((hit) => hit.documentId),
-    read
+    read,
+    signal
   );
   const facts = new Map<string, SourceFacts>(
     rows.map((row) => [

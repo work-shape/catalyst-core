@@ -284,6 +284,59 @@ describe("YouTube captions through the sync engine", () => {
     return { world, listing, revoke, names, before, uploadedAt, captionedAt };
   }
 
+  it("denies cached caption opens after revocation or narrowing", async () => {
+    const { world, listing, revoke } = await playlistWithIndependentDocuments();
+    const { documents } = await listing(5);
+    const caption = required(documents.find((doc) => doc.fileName.includes(A))).id;
+    const upload = required(documents.find((doc) => doc.fileName === "notes.txt")).id;
+    const open = (documentId: string) =>
+      world.instance.api.call("knowledge_bases.open_document", {
+        params: { knowledgeBase: "sync-test", documentId },
+        headers: { "x-correlation-id": "open-caption" }
+      });
+    // Only the sync harness has the fixture transport for the initial fetch.
+    const fetched = await world.knowledge.openDocument(world.files, "sync-test", caption);
+    for await (const chunk of fetched.body) expect(chunk.length).toBeGreaterThan(0);
+    const first = await open(caption);
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.body).toContain("quartz");
+    expect(
+      await world.sql`select document_id from catalyst_kb.page_cache where document_id=${caption}`
+    ).toHaveLength(1);
+    const missing = await open("kbdoc_unknown");
+    expect(missing.statusCode).toBe(404);
+    async function expectHidden() {
+      const result = await open(caption);
+      expect.soft(result.statusCode).toBe(missing.statusCode);
+      expect.soft(result.body).toBe(missing.body);
+      expect.soft(result.headers["content-disposition"]).toBeUndefined();
+      expect((await open(upload)).statusCode).toBe(200);
+    }
+    const grant = await revoke();
+    await expectHidden();
+    await world.platform`insert into permission_grants ${world.platform(grant)}`;
+    expect((await open(caption)).statusCode).toBe(200);
+    await world.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
+    await expectHidden();
+  }, 120_000);
+
+  it("aborts a cached caption open during the grant check", async () => {
+    const { world } = await playlist();
+    const [row] = await world.sql<{ id: string }[]>`select id from catalyst_kb.documents limit 1`;
+    const controller = new AbortController();
+    const open = () =>
+      world.knowledge.openDocument(world.files, "sync-test", required(row).id, controller.signal);
+    for await (const chunk of (await open()).body) expect(chunk.length).toBeGreaterThan(0);
+    const { access } = world.instance.stores;
+    const load = access.loadPersistedAccess.bind(access);
+    vi.spyOn(access, "loadPersistedAccess").mockImplementationOnce(async (input) => {
+      const grants = await load(input);
+      controller.abort();
+      return grants;
+    });
+    await expect(open()).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("hides revoked source items and their locations while preserving source status", async () => {
     const { world, revoke } = await playlistWithIndependentDocuments();
     const params = { knowledgeBase: "sync-test" };

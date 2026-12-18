@@ -258,6 +258,18 @@ export function createBuiltinDocumentStore(
     }
   }
 
+  async function documentVisible(id: string, signal?: AbortSignal) {
+    const visible = await visibleSourceDocumentIds(
+      runtime,
+      target.assetId,
+      target.name,
+      [id],
+      (work) => inStore("Checking source visibility", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work),
+      signal
+    );
+    return visible.has(id);
+  }
+
   /**
    * Deletes the content's chunks of every revision but `keep`, in batches of their own
    * transactions. False where the content is gone.
@@ -288,8 +300,10 @@ export function createBuiltinDocumentStore(
     fieldExtraction: createKnowledgeFieldStore((work, signal) =>
       inStore("Extracting fields", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work)
     ),
-    pageCache: createKnowledgePageCacheStore((work, signal) =>
-      inStore("Keeping cited pages", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work)
+    pageCache: createKnowledgePageCacheStore(
+      (work, signal) =>
+        inStore("Keeping cited pages", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work),
+      documentVisible
     ),
     requestProcessing(input, signal) {
       return inStore(
@@ -380,15 +394,7 @@ export function createBuiltinDocumentStore(
       );
       // A citation can outlive the source boundary under which the document was indexed.
       if (!document?.synced) return document;
-      const visible = await visibleSourceDocumentIds(
-        runtime,
-        target.assetId,
-        target.name,
-        [document.documentId],
-        (work) =>
-          inStore("Checking source visibility", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work)
-      );
-      return visible.has(document.documentId) ? document : undefined;
+      return (await documentVisible(document.documentId, signal)) ? document : undefined;
     },
     readContent(contentSha256, signal) {
       return inStore("Reading the content", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, async (sql) => {
@@ -1204,8 +1210,13 @@ export function createBuiltinDocumentStore(
         target,
         input
       );
-      return visibleSourceHits(runtime, target.assetId, target.name, answer, (work) =>
-        inStore("Checking source visibility", KNOWLEDGE_SEARCH_TIMEOUT_MS, signal, work)
+      return visibleSourceHits(
+        runtime,
+        target.assetId,
+        target.name,
+        answer,
+        (work) => inStore("Checking source visibility", KNOWLEDGE_SEARCH_TIMEOUT_MS, signal, work),
+        signal
       );
     },
 

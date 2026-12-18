@@ -33,9 +33,14 @@ const entryRow = z.object({
   byte_size: z.coerce.number()
 });
 
-export function createKnowledgePageCacheStore(change: Change): KnowledgePageCacheStore {
+export function createKnowledgePageCacheStore(
+  change: Change,
+  documentVisible: (id: string, signal?: AbortSignal) => Promise<boolean>
+): KnowledgePageCacheStore {
   return {
-    read(documentId, signal) {
+    async read(documentId, signal) {
+      // A cached original can outlive both its grant and the boundary that admitted it.
+      if (!(await documentVisible(documentId, signal))) return undefined;
       return change(async (sql) => {
         const [row] = z.array(readRow).parse(
           await sql.run(
