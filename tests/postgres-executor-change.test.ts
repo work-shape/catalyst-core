@@ -1,10 +1,11 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import {
   createPostgresExecutor,
   type PostgresChangeInput,
   type PostgresExecutor
 } from "@work-shape/catalyst-postgres-connector";
+import { changeWhole } from "../packages/data-stores/src/verbs";
 import { required } from "./support/assertions";
 import { executorFailure as failure, useCustomerDatabase } from "./support/customer-database";
 import { beforeAllWithPostgres as beforeAll } from "./support/postgres-hooks";
@@ -108,6 +109,49 @@ describe("a change through the Postgres executor", () => {
     });
 
     await expect.soft(writing).rejects.toMatchObject({
+      kind: "query_rejected",
+      message: "Parameter 1 does not match its type",
+      changeRolledBack: true
+    });
+    expect(await visits()).toEqual(before);
+  });
+
+  it("changeWhole reports a caught statement failure and rolls back earlier writes", async () => {
+    const before = await visits();
+    const writing = changeWhole(
+      { runtime: { server: { executor: calls() } } },
+      asWriter(),
+      async (sql) => {
+        await sql.run("insert into reporting.visits (note) values ('lost')");
+        // Recover the transaction so an accidental commit would keep the insert.
+        await sql.run("savepoint after_insert");
+        await sql.run("select 1 / 0").catch(() => sql.run("rollback to savepoint after_insert"));
+        return {};
+      }
+    );
+
+    expect(await failure(writing)).toMatchObject({
+      kind: "failed",
+      sqlState: "22012",
+      changeRolledBack: true
+    });
+    expect(await visits()).toEqual(before);
+  });
+
+  it("changeWhole rolls back an insert when work catches invalid run parameters", async () => {
+    const before = await visits();
+    const writing = changeWhole(
+      { runtime: { server: { executor: calls() } } },
+      asWriter(),
+      async (sql) => {
+        await sql.run("insert into reporting.visits (note) values ('lost')");
+        // Binding fails locally, leaving the transaction free to commit the insert.
+        await sql.run("select $1", [{ type: "integer", value: "invalid" }]).catch(() => undefined);
+        return {};
+      }
+    );
+
+    expect(await failure(writing)).toMatchObject({
       kind: "query_rejected",
       message: "Parameter 1 does not match its type",
       changeRolledBack: true
@@ -259,6 +303,38 @@ describe("a change through the Postgres executor", () => {
     });
     const cursor = await reading;
     expect((await cursor.next()).done).toBe(true);
+  });
+
+  it("changeWhole reports rollback when closing a suspended cursor fails after an insert", async () => {
+    const before = await visits();
+    const { PostgresConnection } = await vi.importActual<
+      typeof import("../packages/postgres-connector/src/executor/pool")
+    >("../packages/postgres-connector/src/executor/pool");
+    const { cursor } = PostgresConnection.prototype;
+    const spy = vi.spyOn(PostgresConnection.prototype, "cursor");
+    onTestFinished(() => spy.mockRestore());
+    spy.mockImplementationOnce(async function* (
+      this: InstanceType<typeof PostgresConnection>,
+      ...args
+    ) {
+      try {
+        yield* cursor.call(this, ...args);
+      } finally {
+        throw { code: "34000" };
+      }
+    });
+    const writing = changeWhole(
+      { runtime: { server: { executor: calls() } } },
+      asWriter(),
+      async (sql) => {
+        await sql.run("insert into reporting.visits (note) values ('lost')");
+        await sql.batches("select generate_series(1, 2)", [], 1)[Symbol.asyncIterator]().next();
+        return {};
+      }
+    );
+
+    expect(await failure(writing)).toMatchObject({ sqlState: "34000", changeRolledBack: true });
+    expect(await visits()).toEqual(before);
   });
 
   it("cancels a change when aborted between batches", async () => {
