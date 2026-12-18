@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  AppError,
   DocumentSourceError,
   KNOWLEDGE_BASE_ASSET_KIND,
   KNOWLEDGE_SOURCE_UNREACHABLE,
@@ -126,7 +127,7 @@ describe("the page cache of cited synced documents (KB 76)", () => {
   });
 
   it.each(["withdrawal", "replacement"])(
-    "keeps NOT_FOUND and audits the fetch when the follow-up read fails after %s",
+    "warns once and keeps NOT_FOUND and the audit when classification fails after %s",
     async (change) => {
       let afterFetch: (() => Promise<void>) | undefined;
       const world = await setup((source) => ({
@@ -138,10 +139,11 @@ describe("the page cache of cited synced documents (KB 76)", () => {
       }));
       const { ids } = await synced(world, { "plan.txt": "Plan page.", "other.txt": "Other page." });
       const documentId = required(ids["plan.txt"]);
+      const warn = vi.spyOn(world.logger, "warn");
+      const error =
+        change === "withdrawal" ? new AppError("TIMEOUT", "Plan page.") : new Error("Plan page.");
       const failRead = () =>
-        vi
-          .spyOn(world.instance.stores.configAssets, "getConfigAsset")
-          .mockRejectedValueOnce(new Error("Injected visibility read failure"));
+        vi.spyOn(world.instance.stores.configAssets, "getConfigAsset").mockRejectedValueOnce(error);
       if (change === "withdrawal") {
         afterFetch = async () => {
           await world.sql`update catalyst_kb.documents set withdrawn_at=now() where id=${documentId}`;
@@ -166,6 +168,16 @@ describe("the page cache of cited synced documents (KB 76)", () => {
           reason: "source_unauthorized",
           metadata: { failure: "source_unauthorized" }
         }
+      ]);
+      expect(warn.mock.calls).toEqual([
+        [
+          {
+            knowledgeBaseId: world.record.id,
+            source: "source",
+            code: change === "withdrawal" ? "TIMEOUT" : "INTERNAL"
+          },
+          "Could not determine why a cited page fetch was discarded"
+        ]
       ]);
     }
   );

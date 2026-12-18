@@ -204,7 +204,17 @@ export async function cachePageOriginal(
   // the response or lose the event, even if the reader has since disconnected.
   const auditDisappearance = async (classify: () => Promise<string>) => {
     if (!input.reader) return;
-    const failure = await classify().catch(() => "source_unauthorized");
+    const failure = await classify().catch((error: unknown) => {
+      runtime.logger.warn(
+        {
+          knowledgeBaseId: input.knowledgeBaseId,
+          source: source.id,
+          code: error instanceof AppError ? error.code : "INTERNAL"
+        },
+        "Could not determine why a cited page fetch was discarded"
+      );
+      return "source_unauthorized";
+    });
     await audit({ failure });
   };
 
