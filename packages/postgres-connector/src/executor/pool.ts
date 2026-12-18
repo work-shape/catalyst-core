@@ -45,7 +45,7 @@ export interface PostgresSession {
 }
 
 /** What a change of a database the platform manages does on its connection. */
-export interface PostgresChangeSession {
+interface PostgresChangeSession {
   /** Runs one statement with bound parameters and returns its rows. */
   run(text: string, parameters?: readonly BoundPostgresParameter[]): Promise<JsonObject[]>;
   /** Runs a text of one or more statements that binds nothing, such as a migration file. */
