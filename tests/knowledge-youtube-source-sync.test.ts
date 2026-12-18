@@ -226,6 +226,38 @@ describe("YouTube captions through the sync engine", () => {
     return { world, listing, revoke, names, before, uploadedAt, captionedAt };
   }
 
+  it("hides revoked source items and their locations while preserving source status", async () => {
+    const { world, revoke } = await playlistWithIndependentDocuments();
+    const params = { knowledgeBase: "sync-test" };
+    async function items() {
+      const result = await world.instance.api.call("knowledge_bases.source_items", {
+        params: { ...params, source: "source" },
+        query: { limit: "1" }
+      });
+      expect(result.statusCode, result.body).toBe(200);
+      return result.json<{ items: { id: string }[]; nextCursor?: string }>();
+    }
+    const locate = (sourceItemId: string) =>
+      world.instance.api.call("knowledge_bases.locate", { params, query: { sourceItemId } });
+    const status = async () =>
+      (await world.instance.api.call("knowledge_bases.sources", { params })).json();
+    const page = await items();
+    const id = required(page.items[0]).id;
+    expect(page.nextCursor).toBeDefined();
+    expect((await locate(id)).statusCode).toBe(200);
+    const before = await status();
+    const grant = await revoke();
+    expect.soft(await items()).toEqual({ items: [] });
+    expect.soft((await locate(id)).statusCode).toBe(404);
+    expect((await locate("item")).statusCode).toBe(200);
+    expect(await status()).toEqual(before);
+    await world.platform`insert into permission_grants ${world.platform(grant)}`;
+    expect(await items()).toEqual(page);
+    await world.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
+    expect(await items()).toEqual({ items: [] });
+    expect((await locate(id)).statusCode).toBe(404);
+  }, 120_000);
+
   it("stops resolving retry visibility when the request aborts during the grant check", async () => {
     const { world } = await playlist();
     const [caption] = await world.sql<
