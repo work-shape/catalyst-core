@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { YouTubeConnectorOptions } from "@work-shape/catalyst-connections";
 import type { ConnectorTypeDefinition } from "@work-shape/catalyst-core";
@@ -10,9 +10,12 @@ import {
   type OAuthWorld
 } from "./support/oauth-sign-in-world";
 import { getTestExecution } from "./support/test-instance";
-import { response } from "./youtube-source-fixture";
+import { A, playlistFixture, response } from "./youtube-source-fixture";
 
+const playlist = { boundary: { folderIds: ["playlist"] } };
 let world: OAuthWorld;
+let requests = 0;
+let api: ReturnType<typeof playlistFixture>;
 
 // Route OAuth and the API to the sample, accepting only its live access tokens.
 vi.mock("@work-shape/catalyst-connections", async (importOriginal) => {
@@ -22,9 +25,10 @@ vi.mock("@work-shape/catalyst-connections", async (importOriginal) => {
     createYouTubeConnectorType: (options: YouTubeConnectorOptions): ConnectorTypeDefinition => {
       const connector = actual.createYouTubeConnectorType({
         ...options,
-        transport: async ({ headers }) => {
-          const token = /^Bearer (\S+)$/u.exec(headers.authorization ?? "")?.[1];
-          return world.oauth.accepts("rest", token) ? response({ items: [] }) : response({}, 401);
+        transport: async (request) => {
+          requests++;
+          const token = /^Bearer (\S+)$/u.exec(request.headers.authorization ?? "")?.[1];
+          return world.oauth.accepts("rest", token) ? api.transport(request) : response({}, 401);
         }
       });
       return {
@@ -53,6 +57,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await world?.close();
+});
+
+beforeEach(() => {
+  requests = 0;
+  api = playlistFixture([]);
 });
 
 afterEach(() => {
@@ -99,8 +108,74 @@ it("refreshes an expiring YouTube sign-in once across two source opens", async (
   const before = world.oauth.counts().refreshToken;
   for (let i = 0; i < 2; i++) {
     const { capability, context } = await open();
-    const page = await capability.list({ boundary: { folderIds: ["playlist"] } }, context);
+    const page = await capability.list(playlist, context);
     expect(page.items).toEqual([]);
   }
   expect(world.oauth.counts().refreshToken - before).toBe(1);
+});
+
+it("refreshes once on a 401 before expiry and keeps using the new token for this open", async () => {
+  const open = await signIn("early", 3600);
+  const { capability, context } = await open();
+  const before = world.oauth.counts().refreshToken;
+  api = playlistFixture([A]);
+  api.intercept((url) => {
+    if (url.pathname.endsWith("/playlistItems")) {
+      // The playlist succeeds. The following captions request gets the first 401.
+      world.oauth.expireAccessTokens();
+      api.intercept(undefined);
+    }
+    return undefined;
+  });
+  const page = await capability.list(playlist, context);
+  expect(page.items.map((item) => item.id)).toEqual([`youtube:${A}`]);
+  expect(api.pages).toEqual(["0"]);
+  expect(requests).toBe(3);
+  expect(await capability.list(playlist, context)).toEqual(page);
+  expect(requests).toBe(5);
+  world.oauth.expireAccessTokens();
+  await expect(capability.list(playlist, context)).rejects.toMatchObject({
+    sourceCode: "unauthorized"
+  });
+  expect(requests).toBe(6);
+  expect(world.oauth.counts().refreshToken - before).toBe(1);
+});
+
+it("reports a second 401 as unauthorized without another retry", async () => {
+  const open = await signIn("denied", 3600);
+  const { capability, context } = await open();
+  const before = world.oauth.counts().refreshToken;
+  api.intercept(() => response({}, 401));
+  await expect(capability.list(playlist, context)).rejects.toMatchObject({
+    sourceCode: "unauthorized"
+  });
+  expect(requests).toBe(2);
+  expect(world.oauth.counts().refreshToken - before).toBe(1);
+});
+
+it("reports a refused refresh after a 401 without resending the request", async () => {
+  const open = await signIn("refused", 3600);
+  const { capability, context } = await open();
+  const before = world.oauth.counts().refreshToken;
+  world.oauth.expireAccessTokens();
+  world.oauth.controls.refuseRefresh = true;
+  await expect(capability.list(playlist, context)).rejects.toMatchObject({
+    sourceCode: "unauthorized"
+  });
+  expect(requests).toBe(1);
+  expect(world.oauth.counts().refreshToken - before).toBe(1);
+});
+
+it("does not refresh for missing permissions on a 403", async () => {
+  const open = await signIn("scope", 3600);
+  const { capability, context } = await open();
+  const before = world.oauth.counts().refreshToken;
+  api.intercept(() =>
+    response({ error: { errors: [{ reason: "insufficientPermissions" }] } }, 403)
+  );
+  await expect(capability.list(playlist, context)).rejects.toMatchObject({
+    sourceCode: "unauthorized"
+  });
+  expect(requests).toBe(1);
+  expect(world.oauth.counts().refreshToken).toBe(before);
 });

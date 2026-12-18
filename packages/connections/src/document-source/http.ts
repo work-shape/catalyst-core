@@ -1,10 +1,17 @@
-import type { EgressGrant } from "@work-shape/catalyst-core";
+import type { ConnectorContext, EgressGrant } from "@work-shape/catalyst-core";
 import {
   hostHeaderOf,
   oneRequestAgent,
   sendPinnedRequest,
   type PinnedRequest
 } from "../pinned-request";
+
+/** An OAuth source can retry a refused GET with a freshly checked target and credential. */
+export interface SourceHttpContext extends ConnectorContext {
+  oauthRead?(
+    send: (context: ConnectorContext) => Promise<SourceHttpResponse>
+  ): Promise<SourceHttpResponse>;
+}
 
 /** HTTP boundary for binary sources. Reads never consume more than the requested byte count. */
 export interface SourceHttpResponse {

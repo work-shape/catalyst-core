@@ -88,6 +88,7 @@ export function playlistFixture(ids = [A, C, B]) {
   );
   return {
     source,
+    transport,
     videos,
     video,
     pages,

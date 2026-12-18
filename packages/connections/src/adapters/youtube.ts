@@ -4,7 +4,11 @@ import {
   retryAfterSeconds,
   type ConnectorContext
 } from "@work-shape/catalyst-core";
-import { readSourceJson, type SourceHttpTransport } from "../document-source";
+import {
+  readSourceJson,
+  type SourceHttpContext,
+  type SourceHttpTransport
+} from "../document-source";
 
 const api = new URL("https://youtube.googleapis.com/youtube/v3/");
 export const youtubeTarget = { protocol: "https", host: api.hostname, port: 443 } as const;
@@ -35,21 +39,24 @@ const missingItems = new Set([
   "captionNotFound"
 ]);
 
-export function youtubeApi(transport: SourceHttpTransport, context: ConnectorContext) {
+export function youtubeApi(transport: SourceHttpTransport, context: SourceHttpContext) {
   async function get(path: string, params: Record<string, string>) {
     const url = new URL(path, api);
     url.search = new URLSearchParams(params).toString();
-    const credential = context.credentialFor(context.target);
-    if (!credential) throw new DocumentSourceError("unauthorized", "An access token is required");
-    const response = await transport({
-      url,
-      grant: context.target,
-      headers: { ...credential.headers },
-      method: "GET",
-      signal: context.signal
-    }).catch(() => {
-      throw new DocumentSourceError("unavailable", unavailable);
-    });
+    const send = async (attempt: ConnectorContext) => {
+      const credential = attempt.credentialFor(attempt.target);
+      if (!credential) throw new DocumentSourceError("unauthorized", "An access token is required");
+      return transport({
+        url,
+        grant: attempt.target,
+        headers: { ...credential.headers },
+        method: "GET",
+        signal: attempt.signal
+      }).catch(() => {
+        throw new DocumentSourceError("unavailable", unavailable);
+      });
+    };
+    const response = await (context.oauthRead ? context.oauthRead(send) : send(context));
     const { status, headers } = response;
     if (status === 200) return response;
     // Only an item-level refusal can withdraw a document. Account and project failures
