@@ -84,6 +84,9 @@ async function listing<T>(work: () => Promise<T>): Promise<T> {
 }
 
 const SOURCES_MIGRATION = 2;
+// Deferrals return the attempt. Allow an hour for provisioning and migration retries
+// even if a store job ends without recording its failure.
+const SOURCE_STORE_WAIT_LIMIT_MS = 60 * 60_000;
 
 // Provisioning marks the database ready before the schema job creates sync_runs.
 // Later upgrades can be pending while existing sources continue to sync.
@@ -121,6 +124,10 @@ export function createKnowledgeSyncHandler(runtime: SourceJobRuntime): Registere
         }
         if (owned?.failure)
           throw new NonRetryableJobError("The Knowledge Base source store is unavailable");
+        // The queue timestamps both creation and each claim on the same clock.
+        const claimedAt = job.startedAt ? Date.parse(job.startedAt) : Date.now();
+        if (claimedAt - Date.parse(job.createdAt) >= SOURCE_STORE_WAIT_LIMIT_MS)
+          throw new NonRetryableJobError("Timed out waiting for the Knowledge Base source store");
         throw new JobDeferredError(knowledgeSyncJob.backoff.baseMs);
       }
       const store = createSourceStore(runtime.data, payload.knowledgeBaseId, control.signal);
