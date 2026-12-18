@@ -81,7 +81,6 @@ import {
   type SourceScheduleDefaults
 } from "./knowledge-source-schedule";
 import { scheduleInWords } from "../workflows/schedule-words";
-import type { ActionNotice } from "./build-model";
 import { useOptionalBuildNavigation } from "../../shared/build-route";
 import { requestBuildCreateDialog } from "./build-create-request";
 import { CONNECTIONS_BUILD_PATH } from "./connection-tools";
