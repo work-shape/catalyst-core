@@ -6,6 +6,7 @@ import {
   createAuthorizer,
   explainAccessEntries,
   listAccessEntries,
+  grantAuditMetadata,
   type AccessResource,
   type ActorAccess,
   type ApprovalRequest,
@@ -19,7 +20,7 @@ import {
   type WorkspaceBundle
 } from "@work-shape/catalyst-core";
 import { ApprovalRequestWorkflow } from "../approvals/approval-request-service";
-import { AccessWorkflow, grantAuditMetadata } from "../access/access-service";
+import { AccessWorkflow } from "../access/access-service";
 import { nameRoles, type OriginRole } from "../access/effective-rights";
 import { mayManageHolder, requireManageableHolder } from "../access/grant-holder-rules";
 import { withRightsHeld } from "../access/rights-held";

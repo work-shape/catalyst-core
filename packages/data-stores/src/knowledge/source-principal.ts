@@ -7,6 +7,7 @@ import {
   createActorAccess,
   DocumentSourceError,
   authorizeHeldRights,
+  grantAuditMetadata,
   requireHeldRights,
   type ActorAccess,
   type CallAudit,
@@ -134,16 +135,7 @@ export async function publishSourcePrincipal(
     });
     await input.audit.record("permission.granted", {
       subject: grant.id,
-      payload: {
-        grantId: grant.id,
-        holderKind: grant.holderKind,
-        holderId: grant.holderId,
-        servicePrincipalId: grant.holderId,
-        action: grant.action,
-        effect: grant.effect,
-        scopeKind: grant.scopeKind,
-        scopeId
-      }
+      payload: grantAuditMetadata(grant)
     });
   }
   return principal;
