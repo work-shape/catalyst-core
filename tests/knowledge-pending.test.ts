@@ -112,6 +112,64 @@ describe(
       expect(required(replay.rows[0]).changedAt < since).toBe(true);
     });
 
+    it("filters hidden sources before filling a bounded page and its lookahead", async () => {
+      const w = await world();
+      const { pull } = await pendingReader(w);
+      for (const name of ["1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "6.txt"]) {
+        w.world.put({
+          folderId: "folder",
+          name,
+          mime: "text/plain",
+          bytes: new TextEncoder().encode(name)
+        });
+      }
+      await w.drain(await w.sync());
+      // An unpublished source, an upload, two out-of-boundary items, a live item and a
+      // Workflow item. The first three SQL candidates cannot fill a page of two.
+      await w.sql`update catalyst_kb.contents set updated_at='2026-01-01'`;
+      await w.sql`update catalyst_kb.source_items set
+        fetched_at=timestamptz '2026-01-02' + left(name,1)::int * interval '1 second',
+        source_id=case name when '1.txt' then 'removed' when '6.txt' then 'workflow:import@1'
+          else source_id end,
+        parents=case when name in ('3.txt','4.txt') then '["outside"]'::jsonb else parents end`;
+      await w.sql`update catalyst_kb.documents set source_item_id=null, added_at='2026-01-02 00:00:02'
+        where file_name='2.txt'`;
+
+      const store = await import("../packages/data-stores/src/knowledge/builtin/source-store");
+      const change = store.changeSourceStore;
+      const statements: string[] = [];
+      const candidates: unknown[] = [];
+      const query = vi
+        .spyOn(store, "changeSourceStore")
+        .mockImplementation((runtime, id, signal, work) =>
+          change(runtime, id, signal, (sql, name) =>
+            work(
+              {
+                ...sql,
+                async run(statement, parameters) {
+                  statements.push(statement);
+                  const rows = await sql.run(statement, parameters);
+                  candidates.push(...rows);
+                  return rows;
+                }
+              },
+              name
+            )
+          )
+        );
+      try {
+        const first = await pull({ limit: 2 });
+        expect(first.rows.map((row) => row.name)).toEqual(["2.txt", "5.txt"]);
+        expect(statements).toHaveLength(2);
+        expect(statements.every((statement) => /\blimit\b/iu.test(statement))).toBe(true);
+        expect(candidates).not.toContainEqual(expect.objectContaining({ source_id: "removed" }));
+        const rest = await pull({ limit: 2, since: required(first.rows.at(-1)).changedAt });
+        expect(rest.rows.map((row) => row.name)).toEqual(["6.txt"]);
+      } finally {
+        query.mockRestore();
+      }
+    });
+
     it("hands out built-in documents with their pages, and only what changed after since", async () => {
       const process = vi.spyOn(extractor, "process");
       const w = await world(undefined, undefined, extractor);

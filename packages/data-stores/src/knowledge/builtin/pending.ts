@@ -11,6 +11,7 @@ import type { DataStoreRuntime } from "../../runtime";
 import type { KnowledgePendingCall, KnowledgePendingDocument } from "../source-port";
 import {
   createSourceVisibility,
+  INDEPENDENT_DOCUMENT,
   SOURCE_VISIBILITY_COLUMNS,
   sourceVisibilityRow,
   visibleSourceDocumentIds
@@ -54,10 +55,12 @@ const PENDING_QUERY = `select * from (
     left join catalyst_kb.source_items s on s.id = d.source_item_id
     left join catalyst_kb.sync_runs seen on seen.id = s.seen_run_id
     where d.withdrawn_at is null and c.state = 'extracted'
+      and (${INDEPENDENT_DOCUMENT} or s.source_id = any($3::text[]))
       and ($1::text is null or coalesce(c.document_type, 'default') = $1::text)
   ) pending
-  where $2::timestamptz is null or changed_at > $2::timestamptz
-  order by changed_at, id`;
+  where ($2::timestamptz is null or changed_at > $2::timestamptz)
+    and ($4::timestamptz is null or (changed_at, id) > ($4::timestamptz, $5::text))
+  order by changed_at, id limit $6::int`;
 
 const rowSchema = z.record(z.string(), z.json()).parse(z.toJSONSchema(knowledgePendingRowSchema));
 const pageRowSchema = z
@@ -84,15 +87,27 @@ async function pendingDocuments(
         signal
       });
       const rows: z.infer<typeof documentRow>[] = [];
-      // Count only visible rows toward the limit and lookahead.
-      const batches = sql.batches(
-        PENDING_QUERY,
-        [call.type ?? null, call.since ?? null],
-        Math.max(100, call.limit + 1)
-      );
-      for await (const batch of batches) {
-        rows.push(...z.array(documentRow).parse(batch).filter(visibility.visible));
-        if (rows.length > call.limit) break;
+      const sourceIds = [...visibility.sources.keys()];
+      await sql.script("set transaction isolation level repeatable read, read only");
+      let after: z.infer<typeof documentRow> | undefined;
+      let size = call.limit + 1;
+      // A folder or pattern can still hide a candidate. Resume after the last candidate
+      // (including ties), counting only visible documents toward the page and lookahead.
+      while (rows.length <= call.limit) {
+        const batch = z.array(documentRow).parse(
+          await sql.run(PENDING_QUERY, [
+            call.type ?? null,
+            call.since ?? null,
+            sourceIds,
+            after?.changed_at.toISOString() ?? null,
+            after?.id ?? null,
+            size
+          ])
+        );
+        rows.push(...batch.filter(visibility.visible));
+        if (batch.length < size) break;
+        after = batch.at(-1);
+        size = Math.max(100, size);
       }
       return { rows, name };
     }
