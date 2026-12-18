@@ -176,6 +176,14 @@ export async function cachePageOriginal(
     });
   };
 
+  // Once a fetch is discarded, a read solely for its audit must never change
+  // the response or lose the event, even if the reader has since disconnected.
+  const auditDisappearance = async (classify: () => Promise<string>) => {
+    if (!input.reader) return;
+    const failure = await classify().catch(() => "source_unauthorized");
+    await audit({ failure });
+  };
+
   const directory = await sourceSpool(runtime.clientInstanceId, input.knowledgeBaseId);
   const path = join(directory, "page");
   try {
@@ -228,26 +236,24 @@ export async function cachePageOriginal(
     const current = await cache.read(documentId, signal);
     if (!current || current.source.contentSha256 !== item.contentSha256) {
       if (current) await audit({ failure: "source_changed" });
-      else if (input.reader) {
-        // A miss alone cannot tell a withdrawal from a loss of access. Only the
-        // audit needs to distinguish them. Never retry the open on this evidence.
-        const visibility = await createSourceVisibility(
-          runtime,
-          input.knowledgeBaseId,
-          input.knowledgeBase,
-          {
-            represented: new Set([source.id]),
-            signal
-          }
-        );
-        const allowed = visibility.sources.get(source.id);
-        await audit({
-          failure:
-            allowed && sourceBoundaryKey(allowed) === sourceBoundaryKey(source)
-              ? "source_not_found"
-              : "source_unauthorized"
+      else
+        await auditDisappearance(async () => {
+          // A miss alone cannot tell a withdrawal from a loss of access. Only the
+          // audit needs to distinguish them. Never retry the open on this evidence.
+          const visibility = await createSourceVisibility(
+            runtime,
+            input.knowledgeBaseId,
+            input.knowledgeBase,
+            {
+              represented: new Set([source.id]),
+              signal
+            }
+          );
+          const allowed = visibility.sources.get(source.id);
+          return allowed && sourceBoundaryKey(allowed) === sourceBoundaryKey(source)
+            ? "source_not_found"
+            : "source_unauthorized";
         });
-      }
       throw unavailable();
     }
     // Bytes other than the indexed content are not the page the passage cites.
@@ -278,10 +284,10 @@ export async function cachePageOriginal(
     if (!kept.kept) {
       // The locked write checks liveness and content. A live replacement has a new hash.
       await deleteObjects(files, [objectKey]);
-      if (input.reader) {
+      await auditDisappearance(async () => {
         const replacement = await cache.read(documentId, signal);
-        await audit({ failure: replacement ? "source_changed" : "source_not_found" });
-      }
+        return replacement ? "source_changed" : "source_not_found";
+      });
       throw unavailable();
     }
     await audit({ bytes: size });

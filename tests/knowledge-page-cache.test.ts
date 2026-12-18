@@ -120,6 +120,51 @@ describe("the page cache of cited synced documents (KB 76)", () => {
     expect(await fetchEvents(world)).toMatchObject([{ reason: "source_unauthorized" }]);
   });
 
+  it.each(["withdrawal", "replacement"])(
+    "keeps NOT_FOUND and audits the fetch when the follow-up read fails after %s",
+    async (change) => {
+      let afterFetch: (() => Promise<void>) | undefined;
+      const world = await setup((source) => ({
+        ...source,
+        async *fetch(input, context) {
+          yield* source.fetch(input, context);
+          await afterFetch?.();
+        }
+      }));
+      const { ids } = await synced(world, { "plan.txt": "Plan page.", "other.txt": "Other page." });
+      const documentId = required(ids["plan.txt"]);
+      const failRead = () =>
+        vi
+          .spyOn(world.instance.stores.configAssets, "getConfigAsset")
+          .mockRejectedValueOnce(new Error("Injected visibility read failure"));
+      if (change === "withdrawal") {
+        afterFetch = async () => {
+          await world.sql`update catalyst_kb.documents set withdrawn_at=now() where id=${documentId}`;
+          failRead();
+        };
+      } else {
+        const put = world.objects.put.bind(world.objects);
+        vi.spyOn(world.objects, "put").mockImplementationOnce(async (...args) => {
+          const result = await put(...args);
+          await world.sql`update catalyst_kb.documents set content_sha256=(
+            select content_sha256 from catalyst_kb.documents where id=${required(ids["other.txt"])}
+          ) where id=${documentId}`;
+          failRead();
+          return result;
+        });
+      }
+      await expect(open(world, documentId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(await cachedObjects(world)).toEqual([]);
+      expect(await fetchEvents(world)).toMatchObject([
+        {
+          status: "failed",
+          reason: "source_unauthorized",
+          metadata: { failure: "source_unauthorized" }
+        }
+      ]);
+    }
+  );
+
   it("audits a fetch interrupted by sync withdrawal as source_not_found", async () => {
     let withdraw: (() => Promise<void>) | undefined;
     const world = await setup((source) => ({
