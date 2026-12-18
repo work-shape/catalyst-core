@@ -1076,7 +1076,7 @@ export function createBuiltinDocumentStore(
         input.cursor === undefined ? undefined : decodeKnowledgeDocumentCursor(input.cursor);
       return listKnowledgeDocuments(
         (work) => inStore("Listing the documents", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work),
-        await createSourceVisibility(runtime, target.assetId, target.name),
+        await createSourceVisibility(runtime, target.assetId, target.name, { signal }),
         { limit: input.limit, ...(after ? { after } : {}) }
       );
     },

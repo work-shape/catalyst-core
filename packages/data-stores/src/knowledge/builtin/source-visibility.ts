@@ -89,7 +89,7 @@ async function visibleSources(
       )
   );
   const represented = new Set(rows.flatMap((row) => row.connection_source_id ?? []));
-  const visibility = await createSourceVisibility(runtime, knowledgeBaseId, name, represented);
+  const visibility = await createSourceVisibility(runtime, knowledgeBaseId, name, { represented });
   const visible = new Set(rows.filter(visibility.visible).map((row) => row.id));
   const facts = new Map(
     rows.map((row) => [
@@ -110,8 +110,12 @@ export async function createSourceVisibility(
   runtime: DataStoreRuntime,
   knowledgeBaseId: string,
   name: string,
-  represented?: ReadonlySet<string>
+  {
+    represented,
+    signal
+  }: { represented?: ReadonlySet<string>; signal?: AbortSignal | undefined } = {}
 ) {
+  signal?.throwIfAborted();
   const sources = new Map<string, SyncedSource>();
   if (represented?.size === 0) return visibilityFor(sources);
   const asset = await runtime.stores.configAssets.getConfigAsset({
@@ -119,6 +123,7 @@ export async function createSourceVisibility(
     kind: "knowledge_base",
     name
   });
+  signal?.throwIfAborted();
   if (!asset || asset.id !== knowledgeBaseId || asset.status !== "active")
     return visibilityFor(sources);
 
@@ -138,6 +143,7 @@ export async function createSourceVisibility(
         denied.add(connection);
       else throw error;
     }
+    signal?.throwIfAborted();
   }
   for (const source of candidates) {
     if (!denied.has(source.connection)) sources.set(source.id, source);
@@ -147,7 +153,7 @@ export async function createSourceVisibility(
 
 function visibilityFor(sources: ReadonlyMap<string, SyncedSource>) {
   return {
-    sourceIds: [...sources.keys()],
+    sources,
     visible(row: z.infer<typeof sourceVisibilityRow>) {
       if (row.connection_source_id === null) return true;
       const source = sources.get(row.connection_source_id);

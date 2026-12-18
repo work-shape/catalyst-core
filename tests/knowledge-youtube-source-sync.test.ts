@@ -160,6 +160,8 @@ describe("YouTube captions through the sync engine", () => {
         methods: ["keyword"]
       })
     );
+    const answer = await stale.search({ query: "quartz", limit: 5 });
+    expect(answer.hits.map((hit) => hit.fileName)).toEqual(["notes.txt"]);
     const page = await stale.listDocuments({ limit: 5 });
     expect(page.documents.map((doc) => doc.fileName)).toEqual(["report.txt", "notes.txt"]);
     expect(page.summary).toMatchObject({ count: 2, lastIngestedAt: uploadedAt });
