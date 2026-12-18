@@ -177,6 +177,29 @@ export async function cachePageOriginal(
     });
   };
 
+  const classifyMiss = async () => {
+    // A miss alone cannot tell a withdrawal from a loss of access. Only the
+    // audit needs to distinguish them. Never retry the open on this evidence.
+    const visibility = await createSourceVisibility(
+      runtime,
+      input.knowledgeBaseId,
+      input.knowledgeBase,
+      {
+        represented: new Set([source.id]),
+        signal
+      }
+    );
+    const allowed = visibility.sources.get(source.id);
+    if (!allowed)
+      return visibility.published(source.id) ? "source_unauthorized" : "source_not_found";
+    if (sourceBoundaryKey(allowed) === sourceBoundaryKey(source)) return "source_not_found";
+    // A changed boundary may still cover the item. Check for withdrawal
+    // before attributing the miss to a narrower boundary.
+    return (await cache.isLive?.(documentId, signal)) === false
+      ? "source_not_found"
+      : "source_unauthorized";
+  };
+
   // Once a fetch is discarded, a read solely for its audit must never change
   // the response or lose the event, even if the reader has since disconnected.
   const auditDisappearance = async (classify: () => Promise<string>) => {
@@ -237,29 +260,7 @@ export async function cachePageOriginal(
     const current = await cache.read(documentId, signal);
     if (!current || current.source.contentSha256 !== item.contentSha256) {
       if (current) await audit({ failure: "source_changed" });
-      else
-        await auditDisappearance(async () => {
-          // A miss alone cannot tell a withdrawal from a loss of access. Only the
-          // audit needs to distinguish them. Never retry the open on this evidence.
-          const visibility = await createSourceVisibility(
-            runtime,
-            input.knowledgeBaseId,
-            input.knowledgeBase,
-            {
-              represented: new Set([source.id]),
-              signal
-            }
-          );
-          const allowed = visibility.sources.get(source.id);
-          if (!allowed)
-            return visibility.published(source.id) ? "source_unauthorized" : "source_not_found";
-          if (sourceBoundaryKey(allowed) === sourceBoundaryKey(source)) return "source_not_found";
-          // A changed boundary may still cover the item. Check for withdrawal
-          // before attributing the miss to a narrower boundary.
-          return (await cache.isLive?.(documentId, signal)) === false
-            ? "source_not_found"
-            : "source_unauthorized";
-        });
+      else await auditDisappearance(classifyMiss);
       throw unavailable();
     }
     // Bytes other than the indexed content are not the page the passage cites.
@@ -292,7 +293,7 @@ export async function cachePageOriginal(
       await deleteObjects(files, [objectKey]);
       await auditDisappearance(async () => {
         const replacement = await cache.read(documentId, signal);
-        return replacement ? "source_changed" : "source_not_found";
+        return replacement ? "source_changed" : classifyMiss();
       });
       throw unavailable();
     }

@@ -57,6 +57,11 @@ async function synced(world: World, files: Record<string, string>) {
   return { ids, items };
 }
 
+async function revokeSourceGrant(world: World) {
+  await world.platform`delete from permission_grants where action='connection.use'
+    and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
+}
+
 function reader(world: World) {
   return new StoreBackedAuditRecorder({
     clientInstanceId,
@@ -227,7 +232,9 @@ describe("the page cache of cited synced documents (KB 76)", () => {
 
   it.each([
     { change: "deletion", reason: "source_not_found" },
-    { change: "replacement", reason: "source_changed" }
+    { change: "replacement", reason: "source_changed" },
+    { change: "replacement outside a narrowed boundary", reason: "source_unauthorized" },
+    { change: "replacement after grant revocation", reason: "source_unauthorized" }
   ])(
     "audits a fetch interrupted by $change during the object write as $reason",
     async ({ change, reason }) => {
@@ -240,6 +247,11 @@ describe("the page cache of cited synced documents (KB 76)", () => {
         if (change === "deletion") {
           await world.sql`delete from catalyst_kb.documents where id=${documentId}`;
         } else {
+          if (change === "replacement outside a narrowed boundary")
+            await world.publishSources([
+              { id: "source", connection: "fixture", folders: ["other"] }
+            ]);
+          if (change === "replacement after grant revocation") await revokeSourceGrant(world);
           await world.sql`update catalyst_kb.documents set content_sha256=(
             select content_sha256 from catalyst_kb.documents where id=${required(ids["other.txt"])}
           ) where id=${documentId}`;
@@ -264,10 +276,7 @@ describe("the page cache of cited synced documents (KB 76)", () => {
       }
     }));
     const { ids } = await synced(world, { "plan.txt": "Plan page." });
-    revoke = async () => {
-      await world.platform`delete from permission_grants where action='connection.use'
-        and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
-    };
+    revoke = () => revokeSourceGrant(world);
     await expect(open(world, required(ids["plan.txt"]))).rejects.toMatchObject({
       code: "NOT_FOUND"
     });
@@ -286,8 +295,7 @@ describe("the page cache of cited synced documents (KB 76)", () => {
     const hit = required(await world.knowledge.hitDocument(world.files, String(required(file).id)));
     expect(await hit.openOriginal(reader(world))).toEqual({ kind: "copy" });
     expect(await hit.document.pages()).toEqual([{ page: 1, text: "Plan page." }]);
-    await world.platform`delete from permission_grants where action='connection.use'
-      and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
+    await revokeSourceGrant(world);
     await expect.soft(hit.document.pages()).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(hit.openOriginal(reader(world))).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
