@@ -353,11 +353,15 @@ describe("YouTube captions through the sync engine", () => {
     for await (const chunk of (await open()).body) expect(chunk.length).toBeGreaterThan(0);
     const { access } = world.instance.stores;
     const load = access.loadPersistedAccess.bind(access);
-    vi.spyOn(access, "loadPersistedAccess").mockImplementationOnce(async (input) => {
-      const grants = await load(input);
-      controller.abort();
-      return grants;
-    });
+    // Let the document lookup through. Deny the cache read so no later database
+    // call can notice the abort on behalf of the visibility check.
+    vi.spyOn(access, "loadPersistedAccess")
+      .mockImplementationOnce(load)
+      .mockImplementationOnce(async (input) => {
+        const rights = await load(input);
+        controller.abort();
+        return { ...rights, grants: [] };
+      });
     await expect(open()).rejects.toMatchObject({ name: "AbortError" });
   });
 
