@@ -244,6 +244,7 @@ export {
   knowledgeStateStillChanging,
   sourceNextSyncAt,
   sourcesReadAgainIn,
+  sourcesReadBefore,
   sourcesStillSyncing,
   sourcesSyncEnded
 } from "./knowledge-base-source";
