@@ -102,7 +102,7 @@ export async function visibleSourceRows(
 /** Resolve each Connection once per read. Search already knows which sources it represents.
  * Listing needs all granted source ids up front to skip denied and removed sources in SQL. */
 export async function createSourceVisibility(
-  runtime: DataStoreRuntime,
+  runtime: Pick<DataStoreRuntime, "clientInstanceId" | "stores">,
   knowledgeBaseId: string,
   name: string,
   {

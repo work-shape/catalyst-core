@@ -29,6 +29,8 @@ import type { KnowledgeBaseDefinition } from "./definition";
 import type { KnowledgePageSourcePort, KnowledgeRuntime } from "./runtime";
 
 export type { KnowledgePageSourcePort };
+import { createSourceVisibility } from "./builtin/source-visibility";
+import { sourceBoundaryKey } from "./source-boundary";
 import { sourceAuthority } from "./source-principal";
 import { sourceSpool } from "./builtin/source-spool";
 
@@ -225,7 +227,27 @@ export async function cachePageOriginal(
     // read checks the current boundary, grant and live document together.
     const current = await cache.read(documentId, signal);
     if (!current || current.source.contentSha256 !== item.contentSha256) {
-      await audit({ failure: current ? "source_changed" : "source_unauthorized" });
+      if (current) await audit({ failure: "source_changed" });
+      else if (input.reader) {
+        // A miss alone cannot tell a withdrawal from a loss of access. Only the
+        // audit needs to distinguish them. Never retry the open on this evidence.
+        const visibility = await createSourceVisibility(
+          runtime,
+          input.knowledgeBaseId,
+          input.knowledgeBase,
+          {
+            represented: new Set([source.id]),
+            signal
+          }
+        );
+        const allowed = visibility.sources.get(source.id);
+        await audit({
+          failure:
+            allowed && sourceBoundaryKey(allowed) === sourceBoundaryKey(source)
+              ? "source_not_found"
+              : "source_unauthorized"
+        });
+      }
       throw unavailable();
     }
     // Bytes other than the indexed content are not the page the passage cites.
@@ -254,9 +276,12 @@ export async function cachePageOriginal(
       throw error;
     }
     if (!kept.kept) {
-      // Withdrawn while it was fetched: never served, and nothing of it stays.
+      // The locked write checks liveness and content. A live replacement has a new hash.
       await deleteObjects(files, [objectKey]);
-      await audit({ failure: "source_unauthorized" });
+      if (input.reader) {
+        const replacement = await cache.read(documentId, signal);
+        await audit({ failure: replacement ? "source_changed" : "source_not_found" });
+      }
       throw unavailable();
     }
     await audit({ bytes: size });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DocumentSourceError,
   KNOWLEDGE_BASE_ASSET_KIND,
@@ -117,7 +117,60 @@ describe("the page cache of cited synced documents (KB 76)", () => {
       code: "NOT_FOUND"
     });
     expect(await cachedObjects(world)).toEqual([]);
+    expect(await fetchEvents(world)).toMatchObject([{ reason: "source_unauthorized" }]);
   });
+
+  it("audits a fetch interrupted by sync withdrawal as source_not_found", async () => {
+    let withdraw: (() => Promise<void>) | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      async *fetch(input, context) {
+        yield* source.fetch(input, context);
+        await withdraw?.();
+      }
+    }));
+    const { ids, items } = await synced(world, { "plan.txt": "Plan page." });
+    withdraw = async () => {
+      world.world.remove(required(items["plan.txt"]));
+      await world.drain(await world.sync("changes"));
+    };
+    await expect(open(world, required(ids["plan.txt"]))).rejects.toMatchObject({
+      code: "NOT_FOUND"
+    });
+    expect(await cachedObjects(world)).toEqual([]);
+    expect(await fetchEvents(world)).toMatchObject([
+      { status: "failed", reason: "source_not_found", metadata: { failure: "source_not_found" } }
+    ]);
+  });
+
+  it.each([
+    { change: "deletion", reason: "source_not_found" },
+    { change: "replacement", reason: "source_changed" }
+  ])(
+    "audits a fetch interrupted by $change during the object write as $reason",
+    async ({ change, reason }) => {
+      const world = await setup();
+      const { ids } = await synced(world, { "plan.txt": "Plan page.", "other.txt": "Other page." });
+      const documentId = required(ids["plan.txt"]);
+      const put = world.objects.put.bind(world.objects);
+      vi.spyOn(world.objects, "put").mockImplementationOnce(async (...args) => {
+        const result = await put(...args);
+        if (change === "deletion") {
+          await world.sql`delete from catalyst_kb.documents where id=${documentId}`;
+        } else {
+          await world.sql`update catalyst_kb.documents set content_sha256=(
+            select content_sha256 from catalyst_kb.documents where id=${required(ids["other.txt"])}
+          ) where id=${documentId}`;
+        }
+        return result;
+      });
+      await expect(open(world, documentId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(await cachedObjects(world)).toEqual([]);
+      expect(await fetchEvents(world)).toMatchObject([
+        { status: "failed", reason, metadata: { failure: reason } }
+      ]);
+    }
+  );
 
   it("audits a fetch that loses its grant while streaming without serving the page", async () => {
     let revoke: (() => Promise<void>) | undefined;
