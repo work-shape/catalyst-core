@@ -51,6 +51,116 @@ describe("a Workflow puts documents into a Knowledge Base (KBW-1)", { timeout: 6
       ).toEqual([]);
     });
 
+  it("refreshes one authorized YouTube video and withdraws its timed passages", async () => {
+    const w = await world();
+    const run = await w.startRun();
+    const itemId = "youtube:abcDEF_12-3";
+    const video = (text: string) => ({
+      itemId,
+      youtube: {
+        rightsConfirmed: true,
+        title: "Demonstration",
+        cues: [{ startMs: 65_125, endMs: 69_900, text }]
+      }
+    });
+    const ingest = async (text: string) => {
+      const result = await run.call("ingest", { items: [video(text)] });
+      const ended = await settle(w, operationRunOf(result));
+      expect(ended.output?.value).toMatchObject({ accepted: 1, done: 1, failed: 0 });
+      const rows =
+        await w.sql`select id, version from catalyst_kb.source_items where source_id=${SOURCE} and item_id=${itemId}`;
+      expect(rows).toHaveLength(1);
+      return required(rows[0]);
+    };
+    const search = async (query: string) => {
+      const answer = await w.instance.api.call("knowledge_bases.search", {
+        params: { knowledgeBase: KB },
+        payload: { query }
+      });
+      expect(answer.statusCode, answer.body).toBe(200);
+      return JSON.stringify(answer.json());
+    };
+    const first = await ingest("zqbeforex");
+    expect(await ingest("zqbeforex")).toEqual(first);
+    expect(await search("zqbeforex")).toContain("00:01:05.125");
+    const next = await ingest("zqafterx");
+    expect(next.id).toBe(first.id);
+    expect(next.version).not.toBe(first.version);
+    expect(await search("zqbeforex")).not.toContain("zqbeforex");
+    expect(await search("zqafterx")).toContain("https://www.youtube.com/watch?v=abcDEF_12-3&t=65s");
+
+    const malformed = await settle(
+      w,
+      operationRunOf(
+        await run.call("ingest", {
+          items: [video("invalid\u0000caption")]
+        })
+      )
+    );
+    expect(malformed.output?.value).toMatchObject({ accepted: 0, failed: 1, withdrawn: 0 });
+    expect(await search("zqafterx")).toContain("abcDEF_12-3");
+
+    // A second source can name the very same video without sharing its consent.
+    await w.sql`insert into catalyst_kb.source_items
+      (id,source_id,item_id,version,path,name,mime,size,modified_at)
+      values ('other-video','workflow:other@1',${itemId},'v1','/other.txt','other.txt','text/plain',1,now())`;
+    // A denial wins even when the row also carries invalid, private content.
+    const rejected = video("private caption");
+    rejected.youtube.rightsConfirmed = false;
+    const dataset = await run.dataset([
+      { ...rejected, originLink: "https://example.test/untrusted" }
+    ]);
+    const invalid = await settle(w, operationRunOf(await run.call("ingest", { dataset })));
+    const outcome = knowledgeIngestOutputSchema.parse(invalid.output?.value);
+    expect(outcome).toMatchObject({
+      accepted: 0,
+      failed: 1,
+      withdrawn: 1,
+      failures: { rowCount: 1 }
+    });
+    await run.endStep(run.lastStep());
+    const failures = await w.datasets.reader({
+      id: outcome.failures.$dataset,
+      runId: run.runId,
+      reference: outcome.failures
+    });
+    for await (const row of failures.rows) {
+      expect(row).toMatchObject({
+        code: "knowledge_item_invalid",
+        item: { itemId },
+        message: "knowledge_item_invalid: youtube.rightsConfirmed"
+      });
+      expect(JSON.stringify(row)).not.toContain("untrusted");
+      expect(JSON.stringify(row)).not.toContain("private caption");
+    }
+    expect(await search("zqafterx")).not.toContain("abcDEF_12-3");
+    expect(await w.sql`select state from catalyst_kb.source_items where id='other-video'`).toEqual([
+      { state: "discovered" }
+    ]);
+
+    await ingest("zqrenewedx");
+    const missing = await settle(
+      w,
+      operationRunOf(
+        await run.call("ingest", {
+          items: [
+            { itemId, youtube: {} },
+            video("same page duplicate"),
+            ...Array.from({ length: 98 }, () => ({})),
+            video("later page duplicate")
+          ],
+          complete: true
+        })
+      )
+    );
+    expect(missing.output?.value).toMatchObject({ accepted: 0, withdrawn: 1, failed: 101 });
+    expect(await search("zqrenewedx")).not.toContain("abcDEF_12-3");
+    await ingest("zqagainx");
+    const withdrawal = await run.call("withdraw", { itemIds: [itemId] });
+    expect(withdrawal.result).toMatchObject({ status: "done", output: { withdrawn: 1 } });
+    expect(await search("zqagainx")).not.toContain("abcDEF_12-3");
+  });
+
   it("takes a dataset in one Operation Run, every item indexed or failed, one bad item failing alone", async () => {
     const w = await world();
     const run = await w.startRun();
@@ -224,13 +334,14 @@ describe("a Workflow puts documents into a Knowledge Base (KBW-1)", { timeout: 6
     const second = await w.startRun();
     const rows: unknown[] = Array.from({ length: ITEMS }, (_, n) => item(n));
     rows[5] = { ...item(5, "2"), originLink: "ftp://dms.example.test/doc-5" };
+    rows[6] = { ...item(6, "2"), youtube: null };
     const pass = await settle(
       w,
       operationRunOf(
         await second.call("ingest", { dataset: await second.dataset(rows), complete: true })
       )
     );
-    expect(pass.output?.value).toMatchObject({ failed: 1, withdrawn: 0 });
+    expect(pass.output?.value).toMatchObject({ failed: 2, withdrawn: 0 });
     await second.end("done");
     await settlePasses(w);
     expect(await w.states()).toEqual({ fetched: ITEMS });
