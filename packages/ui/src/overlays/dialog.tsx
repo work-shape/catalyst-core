@@ -65,8 +65,37 @@ function hasOverlayOutside(dialog: HTMLDialogElement): boolean {
 /** An overlay that is open inside the dialog: Escape closes it before the dialog. */
 const OPEN_OVERLAY_INSIDE = '[data-catalyst-overlays] [data-state]:not([data-state="closed"])';
 
-const TABBABLE =
-  'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
+const TABBABLE = [
+  "a[href]",
+  "button",
+  "input",
+  "select",
+  "textarea",
+  "summary",
+  "iframe",
+  "audio[controls]",
+  "video[controls]",
+  "[tabindex]",
+  '[contenteditable]:not([contenteditable="false"])'
+].join(", ");
+
+/** Whether the element is drawn: not hidden by `display`, `visibility` or `content-visibility`. */
+function shown(element: HTMLElement): boolean {
+  return typeof element.checkVisibility === "function"
+    ? element.checkVisibility({ visibilityProperty: true })
+    : element.getClientRects().length > 0;
+}
+
+/** Of a named group of radio buttons Tab reaches only the chosen one, where one is chosen. */
+function skippedRadio(dialog: HTMLDialogElement, element: HTMLElement): boolean {
+  return (
+    element instanceof HTMLInputElement &&
+    element.type === "radio" &&
+    element.name !== "" &&
+    !element.checked &&
+    dialog.querySelector(`input[type="radio"][name="${CSS.escape(element.name)}"]:checked`) !== null
+  );
+}
 
 /** The controls of the dialog Tab reaches, in their order, leaving out its overlays. */
 function tabbablesOf(dialog: HTMLDialogElement): HTMLElement[] {
@@ -75,32 +104,30 @@ function tabbablesOf(dialog: HTMLDialogElement): HTMLElement[] {
       element.tabIndex >= 0 &&
       !element.matches(":disabled") &&
       element.closest("[hidden], [inert], [data-catalyst-overlays]") === null &&
-      // Of a group of radio buttons Tab reaches only the chosen one, where one is chosen.
-      !(
-        element instanceof HTMLInputElement &&
-        element.type === "radio" &&
-        !element.checked &&
-        dialog.querySelector(`input[type="radio"][name="${CSS.escape(element.name)}"]:checked`)
-      ) &&
-      (typeof element.checkVisibility !== "function" || element.checkVisibility())
+      !skippedRadio(dialog, element) &&
+      shown(element)
   );
 }
 
 /**
  * Tab on the dialog's last control goes back to its first one, Shift+Tab on the first to the
  * last: the browser's own modal dialog lets the focus leave to the page's frame for a step.
+ * The order is read from the page, so the step is taken from the browser only once the focus
+ * has moved, and a dialog with a single control is left alone: a part the reading misses, such
+ * as a body that scrolls, stays reachable.
  */
 function keepTabInside(dialog: HTMLDialogElement, event: KeyboardEvent): void {
   if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.isComposing) return;
   const tabbables = tabbablesOf(dialog);
   const first = tabbables[0];
   const last = tabbables.at(-1);
-  if (first === undefined || last === undefined) return;
+  if (first === undefined || last === undefined || first === last) return;
   const focus = document.activeElement;
-  if (event.shiftKey ? focus === first || focus === dialog : focus === last) {
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus();
-  }
+  if (!(event.shiftKey ? focus === first || focus === dialog : focus === last)) return;
+  const target = event.shiftKey ? last : first;
+  target.focus();
+  if (document.activeElement === target) event.preventDefault();
 }
 
 /**
