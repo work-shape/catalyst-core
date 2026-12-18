@@ -107,7 +107,13 @@ export interface KnowledgeSources {
     signal: AbortSignal
   ): Promise<KnowledgeSourceItemsOutput>;
   locate(id: string, itemId: string, signal: AbortSignal): Promise<KnowledgeLocateOutput>;
-  syncedDocumentIds(id: string, ids: string[], signal: AbortSignal): Promise<string[]>;
+  /** Visible documents to fetch again from a Connection or reindex from a retained copy. */
+  retryDocumentIds(
+    id: string,
+    name: string,
+    ids: readonly string[],
+    signal: AbortSignal
+  ): Promise<{ synced: string[]; independent: string[] }>;
   /** Records the pass and queues it; its Operation Run ends when every item has ended. */
   ingest(call: KnowledgeIngestCall, signal: AbortSignal): Promise<void>;
   /**

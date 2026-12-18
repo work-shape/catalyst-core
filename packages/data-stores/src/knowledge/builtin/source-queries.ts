@@ -25,6 +25,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { discardUnusableKnowledgeExtraction } from "../index-extraction";
 import type { DataStoreRuntime } from "../../runtime";
+import { visibleSourceRows } from "./source-visibility";
 import { createSourceStore, syncResult } from "./source-store";
 import { enqueueSourceSync, sourceSyncStarted } from "./source-lifecycle";
 import { startIngest, withdrawWorkflowItems } from "./ingest";
@@ -388,20 +389,15 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
         });
       });
     },
-    async syncedDocumentIds(id: string, ids: string[], signal: AbortSignal) {
-      return store(id, signal).change(async (sql) =>
-        z
-          .array(z.object({ id: z.string() }))
-          .parse(
-            await sql.run(
-              // A Workflow-fed document keeps its copy, so it is indexed again like a file added
-              // by hand; there is no source to fetch it from (KBW-1).
-              "select d.id from catalyst_kb.documents d join catalyst_kb.source_items i on i.id=d.source_item_id where d.id=any($1::text[]) and i.source_id not like 'workflow:%'",
-              [ids]
-            )
-          )
-          .map((row) => row.id)
-      );
+    async retryDocumentIds(id, name, ids, signal) {
+      const rows = await visibleSourceRows(runtime, id, name, ids, store(id, signal).change);
+      const synced: string[] = [];
+      const independent: string[] = [];
+      for (const row of rows) {
+        if (row.connection_source_id === null) independent.push(row.id);
+        else synced.push(row.id);
+      }
+      return { synced, independent };
     },
     async release(id, input, signal) {
       return store(id, signal).change(async (sql) => {

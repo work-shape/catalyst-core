@@ -184,47 +184,39 @@ export function retryDocumentsOperation(
     timeoutMs: RETRY_TIMEOUT_MS,
     async execute(input, context) {
       const parsed = knowledgeRetryInputSchema.parse(input);
-      if ("source" in parsed && parsed.source.startsWith("workflow:"))
-        return releaseRemoved(runtime, knowledgeBase, parsed, context);
       const definitions = knowledgeBase.definition?.sources ?? [];
-      if ("source" in parsed && !definitions.some((source) => source.id === parsed.source))
-        throw new AppError("NOT_FOUND", "The Knowledge Base source is not available");
-      let sourceQueued = 0;
-      if (runtime.sources)
-        for (const source of definitions) {
-          if ("source" in parsed && parsed.source !== source.id) continue;
-          sourceQueued += await runtime.sources.retry(
+      const signal = context.runtime.signal ?? new AbortController().signal;
+      const retrySource = (sourceId: string, selection: KnowledgeRetryInput) =>
+        runtime.sources?.retry(
+          knowledgeBase.assetId,
+          selection,
+          { ...initialSyncIds(knowledgeBase.assetId, sourceId), operationRunId: context.runId },
+          signal,
+          files
+        ) ?? 0;
+      if ("source" in parsed) {
+        if (parsed.source.startsWith("workflow:"))
+          return releaseRemoved(runtime, knowledgeBase, parsed, context);
+        if (!definitions.some((source) => source.id === parsed.source))
+          throw new AppError("NOT_FOUND", "The Knowledge Base source is not available");
+        return { queued: await retrySource(parsed.source, parsed) };
+      }
+
+      // Resolve visibility before a retry can queue a fetch or reset failed content.
+      const { synced, independent } = runtime.sources
+        ? await runtime.sources.retryDocumentIds(
             knowledgeBase.assetId,
-            parsed,
-            { ...initialSyncIds(knowledgeBase.assetId, source.id), operationRunId: context.runId },
-            context.runtime.signal ?? new AbortController().signal,
-            files
-          );
-        }
-      if (!("documentIds" in parsed)) return { queued: sourceQueued };
-      const synced = runtime.sources
-        ? new Set(
-            await runtime.sources.syncedDocumentIds(
-              knowledgeBase.assetId,
-              parsed.documentIds,
-              context.runtime.signal ?? new AbortController().signal
-            )
+            knowledgeBase.name,
+            parsed.documentIds,
+            signal
           )
-        : new Set<string>();
-      const syncedDocuments = await knowledgeBase.store.retryDocuments(
-        [...synced],
-        context.runtime.signal
-      );
-      const named = [...new Set(parsed.documentIds)].filter((id) => !synced.has(id));
-      if (!named.length)
-        return {
-          documents: syncedDocuments.map(({ id, state }) => ({ id, state })),
-          queued: sourceQueued
-        };
-      const failed = await knowledgeBase.store.failedContents(
-        named,
-        context.runtime.signal ?? new AbortController().signal
-      );
+        : { synced: [], independent: [...new Set(parsed.documentIds)] };
+      let sourceQueued = 0;
+      if (synced.length)
+        for (const source of definitions)
+          sourceQueued += await retrySource(source.id, { documentIds: synced });
+      const syncedDocuments = await knowledgeBase.store.retryDocuments(synced, signal);
+      const failed = await knowledgeBase.store.failedContents(independent, signal);
       for (const content of failed) {
         if (!KNOWLEDGE_EXTRACTED_FORMATS.some((format) => format === content.format)) continue;
         await discardUnusableKnowledgeExtraction(files, {
@@ -232,11 +224,8 @@ export function retryDocumentsOperation(
           contentSha256: content.contentSha256
         });
       }
-      const documents = await knowledgeBase.store.retryDocuments(
-        named,
-        context.runtime.signal ?? new AbortController().signal
-      );
-      if (documents.length === 0) {
+      const documents = await knowledgeBase.store.retryDocuments(independent, signal);
+      if (documents.length === 0 && syncedDocuments.length === 0) {
         throw new AppError(
           "NOT_FOUND",
           `None of the named documents is in Knowledge Base '${knowledgeBase.name}'.`,

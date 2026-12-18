@@ -135,7 +135,7 @@ describe("YouTube captions through the sync engine", () => {
     }
   }, 120_000);
 
-  it("hides only captions while connection.use is revoked and restores them without a sync", async () => {
+  async function playlistWithIndependentDocuments() {
     const { world, search } = await playlist(true);
     const upload = await world.instance.api.call("knowledge_bases.upload_file", {
       params: { knowledgeBase: "sync-test" },
@@ -179,11 +179,61 @@ describe("YouTube captions through the sync engine", () => {
       });
       expect(result.statusCode, result.body).toBe(200);
       return result.json<{
-        documents: { fileName: string }[];
+        documents: { id: string; fileName: string }[];
         summary?: { count: number; lastIngestedAt?: string };
         nextCursor?: string;
       }>();
     }
+    async function revoke() {
+      const [grant] =
+        await world.platform`delete from permission_grants where action='connection.use' and holder_id in
+        (select id from service_principals where owner_kind='knowledge_base' and owner_asset_id=${world.record.id}) returning *`;
+      return required(grant);
+    }
+    return { world, listing, revoke, names, before, uploadedAt, captionedAt };
+  }
+
+  it("treats a revoked caption id as unknown on retry and still retries uploads and Workflow documents", async () => {
+    const { world, listing, revoke } = await playlistWithIndependentDocuments();
+    const { documents } = await listing(5);
+    const caption = required(documents.find((doc) => doc.fileName.includes(A))).id;
+    const upload = required(documents.find((doc) => doc.fileName === "notes.txt")).id;
+    await world.sql`update catalyst_kb.contents set state='failed', failure_code='knowledge_index_failed'`;
+    await revoke();
+    const retry = (documentIds: string[]) =>
+      world.instance.api.call("knowledge_bases.retry_documents", {
+        params: { knowledgeBase: "sync-test" },
+        headers: { "x-correlation-id": "retry-by-id" },
+        payload: { documentIds }
+      });
+    const captionState = () =>
+      world.sql`select c.state, c.failure_code, i.state as item_state, i.attempts, i.enqueued_run_id
+        from catalyst_kb.documents d join catalyst_kb.contents c on c.sha256=d.content_sha256
+        join catalyst_kb.source_items i on i.id=d.source_item_id where d.id=${caption}`;
+    const before = await captionState();
+    expect(before).toMatchObject([{ state: "failed", item_state: "fetched" }]);
+    const unknown = await retry(["kbdoc_unknown"]);
+    expect(unknown.statusCode).toBe(404);
+    const hidden = await retry([caption]);
+    expect.soft(hidden.statusCode).toBe(unknown.statusCode);
+    expect.soft(hidden.json()).toEqual(unknown.json());
+    expect.soft(await captionState()).toEqual(before);
+
+    const mixed = await retry([upload, caption, "report"]);
+    expect(mixed.statusCode, mixed.body).toBe(200);
+    expect(mixed.json()).toEqual({
+      documents: [
+        { id: upload, state: "pending" },
+        { id: "report", state: "pending" }
+      ],
+      queued: 2
+    });
+    expect(await captionState()).toEqual(before);
+  }, 120_000);
+
+  it("hides only captions while connection.use is revoked and restores them without a sync", async () => {
+    const { world, listing, revoke, names, before, uploadedAt, captionedAt } =
+      await playlistWithIndependentDocuments();
     async function expectIndependentDocuments() {
       const first = await listing(1);
       expect(first.documents).toMatchObject([{ fileName: "report.txt" }]);
@@ -193,13 +243,11 @@ describe("YouTube captions through the sync engine", () => {
       expect(second.nextCursor).toBeUndefined();
     }
 
-    const [grant] =
-      await world.platform`delete from permission_grants where action='connection.use' and holder_id in
-      (select id from service_principals where owner_kind='knowledge_base' and owner_asset_id=${world.record.id}) returning *`;
+    const grant = await revoke();
     expect(await names()).toEqual(["notes.txt"]);
     await expectIndependentDocuments();
 
-    await world.platform`insert into permission_grants ${world.platform(required(grant))}`;
+    await world.platform`insert into permission_grants ${world.platform(grant)}`;
     expect(await names()).toEqual(before);
     const restored = await listing(5);
     expect(restored.summary).toMatchObject({ count: 5, lastIngestedAt: captionedAt });

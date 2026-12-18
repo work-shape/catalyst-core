@@ -20,7 +20,8 @@ export async function visibleSourceDocumentIds(
   documentIds: readonly string[],
   read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
 ): Promise<Set<string>> {
-  return (await visibleSources(runtime, knowledgeBaseId, name, documentIds, read)).visible;
+  const rows = await visibleSourceRows(runtime, knowledgeBaseId, name, documentIds, read);
+  return new Set(rows.map((row) => row.id));
 }
 
 /**
@@ -58,15 +59,14 @@ const UTC_SECONDS = `'YYYY-MM-DD"T"HH24:MI:SS"Z"'`;
  * The visible documents, and the path and dates of each synced one, read with them so a search
  * touches the source's items once.
  */
-async function visibleSources(
+export async function visibleSourceRows(
   runtime: DataStoreRuntime,
   knowledgeBaseId: string,
   name: string,
   documentIds: readonly string[],
   read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
-): Promise<{ visible: Set<string>; facts: Map<string, SourceFacts> }> {
-  const none = { visible: new Set<string>(), facts: new Map<string, SourceFacts>() };
-  if (!documentIds.length) return none;
+) {
+  if (!documentIds.length) return [];
   const rows = await read(async (sql) =>
     z
       .array(
@@ -90,18 +90,7 @@ async function visibleSources(
   );
   const represented = new Set(rows.flatMap((row) => row.connection_source_id ?? []));
   const visibility = await createSourceVisibility(runtime, knowledgeBaseId, name, { represented });
-  const visible = new Set(rows.filter(visibility.visible).map((row) => row.id));
-  const facts = new Map(
-    rows.map((row) => [
-      row.id,
-      {
-        ...(row.path === null ? {} : { path: row.path }),
-        ...(row.stated_at === null ? {} : { statedAt: row.stated_at }),
-        ...(row.fetched_at === null ? {} : { retrievedAt: row.fetched_at })
-      }
-    ])
-  );
-  return { visible, facts };
+  return rows.filter(visibility.visible);
 }
 
 /** Resolve each Connection once per read. Search already knows which sources it represents.
@@ -179,18 +168,28 @@ export async function visibleSourceHits(
   answer: KnowledgeSearchAnswer,
   read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
 ): Promise<KnowledgeSearchAnswer> {
-  const { visible, facts } = await visibleSources(
+  const rows = await visibleSourceRows(
     runtime,
     knowledgeBaseId,
     name,
     answer.hits.map((hit) => hit.documentId),
     read
   );
+  const facts = new Map<string, SourceFacts>(
+    rows.map((row) => [
+      row.id,
+      {
+        ...(row.path === null ? {} : { path: row.path }),
+        ...(row.stated_at === null ? {} : { statedAt: row.stated_at }),
+        ...(row.fetched_at === null ? {} : { retrievedAt: row.fetched_at })
+      }
+    ])
+  );
   return {
     ...answer,
     hits: answer.hits.flatMap((hit) => {
-      if (!visible.has(hit.documentId)) return [];
-      return [{ ...hit, ...facts.get(hit.documentId) }];
+      const source = facts.get(hit.documentId);
+      return source ? [{ ...hit, ...source }] : [];
     })
   };
 }
