@@ -782,6 +782,73 @@ describe("source sync operations (KB 74, 75)", () => {
     const [run] = await world.sql`select id from catalyst_kb.sync_runs where state='running'`;
     await world.drain(String(required(run).id));
   });
+  it("does not restore a revoked Connection grant on a title-only publish", async () => {
+    const world = await setup();
+    const { stores } = world.instance;
+    const assetId = world.record.id;
+    const principal = required(
+      await stores.apiAccess.findServicePrincipalByOwner({
+        clientInstanceId,
+        owner: { kind: "knowledge_base", assetId }
+      })
+    );
+    const grants = () =>
+      stores.access.listGrants({
+        clientInstanceId,
+        holderKind: "service_principal",
+        holderId: principal.id,
+        action: "connection.use"
+      });
+    const grant = required((await grants())[0]);
+    await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
+    const access = createActorAccess(
+      { clientInstanceId, kind: "user", id: "publisher", roles: [], permissionRefs: [] },
+      {
+        holderActive: true,
+        grants: [
+          {
+            ...grant,
+            holderKind: "user",
+            holderId: "publisher",
+            action: "knowledge_base.publish",
+            scopeId: assetId
+          }
+        ]
+      }
+    );
+    expect(access.authorize("knowledge_base.publish", { assetId }).allowed).toBe(true);
+    expect(
+      access.authorizeTransfer("connection.use", { assetId: required(grant.scopeId) }).allowed
+    ).toBe(false);
+    const definition = required(
+      (
+        await stores.configAssets.getConfigAsset({
+          clientInstanceId,
+          kind: KNOWLEDGE_BASE_ASSET_KIND,
+          name: KB
+        })
+      )?.publishedConfig
+    );
+    await stores.transaction((tx) =>
+      world.knowledge.publish(tx, {
+        access,
+        actor: knowledgePublisher,
+        assetId,
+        revision: 3,
+        config: { ...definition, title: "Renamed" },
+        replaced: definition
+      })
+    );
+    expect(await grants()).toEqual([]);
+    const run = await world.sync();
+    await world.worker.runDue();
+    expect(await world.sql`select failure_code from catalyst_kb.sync_runs where id=${run}`).toEqual(
+      [{ failure_code: "knowledge_source_refused" }]
+    );
+    await world.publishSources([{ id: SOURCE, connection: "fixture", folders: ["folder"] }]);
+    expect(await grants()).toMatchObject([{ scopeId: grant.scopeId, effect: "allow" }]);
+  });
+
   it("creates the principal and grant in the publish transaction; a failed publish leaves neither, and removal revokes its source grants", async () => {
     const world = await setup();
     const definition = {

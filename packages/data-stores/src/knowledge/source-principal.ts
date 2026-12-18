@@ -67,11 +67,10 @@ export async function publishSourcePrincipal(
       const asset = await sourceConnection(stores, clientInstanceId, source.connection);
       // What the source reads decides whose Connection it uses: its Connection, folders and
       // patterns. A schedule changes when it reads, not what, so changing it alone lends nothing.
-      if (
-        !previous.some(
-          (old) => old.id === source.id && sourceBoundaryKey(old) === sourceBoundaryKey(source)
-        )
-      )
+      const lends = !previous.some(
+        (old) => old.id === source.id && sourceBoundaryKey(old) === sourceBoundaryKey(source)
+      );
+      if (lends)
         requireHeldRights(
           access,
           [
@@ -93,7 +92,7 @@ export async function publishSourcePrincipal(
           { reason: "document_source_unavailable" },
           { exposeMessage: true }
         );
-      return asset;
+      return { id: asset.id, lends };
     })
   );
   const owner = { kind: "knowledge_base", assetId };
@@ -120,6 +119,8 @@ export async function publishSourcePrincipal(
     )
       await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
   for (const connection of connections) {
+    // Only the publish that checked the right to lend may create or restore it.
+    if (!connection.lends) continue;
     const held = await stores.access.listGrants({
       clientInstanceId,
       holderKind: "service_principal",
