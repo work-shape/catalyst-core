@@ -76,7 +76,7 @@ export function createDocumentSourceOpener(
         response.close();
         const token = ctx.credentialFor(ctx.target)?.secret;
         if (!token) throw new DocumentSourceError("unauthorized", "An access token is required");
-        refreshed ??= open(ctx.signal, token);
+        refreshed ??= open(signal, token);
         return resend(refreshed);
       };
     }

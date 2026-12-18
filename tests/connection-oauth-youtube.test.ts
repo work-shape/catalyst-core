@@ -30,6 +30,7 @@ vi.mock("@work-shape/catalyst-connections", async (importOriginal) => {
         transport: async (request) => {
           requests++;
           signals.push(request.signal);
+          request.signal.throwIfAborted();
           const token = /^Bearer (\S+)$/u.exec(request.headers.authorization ?? "")?.[1];
           if (world.oauth.accepts("rest", token)) return api.transport(request);
           await refusals?.arrive();
@@ -201,6 +202,34 @@ it("uses the adapter context for the refused request and each retry signal", asy
   expect(signals[0]).toBe(first);
   expect(signals[1]).toBe(first);
   expect(signals[2]).toBe(second);
+});
+
+it("keeps the refresh usable when the first caller aborts during token exchange", async () => {
+  const open = await signIn("interrupted", 3600);
+  const { capability, context } = await open();
+  const first = new AbortController();
+  const second = new AbortController().signal;
+  const before = world.oauth.counts().refreshToken;
+  world.oauth.expireAccessTokens();
+  // Abort as the provider handles the refresh, before it returns the new access token.
+  const controls = world.oauth.controls;
+  const original = required(Object.getOwnPropertyDescriptor(controls, "refuseRefresh"));
+  Object.defineProperty(controls, "refuseRefresh", {
+    get() {
+      first.abort();
+      return false;
+    }
+  });
+  try {
+    await expect(capability.list(playlist, { ...context, signal: first.signal })).rejects.toThrow();
+    expect(first.signal.aborted).toBe(true);
+    const page = await capability.list(playlist, { ...context, signal: second });
+    expect(page.items).toEqual([]);
+    expect(signals.at(-1)).toBe(second);
+    expect(world.oauth.counts().refreshToken - before).toBe(1);
+  } finally {
+    Object.defineProperty(controls, "refuseRefresh", original);
+  }
 });
 
 it("shares one refresh across concurrent fetches with an expired token", async () => {
