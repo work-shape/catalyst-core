@@ -83,3 +83,6 @@ export function createYouTubeConnectorType(
     }
   };
 }
+
+export { youtubeTarget };
+export * from "./synthetic";

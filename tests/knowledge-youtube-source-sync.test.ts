@@ -167,7 +167,7 @@ describe("YouTube captions through the sync engine", () => {
   it("retries page two after videos.list fails, withdraws a private video and confirms a removal above 20%", async () => {
     const { world, search, fixture } = await playlist(false, playlistFixture([A, C, B], 1));
     fixture.resetCalls();
-    fixture.video(A).text = "revised";
+    fixture.video(A).text = `quartz revised ${A}`;
     fixture.video(A).caption = "false";
     fixture.videos.delete(B);
     fixture.video(C).privacy = "private";
