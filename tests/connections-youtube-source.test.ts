@@ -426,12 +426,13 @@ describe("YouTube document source", () => {
   });
 
   it("downloads a delayed fetch under the listing's epoch after rollover", async () => {
-    const { source, item, advanceDays, fetch, calls, resetCalls } = await listed();
+    const { source, item, advanceDays, fetch, calls, resetCalls, quota } = await listed();
     advanceDays(30);
     expect((await source.list({ boundary }, context)).items[0]?.version).not.toBe(item.version);
     resetCalls();
     expect(await fetch()).toContain(`quartz original ${A}`);
     expect(calls).toEqual({ playlistItems: 1, videos: 1, captions: 1, downloads: 1 });
+    expect(quota()).toBe(252);
   });
 
   it("preserves cue times and rechecks access, membership and version before downloading", async () => {
