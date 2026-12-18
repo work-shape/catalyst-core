@@ -103,8 +103,7 @@ export function playlistFixture(ids = [A, C, B], pageSize = 50) {
         items: [
           {
             id,
-            etag: video(id).text === "original" ? "original" : "new",
-            snippet: { videoId: id, status: "serving", lastUpdated: "2026-01-02T00:00:00Z" }
+            snippet: { videoId: id, status: "serving" }
           }
         ]
       });

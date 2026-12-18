@@ -380,8 +380,7 @@ describe("YouTube document source", () => {
   function track(id: string, trackKind = "standard") {
     return {
       id,
-      etag: id,
-      snippet: { videoId: A, trackKind, status: "serving", lastUpdated: "2026-01-02T00:00:00Z" }
+      snippet: { videoId: A, trackKind, status: "serving" }
     };
   }
 
