@@ -163,25 +163,56 @@ it("rolls back when an unawaited next fails during cursor cleanup", async () => 
   expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
 });
 
-it("preserves the SQLSTATE when closing a suspended cursor fails after work", async () => {
+async function* failingCursorClose() {
+  try {
+    yield [];
+  } finally {
+    throw { code: "34000", message: "private cursor name" };
+  }
+}
+
+it("reports rollback and preserves the SQLSTATE when closing a suspended cursor fails", async () => {
   const { executor, cursor, run } = fixture();
-  cursor.mockImplementationOnce(async function* () {
-    try {
-      yield [];
-    } finally {
-      throw { code: "34000", message: "private cursor name" };
-    }
-  });
+  cursor.mockImplementationOnce(failingCursorClose);
   const result = executor.change(target, async (change) => {
     await change.batches("select 1")[Symbol.asyncIterator]().next();
   });
   await expect(result).rejects.toMatchObject({
     kind: "failed",
     sqlState: "34000",
-    message: "The query failed."
+    message: "The query failed.",
+    changeRolledBack: true
   });
-  await expect(result).rejects.not.toHaveProperty("changeRolledBack");
   expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
+});
+
+it("settles pending statements and keeps the first failure when cursor close fails", async () => {
+  const { executor, cursor, run, script } = fixture();
+  cursor.mockImplementationOnce(failingCursorClose);
+  let callsAtSettlement: number | undefined;
+  script.mockImplementationOnce(async () => {
+    await setImmediate();
+    callsAtSettlement = run.mock.calls.length;
+  });
+  const result = executor.change(target, async (change) => {
+    await change.run("select $1", invalidParameters).catch(() => undefined);
+    void change.script("select 1").catch(() => undefined);
+    await change.batches("select 2")[Symbol.asyncIterator]().next();
+  });
+  await expect(result).rejects.toMatchObject(refusedParameter);
+  expect(callsAtSettlement).toBe(0);
+  expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
+});
+
+it("propagates a cursor close failure with transaction: false", async () => {
+  const { executor, cursor, run } = fixture();
+  cursor.mockImplementationOnce(failingCursorClose);
+  const result = executor.change({ ...target, transaction: false }, async (change) => {
+    await change.batches("select 1")[Symbol.asyncIterator]().next();
+  });
+  await expect(result).rejects.toMatchObject({ kind: "failed", sqlState: "34000" });
+  await expect(result).rejects.not.toHaveProperty("changeRolledBack");
+  expect(run.mock.calls).toEqual([["discard all"]]);
 });
 
 it("rolls back when an unawaited chain issues a second statement after work ends", async () => {

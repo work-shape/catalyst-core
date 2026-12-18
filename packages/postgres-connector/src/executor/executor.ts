@@ -438,7 +438,12 @@ async function withChangeStatements<T>(
   } finally {
     ended = true;
     // A caller using next() directly may leave the cursor suspended at a yield.
-    await openCursor?.return();
+    try {
+      await openCursor?.return();
+    } catch (error) {
+      if (!transactional) throw error;
+      rememberFailure(error);
+    }
     if (pending.size) await Promise.allSettled(pending);
   }
   // PostgreSQL accepts COMMIT on an aborted transaction as a rollback.
@@ -525,7 +530,8 @@ async function transacted<T>(
   // A connection that read too much is closed, and asking it again would open another.
   if (connection.readLimitPassed) {
     if (outcome.ok && shape.onSuccess === "commit") {
-      outcome = { ok: false, error: new ChangeRolledBack(new PostgresExecutorError("failed")) };
+      // guarded supplies the read-limit error.
+      outcome = { ok: false, error: new ChangeRolledBack(undefined) };
     }
     return { outcome, clean: false };
   }

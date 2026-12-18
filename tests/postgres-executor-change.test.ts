@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import {
   createPostgresExecutor,
@@ -260,6 +260,38 @@ describe("a change through the Postgres executor", () => {
     });
     const cursor = await reading;
     expect((await cursor.next()).done).toBe(true);
+  });
+
+  it("changeWhole reports rollback when closing a suspended cursor fails after an insert", async () => {
+    const before = await visits();
+    const { PostgresConnection } = await vi.importActual<
+      typeof import("../packages/postgres-connector/src/executor/pool")
+    >("../packages/postgres-connector/src/executor/pool");
+    const { cursor } = PostgresConnection.prototype;
+    const spy = vi.spyOn(PostgresConnection.prototype, "cursor");
+    onTestFinished(() => spy.mockRestore());
+    spy.mockImplementationOnce(async function* (
+      this: InstanceType<typeof PostgresConnection>,
+      ...args
+    ) {
+      try {
+        yield* cursor.call(this, ...args);
+      } finally {
+        throw { code: "34000" };
+      }
+    });
+    const writing = changeWhole(
+      { runtime: { server: { executor: calls() } } },
+      asWriter(),
+      async (sql) => {
+        await sql.run("insert into reporting.visits (note) values ('lost')");
+        await sql.batches("select generate_series(1, 2)", [], 1)[Symbol.asyncIterator]().next();
+        return {};
+      }
+    );
+
+    expect(await failure(writing)).toMatchObject({ sqlState: "34000", changeRolledBack: true });
+    expect(await visits()).toEqual(before);
   });
 
   it("cancels a change when aborted between batches", async () => {

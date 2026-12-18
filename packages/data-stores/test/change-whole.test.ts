@@ -41,8 +41,8 @@ it("changeWhole keeps the outcome unknown when commit fails", async () => {
   await expect(failAfterWork(failure)).rejects.toBeInstanceOf(CommitOutcomeUnknown);
 });
 
-it("changeWhole keeps a cursor close failure as the cause of an unknown outcome", async () => {
-  const failure = new PostgresExecutorError("failed", "34000");
+it("changeWhole sets the fake executor's error as the cause of CommitOutcomeUnknown", async () => {
+  const failure = new PostgresExecutorError("failed");
   const result = failAfterWork(failure);
   await expect(result).rejects.toBeInstanceOf(CommitOutcomeUnknown);
   await expect(result).rejects.toHaveProperty("cause", failure);
