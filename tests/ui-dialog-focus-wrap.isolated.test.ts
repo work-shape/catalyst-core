@@ -123,3 +123,18 @@ it("leaves a dialog with a single control to the browser, so a body that scrolls
   expect(press(close, false).defaultPrevented).toBe(false);
   expect(press(close, true).defaultPrevented).toBe(false);
 });
+
+it("counts editable text without a tabindex as a control Tab reaches", async () => {
+  const dialog = await mount([
+    createElement("button", { key: "before", type: "button", "data-before": "" }, "Insert"),
+    createElement("div", { key: "text", contentEditable: true, "data-text": "" }, "Hello")
+  ]);
+  const before = required(dialog.querySelector<HTMLElement>("[data-before]"));
+  const text = required(dialog.querySelector<HTMLElement>("[data-text]"));
+  const close = required(dialog.querySelector<HTMLElement>('[aria-label="Close"]'));
+  before.focus();
+  expect(press(before, false).defaultPrevented).toBe(false);
+  close.focus();
+  expect(press(close, true).defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(text);
+});

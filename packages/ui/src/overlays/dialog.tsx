@@ -97,11 +97,24 @@ function skippedRadio(dialog: HTMLDialogElement, element: HTMLElement): boolean 
   );
 }
 
+/**
+ * Where Tab stands on the element. Browsers report -1 for editable text, media controls and
+ * frames without a `tabindex`, though Tab reaches them.
+ */
+function tabIndexOf(element: HTMLElement): number {
+  if (element.hasAttribute("tabindex")) return element.tabIndex;
+  return element.isContentEditable ||
+    element instanceof HTMLMediaElement ||
+    element instanceof HTMLIFrameElement
+    ? 0
+    : element.tabIndex;
+}
+
 /** The controls of the dialog Tab reaches, in their order, leaving out its overlays. */
 function tabbablesOf(dialog: HTMLDialogElement): HTMLElement[] {
   return [...dialog.querySelectorAll<HTMLElement>(TABBABLE)].filter(
     (element) =>
-      element.tabIndex >= 0 &&
+      tabIndexOf(element) >= 0 &&
       !element.matches(":disabled") &&
       element.closest("[hidden], [inert], [data-catalyst-overlays]") === null &&
       !skippedRadio(dialog, element) &&
@@ -127,7 +140,8 @@ function keepTabInside(dialog: HTMLDialogElement, event: KeyboardEvent): void {
   if (!(event.shiftKey ? focus === first || focus === dialog : focus === last)) return;
   const target = event.shiftKey ? last : first;
   target.focus();
-  if (document.activeElement === target) event.preventDefault();
+  // A group such as tabs hands the focus on to its chosen item, which counts as moved.
+  if (target.contains(document.activeElement)) event.preventDefault();
 }
 
 /**
