@@ -263,7 +263,7 @@ describe("publish-triggered initial sync", () => {
   const added = { ...keep, id: "new-source" };
 
   const jobState = (world: Awaited<ReturnType<typeof setup>>) => world.platform`
-    select j.status, j.attempts, j.error_code, j.run_after > now() as delayed,
+    select j.status, j.attempts, j.error_code, j.error_message, j.run_after > now() as delayed,
       o.status as operation, o.error->>'code' as code
     from platform_jobs j join operation_runs o on o.id = j.payload->>'operationRunId'
     where j.kind = 'knowledge_base.sync'`;
@@ -375,6 +375,33 @@ describe("publish-triggered initial sync", () => {
     expect(world.openSource).not.toHaveBeenCalled();
     expect(await jobState(world)).toMatchObject([
       { status: "failed", attempts: 1, operation: "failed", code: "knowledge_source_unreachable" }
+    ]);
+  });
+
+  it("fails the sync and Operation Run after an hour without a store outcome", async () => {
+    const world = await setup();
+    await world.publishSources([keep], { name: "stalled-store" });
+    await world.platform`update platform_jobs set status = 'dead', error_code = 'EXHAUSTED_HANDLER_FAILED'
+      where kind = 'data_store.provision' and status = 'queued'`;
+    await world.platform`update platform_jobs set created_at = now() - interval '59 minutes'
+      where kind = 'knowledge_base.sync'`;
+    await world.worker.runDue();
+    expect(await jobState(world)).toMatchObject([
+      { status: "queued", attempts: 0, delayed: true, operation: "running" }
+    ]);
+
+    await world.platform`update platform_jobs set created_at = now() - interval '1 hour', run_after = now()
+      where kind = 'knowledge_base.sync'`;
+    await world.worker.runDue();
+    expect(world.openSource).not.toHaveBeenCalled();
+    expect(await jobState(world)).toMatchObject([
+      {
+        status: "failed",
+        attempts: 1,
+        error_message: "Timed out waiting for the Knowledge Base source store",
+        operation: "failed",
+        code: "knowledge_source_unreachable"
+      }
     ]);
   });
 
