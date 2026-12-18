@@ -65,6 +65,44 @@ function hasOverlayOutside(dialog: HTMLDialogElement): boolean {
 /** An overlay that is open inside the dialog: Escape closes it before the dialog. */
 const OPEN_OVERLAY_INSIDE = '[data-catalyst-overlays] [data-state]:not([data-state="closed"])';
 
+const TABBABLE =
+  'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
+
+/** The controls of the dialog Tab reaches, in their order, leaving out its overlays. */
+function tabbablesOf(dialog: HTMLDialogElement): HTMLElement[] {
+  return [...dialog.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(":disabled") &&
+      element.closest("[hidden], [inert], [data-catalyst-overlays]") === null &&
+      // Of a group of radio buttons Tab reaches only the chosen one, where one is chosen.
+      !(
+        element instanceof HTMLInputElement &&
+        element.type === "radio" &&
+        !element.checked &&
+        dialog.querySelector(`input[type="radio"][name="${CSS.escape(element.name)}"]:checked`)
+      ) &&
+      (typeof element.checkVisibility !== "function" || element.checkVisibility())
+  );
+}
+
+/**
+ * Tab on the dialog's last control goes back to its first one, Shift+Tab on the first to the
+ * last: the browser's own modal dialog lets the focus leave to the page's frame for a step.
+ */
+function keepTabInside(dialog: HTMLDialogElement, event: KeyboardEvent): void {
+  if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+  const tabbables = tabbablesOf(dialog);
+  const first = tabbables[0];
+  const last = tabbables.at(-1);
+  if (first === undefined || last === undefined) return;
+  const focus = document.activeElement;
+  if (event.shiftKey ? focus === first || focus === dialog : focus === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 /**
  * The modal layer `Dialog` and `CommandPalette` stand on: the browser's own `dialog` element,
  * opened as a modal. It holds the focus, closes on Escape and on a press on the backdrop, and
@@ -195,6 +233,11 @@ export function ModalSurface({
         }
         cancelledRef.current = true;
         onClose();
+      }}
+      onKeyDown={(event) => {
+        // A key in an overlay opened inside, such as a menu, is the overlay's to handle.
+        if (event.defaultPrevented || openSurfaces.at(-1) !== event.currentTarget) return;
+        keepTabInside(event.currentTarget, event.nativeEvent);
       }}
       onPointerDown={(event) => {
         pointerStartedOnBackdropRef.current = event.target === dialogRef.current;

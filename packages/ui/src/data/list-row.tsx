@@ -29,6 +29,12 @@ export interface ListRowProps extends Omit<HTMLAttributes<HTMLLIElement>, "title
   chips?: ReactNode;
   /** When it last changed, at the row's end. */
   time?: ReactNode;
+  /**
+   * In a narrow window the time goes under the status line instead of taking a column of its
+   * own, so a long title keeps the row's width. For a row whose title must stay readable on a
+   * phone, such as a file name.
+   */
+  timeWraps?: boolean;
   /** The overflow menu's button or another action. It is not part of what opens the row. */
   actions?: ReactNode;
   /** Keeps `actions` visible. Otherwise they show while the row is hovered or holds the focus. */
@@ -72,6 +78,7 @@ export function ListRow({
   descriptionLeading,
   chips,
   time,
+  timeWraps = false,
   actions,
   actionsVisible = false,
   below,
@@ -92,6 +99,45 @@ export function ListRow({
     rowHeights[size],
     interactive && "focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-50"
   );
+  const wrapsTime = timeWraps && time !== undefined;
+  const text = (
+    <span className={cn("grid min-w-0", wrapsTime ? "sm:flex-1" : "flex-1")}>
+      {/* The title comes first: chips that do not fit beside it go to the line below. */}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        {/* A long title takes a second line, is then cut and reads whole on hover. */}
+        <span
+          className={cn("line-clamp-2 max-w-full wrap-anywhere", selected && "font-medium")}
+          title={typeof title === "string" ? title : undefined}
+        >
+          {title}
+        </span>
+        {chips}
+      </span>
+      {description === undefined ? null : descriptionLeading === undefined ? (
+        <span
+          className={cn(
+            "text-caption text-muted-foreground",
+            descriptionWraps === "always"
+              ? "break-words"
+              : descriptionWraps
+                ? "sm:truncate"
+                : "truncate"
+          )}
+        >
+          {description}
+        </span>
+      ) : (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex shrink-0 items-center">{descriptionLeading}</span>
+          <span className="truncate text-caption text-muted-foreground">{description}</span>
+        </span>
+      )}
+    </span>
+  );
+  const timeLine =
+    time === undefined ? null : (
+      <span className="shrink-0 text-caption whitespace-nowrap text-muted-foreground">{time}</span>
+    );
   const main = (
     <>
       {expandable ? (
@@ -101,42 +147,17 @@ export function ListRow({
         />
       ) : null}
       {leading === undefined ? null : <span className="flex shrink-0 items-center">{leading}</span>}
-      <span className="grid min-w-0 flex-1">
-        {/* The title comes first: chips that do not fit beside it go to the line below. */}
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          {/* A long title takes a second line, is then cut and reads whole on hover. */}
-          <span
-            className={cn("line-clamp-2 max-w-full wrap-anywhere", selected && "font-medium")}
-            title={typeof title === "string" ? title : undefined}
-          >
-            {title}
-          </span>
-          {chips}
+      {wrapsTime ? (
+        // Narrow: the time is a line under the status line. Wider: a column at the end, as without.
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+          {text}
+          {timeLine}
         </span>
-        {description === undefined ? null : descriptionLeading === undefined ? (
-          <span
-            className={cn(
-              "text-caption text-muted-foreground",
-              descriptionWraps === "always"
-                ? "break-words"
-                : descriptionWraps
-                  ? "sm:truncate"
-                  : "truncate"
-            )}
-          >
-            {description}
-          </span>
-        ) : (
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className="flex shrink-0 items-center">{descriptionLeading}</span>
-            <span className="truncate text-caption text-muted-foreground">{description}</span>
-          </span>
-        )}
-      </span>
-      {time === undefined ? null : (
-        <span className="shrink-0 text-caption whitespace-nowrap text-muted-foreground">
-          {time}
-        </span>
+      ) : (
+        <>
+          {text}
+          {timeLine}
+        </>
       )}
     </>
   );

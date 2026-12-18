@@ -7,7 +7,6 @@ import {
   Dialog,
   Field,
   FormNotice,
-  IconButton,
   IconTile,
   Textarea
 } from "@work-shape/catalyst-ui";
@@ -55,10 +54,17 @@ export function ChoiceCard({
         <span className="text-label">{title}</span>
         <span className="text-caption text-muted-foreground">{text}</span>
       </div>
+      {/* A plain button: a tooltip would repeat the title beside it and, with the focus on a
+          phone, cover it. The target names it by the title. */}
       <CardTarget label={title}>
-        <IconButton label={title} onClick={onChoose}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground"
+          onClick={onChoose}
+        >
           <ChevronRight aria-hidden="true" />
-        </IconButton>
+        </Button>
       </CardTarget>
     </Card>
   );

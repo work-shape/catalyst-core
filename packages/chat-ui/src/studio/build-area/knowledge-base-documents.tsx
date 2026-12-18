@@ -692,13 +692,16 @@ function DocumentRow({
         </>
       }
       time={formatMomentShort(document.addedAt, locale)}
+      // On a phone the date goes under the facts, so the file name keeps the row's width.
+      timeWraps
       // What a failed document needs stays in view; the rest shows with the pointer or the focus.
       actionsVisible={document.state === "failed"}
       actions={
-        // Every row keeps a slot three icons wide (open, link, remove: the most a ready row has),
-        // so the dates of all rows stand in one column whatever actions a row has.
+        // From a tablet's width every row keeps a slot three icons wide (open, link, remove: the
+        // most a ready row has), so the dates of all rows stand in one column whatever actions a
+        // row has. On a phone the dates stand under the names, and the slot takes only its icons.
         <span
-          className="flex min-w-[calc(var(--spacing-control-md)*3+0.5rem)] items-center justify-end gap-1"
+          className="flex items-center justify-end gap-1 sm:min-w-[calc(var(--spacing-control-md)*3+0.5rem)]"
           data-knowledge-document-actions=""
         >
           {origin ? (
