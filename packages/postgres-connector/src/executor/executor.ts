@@ -91,8 +91,9 @@ export interface PostgresChangeStatements {
   /** Runs one statement with bound parameters and returns its rows. */
   run(sql: string, parameters?: readonly PostgresParameter[]): Promise<JsonObject[]>;
   /**
-   * Read up to `batchRows` rows at a time (a positive integer, default POSTGRES_CURSOR_BATCH_ROWS).
-   * Each batch resets the socket byte counter, so the total can exceed one call's read cap.
+   * Read up to `batchRows` rows at a time (1 to 2,147,483,647, default POSTGRES_CURSOR_BATCH_ROWS).
+   * The socket byte counter resets at loop start and after each batch, so the total can
+   * exceed one call's read cap.
    * All batches share the change's deadline. End the loop before issuing another statement.
    */
   batches(
@@ -282,7 +283,7 @@ export function createPostgresExecutor(input: CreatePostgresExecutorInput): Post
       const timeoutMs = Math.max(1, Math.trunc(change.timeoutMs));
       return guarded(
         change,
-        (session, limits) => work(changeStatements(session, limits, change.signal)),
+        (session, limits) => withChangeStatements(session, limits, change.signal, work),
         change.transaction === false
           ? { opening: "select 1", timeoutMs }
           : { opening: "begin", onSuccess: "commit", onFailure: "rollback", timeoutMs }
@@ -327,14 +328,15 @@ const READ_ONLY_CALL: CallShape = {
 };
 
 /** The statements of a change, with their parameters bound and their failures the caller's. */
-function changeStatements(
+async function withChangeStatements<T>(
   session: PostgresConnection,
   limits: ResolvedPostgresLimits,
-  signal: AbortSignal | undefined
-): PostgresChangeStatements {
-  let cursorOpen = false;
+  signal: AbortSignal | undefined,
+  work: (statements: PostgresChangeStatements) => Promise<T>
+): Promise<T> {
+  let openCursor: AsyncGenerator<JsonObject[], void> | undefined;
   function requireNoOpenCursor() {
-    if (cursorOpen) {
+    if (openCursor) {
       throw new PostgresExecutorError(
         "query_rejected",
         "End the batches loop before issuing another statement."
@@ -342,29 +344,38 @@ function changeStatements(
     }
   }
 
-  return {
+  const statements: PostgresChangeStatements = {
     run: (sql, parameters = []) => {
       requireNoOpenCursor();
       const bound = bindPostgresParameters(parameters);
       return callerStatement(() => session.run(sql, bound));
     },
-    async *batches(sql, parameters = [], batchRows = POSTGRES_CURSOR_BATCH_ROWS) {
-      requireNoOpenCursor();
-      if (!Number.isInteger(batchRows) || batchRows <= 0) {
-        throw new PostgresExecutorError("query_rejected", "batchRows must be a positive integer.");
-      }
-      const bound = bindPostgresParameters(parameters);
-      cursorOpen = true;
-      try {
-        const described = await callerStatement(() => session.columns(sql, bound));
-        const columns = await resultColumns(session, described);
-        const batches = session.cursor(sql, bound, batchRows);
-        const bytes = limits.maxBytes + POSTGRES_READ_MARGIN_BYTES;
-        for await (const batch of boundedBatches(session, batches, bytes, signal)) {
-          yield batch.map((raw) => readPostgresRow(raw, columns));
+    batches(sql, parameters = [], batchRows = POSTGRES_CURSOR_BATCH_ROWS) {
+      const cursor = read();
+      return cursor;
+
+      async function* read() {
+        requireNoOpenCursor();
+        // PostgreSQL treats a nonpositive signed Execute row count as fetch-all.
+        if (!Number.isInteger(batchRows) || batchRows <= 0 || batchRows > 2_147_483_647) {
+          throw new PostgresExecutorError(
+            "query_rejected",
+            "batchRows must be a positive integer no greater than 2147483647."
+          );
         }
-      } finally {
-        cursorOpen = false;
+        const bound = bindPostgresParameters(parameters);
+        openCursor = cursor;
+        try {
+          const described = await callerStatement(() => session.columns(sql, bound));
+          const columns = await resultColumns(session, described);
+          const batches = session.cursor(sql, bound, batchRows);
+          const bytes = limits.maxBytes + POSTGRES_READ_MARGIN_BYTES;
+          for await (const batch of boundedBatches(session, batches, bytes, signal)) {
+            yield batch.map((raw) => readPostgresRow(raw, columns));
+          }
+        } finally {
+          openCursor = undefined;
+        }
       }
     },
     script: (sql) => {
@@ -372,6 +383,12 @@ function changeStatements(
       return callerStatement(() => session.script(sql));
     }
   };
+  try {
+    return await work(statements);
+  } finally {
+    // A caller using next() directly may leave the cursor suspended at a yield.
+    await openCursor?.return();
+  }
 }
 
 async function* boundedBatches(

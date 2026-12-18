@@ -157,14 +157,29 @@ describe("a change through the Postgres executor", () => {
     }
   );
 
-  it.each([0, -1, 1.5, NaN, Infinity])("rejects invalid batchRows %s", async (batchRows) => {
-    const reading = calls().change(asWriter(), async (change) => {
-      for await (const batch of change.batches("select 1", [], batchRows)) return batch;
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    "rejects invalid batchRows %s",
+    async (batchRows) => {
+      const reading = calls().change(asWriter(), async (change) => {
+        for await (const batch of change.batches("select 1", [], batchRows)) return batch;
+      });
+      expect(await failure(reading)).toMatchObject({
+        kind: "query_rejected",
+        message: expect.stringContaining("positive integer")
+      });
+    }
+  );
+
+  it("closes a partially consumed iterator before committing", async () => {
+    const reading = calls().change(asWriter({ timeoutMs: 500 }), async (change) => {
+      const cursor = change
+        .batches("select generate_series(1, 3) as n", [], 1)
+        [Symbol.asyncIterator]();
+      expect((await cursor.next()).value).toEqual([{ n: 1 }]);
+      return cursor;
     });
-    expect(await failure(reading)).toMatchObject({
-      kind: "query_rejected",
-      message: expect.stringContaining("positive integer")
-    });
+    const cursor = await reading;
+    expect((await cursor.next()).done).toBe(true);
   });
 
   it("cancels a change when aborted between batches", async () => {

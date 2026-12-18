@@ -143,6 +143,29 @@ describe("Postgres executor on a customer's database", () => {
         rows: [{ alive: 1 }]
       });
     });
+
+    it.each([
+      { sqlState: "42P01", kind: "query_rejected" },
+      { sqlState: "28000", kind: "failed" }
+    ])("maps SQLSTATE $sqlState raised in a later stream batch", async ({ sqlState, kind }) => {
+      await sql()`create or replace function public.fail_fetch(state text) returns int language plpgsql as
+        $$ begin raise exception using errcode = state; end $$`;
+      let seen = 0;
+      const reading = calls().stream(
+        {
+          ...asReader(),
+          sql: "select case when n = 101 then public.fail_fetch($1) else n end from generate_series(1, 101) n",
+          parameters: [sqlState],
+          rowBytes: 64
+        },
+        async ({ rows }) => {
+          for await (const _row of rows) seen++;
+        }
+      );
+      expect(await failure(reading)).toMatchObject({ kind, sqlState });
+      expect(seen).toBe(100);
+    });
+
     it("returns typed columns and values in their JSON forms", async () => {
       const result = await calls().query({
         ...asReader(),
