@@ -28,7 +28,8 @@ import type { DataStoreRuntime } from "../../runtime";
 import {
   createSourceVisibility,
   sourceVisibilityRow,
-  visibleSourceRows
+  visibleSourceRows,
+  workflowItemSql
 } from "./source-visibility";
 import { changeSourceStore, createSourceStore, syncResult } from "./source-store";
 import { enqueueSourceSync, sourceSyncStarted } from "./source-lifecycle";
@@ -57,8 +58,13 @@ const rowSchema = sourceVisibilityRow.extend({
   purged_at: z.coerce.date().nullable(),
   removed_at: z.coerce.date().nullable()
 });
+// A withdrawn item can be located for erasure. Listing it still requires the source grant.
+function skipsBoundaryCheck(item: z.infer<typeof rowSchema>) {
+  return item.state === "withdrawn" || item.connection_source_id === null;
+}
+
 const SELECT = `select i.id,i.item_id,i.source_id,
-  case when i.source_id like 'workflow:%' then null else i.source_id end as connection_source_id,
+  case when ${workflowItemSql("i")} then null else i.source_id end as connection_source_id,
   i.parents,seen.definition_key,i.name,i.path,i.document_id,i.origin_link,i.changed_at,
   to_char(i.changed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
   i.discovered_at,i.fetched_at,i.withdrawn_at,i.purged_at,i.removed_at,${STATE} as state,${FAILURE} as failure_code ${JOIN} left join catalyst_kb.sync_runs seen on seen.id=i.seen_run_id`;
@@ -369,7 +375,7 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
               )
             );
           rows.push(
-            ...batch.filter((item) => item.state === "withdrawn" || visibility.visible(item))
+            ...batch.filter((item) => skipsBoundaryCheck(item) || visibility.visible(item))
           );
           const tail = batch.at(-1);
           if (!tail || batch.length < batchSize) break;
@@ -406,7 +412,7 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
         const [item] = z
           .array(rowSchema)
           .parse(await sql.run(`${SELECT} where i.id=$1::text`, [itemId]));
-        if (!item || item.connection_source_id === null || item.state === "withdrawn") return item;
+        if (!item || skipsBoundaryCheck(item)) return item;
         const visibility = await createSourceVisibility(runtime, id, name, {
           represented: new Set([item.source_id]),
           signal

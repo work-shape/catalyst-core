@@ -40,7 +40,8 @@ interface SourceFacts {
 
 // Uploads have no source. A Workflow's runs decide its visibility (KBW-1).
 // These documents never depend on a published source or a Connection grant.
-export const INDEPENDENT_DOCUMENT = "(d.source_item_id is null or s.source_id like 'workflow:%')";
+export const workflowItemSql = (alias: "i" | "s") => `${alias}.source_id like 'workflow:%'`;
+export const INDEPENDENT_DOCUMENT = `(d.source_item_id is null or ${workflowItemSql("s")})`;
 export const SOURCE_VISIBILITY_COLUMNS = `
   case when ${INDEPENDENT_DOCUMENT} then null else s.source_id end as connection_source_id,
   s.parents, s.name, s.path, seen.definition_key`;

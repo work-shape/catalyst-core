@@ -802,11 +802,15 @@ describe("source sync operations (KB 74, 75)", () => {
     const list = async () => (await documents.listDocuments({ limit: 1 })).documents;
     const visible = await list();
     expect(visible).toHaveLength(1);
-    const [lost] = await world.platform<{ holder_id: string; scope_id: string }[]>`delete from permission_grants where action='connection.use'
+    const [lost] = await world.platform<
+      { holder_id: string; scope_id: string }[]
+    >`delete from permission_grants where action='connection.use'
       and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})
       returning holder_id,scope_id`;
     expect(await list()).toEqual([]);
-    await world.publishSources([{ id: SOURCE, connection: "fixture", folders: ["folder", "other"] }]);
+    await world.publishSources([
+      { id: SOURCE, connection: "fixture", folders: ["folder", "other"] }
+    ]);
     const grants = await world.instance.stores.access.listGrants({
       clientInstanceId,
       holderKind: "service_principal",
@@ -819,7 +823,7 @@ describe("source sync operations (KB 74, 75)", () => {
     expect(await list()).toEqual(visible);
   });
 
-  it("does not restore a revoked Connection grant on a title-only publish", async () => {
+  it("does not restore a revoked Connection grant on a title-only publish by a non-holder", async () => {
     const world = await setup();
     const { stores } = world.instance;
     const assetId = world.record.id;
@@ -1031,7 +1035,7 @@ describe("source sync operations (KB 74, 75)", () => {
         })
       )
     ).rejects.toMatchObject({ code: "FORBIDDEN", details: { action: "connection.use" } });
-    // An unchanged source (including a title-only publish) lends no new access.
+    // An unchanged source with an existing grant requires no new lend.
     await expect(
       world.instance.stores.transaction((stores) =>
         world.knowledge.publish(stores, {
