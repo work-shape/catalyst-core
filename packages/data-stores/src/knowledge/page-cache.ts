@@ -17,6 +17,7 @@ import {
   KNOWLEDGE_SOURCE_UNREACHABLE,
   knowledgePageCachePrefix,
   ObjectNotFound,
+  raceSignal,
   subjectDedupeKey,
   type CallAudit,
   type BuiltinKnowledgeTarget,
@@ -45,6 +46,8 @@ import { sourceSpool } from "./builtin/source-spool";
 
 /** How long one fetch through the source may take, credentials and the whole stream included. */
 const PAGE_FETCH_TIMEOUT_MS = 60_000;
+/** One budget for all reads that explain a discarded fetch. */
+const PAGE_AUDIT_TIMEOUT_MS = 5_000;
 /** How many expired entries one round of the expiry job deletes. */
 const EXPIRE_BATCH = 200;
 
@@ -177,7 +180,7 @@ export async function cachePageOriginal(
     });
   };
 
-  const classifyMiss = async () => {
+  const classifyMiss = async (auditSignal: AbortSignal) => {
     // A miss alone cannot tell a withdrawal from a loss of access. Only the
     // audit needs to distinguish them. Never retry the open on this evidence.
     const visibility = await createSourceVisibility(
@@ -186,7 +189,7 @@ export async function cachePageOriginal(
       input.knowledgeBase,
       {
         represented: new Set([source.id]),
-        signal
+        signal: auditSignal
       }
     );
     const allowed = visibility.sources.get(source.id);
@@ -195,16 +198,22 @@ export async function cachePageOriginal(
     if (sourceBoundaryKey(allowed) === sourceBoundaryKey(source)) return "source_not_found";
     // A changed boundary may still cover the item. Check for withdrawal
     // before attributing the miss to a narrower boundary.
-    return (await cache.isLive?.(documentId, signal)) === false
+    return (await cache.isLive?.(documentId, auditSignal)) === false
       ? "source_not_found"
       : "source_unauthorized";
   };
 
   // Once a fetch is discarded, a read solely for its audit must never change
   // the response or lose the event, even if the reader has since disconnected.
-  const auditDisappearance = async (classify: () => Promise<string>) => {
+  const auditDisappearance = async (classify: (auditSignal: AbortSignal) => Promise<string>) => {
     if (!input.reader) return;
-    const failure = await classify().catch((error: unknown) => {
+    const auditSignal = AbortSignal.timeout(PAGE_AUDIT_TIMEOUT_MS);
+    // The config store cannot take a signal, so also bound the wait for its answer.
+    const failure = await raceSignal(
+      classify(auditSignal),
+      auditSignal,
+      () => new AppError("TIMEOUT", "The page fetch audit timed out.")
+    ).catch((error: unknown) => {
       runtime.logger.warn(
         {
           knowledgeBaseId: input.knowledgeBaseId,
@@ -301,9 +310,9 @@ export async function cachePageOriginal(
     if (!kept.kept) {
       // The locked write checks liveness and content. A live replacement has a new hash.
       await deleteObjects(files, [objectKey]);
-      await auditDisappearance(async () => {
-        const replacement = await cache.read(documentId, signal);
-        return replacement ? "source_changed" : classifyMiss();
+      await auditDisappearance(async (auditSignal) => {
+        const replacement = await cache.read(documentId, auditSignal);
+        return replacement ? "source_changed" : classifyMiss(auditSignal);
       });
       throw unavailable();
     }

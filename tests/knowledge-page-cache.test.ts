@@ -58,6 +58,12 @@ async function synced(world: World, files: Record<string, string>) {
   return { ids, items };
 }
 
+async function replaceContent(world: World, documentId: string, replacementId: string) {
+  await world.sql`update catalyst_kb.documents set content_sha256=(
+    select content_sha256 from catalyst_kb.documents where id=${replacementId}
+  ) where id=${documentId}`;
+}
+
 async function revokeSourceGrant(world: World) {
   await world.platform`delete from permission_grants where action='connection.use'
     and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
@@ -73,12 +79,12 @@ function reader(world: World) {
   });
 }
 
-async function open(world: World, documentId: string) {
+async function open(world: World, documentId: string, signal?: AbortSignal) {
   const opened = await world.knowledge.openDocument(
     world.files,
     KB,
     documentId,
-    undefined,
+    signal,
     reader(world)
   );
   const chunks: Uint8Array[] = [];
@@ -126,40 +132,52 @@ describe("the page cache of cited synced documents (KB 76)", () => {
     expect(await fetchEvents(world)).toMatchObject([{ reason: "source_unauthorized" }]);
   });
 
-  it.each(["withdrawal", "replacement"])(
+  async function discardedFetch(change: "withdrawal" | "replacement", onRead: () => void) {
+    let afterFetch: (() => Promise<void>) | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      async *fetch(input, context) {
+        yield* source.fetch(input, context);
+        await afterFetch?.();
+      }
+    }));
+    const { ids } = await synced(world, { "plan.txt": "Plan page.", "other.txt": "Other page." });
+    const documentId = required(ids["plan.txt"]);
+    const warn = vi.spyOn(world.logger, "warn");
+    // Arm the hook only once the next config read belongs to the audit.
+    const interceptAuditRead = () => {
+      const assets = world.instance.stores.configAssets;
+      const get = assets.getConfigAsset.bind(assets);
+      vi.spyOn(assets, "getConfigAsset").mockImplementationOnce(async (input) => {
+        onRead();
+        return get(input);
+      });
+    };
+    if (change === "withdrawal") {
+      afterFetch = async () => {
+        await world.sql`update catalyst_kb.documents set withdrawn_at=now() where id=${documentId}`;
+        interceptAuditRead();
+      };
+    } else {
+      const put = world.objects.put.bind(world.objects);
+      vi.spyOn(world.objects, "put").mockImplementationOnce(async (...args) => {
+        const result = await put(...args);
+        await replaceContent(world, documentId, required(ids["other.txt"]));
+        interceptAuditRead();
+        return result;
+      });
+    }
+    return { world, documentId, warn };
+  }
+
+  it.each(["withdrawal", "replacement"] as const)(
     "warns once and keeps NOT_FOUND and the audit when classification fails after %s",
     async (change) => {
-      let afterFetch: (() => Promise<void>) | undefined;
-      const world = await setup((source) => ({
-        ...source,
-        async *fetch(input, context) {
-          yield* source.fetch(input, context);
-          await afterFetch?.();
-        }
-      }));
-      const { ids } = await synced(world, { "plan.txt": "Plan page.", "other.txt": "Other page." });
-      const documentId = required(ids["plan.txt"]);
-      const warn = vi.spyOn(world.logger, "warn");
       const error =
         change === "withdrawal" ? new AppError("TIMEOUT", "Plan page.") : new Error("Plan page.");
-      const failRead = () =>
-        vi.spyOn(world.instance.stores.configAssets, "getConfigAsset").mockRejectedValueOnce(error);
-      if (change === "withdrawal") {
-        afterFetch = async () => {
-          await world.sql`update catalyst_kb.documents set withdrawn_at=now() where id=${documentId}`;
-          failRead();
-        };
-      } else {
-        const put = world.objects.put.bind(world.objects);
-        vi.spyOn(world.objects, "put").mockImplementationOnce(async (...args) => {
-          const result = await put(...args);
-          await world.sql`update catalyst_kb.documents set content_sha256=(
-            select content_sha256 from catalyst_kb.documents where id=${required(ids["other.txt"])}
-          ) where id=${documentId}`;
-          failRead();
-          return result;
-        });
-      }
+      const { world, documentId, warn } = await discardedFetch(change, () => {
+        throw error;
+      });
       await expect(open(world, documentId)).rejects.toMatchObject({ code: "NOT_FOUND" });
       expect(await cachedObjects(world)).toEqual([]);
       expect(await fetchEvents(world)).toMatchObject([
@@ -179,6 +197,26 @@ describe("the page cache of cited synced documents (KB 76)", () => {
           "Could not determine why a cited page fetch was discarded"
         ]
       ]);
+    }
+  );
+
+  it.each([
+    { change: "withdrawal", reason: "source_not_found" },
+    { change: "replacement", reason: "source_changed" }
+  ] as const)(
+    "keeps NOT_FOUND and audits $change when the reader aborts during classification",
+    async ({ change, reason }) => {
+      const controller = new AbortController();
+      const { world, documentId, warn } = await discardedFetch(change, () => controller.abort());
+      await expect(open(world, documentId, controller.signal)).rejects.toMatchObject({
+        code: "NOT_FOUND"
+      });
+      expect(controller.signal.aborted).toBe(true);
+      expect(await cachedObjects(world)).toEqual([]);
+      expect(await fetchEvents(world)).toMatchObject([
+        { status: "failed", reason, metadata: { failure: reason } }
+      ]);
+      expect(warn).not.toHaveBeenCalled();
     }
   );
 
@@ -264,9 +302,7 @@ describe("the page cache of cited synced documents (KB 76)", () => {
               { id: "source", connection: "fixture", folders: ["other"] }
             ]);
           if (change === "replacement after grant revocation") await revokeSourceGrant(world);
-          await world.sql`update catalyst_kb.documents set content_sha256=(
-            select content_sha256 from catalyst_kb.documents where id=${required(ids["other.txt"])}
-          ) where id=${documentId}`;
+          await replaceContent(world, documentId, required(ids["other.txt"]));
         }
         return result;
       });
