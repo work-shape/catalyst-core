@@ -94,16 +94,18 @@ async function pendingDocuments(
       // A folder or pattern can still hide a candidate. Resume after the last candidate
       // (including ties), counting only visible documents toward the page and lookahead.
       while (rows.length <= call.limit) {
-        const batch = z.array(documentRow).parse(
-          await sql.run(PENDING_QUERY, [
-            call.type ?? null,
-            call.since ?? null,
-            sourceIds,
-            after?.changed_at.toISOString() ?? null,
-            after?.id ?? null,
-            size
-          ])
-        );
+        const batch = z
+          .array(documentRow)
+          .parse(
+            await sql.run(PENDING_QUERY, [
+              call.type ?? null,
+              call.since ?? null,
+              sourceIds,
+              after?.changed_at.toISOString() ?? null,
+              after?.id ?? null,
+              size
+            ])
+          );
         rows.push(...batch.filter(visibility.visible));
         if (batch.length < size) break;
         after = batch.at(-1);
@@ -181,6 +183,35 @@ export function* pageRows(
   }
 }
 
+// Keep at most one large extraction plus a small batch in memory before rechecking access.
+const RECHECK_BYTES = 4 * 1024 * 1024;
+const RECHECK_DOCUMENTS = 100;
+
+async function* readPageBatches(
+  call: KnowledgePendingCall,
+  documents: KnowledgePendingDocument[],
+  signal: AbortSignal
+) {
+  type Entry = {
+    document: KnowledgePendingDocument;
+    pages: Awaited<ReturnType<KnowledgePendingCall["pages"]>>;
+  };
+  let batch: Entry[] = [];
+  let bytes = 0;
+  for (const document of documents) {
+    signal.throwIfAborted();
+    const pages = await call.pages(document, signal);
+    batch.push({ document, pages });
+    for (const page of pages ?? []) bytes += Buffer.byteLength(page.text);
+    if (batch.length >= RECHECK_DOCUMENTS || bytes >= RECHECK_BYTES) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+  }
+  if (batch.length) yield batch;
+}
+
 /** Writes each document's pages and then the list as datasets of the calling step run. */
 export async function pendingDataset(
   runtime: DataStoreRuntime,
@@ -199,48 +230,42 @@ export async function pendingDataset(
   const rowBytes = runtime.limits.streamRowBytes ?? DEFAULT_ROW_BYTES;
   const { documents, name } = await pendingDocuments(runtime, call, signal);
   const store = createSourceStore(runtime, call.knowledgeBaseId, signal);
-  const visible = async (id: string) =>
-    (
-      await visibleSourceDocumentIds(
-        runtime,
-        call.knowledgeBaseId,
-        name,
-        [id],
-        store.change,
-        signal
-      )
-    ).has(id);
+  const visible = (ids: string[]) =>
+    visibleSourceDocumentIds(runtime, call.knowledgeBaseId, name, ids, store.change, signal);
+  const before = await visible(documents.map((document) => document.id));
+  const readable = documents.filter((document) => before.has(document.id));
   const rows: KnowledgePendingRow[] = [];
   let unreadable = 0;
-  for (const document of documents) {
-    signal.throwIfAborted();
-    if (!(await visible(document.id))) continue;
-    const pages = await call.pages(document, signal);
-    if (!(await visible(document.id))) continue;
-    if (!pages?.length) {
-      unreadable++;
-      continue;
+  for await (const batch of readPageBatches(call, readable, signal)) {
+    const after = await visible(batch.map(({ document }) => document.id));
+    for (const { document, pages } of batch) {
+      signal.throwIfAborted();
+      if (!after.has(document.id)) continue;
+      if (!pages?.length) {
+        unreadable++;
+        continue;
+      }
+      const reference = await datasets.write({
+        workflowRunId: call.workflowRunId,
+        stepRunId: call.stepRunId,
+        field: `knowledge.pending.pages.${document.id}`,
+        rowSchema: pageRowSchema,
+        rows: (async function* () {
+          yield* pageRows(pages, rowBytes);
+        })(),
+        signal
+      });
+      rows.push({
+        id: document.id,
+        type: document.type,
+        contentHash: document.contentSha256,
+        source: document.source,
+        path: document.path,
+        name: document.name,
+        changedAt: document.changedAt,
+        pages: reference
+      });
     }
-    const reference = await datasets.write({
-      workflowRunId: call.workflowRunId,
-      stepRunId: call.stepRunId,
-      field: `knowledge.pending.pages.${document.id}`,
-      rowSchema: pageRowSchema,
-      rows: (async function* () {
-        yield* pageRows(pages, rowBytes);
-      })(),
-      signal
-    });
-    rows.push({
-      id: document.id,
-      type: document.type,
-      contentHash: document.contentSha256,
-      source: document.source,
-      path: document.path,
-      name: document.name,
-      changedAt: document.changedAt,
-      pages: reference
-    });
   }
   const reference = await datasets.write({
     workflowRunId: call.workflowRunId,

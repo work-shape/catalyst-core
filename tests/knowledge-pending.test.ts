@@ -104,7 +104,9 @@ describe(
       const visible = await pull({ limit: 1 });
       expect(visible.rows.map((row) => row.name)).toEqual(["upload.txt"]);
       const since = required(visible.rows[0]).changedAt;
-      await w.publishSources([{ id: "source", connection: "fixture", folders: ["folder", "other"] }]);
+      await w.publishSources([
+        { id: "source", connection: "fixture", folders: ["folder", "other"] }
+      ]);
       const next = await pull({ since, limit: 1 });
       expect(next.rows).toEqual([]);
       const replay = await pull({ limit: 1 });
@@ -167,6 +169,40 @@ describe(
         expect(rest.rows.map((row) => row.name)).toEqual(["6.txt"]);
       } finally {
         query.mockRestore();
+      }
+    });
+
+    it("batches pending checks and drops a source revoked while reading pages", async () => {
+      const w = await world();
+      const { pull } = await pendingReader(w);
+      for (const name of ["first.txt", "second.txt"]) {
+        w.world.put({
+          folderId: "folder",
+          name,
+          mime: "text/plain",
+          bytes: new TextEncoder().encode(name)
+        });
+      }
+      await w.drain(await w.sync());
+      const visibility =
+        await import("../packages/data-stores/src/knowledge/builtin/source-visibility");
+      const extraction = await import("../packages/data-stores/src/knowledge/field-extraction");
+      const check = vi.spyOn(visibility, "visibleSourceDocumentIds");
+      const read = extraction.readDocumentPages;
+      const pages = vi
+        .spyOn(extraction, "readDocumentPages")
+        .mockImplementationOnce(async (...args) => {
+          const result = await read(...args);
+          await w.platform`delete from permission_grants where action='connection.use'
+          and holder_id in (select id from service_principals where owner_asset_id=${w.kb.id})`;
+          return result;
+        });
+      try {
+        expect((await pull({ limit: 2 })).rows).toEqual([]);
+        expect(check.mock.calls.map((args) => args[3].length)).toEqual([2, 2]);
+      } finally {
+        pages.mockRestore();
+        check.mockRestore();
       }
     });
 
