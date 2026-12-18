@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { YouTubeConnectorOptions } from "@work-shape/catalyst-connections";
 import type { ConnectorTypeDefinition } from "@work-shape/catalyst-core";
@@ -55,7 +55,12 @@ afterAll(async () => {
   await world?.close();
 });
 
-it("refreshes an expiring YouTube sign-in once across two source opens", async () => {
+afterEach(() => {
+  world.oauth.controls.accessTtlSeconds = 3600;
+  world.oauth.controls.refuseRefresh = false;
+});
+
+async function signIn(name: string, accessTtlSeconds: number) {
   const cookie = await world.signIn("alice");
   const connection = {
     connectorType: "youtube",
@@ -65,26 +70,35 @@ it("refreshes an expiring YouTube sign-in once across two source opens", async (
     operations: [],
     enabled: true
   };
-  expect(await world.putConnection("captions", connection, cookie)).toBe(200);
-  expect(await world.setSecret("captions", world.restClientSecret, cookie)).toBe(200);
-  world.oauth.controls.accessTtlSeconds = 30;
-  const started = await world.start("captions", cookie);
+  expect(await world.putConnection(name, connection, cookie)).toBe(200);
+  expect(await world.setSecret(name, world.restClientSecret, cookie)).toBe(200);
+  world.oauth.controls.accessTtlSeconds = accessTtlSeconds;
+  const started = await world.start(name, cookie);
   expect(started.status).toBe(200);
   const { authorizationUrl } = z.object({ authorizationUrl: z.string() }).parse(started.body);
   const back = await world.authorize(authorizationUrl);
   expect(world.oauth.lastExtraParams()).toEqual({ access_type: "offline", prompt: "consent" });
   const landed = await world.callback(back, { cookie });
-  expect(landingOf(landed.location)).toEqual({ signIn: "connected", connection: "captions" });
+  expect(landingOf(landed.location)).toEqual({ signIn: "connected", connection: name });
+  const connections = required(getTestExecution(world.worker).connections);
+  return () => connections.openDocumentSource(name, new AbortController().signal);
+}
 
+it("reports a refused YouTube refresh as an unauthorized source", async () => {
+  const open = await signIn("revoked", 30);
+  world.oauth.controls.refuseRefresh = true;
+  const before = world.oauth.counts().refreshToken;
+  await expect(open()).rejects.toMatchObject({ sourceCode: "unauthorized" });
+  expect(world.oauth.counts().refreshToken - before).toBe(1);
+});
+
+it("refreshes an expiring YouTube sign-in once across two source opens", async () => {
+  const open = await signIn("captions", 30);
   world.oauth.expireAccessTokens();
   world.oauth.controls.accessTtlSeconds = 3600;
   const before = world.oauth.counts().refreshToken;
-  const connections = required(getTestExecution(world.worker).connections);
   for (let i = 0; i < 2; i++) {
-    const { capability, context } = await connections.openDocumentSource(
-      "captions",
-      new AbortController().signal
-    );
+    const { capability, context } = await open();
     const page = await capability.list({ boundary: { folderIds: ["playlist"] } }, context);
     expect(page.items).toEqual([]);
   }

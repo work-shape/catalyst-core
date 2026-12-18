@@ -48,7 +48,11 @@ export function createDocumentSourceOpener(
       },
       { signal: parent }
     );
-    if (!opened.ok) throw opened.error;
+    if (!opened.ok) {
+      if (opened.reason === "connection_needs_reconnect" || opened.reason === "upstream_unauthorized")
+        throw new DocumentSourceError("unauthorized", "The document source refused the sign-in");
+      throw opened.error;
+    }
     const { context, signal } = opened.value;
     const connectionAssetId = stored.assetId;
     const sourceLimits = {
