@@ -222,7 +222,7 @@ describe("YouTube document source", () => {
 
   it("keeps the pass day across a rate-limited retry in another playlist", async () => {
     const { source, advanceDays, intercept } = playlistFixture([A]);
-    const boundary = { folderIds: ["playlist", "second"] };
+    const boundary = { folderIds: ["playlist", "uploads"] };
     const first = await source.list({ boundary }, context);
     const next = { boundary, pageToken: required(first.nextPageToken) };
     intercept(() => response({ error: { errors: [{ reason: "quotaExceeded" }] } }, 403));
