@@ -14,6 +14,7 @@ import {
   type PlatformStores,
   type RegisteredJobHandler
 } from "@work-shape/catalyst-core";
+import { PostgresExecutorError } from "@work-shape/catalyst-postgres-connector";
 import { describe, expect, it, vi } from "vitest";
 import { deferred, required, waitUntil } from "./support/assertions";
 import { advanceFakeClockUntilSettled, useFakeClockBesidePostgres } from "./support/fake-clock";
@@ -613,6 +614,8 @@ describe("job executor", () => {
         reason: "egress_denied"
       }),
       new AppError("CONFLICT", "a sentence", { reason: "Not a code: sample-mcp" }),
+      new PostgresExecutorError("failed", "23505", { column: "private_column" }),
+      new PostgresExecutorError("query_rejected", "Query rejected: private value", "42000"),
       new Error("plain")
     ];
     const only = worker(
@@ -647,6 +650,8 @@ describe("job executor", () => {
         "Job attempt failed"
       ],
       [{ errorClass: "AppError", code: "CONFLICT" }, "Job attempt failed"],
+      [{ errorClass: "PostgresExecutorError", code: "failed" }, "Job attempt failed"],
+      [{ errorClass: "PostgresExecutorError", code: "query_rejected" }, "Job attempt failed"],
       [{ errorClass: "Error" }, "Job attempt failed"]
     ]);
     expect(JSON.stringify(lines)).not.toContain("sample-mcp");

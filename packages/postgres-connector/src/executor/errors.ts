@@ -36,6 +36,11 @@ const FIXED_SENTENCES: Record<FixedSentenceKind, string> = {
  */
 export class PostgresExecutorError extends Error {
   readonly kind: PostgresExecutorErrorKind;
+  /** Message-free logs read the fixed kind as the error code. SQLSTATE can be caller-chosen. */
+  get code(): PostgresExecutorErrorKind {
+    return this.kind;
+  }
+
   /** COMMIT was not sent after the change callback returned. */
   declare readonly changeRolledBack?: true;
   /** The SQLSTATE the database answered with, when it answered. */
