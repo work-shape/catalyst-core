@@ -1,7 +1,9 @@
-import type {
-  PostgresChangeInput,
-  PostgresChangeStatements,
-  PostgresTarget
+import {
+  PostgresExecutorError,
+  type PostgresChangeInput,
+  type PostgresChangeStatements,
+  type PostgresExecutor,
+  type PostgresTarget
 } from "@work-shape/catalyst-postgres-connector";
 import {
   AppError,
@@ -82,7 +84,7 @@ export function tableUnknown(table: string): AppError {
  */
 export class CommitOutcomeUnknown extends Error {
   constructor(readonly failure: unknown) {
-    super("The change failed while its transaction was being kept");
+    super("The change failed while its transaction was being kept", { cause: failure });
   }
 }
 
@@ -94,9 +96,10 @@ export class AnsweredBefore extends Error {
 }
 
 /**
- * Runs the whole of a changing verb as one transaction and answers what `work` answers. A
- * failure inside `work` rolls all of it back and leaves here as it is. One that comes once
- * `work` has ended leaves as `CommitOutcomeUnknown`: only that one may have changed the store.
+ * Runs a changing verb as one transaction and answers what `work` answers. Failures of
+ * `work` and statement failures reported after it returns roll back the transaction and
+ * pass through unchanged. Other failures after `work` returns leave the commit outcome
+ * unknown and are reported as `CommitOutcomeUnknown`.
  *
  * A call that carried a key takes the key first, which a call under the same key at the same
  * moment waits for. Where the store has a record of the key the transaction ends with nothing
@@ -104,7 +107,10 @@ export class AnsweredBefore extends Error {
  * recorded with the answer, in this transaction: the rows and the record are kept together.
  */
 export async function changeWhole<Result extends JsonObject>(
-  { runtime, keyed }: Pick<VerbCall, "runtime" | "keyed">,
+  {
+    runtime,
+    keyed
+  }: { runtime: { server: { executor: Pick<PostgresExecutor, "change"> } }; keyed?: KeyedCall },
   input: PostgresChangeInput,
   work: (sql: PostgresChangeStatements) => Promise<Result>
 ): Promise<Result> {
@@ -129,6 +135,7 @@ export async function changeWhole<Result extends JsonObject>(
   } catch (error) {
     if (before) throw new AnsweredBefore(before);
     if (reused) throw reused;
+    if (error instanceof PostgresExecutorError && error.changeRolledBack) throw error;
     throw worked ? new CommitOutcomeUnknown(error) : error;
   }
 }
