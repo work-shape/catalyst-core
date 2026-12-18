@@ -258,6 +258,37 @@ describe("YouTube captions through the sync engine", () => {
     expect((await locate(id)).statusCode).toBe(404);
   }, 120_000);
 
+  it("skips revoked items for every source retry selector, including failed first fetches", async () => {
+    const { world, revoke } = await playlistWithIndependentDocuments();
+    await world.sql`update catalyst_kb.contents set state='failed', failure_code='knowledge_index_failed'`;
+    await world.sql`update catalyst_kb.source_items set state='failed', failure_code='knowledge_fetch_failed',
+      document_id=null where item_id=${"youtube:" + A}`;
+    const state = () => world.sql<{ id: string }[]>`
+      select id,state,attempts,failure_code,enqueued_run_id from catalyst_kb.source_items
+      where source_id='source' order by id`;
+    const before = await state();
+    const grant = await revoke();
+    async function retry(selection: object) {
+      const result = await world.instance.api.call("knowledge_bases.retry_documents", {
+        params: { knowledgeBase: "sync-test" },
+        payload: { source: "source", ...selection }
+      });
+      expect(result.statusCode, result.body).toBe(200);
+      return result.json();
+    }
+    for (const selector of [
+      { failureCode: "knowledge_fetch_failed" },
+      { sourceItemIds: before.map(({ id }) => id) },
+      { all: true }
+    ]) {
+      expect.soft(await retry(selector)).toEqual({ queued: 0 });
+      expect.soft(await state()).toEqual(before);
+    }
+    expect(await world.sql`select id from catalyst_kb.sync_runs where state='running'`).toEqual([]);
+    await world.platform`insert into permission_grants ${world.platform(grant)}`;
+    expect(await retry({ all: true })).toEqual({ queued: 3 });
+  }, 120_000);
+
   it("stops resolving retry visibility when the request aborts during the grant check", async () => {
     const { world } = await playlist();
     const [caption] = await world.sql<

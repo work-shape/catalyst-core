@@ -28,7 +28,6 @@ import type { DataStoreRuntime } from "../../runtime";
 import {
   createSourceVisibility,
   sourceVisibilityRow,
-  visibleSourceDocumentIds,
   visibleSourceRows
 } from "./source-visibility";
 import { changeSourceStore, createSourceStore, syncResult } from "./source-store";
@@ -450,13 +449,13 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
       let after = "",
         queued = 0;
       for (;;) {
-        const ids = await store(id, signal).change(async (sql) => {
+        const ids = await changeSourceStore(runtime, id, signal, async (sql, name) => {
           await sql.run("lock table catalyst_kb.documents in share row exclusive mode");
           const rows = z
-            .array(z.object({ id: z.string(), document_id: z.string().nullable() }))
+            .array(sourceVisibilityRow)
             .parse(
               await sql.run(
-                `${SELECT} where i.id>$1::text and ($7::boolean or ${STATE}='failed') and i.state<>'withdrawn' and ($2::text is null or i.source_id=$2::text) and ($3::text[] is null or i.id=any($3::text[])) and ($4::text is null or ${FAILURE}=$4::text) and ($5::text[] is null or d.id=any($5::text[])) order by i.id limit $6::int`,
+                `${SELECT} where i.id>$1::text and ($7::boolean or ${STATE}='failed') and i.state<>'withdrawn' and ($2::text is null or i.source_id=$2::text) and ($3::text[] is null or i.id=any($3::text[])) and ($4::text is null or ${FAILURE}=$4::text) and ($5::text[] is null or (d.id=any($5::text[]) and d.withdrawn_at is null and d.source_item_id=i.id)) order by i.id limit $6::int`,
                 [
                   after,
                   payload.sourceId,
@@ -475,23 +474,12 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
             [ids]
           );
           // A grant or published boundary may have changed while waiting for the locks.
-          if ("documentIds" in input && !reprocess) {
-            const record = await runtime.stores.dataStores.getDataStore({
-              clientInstanceId: runtime.clientInstanceId,
-              id
-            });
-            if (!record?.ownerKnowledgeBaseId) return [];
-            const visible = await visibleSourceDocumentIds(
-              runtime,
-              id,
-              record.ownerKnowledgeBaseId,
-              rows.flatMap((row) => row.document_id ?? []),
-              (work) => work(sql),
+          if (!reprocess) {
+            const visibility = await createSourceVisibility(runtime, id, name, {
+              represented: new Set([payload.sourceId]),
               signal
-            );
-            ids = rows
-              .filter((row) => row.document_id && visible.has(row.document_id))
-              .map((row) => row.id);
+            });
+            ids = rows.filter(visibility.visible).map((row) => row.id);
             if (!ids.length) return ids;
           }
           if (reprocess)
