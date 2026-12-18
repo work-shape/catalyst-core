@@ -441,6 +441,58 @@ describe("source sync operations (KB 74, 75)", () => {
     await expectTombstone();
   }, 120_000);
 
+  it("limits the source item query to one page and a lookahead across narrowed tombstones", async () => {
+    const world = await setup();
+    await world.sql`insert into catalyst_kb.source_items
+      (id,source_id,item_id,version,name,path,mime,size,modified_at,state,parents,withdrawn_at,purged_at)
+      select 'item-'||n,'source',n,'1','old.txt','/old.txt','text/plain',0,now(),'withdrawn',
+        '["old-folder"]'::jsonb,now(),now() from generate_series(1,120) n`;
+    const store = await vi.importActual<
+      typeof import("../packages/data-stores/src/knowledge/builtin/source-store")
+    >("../packages/data-stores/src/knowledge/builtin/source-store");
+    const change = store.changeSourceStore;
+    let read = 0;
+    const statements: string[] = [];
+    const spy = vi
+      .spyOn(store, "changeSourceStore")
+      .mockImplementation((runtime, id, signal, work) =>
+        change(runtime, id, signal, (sql, name) =>
+          work(
+            {
+              ...sql,
+              async run(statement, parameters) {
+                statements.push(statement);
+                const rows = await sql.run(statement, parameters);
+                read += rows.length;
+                return rows;
+              },
+              async *batches(...args) {
+                statements.push(args[0]);
+                for await (const batch of sql.batches(...args)) {
+                  read += batch.length;
+                  yield batch;
+                }
+              }
+            },
+            name
+          )
+        )
+      );
+    try {
+      const page = await world.dataStores.knowledgeSources.items(
+        world.record.id,
+        { source: SOURCE, limit: 3 },
+        new AbortController().signal
+      );
+      expect.soft(read).toBe(4);
+      expect.soft(statements).toEqual([expect.stringMatching(/\blimit\b/iu)]);
+      expect(page.items).toHaveLength(3);
+      expect(page.nextCursor).toBeDefined();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("reads an existing source-item cursor and writes the same bytes", async () => {
     const world = await setup();
     const at = "2026-10-17T12:34:56.123Z";

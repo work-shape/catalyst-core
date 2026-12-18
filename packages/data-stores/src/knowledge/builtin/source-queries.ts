@@ -347,22 +347,19 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
         if (access === "denied") return { items: [] };
         if (access === "removed" && input.state && input.state !== "withdrawn")
           return { items: [] };
-        const rows: z.infer<typeof rowSchema>[] = [];
-        const batches = sql.batches(
-          `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id`,
-          [
-            input.source,
-            access === "removed" ? "withdrawn" : (input.state ?? null),
-            input.failureCode ?? null,
-            cursor?.at ?? null,
-            cursor?.id ?? null
-          ],
-          limit + 1
+        const rows = z.array(rowSchema).parse(
+          await sql.run(
+            `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id limit $6::int`,
+            [
+              input.source,
+              access === "removed" ? "withdrawn" : (input.state ?? null),
+              input.failureCode ?? null,
+              cursor?.at ?? null,
+              cursor?.id ?? null,
+              limit + 1
+            ]
+          )
         );
-        for await (const batch of batches) {
-          rows.push(...z.array(rowSchema).parse(batch));
-          if (rows.length > limit) break;
-        }
         const page = rows.slice(0, limit),
           last = page.at(-1);
         return knowledgeSourceItemsOutputSchema.parse({
