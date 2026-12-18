@@ -244,7 +244,9 @@ export {
   knowledgeStateStillChanging,
   sourceNextSyncAt,
   sourcesReadAgainIn,
-  sourcesStillSyncing
+  sourcesStillSyncing,
+  sourcesSyncEnded,
+  startedSyncsEnded
 } from "./knowledge-base-source";
 export type {
   KnowledgeBaseSource,

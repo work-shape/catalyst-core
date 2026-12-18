@@ -48,11 +48,13 @@ import {
   KNOWLEDGE_REMOVE_REFUSALS,
   type KnowledgeDocumentTally
 } from "./knowledge-base-model";
-import type {
-  KnowledgeBaseSource,
-  KnowledgeDocument,
-  KnowledgeOpenableFile,
-  KnowledgeSourceStatus
+import {
+  sourceSyncMarks,
+  startedSyncsEnded,
+  type KnowledgeBaseSource,
+  type KnowledgeDocument,
+  type KnowledgeOpenableFile,
+  type KnowledgeSourceStatus
 } from "./knowledge-base-source";
 import type { ActionNotice } from "./build-model";
 import { ReleasedSourcesContext } from "./knowledge-base-sources";
@@ -262,18 +264,30 @@ export function KnowledgeDocuments({
   const intake = useKnowledgeIntake(source, knowledgeBase, publishedRevision);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<ActionNotice>();
+  // Where Sync now started every source: their last syncs before it. Its notice stands only
+  // until each of them ended another or left the published sources; their rows say how.
+  const [syncStarted, setSyncStarted] = useState<ReadonlyMap<string, string | undefined>>();
+  const shownSyncNotice =
+    syncNotice !== undefined &&
+    syncStarted !== undefined &&
+    startedSyncsEnded(syncStarted, intake.synced)
+      ? undefined
+      : syncNotice;
   // Every synced source at once: the same call as Sync now of each one's own row.
   const syncAll = async () => {
     const { syncSource } = source;
     if (!syncSource) return;
     setSyncing(true);
     setSyncNotice(undefined);
+    setSyncStarted(undefined);
+    const before = sourceSyncMarks(intake.synced);
     const answers = await Promise.all(
       intake.synced.map((entry) => syncSource(knowledgeBase, entry.id))
     );
     setSyncing(false);
     const refused = answers.find((answer) => !answer.ok);
     if (refused === undefined) {
+      setSyncStarted(before);
       setSyncNotice({ tone: "success", text: t("knowledgeSources.syncStarted") });
       return;
     }
@@ -424,9 +438,9 @@ export function KnowledgeDocuments({
           </div>
         )}
       </div>
-      {syncNotice ? (
-        <FormNotice tone={syncNotice.tone} data-knowledge-sync-notice="">
-          {syncNotice.text}
+      {shownSyncNotice ? (
+        <FormNotice tone={shownSyncNotice.tone} data-knowledge-sync-notice="">
+          {shownSyncNotice.text}
         </FormNotice>
       ) : null}
       {added === undefined ? null : (
