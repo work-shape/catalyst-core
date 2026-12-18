@@ -220,6 +220,21 @@ describe("YouTube document source", () => {
     expect(new Set(rollovers.values()).size).toBeGreaterThan(1);
   });
 
+  it("keeps the pass day across a rate-limited retry in another playlist", async () => {
+    const { source, advanceDays, intercept } = playlistFixture([A]);
+    const boundary = { folderIds: ["playlist", "second"] };
+    const first = await source.list({ boundary }, context);
+    const next = { boundary, pageToken: required(first.nextPageToken) };
+    intercept(() => response({ error: { errors: [{ reason: "quotaExceeded" }] } }, 403));
+    await expect(source.list(next, context)).rejects.toMatchObject({ sourceCode: "rate_limited" });
+    intercept(undefined);
+    advanceDays(30);
+    const resumed = await source.list(next, context);
+    const fresh = await source.list({ boundary }, context);
+    expect(resumed.items[0]?.version).toBe(first.items[0]?.version);
+    expect(fresh.items[0]?.version).not.toBe(first.items[0]?.version);
+  });
+
   it("retries the same playlist page after a temporary refusal", async () => {
     const { source, intercept } = playlistFixture([A, C, B], 2);
     const first = await source.list({ boundary }, context);

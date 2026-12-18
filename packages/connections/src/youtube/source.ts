@@ -50,7 +50,11 @@ const caption = z.object({
     isDraft: z.boolean().optional()
   })
 });
-const position = z.object({ folder: z.number().int().nonnegative(), token: z.string().optional() });
+const position = z.object({
+  folder: z.number().int().nonnegative(),
+  token: z.string().optional(),
+  day: z.number().int().optional()
+});
 
 async function trackFor(api: Api, id: string) {
   const page = await api.list("captions", { part: "snippet", videoId: id }, caption);
@@ -195,6 +199,8 @@ export function createYouTubeSource(
       const id = cursor && boundary.folderIds[cursor.folder];
       if (!cursor || !id || boundary.web || !playlistId.safeParse(id).success)
         throw new DocumentSourceError("unavailable", "Invalid playlist position");
+      // Start the clock only for a new pass or a continuation issued before tokens carried it.
+      const day = cursor.day ?? Math.floor(now() / 86_400_000);
       const api = youtubeApi(transport, context);
       const page = await playlistItems(api, id, cursor.token ? { pageToken: cursor.token } : {});
       if (page.items.some(({ snippet }) => snippet.playlistId !== id))
@@ -203,7 +209,6 @@ export function createYouTubeSource(
         api,
         page.items.map(({ snippet }) => snippet.resourceId.videoId)
       );
-      const day = Math.floor(now() / 86_400_000);
       const items = page.items.map((entry) =>
         describeVideo(entry, videos.get(entry.snippet.resourceId.videoId), day, format)
       );
@@ -211,7 +216,7 @@ export function createYouTubeSource(
       return {
         items,
         ...(folder < boundary.folderIds.length
-          ? { nextPageToken: encodePageToken({ folder, token: page.nextPageToken }) }
+          ? { nextPageToken: encodePageToken({ folder, token: page.nextPageToken, day }) }
           : {})
       };
     },
