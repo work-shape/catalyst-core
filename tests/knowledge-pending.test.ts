@@ -47,9 +47,7 @@ describe(
   () => {
     const { world } = useKnowledgeWorkflow();
 
-    it("hands out built-in documents with their pages, and only what changed after since", async () => {
-      const process = vi.spyOn(extractor, "process");
-      const w = await world(undefined, undefined, extractor);
+    async function pendingReader(w: Awaited<ReturnType<typeof world>>) {
       await w.instance.stores.access.createGrant({
         clientInstanceId,
         holderKind: "service_principal",
@@ -60,21 +58,6 @@ describe(
         scopeId: w.kb.id,
         grantedBy: asUserId(LEGACY_LIST_GRANTOR)
       });
-      const priceList = w.world.put({
-        folderId: "folder",
-        name: "preisliste.xlsx",
-        mime: XLSX,
-        bytes: new TextEncoder().encode("price list v1")
-      });
-      w.world.put({
-        folderId: "folder",
-        name: "notes.txt",
-        mime: "text/plain",
-        bytes: new TextEncoder().encode("Lieferung ab Lager")
-      });
-      await w.drain(await w.sync());
-      expect(process).toHaveBeenCalledTimes(1);
-
       const pull = async (input: Record<string, unknown>) => {
         const run = await w.startRun();
         const outcome = await run.call("pending", input);
@@ -96,6 +79,57 @@ describe(
           rows.push(row);
         return rows;
       }
+
+      return { read, pull };
+    }
+
+    it("recovers a hidden change by replaying from before the gap after republish", async () => {
+      const w = await world();
+      const { pull } = await pendingReader(w);
+      w.world.put({
+        folderId: "folder",
+        name: "notes.txt",
+        mime: "text/plain",
+        bytes: new TextEncoder().encode("Meeting notes")
+      });
+      await w.drain(await w.sync());
+      await w.platform`delete from permission_grants where action='connection.use'
+        and holder_id in (select id from service_principals where owner_asset_id=${w.kb.id})`;
+      // Re-extraction while hidden, followed by an independent upload.
+      await w.sql`update catalyst_kb.contents set updated_at=now()`;
+      await w.sql`insert into catalyst_kb.documents
+        (id,managed_file_id,content_sha256,title,file_name,added_at)
+        select 'upload','file',content_sha256,'Upload','upload.txt',now() + interval '1 second'
+        from catalyst_kb.documents`;
+      const visible = await pull({ limit: 1 });
+      expect(visible.rows.map((row) => row.name)).toEqual(["upload.txt"]);
+      const since = required(visible.rows[0]).changedAt;
+      await w.publishSources([{ id: "source", connection: "fixture", folders: ["folder", "other"] }]);
+      const next = await pull({ since, limit: 1 });
+      expect(next.rows).toEqual([]);
+      const replay = await pull({ limit: 1 });
+      expect(replay.rows.map((row) => row.name)).toEqual(["notes.txt"]);
+      expect(required(replay.rows[0]).changedAt < since).toBe(true);
+    });
+
+    it("hands out built-in documents with their pages, and only what changed after since", async () => {
+      const process = vi.spyOn(extractor, "process");
+      const w = await world(undefined, undefined, extractor);
+      const { read, pull } = await pendingReader(w);
+      const priceList = w.world.put({
+        folderId: "folder",
+        name: "preisliste.xlsx",
+        mime: XLSX,
+        bytes: new TextEncoder().encode("price list v1")
+      });
+      w.world.put({
+        folderId: "folder",
+        name: "notes.txt",
+        mime: "text/plain",
+        bytes: new TextEncoder().encode("Lieferung ab Lager")
+      });
+      await w.drain(await w.sync());
+      expect(process).toHaveBeenCalledTimes(1);
 
       const first = await pull({ limit: 10 });
       expect(first.rows.map((row) => row.name)).toEqual(

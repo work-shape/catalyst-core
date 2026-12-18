@@ -65,9 +65,10 @@ const pageRowSchema = z
   .parse(z.toJSONSchema(knowledgePendingPageRowSchema));
 
 /**
- * The documents of one call, at most `limit`. Where more changed than fit, the documents of the
- * last row's moment go to the next call, which passes that moment as `since`: none is skipped,
- * unless more than `limit` documents changed in one millisecond.
+ * Return visible documents in change order. Keep a tied group for the next page when
+ * possible. A timestamp alone cannot resume within a group larger than the limit.
+ * A later visible change can also advance since past hidden documents. Restoring access
+ * does not change their page timestamps. Replay from before the gap to recover them.
  */
 async function pendingDocuments(
   runtime: DataStoreRuntime,
@@ -83,7 +84,7 @@ async function pendingDocuments(
         signal
       });
       const rows: z.infer<typeof documentRow>[] = [];
-      // Hidden rows must neither consume the limit nor determine the next since.
+      // Count only visible rows toward the limit and lookahead.
       const batches = sql.batches(
         PENDING_QUERY,
         [call.type ?? null, call.since ?? null],
