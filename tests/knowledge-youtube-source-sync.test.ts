@@ -1,5 +1,5 @@
 import { sourceTickJob } from "@work-shape/catalyst-data-stores";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { eventually, required } from "./support/assertions";
 import { createMultipartFilePayload } from "./support/chat-server-attachment-harness";
 import { clientInstanceId } from "./support/data-store-instance";
@@ -192,6 +192,29 @@ describe("YouTube captions through the sync engine", () => {
     }
     return { world, listing, revoke, names, before, uploadedAt, captionedAt };
   }
+
+  it("stops resolving retry visibility when the request aborts during the grant check", async () => {
+    const { world } = await playlist();
+    const [caption] = await world.sql<
+      { id: string }[]
+    >`select id from catalyst_kb.documents limit 1`;
+    const controller = new AbortController();
+    const { access } = world.instance.stores;
+    const load = access.loadPersistedAccess.bind(access);
+    vi.spyOn(access, "loadPersistedAccess").mockImplementationOnce(async (input) => {
+      const grants = await load(input);
+      controller.abort();
+      return grants;
+    });
+    await expect(
+      world.dataStores.knowledgeSources.retryDocumentIds(
+        world.record.id,
+        "sync-test",
+        [required(caption).id],
+        controller.signal
+      )
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
 
   it("treats a revoked caption id as unknown on retry and still retries uploads and Workflow documents", async () => {
     const { world, listing, revoke } = await playlistWithIndependentDocuments();

@@ -390,7 +390,14 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
       });
     },
     async retryDocumentIds(id, name, ids, signal) {
-      const rows = await visibleSourceRows(runtime, id, name, ids, store(id, signal).change);
+      const rows = await visibleSourceRows(
+        runtime,
+        id,
+        name,
+        ids,
+        store(id, signal).change,
+        signal
+      );
       const synced: string[] = [];
       const independent: string[] = [];
       for (const row of rows) {

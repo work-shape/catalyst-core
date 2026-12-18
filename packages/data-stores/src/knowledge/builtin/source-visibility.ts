@@ -64,7 +64,8 @@ export async function visibleSourceRows(
   knowledgeBaseId: string,
   name: string,
   documentIds: readonly string[],
-  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
+  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>,
+  signal?: AbortSignal
 ) {
   if (!documentIds.length) return [];
   const rows = await read(async (sql) =>
@@ -89,7 +90,10 @@ export async function visibleSourceRows(
       )
   );
   const represented = new Set(rows.flatMap((row) => row.connection_source_id ?? []));
-  const visibility = await createSourceVisibility(runtime, knowledgeBaseId, name, { represented });
+  const visibility = await createSourceVisibility(runtime, knowledgeBaseId, name, {
+    represented,
+    signal
+  });
   return rows.filter(visibility.visible);
 }
 
