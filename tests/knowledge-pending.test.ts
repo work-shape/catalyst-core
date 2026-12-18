@@ -137,7 +137,9 @@ describe(
       await w.sql`update catalyst_kb.documents set source_item_id=null, added_at='2026-01-02 00:00:02'
         where file_name='2.txt'`;
 
-      const store = await import("../packages/data-stores/src/knowledge/builtin/source-store");
+      const store = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/builtin/source-store")
+      >("../packages/data-stores/src/knowledge/builtin/source-store");
       const change = store.changeSourceStore;
       const statements: string[] = [];
       const candidates: unknown[] = [];
@@ -184,9 +186,12 @@ describe(
         });
       }
       await w.drain(await w.sync());
-      const visibility =
-        await import("../packages/data-stores/src/knowledge/builtin/source-visibility");
-      const extraction = await import("../packages/data-stores/src/knowledge/field-extraction");
+      const visibility = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/builtin/source-visibility")
+      >("../packages/data-stores/src/knowledge/builtin/source-visibility");
+      const extraction = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/field-extraction")
+      >("../packages/data-stores/src/knowledge/field-extraction");
       const check = vi.spyOn(visibility, "visibleSourceDocumentIds");
       const read = extraction.readDocumentPages;
       const pages = vi
