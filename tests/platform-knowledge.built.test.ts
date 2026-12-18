@@ -300,6 +300,15 @@ const generator = fileURLToPath(
 );
 
 describe("the shipped skill platform-docs", () => {
+  it("warns about searchable synthetic captions when promoting a database copy", () => {
+    const guide = platformDocsSkill.resources?.find(
+      (resource) => resource.path === "references/configure/build.md"
+    )?.content;
+    expect(guide).toContain("Before promoting a database copy from staging to production");
+    expect(guide).toContain("remove the synthetic source and publish the Knowledge Base");
+    expect(guide).toContain("Previously synced synthetic passages remain searchable");
+  });
+
   it("teaches the Workflow's own account and the draft's derived ceiling", () => {
     const guide = platformDocsSkill.resources?.find(
       (resource) => resource.path === "references/how-it-works/rights.md"
