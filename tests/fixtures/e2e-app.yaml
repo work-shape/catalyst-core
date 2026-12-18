@@ -131,6 +131,8 @@ egress:
         network: private,
         cidrs: [127.0.0.0/8, "::1/128"]
       }
+    # Synthetic captions use a dedicated origin for the egress check. No server listens here.
+    - { protocol: https, host: 127.0.0.1, port: 65535, network: private, cidrs: [127.0.0.1/32] }
 # The demo's sample entry is offered; the suite's own `sample-files` is not, so it shows greyed.
 # The sample-records entries are own-server tiles at the suite's sample server (e2e-server.ts).
 catalogue:
