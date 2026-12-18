@@ -4,7 +4,7 @@ import postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 import { fileTestDatabaseUrl } from "./support/test-database";
 import { useKnowledgeSync } from "./support/knowledge-sync";
-import { eventually, required } from "./support/assertions";
+import { eventually, required, waitUntil } from "./support/assertions";
 const KB = "sync-test";
 const file = (name: string, folderId = "folder") => ({
   folderId,
@@ -269,6 +269,16 @@ describe("publish-triggered initial sync", () => {
     from platform_jobs j join operation_runs o on o.id = j.payload->>'operationRunId'
     where j.kind = 'knowledge_base.sync'`;
 
+  // A pass can skip a locked job. Stop at a deferral so each test controls when it is due again.
+  async function runDueSyncs(world: Awaited<ReturnType<typeof setup>>) {
+    await waitUntil(async () => {
+      await world.worker.runDue();
+      return (await jobState(world)).every(
+        ({ status, delayed }) => status !== "running" && (status !== "queued" || delayed)
+      );
+    }, "due initial sync jobs finish or defer");
+  }
+
   it("defers initial sync without failing an attempt while the owned store is provisioning", async () => {
     const world = await setup();
     const name = "fresh-with-source";
@@ -284,15 +294,18 @@ describe("publish-triggered initial sync", () => {
       { status: "queued", attempts: 0, error_code: null, delayed: true, operation: "running" }
     ];
     expect(await store()).toMatchObject({ status: "provisioning" });
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(await jobState(world)).toMatchObject(deferred);
 
     // Provisioning and applying the Knowledge Base schema are separate jobs.
     const provisioner = getTestJobs(world.instance.api);
-    await provisioner.runDue();
+    await waitUntil(async () => {
+      await provisioner.runDue();
+      return (await store())?.status === "ready";
+    }, "the owned store is provisioned");
     expect(await store()).toMatchObject({ status: "ready", level: 0 });
     await makeDue();
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(await jobState(world)).toMatchObject(deferred);
     expect(world.openSource).not.toHaveBeenCalled();
 
@@ -301,7 +314,7 @@ describe("publish-triggered initial sync", () => {
       expect((await store())?.level).toBe(world.record.level);
     });
     await makeDue();
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(world.openSource).toHaveBeenCalled();
     expect(await jobState(world)).toMatchObject([
       { status: "succeeded", attempts: 1, operation: "done" }
@@ -324,7 +337,7 @@ describe("publish-triggered initial sync", () => {
     });
 
     await world.publishSources([keep], { name });
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(await jobState(world)).toMatchObject([
       { status: "queued", attempts: 0, delayed: true, operation: "running" }
     ]);
@@ -337,7 +350,7 @@ describe("publish-triggered initial sync", () => {
       expect((await store())?.level).toBe(world.record.level);
     });
     await world.platform`update platform_jobs set run_after = now() where kind = 'knowledge_base.sync'`;
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(world.openSource).toHaveBeenCalled();
     expect(await jobState(world)).toMatchObject([
       { status: "succeeded", attempts: 1, operation: "done" }
@@ -348,7 +361,7 @@ describe("publish-triggered initial sync", () => {
     const world = await setup();
     await world.publishSources([keep, added]);
     await world.publishSources([keep]);
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(world.openSource).not.toHaveBeenCalled();
     expect(await world.sql`select id from catalyst_kb.sync_runs`).toEqual([]);
     expect(await world.sql`select id from catalyst_kb.source_items`).toEqual([]);
@@ -361,14 +374,14 @@ describe("publish-triggered initial sync", () => {
     const world = await setup();
     const name = "removed-while-provisioning";
     await world.publishSources([keep], { name });
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(await jobState(world)).toMatchObject([
       { status: "queued", attempts: 0, delayed: true, operation: "running" }
     ]);
 
     await world.publishSources([], { name });
     await world.platform`update platform_jobs set run_after = now() where kind = 'knowledge_base.sync'`;
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(
       await world.instance.stores.dataStores.findDataStoreByName({
         clientInstanceId,
@@ -394,7 +407,7 @@ describe("publish-triggered initial sync", () => {
     // Keep the new job out of the way so only the old job can supply the search hit.
     await world.platform`update platform_jobs set run_after = now() + interval '1 day'
       where kind = 'knowledge_base.sync' and payload->>'syncRunId' <> ${run}`;
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(await world.sql`select id from catalyst_kb.sync_runs`).toEqual([{ id: run }]);
     expect(await world.sql`select name from catalyst_kb.source_items`).toEqual([
       { name: "current-report.txt" }
@@ -429,7 +442,7 @@ describe("publish-triggered initial sync", () => {
       ...record,
       failure: { code: "job_exhausted", message: "Provisioning failed" }
     });
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(world.openSource).not.toHaveBeenCalled();
     expect(await jobState(world)).toMatchObject([
       { status: "failed", attempts: 1, operation: "failed", code: "knowledge_source_unreachable" }
@@ -443,14 +456,14 @@ describe("publish-triggered initial sync", () => {
       where kind = 'data_store.provision' and status = 'queued'`;
     await world.platform`update platform_jobs set created_at = now() - interval '59 minutes'
       where kind = 'knowledge_base.sync'`;
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(await jobState(world)).toMatchObject([
       { status: "queued", attempts: 0, delayed: true, operation: "running" }
     ]);
 
     await world.platform`update platform_jobs set created_at = now() - interval '1 hour', run_after = now()
       where kind = 'knowledge_base.sync'`;
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(world.openSource).not.toHaveBeenCalled();
     expect(await jobState(world)).toMatchObject([
       {
@@ -469,7 +482,7 @@ describe("publish-triggered initial sync", () => {
     await world.platform`update platform_jobs set status = 'running', attempts = max_attempts,
       lease_owner = 'killed-worker', lease_token = 'lost-lease', lease_expires_at = now() - interval '1 second'
       where kind = 'knowledge_base.sync'`;
-    await world.worker.runDue();
+    await runDueSyncs(world);
     expect(await world.sql`select id from catalyst_kb.sync_runs`).toEqual([]);
     expect(await jobState(world)).toMatchObject([
       { status: "dead", operation: "failed", code: "knowledge_source_unreachable" }
