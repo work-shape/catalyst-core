@@ -918,6 +918,62 @@ describe("source sync operations (KB 74, 75)", () => {
     }
   );
 
+  it("audits revocation only when removal of the last source on a Connection commits", async () => {
+    const world = await setup();
+    const stores = world.instance.stores;
+    const principal = required(
+      await stores.apiAccess.findServicePrincipalByOwner({
+        clientInstanceId,
+        owner: { kind: "knowledge_base", assetId: world.record.id }
+      })
+    );
+    const grant = required(
+      (
+        await stores.access.listGrants({
+          clientInstanceId,
+          holderKind: "service_principal",
+          holderId: principal.id,
+          action: "connection.use"
+        })
+      )[0]
+    );
+    const events = () => world.platform`select actor, subject, metadata from audit_events
+      where type = 'permission.revoked' and subject = ${grant.id}`;
+    const getGrant = () => stores.access.getGrant({ clientInstanceId, grantId: grant.id });
+    const first = { id: SOURCE, connection: "fixture", folders: ["folder"] };
+    await world.publishSources([first, { ...first, id: "second", folders: ["other"] }]);
+    await world.publishSources([first]);
+    expect(await getGrant()).toEqual(grant);
+    expect(await events()).toEqual([]);
+
+    const failing = vi
+      .spyOn(world.dataStores.knowledgeBackend, "publish")
+      .mockRejectedValueOnce(new Error("Injected publish failure"));
+    await expect(world.publishSources([])).rejects.toThrow("Injected publish failure");
+    failing.mockRestore();
+    expect(await getGrant()).toEqual(grant);
+    expect(await events()).toEqual([]);
+
+    await world.publishSources([]);
+    expect(await getGrant()).toBeUndefined();
+    expect(await events()).toEqual([
+      {
+        actor: expect.objectContaining({ userId: knowledgePublisher.id }),
+        subject: grant.id,
+        metadata: {
+          grantId: grant.id,
+          holderKind: "service_principal",
+          holderId: principal.id,
+          servicePrincipalId: principal.id,
+          action: "connection.use",
+          effect: "allow",
+          scopeKind: "asset",
+          scopeId: grant.scopeId
+        }
+      }
+    ]);
+  });
+
   it("restores a missing grant and visible documents when a holder republishes unchanged sources", async () => {
     const world = await setup();
     world.world.put({

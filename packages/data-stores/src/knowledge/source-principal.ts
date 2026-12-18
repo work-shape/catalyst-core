@@ -115,9 +115,14 @@ export async function publishSourcePrincipal(
   const missing = new Map(connections.map((right) => [right.resource.assetId, right]));
   for (const grant of grants) {
     if (grant.scopeKind !== "asset" || !grant.scopeId) continue;
-    if (!connections.some((right) => right.resource.assetId === grant.scopeId))
-      await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
-    else if (grant.effect === "allow") missing.delete(grant.scopeId);
+    if (!connections.some((right) => right.resource.assetId === grant.scopeId)) {
+      const revoked = await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
+      if (revoked)
+        await input.audit.record("permission.revoked", {
+          subject: revoked.id,
+          payload: grantAuditMetadata(revoked)
+        });
+    } else if (grant.effect === "allow") missing.delete(grant.scopeId);
   }
   for (const [scopeId, right] of missing) {
     // A move or reinstall can drop the grant even for an unchanged boundary.
