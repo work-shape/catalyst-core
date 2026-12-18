@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import net, { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { inspect } from "node:util";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import {
   createPostgresExecutor,
@@ -150,6 +150,9 @@ describe("Postgres executor on a customer's database", () => {
     ])("maps SQLSTATE $sqlState raised in a later stream batch", async ({ sqlState, kind }) => {
       await sql()`create or replace function public.fail_fetch(state text) returns int language plpgsql as
         $$ begin raise exception using errcode = state; end $$`;
+      onTestFinished(async () => {
+        await sql()`drop function public.fail_fetch(text)`;
+      });
       let seen = 0;
       const reading = calls().stream(
         {

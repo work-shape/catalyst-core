@@ -138,6 +138,21 @@ describe("a change through the Postgres executor", () => {
     expect(seen).toEqual([1]);
   });
 
+  it("reports a failed unawaited fetch and rolls back the change", async () => {
+    const before = await visits();
+    const reading = calls().change(asWriter(), async (change) => {
+      await change.run("insert into reporting.visits (note) values ('lost')");
+      const cursor = change
+        .batches("select 1 / (2 - n) as value from generate_series(1, 2) n", [], 1)
+        [Symbol.asyncIterator]();
+      expect((await cursor.next()).value).toEqual([{ value: 1 }]);
+      void cursor.next().catch(() => undefined);
+    });
+
+    expect(await failure(reading)).toMatchObject({ kind: "failed", sqlState: "22012" });
+    expect(await visits()).toEqual(before);
+  });
+
   it.each(["run", "script", "batches"] as const)(
     "rejects %s while a cursor is open",
     async (method) => {

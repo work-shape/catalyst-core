@@ -124,7 +124,7 @@ export interface PostgresExecutor {
     }) => Promise<T>
   ): Promise<T>;
   /**
-   * Runs `work` in one transaction that commits when it returns and rolls back when it throws.
+   * Commits only if `work` and its statements succeed. The handles expire when `work` ends.
    * Nothing screens its statements: its caller is platform code on a database of the
    * platform, and the role of the target is what bounds it.
    */
@@ -334,8 +334,13 @@ async function withChangeStatements<T>(
   signal: AbortSignal | undefined,
   work: (statements: PostgresChangeStatements) => Promise<T>
 ): Promise<T> {
+  let ended = false;
   let openCursor: AsyncGenerator<JsonObject[], void> | undefined;
-  function requireNoOpenCursor() {
+  let firstFailure: CallerStatementFailure | undefined;
+  const pending = new Set<Promise<unknown>>();
+
+  function requireAvailable() {
+    if (ended) throw new PostgresExecutorError("query_rejected", "The change has ended.");
     if (openCursor) {
       throw new PostgresExecutorError(
         "query_rejected",
@@ -344,18 +349,35 @@ async function withChangeStatements<T>(
     }
   }
 
+  function rememberFailure(error: unknown) {
+    if (error instanceof CallerStatementFailure) firstFailure ??= error;
+  }
+
+  function execute<R>(run: () => Promise<R>): Promise<R> {
+    const result = callerStatement(run);
+    pending.add(result);
+    result.then(
+      () => pending.delete(result),
+      (error: unknown) => {
+        pending.delete(result);
+        rememberFailure(error);
+      }
+    );
+    return result;
+  }
+
   const statements: PostgresChangeStatements = {
     run: (sql, parameters = []) => {
-      requireNoOpenCursor();
+      requireAvailable();
       const bound = bindPostgresParameters(parameters);
-      return callerStatement(() => session.run(sql, bound));
+      return execute(() => session.run(sql, bound));
     },
     batches(sql, parameters = [], batchRows = POSTGRES_CURSOR_BATCH_ROWS) {
       const cursor = read();
       return cursor;
 
       async function* read() {
-        requireNoOpenCursor();
+        requireAvailable();
         // PostgreSQL treats a nonpositive signed Execute row count as fetch-all.
         if (!Number.isInteger(batchRows) || batchRows <= 0 || batchRows > 2_147_483_647) {
           throw new PostgresExecutorError(
@@ -373,22 +395,31 @@ async function withChangeStatements<T>(
           for await (const batch of boundedBatches(session, batches, bytes, signal)) {
             yield batch.map((raw) => readPostgresRow(raw, columns));
           }
+        } catch (error) {
+          rememberFailure(error);
+          throw error;
         } finally {
           openCursor = undefined;
         }
       }
     },
     script: (sql) => {
-      requireNoOpenCursor();
-      return callerStatement(() => session.script(sql));
+      requireAvailable();
+      return execute(() => session.script(sql));
     }
   };
+  let value: T;
   try {
-    return await work(statements);
+    value = await work(statements);
   } finally {
+    ended = true;
     // A caller using next() directly may leave the cursor suspended at a yield.
     await openCursor?.return();
+    if (pending.size) await Promise.allSettled(pending);
   }
+  // PostgreSQL accepts COMMIT on an aborted transaction as a rollback.
+  if (firstFailure) throw firstFailure;
+  return value;
 }
 
 async function* boundedBatches(
