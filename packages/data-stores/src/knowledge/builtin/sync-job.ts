@@ -1,27 +1,30 @@
-import { sourceBoundaryKey } from "../source-boundary";
-import { readSourcePages } from "./source-listing";
-import { sourceAuthority } from "../source-principal";
-import {
-  isOperationRunId,
-  type PlatformStores,
-  type ClientInstanceId
-} from "@work-shape/catalyst-core";
-import { sourceSyncStarted } from "./source-lifecycle";
 import { createHash } from "node:crypto";
 import {
+  AppError,
   DocumentSourceError,
+  JobDeferredError,
+  NonRetryableJobError,
   defineJobHandler,
   documentSourceErrorCodeOf,
+  isOperationRunId,
   knowledgeFetchJob,
   knowledgeSourceKey,
   knowledgeSyncJob,
   subjectDedupeKey,
+  type ClientInstanceId,
+  type DataStoreRecord,
   type JobControl,
   type KnowledgeSyncJobPayload,
+  type PlatformStores,
   type RegisteredJobHandler
 } from "@work-shape/catalyst-core";
+import { PostgresExecutorError } from "@work-shape/catalyst-postgres-connector";
+import { sourceBoundaryKey } from "../source-boundary";
+import { sourceAuthority } from "../source-principal";
+import { sourceSyncStarted } from "./source-lifecycle";
+import { readSourcePages } from "./source-listing";
+import { publishedSource, sourceTarget, type SourceJobRuntime } from "./source-runtime";
 import { createSourceStore, sourceTransaction } from "./source-store";
-import { sourceTarget, type SourceJobRuntime } from "./source-runtime";
 import { dropExhaustedPass, isWorkflowSourceId, runIngestPass } from "./ingest";
 import { firstPassStopOf } from "../first-pass";
 
@@ -80,45 +83,68 @@ async function listing<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+const SOURCES_MIGRATION = 2;
+
+// Provisioning marks the database ready before the schema job creates sync_runs.
+// Later upgrades can be pending while existing sources continue to sync.
+function hasSourceTables(owned: DataStoreRecord | undefined) {
+  return (
+    owned?.status === "ready" &&
+    owned.ownerKnowledgeBaseId !== undefined &&
+    owned.migrations.some(({ number }) => number === SOURCES_MIGRATION)
+  );
+}
+
 export function createKnowledgeSyncHandler(runtime: SourceJobRuntime): RegisteredJobHandler {
   return defineJobHandler({
     kind: knowledgeSyncJob,
     slots: 2,
     async run(job, control) {
       const { payload } = job;
-      const store = createSourceStore(runtime.data, payload.knowledgeBaseId, control.signal);
-      // The publish queues ids in its transaction; the owned database is provisioned later.
-      // Retry until it exists, then create the initial run exactly once.
       // A Workflow's `ingest` call (KBW-1) reads its own items, not a source.
       if (isWorkflowSourceId(payload.sourceId)) {
         await runIngestPass(runtime, job, control);
         return;
       }
+      // Publish queues the ids before provisioning and the first schema migration.
+      const { clientInstanceId } = runtime.data;
+      const owned = await runtime.data.stores.dataStores.getDataStore({
+        clientInstanceId,
+        id: payload.knowledgeBaseId
+      });
+      if (!hasSourceTables(owned)) {
+        if (!(await publishedSource(runtime, payload, owned))) {
+          await control.transaction((stores) =>
+            settleSkippedInitial(stores, clientInstanceId, payload.operationRunId)
+          );
+          return;
+        }
+        if (owned?.failure)
+          throw new NonRetryableJobError("The Knowledge Base source store is unavailable");
+        throw new JobDeferredError(knowledgeSyncJob.backoff.baseMs);
+      }
+      const store = createSourceStore(runtime.data, payload.knowledgeBaseId, control.signal);
       let run = await store.run(payload.syncRunId);
       if (!run) {
-        await store.change(async (sql) => {
-          await sql.run("lock table catalyst_kb.documents in share row exclusive mode");
-          const bound = createSourceStore(
-            runtime.data,
-            payload.knowledgeBaseId,
-            control.signal,
-            runtime.data.stores,
-            sql
-          );
+        run = await sourceTransaction(runtime.data, payload, control, async (bound, stores) => {
+          // Hold the published revision through start so a removal cannot race the check.
+          if (!(await sourceTarget(runtime, payload, stores, "share"))) {
+            await settleSkippedInitial(stores, clientInstanceId, payload.operationRunId);
+            return;
+          }
           const started = await bound.start(payload, "initial");
-          if (started.operationRunId !== payload.operationRunId)
-            await control.transaction((stores) =>
-              settleJoinedInitial(
-                stores,
-                runtime.data.clientInstanceId,
-                payload.operationRunId,
-                started.operationRunId
-              )
+          if (started.operationRunId !== payload.operationRunId) {
+            await settleSkippedInitial(
+              stores,
+              clientInstanceId,
+              payload.operationRunId,
+              started.operationRunId
             );
-          if (started.created)
-            await control.transaction((stores) => sourceSyncStarted(stores, runtime.data, payload));
+            return;
+          }
+          if (started.created) await sourceSyncStarted(stores, runtime.data, payload);
+          return bound.run(payload.syncRunId);
         });
-        run = await store.run(payload.syncRunId);
       }
       if (!run || run.state !== "running" || run.mode === "ingest") return;
       const found = await sourceTarget(runtime, payload);
@@ -240,40 +266,55 @@ export function createKnowledgeSyncHandler(runtime: SourceJobRuntime): Registere
         clientInstanceId: runtime.data.clientInstanceId,
         id: job.payload.knowledgeBaseId
       });
-      if (!owned || owned.status !== "ready") {
-        const id = job.payload.operationRunId;
-        if (isOperationRunId(id))
-          await stores.operationRuns.finish({
-            clientInstanceId: runtime.data.clientInstanceId,
-            id,
-            end: {
-              status: "failed",
-              finishedAt: new Date().toISOString(),
-              error: {
-                code: "knowledge_source_unreachable",
-                message: "The Knowledge Base source store is unavailable"
-              }
-            }
-          });
-        return;
+      if (hasSourceTables(owned)) {
+        const store = createSourceStore(
+          runtime.data,
+          job.payload.knowledgeBaseId,
+          new AbortController().signal,
+          stores
+        );
+        try {
+          await store.finish(job.payload, "knowledge_source_unreachable");
+          if (isWorkflowSourceId(job.payload.sourceId))
+            await dropExhaustedPass(runtime.data, stores, job.payload);
+        } catch (error) {
+          // A store can be retired between the readiness check and the owned change.
+          if (
+            !(error instanceof PostgresExecutorError) &&
+            !(error instanceof AppError && error.code === "CONFLICT")
+          )
+            throw error;
+          runtime.data.logger.error(
+            { jobId: job.id, code: error.code },
+            "Could not end the owned source sync"
+          );
+        }
       }
-      const store = createSourceStore(
-        runtime.data,
-        job.payload.knowledgeBaseId,
-        new AbortController().signal,
-        stores
-      );
-      await store.finish(job.payload, "knowledge_source_unreachable");
-      await dropExhaustedPass(runtime.data, stores, job.payload);
+      // A final lease can expire before start. finish only updates a still-running operation,
+      // preserving the result of a pass that already ended in the owned store.
+      const id = job.payload.operationRunId;
+      if (isOperationRunId(id))
+        await stores.operationRuns.finish({
+          clientInstanceId: runtime.data.clientInstanceId,
+          id,
+          end: {
+            status: "failed",
+            finishedAt: new Date().toISOString(),
+            error: {
+              code: "knowledge_source_unreachable",
+              message: "The Knowledge Base source store is unavailable"
+            }
+          }
+        });
     }
   });
 }
 
-async function settleJoinedInitial(
+async function settleSkippedInitial(
   stores: PlatformStores,
   clientInstanceId: ClientInstanceId,
   candidate: string,
-  joined: string
+  joined?: string
 ) {
   if (!isOperationRunId(candidate)) return;
   await stores.operationRuns.finish({
@@ -282,7 +323,7 @@ async function settleJoinedInitial(
     end: {
       status: "done",
       finishedAt: new Date().toISOString(),
-      resultRef: `operation_run:${joined}`
+      ...(joined ? { resultRef: `operation_run:${joined}` } : {})
     }
   });
 }
