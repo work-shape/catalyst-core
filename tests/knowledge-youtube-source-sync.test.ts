@@ -365,8 +365,12 @@ describe("YouTube captions through the sync engine", () => {
     await world.platform`insert into permission_grants ${world.platform(grant)}`;
     expect(await items()).toEqual(page);
     await world.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
-    expect.soft(await items()).toEqual(page);
-    expect((await locate(id)).statusCode).toBe(200);
+    expect.soft(await items()).toEqual({ items: [] });
+    expect((await locate(id)).statusCode).toBe(404);
+    // A whole page and its lookahead can be hidden ahead of a visible item.
+    await world.sql`update catalyst_kb.source_items set parents='["other"]'::jsonb,
+      changed_at='2025-01-01' where id=${id}`;
+    expect((await items()).items.map((item) => item.id)).toEqual([id]);
   }, 120_000);
 
   it("skips revoked items for every source retry selector, including failed first fetches", async () => {

@@ -50,6 +50,7 @@ const rowSchema = sourceVisibilityRow.extend({
   document_id: z.string().nullable(),
   origin_link: z.string().nullable(),
   changed_at: z.coerce.date(),
+  cursor_at: z.string(),
   discovered_at: z.coerce.date(),
   fetched_at: z.coerce.date().nullable(),
   withdrawn_at: z.coerce.date().nullable(),
@@ -58,7 +59,9 @@ const rowSchema = sourceVisibilityRow.extend({
 });
 const SELECT = `select i.id,i.item_id,i.source_id,
   case when i.source_id like 'workflow:%' then null else i.source_id end as connection_source_id,
-  i.parents,seen.definition_key,i.name,i.path,i.document_id,i.origin_link,i.changed_at,i.discovered_at,i.fetched_at,i.withdrawn_at,i.purged_at,i.removed_at,${STATE} as state,${FAILURE} as failure_code ${JOIN} left join catalyst_kb.sync_runs seen on seen.id=i.seen_run_id`;
+  i.parents,seen.definition_key,i.name,i.path,i.document_id,i.origin_link,i.changed_at,
+  to_char(i.changed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
+  i.discovered_at,i.fetched_at,i.withdrawn_at,i.purged_at,i.removed_at,${STATE} as state,${FAILURE} as failure_code ${JOIN} left join catalyst_kb.sync_runs seen on seen.id=i.seen_run_id`;
 // The owned-store migration that gave a source its kind (`workflow_sources`).
 const WORKFLOW_SOURCES_MIGRATION = 6;
 // Keep a bounded page in memory. A retry by code walks every matching item in pages.
@@ -346,21 +349,33 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
         // A list entry requires the provider id, name and path. Without a grant
         // only a known tombstone can be located for erasure.
         if (!workflow && !visibility.sources.has(input.source)) return { items: [] };
-        const rows = z
-          .array(rowSchema)
-          .parse(
-            await sql.run(
-              `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id limit $6::int`,
-              [
-                input.source,
-                input.state ?? null,
-                input.failureCode ?? null,
-                cursor?.at ?? null,
-                cursor?.id ?? null,
-                limit + 1
-              ]
-            )
+        const rows: z.infer<typeof rowSchema>[] = [];
+        let after = cursor;
+        let batchSize = limit + 1;
+        while (rows.length <= limit) {
+          const batch = z
+            .array(rowSchema)
+            .parse(
+              await sql.run(
+                `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id limit $6::int`,
+                [
+                  input.source,
+                  input.state ?? null,
+                  input.failureCode ?? null,
+                  after?.at ?? null,
+                  after?.id ?? null,
+                  batchSize
+                ]
+              )
+            );
+          rows.push(
+            ...batch.filter((item) => item.state === "withdrawn" || visibility.visible(item))
           );
+          const tail = batch.at(-1);
+          if (!tail || batch.length < batchSize) break;
+          after = { at: tail.cursor_at, id: tail.id };
+          batchSize = Math.max(100, batchSize);
+        }
         const page = rows.slice(0, limit),
           last = page.at(-1);
         return knowledgeSourceItemsOutputSchema.parse({
@@ -377,7 +392,10 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
           })),
           ...(rows.length > limit && last
             ? {
-                nextCursor: encodePageCursor({ at: last.changed_at.toISOString(), id: last.id })
+                nextCursor: encodePageCursor({
+                  at: last.cursor_at.replace(/000Z$/u, "Z"),
+                  id: last.id
+                })
               }
             : {})
         });
@@ -393,7 +411,7 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
           represented: new Set([item.source_id]),
           signal
         });
-        return visibility.sources.has(item.source_id) ? item : undefined;
+        return visibility.visible(item) ? item : undefined;
       });
       if (!row) throw new AppError("NOT_FOUND", "The source item is not available");
       return knowledgeLocateOutputSchema.parse({
