@@ -11,12 +11,17 @@ import {
   openConnectorContext,
   youtubeTarget
 } from "@work-shape/catalyst-connections";
-import { asClientInstanceId, type ConnectorTypeDefinition } from "@work-shape/catalyst-core";
+import {
+  asClientInstanceId,
+  type ConnectorTypeDefinition,
+  type PlatformStores
+} from "@work-shape/catalyst-core";
 import { youtubeCaptionDocument } from "@work-shape/catalyst-data-stores";
 import { required } from "./support/assertions";
 import { denied } from "./support/egress";
 import { createFailingTestLogger, createTestConfig } from "./support/fixtures";
 import { useKnowledgeSync } from "./support/knowledge-sync";
+import { generateSecretStoreKey } from "./support/test-connector";
 import { createTestInstance } from "./support/test-instance";
 
 const synthetic = "youtube_synthetic";
@@ -26,13 +31,18 @@ const target = { protocol: "https", host: "127.0.0.1", port: 65535 } as const;
 async function assemble(
   environment: "development" | "staging" | "production" | undefined,
   connectorTypes?: ConnectorTypeDefinition[],
-  cidr?: string
+  cidr?: string,
+  database?: { stores: PlatformStores; key: string; seedCaptions?: boolean }
 ) {
   const base = createTestConfig({ developmentAuth: { enabled: false } });
   const config = parseClientInstanceConfig({
     ...base,
     clientInstance: { ...base.clientInstance, environment },
     modules: { connections: { enabled: true } },
+    secretStore: database ? { keys: [{ id: "test", ref: "STORE_KEY" }] } : base.secretStore,
+    connections: database?.seedCaptions
+      ? { captions: { connectorType: synthetic, authScheme: "bearer", secret: "DUMMY_TOKEN" } }
+      : {},
     egress: {
       allowPublicHttps: true,
       allow: cidr ? [{ ...target, network: "private", cidrs: [cidr] }] : []
@@ -44,8 +54,14 @@ async function assemble(
         config,
         modules: resolveInstanceModules(config, []).snapshot,
         clientInstanceId: asClientInstanceId(config.clientInstance.id),
-        secrets: { resolve: async () => "postgres://db.internal/platform" },
-        stores: (await createTestInstance({ postgres: {} })).stores,
+        secrets: {
+          async resolve(name) {
+            if (name === "STORE_KEY" && database) return database.key;
+            if (name === "DUMMY_TOKEN") return "dummy";
+            return "postgres://db.internal/platform";
+          }
+        },
+        stores: database?.stores ?? (await createTestInstance({ postgres: {} })).stores,
         logger: createFailingTestLogger("Connection assembly failed")
       },
       connectorTypes
@@ -151,6 +167,32 @@ describe("synthetic YouTube captions", () => {
   });
 
   const { setup } = useKnowledgeSync({ methods: ["keyword"] });
+
+  it("refuses a stored synthetic Connection in production and ends sync without writing documents", async () => {
+    const world = await setup();
+    const database = { stores: world.instance.stores, key: generateSecretStoreKey() };
+    const types = [syntheticYouTubeConnectorType()];
+    const staging = await assemble("staging", types, loopback, { ...database, seedCaptions: true });
+    await staging.seed();
+    const signal = new AbortController().signal;
+    await staging.openDocumentSource("captions", signal);
+    await world.publishSources([{ id: "videos", connection: "captions", folders: ["playlist"] }]);
+
+    const production = await assemble("production", types, loopback, database);
+    await expect(production.openDocumentSource("captions", signal)).rejects.toMatchObject({
+      sourceCode: "unavailable"
+    });
+    world.openSource.mockImplementation(production.openDocumentSource);
+    // Publishing queued the initial sync in staging. Production picks up that job.
+    await world.worker.runDue();
+    expect(world.openSource).toHaveBeenCalledWith("captions", expect.any(AbortSignal));
+    expect(
+      await world.sql`select state, failure_code, ended_at is not null as ended
+        from catalyst_kb.sync_runs where source_id = 'videos'`
+    ).toEqual([{ state: "failed", failure_code: "knowledge_source_unreachable", ended: true }]);
+    expect(await world.sql`select 1 from catalyst_kb.source_items`).toHaveLength(0);
+    expect(await world.sql`select 1 from catalyst_kb.documents`).toHaveLength(0);
+  });
 
   it("tests the connection, picks a playlist, syncs timed passages and revokes them on publish", async () => {
     const opened = await open(true);
