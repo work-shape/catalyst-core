@@ -56,8 +56,12 @@ export function createBuiltinKnowledgeBackend(
       );
     }
     if (current) {
-      await enqueueStoreJob(stores, current);
-      return current;
+      // As for a user Data Store, waiters must see only the new attempt's failure.
+      const { failure, ...kept } = current;
+      const record = failure ? { ...kept, updatedAt: new Date().toISOString() } : current;
+      if (failure) await stores.dataStores.putDataStore(record);
+      await enqueueStoreJob(stores, record);
+      return record;
     }
     const now = new Date().toISOString();
     const names = server.namesOf(target.assetId);
