@@ -1,9 +1,10 @@
+import { KNOWLEDGE_SOURCE_UNREACHABLE, StoreBackedAuditRecorder } from "@work-shape/catalyst-core";
 import { sourceTickJob } from "@work-shape/catalyst-data-stores";
 import { describe, expect, it, vi } from "vitest";
 import { eventually, required } from "./support/assertions";
 import { createMultipartFilePayload } from "./support/chat-server-attachment-harness";
 import { clientInstanceId } from "./support/data-store-instance";
-import { useKnowledgeSync } from "./support/knowledge-sync";
+import { knowledgePublisher, useKnowledgeSync } from "./support/knowledge-sync";
 import { A, B, C, playlistFixture, response, title } from "./youtube-source-fixture";
 
 describe("scheduled YouTube listings", () => {
@@ -85,6 +86,31 @@ describe("YouTube captions through the sync engine", () => {
     expect(await search()).toHaveLength(3);
     return { world, search, fixture };
   }
+
+  it("audits source_changed when an uncached citation refetches edited captions", async () => {
+    const { world, fixture } = await playlist();
+    const [item] = await world.sql<{ document_id: string }[]>`
+      select document_id from catalyst_kb.source_items where item_id=${"youtube:" + A}`;
+    const reader = new StoreBackedAuditRecorder({
+      clientInstanceId,
+      store: world.instance.stores.audit
+    }).bind({ actor: knowledgePublisher, correlationId: "caption_open" });
+    fixture.video(A).text = "edited";
+    fixture.resetCalls();
+    await expect(
+      world.knowledge.openDocument(
+        world.files,
+        "sync-test",
+        required(item).document_id,
+        undefined,
+        reader
+      )
+    ).rejects.toMatchObject({ details: { reason: KNOWLEDGE_SOURCE_UNREACHABLE } });
+    expect(fixture.quota()).toBe(252);
+    expect(
+      await world.platform`select reason from audit_events where type='knowledge_base.page_fetched'`
+    ).toEqual([{ reason: "source_changed" }]);
+  });
 
   it("withdraws a public video on a captions.list refusal at the forced check", async () => {
     const { world, search, fixture } = await playlist();
