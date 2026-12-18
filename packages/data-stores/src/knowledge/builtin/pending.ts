@@ -212,7 +212,12 @@ async function* readPageBatches(
   if (batch.length) yield batch;
 }
 
-/** Writes each document's pages and then the list as datasets of the calling step run. */
+/**
+ * Writes each document's pages and then the list as datasets of the calling step run.
+ * Visibility is rechecked once per batch, after 100 documents or 4 MiB of page text,
+ * whichever comes first. The last document can take the batch over 4 MiB. If a grant
+ * is lost just after the check, the step can still write that batch's datasets.
+ */
 export async function pendingDataset(
   runtime: DataStoreRuntime,
   call: KnowledgePendingCall,
