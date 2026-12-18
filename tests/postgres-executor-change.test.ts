@@ -120,6 +120,101 @@ describe("a change through the Postgres executor", () => {
     });
   });
 
+  it.each([
+    { sqlState: "28000", kind: "failed" },
+    { sqlState: "42P01", kind: "query_rejected" }
+  ])("maps SQLSTATE $sqlState raised while fetching a later batch", async ({ sqlState, kind }) => {
+    const seen: number[] = [];
+    const reading = calls().change(asWriter(), async (change) => {
+      await change.script(`
+        create function pg_temp.fail_fetch() returns int language plpgsql as
+        $$ begin raise exception using errcode = '${sqlState}'; end $$`);
+      const sql =
+        "select case when n = 2 then pg_temp.fail_fetch() else n end from generate_series(1, 2) n";
+      for await (const batch of change.batches(sql, [], 1)) seen.push(batch.length);
+    });
+
+    expect(await failure(reading)).toMatchObject({ kind, sqlState });
+    expect(seen).toEqual([1]);
+  });
+
+  it.each(["run", "script", "batches"] as const)(
+    "rejects %s while a cursor is open",
+    async (method) => {
+      const reading = calls().change(asWriter({ timeoutMs: 500 }), async (change) => {
+        for await (const batch of change.batches("select generate_series(1, 3)", [], 1)) {
+          if (method === "batches") {
+            await change.batches("select 1", [], 1)[Symbol.asyncIterator]().next();
+          } else await change[method]("select 1");
+          return batch;
+        }
+      });
+
+      expect(await failure(reading)).toMatchObject({
+        kind: "query_rejected",
+        message: expect.stringContaining("End the batches loop")
+      });
+    }
+  );
+
+  it.each([0, -1, 1.5, NaN, Infinity])("rejects invalid batchRows %s", async (batchRows) => {
+    const reading = calls().change(asWriter(), async (change) => {
+      for await (const batch of change.batches("select 1", [], batchRows)) return batch;
+    });
+    expect(await failure(reading)).toMatchObject({
+      kind: "query_rejected",
+      message: expect.stringContaining("positive integer")
+    });
+  });
+
+  it("cancels a change when aborted between batches", async () => {
+    const controller = new AbortController();
+    const seen: number[] = [];
+    const reading = calls().change(asWriter({ signal: controller.signal }), async (change) => {
+      for await (const batch of change.batches("select generate_series(1, 3)", [], 1)) {
+        seen.push(batch.length);
+        controller.abort();
+      }
+    });
+
+    expect(await failure(reading)).toMatchObject({ kind: "cancelled" });
+    expect(seen).toEqual([1]);
+  });
+
+  it("rolls back a write when the batch consumer throws", async () => {
+    const before = await visits();
+    const seen: number[] = [];
+    const reading = calls().change(asWriter(), async (change) => {
+      await change.run("insert into reporting.visits (note) values ('lost')");
+      for await (const batch of change.batches("select generate_series(1, 200)")) {
+        seen.push(batch.length);
+        throw new Error("The consumer stopped");
+      }
+    });
+
+    expect(await failure(reading)).toMatchObject({ kind: "failed" });
+    expect(seen).toHaveLength(1);
+    expect(await visits()).toEqual(before);
+  });
+
+  it("reads batches outside a transaction and releases the cursor on break", async () => {
+    const result = await calls().change(asWriter({ transaction: false }), async (change) => {
+      const seen = [];
+      for await (const batch of change.batches("select generate_series(1, 5) as n", [], 2)) {
+        seen.push(batch);
+        if (seen.length === 2) break;
+      }
+      return { seen, next: await change.run("select 6 as n") };
+    });
+    expect(result).toEqual({
+      seen: [
+        [{ n: 1 }, { n: 2 }],
+        [{ n: 3 }, { n: 4 }]
+      ],
+      next: [{ n: 6 }]
+    });
+  });
+
   it("ends a change at its own time limit", async () => {
     const slow = calls().change(asWriter({ timeoutMs: 200 }), (change) =>
       change.run("select pg_sleep(30)")

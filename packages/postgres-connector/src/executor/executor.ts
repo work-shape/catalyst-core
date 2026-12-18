@@ -90,11 +90,15 @@ export interface PostgresChangeInput extends PostgresTarget {
 export interface PostgresChangeStatements {
   /** Runs one statement with bound parameters and returns its rows. */
   run(sql: string, parameters?: readonly PostgresParameter[]): Promise<JsonObject[]>;
-  /** Consume a cursor in this transaction. Each batch has the call's socket cap and shares its deadline. */
+  /**
+   * Read up to `batchRows` rows at a time (a positive integer, default POSTGRES_CURSOR_BATCH_ROWS).
+   * Each batch resets the socket byte counter, so the total can exceed one call's read cap.
+   * All batches share the change's deadline. End the loop before issuing another statement.
+   */
   batches(
     sql: string,
-    parameters: readonly PostgresParameter[],
-    batchRows: number
+    parameters?: readonly PostgresParameter[],
+    batchRows?: number
   ): AsyncIterable<JsonObject[]>;
   /** Runs a text of one or more statements that binds nothing, such as a migration file. */
   script(sql: string): Promise<void>;
@@ -328,22 +332,45 @@ function changeStatements(
   limits: ResolvedPostgresLimits,
   signal: AbortSignal | undefined
 ): PostgresChangeStatements {
+  let cursorOpen = false;
+  function requireNoOpenCursor() {
+    if (cursorOpen) {
+      throw new PostgresExecutorError(
+        "query_rejected",
+        "End the batches loop before issuing another statement."
+      );
+    }
+  }
+
   return {
     run: (sql, parameters = []) => {
+      requireNoOpenCursor();
       const bound = bindPostgresParameters(parameters);
       return callerStatement(() => session.run(sql, bound));
     },
-    async *batches(sql, parameters, batchRows) {
+    async *batches(sql, parameters = [], batchRows = POSTGRES_CURSOR_BATCH_ROWS) {
+      requireNoOpenCursor();
+      if (!Number.isInteger(batchRows) || batchRows <= 0) {
+        throw new PostgresExecutorError("query_rejected", "batchRows must be a positive integer.");
+      }
       const bound = bindPostgresParameters(parameters);
-      const described = await callerStatement(() => session.columns(sql, bound));
-      const columns = await resultColumns(session, described);
-      const batches = session.cursor(sql, bound, batchRows);
-      const bytes = limits.maxBytes + POSTGRES_READ_MARGIN_BYTES;
-      for await (const batch of boundedBatches(session, batches, bytes, signal)) {
-        yield batch.map((raw) => readPostgresRow(raw, columns));
+      cursorOpen = true;
+      try {
+        const described = await callerStatement(() => session.columns(sql, bound));
+        const columns = await resultColumns(session, described);
+        const batches = session.cursor(sql, bound, batchRows);
+        const bytes = limits.maxBytes + POSTGRES_READ_MARGIN_BYTES;
+        for await (const batch of boundedBatches(session, batches, bytes, signal)) {
+          yield batch.map((raw) => readPostgresRow(raw, columns));
+        }
+      } finally {
+        cursorOpen = false;
       }
     },
-    script: (sql) => callerStatement(() => session.script(sql))
+    script: (sql) => {
+      requireNoOpenCursor();
+      return callerStatement(() => session.script(sql));
+    }
   };
 }
 
@@ -354,14 +381,21 @@ async function* boundedBatches(
   signal: AbortSignal | undefined
 ) {
   session.resetReadLimit(bytes);
-  for await (const batch of batches) {
-    signal?.throwIfAborted();
-    // The chunk that crossed the socket cap may also have completed the batch.
-    // Reject it before the consumer can use it or stop the cursor early.
-    if (session.readLimitPassed) throw new PostgresExecutorError("failed");
-    // The consumer may stop early and issue another statement on the same connection.
-    session.resetReadLimit(bytes);
-    yield batch;
+  const cursor = batches[Symbol.asyncIterator]();
+  try {
+    for (;;) {
+      const { done, value: batch } = await callerStatement(() => cursor.next());
+      if (done) return;
+      signal?.throwIfAborted();
+      // The chunk that crossed the socket cap may also have completed the batch.
+      // Reject it before the consumer can use it or stop the cursor early.
+      if (session.readLimitPassed) throw new PostgresExecutorError("failed");
+      // The consumer may stop early and issue another statement on the same connection.
+      session.resetReadLimit(bytes);
+      yield batch;
+    }
+  } finally {
+    await cursor.return?.();
   }
 }
 

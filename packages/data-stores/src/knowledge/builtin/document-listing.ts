@@ -191,8 +191,8 @@ export async function listKnowledgeDocuments(
     const encoded = JSON.stringify(boundaries);
     const parameters = [encoded, input.after?.[0] ?? null, input.after?.[1] ?? null];
     const totals = input.after === undefined ? await plainTotals(sql, encoded) : undefined;
-    // The executor caps each cursor batch at 18 MiB by default. A wider batch or
-    // exceeding the shared 30 s deadline rejects the whole read, including totals.
+    // The executor caps each batch at POSTGRES_RESULT_MAX_BYTES + POSTGRES_READ_MARGIN_BYTES
+    // by default. Exceeding that cap or the shared deadline rejects the whole read, including totals.
     const ids = boundaries.some((b) => b.patterned)
       ? await patternPageIds(
           sql,
