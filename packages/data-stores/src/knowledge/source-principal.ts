@@ -9,6 +9,7 @@ import {
   authorizeHeldRights,
   requireHeldRights,
   type ActorAccess,
+  type CallAudit,
   type ClientInstanceId,
   type PlatformStores
 } from "@work-shape/catalyst-core";
@@ -46,6 +47,7 @@ export async function publishSourcePrincipal(
     name: string;
     access: ActorAccess;
     publisherId: string;
+    audit: CallAudit;
     sources: Source[];
     documentSourceOffered?: (config: unknown) => boolean;
     /** The defaults and floor of each connector type, which a source's schedule is held to. */
@@ -120,7 +122,7 @@ export async function publishSourcePrincipal(
     // A move or reinstall can drop the grant even for an unchanged boundary.
     // Only a holder can restore it. Other publishers can still edit the title.
     if (!authorizeHeldRights(access, [right], transfer).allowed) continue;
-    await stores.access.createGrant({
+    const grant = await stores.access.createGrant({
       clientInstanceId,
       holderKind: "service_principal",
       holderId: principal.id,
@@ -129,6 +131,19 @@ export async function publishSourcePrincipal(
       scopeKind: "asset",
       scopeId,
       grantedBy: asUserId(input.publisherId)
+    });
+    await input.audit.record("permission.granted", {
+      subject: grant.id,
+      payload: {
+        grantId: grant.id,
+        holderKind: grant.holderKind,
+        holderId: grant.holderId,
+        servicePrincipalId: grant.holderId,
+        action: grant.action,
+        effect: grant.effect,
+        scopeKind: grant.scopeKind,
+        scopeId
+      }
     });
   }
   return principal;

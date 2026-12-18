@@ -893,8 +893,27 @@ describe("source sync operations (KB 74, 75)", () => {
           details: { action: "connection.use", reason: "denied" }
         });
       } else await publish;
-      expect(await grants()).toMatchObject(
+      const written = await grants();
+      expect(written).toMatchObject(
         effect === "allow" ? [{ scopeKind: "asset", scopeId: connection.id, effect: "allow" }] : []
+      );
+      const events = await world.platform`select actor, subject, metadata from audit_events
+        where type = 'permission.granted' and correlation_id = ${assetId + ":3"}`;
+      expect(events).toMatchObject(
+        written.map(({ id }) => ({
+          actor: { userId: actor.id },
+          subject: id,
+          metadata: {
+            grantId: id,
+            holderKind: "service_principal",
+            holderId: principal.id,
+            servicePrincipalId: principal.id,
+            action: "connection.use",
+            effect: "allow",
+            scopeKind: "asset",
+            scopeId: connection.id
+          }
+        }))
       );
     }
   );
