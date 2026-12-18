@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { youtubeConnectorType } from "@work-shape/catalyst-client-assembly";
 import type { YouTubeConnectorOptions } from "@work-shape/catalyst-connections";
 import type { ConnectorTypeDefinition } from "@work-shape/catalyst-core";
 import { barrier, deferred, required } from "./support/assertions";
@@ -58,7 +59,7 @@ vi.mock("@work-shape/catalyst-connections", async (importOriginal) => {
 });
 
 beforeAll(async () => {
-  world = await createOAuthWorld();
+  world = await createOAuthWorld({ connectorTypes: [youtubeConnectorType()] });
 }, 60_000);
 
 afterAll(async () => {

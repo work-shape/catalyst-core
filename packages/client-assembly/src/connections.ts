@@ -87,6 +87,11 @@ import { readClientInstanceEnv } from "./env";
 import { workflowAgentWithin } from "./workflow-agent-actor";
 import { PLATFORM_SECRET_NAMES } from "./infrastructure";
 
+/** Add to a build's connectorTypes to offer YouTube captions as a Knowledge Base source. */
+export function youtubeConnectorType(): ConnectorTypeDefinition {
+  return createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
+}
+
 /** What an instance with the module `connections` on has for its Connections. */
 export interface InstanceConnections {
   readonly connectorTypes: ConnectorTypeRegistry;
@@ -275,7 +280,6 @@ async function buildInstanceConnections(
     createWebConnectorType(
       config.instance.publicUrl === undefined ? {} : { instanceUrl: config.instance.publicUrl }
     ),
-    createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument }),
     ...types
   ]);
   // Every shipped entry is checked now, so a broken one stops the start; an entry that

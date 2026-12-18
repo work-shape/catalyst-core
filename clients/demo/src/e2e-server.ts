@@ -3,6 +3,7 @@ import { sampleResultShapers } from "./result-shapers";
 import {
   defineClientInstance,
   loadCatalogueEntries,
+  youtubeConnectorType,
   type CatalogueEntry,
   type ClientInstanceApp,
   type ClientInstanceCapability,
@@ -193,7 +194,7 @@ const client = defineClientInstance({
   rootDir: new URL("..", import.meta.url),
   resultShapers: sampleResultShapers,
   tools: [...demoTools, recordNote, confirmNote, confirmReversible, ...policyTools],
-  connectorTypes: [testConnector, folderSourceConnector],
+  connectorTypes: [testConnector, folderSourceConnector, youtubeConnectorType()],
   // The demo's entry, and one of the suite's own that its config does not offer.
   catalogue: [
     ...loadCatalogueEntries(new URL("../catalogue", import.meta.url)).map(atSuiteSampleServer),

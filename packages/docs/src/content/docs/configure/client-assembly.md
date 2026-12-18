@@ -74,6 +74,12 @@ The frontend entry calls `renderStandaloneChatApp` from `@work-shape/catalyst-ch
 
 Exact APIs may evolve while the platform is still early. The boundary should remain the same: platform packages provide reusable behavior, and the client assembly app provides source-controlled customer choices.
 
+## Optional Connector Types
+
+To offer [YouTube captions](/configure/build/#connecting-an-outside-system), import `youtubeConnectorType` from `@work-shape/catalyst-client-assembly` and add `youtubeConnectorType()` to the `connectorTypes` array in `defineClientInstance`. The API and workers share this registration.
+
+With the Connections module enabled, startup fails with `connector_type_unknown` if release config declares a `youtube` Connection without that registration. Startup also fails if `catalogue.entries` names an entry whose only part requires `youtube`. For entries with several parts, the catalogue offers only the parts whose types the build registers.
+
 ## Startup Validation
 
 The assembly should fail before listening when:
