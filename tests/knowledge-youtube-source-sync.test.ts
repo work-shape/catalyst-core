@@ -15,7 +15,7 @@ describe("scheduled YouTube listings", () => {
   });
 
   it("checks captions only at the daily full pass across scheduled ticks", async () => {
-    const fixture = playlistFixture();
+    const fixture = playlistFixture([A, C, B], 2);
     expect(fixture.source.schedule?.changes).toBe(1_440);
     const world = await setup(() => fixture.source);
     await world.publishSources([{ id: "source", connection: "fixture", folders: ["playlist"] }]);
@@ -65,7 +65,7 @@ describe("YouTube captions through the sync engine", () => {
   const { setup } = useKnowledgeSync({ methods: ["keyword"] });
 
   async function playlist(withFileRoute = false) {
-    const fixture = playlistFixture();
+    const fixture = playlistFixture([A, C, B], 2);
     const world = await setup(() => fixture.source, undefined, withFileRoute);
     await world.publishSources([{ id: "source", connection: "fixture", folders: ["playlist"] }]);
     await world.drain(await world.sync("full"));

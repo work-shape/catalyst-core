@@ -123,7 +123,7 @@ describe("YouTube document source", () => {
 
   it("meets the shared document source contract", async () => {
     const large = "videoDDDDDD";
-    const { source, videos, video } = playlistFixture([A, B, C, large]);
+    const { source, videos, video } = playlistFixture([A, B, C, large], 2);
     video(large).text = "x".repeat(1024);
     expect(
       await verifyDocumentSource({
@@ -186,7 +186,7 @@ describe("YouTube document source", () => {
   });
 
   it("retries the same playlist page after a temporary refusal", async () => {
-    const { source, intercept } = playlistFixture();
+    const { source, intercept } = playlistFixture([A, C, B], 2);
     const first = await source.list({ boundary }, context);
     expect(first.items.map((item) => item.id)).toEqual([`youtube:${A}`, `youtube:${C}`]);
     const next = { boundary, pageToken: required(first.nextPageToken) };
