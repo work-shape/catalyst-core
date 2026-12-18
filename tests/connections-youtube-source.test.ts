@@ -312,6 +312,24 @@ describe("YouTube document source", () => {
     }
   );
 
+  it("spends only one unit fetching a private playlist entry", async () => {
+    const { fetch, video, resetCalls, quota } = await listed();
+    video(A).privacy = "private";
+    resetCalls();
+    await expect(fetch()).rejects.toMatchObject({ sourceCode: "forbidden" });
+    expect(quota()).toBe(1);
+  });
+
+  it("stops after the first confirmed membership when the video version changed", async () => {
+    const { fetch, video, resetCalls, calls } = await listed();
+    video(A).caption = "false";
+    resetCalls();
+    await expect(fetch(["playlist", "second", "third"])).rejects.toMatchObject({
+      sourceCode: "not_found"
+    });
+    expect(calls).toEqual({ playlistItems: 1, videos: 1, captions: 0, downloads: 0 });
+  });
+
   it("strips control characters from titles during listing and fetch", async () => {
     const fixture = playlistFixture();
     fixture.video(A).title = "First\u0000\r\nLast\u007f";

@@ -73,7 +73,7 @@ export function playlistFixture(ids = [A, C, B], pageSize = 50) {
         items: page.map((videoId) => ({
           snippet: {
             title: video(videoId).title,
-            playlistId: "playlist",
+            playlistId: url.searchParams.get("playlistId"),
             resourceId: { videoId },
             publishedAt: "2026-01-01T00:00:00Z"
           },

@@ -244,17 +244,20 @@ export function createYouTubeSource(
           ({ snippet }) => snippet.playlistId === parent && snippet.resourceId.videoId === id
         );
         if (!entry) continue;
-        const videos = await videoDetails(api, [id]);
-        const { hash, denied } = videoState(entry, videos.get(id));
-        if (denied) {
+        if (!accessible(entry.status?.privacyStatus)) {
           failure ??= new DocumentSourceError("forbidden", "Video access was refused");
           continue;
         }
+        // Once membership is confirmed, video status and tracks are shared by all parents.
+        const videos = await videoDetails(api, [id]);
+        const { hash, denied } = videoState(entry, videos.get(id));
+        if (denied) throw new DocumentSourceError("forbidden", "Video access was refused");
         // Keep the listing's epoch. A delayed fetch may cross the next check date.
-        if (hash !== version.split(".")[0]) continue;
+        if (hash !== version.split(".")[0])
+          throw new DocumentSourceError("not_found", "Video version changed");
         // The caption flag can lag behind the tracks, so always check for a serving one.
         const track = await trackFor(api, id);
-        if (!track) continue;
+        if (!track) throw new DocumentSourceError("not_found", "No serving caption track");
         let size = 0;
         for await (const cues of readCues(api.download(track.id, maxBytes))) {
           const document = format({ itemId, youtube: { title: entry.snippet.title, cues } });
