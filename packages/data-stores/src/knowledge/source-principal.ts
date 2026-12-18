@@ -8,10 +8,12 @@ import {
   DocumentSourceError,
   authorizeHeldRights,
   grantAuditMetadata,
+  ownerOnlyResource,
   requireHeldRights,
   type ActorAccess,
   type CallAudit,
   type ClientInstanceId,
+  type ConfigAssetRecord,
   type PlatformStores
 } from "@work-shape/catalyst-core";
 import { assetResource } from "../store-audience";
@@ -146,6 +148,66 @@ export async function publishSourcePrincipal(
   return principal;
 }
 
+/** Bind the account once. Each read of its rights still observes a disable or revocation. */
+async function sourcePrincipal(
+  stores: PlatformStores,
+  clientInstanceId: ClientInstanceId,
+  assetId: string
+) {
+  const principal = await stores.apiAccess.findServicePrincipalByOwner({
+    clientInstanceId,
+    owner: { kind: "knowledge_base", assetId }
+  });
+  if (principal?.status !== "active") return undefined;
+  const holder = {
+    kind: "service_principal" as const,
+    id: principal.id,
+    clientInstanceId,
+    roles: [],
+    permissionRefs: principal.permissionRefs
+  };
+  return async () => {
+    const persisted = await stores.access.loadPersistedAccess({
+      clientInstanceId,
+      holder: { kind: holder.kind, id: holder.id }
+    });
+    return createActorAccess(holder, persisted);
+  };
+}
+
+function canUseSource(access: ActorAccess, asset: ConfigAssetRecord) {
+  return access.authorize(CONNECTION_ACTIONS.use, {
+    ...assetResource(asset),
+    ...ownerOnlyResource(asset.config)
+  }).allowed;
+}
+
+/** One visibility resolution shares the same account, Connection rows and persisted rights. */
+export async function usableSourceConnections(
+  stores: PlatformStores,
+  clientInstanceId: ClientInstanceId,
+  assetId: string,
+  connections: ReadonlySet<string>,
+  signal?: AbortSignal
+) {
+  const usable = new Set<string>();
+  if (!connections.size) return usable;
+  const loadAccess = await sourcePrincipal(stores, clientInstanceId, assetId);
+  signal?.throwIfAborted();
+  if (!loadAccess) return usable;
+  const assets = await stores.configAssets.listConfigAssetsByKey({
+    clientInstanceId,
+    keys: [...connections].map((name) => ({ kind: CONNECTION_ASSET_KIND, name }))
+  });
+  signal?.throwIfAborted();
+  const access = await loadAccess();
+  signal?.throwIfAborted();
+  for (const asset of assets) {
+    if (asset.status === "active" && canUseSource(access, asset)) usable.add(asset.name);
+  }
+  return usable;
+}
+
 /** Re-read both the account and its persisted rights for each batch and after credentials open. */
 export async function sourceAuthority(
   stores: PlatformStores,
@@ -153,35 +215,12 @@ export async function sourceAuthority(
   assetId: string,
   connection: string
 ) {
-  const principal = await stores.apiAccess.findServicePrincipalByOwner({
-    clientInstanceId,
-    owner: { kind: "knowledge_base", assetId }
-  });
-  if (!principal || principal.status !== "active")
+  const loadAccess = await sourcePrincipal(stores, clientInstanceId, assetId);
+  if (!loadAccess)
     throw new DocumentSourceError("unauthorized", "The ingestion principal is unavailable");
   const asset = await sourceConnection(stores, clientInstanceId, connection);
   const require = async () => {
-    const persisted = await stores.access.loadPersistedAccess({
-      clientInstanceId,
-      holder: { kind: "service_principal", id: principal.id }
-    });
-    const access = createActorAccess(
-      {
-        kind: "service_principal",
-        id: principal.id,
-        clientInstanceId,
-        roles: [],
-        permissionRefs: principal.permissionRefs
-      },
-      persisted
-    );
-    if (
-      !access.authorize(CONNECTION_ACTIONS.use, {
-        kind: CONNECTION_ASSET_KIND,
-        assetId: asset.id,
-        name: asset.name
-      }).allowed
-    )
+    if (!canUseSource(await loadAccess(), asset))
       throw new DocumentSourceError("unauthorized", "The ingestion principal needs connection.use");
   };
   await require();
