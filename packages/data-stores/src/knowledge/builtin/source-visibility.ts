@@ -143,12 +143,18 @@ export async function createSourceVisibility(
   for (const source of candidates) {
     if (!denied.has(source.connection)) sources.set(source.id, source);
   }
-  return visibilityFor(sources);
+  return visibilityFor(sources, candidates);
 }
 
-function visibilityFor(sources: ReadonlyMap<string, SyncedSource>) {
+function visibilityFor(
+  sources: ReadonlyMap<string, SyncedSource>,
+  published: readonly SyncedSource[] = []
+) {
   return {
     sources,
+    // A denied source and a removed one both hide the document, but only the
+    // former is an authorization failure in the page fetch audit.
+    published: (id: string) => published.some((source) => source.id === id),
     visible(row: z.infer<typeof sourceVisibilityRow>) {
       if (row.connection_source_id === null) return true;
       const source = sources.get(row.connection_source_id);

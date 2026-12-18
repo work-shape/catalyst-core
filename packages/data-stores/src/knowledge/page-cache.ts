@@ -29,6 +29,7 @@ import type { KnowledgeBaseDefinition } from "./definition";
 import type { KnowledgePageSourcePort, KnowledgeRuntime } from "./runtime";
 
 export type { KnowledgePageSourcePort };
+import type { AuditablePageCache } from "./builtin/page-cache-store";
 import { createSourceVisibility } from "./builtin/source-visibility";
 import { sourceBoundaryKey } from "./source-boundary";
 import { sourceAuthority } from "./source-principal";
@@ -145,7 +146,7 @@ export async function cachePageOriginal(
 ): Promise<string> {
   const { store, documentId } = input;
   const port = runtime.pageSource;
-  const cache = store.pageCache;
+  const cache: AuditablePageCache | undefined = store.pageCache;
   if (!port || !cache) throw unavailable();
   // A withdrawn or removed document reads nothing here, also from the cache.
   const found = await cache.read(documentId, signal);
@@ -250,7 +251,12 @@ export async function cachePageOriginal(
             }
           );
           const allowed = visibility.sources.get(source.id);
-          return allowed && sourceBoundaryKey(allowed) === sourceBoundaryKey(source)
+          if (!allowed)
+            return visibility.published(source.id) ? "source_unauthorized" : "source_not_found";
+          if (sourceBoundaryKey(allowed) === sourceBoundaryKey(source)) return "source_not_found";
+          // A changed boundary may still cover the item. Check for withdrawal
+          // before attributing the miss to a narrower boundary.
+          return (await cache.isLive?.(documentId, signal)) === false
             ? "source_not_found"
             : "source_unauthorized";
         });

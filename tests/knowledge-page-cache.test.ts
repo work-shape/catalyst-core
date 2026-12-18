@@ -165,6 +165,43 @@ describe("the page cache of cited synced documents (KB 76)", () => {
     }
   );
 
+  it.each(["Knowledge Base deletion", "source removal", "withdrawal with a wider boundary"])(
+    "audits a fetch interrupted by %s as source_not_found",
+    async (change) => {
+      let afterFetch: (() => Promise<void>) | undefined;
+      const world = await setup((source) => ({
+        ...source,
+        async *fetch(input, context) {
+          yield* source.fetch(input, context);
+          await afterFetch?.();
+        }
+      }));
+      const { ids } = await synced(world, { "plan.txt": "Plan page." });
+      const documentId = required(ids["plan.txt"]);
+      afterFetch = async () => {
+        if (change === "Knowledge Base deletion") {
+          const assets = world.instance.stores.configAssets;
+          const get = assets.getConfigAsset.bind(assets);
+          vi.spyOn(assets, "getConfigAsset").mockImplementation(async (input) =>
+            input.kind === KNOWLEDGE_BASE_ASSET_KIND ? undefined : get(input)
+          );
+        } else if (change === "source removal") {
+          await world.publishSources([]);
+        } else {
+          await world.publishSources([
+            { id: "source", connection: "fixture", folders: ["folder", "other", "more"] }
+          ]);
+          await world.sql`update catalyst_kb.documents set withdrawn_at=now() where id=${documentId}`;
+        }
+      };
+      await expect(open(world, documentId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(await cachedObjects(world)).toEqual([]);
+      expect(await fetchEvents(world)).toMatchObject([
+        { status: "failed", reason: "source_not_found", metadata: { failure: "source_not_found" } }
+      ]);
+    }
+  );
+
   it("audits a fetch interrupted by sync withdrawal as source_not_found", async () => {
     let withdraw: (() => Promise<void>) | undefined;
     const world = await setup((source) => ({

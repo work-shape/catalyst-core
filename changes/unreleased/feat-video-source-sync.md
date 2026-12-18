@@ -6,4 +6,4 @@ section: Added
 
   **Upgrade note** — If a Knowledge Base loses its source grant, synced documents stay hidden until someone republishes the Knowledge Base. They need permission to publish it and their own right to use the active Connection (`connection.use`). Availability or workspace membership alone isn’t enough. This restores visibility within the published boundary without a sync. Workflow `pending` does not replay changes older than or equal to `since` when access returns. Replay from before the gap to pick them up.
 
-- **Knowledge Bases:** If a cited page disappears during a fetch, a failed follow-up check still leaves a fetch audit event and the reader receives `NOT_FOUND`.
+- **Knowledge Bases:** If a cited page disappears during a fetch, a failed follow-up check still leaves a fetch audit event and the reader receives `NOT_FOUND`. The audit distinguishes a removed source, deleted Knowledge Base or withdrawn document from loss of access.
