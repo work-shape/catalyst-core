@@ -9,6 +9,15 @@ import { readSourceJson, type SourceHttpTransport } from "../document-source";
 const api = new URL("https://youtube.googleapis.com/youtube/v3/");
 export const youtubeTarget = { protocol: "https", host: api.hostname, port: 443 } as const;
 
+/** The provider's fixed OAuth endpoints and the only scope a YouTube Connection may ask for. */
+export const youtubeOAuth = {
+  readOnlyScope: "https://www.googleapis.com/auth/youtube.readonly",
+  issuer: "https://accounts.google.com",
+  authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+  tokenUrl: "https://oauth2.googleapis.com/token",
+  revocationUrl: "https://oauth2.googleapis.com/revoke"
+} as const;
+
 const refusal = z.object({
   error: z.object({ errors: z.array(z.object({ reason: z.string() })) })
 });

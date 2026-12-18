@@ -1,1 +1,1 @@
-export { youtubeApi, youtubeTarget } from "./adapters/youtube";
+export { youtubeApi, youtubeOAuth, youtubeTarget } from "./adapters/youtube";

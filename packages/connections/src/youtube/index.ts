@@ -12,12 +12,12 @@ import {
   refuseUnavailableManagedClient,
   type ManagedOAuthClients
 } from "../oauth/managed-clients";
-import { youtubeTarget } from "../registration";
+import { youtubeOAuth, youtubeTarget } from "../registration";
 import { createYouTubeSource, type CaptionDocument } from "./source";
 
 export const YOUTUBE_CONNECTOR_TYPE = "youtube";
 
-const READ_ONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
+const READ_ONLY_SCOPE = youtubeOAuth.readOnlyScope;
 const oauthSchema = z
   .strictObject({
     clientId: oauthSettingsSchema.shape.clientId,
@@ -63,10 +63,10 @@ export function createYouTubeConnectorType(
         if (!oauth) return undefined;
         return {
           ...oauth,
-          issuer: "https://accounts.google.com",
-          authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-          tokenUrl: "https://oauth2.googleapis.com/token",
-          revocationUrl: "https://oauth2.googleapis.com/revoke",
+          issuer: youtubeOAuth.issuer,
+          authorizationUrl: youtubeOAuth.authorizationUrl,
+          tokenUrl: youtubeOAuth.tokenUrl,
+          revocationUrl: youtubeOAuth.revocationUrl,
           authorizationParams: { access_type: "offline", prompt: "consent" }
         };
       },
