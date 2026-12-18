@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { z } from "zod";
 import type { YouTubeConnectorOptions } from "@work-shape/catalyst-connections";
 import type { ConnectorTypeDefinition } from "@work-shape/catalyst-core";
-import { required } from "./support/assertions";
+import { barrier, required } from "./support/assertions";
 import {
   REST_CLIENT_ID,
   createOAuthWorld,
@@ -10,11 +10,12 @@ import {
   type OAuthWorld
 } from "./support/oauth-sign-in-world";
 import { getTestExecution } from "./support/test-instance";
-import { A, playlistFixture, response } from "./youtube-source-fixture";
+import { A, B, playlistFixture, response } from "./youtube-source-fixture";
 
 const playlist = { boundary: { folderIds: ["playlist"] } };
 let world: OAuthWorld;
 let requests = 0;
+let refusals: ReturnType<typeof barrier> | undefined;
 const signals: AbortSignal[] = [];
 let api: ReturnType<typeof playlistFixture>;
 
@@ -30,7 +31,9 @@ vi.mock("@work-shape/catalyst-connections", async (importOriginal) => {
           requests++;
           signals.push(request.signal);
           const token = /^Bearer (\S+)$/u.exec(request.headers.authorization ?? "")?.[1];
-          return world.oauth.accepts("rest", token) ? api.transport(request) : response({}, 401);
+          if (world.oauth.accepts("rest", token)) return api.transport(request);
+          await refusals?.arrive();
+          return response({}, 401);
         }
       });
       return {
@@ -63,6 +66,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   requests = 0;
+  refusals = undefined;
   signals.length = 0;
   api = playlistFixture([]);
 });
@@ -197,4 +201,33 @@ it("uses the adapter context for the refused request and each retry signal", asy
   expect(signals[0]).toBe(first);
   expect(signals[1]).toBe(first);
   expect(signals[2]).toBe(second);
+});
+
+it("shares one refresh across concurrent fetches with an expired token", async () => {
+  const open = await signIn("concurrent", 3600);
+  const { capability, context } = await open();
+  api = playlistFixture([A, B]);
+  const { items } = await capability.list(playlist, context);
+  expect(items).toHaveLength(2);
+  const before = world.oauth.counts().refreshToken;
+  world.oauth.expireAccessTokens();
+  // Both fetches must have sent the old token before either receives its 401.
+  refusals = barrier(2);
+  const binding = vi.spyOn(world.worker.stores.connections, "getConnectionBinding");
+  const captions = await Promise.all(
+    items.map(async (item) => {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of capability.fetch(
+        { ...playlist, itemId: item.id, version: item.version, maxBytes: 1000 },
+        context
+      ))
+        chunks.push(chunk);
+      return Buffer.concat(chunks).toString();
+    })
+  );
+  expect(captions).toEqual([expect.stringContaining(A), expect.stringContaining(B)]);
+  expect(world.oauth.counts().refreshToken - before).toBe(1);
+  // The token store also combines refreshes. The source should only ask it once.
+  expect(binding).toHaveBeenCalledTimes(1);
+  binding.mockRestore();
 });

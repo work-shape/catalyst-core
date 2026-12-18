@@ -16,6 +16,7 @@ describe("scheduled YouTube listings", () => {
 
   it("checks captions only at the daily full pass across scheduled ticks", async () => {
     const fixture = playlistFixture();
+    expect(fixture.source.schedule?.changes).toBe(1_440);
     const world = await setup(() => fixture.source);
     await world.publishSources([{ id: "source", connection: "fixture", folders: ["playlist"] }]);
     await world.drain(await world.sync("full"));
