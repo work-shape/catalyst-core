@@ -75,6 +75,46 @@ describe("a change through the Postgres executor", () => {
     expect(await visits()).toEqual(before);
   });
 
+  it("rolls back a write when the callback catches a statement failure and restores a savepoint", async () => {
+    const before = await visits();
+    const writing = calls().change(asWriter(), async (change) => {
+      await change.run("insert into reporting.visits (note) values ('before savepoint')");
+      await change.run("savepoint attempt");
+      try {
+        await change.run("select 1 / 0");
+      } catch {
+        // Make the earlier write committable again.
+        await change.run("rollback to savepoint attempt");
+      }
+    });
+
+    await expect.soft(writing).rejects.toMatchObject({
+      kind: "failed",
+      sqlState: "22012",
+      changeRolledBack: true
+    });
+    expect(await visits()).toEqual(before);
+  });
+
+  it("rolls back a write when the callback catches a parameter binding refusal and returns", async () => {
+    const before = await visits();
+    const writing = calls().change(asWriter(), async (change) => {
+      await change.run("insert into reporting.visits (note) values ('before refusal')");
+      try {
+        await change.run("select $1", [{ type: "integer", value: "invalid" }]);
+      } catch {
+        return;
+      }
+    });
+
+    await expect.soft(writing).rejects.toMatchObject({
+      kind: "query_rejected",
+      message: "Parameter 1 does not match its type",
+      changeRolledBack: true
+    });
+    expect(await visits()).toEqual(before);
+  });
+
   it("tells a statement past a limit of its session as failed, and too many connections as unavailable", async () => {
     const raising = (sqlState: string) =>
       calls().change(asWriter(), (change) =>
@@ -155,7 +195,10 @@ describe("a change through the Postgres executor", () => {
         .catch(() => undefined);
     });
 
-    expect(await failure(writing)).toMatchObject({ kind: "query_rejected" });
+    expect(await failure(writing)).toMatchObject({
+      kind: "query_rejected",
+      changeRolledBack: true
+    });
     expect(await visits()).toEqual(before);
   });
 
