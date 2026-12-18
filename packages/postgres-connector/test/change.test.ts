@@ -88,6 +88,29 @@ it("keeps the first statement failure even when work catches both", async () => 
   await expect(result).rejects.toMatchObject({ kind: "query_rejected", sqlState: "42P01" });
 });
 
+it("returns the work result after a caught statement failure with transaction: false", async () => {
+  const { executor, run } = fixture();
+  run.mockRejectedValueOnce({ code: "42P01" });
+  const result = executor.change({ ...target, transaction: false }, async (change) => {
+    return change.run("select * from missing").catch(() => "recovered");
+  });
+  await expect(result).resolves.toBe("recovered");
+  expect(run.mock.calls.slice(1)).toEqual([["discard all"]]);
+});
+
+it("rolls back when work catches a failed batch type lookup", async () => {
+  const { executor, columns, run, cursor } = fixture();
+  columns.mockResolvedValueOnce([{ name: "n", typeOid: 23 }]);
+  run.mockRejectedValueOnce({ code: "42501", message: "internal catalog error" });
+  const result = executor.change(target, async (change) => {
+    const batches = change.batches("select 1 as n")[Symbol.asyncIterator]();
+    await batches.next().catch(() => undefined);
+  });
+  await expect(result).rejects.toMatchObject({ kind: "failed", sqlState: "42501" });
+  expect(cursor).not.toHaveBeenCalled();
+  expect(run.mock.calls.slice(1)).toEqual([["rollback"], ["discard all"]]);
+});
+
 it("waits for an unawaited script before deciding to commit", async () => {
   const { executor, script, run } = fixture();
   script.mockImplementationOnce(async () => {

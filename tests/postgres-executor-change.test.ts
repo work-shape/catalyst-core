@@ -100,6 +100,14 @@ describe("a change through the Postgres executor", () => {
     expect(await firstStatement({ transaction: false })).toEqual([{ first_statement: true }]);
   });
 
+  it("can continue after a caught statement failure outside a transaction", async () => {
+    const result = await calls().change(asWriter({ transaction: false }), async (change) => {
+      await change.run("select 1 / 0").catch(() => undefined);
+      return change.run("select 1 as n");
+    });
+    expect(result).toEqual([{ n: 1 }]);
+  });
+
   it.each([
     { source: "without routine metadata", routine: undefined },
     { source: "from PL/pgSQL RAISE", routine: "exec_stmt_raise" }
