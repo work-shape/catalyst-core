@@ -77,6 +77,35 @@ describe("YouTube captions through the sync engine", () => {
     return { world, search, fixture };
   }
 
+  it("rechecks a withdrawn video nightly and imports its new track even with a stale flag", async () => {
+    const { world, search, fixture } = await playlist();
+    fixture.video(A).caption = "false";
+    fixture.video(A).hasTrack = false;
+    async function night() {
+      fixture.advanceDays(1);
+      fixture.resetCalls();
+      await world.drain(await world.sync("full"));
+    }
+    await night();
+    expect((await search()).some((hit) => hit.fileName.includes(A))).toBe(false);
+    async function stored() {
+      const [row] = await world.sql<
+        { state: string; version: string }[]
+      >`select state, version from catalyst_kb.source_items where item_id=${"youtube:" + A}`;
+      return required(row);
+    }
+    const withdrawn = await stored();
+    expect(withdrawn.state).toBe("withdrawn");
+    await night();
+    expect(fixture.calls).toEqual({ playlistItems: 2, videos: 2, captions: 1, downloads: 0 });
+    expect(fixture.quota()).toBe(54);
+    fixture.video(A).hasTrack = true;
+    await night();
+    expect(fixture.quota()).toBe(254);
+    expect(await stored()).toEqual({ state: "fetched", version: withdrawn.version });
+    expect((await search()).some((hit) => hit.fileName.includes(A))).toBe(true);
+  }, 120_000);
+
   it("retries page two after videos.list fails, withdraws a private video and confirms a removal above 20%", async () => {
     const { world, search, fixture } = await playlist(false, playlistFixture([A, C, B], 1));
     fixture.resetCalls();
