@@ -20,12 +20,13 @@ import { useKnowledgeSync } from "./support/knowledge-sync";
 import { createTestInstance } from "./support/test-instance";
 
 const synthetic = "youtube_synthetic";
+const loopback = "127.0.0.1/32";
 const target = { protocol: "https", host: "127.0.0.1", port: 65535 } as const;
 
 async function assemble(
-  environment: "development" | "staging" | "production",
+  environment: "development" | "staging" | "production" | undefined,
   connectorTypes?: ConnectorTypeDefinition[],
-  allow = false
+  cidr?: string
 ) {
   const base = createTestConfig({ developmentAuth: { enabled: false } });
   const config = parseClientInstanceConfig({
@@ -34,7 +35,7 @@ async function assemble(
     modules: { connections: { enabled: true } },
     egress: {
       allowPublicHttps: true,
-      allow: allow ? [{ ...target, network: "private", cidrs: ["127.0.0.1/32"] }] : []
+      allow: cidr ? [{ ...target, network: "private", cidrs: [cidr] }] : []
     }
   });
   return required(
@@ -56,15 +57,31 @@ describe("synthetic YouTube captions", () => {
   it.each(["development", "staging", "production"] as const)(
     "is absent by default in %s",
     async (environment) => {
-      expect((await assemble(environment)).connectorTypes.get(synthetic)).toBeUndefined();
+      expect(
+        (await assemble(environment, [], loopback)).connectorTypes.get(synthetic)
+      ).toBeUndefined();
     }
   );
+
+  it("stays absent with build opt-in but no egress entry when the environment is unset", async () => {
+    const { connectorTypes } = await assemble(undefined, [syntheticYouTubeConnectorType()]);
+    expect(connectorTypes.get(synthetic)).toBeUndefined();
+  });
+
+  it("stays absent when the listed origin excludes the loopback address", async () => {
+    const { connectorTypes } = await assemble(
+      "staging",
+      [syntheticYouTubeConnectorType()],
+      "127.0.0.2/32"
+    );
+    expect(connectorTypes.get(synthetic)).toBeUndefined();
+  });
 
   it("stays absent in production even with build opt-in and explicit egress", async () => {
     const { connectorTypes } = await assemble(
       "production",
       [syntheticYouTubeConnectorType()],
-      true
+      loopback
     );
     expect(connectorTypes.get(synthetic)).toBeUndefined();
   });
@@ -79,9 +96,11 @@ describe("synthetic YouTube captions", () => {
   it.each(["development", "staging"] as const)(
     "offers only bearer auth in an opted-in %s build without a catalogue entry",
     async (environment) => {
-      const { connectorTypes, catalogue } = await assemble(environment, [
-        syntheticYouTubeConnectorType()
-      ]);
+      const { connectorTypes, catalogue } = await assemble(
+        environment,
+        [syntheticYouTubeConnectorType()],
+        loopback
+      );
       const type = required(connectorTypes.get(synthetic));
       expect(type.authSchemes).toEqual(["bearer"]);
       expect(type.oauthEndpoints).toBeUndefined();
@@ -94,12 +113,8 @@ describe("synthetic YouTube captions", () => {
   );
 
   async function open(allow: boolean) {
-    const { connectorTypes, egress } = await assemble(
-      "staging",
-      [syntheticYouTubeConnectorType()],
-      allow
-    );
-    const type = required(connectorTypes.get(synthetic));
+    const type = syntheticYouTubeConnectorType();
+    const { egress } = await assemble("staging", [type], allow ? loopback : undefined);
     expect(type.target({})).toEqual(target);
     const resolve = vi.fn(async () => crypto.randomUUID());
     const context = (signal: AbortSignal) =>

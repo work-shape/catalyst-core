@@ -4,6 +4,11 @@ import type { SourceHttpResponse, SourceHttpTransport } from "../document-source
 import { createYouTubeSource, type CaptionDocument } from "./source";
 
 export const SYNTHETIC_YOUTUBE_CONNECTOR_TYPE = "youtube_synthetic";
+export const syntheticYouTubeTarget = Object.freeze({
+  protocol: "https",
+  host: "127.0.0.1",
+  port: 65535
+});
 
 interface SyntheticVideo {
   title: string;
@@ -131,7 +136,7 @@ export function createSyntheticYouTubeConnectorType(options: {
     secretFields: ["token"],
     catalog: [],
     // A dedicated loopback origin requires an explicit private egress entry even with public HTTPS.
-    target: () => ({ protocol: "https", host: "127.0.0.1", port: 65535 }),
+    target: () => syntheticYouTubeTarget,
     limits: { callTimeoutMs: 45_000, resultMaxBytes: 16 * 1024 * 1024, maxParallelCalls: 4 },
     documentSource: source,
     form: {
