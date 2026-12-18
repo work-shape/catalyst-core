@@ -1,4 +1,4 @@
-import { oauthSettingsSchema, resolveOAuthPath } from "./oauth-settings";
+import { oauthSettingsSchema, staticOAuth } from "./oauth-settings";
 import { createResultShaperRegistry, shapeResult } from "../result-shapers";
 import type { ResultShaper } from "@work-shape/catalyst-core";
 import { retryAfterSeconds } from "../retry-after";
@@ -13,7 +13,6 @@ import {
   type ConnectionCallReason,
   type ConnectionOperationConfig,
   type ConnectorContext,
-  type ConnectorOAuthEndpoints,
   type ConnectorTestStatus,
   type ConnectorTypeDefinition,
   type JsonObject,
@@ -216,51 +215,6 @@ const settingsSchema = z
   });
 
 type HttpApiSettings = z.infer<typeof settingsSchema>;
-
-/**
- * The authorization server of the settings, as the platform's OAuth flow reads one. A managed
- * client (MS-APP-1) gives the client id and, where it sets one, the `{tenant}` segment; the
- * type's schema refuses settings that name a client this instance does not have.
- */
-function oauthEndpointsOf(
-  settings: HttpApiSettings,
-  managedClients: ManagedOAuthClients
-): ConnectorOAuthEndpoints | undefined {
-  const { oauth } = settings;
-  if (oauth === undefined) return undefined;
-  let clientId = oauth.clientId;
-  let pathParams = oauth.pathParams ?? {};
-  if (oauth.managedClient !== undefined) {
-    const managed = managedClients.get(oauth.managedClient);
-    if (managed === undefined) throw connectionCallError("connection_not_configured");
-    clientId = managed.clientId;
-    if (managed.tenant !== undefined) pathParams = { ...pathParams, tenant: managed.tenant };
-  }
-  if (clientId === undefined) throw connectionCallError("connection_not_configured");
-  const params = pathParams;
-  const endpoint = (address: string) => resolveOAuthPath(address, params);
-  return {
-    ...(oauth.authorizationUrl === undefined
-      ? {}
-      : { authorizationUrl: endpoint(oauth.authorizationUrl) }),
-    tokenUrl: endpoint(oauth.tokenUrl),
-    ...(oauth.revocationUrl === undefined ? {} : { revocationUrl: endpoint(oauth.revocationUrl) }),
-    clientId,
-    ...(oauth.managedClient === undefined ? {} : { managedClient: oauth.managedClient }),
-    scopes: [...new Set(oauth.scopes ?? [])],
-    authorizationParams: oauth.authorizationParams ?? {},
-    tokenAuthMethod: oauth.tokenAuthMethod ?? "client_secret_post",
-    ...(oauth.issuer === undefined ? {} : { issuer: endpoint(oauth.issuer) }),
-    ...(oauth.adminConsent === undefined
-      ? {}
-      : {
-          adminConsent: {
-            url: endpoint(oauth.adminConsent.url),
-            errorCodes: [...oauth.adminConsent.errorCodes]
-          }
-        })
-  };
-}
 
 function settingsOf(settings: JsonObject): HttpApiSettings {
   const read = settingsSchema.safeParse(settings);
@@ -517,8 +471,6 @@ export function createHttpApiConnectorType(
   const typeSettingsSchema = settingsSchema.superRefine((settings, context) => {
     refuseUnavailableManagedClient(managedClients, settings.oauth?.managedClient, context);
   });
-  const endpointsOf = (settings: JsonObject) =>
-    oauthEndpointsOf(settingsOf(settings), managedClients);
   return {
     type: HTTP_API_CONNECTOR_TYPE,
     description: "A REST interface over HTTPS, read by declared GET requests.",
@@ -528,24 +480,11 @@ export function createHttpApiConnectorType(
     target: (settings) => egressTargetOfUrl(settingsOf(settings).baseUrl),
     endpointSetting: "baseUrl",
     personalSignIn: true,
-    oauthEndpoints: endpointsOf,
-    // The sign-in reads the authorization server from the settings: no server is asked first.
-    signIn: {
-      resourceUrl: (settings) => settingsOf(settings).baseUrl,
-      oauthSettings(settings) {
-        const endpoints = endpointsOf(settings);
-        return endpoints === undefined
-          ? {}
-          : {
-              clientId: endpoints.clientId,
-              ...(endpoints.managedClient === undefined
-                ? {}
-                : { managedClient: endpoints.managedClient }),
-              scopes: endpoints.scopes
-            };
-      },
-      challenge: () => Promise.resolve(undefined)
-    },
+    ...staticOAuth(
+      (settings) => settingsOf(settings).baseUrl,
+      (settings) => settingsOf(settings).oauth,
+      managedClients
+    ),
     credentialHeaderName: (settings) => settingsOf(settings).headerName,
     personContextHeaderName: (settings) => settingsOf(settings).personContextHeader?.toLowerCase(),
     limits: {

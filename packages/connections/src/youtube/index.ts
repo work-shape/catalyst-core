@@ -1,10 +1,23 @@
 import { z } from "zod";
-import { connectionCallError, type ConnectorTypeDefinition } from "@work-shape/catalyst-core";
+import {
+  DocumentSourceError,
+  connectionCallError,
+  egressOriginOf,
+  type ConnectorTypeDefinition
+} from "@work-shape/catalyst-core";
 import { sourceHttpTransport, type SourceHttpTransport } from "../document-source";
+import { oauthSettingsSchema, staticOAuth } from "../http-api/oauth-settings";
 import { youtubeTarget } from "../registration";
 import { createYouTubeSource, type CaptionDocument } from "./source";
 
 export const YOUTUBE_CONNECTOR_TYPE = "youtube";
+
+const settingsSchema = z.strictObject({
+  // The instance admin supplies the OAuth client for this Connection.
+  oauth: oauthSettingsSchema
+    .safeExtend({ clientId: oauthSettingsSchema.shape.clientId.unwrap() })
+    .optional()
+});
 
 export interface YouTubeConnectorOptions {
   /** The same formatter as the Knowledge Base Workflow import, supplied by the assembly. */
@@ -22,8 +35,12 @@ export function createYouTubeConnectorType(
   return {
     type: YOUTUBE_CONNECTOR_TYPE,
     description: "YouTube playlists as synced Knowledge Base caption sources.",
-    settingsSchema: z.strictObject({}),
-    authSchemes: ["bearer"],
+    settingsSchema,
+    authSchemes: ["bearer", "oauth"],
+    ...staticOAuth(
+      () => egressOriginOf(youtubeTarget),
+      (settings) => settingsSchema.parse(settings).oauth
+    ),
     secretFields: ["token"],
     catalog: [],
     target: () => youtubeTarget,
@@ -42,7 +59,9 @@ export function createYouTubeConnectorType(
       try {
         await source.folders({}, context);
         return { status: "ready" };
-      } catch {
+      } catch (error) {
+        if (error instanceof DocumentSourceError && error.sourceCode === "unauthorized")
+          return { status: "unauthorized" };
         return { status: "unavailable" };
       }
     },

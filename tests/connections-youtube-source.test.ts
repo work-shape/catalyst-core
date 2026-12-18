@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { verifyDocumentSource } from "@work-shape/catalyst-connections";
+import { createYouTubeConnectorType, verifyDocumentSource } from "@work-shape/catalyst-connections";
 import type { ConnectorContext } from "@work-shape/catalyst-core";
+import { youtubeCaptionDocument } from "@work-shape/catalyst-data-stores";
 import { required } from "./support/assertions";
 import { A, B, C, playlistFixture, response, title } from "./youtube-source-fixture";
 
@@ -34,6 +35,34 @@ const context: ConnectorContext = {
 const boundary = { folderIds: ["playlist"] };
 
 describe("YouTube document source", () => {
+  it("reports a rejected token as unauthorized", async () => {
+    const connector = createYouTubeConnectorType({
+      captionDocument: youtubeCaptionDocument,
+      transport: async () => response({}, 401)
+    });
+    expect(await connector.test(context)).toEqual({ status: "unauthorized" });
+  });
+
+  it("uses the configured OAuth provider and keeps bearer settings valid", () => {
+    const connector = createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
+    const oauth = {
+      clientId: crypto.randomUUID(),
+      authorizationUrl: "https://fixture.invalid/authorize",
+      tokenUrl: "https://fixture.invalid/token",
+      scopes: ["sample.read"],
+      authorizationParams: { access_type: "offline" }
+    };
+    expect(connector.authSchemes).toEqual(["bearer", "oauth"]);
+    expect(connector.settingsSchema.safeParse({}).success).toBe(true);
+    const settings = { oauth };
+    expect(connector.settingsSchema.safeParse(settings).success).toBe(true);
+    expect(connector.oauthEndpoints?.(settings)).toMatchObject(oauth);
+    expect(connector.signIn?.oauthSettings(settings)).toEqual({
+      clientId: oauth.clientId,
+      scopes: oauth.scopes
+    });
+  });
+
   it("meets the shared document source contract", async () => {
     const large = "videoDDDDDD";
     const { source, videos, video } = playlistFixture([A, B, C, large]);
