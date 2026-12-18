@@ -1,8 +1,64 @@
+import { sourceTickJob } from "@work-shape/catalyst-data-stores";
 import { describe, expect, it } from "vitest";
 import { eventually, required } from "./support/assertions";
 import { createMultipartFilePayload } from "./support/chat-server-attachment-harness";
+import { clientInstanceId } from "./support/data-store-instance";
 import { useKnowledgeSync } from "./support/knowledge-sync";
 import { A, B, C, playlistFixture, response, title } from "./youtube-source-fixture";
+
+describe("scheduled YouTube listings", () => {
+  let clock = new Date(0);
+  const { setup } = useKnowledgeSync({
+    methods: ["keyword"],
+    sourceTick: { now: () => clock },
+    sourceDefaults: { fixture: playlistFixture().source.schedule ?? {} }
+  });
+
+  it("checks captions only at the daily full pass across scheduled ticks", async () => {
+    const fixture = playlistFixture();
+    const world = await setup(() => fixture.source);
+    await world.publishSources([{ id: "source", connection: "fixture", folders: ["playlist"] }]);
+    await world.drain(await world.sync("full"));
+    // The store stamps runs with wall time, so put the import on the tick's clock.
+    clock = new Date("2025-01-06T02:00:00Z");
+    await world.sql`update catalyst_kb.sync_runs set started_at=${clock}, ended_at=${clock}`;
+    fixture.pages.length = 0;
+    const captions: string[] = [];
+    fixture.intercept((url) => {
+      if (url.pathname.endsWith("/captions"))
+        captions.push(required(url.searchParams.get("videoId")));
+      return undefined;
+    });
+    async function tick(at: string) {
+      clock = new Date(at);
+      await world.instance.stores.jobs.enqueue(sourceTickJob, {}, { clientInstanceId });
+      await world.worker.runDue();
+      await world.worker.runDue();
+    }
+
+    await tick("2025-01-06T02:15:00Z");
+    await tick("2025-01-06T02:30:00Z");
+    await tick("2025-01-07T01:59:00Z");
+    expect(fixture.pages).toEqual([]);
+    expect(captions).toEqual([]);
+    await tick("2025-01-07T02:00:00Z");
+    await tick("2025-01-07T02:15:00Z");
+    expect(fixture.pages).toEqual(["0", "2"]);
+    expect(captions).toEqual([A, C, B]);
+  }, 120_000);
+
+  it("refuses a changes poll more often than once a day", async () => {
+    const world = await setup(() => playlistFixture().source);
+    const source = { id: "source", connection: "fixture", folders: ["playlist"] };
+    await expect(
+      world.publishSources([{ ...source, schedule: { changes: 720 } }])
+    ).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+      details: { reason: "knowledge_source_changes_below_floor" }
+    });
+    await world.publishSources([{ ...source, schedule: { changes: 1_440 } }]);
+  });
+});
 
 describe("YouTube captions through the sync engine", () => {
   const { setup } = useKnowledgeSync({ methods: ["keyword"] });

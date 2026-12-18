@@ -121,6 +121,8 @@ async function playlistItems(api: Api, id: string, filter: Record<string, string
 
 export function createYouTubeSource(transport: SourceHttpTransport, format: CaptionDocument) {
   return {
+    // Without a change feed only the full pass runs. Each listing checks captions per video.
+    schedule: { changes: 1_440, full: "0 2 * * *", minChanges: 1_440 },
     async folders({ parentId, pageToken }, context) {
       const api = youtubeApi(transport, context);
       if (parentId) {
