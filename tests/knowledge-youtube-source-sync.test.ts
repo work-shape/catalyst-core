@@ -216,43 +216,60 @@ describe("YouTube captions through the sync engine", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
   });
 
-  it("treats a revoked caption id as unknown on retry and still retries uploads and Workflow documents", async () => {
-    const { world, listing, revoke } = await playlistWithIndependentDocuments();
-    const { documents } = await listing(5);
-    const caption = required(documents.find((doc) => doc.fileName.includes(A))).id;
-    const upload = required(documents.find((doc) => doc.fileName === "notes.txt")).id;
-    await world.sql`update catalyst_kb.contents set state='failed', failure_code='knowledge_index_failed'`;
-    await revoke();
-    const retry = (documentIds: string[]) =>
-      world.instance.api.call("knowledge_bases.retry_documents", {
-        params: { knowledgeBase: "sync-test" },
-        headers: { "x-correlation-id": "retry-by-id" },
-        payload: { documentIds }
-      });
-    const captionState = () =>
-      world.sql`select c.state, c.failure_code, i.state as item_state, i.attempts, i.enqueued_run_id
+  it.each(["before", "after"])(
+    "treats a caption revoked %s the initial retry check as unknown and still retries independent documents",
+    async (timing) => {
+      const { world, listing, revoke } = await playlistWithIndependentDocuments();
+      const { documents } = await listing(5);
+      const caption = required(documents.find((doc) => doc.fileName.includes(A))).id;
+      const upload = required(documents.find((doc) => doc.fileName === "notes.txt")).id;
+      await world.sql`update catalyst_kb.contents set state='failed', failure_code='knowledge_index_failed'`;
+      const retry = (documentIds: string[]) =>
+        world.instance.api.call("knowledge_bases.retry_documents", {
+          params: { knowledgeBase: "sync-test" },
+          headers: { "x-correlation-id": "retry-by-id" },
+          payload: { documentIds }
+        });
+      const captionState = () =>
+        world.sql`select c.state, c.failure_code, i.state as item_state, i.attempts, i.enqueued_run_id
         from catalyst_kb.documents d join catalyst_kb.contents c on c.sha256=d.content_sha256
         join catalyst_kb.source_items i on i.id=d.source_item_id where d.id=${caption}`;
-    const before = await captionState();
-    expect(before).toMatchObject([{ state: "failed", item_state: "fetched" }]);
-    const unknown = await retry(["kbdoc_unknown"]);
-    expect(unknown.statusCode).toBe(404);
-    const hidden = await retry([caption]);
-    expect.soft(hidden.statusCode).toBe(unknown.statusCode);
-    expect.soft(hidden.json()).toEqual(unknown.json());
-    expect.soft(await captionState()).toEqual(before);
+      const before = await captionState();
+      expect(before).toMatchObject([{ state: "failed", item_state: "fetched" }]);
+      const unknown = await retry(["kbdoc_unknown"]);
+      expect(unknown.statusCode).toBe(404);
+      if (timing === "before") await revoke();
+      else {
+        // Return the original grant to the initial check after revoking it in the database.
+        const { access } = world.instance.stores;
+        const load = access.loadPersistedAccess.bind(access);
+        const spy = vi.spyOn(access, "loadPersistedAccess").mockImplementation(async (input) => {
+          const grants = await load(input);
+          if (input.holder.kind === "service_principal") {
+            spy.mockRestore();
+            await revoke();
+          }
+          return grants;
+        });
+      }
+      const hidden = await retry([caption]);
+      expect.soft(hidden.statusCode).toBe(unknown.statusCode);
+      expect.soft(hidden.json()).toEqual(unknown.json());
+      expect.soft(await captionState()).toEqual(before);
 
-    const mixed = await retry([upload, caption, "report"]);
-    expect(mixed.statusCode, mixed.body).toBe(200);
-    expect(mixed.json()).toEqual({
-      documents: [
-        { id: upload, state: "pending" },
-        { id: "report", state: "pending" }
-      ],
-      queued: 2
-    });
-    expect(await captionState()).toEqual(before);
-  }, 120_000);
+      const mixed = await retry([upload, caption, "report"]);
+      expect(mixed.statusCode, mixed.body).toBe(200);
+      expect(mixed.json()).toEqual({
+        documents: [
+          { id: upload, state: "pending" },
+          { id: "report", state: "pending" }
+        ],
+        queued: 2
+      });
+      expect(await captionState()).toEqual(before);
+    },
+    120_000
+  );
 
   it("hides only captions while connection.use is revoked and restores them without a sync", async () => {
     const { world, listing, revoke, names, before, uploadedAt, captionedAt } =

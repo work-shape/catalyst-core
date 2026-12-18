@@ -25,7 +25,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { discardUnusableKnowledgeExtraction } from "../index-extraction";
 import type { DataStoreRuntime } from "../../runtime";
-import { visibleSourceRows } from "./source-visibility";
+import { visibleSourceDocumentIds, visibleSourceRows } from "./source-visibility";
 import { createSourceStore, syncResult } from "./source-store";
 import { enqueueSourceSync, sourceSyncStarted } from "./source-lifecycle";
 import { startIngest, withdrawWorkflowItems } from "./ingest";
@@ -434,7 +434,7 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
         const ids = await store(id, signal).change(async (sql) => {
           await sql.run("lock table catalyst_kb.documents in share row exclusive mode");
           const rows = z
-            .array(z.object({ id: z.string() }))
+            .array(z.object({ id: z.string(), document_id: z.string().nullable() }))
             .parse(
               await sql.run(
                 `${SELECT} where i.id>$1::text and ($7::boolean or ${STATE}='failed') and i.state<>'withdrawn' and ($2::text is null or i.source_id=$2::text) and ($3::text[] is null or i.id=any($3::text[])) and ($4::text is null or ${FAILURE}=$4::text) and ($5::text[] is null or d.id=any($5::text[])) order by i.id limit $6::int`,
@@ -449,12 +449,32 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
                 ]
               )
             );
-          const ids = rows.map((r) => r.id);
+          let ids = rows.map((r) => r.id);
           if (!ids.length) return ids;
           await sql.run(
             "select c.sha256 from catalyst_kb.contents c join catalyst_kb.documents d on d.content_sha256=c.sha256 join catalyst_kb.source_items i on i.document_id=d.id where i.id=any($1::text[]) order by c.sha256 for share of c",
             [ids]
           );
+          // A grant or published boundary may have changed while waiting for the locks.
+          if ("documentIds" in input && !reprocess) {
+            const record = await runtime.stores.dataStores.getDataStore({
+              clientInstanceId: runtime.clientInstanceId,
+              id
+            });
+            if (!record?.ownerKnowledgeBaseId) return [];
+            const visible = await visibleSourceDocumentIds(
+              runtime,
+              id,
+              record.ownerKnowledgeBaseId,
+              rows.flatMap((row) => row.document_id ?? []),
+              (work) => work(sql),
+              signal
+            );
+            ids = rows
+              .filter((row) => row.document_id && visible.has(row.document_id))
+              .map((row) => row.id);
+            if (!ids.length) return ids;
+          }
           if (reprocess)
             await sql.run(
               "update catalyst_kb.contents set state='pending',failure_code=null where sha256 in (select d.content_sha256 from catalyst_kb.documents d join catalyst_kb.source_items i on i.document_id=d.id where i.id=any($1::text[]))",

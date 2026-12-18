@@ -1110,6 +1110,23 @@ export function createBuiltinDocumentStore(
         KNOWLEDGE_DOCUMENTS_TIMEOUT_MS,
         signal,
         async (sql) => {
+          // Check the grant after waiting for any concurrent writer of this content.
+          await sql.run(
+            `select c.sha256 from catalyst_kb.contents c
+             join catalyst_kb.documents d on d.content_sha256 = c.sha256
+             where d.id = any($1::pg_catalog.text[]) and d.withdrawn_at is null
+               and c.state = 'failed' order by c.sha256 for update of c`,
+            [[...documentIds]]
+          );
+          const visible = await visibleSourceDocumentIds(
+            runtime,
+            target.assetId,
+            target.name,
+            documentIds,
+            (work) => work(sql),
+            signal
+          );
+          if (!visible.size) return [];
           await sql.run(
             `update catalyst_kb.contents c
            set state = 'pending', failure_code = null, chunking_revision = null, updated_at = now()
@@ -1117,7 +1134,7 @@ export function createBuiltinDocumentStore(
              select content_sha256 from catalyst_kb.documents
              where id = any($1::pg_catalog.text[]) and withdrawn_at is null
            )`,
-            [[...documentIds]]
+            [[...visible]]
           );
           const rows = z.array(retriedRow).parse(
             await sql.run(
@@ -1125,7 +1142,7 @@ export function createBuiltinDocumentStore(
              from catalyst_kb.documents d
              join catalyst_kb.contents c on c.sha256 = d.content_sha256
              where d.id = any($1::pg_catalog.text[]) and d.withdrawn_at is null`,
-              [[...documentIds]]
+              [[...visible]]
             )
           );
           const byId = new Map(rows.map((row) => [row.id, row]));

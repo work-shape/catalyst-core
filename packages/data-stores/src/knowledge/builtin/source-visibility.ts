@@ -18,9 +18,10 @@ export async function visibleSourceDocumentIds(
   knowledgeBaseId: string,
   name: string,
   documentIds: readonly string[],
-  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
+  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>,
+  signal?: AbortSignal
 ): Promise<Set<string>> {
-  const rows = await visibleSourceRows(runtime, knowledgeBaseId, name, documentIds, read);
+  const rows = await visibleSourceRows(runtime, knowledgeBaseId, name, documentIds, read, signal);
   return new Set(rows.map((row) => row.id));
 }
 
