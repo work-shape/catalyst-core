@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BuildNavigationProvider,
@@ -13,6 +14,7 @@ import {
   sourceDraftChange,
   sourceNextSyncAt,
   sourcesReadAgainIn,
+  sourcesReadBefore,
   sourcesSyncEnded,
   sourceStateView,
   startedSyncsEnded,
@@ -472,6 +474,28 @@ describe("what a published source does right now", () => {
         { ...archive, ...ended("done", "sync_2"), id: "archive" }
       ])
     ).toBe(true);
+  });
+
+  // fix: right after a publish the sources are read first under the new revision. The read
+  // before is then the newest of another revision, so a first sync that ended quickly counts.
+  it("compares a first read of a revision with the newest read of the revision before", () => {
+    const queryClient = new QueryClient();
+    const all = ["knowledge-bases", "sources", "handbook-kb"] as const;
+    const at = (revision: number) => [...all, revision] as const;
+    expect(sourcesReadBefore(queryClient, at(3), all)).toBeUndefined();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-18T09:00:00.000Z"));
+      queryClient.setQueryData(at(2), { sources: [running] });
+      vi.setSystemTime(new Date("2026-12-18T08:00:00.000Z"));
+      queryClient.setQueryData(at(1), { sources: [] });
+      queryClient.setQueryData(["knowledge-bases", "sources", "other-kb", 3], { sources: [idle] });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(sourcesReadBefore(queryClient, at(3), all)).toEqual({ sources: [running] });
+    queryClient.setQueryData(at(3), { sources: [idle] });
+    expect(sourcesReadBefore(queryClient, at(3), all)).toEqual({ sources: [idle] });
   });
 });
 

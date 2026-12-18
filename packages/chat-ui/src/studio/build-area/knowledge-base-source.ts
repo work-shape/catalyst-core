@@ -3,6 +3,7 @@ import {
   useInfiniteQuery,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type QueryKey
 } from "@tanstack/react-query";
 import { ApiError, type ApiClient } from "@work-shape/catalyst-api-client";
@@ -77,6 +78,29 @@ export function sourcesStillSyncing(sources: KnowledgeSources): boolean {
 export function sourcesSyncEnded(before: KnowledgeSources, after: KnowledgeSources): boolean {
   const marks = sourceSyncMarks(before.sources);
   return after.sources.some((status) => marks.get(status.id) !== sourceSyncMark(status));
+}
+
+/**
+ * The sources of one Knowledge Base as they were read last before a read of `key`: under `key`
+ * itself, or, where that is its first read, as right after a publish, the newest read under
+ * another revision of `all`. Absent where none was read: nothing can have ended since.
+ */
+export function sourcesReadBefore(
+  queryClient: QueryClient,
+  key: QueryKey,
+  all: QueryKey
+): KnowledgeSources | undefined {
+  const own = queryClient.getQueryData<KnowledgeSources>(key);
+  if (own !== undefined) return own;
+  const [newest] = queryClient
+    .getQueriesData<KnowledgeSources>({ queryKey: all })
+    .flatMap(([queryKey, data]) =>
+      data === undefined
+        ? []
+        : [{ data, at: queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0 }]
+    )
+    .sort((one, other) => other.at - one.at);
+  return newest?.data;
 }
 
 const MINUTE_MS = 60_000;
@@ -685,15 +709,11 @@ export function useKnowledgeBaseSource(): KnowledgeBaseSource {
       return useRead(
         key,
         async (signal) => {
-          // The read before, of this revision or, right after a publish, of the one before it.
-          const before =
-            queryClient.getQueryData<KnowledgeSources>(key) ??
-            queryClient
-              .getQueriesData<KnowledgeSources>({
-                queryKey: keys.knowledgeBase.sources(knowledgeBase)
-              })
-              .map(([, data]) => data)
-              .find((data) => data !== undefined);
+          const before = sourcesReadBefore(
+            queryClient,
+            key,
+            keys.knowledgeBase.sources(knowledgeBase)
+          );
           const after = await client.knowledge_bases.sources({ params: { knowledgeBase }, signal });
           // A sync that ended added, changed or withdrew documents: the list, which reads again
           // by itself only while one of its documents is indexed, reads them anew.
