@@ -9,7 +9,8 @@ import {
 /** An OAuth source can retry a refused GET with a freshly checked target and credential. */
 export interface SourceHttpContext extends ConnectorContext {
   oauthRead?(
-    send: (context: ConnectorContext) => Promise<SourceHttpResponse>
+    send: (context: ConnectorContext) => Promise<SourceHttpResponse>,
+    ctx: ConnectorContext
   ): Promise<SourceHttpResponse>;
 }
 

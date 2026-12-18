@@ -15,6 +15,7 @@ import { A, playlistFixture, response } from "./youtube-source-fixture";
 const playlist = { boundary: { folderIds: ["playlist"] } };
 let world: OAuthWorld;
 let requests = 0;
+const signals: AbortSignal[] = [];
 let api: ReturnType<typeof playlistFixture>;
 
 // Route OAuth and the API to the sample, accepting only its live access tokens.
@@ -27,6 +28,7 @@ vi.mock("@work-shape/catalyst-connections", async (importOriginal) => {
         ...options,
         transport: async (request) => {
           requests++;
+          signals.push(request.signal);
           const token = /^Bearer (\S+)$/u.exec(request.headers.authorization ?? "")?.[1];
           return world.oauth.accepts("rest", token) ? api.transport(request) : response({}, 401);
         }
@@ -61,6 +63,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   requests = 0;
+  signals.length = 0;
   api = playlistFixture([]);
 });
 
@@ -178,4 +181,20 @@ it("does not refresh for missing permissions on a 403", async () => {
   });
   expect(requests).toBe(1);
   expect(world.oauth.counts().refreshToken).toBe(before);
+});
+
+it("uses the adapter context for the refused request and each retry signal", async () => {
+  const open = await signIn("context", 3600);
+  const { capability, context } = await open();
+  const credentialFor = vi.fn(context.credentialFor);
+  const first = new AbortController().signal;
+  const second = new AbortController().signal;
+  world.oauth.expireAccessTokens();
+  await capability.list(playlist, { ...context, credentialFor, signal: first });
+  await capability.list(playlist, { ...context, signal: second });
+  // Both the initial send and the refused token lookup use the adapter's credential.
+  expect(credentialFor).toHaveBeenCalledTimes(2);
+  expect(signals[0]).toBe(first);
+  expect(signals[1]).toBe(first);
+  expect(signals[2]).toBe(second);
 });

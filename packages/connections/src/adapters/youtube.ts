@@ -56,7 +56,7 @@ export function youtubeApi(transport: SourceHttpTransport, context: SourceHttpCo
         throw new DocumentSourceError("unavailable", unavailable);
       });
     };
-    const response = await (context.oauthRead ? context.oauthRead(send) : send(context));
+    const response = await (context.oauthRead ? context.oauthRead(send, context) : send(context));
     const { status, headers } = response;
     if (status === 200) return response;
     // Only an item-level refusal can withdraw a document. Account and project failures

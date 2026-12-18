@@ -67,15 +67,17 @@ export function createDocumentSourceOpener(
       // Share one refresh across the entire open, including simultaneous reads. Retry
       // only the refused GET, before the adapter consumes any bytes of its response.
       let refreshed: Promise<ConnectorContext> | undefined;
-      context.oauthRead = async (send) => {
-        if (refreshed) return send(await refreshed);
-        const response = await send(context);
+      context.oauthRead = async (send, ctx) => {
+        const resend = async (fresh: Promise<ConnectorContext>) =>
+          send({ ...(await fresh), signal: ctx.signal });
+        if (refreshed) return resend(refreshed);
+        const response = await send(ctx);
         if (response.status !== 401) return response;
         response.close();
-        const token = context.credentialFor(context.target)?.secret;
+        const token = ctx.credentialFor(ctx.target)?.secret;
         if (!token) throw new DocumentSourceError("unauthorized", "An access token is required");
-        refreshed ??= open(signal, token);
-        return send(await refreshed);
+        refreshed ??= open(ctx.signal, token);
+        return resend(refreshed);
       };
     }
     const connectionAssetId = stored.assetId;
