@@ -245,8 +245,7 @@ export {
   sourceNextSyncAt,
   sourcesReadAgainIn,
   sourcesStillSyncing,
-  sourcesSyncEnded,
-  startedSyncsEnded
+  sourcesSyncEnded
 } from "./knowledge-base-source";
 export type {
   KnowledgeBaseSource,
@@ -294,6 +293,7 @@ export {
   sourceFolderIds,
   syncsByItself
 } from "./knowledge-sources-model";
+export { startedSyncsEnded } from "./knowledge-sync-notice";
 export {
   nextUpload,
   queueUploads,

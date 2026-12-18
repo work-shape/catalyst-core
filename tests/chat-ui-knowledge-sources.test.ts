@@ -452,8 +452,10 @@ describe("what a published source does right now", () => {
     expect(sourcesSyncEnded({ sources: [idle] }, { sources: [ended("failed")] })).toBe(true);
     // A first sync ends where none had ended before.
     expect(sourcesSyncEnded({ sources: [running] }, { sources: [ended("done")] })).toBe(true);
-    // A source the earlier read did not name was published since: nothing of it ended.
-    expect(sourcesSyncEnded({ sources: [] }, { sources: [ended("done")] })).toBe(false);
+    // Read first under the revision before: a source published since whose sync ended already
+    // brought documents too, and one that has not synced yet brought none.
+    expect(sourcesSyncEnded({ sources: [] }, { sources: [ended("done")] })).toBe(true);
+    expect(sourcesSyncEnded({ sources: [] }, { sources: [running] })).toBe(false);
 
     const started = new Map([["handbook-folders", "sync_0@2026-10-21T08:00:20.000Z"]]);
     expect(startedSyncsEnded(started, [idle])).toBe(false);

@@ -47,15 +47,14 @@ import {
 } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
 import { formatElapsed, formatMomentShort } from "../../shared/locale-format";
-import {
-  sourceSyncMarks,
-  startedSyncsEnded,
-  type KnowledgeBaseSource,
-  type KnowledgeChoice,
-  type KnowledgeRead,
-  type KnowledgeSourceFailureCode,
-  type KnowledgeSourceStatus
+import type {
+  KnowledgeBaseSource,
+  KnowledgeChoice,
+  KnowledgeRead,
+  KnowledgeSourceFailureCode,
+  KnowledgeSourceStatus
 } from "./knowledge-base-source";
+import { useSyncNotice } from "./knowledge-sync-notice";
 import {
   sourceDraftChange,
   sourceFailureText,
@@ -884,46 +883,37 @@ function SourceStatus({
 }) {
   const { locale, t } = useTranslation();
   const [busy, setBusy] = useState<"sync" | "confirm" | KnowledgeSourceFailureCode>();
-  const [notice, setNotice] = useState<ActionNotice>();
-  // Where Sync now started a sync: the source's last sync before it. Its notice stands only
-  // until another one ended; the state above then says how it ended.
-  const [started, setStarted] = useState<ReadonlyMap<string, string | undefined>>();
+  // That Sync now started a sync stands until it ended; the state above then says how.
+  const { notice, say, started } = useSyncNotice(status === undefined ? undefined : [status]);
   if (status === undefined) return null;
-  const shownNotice =
-    notice !== undefined && started !== undefined && startedSyncsEnded(started, [status])
-      ? undefined
-      : notice;
   const view = sourceStateView(status);
   const counts = sourceItemCounts(status.items);
   const number = (count: number) => new Intl.NumberFormat(locale).format(count);
   const sync = async () => {
     if (!source.syncSource) return;
     setBusy("sync");
-    setNotice(undefined);
-    setStarted(undefined);
-    const before = sourceSyncMarks([status]);
+    say(undefined);
+    const before = status;
     const answer = await source.syncSource(knowledgeBase, sourceId);
     setBusy(undefined);
-    if (answer.ok) setStarted(before);
-    setNotice(
-      answer.ok
-        ? { tone: "success", text: t("knowledgeSources.syncStarted") }
-        : {
-            tone: "error",
-            text: answer.refused
-              ? t("knowledgeSources.refused")
-              : (answer.message ?? t("knowledgeSources.syncFailed"))
-          }
-    );
+    if (answer.ok) {
+      started({ tone: "success", text: t("knowledgeSources.syncStarted") }, [before]);
+      return;
+    }
+    say({
+      tone: "error",
+      text: answer.refused
+        ? t("knowledgeSources.refused")
+        : (answer.message ?? t("knowledgeSources.syncFailed"))
+    });
   };
   const confirm = async () => {
     if (!source.confirmSource) return;
     setBusy("confirm");
-    setNotice(undefined);
-    setStarted(undefined);
+    say(undefined);
     const answer = await source.confirmSource(knowledgeBase, sourceId);
     setBusy(undefined);
-    setNotice(
+    say(
       answer.ok
         ? { tone: "success", text: t("knowledgeSources.confirmed") }
         : {
@@ -937,11 +927,10 @@ function SourceStatus({
   const retry = async (code: KnowledgeSourceFailureCode) => {
     if (!source.retrySource) return;
     setBusy(code);
-    setNotice(undefined);
-    setStarted(undefined);
+    say(undefined);
     const answer = await source.retrySource(knowledgeBase, sourceId, code);
     setBusy(undefined);
-    setNotice(
+    say(
       answer.ok
         ? {
             tone: "success",
@@ -1087,9 +1076,9 @@ function SourceStatus({
           ))}
         </ul>
       ) : null}
-      {shownNotice ? (
-        <FormNotice tone={shownNotice.tone} data-knowledge-source-notice="">
-          {shownNotice.text}
+      {notice ? (
+        <FormNotice tone={notice.tone} data-knowledge-source-notice="">
+          {notice.text}
         </FormNotice>
       ) : null}
       {canWrite && !fedByWorkflow && syncShown && source.syncSource ? (

@@ -585,6 +585,9 @@ describe("the notice of a sync someone started", () => {
     current = [syncing];
     show(section(source));
     expect(notice()).toBe("The sync has started.");
+    // While the sources are read anew, as after a publish, nobody knows yet: it stands.
+    show(section(plantedSource({ ...source, useSources: () => ({ status: "loading" }) })));
+    expect(notice()).toBe("The sync has started.");
     current = [refused];
     show(section(source));
     expect(notice()).toBeUndefined();
@@ -616,13 +619,7 @@ describe("the notice of a sync someone started", () => {
     const notice = () => document.querySelector("[data-knowledge-source-notice]")?.textContent;
     const syncNow = () => document.querySelector<HTMLButtonElement>("[data-knowledge-source-sync]");
     show(card());
-    if (syncNow() === null) {
-      await act(async () =>
-        document
-          .querySelector<HTMLButtonElement>("[data-knowledge-source] button[aria-expanded]")
-          ?.click()
-      );
-    }
+    expect(syncNow()).not.toBeNull();
     await act(async () => syncNow()?.click());
     expect(notice()).toBe("The sync has started.");
     current = [syncing];

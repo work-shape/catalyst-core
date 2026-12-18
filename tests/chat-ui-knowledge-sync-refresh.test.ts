@@ -116,6 +116,9 @@ describe("the documents a sync brought", () => {
       { timeout: CONDITION_WAIT_MS }
     );
     expect(page.querySelector('[data-knowledge-document="sample-notes"]')).not.toBeNull();
-    expect(documentsRead).toBeGreaterThanOrEqual(2);
+    // Read once when the page opened and once more when the sync ended, not again and again.
+    await new Promise((done) => setTimeout(done, 4_000));
+    expect(sourcesRead).toBe(2);
+    expect(documentsRead).toBe(2);
   });
 });
