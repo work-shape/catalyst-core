@@ -211,7 +211,7 @@ describe(
       }
     });
 
-    it("hands out built-in documents with their pages, and only what changed after since", async () => {
+    it("returns changed documents with pages and skips sources revoked before the first visibility recheck", async () => {
       const process = vi.spyOn(extractor, "process");
       const w = await world(undefined, undefined, extractor);
       const { read, pull } = await pendingReader(w);
@@ -285,7 +285,7 @@ describe(
         first.rows.map((row) => row.id).sort()
       );
 
-      // Revoke between selecting the batch and reading the first document's pages.
+      // Revoke after selection, before the first visibility recheck. No batch reaches the page reader.
       const visibility = await vi.importActual<
         typeof import("../packages/data-stores/src/knowledge/builtin/source-visibility")
       >("../packages/data-stores/src/knowledge/builtin/source-visibility");
