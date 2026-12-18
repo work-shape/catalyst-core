@@ -28,6 +28,7 @@ import {
   createManagedOAuthClients,
   createMcpConnectorType,
   createWebConnectorType,
+  createYouTubeConnectorType,
   discoverConnection,
   endStaleManagedSignIns,
   expandReleaseConnections,
@@ -72,6 +73,7 @@ import {
   requestConnectionDiscovery,
   type ChatServerOptions
 } from "@work-shape/catalyst-server";
+import { youtubeCaptionDocument } from "@work-shape/catalyst-data-stores";
 import { createImapConnectorType } from "@work-shape/catalyst-imap-connector";
 import {
   getOwnMailboxEgressPatterns,
@@ -84,6 +86,11 @@ import {
 import { readClientInstanceEnv } from "./env";
 import { workflowAgentWithin } from "./workflow-agent-actor";
 import { PLATFORM_SECRET_NAMES } from "./infrastructure";
+
+/** Add to a build's connectorTypes to offer YouTube captions as a Knowledge Base source. */
+export function youtubeConnectorType(): ConnectorTypeDefinition {
+  return createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
+}
 
 /** What an instance with the module `connections` on has for its Connections. */
 export interface InstanceConnections {

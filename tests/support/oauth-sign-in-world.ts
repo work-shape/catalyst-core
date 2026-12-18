@@ -10,6 +10,7 @@ import {
   CONNECTION_OAUTH_CALLBACK_PATH,
   connectionOAuthCallbackPath,
   type AuthenticatedUser,
+  type ConnectorTypeDefinition,
   type OperationCallRuntime
 } from "@work-shape/catalyst-core";
 import { runOperation, type OperationOutcome } from "@work-shape/catalyst-tool-execution";
@@ -214,6 +215,7 @@ export async function createOAuthWorld(
      * (MS-APP-1), its secret under `MANAGED_CLIENT_SECRET_NAME` on the host.
      */
     managedClient?: string;
+    connectorTypes?: ConnectorTypeDefinition[];
     /** The catalogue entries the instance ships and offers, at the sample's address. */
     catalogue?: (sampleBase: string, samplePort: number) => CatalogueEntry[];
     /** Seeds carol and dave beside the two administrators, with the role `user` alone. */
@@ -452,6 +454,7 @@ export async function createOAuthWorld(
         : { [MANAGED_CLIENT_SECRET_NAME]: restClientSecret })
     },
     tools: [],
+    connectorTypes: options.connectorTypes,
     ...(catalogue.length === 0 ? {} : { catalogue })
   };
   const instance = await createTestInstance({ ...assembly, seedAssets: false });

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineClientInstance } from "@work-shape/catalyst-client-assembly";
+import { defineClientInstance, youtubeConnectorType } from "@work-shape/catalyst-client-assembly";
 import {
   connectionConfigSchema,
   parseClientInstanceConfig
@@ -156,6 +156,32 @@ async function startupRefusal(work: Promise<unknown>): Promise<Error> {
 }
 
 describe("the Connector types of a defined client instance", () => {
+  it("offers YouTube only when the build registers it", async () => {
+    const input = { config: configWith({}, { secretStore: {} }), tools: [] };
+    const standard = await createTestInstance({ execution: input });
+    expect(
+      required(getTestExecution(standard).connections).connectorTypes.get("youtube")
+    ).toBeUndefined();
+
+    const youtube = youtubeConnectorType();
+    const optedIn = await createTestInstance({
+      execution: { ...input, connectorTypes: [youtube] }
+    });
+    expect(required(getTestExecution(optedIn).connections).connectorTypes.get("youtube")).toBe(
+      youtube
+    );
+  });
+
+  it("refuses a release YouTube Connection when the build omits its type", async () => {
+    const captions = outside({ connectorType: "youtube", settings: {}, operations: [] });
+    const error = await startupRefusal(
+      createTestInstance({ config: configWith({ captions }), env: world().env, tools: [] })
+    );
+    expect(error.message).toContain(
+      "connections.captions.connectorType: connector_type_unknown: this instance has no connector type 'youtube'"
+    );
+  });
+
   // Fails without the change: `defineClientInstance` took no Connector types and handed none
   // on, so a client built with it could not start with a Connection in its release config.
   it("reach the app a client starts, which seeds a Connection of such a type", async () => {
