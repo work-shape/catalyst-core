@@ -8,6 +8,7 @@ import {
   DocumentSourceError,
   authorizeHeldRights,
   grantAuditMetadata,
+  operationDenialError,
   ownerOnlyResource,
   requireHeldRights,
   type ActorAccess,
@@ -26,6 +27,11 @@ import {
 } from "./source-schedule";
 
 type Source = NonNullable<KnowledgeBaseDefinition["sources"]>[number];
+
+function sourceConnectionResource(asset: ConfigAssetRecord) {
+  return { ...assetResource(asset), ...ownerOnlyResource(asset.config) };
+}
+
 async function sourceConnection(
   stores: PlatformStores,
   clientInstanceId: ClientInstanceId,
@@ -80,9 +86,18 @@ export async function publishSourcePrincipal(
       );
       const right = {
         action: CONNECTION_ACTIONS.use,
-        resource: assetResource(asset)
+        resource: sourceConnectionResource(asset)
       };
-      if (lends) requireHeldRights(access, [right], transfer);
+      if (lends) {
+        requireHeldRights(access, [right], transfer);
+        // Even the owner may only use the Connection personally.
+        if (right.resource.ownerOnly)
+          throw operationDenialError({
+            kind: "forbidden",
+            action: right.action,
+            reason: "not_owner"
+          });
+      }
       assertAboveFloor(
         source,
         sourceDefaultsOfType(input.sourceDefaults ?? {}, connectorTypeOf(asset.config)).minChanges
@@ -129,7 +144,8 @@ export async function publishSourcePrincipal(
   for (const [scopeId, right] of missing) {
     // A move or reinstall can drop the grant even for an unchanged boundary.
     // Only a holder can restore it. Other publishers can still edit the title.
-    if (!authorizeHeldRights(access, [right], transfer).allowed) continue;
+    if (right.resource.ownerOnly || !authorizeHeldRights(access, [right], transfer).allowed)
+      continue;
     const grant = await stores.access.createGrant({
       clientInstanceId,
       holderKind: "service_principal",
@@ -176,10 +192,7 @@ async function sourcePrincipal(
 }
 
 function canUseSource(access: ActorAccess, asset: ConfigAssetRecord) {
-  return access.authorize(CONNECTION_ACTIONS.use, {
-    ...assetResource(asset),
-    ...ownerOnlyResource(asset.config)
-  }).allowed;
+  return access.authorize(CONNECTION_ACTIONS.use, sourceConnectionResource(asset)).allowed;
 }
 
 /** One visibility resolution shares the same account, Connection rows and persisted rights. */

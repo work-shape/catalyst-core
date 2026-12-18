@@ -782,6 +782,54 @@ describe("source sync operations (KB 74, 75)", () => {
     const [run] = await world.sql`select id from catalyst_kb.sync_runs where state='running'`;
     await world.drain(String(required(run).id));
   });
+  it.each(["another user", "the publisher"])(
+    "refuses to publish an owner-only Connection belonging to %s even for an instance admin",
+    async (owner) => {
+      const world = await setup();
+      await world.publishSources([]);
+      const { stores } = world.instance;
+      const actor = { ...knowledgePublisher, roles: ["admin"] };
+      const access = createActorAccess(
+        { ...actor, kind: "user" },
+        { holderActive: true, grants: [] }
+      );
+      expect(access.authorizeTransfer("connection.use").allowed).toBe(true);
+      const ownerId = owner === "the publisher" ? actor.id : "other";
+      await world.platform`update config_asset_revisions set config=config ||
+        jsonb_build_object('ownerOnly',true,'ownerPrincipalId',${ownerId}::text)
+        where id=(select active_revision_id from config_assets where kind='connection' and name='fixture')`;
+      const asset = required(
+        await stores.configAssets.getConfigAsset({
+          clientInstanceId,
+          kind: KNOWLEDGE_BASE_ASSET_KIND,
+          name: KB
+        })
+      );
+      await expect(
+        stores.transaction((tx) =>
+          world.knowledge.publish(tx, {
+            access,
+            actor,
+            assetId: asset.id,
+            revision: asset.revision + 1,
+            config: {
+              ...asset.publishedConfig,
+              sources: [{ id: SOURCE, connection: "fixture", folders: ["folder"] }]
+            },
+            replaced: asset.publishedConfig
+          })
+        )
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        details: { action: "connection.use", reason: "not_owner" }
+      });
+      expect(
+        await world.platform`select id from permission_grants where action='connection.use'
+        and holder_id in (select id from service_principals where owner_asset_id=${asset.id})`
+      ).toEqual([]);
+    }
+  );
+
   it.each([
     { effect: "deny", operation: "lend" },
     { effect: "deny", operation: "restore" },
