@@ -414,33 +414,26 @@ export function useKnowledgeSync({
         exclude?: string[];
         schedule?: { changes?: number | "off"; full?: string };
       }[],
-      extra: { extraction?: { budget: { perMonth?: number; maxTokensPerDocument: number } } } = {}
+      extra: {
+        name?: string;
+        extraction?: { budget: { perMonth?: number; maxTokensPerDocument: number } };
+      } = {}
     ) {
-      const asset = required(
-        await instance.stores.configAssets.getConfigAsset({
-          clientInstanceId,
-          kind: KNOWLEDGE_BASE_ASSET_KIND,
-          name: KB
-        })
-      );
       const config = { ...definition, sources, ...extra };
+      const params = { kind: KNOWLEDGE_BASE_ASSET_KIND, name: config.name };
+      const getAsset = () =>
+        instance.stores.configAssets.getConfigAsset({ clientInstanceId, ...params });
+      const asset = await getAsset();
       const put = await instance.api.call("assets.put", {
-        params: { kind: KNOWLEDGE_BASE_ASSET_KIND, name: KB },
-        payload: { config, expectedRevision: asset.revision }
+        params,
+        payload: { config, expectedRevision: asset?.revision ?? null }
       });
       expect(put.statusCode, put.body).toBe(200);
-      const updated = required(
-        await instance.stores.configAssets.getConfigAsset({
-          clientInstanceId,
-          kind: KNOWLEDGE_BASE_ASSET_KIND,
-          name: KB
-        })
-      );
+      const updated = required(await getAsset());
       const revision = required(
         await instance.stores.configAssets.getConfigAssetRevision({
           clientInstanceId,
-          kind: KNOWLEDGE_BASE_ASSET_KIND,
-          name: KB,
+          ...params,
           revision: updated.revision
         })
       );
@@ -459,16 +452,15 @@ export function useKnowledgeSync({
         await knowledge.publish(stores, {
           access,
           actor: knowledgePublisher,
-          assetId: record.id,
+          assetId: updated.id,
           revision: updated.revision,
           config,
-          replaced: asset.publishedConfig
+          replaced: asset?.publishedConfig
         });
         await stores.configAssets.publishConfigAssetRevision({
           clientInstanceId,
-          kind: KNOWLEDGE_BASE_ASSET_KIND,
-          name: KB,
-          assetId: record.id,
+          ...params,
+          assetId: updated.id,
           revision: updated.revision,
           revisionId: revision.id
         });

@@ -3,6 +3,7 @@ import {
   KNOWLEDGE_BASE_ASSET_KIND,
   KNOWLEDGE_FILE_MAX_BYTES,
   type ConnectorContext,
+  type DataStoreRecord,
   type DocumentSourceCapability,
   type KnowledgeFiles,
   type PlatformStores,
@@ -66,7 +67,19 @@ export async function sourceTarget(
     clientInstanceId: runtime.data.clientInstanceId,
     id: payload.knowledgeBaseId
   });
-  if (!record || record.status !== "ready" || !record.ownerKnowledgeBaseId) return undefined;
+  if (record?.status !== "ready") return undefined;
+  return publishedSource(runtime, payload, record, stores, lock);
+}
+
+/** A publish can replace a source even while its database is still being made. */
+export async function publishedSource(
+  runtime: Pick<SourceJobRuntime, "data">,
+  payload: KnowledgeSyncJobPayload,
+  record: DataStoreRecord | undefined,
+  stores: PlatformStores = runtime.data.stores,
+  lock?: "share"
+) {
+  if (!record?.ownerKnowledgeBaseId || record.status === "retired") return undefined;
   const asset = await stores.configAssets.getConfigAsset({
     clientInstanceId: runtime.data.clientInstanceId,
     kind: KNOWLEDGE_BASE_ASSET_KIND,
