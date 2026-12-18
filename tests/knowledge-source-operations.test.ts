@@ -409,7 +409,7 @@ describe("source sync operations (KB 74, 75)", () => {
     const [row] = await world.sql<{ id: string }[]>`select id from catalyst_kb.source_items`;
     const sourceItemId = required(row).id;
     const params = { knowledgeBase: KB };
-    async function expectTombstone() {
+    async function expectTombstone(access: "granted" | "revoked" | "removed") {
       const locate = await world.instance.api.call("knowledge_bases.locate", {
         params,
         query: { sourceItemId }
@@ -426,9 +426,11 @@ describe("source sync operations (KB 74, 75)", () => {
       const items = await world.instance.api.call("knowledge_bases.source_items", {
         params: { ...params, source: SOURCE }
       });
-      expect
-        .soft(items.json())
-        .toMatchObject({ items: [{ id: sourceItemId, state: "withdrawn" }] });
+      if (access === "removed") expect(items.statusCode).toBe(404);
+      else
+        expect.soft(items.json()).toMatchObject({
+          items: access === "granted" ? [{ id: sourceItemId, state: "withdrawn" }] : []
+        });
     }
     await world.publishSources([{ id: SOURCE, connection: "fixture", folders: ["other"] }]);
     await world.worker.runDue();
@@ -436,9 +438,12 @@ describe("source sync operations (KB 74, 75)", () => {
     expect(
       await world.sql`select state,purged_at is not null as purged from catalyst_kb.source_items`
     ).toEqual([{ state: "withdrawn", purged: true }]);
-    await expectTombstone();
+    await expectTombstone("granted");
+    await world.platform`delete from permission_grants where action='connection.use'
+      and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
+    await expectTombstone("revoked");
     await world.publishSources([]);
-    await expectTombstone();
+    await expectTombstone("removed");
   }, 120_000);
 
   it("limits the source item query to one page and a lookahead across narrowed tombstones", async () => {

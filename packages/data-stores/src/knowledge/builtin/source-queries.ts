@@ -343,23 +343,24 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
           represented: new Set(workflow ? [] : [input.source]),
           signal
         });
-        const access = visibility.itemAccess(input.source);
-        if (access === "denied") return { items: [] };
-        if (access === "removed" && input.state && input.state !== "withdrawn")
-          return { items: [] };
-        const rows = z.array(rowSchema).parse(
-          await sql.run(
-            `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id limit $6::int`,
-            [
-              input.source,
-              access === "removed" ? "withdrawn" : (input.state ?? null),
-              input.failureCode ?? null,
-              cursor?.at ?? null,
-              cursor?.id ?? null,
-              limit + 1
-            ]
-          )
-        );
+        // A list entry requires the provider id, name and path. Without a grant
+        // only a known tombstone can be located for erasure.
+        if (!workflow && !visibility.sources.has(input.source)) return { items: [] };
+        const rows = z
+          .array(rowSchema)
+          .parse(
+            await sql.run(
+              `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id limit $6::int`,
+              [
+                input.source,
+                input.state ?? null,
+                input.failureCode ?? null,
+                cursor?.at ?? null,
+                cursor?.id ?? null,
+                limit + 1
+              ]
+            )
+          );
         const page = rows.slice(0, limit),
           last = page.at(-1);
         return knowledgeSourceItemsOutputSchema.parse({
@@ -387,15 +388,12 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
         const [item] = z
           .array(rowSchema)
           .parse(await sql.run(`${SELECT} where i.id=$1::text`, [itemId]));
-        if (!item || item.connection_source_id === null) return item;
+        if (!item || item.connection_source_id === null || item.state === "withdrawn") return item;
         const visibility = await createSourceVisibility(runtime, id, name, {
           represented: new Set([item.source_id]),
           signal
         });
-        const access = visibility.itemAccess(item.source_id);
-        return access === "granted" || (access === "removed" && item.state === "withdrawn")
-          ? item
-          : undefined;
+        return visibility.sources.has(item.source_id) ? item : undefined;
       });
       if (!row) throw new AppError("NOT_FOUND", "The source item is not available");
       return knowledgeLocateOutputSchema.parse({

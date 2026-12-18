@@ -165,15 +165,12 @@ export function sourceOperation(
         outputSchema: knowledgeSourceItemsOutputSchema,
         execute: async (input, context) => {
           const parsed = knowledgeSourceItemsInputSchema.parse(input);
-          const page = await sources.items(
+          requireSource(parsed.source);
+          return sources.items(
             target.assetId,
             parsed,
             context.runtime.signal ?? new AbortController().signal
           );
-          // A removed connector source can still have tombstones for erasure requests.
-          if (!page.items.length || parsed.source.startsWith("workflow:"))
-            requireSource(parsed.source);
-          return page;
         }
       };
     case "locate":
