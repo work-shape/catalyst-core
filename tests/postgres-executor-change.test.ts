@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createPostgresExecutor,
@@ -72,6 +72,31 @@ describe("a change through the Postgres executor", () => {
     // Whatever the work throws leaves the executor as its own error, without the cause.
     expect(await failure(thrown)).toMatchObject({ kind: "failed" });
     expect(await failure(refused)).toMatchObject({ kind: "query_rejected", sqlState: "42P01" });
+    expect(await visits()).toEqual(before);
+  });
+
+  it("changeWhole reports a caught statement failure and rolls back earlier writes", async () => {
+    const { changeWhole } = await vi.importActual<
+      typeof import("../packages/data-stores/src/verbs")
+    >("../packages/data-stores/src/verbs");
+    const before = await visits();
+    const writing = changeWhole(
+      { runtime: { server: { executor: calls() } } },
+      asWriter(),
+      async (sql) => {
+        await sql.run("insert into reporting.visits (note) values ('lost')");
+        // Recover the transaction so an accidental commit would keep the insert.
+        await sql.run("savepoint after_insert");
+        await sql.run("select 1 / 0").catch(() => sql.run("rollback to savepoint after_insert"));
+        return {};
+      }
+    );
+
+    expect(await failure(writing)).toMatchObject({
+      kind: "failed",
+      sqlState: "22012",
+      changeRolledBack: true
+    });
     expect(await visits()).toEqual(before);
   });
 

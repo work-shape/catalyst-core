@@ -11,6 +11,7 @@ export type PostgresExecutorErrorKind =
   | "failed";
 
 type FixedSentenceKind = Exclude<PostgresExecutorErrorKind, "query_rejected">;
+type ErrorOptions = { changeRolledBack?: true };
 
 const FIXED_SENTENCES: Record<FixedSentenceKind, string> = {
   timeout: "The query ran longer than the time limit and was cancelled.",
@@ -36,7 +37,7 @@ const FIXED_SENTENCES: Record<FixedSentenceKind, string> = {
 export class PostgresExecutorError extends Error {
   readonly kind: PostgresExecutorErrorKind;
   /** A remembered statement failure prevented COMMIT after the change callback returned. */
-  declare changeRolledBack?: true;
+  declare readonly changeRolledBack?: true;
   /** The SQLSTATE the database answered with, when it answered. */
   readonly sqlState: string | undefined;
 
@@ -46,17 +47,20 @@ export class PostgresExecutorError extends Error {
   constructor(
     kind: FixedSentenceKind,
     sqlState?: string,
-    constraint?: { name?: string; table?: string; column?: string }
+    constraint?: { name?: string; table?: string; column?: string },
+    options?: ErrorOptions
   );
-  constructor(kind: "query_rejected", message: string, sqlState?: string);
+  constructor(kind: "query_rejected", message: string, sqlState?: string, options?: ErrorOptions);
   constructor(
     kind: PostgresExecutorErrorKind,
     second?: string,
-    third?: string | { name?: string; table?: string; column?: string }
+    third?: string | { name?: string; table?: string; column?: string },
+    options?: ErrorOptions
   ) {
     super(kind === "query_rejected" ? second : FIXED_SENTENCES[kind]);
     this.name = "PostgresExecutorError";
     this.kind = kind;
+    if (options?.changeRolledBack) this.changeRolledBack = true;
     this.sqlState =
       kind === "query_rejected" ? (typeof third === "string" ? third : undefined) : second;
     this.constraint =
@@ -92,25 +96,26 @@ const UNREACHABLE_CODES = new Set([
  */
 export function toPostgresExecutorError(
   error: unknown,
-  fromCallerStatement = false
+  fromCallerStatement = false,
+  options?: ErrorOptions
 ): PostgresExecutorError {
   if (error instanceof PostgresExecutorError) {
     return error.kind === "query_rejected"
-      ? new PostgresExecutorError("query_rejected", error.message, error.sqlState)
-      : new PostgresExecutorError(error.kind, error.sqlState, error.constraint);
+      ? new PostgresExecutorError("query_rejected", error.message, error.sqlState, options)
+      : new PostgresExecutorError(error.kind, error.sqlState, error.constraint, options);
   }
   const code = stringField(error, "code");
-  if (code === undefined) return new PostgresExecutorError("failed");
-  if (!SQLSTATE.test(code)) {
-    return new PostgresExecutorError(UNREACHABLE_CODES.has(code) ? "unavailable" : "failed");
+  if (code === undefined || !SQLSTATE.test(code)) {
+    const kind = code && UNREACHABLE_CODES.has(code) ? "unavailable" : "failed";
+    return new PostgresExecutorError(kind, undefined, undefined, options);
   }
   if (code.startsWith("42") && fromCallerStatement) {
-    return new PostgresExecutorError("query_rejected", rejectionText(error), code);
+    return new PostgresExecutorError("query_rejected", rejectionText(error), code, options);
   }
   // A statement can raise any SQLSTATE it likes, the class of a refused credential among
   // them. Only the connection itself is refused a credential.
   if (code.startsWith("28") && fromCallerStatement) {
-    return new PostgresExecutorError("failed", code);
+    return new PostgresExecutorError("failed", code, undefined, options);
   }
   // PL/pgSQL RAISE can choose any SQLSTATE and put row values in these fields. Only
   // retain names when the server identifies a routine other than exec_stmt_raise. A real
@@ -129,7 +134,7 @@ export function toPostgresExecutorError(
           column: stringField(error, "column_name")
         }
       : undefined;
-  return new PostgresExecutorError(kindOfSqlState(code), code, constraint);
+  return new PostgresExecutorError(kindOfSqlState(code), code, constraint, options);
 }
 
 function kindOfSqlState(code: string): FixedSentenceKind {

@@ -45,13 +45,89 @@ it("refuses a captured run after a change returns without touching the session",
   expect(run).not.toHaveBeenCalled();
 });
 
-it("rejects run with invalid parameters through its promise", async () => {
+const invalidParameters = [{ type: "integer", value: "invalid" }] as const;
+const refusedParameter = {
+  kind: "query_rejected",
+  message: "Parameter 1 does not match its type",
+  changeRolledBack: true
+};
+
+it("rejects run with invalid parameters through its promise and rolls back", async () => {
   const { executor, run } = fixture();
-  const result = executor.change(target, async (change) =>
-    change.run("select $1", [{ type: "integer", value: "invalid" }]).catch(() => "recovered")
+  const result = executor.change(target, async (change) => {
+    await expect(change.run("select $1", invalidParameters)).rejects.toMatchObject({
+      kind: "query_rejected"
+    });
+  });
+  await expect(result).rejects.toMatchObject(refusedParameter);
+  expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
+});
+
+it("rolls back an unawaited run with invalid parameters", async () => {
+  const { executor, run } = fixture();
+  const result = executor.change(target, async (change) => {
+    expect(change.run("select $1", invalidParameters)).toBeInstanceOf(Promise);
+  });
+  await expect(result).rejects.toMatchObject(refusedParameter);
+  expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
+});
+
+it("rolls back the first write when a chain catches invalid parameters on the second", async () => {
+  const { executor, run } = fixture();
+  const first = "insert into items values (1)";
+  const result = executor.change(target, async (change) => {
+    await change
+      .run(first)
+      .then(() => change.run("insert into items values ($1)", invalidParameters))
+      .catch(() => undefined);
+  });
+  await expect(result).rejects.toMatchObject(refusedParameter);
+  expect(run.mock.calls).toEqual([[first, []], ["rollback"], ["discard all"]]);
+});
+
+it("can recover from invalid parameters with transaction: false", async () => {
+  const { executor, run } = fixture();
+  const result = executor.change({ ...target, transaction: false }, async (change) =>
+    change.run("select $1", invalidParameters).catch(() => "recovered")
   );
   await expect(result).resolves.toBe("recovered");
-  expect(run.mock.calls).toEqual([["commit"], ["discard all"]]);
+  expect(run.mock.calls).toEqual([["discard all"]]);
+});
+
+it("rolls back when work catches a refusal while a cursor is open", async () => {
+  const { executor, cursor, run, script } = fixture();
+  cursor.mockImplementationOnce(async function* () {
+    yield [];
+  });
+  const result = executor.change(target, async (change) => {
+    const batches = change.batches("select 1")[Symbol.asyncIterator]();
+    await batches.next();
+    await change.script("select 2").catch(() => undefined);
+  });
+  await expect(result).rejects.toMatchObject({ kind: "query_rejected", changeRolledBack: true });
+  expect(script).not.toHaveBeenCalled();
+  expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
+});
+
+it("rolls back when work catches invalid batch parameters", async () => {
+  const { executor, columns, run } = fixture();
+  const result = executor.change(target, async (change) => {
+    const batches = change.batches("select $1", invalidParameters)[Symbol.asyncIterator]();
+    await batches.next().catch(() => undefined);
+  });
+  await expect(result).rejects.toMatchObject(refusedParameter);
+  expect(columns).not.toHaveBeenCalled();
+  expect(run.mock.calls).toEqual([["rollback"], ["discard all"]]);
+});
+
+it("keeps the first refusal when run and batches both fail validation", async () => {
+  const { executor } = fixture();
+  const result = executor.change(target, async (change) => {
+    const refused = change.run("select $1", invalidParameters);
+    const batches = change.batches("select 1", [], 0)[Symbol.asyncIterator]();
+    await Promise.allSettled([refused, batches.next()]);
+  });
+  await expect(result).rejects.toMatchObject(refusedParameter);
 });
 
 it("refuses a captured script after work rejects without touching the session", async () => {

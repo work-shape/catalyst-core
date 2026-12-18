@@ -124,11 +124,13 @@ export interface PostgresExecutor {
     }) => Promise<T>
   ): Promise<T>;
   /**
-   * By default, commits only if `work` and its statements succeed.
-   * Even if `work` catches a statement error and rolls back to a savepoint, `change` rejects.
-   * The handles expire when `work` ends. A statement refused while pending statements
-   * settle also prevents commit. When a statement failure prevents commit after `work`
-   * resolves, the error carries `changeRolledBack`.
+   * Await every statement and promise chain within `work`. By default, any refusal or
+   * statement failure in `work` prevents commit, even after rollback to a savepoint.
+   * If `work` resolves despite a failure, `change` rejects with the first such error
+   * marked `changeRolledBack`.
+   * The handles expire when `work` ends. Detection of late chained statements is
+   * best-effort. Only refusals detected before pending statements finish settling
+   * can still prevent commit.
    * With `transaction: false`, `work` can recover from statement failures.
    * Nothing screens its statements: its caller is platform code on a database of the
    * platform, and the role of the target is what bounds it.
@@ -229,14 +231,14 @@ export function createPostgresExecutor(input: CreatePostgresExecutorInput): Post
     }
     if (first.outcome.ok) return first.outcome.value;
     const { error } = first.outcome;
-    const failure = error instanceof ChangeRolledBack ? error.failure : error;
-    const mapped = connection.readLimitPassed
-      ? new PostgresExecutorError("failed")
-      : failure instanceof CallerStatementFailure
-        ? toPostgresExecutorError(failure.error, true)
-        : toPostgresExecutorError(failure);
-    if (error instanceof ChangeRolledBack) mapped.changeRolledBack = true;
-    throw mapped;
+    const rolledBack = error instanceof ChangeRolledBack;
+    const options = rolledBack ? { changeRolledBack: true as const } : undefined;
+    const failure = rolledBack ? error.failure : error;
+    if (connection.readLimitPassed)
+      throw new PostgresExecutorError("failed", undefined, undefined, options);
+    throw failure instanceof CallerStatementFailure
+      ? toPostgresExecutorError(failure.error, true, options)
+      : toPostgresExecutorError(failure, false, options);
   }
 
   return {
@@ -339,7 +341,7 @@ const READ_ONLY_CALL: CallShape = {
 };
 
 class ChangeRolledBack {
-  constructor(readonly failure: CallerStatementFailure | PostgresExecutorError) {}
+  constructor(readonly failure: unknown) {}
 }
 
 /** The statements of a change, with their parameters bound and their failures the caller's. */
@@ -352,15 +354,11 @@ async function withChangeStatements<T>(
 ): Promise<T> {
   let ended = false;
   let openCursor: AsyncGenerator<JsonObject[], void> | undefined;
-  let firstFailure: CallerStatementFailure | PostgresExecutorError | undefined;
+  let firstFailure: ChangeRolledBack | undefined;
   const pending = new Set<Promise<unknown>>();
 
   function requireAvailable() {
-    if (ended) {
-      const error = new PostgresExecutorError("query_rejected", "The change has ended.");
-      firstFailure ??= error;
-      throw error;
-    }
+    if (ended) throw new PostgresExecutorError("query_rejected", "The change has ended.");
     if (openCursor) {
       throw new PostgresExecutorError(
         "query_rejected",
@@ -370,26 +368,31 @@ async function withChangeStatements<T>(
   }
 
   function rememberFailure(error: unknown) {
-    if (error instanceof CallerStatementFailure) firstFailure ??= error;
+    firstFailure ??= new ChangeRolledBack(error);
   }
 
   function execute<R>(run: () => Promise<R>): Promise<R> {
-    const result = run();
+    const result = attempt();
     pending.add(result);
-    result.then(
-      () => pending.delete(result),
-      (error: unknown) => {
-        pending.delete(result);
-        rememberFailure(error);
-      }
-    );
+    const settled = () => pending.delete(result);
+    result.then(settled, settled);
     return result;
+
+    // Record synchronous refusals before another statement can fail in the same turn.
+    async function attempt() {
+      try {
+        requireAvailable();
+        return await run();
+      } catch (error) {
+        rememberFailure(error);
+        throw error;
+      }
+    }
   }
 
   const statements: PostgresChangeStatements = {
     run: (sql, parameters = []) =>
-      execute(async () => {
-        requireAvailable();
+      execute(() => {
         const bound = bindPostgresParameters(parameters);
         return callerStatement(() => session.run(sql, bound));
       }),
@@ -398,23 +401,21 @@ async function withChangeStatements<T>(
       return cursor;
 
       async function* read() {
-        requireAvailable();
-        // PostgreSQL treats a nonpositive signed Execute row count as fetch-all.
-        if (!Number.isInteger(batchRows) || batchRows <= 0 || batchRows > 2_147_483_647) {
-          throw new PostgresExecutorError(
-            "query_rejected",
-            "batchRows must be a positive integer no greater than 2147483647."
-          );
-        }
-        const bound = bindPostgresParameters(parameters);
-        openCursor = cursor;
         try {
+          requireAvailable();
+          // PostgreSQL treats a nonpositive signed Execute row count as fetch-all.
+          if (!Number.isInteger(batchRows) || batchRows <= 0 || batchRows > 2_147_483_647) {
+            throw new PostgresExecutorError(
+              "query_rejected",
+              "batchRows must be a positive integer no greater than 2147483647."
+            );
+          }
+          const bound = bindPostgresParameters(parameters);
+          openCursor = cursor;
           const described = await callerStatement(() => session.columns(sql, bound));
           const columns = await resultColumns(session, described).catch((error: unknown) => {
             // The catalog query can abort the transaction, but its message is internal.
-            const failure = toPostgresExecutorError(error);
-            firstFailure ??= failure;
-            throw failure;
+            throw toPostgresExecutorError(error);
           });
           const batches = session.cursor(sql, bound, batchRows);
           const bytes = limits.maxBytes + POSTGRES_READ_MARGIN_BYTES;
@@ -425,15 +426,11 @@ async function withChangeStatements<T>(
           rememberFailure(error);
           throw error;
         } finally {
-          openCursor = undefined;
+          if (openCursor === cursor) openCursor = undefined;
         }
       }
     },
-    script: (sql) =>
-      execute(async () => {
-        requireAvailable();
-        return callerStatement(() => session.script(sql));
-      })
+    script: (sql) => execute(() => callerStatement(() => session.script(sql)))
   };
   let value: T;
   try {
@@ -445,7 +442,7 @@ async function withChangeStatements<T>(
     if (pending.size) await Promise.allSettled(pending);
   }
   // PostgreSQL accepts COMMIT on an aborted transaction as a rollback.
-  if (transactional && firstFailure) throw new ChangeRolledBack(firstFailure);
+  if (transactional && firstFailure) throw firstFailure;
   return value;
 }
 

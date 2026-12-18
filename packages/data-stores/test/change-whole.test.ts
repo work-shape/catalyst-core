@@ -30,8 +30,9 @@ function failAfterWork(error: PostgresExecutorError) {
 }
 
 it("changeWhole reports a caught statement failure as rolled back", async () => {
-  const failure = new PostgresExecutorError("unavailable");
-  failure.changeRolledBack = true;
+  const failure = new PostgresExecutorError("unavailable", undefined, undefined, {
+    changeRolledBack: true
+  });
   await expect(failAfterWork(failure)).rejects.toBe(failure);
 });
 
