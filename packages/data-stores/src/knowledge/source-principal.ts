@@ -12,6 +12,7 @@ import {
   type ClientInstanceId,
   type PlatformStores
 } from "@work-shape/catalyst-core";
+import { assetResource } from "../store-audience";
 import { KNOWLEDGE_SOURCE_SYNC_OFF, type KnowledgeBaseDefinition } from "./definition";
 import { sourceBoundaryKey } from "./source-boundary";
 import {
@@ -74,7 +75,7 @@ export async function publishSourcePrincipal(
       );
       const right = {
         action: CONNECTION_ACTIONS.use,
-        resource: { kind: CONNECTION_ASSET_KIND, assetId: asset.id, name: asset.name }
+        resource: assetResource(asset)
       };
       if (lends) requireHeldRights(access, [right], transfer);
       assertAboveFloor(

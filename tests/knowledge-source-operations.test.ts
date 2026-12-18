@@ -782,6 +782,123 @@ describe("source sync operations (KB 74, 75)", () => {
     const [run] = await world.sql`select id from catalyst_kb.sync_runs where state='running'`;
     await world.drain(String(required(run).id));
   });
+  it.each([
+    { effect: "deny", operation: "lend" },
+    { effect: "deny", operation: "restore" },
+    { effect: "allow", operation: "lend" },
+    { effect: "allow", operation: "restore" }
+  ] as const)(
+    "applies a workspace $effect when asked to $operation connection.use",
+    async ({ effect, operation }) => {
+      const world = await setup();
+      const { stores } = world.instance;
+      const assetId = world.record.id;
+      const connection = required(
+        await stores.configAssets.getConfigAsset({
+          clientInstanceId,
+          kind: "connection",
+          name: "fixture"
+        })
+      );
+      const actor = await stores.users.resolveUserIdentity({
+        clientInstanceId,
+        authSource: "test",
+        externalUserId: "publisher",
+        displayLabel: "Publisher",
+        roles: effect === "deny" ? ["superadmin"] : [],
+        permissionRefs: [],
+        permissions: [],
+        correlationId: "publish"
+      });
+      const workspace = await stores.workspaces.createWorkspace({
+        clientInstanceId,
+        kind: "shared",
+        name: "Team",
+        creatorUserId: asUserId(actor.id)
+      });
+      await stores.configAssets.moveConfigAssets({
+        clientInstanceId,
+        to: { kind: "workspace", workspaceId: workspace.id },
+        assets: [
+          {
+            id: connection.id,
+            from: connection.scope,
+            activeRevisionId: connection.activeRevisionId,
+            ...(connection.publishedRevisionId
+              ? { publishedRevisionId: connection.publishedRevisionId }
+              : {})
+          }
+        ]
+      });
+      const principal = required(
+        await stores.apiAccess.findServicePrincipalByOwner({
+          clientInstanceId,
+          owner: { kind: "knowledge_base", assetId }
+        })
+      );
+      const grants = () =>
+        stores.access.listGrants({
+          clientInstanceId,
+          holderKind: "service_principal",
+          holderId: principal.id,
+          action: "connection.use"
+        });
+      const grant = required((await grants())[0]);
+      await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
+      const access = createActorAccess(
+        { ...actor, kind: "user" },
+        {
+          holderActive: true,
+          grants: [
+            {
+              ...grant,
+              holderKind: "user",
+              holderId: actor.id,
+              action: "knowledge_base.publish",
+              scopeId: assetId
+            },
+            {
+              ...grant,
+              holderKind: "user",
+              holderId: actor.id,
+              effect,
+              scopeKind: "workspace",
+              scopeId: workspace.id
+            }
+          ]
+        }
+      );
+      const config = required(
+        (
+          await stores.configAssets.getConfigAsset({
+            clientInstanceId,
+            kind: KNOWLEDGE_BASE_ASSET_KIND,
+            name: KB
+          })
+        )?.publishedConfig
+      );
+      const publish = stores.transaction((tx) =>
+        world.knowledge.publish(tx, {
+          access,
+          actor,
+          assetId,
+          revision: 3,
+          config,
+          replaced: operation === "lend" ? { ...config, sources: [] } : config
+        })
+      );
+      if (effect === "deny" && operation === "lend") {
+        await expect(publish).rejects.toMatchObject({
+          code: "FORBIDDEN",
+          details: { action: "connection.use", reason: "denied" }
+        });
+      } else await publish;
+      expect(await grants()).toMatchObject(
+        effect === "allow" ? [{ scopeKind: "asset", scopeId: connection.id, effect: "allow" }] : []
+      );
+    }
+  );
+
   it("restores a missing grant and visible documents when a holder republishes unchanged sources", async () => {
     const world = await setup();
     world.world.put({
