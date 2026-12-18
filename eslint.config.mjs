@@ -31,6 +31,16 @@ export default [
     rules: { "import-x/no-relative-packages": "off" }
   },
   {
+    // The test fixture shares the synthetic transport without publishing it as a connector API.
+    files: ["tests/youtube-source-fixture.ts"],
+    rules: {
+      "import-x/no-relative-packages": [
+        "error",
+        { commonjs: true, ignore: [String.raw`^\.\./packages/connections/src/youtube/synthetic$`] }
+      ]
+    }
+  },
+  {
     // One registry writes every chat-ui query key, so an invalidation names an entry instead of
     // repeating a prefix that has to match a key written elsewhere.
     files: ["packages/chat-ui/src/**/*.{ts,tsx}"],

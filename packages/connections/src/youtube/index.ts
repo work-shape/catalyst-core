@@ -85,4 +85,8 @@ export function createYouTubeConnectorType(
 }
 
 export { youtubeTarget };
-export * from "./synthetic";
+export {
+  createSyntheticYouTubeConnectorType,
+  SYNTHETIC_YOUTUBE_CONNECTOR_TYPE,
+  syntheticYouTubeTarget
+} from "./synthetic";
