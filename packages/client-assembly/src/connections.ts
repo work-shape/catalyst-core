@@ -28,7 +28,9 @@ import {
   createManagedOAuthClients,
   createMcpConnectorType,
   createWebConnectorType,
+  createSyntheticYouTubeConnectorType,
   createYouTubeConnectorType,
+  SYNTHETIC_YOUTUBE_CONNECTOR_TYPE,
   discoverConnection,
   endStaleManagedSignIns,
   expandReleaseConnections,
@@ -90,6 +92,11 @@ import { PLATFORM_SECRET_NAMES } from "./infrastructure";
 /** Add to a build's connectorTypes to offer YouTube captions as a Knowledge Base source. */
 export function youtubeConnectorType(): ConnectorTypeDefinition {
   return createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
+}
+
+/** Include in the build's connectorTypes to check playlist sync on development and staging. */
+export function syntheticYouTubeConnectorType(): ConnectorTypeDefinition {
+  return createSyntheticYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
 }
 
 /** What an instance with the module `connections` on has for its Connections. */
@@ -280,7 +287,12 @@ async function buildInstanceConnections(
     createWebConnectorType(
       config.instance.publicUrl === undefined ? {} : { instanceUrl: config.instance.publicUrl }
     ),
-    ...types
+    // A build can be reused across environments. Never register synthetic captions in production.
+    ...types.filter(
+      ({ type }) =>
+        type !== SYNTHETIC_YOUTUBE_CONNECTOR_TYPE ||
+        config.clientInstance.environment !== "production"
+    )
   ]);
   // Every shipped entry is checked now, so a broken one stops the start; an entry that
   // `catalogue.entries` names and the build cannot install stops it too, with its name.

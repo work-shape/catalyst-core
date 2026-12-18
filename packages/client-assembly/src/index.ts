@@ -62,6 +62,7 @@ export {
 } from "./modules";
 export {
   createInstanceConnections,
+  syntheticYouTubeConnectorType,
   youtubeConnectorType,
   type InstanceConnections
 } from "./connections";
