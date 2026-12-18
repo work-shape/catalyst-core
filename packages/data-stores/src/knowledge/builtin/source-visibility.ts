@@ -142,12 +142,22 @@ export async function createSourceVisibility(
   for (const source of candidates) {
     if (!denied.has(source.connection)) sources.set(source.id, source);
   }
-  return visibilityFor(sources);
+  return visibilityFor(sources, definition.sources ?? []);
 }
 
-function visibilityFor(sources: ReadonlyMap<string, SyncedSource>) {
+function visibilityFor(
+  sources: ReadonlyMap<string, SyncedSource>,
+  published?: readonly SyncedSource[]
+) {
   return {
     sources,
+    // Source administration retains tombstones across boundary changes and removal.
+    // Only a valid current definition can establish that a source was removed.
+    itemAccess(id: string) {
+      if (id.startsWith("workflow:") || sources.has(id)) return "granted";
+      if (published && !published.some((source) => source.id === id)) return "removed";
+      return "denied";
+    },
     visible(row: z.infer<typeof sourceVisibilityRow>) {
       if (row.connection_source_id === null) return true;
       const source = sources.get(row.connection_source_id);

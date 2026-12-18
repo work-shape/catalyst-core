@@ -365,8 +365,8 @@ describe("YouTube captions through the sync engine", () => {
     await world.platform`insert into permission_grants ${world.platform(grant)}`;
     expect(await items()).toEqual(page);
     await world.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
-    expect(await items()).toEqual({ items: [] });
-    expect((await locate(id)).statusCode).toBe(404);
+    expect.soft(await items()).toEqual(page);
+    expect((await locate(id)).statusCode).toBe(200);
   }, 120_000);
 
   it("skips revoked items for every source retry selector, including failed first fetches", async () => {

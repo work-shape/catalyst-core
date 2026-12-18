@@ -397,6 +397,50 @@ describe("source sync operations (KB 74, 75)", () => {
     }
   });
 
+  it("keeps a purged tombstone after narrowing and source removal", async () => {
+    const world = await setup();
+    const itemId = world.world.put({
+      folderId: "folder",
+      name: "erased.txt",
+      mime: "text/plain",
+      bytes: new TextEncoder().encode("Erased text")
+    });
+    await world.drain(await world.sync());
+    const [row] = await world.sql<{ id: string }[]>`select id from catalyst_kb.source_items`;
+    const sourceItemId = required(row).id;
+    const params = { knowledgeBase: KB };
+    async function expectTombstone() {
+      const locate = await world.instance.api.call("knowledge_bases.locate", {
+        params,
+        query: { sourceItemId }
+      });
+      expect.soft(locate.statusCode).toBe(200);
+      expect.soft(locate.json()).toMatchObject({
+        sourceItemId,
+        itemId,
+        state: "withdrawn",
+        purgedAt: expect.any(String)
+      });
+      expect(locate.body).not.toContain("erased.txt");
+      expect(locate.json()).not.toHaveProperty("path");
+      const items = await world.instance.api.call("knowledge_bases.source_items", {
+        params: { ...params, source: SOURCE }
+      });
+      expect
+        .soft(items.json())
+        .toMatchObject({ items: [{ id: sourceItemId, state: "withdrawn" }] });
+    }
+    await world.publishSources([{ id: SOURCE, connection: "fixture", folders: ["other"] }]);
+    await world.worker.runDue();
+    await world.worker.runDue();
+    expect(
+      await world.sql`select state,purged_at is not null as purged from catalyst_kb.source_items`
+    ).toEqual([{ state: "withdrawn", purged: true }]);
+    await expectTombstone();
+    await world.publishSources([]);
+    await expectTombstone();
+  }, 120_000);
+
   it("reads an existing source-item cursor and writes the same bytes", async () => {
     const world = await setup();
     const at = "2026-10-17T12:34:56.123Z";

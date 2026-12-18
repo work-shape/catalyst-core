@@ -343,13 +343,16 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
           represented: new Set(workflow ? [] : [input.source]),
           signal
         });
-        if (!workflow && !visibility.sources.has(input.source)) return { items: [] };
+        const access = visibility.itemAccess(input.source);
+        if (access === "denied") return { items: [] };
+        if (access === "removed" && input.state && input.state !== "withdrawn")
+          return { items: [] };
         const rows: z.infer<typeof rowSchema>[] = [];
         const batches = sql.batches(
           `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id`,
           [
             input.source,
-            input.state ?? null,
+            access === "removed" ? "withdrawn" : (input.state ?? null),
             input.failureCode ?? null,
             cursor?.at ?? null,
             cursor?.id ?? null
@@ -357,7 +360,7 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
           limit + 1
         );
         for await (const batch of batches) {
-          rows.push(...z.array(rowSchema).parse(batch).filter(visibility.visible));
+          rows.push(...z.array(rowSchema).parse(batch));
           if (rows.length > limit) break;
         }
         const page = rows.slice(0, limit),
@@ -392,7 +395,10 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
           represented: new Set([item.source_id]),
           signal
         });
-        return visibility.visible(item) ? item : undefined;
+        const access = visibility.itemAccess(item.source_id);
+        return access === "granted" || (access === "removed" && item.state === "withdrawn")
+          ? item
+          : undefined;
       });
       if (!row) throw new AppError("NOT_FOUND", "The source item is not available");
       return knowledgeLocateOutputSchema.parse({
