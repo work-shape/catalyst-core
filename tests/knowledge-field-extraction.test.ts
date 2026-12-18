@@ -12,6 +12,7 @@ import { eventually, required } from "./support/assertions";
 import { clientInstanceId } from "./support/data-store-instance";
 import { fileTestDatabaseUrl } from "./support/test-database";
 import { useKnowledgeSync } from "./support/knowledge-sync";
+import { A, playlistFixture } from "./youtube-source-fixture";
 import { withNoopAudit } from "./support/access";
 
 const marker = "private-evidence-83";
@@ -30,6 +31,69 @@ const schema = {
 describe("PROC-2 extraction through the public Knowledge Base operation", () => {
   const { setup } = useKnowledgeSync();
   const { setup: setupWithDataStoreJobs } = useKnowledgeSync({ withDataStoreJobs: true });
+  it("treats a hidden caption like an unknown document for extraction and origin lookup", async () => {
+    const extract = vi.fn<KnowledgeFieldExtractor["extract"]>(async () => ({
+      text: JSON.stringify({
+        values: { price: 1 },
+        evidence: [{ name: "price", page: 1, quote: "quartz" }]
+      }),
+      cost: 0.25
+    }));
+    const fixture = playlistFixture([A]);
+    const world = await setup(() => fixture.source, undefined, false, undefined, {
+      currency: "EUR",
+      reserveCost: () => 1,
+      extract
+    });
+    const source = { id: "source", connection: "fixture", folders: ["playlist"] };
+    await world.publishSources([source]);
+    await world.drain(await world.sync("full"));
+    const [row] = await world.sql<{ id: string }[]>`select id from catalyst_kb.documents`;
+    const id = required(row).id;
+    const params = { knowledgeBase: "sync-test" };
+    const headers = { "x-correlation-id": "caption-fields" };
+    const fields = (documentId: string) =>
+      world.instance.api.call("knowledge_bases.extract_fields", {
+        params,
+        headers,
+        payload: { documentId, schema }
+      });
+    const origin = (documentId: string) =>
+      world.instance.api.call("knowledge_bases.set_origin_link", {
+        params,
+        headers,
+        payload: { documentId, originLink: null }
+      });
+    const allowed = await fields(id);
+    expect(allowed.statusCode, allowed.body).toBe(200);
+    expect(allowed.body).toContain("quartz");
+    expect((await origin(id)).statusCode).toBe(409);
+    extract.mockClear();
+    const missing = await fields("kbdoc_unknown");
+    const unknown = await origin("kbdoc_unknown");
+    expect(missing.statusCode).toBe(409);
+    expect(unknown.statusCode).toBe(404);
+    async function expectHidden() {
+      const result = await fields(id);
+      expect.soft(result.statusCode).toBe(missing.statusCode);
+      expect.soft(result.body).toBe(missing.body);
+      expect.soft(extract).not.toHaveBeenCalled();
+      expect.soft((await origin(id)).body).toBe(unknown.body);
+    }
+    // A grant can also disappear while the binding is working.
+    const answer = required(extract.getMockImplementation());
+    extract.mockImplementationOnce(async (input) => {
+      await world.platform`delete from permission_grants where action='connection.use' and holder_id in
+        (select id from service_principals where owner_kind='knowledge_base' and owner_asset_id=${world.record.id})`;
+      return answer(input);
+    });
+    expect.soft((await fields(id)).body).toBe(missing.body);
+    extract.mockClear();
+    await expectHidden();
+    await world.publishSources([{ ...source, folders: ["other"] }]);
+    await expectHidden();
+  }, 120_000);
+
   it("check 83: retains and counts ungrounded evidence for review, pauses only fields at the KB budget, and resumes after a raise without retaining payloads", async () => {
     const extract = vi.fn<KnowledgeFieldExtractor["extract"]>(async () => ({
       text: JSON.stringify({

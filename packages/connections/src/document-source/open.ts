@@ -7,7 +7,9 @@ import {
 } from "@work-shape/catalyst-core";
 import { ConnectionCallSlots, connectionCallLimits } from "../call";
 import { readConnection, type ConnectionOperationSourceDeps } from "../connection-reads";
+import { AUTH_SCHEME_OAUTH } from "../connector-context";
 import { invokeConnector } from "../invoke";
+import type { SourceHttpContext } from "./http";
 
 /** Opens the source of an already-authorized ingestion job, or of a person choosing folders,
  * through the Connection's credential, egress and call limits. The publishing principal is
@@ -28,28 +30,59 @@ export function createDocumentSourceOpener(
     const limits = connectionCallLimits(type);
     // The time limit of the opening is the session's: every request of the source answers
     // within it.
-    const opened = await invokeConnector(
-      deps,
-      { ...stored, type },
-      "source",
-      async (session) => {
-        const context = await session.open();
-        const current = await session.race(readConnection(deps, name));
+    const open = async (signal: AbortSignal, refused?: string) => {
+      const opened = await invokeConnector(
+        deps,
+        { ...stored, type },
+        "source",
+        async (session) => {
+          const context = await session.open({ refused });
+          const current = await session.race(readConnection(deps, name));
+          if (
+            !current?.config.enabled ||
+            current.assetId !== stored.assetId ||
+            current.revision !== stored.revision
+          )
+            throw new DocumentSourceError(
+              "unauthorized",
+              "The document source changed while opening it"
+            );
+          return context;
+        },
+        { signal }
+      );
+      if (!opened.ok) {
         if (
-          !current?.config.enabled ||
-          current.assetId !== stored.assetId ||
-          current.revision !== stored.revision
+          opened.reason === "connection_needs_reconnect" ||
+          opened.reason === "upstream_unauthorized"
         )
-          throw new DocumentSourceError(
-            "unauthorized",
-            "The document source changed while opening it"
-          );
-        return { context, signal: session.signal };
-      },
-      { signal: parent }
-    );
-    if (!opened.ok) throw opened.error;
-    const { context, signal } = opened.value;
+          throw new DocumentSourceError("unauthorized", "The document source refused the sign-in");
+        throw opened.error;
+      }
+      return opened.value;
+    };
+    const context: SourceHttpContext = await open(parent);
+    const { signal } = context;
+    if (stored.config.authScheme === AUTH_SCHEME_OAUTH) {
+      // Share one refresh across the entire open, including simultaneous reads. Retry
+      // only the refused GET, before the adapter consumes any bytes of its response.
+      let refreshed: Promise<ConnectorContext> | undefined;
+      context.oauthRead = async (send, ctx) => {
+        const resend = async (fresh: Promise<ConnectorContext>) =>
+          send({
+            ...(await raceSignal(fresh, ctx.signal, () => ctx.signal.reason)),
+            signal: ctx.signal
+          });
+        if (refreshed) return resend(refreshed);
+        const response = await send(ctx);
+        if (response.status !== 401) return response;
+        response.close();
+        const token = ctx.credentialFor(ctx.target)?.secret;
+        if (!token) throw new DocumentSourceError("unauthorized", "An access token is required");
+        refreshed ??= open(signal, token);
+        return resend(refreshed);
+      };
+    }
     const connectionAssetId = stored.assetId;
     const sourceLimits = {
       ...stored.config.limits,

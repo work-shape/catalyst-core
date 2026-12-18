@@ -1,8 +1,13 @@
 import {
   CONNECTOR_TOKEN_AUTH_METHODS,
-  MANAGED_OAUTH_CLIENT_PATTERN
+  MANAGED_OAUTH_CLIENT_PATTERN,
+  connectionCallError,
+  type ConnectorOAuthEndpoints,
+  type ConnectorSignIn,
+  type JsonObject
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
+import { NO_MANAGED_OAUTH_CLIENTS, type ManagedOAuthClients } from "../oauth/managed-clients";
 
 const HTTP_API_URL_MAX_CHARS = 2_048;
 const FIXED_HEADER_VALUE_MAX_CHARS = 1_024;
@@ -104,7 +109,7 @@ const adminConsentSchema = z
   .strict();
 
 /**
- * The authorization server an `http_api` Connection names itself (CONN-OAUTH-1). Read by the
+ * The authorization server a Connection names itself (CONN-OAUTH-1). Read by the
  * auth schemes `oauth` (a person signs in) and `oauth_client` (the client credentials grant).
  */
 const oauthProviderSchema = z
@@ -230,10 +235,7 @@ export const oauthEntrySchema = oauthProviderSchema.safeExtend({
 });
 
 /** Fill only path segments. The origin and query always remain the declared ones. */
-export function resolveOAuthPath(
-  address: string,
-  params: Readonly<Record<string, string>>
-): string {
+function resolveOAuthPath(address: string, params: Readonly<Record<string, string>>): string {
   const url = new URL(address);
   if (/[{}]|%7[bd]/iu.test(url.origin + url.search + url.hash))
     throw new Error("Invalid placeholder");
@@ -245,4 +247,77 @@ export function resolveOAuthPath(
   });
   if (/[{}]|%7[bd]/iu.test(resolved)) throw new Error("Invalid placeholder");
   return resolved;
+}
+
+/**
+ * The authorization server of the settings, as the platform's OAuth flow reads one. A managed
+ * client (MS-APP-1) gives the client id and, where it sets one, the `{tenant}` segment; the
+ * type's schema refuses settings that name a client this instance does not have.
+ */
+function oauthEndpointsOf(
+  oauth: z.infer<typeof oauthSettingsSchema> | undefined,
+  managedClients: ManagedOAuthClients
+): ConnectorOAuthEndpoints | undefined {
+  if (oauth === undefined) return undefined;
+  let clientId = oauth.clientId;
+  let pathParams = oauth.pathParams ?? {};
+  if (oauth.managedClient !== undefined) {
+    const managed = managedClients.get(oauth.managedClient);
+    if (managed === undefined) throw connectionCallError("connection_not_configured");
+    clientId = managed.clientId;
+    if (managed.tenant !== undefined) pathParams = { ...pathParams, tenant: managed.tenant };
+  }
+  if (clientId === undefined) throw connectionCallError("connection_not_configured");
+  const params = pathParams;
+  const endpoint = (address: string) => resolveOAuthPath(address, params);
+  return {
+    ...(oauth.authorizationUrl === undefined
+      ? {}
+      : { authorizationUrl: endpoint(oauth.authorizationUrl) }),
+    tokenUrl: endpoint(oauth.tokenUrl),
+    ...(oauth.revocationUrl === undefined ? {} : { revocationUrl: endpoint(oauth.revocationUrl) }),
+    clientId,
+    ...(oauth.managedClient === undefined ? {} : { managedClient: oauth.managedClient }),
+    scopes: [...new Set(oauth.scopes ?? [])],
+    authorizationParams: oauth.authorizationParams ?? {},
+    tokenAuthMethod: oauth.tokenAuthMethod ?? "client_secret_post",
+    ...(oauth.issuer === undefined ? {} : { issuer: endpoint(oauth.issuer) }),
+    ...(oauth.adminConsent === undefined
+      ? {}
+      : {
+          adminConsent: {
+            url: endpoint(oauth.adminConsent.url),
+            errorCodes: [...oauth.adminConsent.errorCodes]
+          }
+        })
+  };
+}
+
+/** Sign in at the provider named in the Connection settings, without discovery. */
+export function staticOAuth(
+  resourceUrl: ConnectorSignIn["resourceUrl"],
+  readOAuth: (settings: JsonObject) => z.infer<typeof oauthSettingsSchema> | undefined,
+  managedClients: ManagedOAuthClients = NO_MANAGED_OAUTH_CLIENTS
+) {
+  const endpointsOf = (settings: JsonObject) =>
+    oauthEndpointsOf(readOAuth(settings), managedClients);
+  return {
+    oauthEndpoints: endpointsOf,
+    signIn: {
+      resourceUrl,
+      oauthSettings(settings: JsonObject) {
+        const endpoints = endpointsOf(settings);
+        return endpoints === undefined
+          ? {}
+          : {
+              clientId: endpoints.clientId,
+              ...(endpoints.managedClient === undefined
+                ? {}
+                : { managedClient: endpoints.managedClient }),
+              scopes: endpoints.scopes
+            };
+      },
+      challenge: () => Promise.resolve(undefined)
+    }
+  };
 }

@@ -586,6 +586,33 @@ describe("an install on an assembled instance", () => {
     return instance;
   }
 
+  it("refuses a named YouTube-only catalogue entry when the build omits its type", async () => {
+    const files = required(shipped().find((item) => item.id === "sample-files"));
+    const source: CatalogueEntry["source"] = {
+      ...required(files.source),
+      connectorType: "youtube",
+      egress: [
+        {
+          protocol: "https",
+          host: "youtube.googleapis.com",
+          port: 443,
+          network: "public",
+          cidrs: []
+        }
+      ]
+    };
+    const config = parseClientInstanceConfig({
+      ...createTestConfig(),
+      modules: { connections: { enabled: true } },
+      catalogue: { entries: [files.id] }
+    });
+    await expect(
+      createTestInstance({ config, tools: [], catalogue: [{ ...files, source }] })
+    ).rejects.toThrow(
+      "catalogue.entries names 'sample-files', and this build registers the Connector type of none of its parts (youtube)"
+    );
+  });
+
   const offersSchema = z.object({
     entries: z.array(
       z.object({

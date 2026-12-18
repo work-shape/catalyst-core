@@ -60,7 +60,11 @@ export {
   resolveInstanceModules,
   type InstanceModules
 } from "./modules";
-export { createInstanceConnections, type InstanceConnections } from "./connections";
+export {
+  createInstanceConnections,
+  youtubeConnectorType,
+  type InstanceConnections
+} from "./connections";
 export { createConfigAssetSource } from "./config-asset-source";
 export { conversationToolNames, createPlatformTools } from "./conversation-offer";
 export { mailSendToolRights, mailSendersOf, outboundMailOf, releaseToolNames } from "./mail";
