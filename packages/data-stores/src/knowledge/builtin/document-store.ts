@@ -297,8 +297,9 @@ export function createBuiltinDocumentStore(
 
   return {
     ...createDocumentRemoval(runtime, target),
-    fieldExtraction: createKnowledgeFieldStore((work, signal) =>
-      inStore("Extracting fields", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work)
+    fieldExtraction: createKnowledgeFieldStore(
+      (work, signal) => inStore("Extracting fields", KNOWLEDGE_DOCUMENTS_TIMEOUT_MS, signal, work),
+      documentVisible
     ),
     pageCache: createKnowledgePageCacheStore(
       (work, signal) =>
@@ -1170,6 +1171,8 @@ export function createBuiltinDocumentStore(
     },
 
     async setOriginLink(input, signal) {
+      // A synced-link conflict would confirm the existence of a hidden document.
+      if (!(await documentVisible(input.documentId, signal))) return "missing";
       return inStore(
         "Setting the origin link of a document",
         KNOWLEDGE_DOCUMENTS_TIMEOUT_MS,
