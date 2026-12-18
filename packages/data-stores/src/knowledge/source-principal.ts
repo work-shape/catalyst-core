@@ -6,7 +6,7 @@ import {
   CONNECTION_ACTIONS,
   createActorAccess,
   DocumentSourceError,
-  LEGACY_LIST_GRANTOR,
+  authorizeHeldRights,
   requireHeldRights,
   type ActorAccess,
   type ClientInstanceId,
@@ -44,6 +44,7 @@ export async function publishSourcePrincipal(
     assetId: string;
     name: string;
     access: ActorAccess;
+    publisherId: string;
     sources: Source[];
     documentSourceOffered?: (config: unknown) => boolean;
     /** The defaults and floor of each connector type, which a source's schedule is held to. */
@@ -62,6 +63,7 @@ export async function publishSourcePrincipal(
         { exposeMessage: true }
       );
   }
+  const transfer = { lends: { label: `Knowledge Base ${input.name}` } };
   const connections = await Promise.all(
     sources.map(async (source) => {
       const asset = await sourceConnection(stores, clientInstanceId, source.connection);
@@ -70,17 +72,11 @@ export async function publishSourcePrincipal(
       const lends = !previous.some(
         (old) => old.id === source.id && sourceBoundaryKey(old) === sourceBoundaryKey(source)
       );
-      if (lends)
-        requireHeldRights(
-          access,
-          [
-            {
-              action: CONNECTION_ACTIONS.use,
-              resource: { kind: CONNECTION_ASSET_KIND, assetId: asset.id, name: asset.name }
-            }
-          ],
-          { lends: { label: `Knowledge Base ${input.name}` } }
-        );
+      const right = {
+        action: CONNECTION_ACTIONS.use,
+        resource: { kind: CONNECTION_ASSET_KIND, assetId: asset.id, name: asset.name }
+      };
+      if (lends) requireHeldRights(access, [right], transfer);
       assertAboveFloor(
         source,
         sourceDefaultsOfType(input.sourceDefaults ?? {}, connectorTypeOf(asset.config)).minChanges
@@ -92,7 +88,7 @@ export async function publishSourcePrincipal(
           { reason: "document_source_unavailable" },
           { exposeMessage: true }
         );
-      return { id: asset.id, lends };
+      return right;
     })
   );
   const owner = { kind: "knowledge_base", assetId };
@@ -112,34 +108,27 @@ export async function publishSourcePrincipal(
     holderId: principal.id,
     action: CONNECTION_ACTIONS.use
   });
-  for (const grant of grants)
-    if (
-      grant.scopeKind === "asset" &&
-      !connections.some((connection) => connection.id === grant.scopeId)
-    )
+  const missing = new Map(connections.map((right) => [right.resource.assetId, right]));
+  for (const grant of grants) {
+    if (grant.scopeKind !== "asset" || !grant.scopeId) continue;
+    if (!connections.some((right) => right.resource.assetId === grant.scopeId))
       await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
-  for (const connection of connections) {
-    // Only the publish that checked the right to lend may create or restore it.
-    if (!connection.lends) continue;
-    const held = await stores.access.listGrants({
+    else if (grant.effect === "allow") missing.delete(grant.scopeId);
+  }
+  for (const [scopeId, right] of missing) {
+    // A move or reinstall can drop the grant even for an unchanged boundary.
+    // Only a holder can restore it. Other publishers can still edit the title.
+    if (!authorizeHeldRights(access, [right], transfer).allowed) continue;
+    await stores.access.createGrant({
       clientInstanceId,
       holderKind: "service_principal",
       holderId: principal.id,
       action: CONNECTION_ACTIONS.use,
+      effect: "allow",
       scopeKind: "asset",
-      scopeId: connection.id
+      scopeId,
+      grantedBy: asUserId(input.publisherId)
     });
-    if (!held.some((grant) => grant.effect === "allow"))
-      await stores.access.createGrant({
-        clientInstanceId,
-        holderKind: "service_principal",
-        holderId: principal.id,
-        action: CONNECTION_ACTIONS.use,
-        effect: "allow",
-        scopeKind: "asset",
-        scopeId: connection.id,
-        grantedBy: asUserId(LEGACY_LIST_GRANTOR)
-      });
   }
   return principal;
 }

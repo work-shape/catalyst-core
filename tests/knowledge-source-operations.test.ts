@@ -782,6 +782,43 @@ describe("source sync operations (KB 74, 75)", () => {
     const [run] = await world.sql`select id from catalyst_kb.sync_runs where state='running'`;
     await world.drain(String(required(run).id));
   });
+  it("restores a missing grant and visible documents when a holder republishes unchanged sources", async () => {
+    const world = await setup();
+    world.world.put({
+      folderId: "folder",
+      name: "notes.txt",
+      mime: "text/plain",
+      bytes: new TextEncoder().encode("Meeting notes")
+    });
+    await world.drain(await world.sync());
+    const documents = required(
+      world.dataStores.knowledgeBackend.documentStore({
+        backend: "builtin",
+        assetId: world.record.id,
+        name: KB,
+        methods: ["keyword", "semantic"]
+      })
+    );
+    const list = async () => (await documents.listDocuments({ limit: 1 })).documents;
+    const visible = await list();
+    expect(visible).toHaveLength(1);
+    const [lost] = await world.platform<{ holder_id: string; scope_id: string }[]>`delete from permission_grants where action='connection.use'
+      and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})
+      returning holder_id,scope_id`;
+    expect(await list()).toEqual([]);
+    await world.publishSources([{ id: SOURCE, connection: "fixture", folders: ["folder", "other"] }]);
+    const grants = await world.instance.stores.access.listGrants({
+      clientInstanceId,
+      holderKind: "service_principal",
+      holderId: required(lost).holder_id,
+      action: "connection.use"
+    });
+    expect(grants).toMatchObject([
+      { scopeId: required(lost).scope_id, effect: "allow", grantedBy: knowledgePublisher.id }
+    ]);
+    expect(await list()).toEqual(visible);
+  });
+
   it("does not restore a revoked Connection grant on a title-only publish", async () => {
     const world = await setup();
     const { stores } = world.instance;

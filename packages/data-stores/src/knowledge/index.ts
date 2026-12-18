@@ -389,6 +389,7 @@ export function createKnowledgeBases(input: {
         assetId,
         name: definition.name,
         access,
+        publisherId: actor.id,
         sources: definition.sources ?? [],
         documentSourceOffered: input.documentSourceOffered,
         ...(input.sourceDefaults ? { sourceDefaults: input.sourceDefaults } : {}),
