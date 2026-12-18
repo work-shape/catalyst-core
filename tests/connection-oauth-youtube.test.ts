@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { YouTubeConnectorOptions } from "@work-shape/catalyst-connections";
+import type { ConnectorTypeDefinition } from "@work-shape/catalyst-core";
 import { required } from "./support/assertions";
 import {
   REST_CLIENT_ID,
@@ -13,21 +14,36 @@ import { response } from "./youtube-source-fixture";
 
 let world: OAuthWorld;
 
-// Keep the API on the sample's allowed origin and accept only its live access tokens.
+// Route OAuth and the API to the sample, accepting only its live access tokens.
 vi.mock("@work-shape/catalyst-connections", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@work-shape/catalyst-connections")>();
   return {
     ...actual,
-    createYouTubeConnectorType: (options: YouTubeConnectorOptions) => ({
-      ...actual.createYouTubeConnectorType({
+    createYouTubeConnectorType: (options: YouTubeConnectorOptions): ConnectorTypeDefinition => {
+      const connector = actual.createYouTubeConnectorType({
         ...options,
         transport: async ({ headers }) => {
           const token = /^Bearer (\S+)$/u.exec(headers.authorization ?? "")?.[1];
           return world.oauth.accepts("rest", token) ? response({ items: [] }) : response({}, 401);
         }
-      }),
-      target: () => actual.egressTargetOfUrl(world.sample)
-    })
+      });
+      return {
+        ...connector,
+        target: () => actual.egressTargetOfUrl(world.sample),
+        oauthEndpoints(settings) {
+          const endpoints = connector.oauthEndpoints?.(settings);
+          if (!endpoints) return undefined;
+          const provider = world.oauth.restBase;
+          return {
+            ...endpoints,
+            issuer: provider,
+            authorizationUrl: `${provider}/authorize`,
+            tokenUrl: `${provider}/token`,
+            revocationUrl: `${provider}/revoke`
+          };
+        }
+      };
+    }
   };
 });
 
@@ -41,20 +57,11 @@ afterAll(async () => {
 
 it("refreshes an expiring YouTube sign-in once across two source opens", async () => {
   const cookie = await world.signIn("alice");
-  const provider = world.oauth.restBase;
   const connection = {
     connectorType: "youtube",
     displayName: "Sample captions",
     authScheme: "oauth",
-    settings: {
-      oauth: {
-        authorizationUrl: `${provider}/authorize`,
-        tokenUrl: `${provider}/token`,
-        clientId: REST_CLIENT_ID,
-        scopes: ["sample.read"],
-        authorizationParams: { access_type: "offline" }
-      }
-    },
+    settings: { oauth: { clientId: REST_CLIENT_ID } },
     operations: [],
     enabled: true
   };
@@ -65,7 +72,7 @@ it("refreshes an expiring YouTube sign-in once across two source opens", async (
   expect(started.status).toBe(200);
   const { authorizationUrl } = z.object({ authorizationUrl: z.string() }).parse(started.body);
   const back = await world.authorize(authorizationUrl);
-  expect(world.oauth.lastExtraParams()).toEqual({ access_type: "offline" });
+  expect(world.oauth.lastExtraParams()).toEqual({ access_type: "offline", prompt: "consent" });
   const landed = await world.callback(back, { cookie });
   expect(landingOf(landed.location)).toEqual({ signIn: "connected", connection: "captions" });
 

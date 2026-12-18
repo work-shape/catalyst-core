@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createYouTubeConnectorType, verifyDocumentSource } from "@work-shape/catalyst-connections";
+import {
+  NO_MANAGED_OAUTH_CLIENTS,
+  createYouTubeConnectorType,
+  verifyDocumentSource
+} from "@work-shape/catalyst-connections";
 import type { ConnectorContext } from "@work-shape/catalyst-core";
 import { youtubeCaptionDocument } from "@work-shape/catalyst-data-stores";
 import { required } from "./support/assertions";
@@ -43,24 +47,67 @@ describe("YouTube document source", () => {
     expect(await connector.test(context)).toEqual({ status: "unauthorized" });
   });
 
-  it("uses the configured OAuth provider and keeps bearer settings valid", () => {
+  it("rejects a foreign token URL even with Google's authorization URL", () => {
     const connector = createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
     const oauth = {
       clientId: crypto.randomUUID(),
-      authorizationUrl: "https://fixture.invalid/authorize",
-      tokenUrl: "https://fixture.invalid/token",
-      scopes: ["sample.read"],
-      authorizationParams: { access_type: "offline" }
+      authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+      tokenUrl: "https://fixture.invalid/token"
     };
+    expect(connector.settingsSchema.safeParse({ oauth }).success).toBe(false);
+  });
+
+  it("requests offline consent at Google and keeps bearer settings valid", () => {
+    const connector = createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
+    const oauth = { clientId: crypto.randomUUID() };
+    const scopes = ["https://www.googleapis.com/auth/youtube.readonly"];
     expect(connector.authSchemes).toEqual(["bearer", "oauth"]);
     expect(connector.settingsSchema.safeParse({}).success).toBe(true);
     const settings = { oauth };
     expect(connector.settingsSchema.safeParse(settings).success).toBe(true);
-    expect(connector.oauthEndpoints?.(settings)).toMatchObject(oauth);
-    expect(connector.signIn?.oauthSettings(settings)).toEqual({
-      clientId: oauth.clientId,
-      scopes: oauth.scopes
+    expect(connector.oauthEndpoints?.(settings)).toMatchObject({
+      ...oauth,
+      issuer: "https://accounts.google.com",
+      authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+      tokenUrl: "https://oauth2.googleapis.com/token",
+      revocationUrl: "https://oauth2.googleapis.com/revoke",
+      authorizationParams: { access_type: "offline", prompt: "consent" },
+      scopes
     });
+    expect(connector.signIn?.oauthSettings(settings)).toEqual({ ...oauth, scopes });
+  });
+
+  it("only accepts one available client and the YouTube read-only scope", () => {
+    const clientId = crypto.randomUUID();
+    const connector = createYouTubeConnectorType({
+      captionDocument: youtubeCaptionDocument,
+      managedClients: {
+        ...NO_MANAGED_OAUTH_CLIENTS,
+        get: (id) => (id === "video" ? { id, clientId } : undefined)
+      }
+    });
+    const managedClient = "video";
+    const scopes = ["https://www.googleapis.com/auth/youtube.readonly"];
+    expect(connector.oauthEndpoints?.({ oauth: { managedClient, scopes } })).toMatchObject({
+      clientId,
+      managedClient,
+      scopes
+    });
+    for (const oauth of [
+      {},
+      { managedClient: "missing" },
+      { clientId, managedClient },
+      { clientId, scopes: ["https://www.googleapis.com/auth/youtube.upload"] },
+      { clientId, issuer: "https://fixture.invalid" },
+      { clientId, authorizationUrl: "https://fixture.invalid/authorize" },
+      { clientId, tokenUrl: "https://fixture.invalid/token" },
+      { clientId, revocationUrl: "https://fixture.invalid/revoke" },
+      { clientId, authorizationParams: { access_type: "online" } }
+    ]) {
+      expect(connector.settingsSchema.safeParse({ oauth }).success, JSON.stringify(oauth)).toBe(
+        false
+      );
+    }
   });
 
   it("meets the shared document source contract", async () => {
