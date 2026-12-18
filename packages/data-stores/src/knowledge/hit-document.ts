@@ -52,12 +52,25 @@ export async function knowledgeHitDocument(
   if (!found || !document) return undefined;
   const content = { knowledgeBaseId, contentSha256: document.contentSha256 };
   const released = file.status === "released";
+  // A reader may hold the hit across a withdrawal, a publish or a grant change.
+  const requireCurrent = async (readSignal?: AbortSignal) => {
+    if (!document.synced) return;
+    const current = await found.store.documentOfFile(file.id, readSignal);
+    if (
+      current?.documentId !== document.documentId ||
+      current.contentSha256 !== document.contentSha256
+    )
+      throw unavailable();
+  };
   return {
     resource: assetResource(found.asset),
     // A released original is read from the page cache, fetched through its source on a miss,
     // as the cited page's chip opens it: no copy of it is kept for viewing.
     async openOriginal(reader, readSignal) {
-      if (!released) return { kind: "copy" };
+      if (!released) {
+        await requireCurrent(readSignal);
+        return { kind: "copy" };
+      }
       const objectKey = await cachePageOriginal(
         runtime,
         files,
@@ -71,6 +84,7 @@ export async function knowledgeHitDocument(
         },
         readSignal
       );
+      await requireCurrent(readSignal);
       return { kind: "page_cache", objectKey };
     },
     document: {
@@ -88,6 +102,7 @@ export async function knowledgeHitDocument(
           const stored = await readExtraction(files, content);
           if (stored === undefined || stored === "invalid" || stored.status !== "extracted")
             throw unavailable();
+          await requireCurrent(signal);
           return stored.pages.map((page) => ({
             page: page.page,
             text: normalizeKnowledgeText(page.text)

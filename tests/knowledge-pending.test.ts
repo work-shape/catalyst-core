@@ -47,9 +47,7 @@ describe(
   () => {
     const { world } = useKnowledgeWorkflow();
 
-    it("hands out built-in documents with their pages, and only what changed after since", async () => {
-      const process = vi.spyOn(extractor, "process");
-      const w = await world(undefined, undefined, extractor);
+    async function pendingReader(w: Awaited<ReturnType<typeof world>>) {
       await w.instance.stores.access.createGrant({
         clientInstanceId,
         holderKind: "service_principal",
@@ -60,21 +58,6 @@ describe(
         scopeId: w.kb.id,
         grantedBy: asUserId(LEGACY_LIST_GRANTOR)
       });
-      const priceList = w.world.put({
-        folderId: "folder",
-        name: "preisliste.xlsx",
-        mime: XLSX,
-        bytes: new TextEncoder().encode("price list v1")
-      });
-      w.world.put({
-        folderId: "folder",
-        name: "notes.txt",
-        mime: "text/plain",
-        bytes: new TextEncoder().encode("Lieferung ab Lager")
-      });
-      await w.drain(await w.sync());
-      expect(process).toHaveBeenCalledTimes(1);
-
       const pull = async (input: Record<string, unknown>) => {
         const run = await w.startRun();
         const outcome = await run.call("pending", input);
@@ -96,6 +79,156 @@ describe(
           rows.push(row);
         return rows;
       }
+
+      return { read, pull };
+    }
+
+    it("recovers a hidden change by replaying from before the gap after republish", async () => {
+      const w = await world();
+      const { pull } = await pendingReader(w);
+      w.world.put({
+        folderId: "folder",
+        name: "notes.txt",
+        mime: "text/plain",
+        bytes: new TextEncoder().encode("Meeting notes")
+      });
+      await w.drain(await w.sync());
+      await w.platform`delete from permission_grants where action='connection.use'
+        and holder_id in (select id from service_principals where owner_asset_id=${w.kb.id})`;
+      // Re-extraction while hidden, followed by an independent upload.
+      await w.sql`update catalyst_kb.contents set updated_at=now()`;
+      await w.sql`insert into catalyst_kb.documents
+        (id,managed_file_id,content_sha256,title,file_name,added_at)
+        select 'upload','file',content_sha256,'Upload','upload.txt',now() + interval '1 second'
+        from catalyst_kb.documents`;
+      const visible = await pull({ limit: 1 });
+      expect(visible.rows.map((row) => row.name)).toEqual(["upload.txt"]);
+      const since = required(visible.rows[0]).changedAt;
+      await w.publishSources([
+        { id: "source", connection: "fixture", folders: ["folder", "other"] }
+      ]);
+      const next = await pull({ since, limit: 1 });
+      expect(next.rows).toEqual([]);
+      const replay = await pull({ limit: 1 });
+      expect(replay.rows.map((row) => row.name)).toEqual(["notes.txt"]);
+      expect(required(replay.rows[0]).changedAt < since).toBe(true);
+    });
+
+    it("filters hidden sources before filling a bounded page and its lookahead", async () => {
+      const w = await world();
+      const { pull } = await pendingReader(w);
+      for (const name of ["1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "6.txt"]) {
+        w.world.put({
+          folderId: "folder",
+          name,
+          mime: "text/plain",
+          bytes: new TextEncoder().encode(name)
+        });
+      }
+      await w.drain(await w.sync());
+      // An unpublished source, an upload, two out-of-boundary items, a live item and a
+      // Workflow item. The first three SQL candidates cannot fill a page of two.
+      await w.sql`update catalyst_kb.contents set updated_at='2026-01-01'`;
+      await w.sql`update catalyst_kb.source_items set
+        fetched_at=timestamptz '2026-01-02' + left(name,1)::int * interval '1 second',
+        source_id=case name when '1.txt' then 'removed' when '6.txt' then 'workflow:import@1'
+          else source_id end,
+        parents=case when name in ('3.txt','4.txt') then '["outside"]'::jsonb else parents end`;
+      await w.sql`update catalyst_kb.documents set source_item_id=null, added_at='2026-01-02 00:00:02'
+        where file_name='2.txt'`;
+
+      const store = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/builtin/source-store")
+      >("../packages/data-stores/src/knowledge/builtin/source-store");
+      const change = store.changeSourceStore;
+      const statements: string[] = [];
+      const candidates: unknown[] = [];
+      const query = vi
+        .spyOn(store, "changeSourceStore")
+        .mockImplementation((runtime, id, signal, work) =>
+          change(runtime, id, signal, (sql, name) =>
+            work(
+              {
+                ...sql,
+                async run(statement, parameters) {
+                  statements.push(statement);
+                  const rows = await sql.run(statement, parameters);
+                  candidates.push(...rows);
+                  return rows;
+                }
+              },
+              name
+            )
+          )
+        );
+      try {
+        const first = await pull({ limit: 2 });
+        expect(first.rows.map((row) => row.name)).toEqual(["2.txt", "5.txt"]);
+        expect(statements).toHaveLength(2);
+        expect(statements.every((statement) => /\blimit\b/iu.test(statement))).toBe(true);
+        expect(candidates).not.toContainEqual(expect.objectContaining({ source_id: "removed" }));
+        const rest = await pull({ limit: 2, since: required(first.rows.at(-1)).changedAt });
+        expect(rest.rows.map((row) => row.name)).toEqual(["6.txt"]);
+      } finally {
+        query.mockRestore();
+      }
+    });
+
+    it("batches pending checks and drops a source revoked while reading pages", async () => {
+      const w = await world();
+      const { pull } = await pendingReader(w);
+      for (const name of ["first.txt", "second.txt"]) {
+        w.world.put({
+          folderId: "folder",
+          name,
+          mime: "text/plain",
+          bytes: new TextEncoder().encode(name)
+        });
+      }
+      await w.drain(await w.sync());
+      const visibility = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/builtin/source-visibility")
+      >("../packages/data-stores/src/knowledge/builtin/source-visibility");
+      const extraction = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/field-extraction")
+      >("../packages/data-stores/src/knowledge/field-extraction");
+      const check = vi.spyOn(visibility, "visibleSourceDocumentIds");
+      const read = extraction.readDocumentPages;
+      const pages = vi
+        .spyOn(extraction, "readDocumentPages")
+        .mockImplementationOnce(async (...args) => {
+          const result = await read(...args);
+          await w.platform`delete from permission_grants where action='connection.use'
+          and holder_id in (select id from service_principals where owner_asset_id=${w.kb.id})`;
+          return result;
+        });
+      try {
+        expect((await pull({ limit: 2 })).rows).toEqual([]);
+        expect(check.mock.calls.map((args) => args[3].length)).toEqual([2, 2]);
+      } finally {
+        pages.mockRestore();
+        check.mockRestore();
+      }
+    });
+
+    it("hands out built-in documents with their pages, and only what changed after since", async () => {
+      const process = vi.spyOn(extractor, "process");
+      const w = await world(undefined, undefined, extractor);
+      const { read, pull } = await pendingReader(w);
+      const priceList = w.world.put({
+        folderId: "folder",
+        name: "preisliste.xlsx",
+        mime: XLSX,
+        bytes: new TextEncoder().encode("price list v1")
+      });
+      w.world.put({
+        folderId: "folder",
+        name: "notes.txt",
+        mime: "text/plain",
+        bytes: new TextEncoder().encode("Lieferung ab Lager")
+      });
+      await w.drain(await w.sync());
+      expect(process).toHaveBeenCalledTimes(1);
 
       const first = await pull({ limit: 10 });
       expect(first.rows.map((row) => row.name)).toEqual(
@@ -151,6 +284,24 @@ describe(
       expect([...one.rows, ...rest.rows].map((row) => row.id).sort()).toEqual(
         first.rows.map((row) => row.id).sort()
       );
+
+      // Revoke between selecting the batch and reading the first document's pages.
+      const source = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/source-principal")
+      >("../packages/data-stores/src/knowledge/source-principal");
+      const check = source.requireSourceUse;
+      const spy = vi.spyOn(source, "requireSourceUse").mockImplementationOnce(async (...args) => {
+        await check(...args);
+        await w.platform`delete from permission_grants where action='connection.use'
+          and holder_id in (select id from service_principals where owner_asset_id=${w.kb.id})`;
+      });
+      try {
+        expect((await pull({ limit: 10 })).rows).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+      await w.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
+      expect((await pull({ limit: 10 })).rows).toEqual([]);
     });
 
     it("runs only as a step of a Workflow Run and needs the right to read the Knowledge Base", async () => {

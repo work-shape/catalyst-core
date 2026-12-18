@@ -70,7 +70,7 @@ function isMemberAction(action: string): boolean {
 }
 
 /** The resource a right on an asset is asked for, as the evaluator reads it. */
-export function assetResource(asset: ConfigAssetRecord): AccessResource {
+export function assetResource(asset: ConfigAssetRecord): AccessResource & { assetId: string } {
   return {
     kind: asset.kind,
     name: asset.name,

@@ -25,7 +25,13 @@ import {
 } from "@work-shape/catalyst-core";
 import { discardUnusableKnowledgeExtraction } from "../index-extraction";
 import type { DataStoreRuntime } from "../../runtime";
-import { createSourceStore, syncResult } from "./source-store";
+import {
+  createSourceVisibility,
+  sourceVisibilityRow,
+  visibleSourceRows,
+  workflowItemSql
+} from "./source-visibility";
+import { changeSourceStore, createSourceStore, syncResult } from "./source-store";
 import { enqueueSourceSync, sourceSyncStarted } from "./source-lifecycle";
 import { startIngest, withdrawWorkflowItems } from "./ingest";
 import { pendingDataset } from "./pending";
@@ -35,8 +41,7 @@ import { WORKFLOW_SOURCE_END_MIGRATION, workflowSourceDocuments } from "./workfl
 const JOIN = `from catalyst_kb.source_items i left join catalyst_kb.documents d on d.id=i.document_id left join catalyst_kb.contents c on c.sha256=d.content_sha256`;
 const STATE = `case when i.state='fetched' then case c.state when 'extracted' then 'indexed' when 'failed' then 'failed' else 'fetched' end else i.state end`;
 const FAILURE = `case when i.state='failed' then i.failure_code when i.state='fetched' and c.state='failed' then c.failure_code when i.removed_at is not null then 'knowledge_item_removed' end`;
-const rowSchema = z.object({
-  id: z.string(),
+const rowSchema = sourceVisibilityRow.extend({
   item_id: z.string(),
   source_id: z.string(),
   name: z.string(),
@@ -46,13 +51,23 @@ const rowSchema = z.object({
   document_id: z.string().nullable(),
   origin_link: z.string().nullable(),
   changed_at: z.coerce.date(),
+  cursor_at: z.string(),
   discovered_at: z.coerce.date(),
   fetched_at: z.coerce.date().nullable(),
   withdrawn_at: z.coerce.date().nullable(),
   purged_at: z.coerce.date().nullable(),
   removed_at: z.coerce.date().nullable()
 });
-const SELECT = `select i.id,i.item_id,i.source_id,i.name,i.path,i.document_id,i.origin_link,i.changed_at,i.discovered_at,i.fetched_at,i.withdrawn_at,i.purged_at,i.removed_at,${STATE} as state,${FAILURE} as failure_code ${JOIN}`;
+// A withdrawn item can be located for erasure. Listing it still requires the source grant.
+function skipsBoundaryCheck(item: z.infer<typeof rowSchema>) {
+  return item.state === "withdrawn" || item.connection_source_id === null;
+}
+
+const SELECT = `select i.id,i.item_id,i.source_id,
+  case when ${workflowItemSql("i")} then null else i.source_id end as connection_source_id,
+  i.parents,seen.definition_key,i.name,i.path,i.document_id,i.origin_link,i.changed_at,
+  to_char(i.changed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
+  i.discovered_at,i.fetched_at,i.withdrawn_at,i.purged_at,i.removed_at,${STATE} as state,${FAILURE} as failure_code ${JOIN} left join catalyst_kb.sync_runs seen on seen.id=i.seen_run_id`;
 // The owned-store migration that gave a source its kind (`workflow_sources`).
 const WORKFLOW_SOURCES_MIGRATION = 6;
 // Keep a bounded page in memory. A retry by code walks every matching item in pages.
@@ -331,22 +346,42 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
           throw new AppError("VALIDATION_FAILED", "The source item cursor is invalid");
         }
       const limit = input.limit ?? 50;
-      return store(id, signal).change(async (sql) => {
-        const rows = z
-          .array(rowSchema)
-          .parse(
-            await sql.run(
-              `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id limit $6::int`,
-              [
-                input.source,
-                input.state ?? null,
-                input.failureCode ?? null,
-                cursor?.at ?? null,
-                cursor?.id ?? null,
-                limit + 1
-              ]
-            )
+      return changeSourceStore(runtime, id, signal, async (sql, name) => {
+        const workflow = input.source.startsWith("workflow:");
+        const visibility = await createSourceVisibility(runtime, id, name, {
+          represented: new Set(workflow ? [] : [input.source]),
+          signal
+        });
+        // A list entry requires the provider id, name and path. Without a grant
+        // only a known tombstone can be located for erasure.
+        if (!workflow && !visibility.sources.has(input.source)) return { items: [] };
+        const rows: z.infer<typeof rowSchema>[] = [];
+        let after = cursor;
+        let batchSize = limit + 1;
+        while (rows.length <= limit) {
+          const batch = z
+            .array(rowSchema)
+            .parse(
+              await sql.run(
+                `${SELECT} where i.source_id=$1::text and ($2::text is null or ${STATE}=$2::text) and ($3::text is null or ${FAILURE}=$3::text) and ($4::timestamptz is null or i.changed_at<$4::timestamptz or (i.changed_at=$4::timestamptz and i.id>$5::text)) order by i.changed_at desc,i.id limit $6::int`,
+                [
+                  input.source,
+                  input.state ?? null,
+                  input.failureCode ?? null,
+                  after?.at ?? null,
+                  after?.id ?? null,
+                  batchSize
+                ]
+              )
+            );
+          rows.push(
+            ...batch.filter((item) => skipsBoundaryCheck(item) || visibility.visible(item))
           );
+          const tail = batch.at(-1);
+          if (!tail || batch.length < batchSize) break;
+          after = { at: tail.cursor_at, id: tail.id };
+          batchSize = Math.max(100, batchSize);
+        }
         const page = rows.slice(0, limit),
           last = page.at(-1);
         return knowledgeSourceItemsOutputSchema.parse({
@@ -363,45 +398,56 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
           })),
           ...(rows.length > limit && last
             ? {
-                nextCursor: encodePageCursor({ at: last.changed_at.toISOString(), id: last.id })
+                nextCursor: encodePageCursor({
+                  at: last.cursor_at.replace(/000Z$/u, "Z"),
+                  id: last.id
+                })
               }
             : {})
         });
       });
     },
     async locate(id: string, itemId: string, signal: AbortSignal) {
-      return store(id, signal).change(async (sql) => {
-        const [row] = z
+      const row = await changeSourceStore(runtime, id, signal, async (sql, name) => {
+        const [item] = z
           .array(rowSchema)
           .parse(await sql.run(`${SELECT} where i.id=$1::text`, [itemId]));
-        if (!row) throw new AppError("NOT_FOUND", "The source item is not available");
-        return knowledgeLocateOutputSchema.parse({
-          sourceItemId: row.id,
-          source: row.source_id,
-          itemId: row.item_id,
-          state: row.state,
-          discoveredAt: row.discovered_at.toISOString(),
-          ...(row.fetched_at ? { fetchedAt: row.fetched_at.toISOString() } : {}),
-          ...(row.withdrawn_at ? { withdrawnAt: row.withdrawn_at.toISOString() } : {}),
-          ...(row.purged_at ? { purgedAt: row.purged_at.toISOString() } : {}),
-          ...(row.removed_at ? { removedAt: row.removed_at.toISOString() } : {})
+        if (!item || skipsBoundaryCheck(item)) return item;
+        const visibility = await createSourceVisibility(runtime, id, name, {
+          represented: new Set([item.source_id]),
+          signal
         });
+        return visibility.visible(item) ? item : undefined;
+      });
+      if (!row) throw new AppError("NOT_FOUND", "The source item is not available");
+      return knowledgeLocateOutputSchema.parse({
+        sourceItemId: row.id,
+        source: row.source_id,
+        itemId: row.item_id,
+        state: row.state,
+        discoveredAt: row.discovered_at.toISOString(),
+        ...(row.fetched_at ? { fetchedAt: row.fetched_at.toISOString() } : {}),
+        ...(row.withdrawn_at ? { withdrawnAt: row.withdrawn_at.toISOString() } : {}),
+        ...(row.purged_at ? { purgedAt: row.purged_at.toISOString() } : {}),
+        ...(row.removed_at ? { removedAt: row.removed_at.toISOString() } : {})
       });
     },
-    async syncedDocumentIds(id: string, ids: string[], signal: AbortSignal) {
-      return store(id, signal).change(async (sql) =>
-        z
-          .array(z.object({ id: z.string() }))
-          .parse(
-            await sql.run(
-              // A Workflow-fed document keeps its copy, so it is indexed again like a file added
-              // by hand; there is no source to fetch it from (KBW-1).
-              "select d.id from catalyst_kb.documents d join catalyst_kb.source_items i on i.id=d.source_item_id where d.id=any($1::text[]) and i.source_id not like 'workflow:%'",
-              [ids]
-            )
-          )
-          .map((row) => row.id)
+    async retryDocumentIds(id, name, ids, signal) {
+      const rows = await visibleSourceRows(
+        runtime,
+        id,
+        name,
+        ids,
+        store(id, signal).change,
+        signal
       );
+      const synced: string[] = [];
+      const independent: string[] = [];
+      for (const row of rows) {
+        if (row.connection_source_id === null) independent.push(row.id);
+        else synced.push(row.id);
+      }
+      return { synced, independent };
     },
     async release(id, input, signal) {
       return store(id, signal).change(async (sql) => {
@@ -428,13 +474,13 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
       let after = "",
         queued = 0;
       for (;;) {
-        const ids = await store(id, signal).change(async (sql) => {
+        const batch = await changeSourceStore(runtime, id, signal, async (sql, name) => {
           await sql.run("lock table catalyst_kb.documents in share row exclusive mode");
           const rows = z
-            .array(z.object({ id: z.string() }))
+            .array(sourceVisibilityRow)
             .parse(
               await sql.run(
-                `${SELECT} where i.id>$1::text and ($7::boolean or ${STATE}='failed') and i.state<>'withdrawn' and ($2::text is null or i.source_id=$2::text) and ($3::text[] is null or i.id=any($3::text[])) and ($4::text is null or ${FAILURE}=$4::text) and ($5::text[] is null or d.id=any($5::text[])) order by i.id limit $6::int`,
+                `${SELECT} where i.id>$1::text and ($7::boolean or ${STATE}='failed') and i.state<>'withdrawn' and ($2::text is null or i.source_id=$2::text) and ($3::text[] is null or i.id=any($3::text[])) and ($4::text is null or ${FAILURE}=$4::text) and ($5::text[] is null or (d.id=any($5::text[]) and d.withdrawn_at is null and d.source_item_id=i.id)) order by i.id limit $6::int`,
                 [
                   after,
                   payload.sourceId,
@@ -446,12 +492,22 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
                 ]
               )
             );
-          const ids = rows.map((r) => r.id);
-          if (!ids.length) return ids;
+          const next = rows.length === RETRY_BATCH_ITEMS ? rows.at(-1)?.id : undefined;
+          let ids = rows.map((r) => r.id);
+          if (!ids.length) return { next, queued: 0 };
           await sql.run(
             "select c.sha256 from catalyst_kb.contents c join catalyst_kb.documents d on d.content_sha256=c.sha256 join catalyst_kb.source_items i on i.document_id=d.id where i.id=any($1::text[]) order by c.sha256 for share of c",
             [ids]
           );
+          // A grant or published boundary may have changed while waiting for the locks.
+          if (!reprocess) {
+            const visibility = await createSourceVisibility(runtime, id, name, {
+              represented: new Set([payload.sourceId]),
+              signal
+            });
+            ids = rows.filter(visibility.visible).map((row) => row.id);
+            if (!ids.length) return { next, queued: 0 };
+          }
           if (reprocess)
             await sql.run(
               "update catalyst_kb.contents set state='pending',failure_code=null where sha256 in (select d.content_sha256 from catalyst_kb.documents d join catalyst_kb.source_items i on i.document_id=d.id where i.id=any($1::text[]))",
@@ -498,11 +554,11 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
             );
             if (run.created) await sourceSyncStarted(stores, runtime, current);
           });
-          return ids;
+          return { next, queued: ids.length };
         });
-        queued += ids.length;
-        if (ids.length < RETRY_BATCH_ITEMS) return queued;
-        after = ids.at(-1) ?? after;
+        queued += batch.queued;
+        if (!batch.next) return queued;
+        after = batch.next;
       }
     }
   };

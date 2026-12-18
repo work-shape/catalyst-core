@@ -1,9 +1,14 @@
 import { z } from "zod";
-import type { KnowledgeSearchAnswer } from "@work-shape/catalyst-core";
+import {
+  AppError,
+  DocumentSourceError,
+  type KnowledgeSearchAnswer
+} from "@work-shape/catalyst-core";
 import type { DataStoreRuntime } from "../../runtime";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
 import { knowledgeBaseDefinitionSchema } from "../definition";
-import { sourceBoundaryKey, withinSource } from "../source-boundary";
+import { requireSourceUse } from "../source-principal";
+import { sourceBoundaryKey, type SyncedSource, withinSource } from "../source-boundary";
 
 /** A boundary publish commits in the platform database, while tombstones are batched in
  * the owned database. Until that job catches up, gate search and record proposals against
@@ -13,9 +18,11 @@ export async function visibleSourceDocumentIds(
   knowledgeBaseId: string,
   name: string,
   documentIds: readonly string[],
-  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
+  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>,
+  signal?: AbortSignal
 ): Promise<Set<string>> {
-  return (await visibleSources(runtime, knowledgeBaseId, name, documentIds, read)).visible;
+  const rows = await visibleSourceRows(runtime, knowledgeBaseId, name, documentIds, read, signal);
+  return new Set(rows.map((row) => row.id));
 }
 
 /**
@@ -31,44 +38,158 @@ interface SourceFacts {
   retrievedAt?: string;
 }
 
+// Uploads have no source. A Workflow's runs decide its visibility (KBW-1).
+// These documents never depend on a published source or a Connection grant.
+export const workflowItemSql = (alias: "i" | "s") => `${alias}.source_id like 'workflow:%'`;
+export const INDEPENDENT_DOCUMENT = `(d.source_item_id is null or ${workflowItemSql("s")})`;
+export const SOURCE_VISIBILITY_COLUMNS = `
+  case when ${INDEPENDENT_DOCUMENT} then null else s.source_id end as connection_source_id,
+  s.parents, s.name, s.path, seen.definition_key`;
+
+export const sourceVisibilityRow = z.object({
+  id: z.string(),
+  connection_source_id: z.string().nullable(),
+  definition_key: z.string().nullable(),
+  parents: z.array(z.string()).nullable(),
+  name: z.string().nullable(),
+  path: z.string().nullable()
+});
+
 const UTC_SECONDS = `'YYYY-MM-DD"T"HH24:MI:SS"Z"'`;
 
 /**
  * The visible documents, and the path and dates of each synced one, read with them so a search
  * touches the source's items once.
  */
-async function visibleSources(
+export async function visibleSourceRows(
   runtime: DataStoreRuntime,
   knowledgeBaseId: string,
   name: string,
   documentIds: readonly string[],
-  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
-): Promise<{ visible: Set<string>; facts: Map<string, SourceFacts> }> {
-  const none = { visible: new Set<string>(), facts: new Map<string, SourceFacts>() };
-  if (!documentIds.length) return none;
+  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>,
+  signal?: AbortSignal
+) {
+  if (!documentIds.length) return [];
   const rows = await read(async (sql) =>
     z
       .array(
-        z.object({
-          id: z.string(),
-          source_id: z.string().nullable(),
-          definition_key: z.string().nullable(),
-          parents: z.array(z.string()).nullable(),
-          name: z.string().nullable(),
-          path: z.string().nullable(),
+        sourceVisibilityRow.extend({
           stated_at: z.string().nullable(),
           fetched_at: z.string().nullable()
         })
       )
       .parse(
         await sql.run(
-          `select d.id,i.source_id,i.parents,i.name,i.path,seen.definition_key,pg_catalog.to_char(i.stated_at at time zone 'UTC',${UTC_SECONDS}) as stated_at,pg_catalog.to_char(i.fetched_at at time zone 'UTC',${UTC_SECONDS}) as fetched_at from catalyst_kb.documents d left join catalyst_kb.source_items i on i.id=d.source_item_id left join catalyst_kb.sync_runs seen on seen.id=i.seen_run_id where d.id=any($1::text[]) and d.withdrawn_at is null`,
+          `select d.id, ${SOURCE_VISIBILITY_COLUMNS},
+             pg_catalog.to_char(s.stated_at at time zone 'UTC',${UTC_SECONDS}) as stated_at,
+             pg_catalog.to_char(s.fetched_at at time zone 'UTC',${UTC_SECONDS}) as fetched_at
+           from catalyst_kb.documents d
+           left join catalyst_kb.source_items s on s.id=d.source_item_id
+           left join catalyst_kb.sync_runs seen on seen.id=s.seen_run_id
+           where d.id=any($1::pg_catalog.text[]) and d.withdrawn_at is null`,
           [[...documentIds]]
         )
       )
   );
-  const liveIds = new Set(rows.map((row) => row.id));
-  const facts = new Map(
+  const represented = new Set(rows.flatMap((row) => row.connection_source_id ?? []));
+  const visibility = await createSourceVisibility(runtime, knowledgeBaseId, name, {
+    represented,
+    signal
+  });
+  return rows.filter(visibility.visible);
+}
+
+/** Resolve each Connection once per read. Search already knows which sources it represents.
+ * Listing needs all granted source ids up front to skip denied and removed sources in SQL. */
+export async function createSourceVisibility(
+  runtime: Pick<DataStoreRuntime, "clientInstanceId" | "stores">,
+  knowledgeBaseId: string,
+  name: string,
+  {
+    represented,
+    signal
+  }: { represented?: ReadonlySet<string>; signal?: AbortSignal | undefined } = {}
+) {
+  signal?.throwIfAborted();
+  const sources = new Map<string, SyncedSource>();
+  if (represented?.size === 0) return visibilityFor(sources);
+  const asset = await runtime.stores.configAssets.getConfigAsset({
+    clientInstanceId: runtime.clientInstanceId,
+    kind: "knowledge_base",
+    name
+  });
+  signal?.throwIfAborted();
+  if (!asset || asset.id !== knowledgeBaseId || asset.status !== "active")
+    return visibilityFor(sources);
+
+  const definition = knowledgeBaseDefinitionSchema.parse(asset.publishedConfig);
+  const candidates = (definition.sources ?? []).filter(
+    (source) => !represented || represented.has(source.id)
+  );
+  const denied = new Set<string>();
+  for (const connection of new Set(candidates.map((source) => source.connection))) {
+    try {
+      await requireSourceUse(runtime.stores, runtime.clientInstanceId, knowledgeBaseId, connection);
+    } catch (error) {
+      if (
+        (error instanceof DocumentSourceError && error.sourceCode === "unauthorized") ||
+        (error instanceof AppError && error.code === "NOT_FOUND")
+      )
+        denied.add(connection);
+      else throw error;
+    }
+    signal?.throwIfAborted();
+  }
+  for (const source of candidates) {
+    if (!denied.has(source.connection)) sources.set(source.id, source);
+  }
+  return visibilityFor(sources, candidates);
+}
+
+function visibilityFor(
+  sources: ReadonlyMap<string, SyncedSource>,
+  published: readonly SyncedSource[] = []
+) {
+  return {
+    sources,
+    // A denied source and a removed one both hide the document, but only the
+    // former is an authorization failure in the page fetch audit.
+    published: (id: string) => published.some((source) => source.id === id),
+    visible(row: z.infer<typeof sourceVisibilityRow>) {
+      if (row.connection_source_id === null) return true;
+      const source = sources.get(row.connection_source_id);
+      if (!source || !row.parents || row.name === null || row.path === null) return false;
+      // No operated source predates migration 5. Trust its null listing key;
+      // a known key is trusted only at the boundary that listed the item.
+      if (
+        row.parents.length === 0 &&
+        row.definition_key !== null &&
+        row.definition_key !== sourceBoundaryKey(source)
+      )
+        return false;
+      return withinSource(source, { parents: row.parents, name: row.name, path: row.path });
+    }
+  };
+}
+
+/** Search and proposal admission use the same decision, including pending source cleanup. */
+export async function visibleSourceHits(
+  runtime: DataStoreRuntime,
+  knowledgeBaseId: string,
+  name: string,
+  answer: KnowledgeSearchAnswer,
+  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>,
+  signal?: AbortSignal
+): Promise<KnowledgeSearchAnswer> {
+  const rows = await visibleSourceRows(
+    runtime,
+    knowledgeBaseId,
+    name,
+    answer.hits.map((hit) => hit.documentId),
+    read,
+    signal
+  );
+  const facts = new Map<string, SourceFacts>(
     rows.map((row) => [
       row.id,
       {
@@ -78,59 +199,11 @@ async function visibleSources(
       }
     ])
   );
-  if (!rows.some((row) => row.source_id !== null)) return { visible: liveIds, facts };
-  const asset = await runtime.stores.configAssets.getConfigAsset({
-    clientInstanceId: runtime.clientInstanceId,
-    kind: "knowledge_base",
-    name
-  });
-  if (!asset || asset.id !== knowledgeBaseId || asset.status !== "active") return none;
-  const definition = knowledgeBaseDefinitionSchema.parse(asset.publishedConfig);
-  const hidden = new Set(
-    rows
-      .filter((row) => {
-        if (row.source_id === null) return false;
-        // A Workflow-fed source has no boundary in the definition: its runs decide (KBW-1).
-        if (row.source_id.startsWith("workflow:")) return false;
-        const source = definition.sources?.find((source) => source.id === row.source_id);
-        return (
-          !source ||
-          !row.parents ||
-          // No operated source predates migration 5. Trust its null listing key;
-          // a known key is trusted only at the boundary that listed the item.
-          (row.parents.length === 0 &&
-            row.definition_key !== null &&
-            row.definition_key !== sourceBoundaryKey(source)) ||
-          row.name === null ||
-          row.path === null ||
-          !withinSource(source, { parents: row.parents, name: row.name, path: row.path })
-        );
-      })
-      .map((row) => row.id)
-  );
-  return { visible: new Set([...liveIds].filter((id) => !hidden.has(id))), facts };
-}
-
-/** Search and proposal admission use the same decision, including pending source cleanup. */
-export async function visibleSourceHits(
-  runtime: DataStoreRuntime,
-  knowledgeBaseId: string,
-  name: string,
-  answer: KnowledgeSearchAnswer,
-  read: <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>
-): Promise<KnowledgeSearchAnswer> {
-  const { visible, facts } = await visibleSources(
-    runtime,
-    knowledgeBaseId,
-    name,
-    answer.hits.map((hit) => hit.documentId),
-    read
-  );
   return {
     ...answer,
     hits: answer.hits.flatMap((hit) => {
-      if (!visible.has(hit.documentId)) return [];
-      return [{ ...hit, ...facts.get(hit.documentId) }];
+      const source = facts.get(hit.documentId);
+      return source ? [{ ...hit, ...source }] : [];
     })
   };
 }

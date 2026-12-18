@@ -397,6 +397,107 @@ describe("source sync operations (KB 74, 75)", () => {
     }
   });
 
+  it("keeps a purged tombstone after narrowing and source removal", async () => {
+    const world = await setup();
+    const itemId = world.world.put({
+      folderId: "folder",
+      name: "erased.txt",
+      mime: "text/plain",
+      bytes: new TextEncoder().encode("Erased text")
+    });
+    await world.drain(await world.sync());
+    const [row] = await world.sql<{ id: string }[]>`select id from catalyst_kb.source_items`;
+    const sourceItemId = required(row).id;
+    const params = { knowledgeBase: KB };
+    async function expectTombstone(access: "granted" | "revoked" | "removed") {
+      const locate = await world.instance.api.call("knowledge_bases.locate", {
+        params,
+        query: { sourceItemId }
+      });
+      expect.soft(locate.statusCode).toBe(200);
+      expect.soft(locate.json()).toMatchObject({
+        sourceItemId,
+        itemId,
+        state: "withdrawn",
+        purgedAt: expect.any(String)
+      });
+      expect(locate.body).not.toContain("erased.txt");
+      expect(locate.json()).not.toHaveProperty("path");
+      const items = await world.instance.api.call("knowledge_bases.source_items", {
+        params: { ...params, source: SOURCE }
+      });
+      if (access === "removed") expect(items.statusCode).toBe(404);
+      else
+        expect.soft(items.json()).toMatchObject({
+          items: access === "granted" ? [{ id: sourceItemId, state: "withdrawn" }] : []
+        });
+    }
+    await world.publishSources([{ id: SOURCE, connection: "fixture", folders: ["other"] }]);
+    await world.worker.runDue();
+    await world.worker.runDue();
+    expect(
+      await world.sql`select state,purged_at is not null as purged from catalyst_kb.source_items`
+    ).toEqual([{ state: "withdrawn", purged: true }]);
+    await expectTombstone("granted");
+    await world.platform`delete from permission_grants where action='connection.use'
+      and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
+    await expectTombstone("revoked");
+    await world.publishSources([]);
+    await expectTombstone("removed");
+  }, 120_000);
+
+  it("limits the source item query to one page and a lookahead across narrowed tombstones", async () => {
+    const world = await setup();
+    await world.sql`insert into catalyst_kb.source_items
+      (id,source_id,item_id,version,name,path,mime,size,modified_at,state,parents,withdrawn_at,purged_at)
+      select 'item-'||n,'source',n,'1','old.txt','/old.txt','text/plain',0,now(),'withdrawn',
+        '["old-folder"]'::jsonb,now(),now() from generate_series(1,120) n`;
+    const store = await vi.importActual<
+      typeof import("../packages/data-stores/src/knowledge/builtin/source-store")
+    >("../packages/data-stores/src/knowledge/builtin/source-store");
+    const change = store.changeSourceStore;
+    let read = 0;
+    const statements: string[] = [];
+    const spy = vi
+      .spyOn(store, "changeSourceStore")
+      .mockImplementation((runtime, id, signal, work) =>
+        change(runtime, id, signal, (sql, name) =>
+          work(
+            {
+              ...sql,
+              async run(statement, parameters) {
+                statements.push(statement);
+                const rows = await sql.run(statement, parameters);
+                read += rows.length;
+                return rows;
+              },
+              async *batches(...args) {
+                statements.push(args[0]);
+                for await (const batch of sql.batches(...args)) {
+                  read += batch.length;
+                  yield batch;
+                }
+              }
+            },
+            name
+          )
+        )
+      );
+    try {
+      const page = await world.dataStores.knowledgeSources.items(
+        world.record.id,
+        { source: SOURCE, limit: 3 },
+        new AbortController().signal
+      );
+      expect.soft(read).toBe(4);
+      expect.soft(statements).toEqual([expect.stringMatching(/\blimit\b/iu)]);
+      expect(page.items).toHaveLength(3);
+      expect(page.nextCursor).toBeDefined();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("reads an existing source-item cursor and writes the same bytes", async () => {
     const world = await setup();
     const at = "2026-10-17T12:34:56.123Z";
@@ -681,6 +782,306 @@ describe("source sync operations (KB 74, 75)", () => {
     const [run] = await world.sql`select id from catalyst_kb.sync_runs where state='running'`;
     await world.drain(String(required(run).id));
   });
+  it.each([
+    { effect: "deny", operation: "lend" },
+    { effect: "deny", operation: "restore" },
+    { effect: "allow", operation: "lend" },
+    { effect: "allow", operation: "restore" }
+  ] as const)(
+    "applies a workspace $effect when asked to $operation connection.use",
+    async ({ effect, operation }) => {
+      const world = await setup();
+      const { stores } = world.instance;
+      const assetId = world.record.id;
+      const connection = required(
+        await stores.configAssets.getConfigAsset({
+          clientInstanceId,
+          kind: "connection",
+          name: "fixture"
+        })
+      );
+      const actor = await stores.users.resolveUserIdentity({
+        clientInstanceId,
+        authSource: "test",
+        externalUserId: "publisher",
+        displayLabel: "Publisher",
+        roles: effect === "deny" ? ["superadmin"] : [],
+        permissionRefs: [],
+        permissions: [],
+        correlationId: "publish"
+      });
+      const workspace = await stores.workspaces.createWorkspace({
+        clientInstanceId,
+        kind: "shared",
+        name: "Team",
+        creatorUserId: asUserId(actor.id)
+      });
+      await stores.configAssets.moveConfigAssets({
+        clientInstanceId,
+        to: { kind: "workspace", workspaceId: workspace.id },
+        assets: [
+          {
+            id: connection.id,
+            from: connection.scope,
+            activeRevisionId: connection.activeRevisionId,
+            ...(connection.publishedRevisionId
+              ? { publishedRevisionId: connection.publishedRevisionId }
+              : {})
+          }
+        ]
+      });
+      const principal = required(
+        await stores.apiAccess.findServicePrincipalByOwner({
+          clientInstanceId,
+          owner: { kind: "knowledge_base", assetId }
+        })
+      );
+      const grants = () =>
+        stores.access.listGrants({
+          clientInstanceId,
+          holderKind: "service_principal",
+          holderId: principal.id,
+          action: "connection.use"
+        });
+      const grant = required((await grants())[0]);
+      await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
+      const access = createActorAccess(
+        { ...actor, kind: "user" },
+        {
+          holderActive: true,
+          grants: [
+            {
+              ...grant,
+              holderKind: "user",
+              holderId: actor.id,
+              action: "knowledge_base.publish",
+              scopeId: assetId
+            },
+            {
+              ...grant,
+              holderKind: "user",
+              holderId: actor.id,
+              effect,
+              scopeKind: "workspace",
+              scopeId: workspace.id
+            }
+          ]
+        }
+      );
+      const config = required(
+        (
+          await stores.configAssets.getConfigAsset({
+            clientInstanceId,
+            kind: KNOWLEDGE_BASE_ASSET_KIND,
+            name: KB
+          })
+        )?.publishedConfig
+      );
+      const publish = stores.transaction((tx) =>
+        world.knowledge.publish(tx, {
+          access,
+          actor,
+          assetId,
+          revision: 3,
+          config,
+          replaced: operation === "lend" ? { ...config, sources: [] } : config
+        })
+      );
+      if (effect === "deny" && operation === "lend") {
+        await expect(publish).rejects.toMatchObject({
+          code: "FORBIDDEN",
+          details: { action: "connection.use", reason: "denied" }
+        });
+      } else await publish;
+      const written = await grants();
+      expect(written).toMatchObject(
+        effect === "allow" ? [{ scopeKind: "asset", scopeId: connection.id, effect: "allow" }] : []
+      );
+      const events = await world.platform`select actor, subject, metadata from audit_events
+        where type = 'permission.granted' and correlation_id = ${assetId + ":3"}`;
+      expect(events).toMatchObject(
+        written.map(({ id }) => ({
+          actor: { userId: actor.id },
+          subject: id,
+          metadata: {
+            grantId: id,
+            holderKind: "service_principal",
+            holderId: principal.id,
+            servicePrincipalId: principal.id,
+            action: "connection.use",
+            effect: "allow",
+            scopeKind: "asset",
+            scopeId: connection.id
+          }
+        }))
+      );
+    }
+  );
+
+  it("audits revocation only when removal of the last source on a Connection commits", async () => {
+    const world = await setup();
+    const stores = world.instance.stores;
+    const principal = required(
+      await stores.apiAccess.findServicePrincipalByOwner({
+        clientInstanceId,
+        owner: { kind: "knowledge_base", assetId: world.record.id }
+      })
+    );
+    const grant = required(
+      (
+        await stores.access.listGrants({
+          clientInstanceId,
+          holderKind: "service_principal",
+          holderId: principal.id,
+          action: "connection.use"
+        })
+      )[0]
+    );
+    const events = () => world.platform`select actor, subject, metadata from audit_events
+      where type = 'permission.revoked' and subject = ${grant.id}`;
+    const getGrant = () => stores.access.getGrant({ clientInstanceId, grantId: grant.id });
+    const first = { id: SOURCE, connection: "fixture", folders: ["folder"] };
+    await world.publishSources([first, { ...first, id: "second", folders: ["other"] }]);
+    await world.publishSources([first]);
+    expect(await getGrant()).toEqual(grant);
+    expect(await events()).toEqual([]);
+
+    const failing = vi
+      .spyOn(world.dataStores.knowledgeBackend, "publish")
+      .mockRejectedValueOnce(new Error("Injected publish failure"));
+    await expect(world.publishSources([])).rejects.toThrow("Injected publish failure");
+    failing.mockRestore();
+    expect(await getGrant()).toEqual(grant);
+    expect(await events()).toEqual([]);
+
+    await world.publishSources([]);
+    expect(await getGrant()).toBeUndefined();
+    expect(await events()).toEqual([
+      {
+        actor: expect.objectContaining({ userId: knowledgePublisher.id }),
+        subject: grant.id,
+        metadata: {
+          grantId: grant.id,
+          holderKind: "service_principal",
+          holderId: principal.id,
+          servicePrincipalId: principal.id,
+          action: "connection.use",
+          effect: "allow",
+          scopeKind: "asset",
+          scopeId: grant.scopeId
+        }
+      }
+    ]);
+  });
+
+  it("restores a missing grant and visible documents when a holder republishes unchanged sources", async () => {
+    const world = await setup();
+    world.world.put({
+      folderId: "folder",
+      name: "notes.txt",
+      mime: "text/plain",
+      bytes: new TextEncoder().encode("Meeting notes")
+    });
+    await world.drain(await world.sync());
+    const documents = required(
+      world.dataStores.knowledgeBackend.documentStore({
+        backend: "builtin",
+        assetId: world.record.id,
+        name: KB,
+        methods: ["keyword", "semantic"]
+      })
+    );
+    const list = async () => (await documents.listDocuments({ limit: 1 })).documents;
+    const visible = await list();
+    expect(visible).toHaveLength(1);
+    const [lost] = await world.platform<
+      { holder_id: string; scope_id: string }[]
+    >`delete from permission_grants where action='connection.use'
+      and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})
+      returning holder_id,scope_id`;
+    expect(await list()).toEqual([]);
+    await world.publishSources([
+      { id: SOURCE, connection: "fixture", folders: ["folder", "other"] }
+    ]);
+    const grants = await world.instance.stores.access.listGrants({
+      clientInstanceId,
+      holderKind: "service_principal",
+      holderId: required(lost).holder_id,
+      action: "connection.use"
+    });
+    expect(grants).toMatchObject([
+      { scopeId: required(lost).scope_id, effect: "allow", grantedBy: knowledgePublisher.id }
+    ]);
+    expect(await list()).toEqual(visible);
+  });
+
+  it("does not restore a revoked Connection grant on a title-only publish by a non-holder", async () => {
+    const world = await setup();
+    const { stores } = world.instance;
+    const assetId = world.record.id;
+    const principal = required(
+      await stores.apiAccess.findServicePrincipalByOwner({
+        clientInstanceId,
+        owner: { kind: "knowledge_base", assetId }
+      })
+    );
+    const grants = () =>
+      stores.access.listGrants({
+        clientInstanceId,
+        holderKind: "service_principal",
+        holderId: principal.id,
+        action: "connection.use"
+      });
+    const grant = required((await grants())[0]);
+    await stores.access.deleteGrant({ clientInstanceId, grantId: grant.id });
+    const access = createActorAccess(
+      { clientInstanceId, kind: "user", id: "publisher", roles: [], permissionRefs: [] },
+      {
+        holderActive: true,
+        grants: [
+          {
+            ...grant,
+            holderKind: "user",
+            holderId: "publisher",
+            action: "knowledge_base.publish",
+            scopeId: assetId
+          }
+        ]
+      }
+    );
+    expect(access.authorize("knowledge_base.publish", { assetId }).allowed).toBe(true);
+    expect(
+      access.authorizeTransfer("connection.use", { assetId: required(grant.scopeId) }).allowed
+    ).toBe(false);
+    const definition = required(
+      (
+        await stores.configAssets.getConfigAsset({
+          clientInstanceId,
+          kind: KNOWLEDGE_BASE_ASSET_KIND,
+          name: KB
+        })
+      )?.publishedConfig
+    );
+    await stores.transaction((tx) =>
+      world.knowledge.publish(tx, {
+        access,
+        actor: knowledgePublisher,
+        assetId,
+        revision: 3,
+        config: { ...definition, title: "Renamed" },
+        replaced: definition
+      })
+    );
+    expect(await grants()).toEqual([]);
+    const run = await world.sync();
+    await world.worker.runDue();
+    expect(await world.sql`select failure_code from catalyst_kb.sync_runs where id=${run}`).toEqual(
+      [{ failure_code: "knowledge_source_refused" }]
+    );
+    await world.publishSources([{ id: SOURCE, connection: "fixture", folders: ["folder"] }]);
+    expect(await grants()).toMatchObject([{ scopeId: grant.scopeId, effect: "allow" }]);
+  });
+
   it("creates the principal and grant in the publish transaction; a failed publish leaves neither, and removal revokes its source grants", async () => {
     const world = await setup();
     const definition = {
@@ -826,7 +1227,7 @@ describe("source sync operations (KB 74, 75)", () => {
         })
       )
     ).rejects.toMatchObject({ code: "FORBIDDEN", details: { action: "connection.use" } });
-    // An unchanged source (including a title-only publish) lends no new access.
+    // An unchanged source with an existing grant requires no new lend.
     await expect(
       world.instance.stores.transaction((stores) =>
         world.knowledge.publish(stores, {

@@ -8,6 +8,7 @@ import {
 } from "@work-shape/catalyst-core";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
 import { databaseFailureError } from "../../failures";
+import { visibleSourceRows } from "./source-visibility";
 import { refreshSourceFreshness } from "./source-withdrawal";
 import type { DataStoreRuntime } from "../../runtime";
 
@@ -83,15 +84,24 @@ export function createDocumentRemoval(
         // A connector source's boundary is its lasting exclusion: removing one of its
         // documents here would be undone by its next full pass, or leave a fetched item
         // pointing at a purged document. Refuse the whole batch; source withdrawal owns it.
+        const visible = await visibleSourceRows(
+          runtime,
+          target.assetId,
+          target.name,
+          documentIds,
+          (work) => work(sql),
+          signal
+        );
+        if (visible.some((row) => row.connection_source_id !== null)) return undefined;
+        const ids = visible.map((row) => row.id);
         const items = z
-          .array(z.object({ id: z.string(), source_id: z.string() }))
+          .array(z.object({ id: z.string() }))
           .parse(
             await sql.run(
-              "select i.id,i.source_id from catalyst_kb.documents d join catalyst_kb.source_items i on i.id=d.source_item_id where d.id=any($1::text[]) and d.withdrawn_at is null order by i.id",
-              [[...documentIds]]
+              "select source_item_id as id from catalyst_kb.documents where id=any($1::text[]) and source_item_id is not null order by source_item_id",
+              [ids]
             )
           );
-        if (items.some((item) => !item.source_id.startsWith("workflow:"))) return undefined;
         // KBW-2b: a Workflow-fed document's item is withdrawn and held out of every later
         // pass. Index completion takes the content before the item; this takes that order.
         const itemIds = items.map((item) => item.id);
@@ -109,7 +119,7 @@ export function createDocumentRemoval(
         const rows = await sql.run(
           `update catalyst_kb.documents set withdrawn_at = now()
           where id = any($1::pg_catalog.text[]) and withdrawn_at is null returning id`,
-          [[...documentIds]]
+          [ids]
         );
         // Queue durably before committing withdrawal. The worker takes this same lock, so it
         // cannot observe a half-finished withdrawal. If enqueue fails, withdrawal rolls back.

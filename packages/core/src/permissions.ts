@@ -18,6 +18,7 @@ import { AppError } from "./errors";
 import { GRANTABLE_ACTION_SCOPES } from "./grantable-action-scopes";
 import { isAuthenticatedServicePrincipal, type AuthenticatedIdentity } from "./identity";
 import type { ClientInstanceId, UserId } from "./ids";
+import type { JsonObject } from "./json";
 import { operationDenialError } from "./operation-denial";
 import { personalApiKeyCovers, personalApiKeyNamesAction } from "./personal-api-keys";
 import { ROLE_DEFAULT_ACTIONS, isEditableBuiltInRole } from "./roles";
@@ -108,6 +109,24 @@ export interface PermissionGrant {
   scopeId?: string;
   grantedBy: UserId;
   createdAt: ISODateString;
+}
+
+/**
+ * Holder kind and id, action and scope; for a service principal's row the principal under the
+ * key its other audit events carry, and the asset as the scope id. No name of another user
+ * leaves through the audit log.
+ */
+export function grantAuditMetadata(grant: PermissionGrant): JsonObject {
+  return {
+    grantId: grant.id,
+    holderKind: grant.holderKind,
+    holderId: grant.holderId,
+    ...(grant.holderKind === "service_principal" ? { servicePrincipalId: grant.holderId } : {}),
+    action: grant.action,
+    effect: grant.effect,
+    scopeKind: grant.scopeKind,
+    ...(grant.scopeId === undefined ? {} : { scopeId: grant.scopeId })
+  };
 }
 
 export interface AccessResource {

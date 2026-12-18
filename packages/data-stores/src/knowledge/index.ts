@@ -384,11 +384,18 @@ export function createKnowledgeBases(input: {
           { exposeMessage: true }
         );
       }
+      const audit = stores.audit.recorder({
+        clientInstanceId: input.clientInstanceId,
+        actor,
+        correlationId: `${assetId}:${revision}`
+      });
       const principal = await publishSourcePrincipal(stores, {
         clientInstanceId: input.clientInstanceId,
         assetId,
         name: definition.name,
         access,
+        publisherId: actor.id,
+        audit,
         sources: definition.sources ?? [],
         documentSourceOffered: input.documentSourceOffered,
         ...(input.sourceDefaults ? { sourceDefaults: input.sourceDefaults } : {}),
@@ -424,11 +431,6 @@ export function createKnowledgeBases(input: {
           );
       }
       // A source kept with another schedule (SRC-SYNC). The tick reads it from the definition.
-      const audit = stores.audit.recorder({
-        clientInstanceId: input.clientInstanceId,
-        actor,
-        correlationId: `${assetId}:${revision}`
-      });
       for (const source of definition.sources ?? []) {
         const old = before.success
           ? before.data.sources?.find((candidate) => candidate.id === source.id)
