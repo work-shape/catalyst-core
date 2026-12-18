@@ -386,6 +386,31 @@ describe("YouTube captions through the sync engine", () => {
     120_000
   );
 
+  it("reports a committed fetch if the grant is revoked before the document recheck", async () => {
+    const { world, listing, revoke } = await playlistWithIndependentDocuments();
+    const { documents } = await listing(5);
+    const caption = required(documents.find((doc) => doc.fileName.includes(A))).id;
+    await world.sql`update catalyst_kb.contents set state='failed', failure_code='knowledge_index_failed'`;
+    const committed = async () =>
+      world.sql`select id from catalyst_kb.source_items where document_id=${caption} and state='discovered'`;
+    const { access } = world.instance.stores;
+    const load = access.loadPersistedAccess.bind(access);
+    const spy = vi.spyOn(access, "loadPersistedAccess").mockImplementation(async (input) => {
+      if (input.holder.kind === "service_principal" && (await committed()).length) {
+        spy.mockRestore();
+        await revoke();
+      }
+      return load(input);
+    });
+    const retry = await world.instance.api.call("knowledge_bases.retry_documents", {
+      params: { knowledgeBase: "sync-test" },
+      payload: { documentIds: [caption] }
+    });
+    expect(await committed()).toHaveLength(1);
+    expect(retry.statusCode, retry.body).toBe(200);
+    expect(retry.json()).toEqual({ queued: 1, documents: [] });
+  }, 120_000);
+
   it("hides only captions while connection.use is revoked and restores them without a sync", async () => {
     const { world, listing, revoke, names, before, uploadedAt, captionedAt } =
       await playlistWithIndependentDocuments();

@@ -225,7 +225,8 @@ export function retryDocumentsOperation(
         });
       }
       const documents = await knowledgeBase.store.retryDocuments(independent, signal);
-      if (documents.length === 0 && syncedDocuments.length === 0) {
+      // A revoked grant can hide the documents after their source fetches committed.
+      if (sourceQueued === 0 && documents.length === 0 && syncedDocuments.length === 0) {
         throw new AppError(
           "NOT_FOUND",
           `None of the named documents is in Knowledge Base '${knowledgeBase.name}'.`,
