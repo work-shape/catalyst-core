@@ -30,6 +30,7 @@ import {
   type WorkflowDatasetReference
 } from "@work-shape/catalyst-core";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
+import { youtubeCaptionDocument } from "../../registration";
 import type { DataStoreRuntime } from "../../runtime";
 import type { KnowledgeIngestCall, KnowledgeWorkflowIncarnation } from "../source-port";
 import { SOURCE_WITHDRAWAL_APPROVAL } from "../source-withdrawal-approval";
@@ -111,6 +112,7 @@ const ingestRunSchema = z.object({
   dataset: workflowDatasetReferenceSchema.nullable(),
   complete: z.boolean(),
   accepted: z.number().int(),
+  withdrawn: z.number().int(),
   cursor_after: z.string().nullable(),
   approval_request_id: z.string().nullable(),
   started_at: z.coerce.date(),
@@ -118,7 +120,7 @@ const ingestRunSchema = z.object({
 });
 type IngestRun = z.infer<typeof ingestRunSchema>;
 const INGEST_RUN_COLUMNS =
-  "state,pass_state,workflow_run_id,dataset,complete,accepted,cursor_after,approval_request_id,started_at,ended_at";
+  "state,pass_state,workflow_run_id,dataset,complete,accepted,withdrawn,cursor_after,approval_request_id,started_at,ended_at";
 
 const countSchema = z.object({ n: z.coerce.number().int() });
 const idsSchema = z.array(z.object({ id: z.string() }));
@@ -137,9 +139,34 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const VIDEO_ID = /^youtube:[A-Za-z0-9_-]{11}$/u;
+const RIGHTS_FIELD = "youtube.rightsConfirmed";
+
+function captionRow(row: unknown): row is JsonObject & { itemId: string } {
+  return (
+    isObject(row) && "youtube" in row && typeof row.itemId === "string" && VIDEO_ID.test(row.itemId)
+  );
+}
+
+function confirmed(row: JsonObject): boolean {
+  return isObject(row.youtube) && row.youtube.rightsConfirmed === true;
+}
+
+// The inline spool is JSONB. Keep an invalid row's identity and permission
+// decision, never denied captions or a NUL that would reject the entire page.
+function spoolRow(row: unknown): unknown {
+  if (!captionRow(row)) return row;
+  if (confirmed(row) && knowledgeIngestItemSchema.safeParse(row).success) return row;
+  return { itemId: row.itemId, youtube: { rightsConfirmed: confirmed(row) } };
+}
+
 /** The identity of an item, as far as it has one: never its content. */
 function identityOf(row: unknown): JsonObject {
   if (!isObject(row)) return {};
+  // A rejected caption row can carry arbitrary extra fields. Only its video ID
+  // is needed to keep the previous version named during a complete pass.
+  if ("youtube" in row && typeof row.itemId === "string" && row.itemId.startsWith("youtube:"))
+    return VIDEO_ID.test(row.itemId) ? { itemId: row.itemId } : {};
   const identity: JsonObject = {};
   for (const key of ["itemId", "version", "name", "path", "originLink"] as const) {
     const value = row[key];
@@ -161,9 +188,14 @@ type Classified =
         text: string;
       };
     }
-  | { ok: false; position: number; failure: OperationBatchFailure };
+  | { ok: false; position: number; failure: OperationBatchFailure; revoke?: string };
 
-function refused(position: number, row: unknown, code: string, field: string): Classified {
+function refused(
+  position: number,
+  row: unknown,
+  code: string,
+  field: string
+): Extract<Classified, { ok: false }> {
   return {
     ok: false,
     position,
@@ -178,6 +210,11 @@ function refused(position: number, row: unknown, code: string, field: string): C
  * and a Workflow reads none yet.
  */
 function classify(row: unknown, position: number, connections: readonly string[]): Classified {
+  if (captionRow(row) && !confirmed(row))
+    return {
+      ...refused(position, row, "knowledge_item_invalid", RIGHTS_FIELD),
+      revoke: row.itemId
+    };
   const fetch = isObject(row) ? row.fetch : undefined;
   if (isObject(fetch)) {
     const connection = fetch.connection;
@@ -188,10 +225,12 @@ function classify(row: unknown, position: number, connections: readonly string[]
   const parsed = knowledgeIngestItemSchema.safeParse(row);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    const field = issue && issue.path.length > 0 ? issue.path.join(".") : "item";
+    const field =
+      issue && issue.path.length > 0 ? issue.path.join(".") : captionRow(row) ? "youtube" : "item";
     return refused(position, row, "knowledge_item_invalid", field);
   }
   const item = parsed.data;
+  if (item.youtube !== undefined) return { ok: true, position, item: youtubeCaptionDocument(item) };
   if (item.text === undefined)
     return refused(position, row, "knowledge_item_invalid", "fileId (not_supported_yet)");
   return {
@@ -367,7 +406,11 @@ export async function startIngest(
       for (let start = 0; start < inline.length; start += INGEST_PAGE_ROWS)
         await sql.run(
           "insert into catalyst_kb.ingest_items (sync_run_id,position,item) select $1::text, $2::int + ordinality::int - 1, value from jsonb_array_elements($3::jsonb) with ordinality",
-          [syncRunId, start, JSON.stringify(inline.slice(start, start + INGEST_PAGE_ROWS))]
+          [
+            syncRunId,
+            start,
+            JSON.stringify(inline.slice(start, start + INGEST_PAGE_ROWS).map(spoolRow))
+          ]
         );
       await runtime.stores.transaction(async (stores) => {
         await enqueueSourceSync(stores, runtime, payload);
@@ -916,6 +959,11 @@ async function tallyPass(
           })
         : await inlinePage(runtime, payload, control, offset, TALLY_PAGE_ROWS);
     for (const row of rows) {
+      if (isObject(row) && "youtube" in row) {
+        const entry = classify(row, 0, []);
+        tallyFirstPass(stop, "txt", entry.ok ? Buffer.byteLength(entry.item.text) : 0);
+        continue;
+      }
       const name = isObject(row) && typeof row.name === "string" ? row.name : "";
       const text = isObject(row) && typeof row.text === "string" ? row.text : "";
       tallyFirstPass(stop, textFormat(name).format, Buffer.byteLength(text));
@@ -938,17 +986,50 @@ async function writePage(
   classified: Classified[]
 ): Promise<Written[] | undefined> {
   const { payload } = job;
-  const valid = classified.flatMap((entry) => (entry.ok ? [entry] : []));
-  return sourceTransaction(runtime.data, payload, control, (store) =>
+  // A denial wins over duplicate rows throughout this pass, including after a
+  // lease restart. The next pass may supply fresh, confirmed rights.
+  const revoked = new Set(
+    classified.flatMap((entry) => (!entry.ok && entry.revoke ? [entry.revoke] : []))
+  );
+  const candidates = classified.flatMap((entry) =>
+    entry.ok && VIDEO_ID.test(entry.item.itemId) ? [entry.item.itemId] : []
+  );
+  return sourceTransaction(runtime.data, payload, control, (store, stores) =>
     store.change(async (sql) => {
       const run = await readIngestRun(sql, payload.syncRunId, true);
       if (!run || run.state !== "running") return undefined;
+      if (progress.offset && candidates.length) {
+        const previous = await sql.run(
+          "select distinct item->>'itemId' as id from catalyst_kb.ingest_failures where sync_run_id=$1::text and message=$2::text and item->>'itemId'=any($3::text[])",
+          [payload.syncRunId, `knowledge_item_invalid: ${RIGHTS_FIELD}`, candidates]
+        );
+        for (const { id } of idsSchema.parse(previous)) revoked.add(id);
+      }
+      const page = classified.map((entry) =>
+        entry.ok && revoked.has(entry.item.itemId)
+          ? refused(
+              entry.position,
+              { itemId: entry.item.itemId },
+              "knowledge_item_invalid",
+              RIGHTS_FIELD
+            )
+          : entry
+      );
+      const valid = page.flatMap((entry) => (entry.ok ? [entry] : []));
       // Content locks first, as an index completion takes them, then the items lock: an
       // index completion writes the items after its content, so the other order deadlocks.
       await sql.run(
         "select c.sha256 from catalyst_kb.contents c join catalyst_kb.documents d on d.content_sha256=c.sha256 join catalyst_kb.source_items i on i.document_id=d.id where i.source_id=$1::text and i.item_id=any($2::text[]) order by c.sha256 for share of c",
-        [payload.sourceId, valid.map((entry) => entry.item.itemId)]
+        [payload.sourceId, [...revoked, ...valid.map((entry) => entry.item.itemId)]]
       );
+      if (revoked.size)
+        await withdrawSourceItems(
+          sql,
+          stores,
+          runtime.data,
+          payload,
+          [...revoked].map((id) => sourceItemId(payload.sourceId, id))
+        );
       // Admission shares add_files' and the listing's writer lock: no source exceeds the cap.
       await sql.run("lock table catalyst_kb.source_items in share row exclusive mode");
       const [count] = z
@@ -961,7 +1042,7 @@ async function writePage(
       let held = count?.n ?? 0;
       const counts = { discovered: 0, changed: 0, skipped: 0, accepted: 0 };
       const writes: Written[] = [];
-      const failures = classified.flatMap((entry) =>
+      const failures = page.flatMap((entry) =>
         entry.ok ? [] : [{ position: entry.position, failure: entry.failure }]
       );
       for (const { item, position } of valid) {
@@ -1345,9 +1426,11 @@ async function finishPass(
             [payload.sourceId, payload.syncRunId]
           )
         );
-      const withdrawn = held.complete
-        ? (await unnamedCount(sql, payload.sourceId, held.workflow_run_id)).missing
-        : 0;
+      const withdrawn =
+        held.withdrawn +
+        (held.complete
+          ? (await unnamedCount(sql, payload.sourceId, held.workflow_run_id)).missing
+          : 0);
       const [ended] = await sql.run(
         `update catalyst_kb.sync_runs set state='done',failed=$2::int,ended_at=now(),
            pass_state=case when complete then 'awaiting_run' end,

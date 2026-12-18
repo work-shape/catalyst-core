@@ -1,3 +1,4 @@
+export { youtubeCaptionDocument } from "./registration";
 export {
   knowledgeDocumentTypesSchema,
   knowledgeProcessingOf,
