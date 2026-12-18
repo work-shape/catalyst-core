@@ -1,11 +1,13 @@
 import {
-  createSyntheticYouTubeTransport,
   createYouTubeConnectorType,
-  syntheticYouTubeResponse as response,
   type SourceHttpResponse,
   type SourceHttpTransport
 } from "@work-shape/catalyst-connections";
 import { youtubeCaptionDocument } from "@work-shape/catalyst-data-stores";
+import {
+  createSyntheticYouTubeTransport,
+  syntheticYouTubeResponse as response
+} from "../packages/connections/src/youtube/synthetic";
 import { required } from "./support/assertions";
 
 export const A = "videoAAAAAA";

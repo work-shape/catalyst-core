@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as connections from "@work-shape/catalyst-connections";
 import {
   NO_MANAGED_OAUTH_CLIENTS,
   createYouTubeConnectorType,
@@ -39,6 +40,11 @@ const context: ConnectorContext = {
 const boundary = { folderIds: ["playlist"] };
 
 describe("YouTube document source", () => {
+  it("keeps the synthetic transport and response helpers out of the public API", () => {
+    expect(Object.keys(connections)).not.toContain("createSyntheticYouTubeTransport");
+    expect(Object.keys(connections)).not.toContain("syntheticYouTubeResponse");
+  });
+
   it("reports a rejected token as unauthorized", async () => {
     const connector = createYouTubeConnectorType({
       captionDocument: youtubeCaptionDocument,
