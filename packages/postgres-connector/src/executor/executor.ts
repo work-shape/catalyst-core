@@ -443,8 +443,9 @@ async function withChangeStatements<T>(
     } catch (error) {
       if (!transactional) throw error;
       rememberFailure(error);
+    } finally {
+      if (pending.size) await Promise.allSettled(pending);
     }
-    if (pending.size) await Promise.allSettled(pending);
   }
   // PostgreSQL accepts COMMIT on an aborted transaction as a rollback.
   if (transactional && firstFailure) throw firstFailure;

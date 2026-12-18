@@ -111,6 +111,45 @@ describe("Postgres executor on a customer's database", () => {
     }
   );
 
+  it("settles pending statements before a cursor close failure ends a nontransactional change", async () => {
+    const { PostgresConnection } = await vi.importActual<
+      typeof import("../packages/postgres-connector/src/executor/pool")
+    >("../packages/postgres-connector/src/executor/pool");
+    const session = PostgresConnection.prototype;
+    const pending = deferred<undefined>();
+    const run = vi.spyOn(session, "run");
+    const script = vi.spyOn(session, "script").mockReturnValueOnce(pending.promise);
+    const cursor = vi.spyOn(session, "cursor").mockImplementationOnce(async function* () {
+      try {
+        yield [];
+      } finally {
+        setImmediate(() => pending.resolve(undefined));
+        throw { code: "34000" };
+      }
+    });
+    onTestFinished(() => {
+      cursor.mockRestore();
+      script.mockRestore();
+      run.mockRestore();
+    });
+
+    let resetBeforeSettlement: boolean | undefined;
+    const result = calls().change(
+      { ...asWriter(), transaction: false, timeoutMs: 2000 },
+      async (change) => {
+        void change
+          .script("select 1")
+          .then(() => {
+            resetBeforeSettlement = run.mock.calls.some(([sql]) => sql === "discard all");
+          })
+          .catch(() => undefined);
+        await change.batches("select 2")[Symbol.asyncIterator]().next();
+      }
+    );
+    expect(await failure(result)).toMatchObject({ sqlState: "34000" });
+    expect(resetBeforeSettlement).toBe(false);
+  });
+
   describe("results", () => {
     it("streams past the inline row and byte caps without retaining the result", async () => {
       const query = {
