@@ -18,6 +18,13 @@ export function withinSource(
     // must have at least one parent (documentSourceItemSchema), so [] is unambiguous.
     (item.parents.length === 0 ||
       item.parents.some((parent) => sourceFolderIds(source).includes(parent))) &&
+    matchesSourcePatterns(source, item)
+  );
+}
+
+/** Listing can check ancestry in SQL before streaming just the name and path for matching. */
+export function matchesSourcePatterns(source: SyncedSource, item: { name: string; path: string }) {
+  return (
     // A web source's `include` is read on the address's path, as `exclude` reads a path; a
     // folder source's on the name.
     (!source.include ||

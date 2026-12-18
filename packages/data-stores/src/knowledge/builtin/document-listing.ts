@@ -10,7 +10,7 @@ import {
   knowledgeDocumentStateOf,
   type KnowledgeDocumentEntry
 } from "@work-shape/catalyst-core";
-import { sourceBoundaryKey } from "../source-boundary";
+import { matchesSourcePatterns, sourceBoundaryKey } from "../source-boundary";
 import { sourceFolderIds } from "../source-urls";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
 import {
@@ -86,7 +86,11 @@ const summaryRow = z.object({
 type Read = <T>(work: (sql: PostgresChangeStatements) => Promise<T>) => Promise<T>;
 type Visibility = Awaited<ReturnType<typeof createSourceVisibility>>;
 
-const summaryItem = sourceVisibilityRow.extend({
+const patternItem = z.object({
+  id: z.string(),
+  source_id: z.string(),
+  name: z.string(),
+  path: z.string(),
   state: z.enum(KNOWLEDGE_CONTENT_STATES),
   updated_at: z.string()
 });
@@ -94,60 +98,68 @@ const DOCUMENT_BATCH = 500;
 
 // Match withinSource's ancestry test and the legacy listing key before aggregation.
 // Only sources with include/exclude patterns still need the shared Unicode path matcher.
-const BOUNDARY_JOIN = `
-  left join catalyst_kb.sync_runs seen on seen.id = s.seen_run_id
+const LISTING_FROM = `
+  from catalyst_kb.documents d
+  join catalyst_kb.contents c on c.sha256 operator(pg_catalog.=) d.content_sha256
+  left join catalyst_kb.source_items s on s.id operator(pg_catalog.=) d.source_item_id
+  left join catalyst_kb.sync_runs seen on seen.id operator(pg_catalog.=) s.seen_run_id
   left join pg_catalog.jsonb_to_recordset($1::pg_catalog.jsonb)
     as b(id text, folders text[], key text, patterned boolean)
-    on b.id = s.source_id and (
-      (s.parents = '[]'::jsonb and (seen.definition_key is null or seen.definition_key = b.key))
-      or (pg_catalog.jsonb_typeof(s.parents) = 'array' and s.parents ?| b.folders)
-    )`;
+    on b.id operator(pg_catalog.=) s.source_id and (
+      (s.parents operator(pg_catalog.=) '[]'::pg_catalog.jsonb
+        and (seen.definition_key is null or seen.definition_key operator(pg_catalog.=) b.key))
+      or (pg_catalog.jsonb_typeof(s.parents) operator(pg_catalog.=) 'array'
+        and s.parents operator(pg_catalog.?|) b.folders)
+    )
+  where d.withdrawn_at is null`;
 
-interface Listing {
-  sql: PostgresChangeStatements;
-  boundaries: string;
-  visible: Visibility["visible"];
-  batchSize: number;
-}
+const AFTER_CURSOR = `($2::pg_catalog.text is null
+  or (d.added_at, d.id) < ($2::pg_catalog.timestamptz, $3::pg_catalog.text))`;
 
-async function visibleTotals(
-  { sql, boundaries, visible, batchSize }: Listing,
-  hasPatterns: boolean
-) {
+async function plainTotals(sql: PostgresChangeStatements, boundaries: string) {
   const [row] = await sql.run(
     `
       select count(*)::pg_catalog.int4 as count,
-        coalesce(bool_or(c.state = 'pending'), false) as pending,
-        (count(*) filter (where c.state = 'failed'))::pg_catalog.int4 as failed,
-        to_char(max(c.updated_at) filter (where c.state = 'extracted') at time zone 'UTC', ${ISO_UTC}) as last_ingested_at
-      from catalyst_kb.documents d
-      join catalyst_kb.contents c on c.sha256 = d.content_sha256
-      left join catalyst_kb.source_items s on s.id = d.source_item_id
-      ${BOUNDARY_JOIN}
-      where d.withdrawn_at is null and (${INDEPENDENT_DOCUMENT} or b.patterned is false)
+        coalesce(bool_or(c.state operator(pg_catalog.=) 'pending'), false) as pending,
+        (count(*) filter (where c.state operator(pg_catalog.=) 'failed'))::pg_catalog.int4 as failed,
+        to_char(max(c.updated_at) filter (where c.state operator(pg_catalog.=) 'extracted') at time zone 'UTC', ${ISO_UTC}) as last_ingested_at
+      ${LISTING_FROM} and (${INDEPENDENT_DOCUMENT} or b.patterned is false)
     `,
     [boundaries]
   );
-  const totals = summaryRow.parse(row);
-  if (!hasPatterns) return totals;
-  let after: string | null = null;
-  for (;;) {
-    const rows = z.array(summaryItem).parse(
-      await sql.run(
-        `select d.id, ${SOURCE_VISIBILITY_COLUMNS}, c.state,
-             to_char(c.updated_at at time zone 'UTC', ${ISO_UTC}) as updated_at
-           from catalyst_kb.documents d
-           join catalyst_kb.contents c on c.sha256 = d.content_sha256
-           join catalyst_kb.source_items s on s.id = d.source_item_id
-           ${BOUNDARY_JOIN}
-           where d.withdrawn_at is null and b.patterned
-             and ($2::pg_catalog.text is null or d.id > $2::pg_catalog.text)
-           order by d.id limit $3::pg_catalog.int4`,
-        [boundaries, after, batchSize]
-      )
-    );
-    for (const row of rows) {
-      if (!visible(row)) continue;
+  return summaryRow.parse(row);
+}
+
+// Read patterned candidates once in page order. Only the first limit + 1 matches can
+// enter this page, even after merging the plain sources. The first page must still
+// exhaust the cursor for exact totals. Later pages can stop at the lookahead.
+async function patternPageIds(
+  sql: PostgresChangeStatements,
+  sources: Visibility["sources"],
+  parameters: readonly (string | null)[],
+  limit: number,
+  batchSize: number,
+  totals: z.infer<typeof summaryRow> | undefined
+) {
+  const ids: string[] = [];
+  const patternBatch = z.array(patternItem);
+  const batches = sql.batches(
+    `select d.id, s.source_id, s.name, s.path, c.state,
+         to_char(c.updated_at at time zone 'UTC', ${ISO_UTC}) as updated_at
+       ${LISTING_FROM} and b.patterned and ${AFTER_CURSOR}
+       order by d.added_at desc, d.id desc`,
+    parameters,
+    batchSize
+  );
+  for await (const batch of batches) {
+    for (const row of patternBatch.parse(batch)) {
+      const source = sources.get(row.source_id);
+      if (!source || !matchesSourcePatterns(source, row)) continue;
+      if (ids.length <= limit) ids.push(row.id);
+      if (!totals) {
+        if (ids.length > limit) return ids;
+        continue;
+      }
       totals.count++;
       if (row.state === "failed") totals.failed++;
       if (row.state === "pending") totals.pending = true;
@@ -157,10 +169,8 @@ async function visibleTotals(
       )
         totals.last_ingested_at = row.updated_at;
     }
-    const last = rows.at(-1);
-    if (!last || rows.length < batchSize) return totals;
-    after = last.id;
   }
+  return ids;
 }
 
 export async function listKnowledgeDocuments(
@@ -178,20 +188,24 @@ export async function listKnowledgeDocuments(
   // keep every block under the same executor deadline, including hidden lookahead.
   const { totals, documents } = await read(async (sql) => {
     await sql.script("set transaction isolation level repeatable read, read only");
-    const listing = {
-      sql,
-      visible: visibility.visible,
-      boundaries: JSON.stringify(boundaries),
-      batchSize: input.batchSize ?? DOCUMENT_BATCH
-    };
-    const totals =
-      input.after === undefined
-        ? await visibleTotals(
-            listing,
-            boundaries.some((b) => b.patterned)
-          )
-        : undefined;
-    const documents = await visiblePage(listing, input.limit, input.after);
+    const encoded = JSON.stringify(boundaries);
+    const parameters = [encoded, input.after?.[0] ?? null, input.after?.[1] ?? null];
+    const totals = input.after === undefined ? await plainTotals(sql, encoded) : undefined;
+    // The executor caps each cursor batch at 18 MiB by default. A wider batch or
+    // exceeding the shared 30 s deadline rejects the whole read, including totals.
+    const ids = boundaries.some((b) => b.patterned)
+      ? await patternPageIds(
+          sql,
+          visibility.sources,
+          parameters,
+          input.limit,
+          input.batchSize ?? DOCUMENT_BATCH,
+          totals
+        )
+      : [];
+    const documents = await visiblePage(sql, parameters, ids, input.limit);
+    // A disagreement with the shared visibility check must never yield a partial page.
+    if (!documents.every(visibility.visible)) throw new Error("Document visibility mismatch");
     return { totals, documents };
   });
   const summary = totals
@@ -219,43 +233,27 @@ export async function listKnowledgeDocuments(
 }
 
 async function visiblePage(
-  { sql, boundaries, visible, batchSize }: Listing,
-  limit: number,
-  after?: [string, string]
+  sql: PostgresChangeStatements,
+  parameters: readonly (string | null)[],
+  ids: string[],
+  limit: number
 ) {
-  // Look ahead by one visible document. Internally advance past every row scanned, even
-  // a whole batch of hidden rows. Only a visible document can supply the public cursor.
-  const documents: z.infer<typeof documentRow>[] = [];
-  let batch = limit + 1;
-  while (documents.length <= limit) {
-    const rows = z.array(documentRow).parse(
-      await sql.run(
-        `select d.id, d.managed_file_id, d.file_name, d.title, c.format, c.state,
+  return z.array(documentRow).parse(
+    await sql.run(
+      `select d.id, d.managed_file_id, d.file_name, d.title, c.format, c.state,
                c.failure_code, c.page_count, s.source_id, ${SOURCE_VISIBILITY_COLUMNS},
                d.origin_link, d.fields_pending, d.fields_pending_reason,
                to_char(d.added_at at time zone 'UTC', ${ISO_UTC}) as added_at,
                to_char(c.updated_at at time zone 'UTC', ${ISO_UTC}) as updated_at,
                d.added_at::pg_catalog.text as cursor_at
-             from catalyst_kb.documents d
-             join catalyst_kb.contents c on c.sha256 = d.content_sha256
-             left join catalyst_kb.source_items s on s.id = d.source_item_id
-             ${BOUNDARY_JOIN}
-             where d.withdrawn_at is null
-               and (${INDEPENDENT_DOCUMENT} or b.id is not null)
-               and ($2::pg_catalog.text is null
-                 or (d.added_at, d.id) < ($2::pg_catalog.timestamptz, $3::pg_catalog.text))
+             ${LISTING_FROM}
+               and (${INDEPENDENT_DOCUMENT} or b.patterned is false or d.id operator(pg_catalog.=) any($4::pg_catalog.text[]))
+               and ${AFTER_CURSOR}
              order by d.added_at desc, d.id desc
-             limit $4::pg_catalog.int4`,
-        [boundaries, after?.[0] ?? null, after?.[1] ?? null, batch]
-      )
-    );
-    documents.push(...rows.filter(visible));
-    const scanned = rows.at(-1);
-    if (!scanned || rows.length < batch) break;
-    after = [scanned.cursor_at, scanned.id];
-    batch = batchSize;
-  }
-  return documents;
+             limit $5::pg_catalog.int4`,
+      [...parameters, { type: "text[]", value: ids }, limit + 1]
+    )
+  );
 }
 
 const waitCodeSchema = z.enum(KNOWLEDGE_DOCUMENT_WAIT_CODES);
