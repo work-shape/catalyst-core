@@ -151,6 +151,24 @@ describe(
       expect([...one.rows, ...rest.rows].map((row) => row.id).sort()).toEqual(
         first.rows.map((row) => row.id).sort()
       );
+
+      // Revoke between selecting the batch and reading the first document's pages.
+      const source = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/source-principal")
+      >("../packages/data-stores/src/knowledge/source-principal");
+      const check = source.requireSourceUse;
+      const spy = vi.spyOn(source, "requireSourceUse").mockImplementationOnce(async (...args) => {
+        await check(...args);
+        await w.platform`delete from permission_grants where action='connection.use'
+          and holder_id in (select id from service_principals where owner_asset_id=${w.kb.id})`;
+      });
+      try {
+        expect((await pull({ limit: 10 })).rows).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+      await w.publishSources([{ id: "source", connection: "fixture", folders: ["other"] }]);
+      expect((await pull({ limit: 10 })).rows).toEqual([]);
     });
 
     it("runs only as a step of a Workflow Run and needs the right to read the Knowledge Base", async () => {

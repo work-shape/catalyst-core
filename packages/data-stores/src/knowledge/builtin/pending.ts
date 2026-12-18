@@ -9,7 +9,13 @@ import {
 } from "@work-shape/catalyst-core";
 import type { DataStoreRuntime } from "../../runtime";
 import type { KnowledgePendingCall, KnowledgePendingDocument } from "../source-port";
-import { createSourceStore } from "./source-store";
+import {
+  createSourceVisibility,
+  SOURCE_VISIBILITY_COLUMNS,
+  sourceVisibilityRow,
+  visibleSourceDocumentIds
+} from "./source-visibility";
+import { changeSourceStore, createSourceStore } from "./source-store";
 
 // PROC-W, the reading half: `knowledge.<id>.pending` hands a Workflow step the indexed
 // documents of a type whose pages changed after a time. Built-in processing has already run
@@ -19,15 +25,14 @@ import { createSourceStore } from "./source-store";
 /** The row bound of a dataset where release config names none (`workflows.datasets.rowBytes`). */
 const DEFAULT_ROW_BYTES = 256 * 1024;
 
-const documentRow = z.object({
-  id: z.string(),
+const documentRow = sourceVisibilityRow.extend({
   content_sha256: z.string(),
   managed_file_id: z.string(),
   format: z.enum(KNOWLEDGE_DOCUMENT_FORMATS),
   type: z.string(),
   source_id: z.string().nullable(),
-  path: z.string(),
-  name: z.string(),
+  display_path: z.string(),
+  file_name: z.string(),
   changed_at: z.coerce.date()
 });
 
@@ -36,23 +41,23 @@ const documentRow = z.object({
  * extracted and indexed again, to the millisecond its ISO form carries, so a `since` taken from
  * one row compares exactly.
  */
-const CHANGED_AT = `date_trunc('milliseconds', greatest(coalesce(i.fetched_at, d.added_at), c.updated_at))`;
+const CHANGED_AT = `date_trunc('milliseconds', greatest(coalesce(s.fetched_at, d.added_at), c.updated_at))`;
 
 const PENDING_QUERY = `select * from (
-    select d.id, d.content_sha256, d.managed_file_id, c.format,
-      coalesce(c.document_type, 'default') as type, i.source_id,
-      case when left(coalesce(i.path, ''), 1) = '/' then i.path
-        else '/' || coalesce(i.path, d.file_name) end as path,
-      d.file_name as name, ${CHANGED_AT} as changed_at
+    select d.id, ${SOURCE_VISIBILITY_COLUMNS}, d.content_sha256, d.managed_file_id, c.format,
+      coalesce(c.document_type, 'default') as type, s.source_id,
+      case when left(coalesce(s.path, ''), 1) = '/' then s.path
+        else '/' || coalesce(s.path, d.file_name) end as display_path,
+      d.file_name, ${CHANGED_AT} as changed_at
     from catalyst_kb.documents d
     join catalyst_kb.contents c on c.sha256 = d.content_sha256
-    left join catalyst_kb.source_items i on i.id = d.source_item_id
+    left join catalyst_kb.source_items s on s.id = d.source_item_id
+    left join catalyst_kb.sync_runs seen on seen.id = s.seen_run_id
     where d.withdrawn_at is null and c.state = 'extracted'
       and ($1::text is null or coalesce(c.document_type, 'default') = $1::text)
   ) pending
   where $2::timestamptz is null or changed_at > $2::timestamptz
-  order by changed_at, id
-  limit $3::int`;
+  order by changed_at, id`;
 
 const rowSchema = z.record(z.string(), z.json()).parse(z.toJSONSchema(knowledgePendingRowSchema));
 const pageRowSchema = z
@@ -68,11 +73,28 @@ async function pendingDocuments(
   runtime: DataStoreRuntime,
   call: KnowledgePendingCall,
   signal: AbortSignal
-): Promise<KnowledgePendingDocument[]> {
-  const rows = await createSourceStore(runtime, call.knowledgeBaseId, signal).change(async (sql) =>
-    z
-      .array(documentRow)
-      .parse(await sql.run(PENDING_QUERY, [call.type ?? null, call.since ?? null, call.limit + 1]))
+): Promise<{ name: string; documents: KnowledgePendingDocument[] }> {
+  const { rows, name } = await changeSourceStore(
+    runtime,
+    call.knowledgeBaseId,
+    signal,
+    async (sql, name) => {
+      const visibility = await createSourceVisibility(runtime, call.knowledgeBaseId, name, {
+        signal
+      });
+      const rows: z.infer<typeof documentRow>[] = [];
+      // Hidden rows must neither consume the limit nor determine the next since.
+      const batches = sql.batches(
+        PENDING_QUERY,
+        [call.type ?? null, call.since ?? null],
+        Math.max(100, call.limit + 1)
+      );
+      for await (const batch of batches) {
+        rows.push(...z.array(documentRow).parse(batch).filter(visibility.visible));
+        if (rows.length > call.limit) break;
+      }
+      return { rows, name };
+    }
   );
   let kept = rows.slice(0, call.limit);
   const next = rows[call.limit];
@@ -80,17 +102,20 @@ async function pendingDocuments(
     const cut = kept.filter((row) => row.changed_at.getTime() !== next.changed_at.getTime());
     if (cut.length > 0) kept = cut;
   }
-  return kept.map((row) => ({
-    id: row.id,
-    contentSha256: row.content_sha256,
-    fileId: row.managed_file_id,
-    format: row.format,
-    type: row.type,
-    source: row.source_id,
-    path: row.path,
-    name: row.name,
-    changedAt: row.changed_at.toISOString()
-  }));
+  return {
+    name,
+    documents: kept.map((row) => ({
+      id: row.id,
+      contentSha256: row.content_sha256,
+      fileId: row.managed_file_id,
+      format: row.format,
+      type: row.type,
+      source: row.source_id,
+      path: row.display_path,
+      name: row.file_name,
+      changedAt: row.changed_at.toISOString()
+    }))
+  };
 }
 
 /**
@@ -156,12 +181,26 @@ export async function pendingDataset(
       }
     );
   const rowBytes = runtime.limits.streamRowBytes ?? DEFAULT_ROW_BYTES;
-  const documents = await pendingDocuments(runtime, call, signal);
+  const { documents, name } = await pendingDocuments(runtime, call, signal);
+  const store = createSourceStore(runtime, call.knowledgeBaseId, signal);
+  const visible = async (id: string) =>
+    (
+      await visibleSourceDocumentIds(
+        runtime,
+        call.knowledgeBaseId,
+        name,
+        [id],
+        store.change,
+        signal
+      )
+    ).has(id);
   const rows: KnowledgePendingRow[] = [];
   let unreadable = 0;
   for (const document of documents) {
     signal.throwIfAborted();
+    if (!(await visible(document.id))) continue;
     const pages = await call.pages(document, signal);
+    if (!(await visible(document.id))) continue;
     if (!pages?.length) {
       unreadable++;
       continue;
