@@ -86,6 +86,29 @@ describe("YouTube captions through the sync engine", () => {
     return { world, search, fixture };
   }
 
+  it("withdraws a public video on a captions.list refusal at the forced check", async () => {
+    const { world, search, fixture } = await playlist();
+    expect(fixture.quota()).toBe(758);
+    fixture.intercept((url) =>
+      url.pathname.endsWith("/captions") && url.searchParams.get("videoId") === A
+        ? response({ error: { errors: [{ reason: "captionForbidden" }] } }, 403)
+        : undefined
+    );
+    fixture.resetCalls();
+    await world.drain(await world.sync("full"));
+    expect(fixture.quota()).toBe(2);
+    expect(await search()).toHaveLength(3);
+
+    fixture.advanceDays(30);
+    fixture.resetCalls();
+    await world.drain(await world.sync("full"));
+    expect(fixture.quota()).toBe(558);
+    expect(
+      await world.sql`select state from catalyst_kb.source_items where item_id=${"youtube:" + A}`
+    ).toEqual([{ state: "withdrawn" }]);
+    expect((await search()).some((hit) => hit.fileName.includes(A))).toBe(false);
+  }, 120_000);
+
   it("rechecks a withdrawn video nightly and imports its new track even with a stale flag", async () => {
     const { world, search, fixture } = await playlist();
     fixture.video(A).caption = "false";

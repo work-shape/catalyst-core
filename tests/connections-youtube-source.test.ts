@@ -494,6 +494,22 @@ describe("YouTube document source", () => {
     }
   );
 
+  it("maps a captions.list refusal at fetch to forbidden without downloading", async () => {
+    const { intercept, fetch, calls, quota, resetCalls } = await listed();
+    resetCalls();
+    intercept((url) =>
+      url.pathname.endsWith("/captions")
+        ? response({ error: { message: title, errors: [{ reason: "captionForbidden" }] } }, 403)
+        : undefined
+    );
+    await expect(fetch()).rejects.toMatchObject({
+      sourceCode: "forbidden",
+      message: expect.not.stringContaining(title)
+    });
+    expect(calls.downloads).toBe(0);
+    expect(quota()).toBe(52);
+  });
+
   it.each([
     [403, "insufficientPermissions", "unauthorized"],
     [403, "accessNotConfigured", "unavailable"],
