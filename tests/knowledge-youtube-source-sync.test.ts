@@ -284,6 +284,30 @@ describe("YouTube captions through the sync engine", () => {
     return { world, listing, revoke, names, before, uploadedAt, captionedAt };
   }
 
+  it("treats a hidden caption like an unknown id on removal", async () => {
+    const { world, listing, revoke } = await playlistWithIndependentDocuments();
+    const { documents } = await listing(5);
+    const caption = required(documents.find((doc) => doc.fileName.includes(A))).id;
+    const upload = required(documents.find((doc) => doc.fileName === "notes.txt")).id;
+    const remove = (documentIds: string[]) =>
+      world.instance.api.call("knowledge_bases.remove_documents", {
+        params: { knowledgeBase: "sync-test" },
+        payload: { documentIds }
+      });
+    expect((await remove([caption])).statusCode).toBe(409);
+    const unknown = await remove(["kbdoc_unknown"]);
+    expect(unknown.statusCode).toBe(200);
+    expect(unknown.json()).toEqual({ removed: 0 });
+    await revoke();
+    const hidden = await remove([caption]);
+    expect.soft(hidden.statusCode).toBe(unknown.statusCode);
+    expect.soft(hidden.json()).toEqual(unknown.json());
+    expect((await remove([caption, upload, "report"])).json()).toEqual({ removed: 2 });
+    expect(
+      await world.sql`select id from catalyst_kb.documents where id=${caption} and withdrawn_at is null`
+    ).toHaveLength(1);
+  });
+
   it("denies cached caption opens after revocation or narrowing", async () => {
     const { world, listing, revoke } = await playlistWithIndependentDocuments();
     const { documents } = await listing(5);
