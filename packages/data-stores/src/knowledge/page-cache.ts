@@ -203,8 +203,9 @@ export async function cachePageOriginal(
       : "source_unauthorized";
   };
 
-  // Once a fetch is discarded, a read solely for its audit must never change
-  // the response or lose the event, even if the reader has since disconnected.
+  // Classification uses a timeout independent of the reader's signal.
+  // The preceding cache read and write still use the reader's signal and can
+  // abort before we reach this audit.
   const auditDisappearance = async (classify: (auditSignal: AbortSignal) => Promise<string>) => {
     if (!input.reader) return;
     const auditSignal = AbortSignal.timeout(PAGE_AUDIT_TIMEOUT_MS);
