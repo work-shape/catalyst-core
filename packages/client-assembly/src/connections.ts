@@ -31,6 +31,7 @@ import {
   createSyntheticYouTubeConnectorType,
   createYouTubeConnectorType,
   SYNTHETIC_YOUTUBE_CONNECTOR_TYPE,
+  syntheticYouTubeTarget,
   discoverConnection,
   endStaleManagedSignIns,
   expandReleaseConnections,
@@ -45,7 +46,9 @@ import {
 } from "@work-shape/catalyst-connections";
 import {
   AppError,
+  EGRESS_DENIED,
   connectionCallError,
+  connectionCallReasonOf,
   connectionOperationName,
   createConnectorTypeRegistry,
   type ApprovalRequestHandler,
@@ -254,6 +257,19 @@ interface InstanceConnectionParts {
   ownServersByOperatorListForTests?: boolean;
 }
 
+// Only the instance's explicit list counts. Checking the literal also verifies its private CIDR.
+async function allowsSyntheticYouTube(config: ClientInstanceConfig): Promise<boolean> {
+  if (config.clientInstance.environment === "production") return false;
+  const egress = createEgressChecker({ allow: config.egress.allow });
+  try {
+    await egress.check(syntheticYouTubeTarget);
+    return true;
+  } catch (error) {
+    if (connectionCallReasonOf(error) === EGRESS_DENIED) return false;
+    throw error;
+  }
+}
+
 async function buildInstanceConnections(
   input: InstanceConnectionParts,
   types: readonly ConnectorTypeDefinition[],
@@ -278,6 +294,9 @@ async function buildInstanceConnections(
     secrets,
     logger
   });
+  const syntheticEnabled =
+    types.some(({ type }) => type === SYNTHETIC_YOUTUBE_CONNECTOR_TYPE) &&
+    (await allowsSyntheticYouTube(config));
   const connectorTypes = createConnectorTypeRegistry([
     createMcpConnectorType({ logger, managedClients }),
     createHttpApiConnectorType(resultShapers, managedClients),
@@ -287,12 +306,7 @@ async function buildInstanceConnections(
     createWebConnectorType(
       config.instance.publicUrl === undefined ? {} : { instanceUrl: config.instance.publicUrl }
     ),
-    // A build can be reused across environments. Never register synthetic captions in production.
-    ...types.filter(
-      ({ type }) =>
-        type !== SYNTHETIC_YOUTUBE_CONNECTOR_TYPE ||
-        config.clientInstance.environment !== "production"
-    )
+    ...types.filter(({ type }) => type !== SYNTHETIC_YOUTUBE_CONNECTOR_TYPE || syntheticEnabled)
   ]);
   // Every shipped entry is checked now, so a broken one stops the start; an entry that
   // `catalogue.entries` names and the build cannot install stops it too, with its name.
