@@ -224,7 +224,10 @@ export async function cachePageOriginal(
     // A publish can narrow the source while the provider is streaming. The cache
     // read checks the current boundary, grant and live document together.
     const current = await cache.read(documentId, signal);
-    if (!current || current.source.contentSha256 !== item.contentSha256) throw unavailable();
+    if (!current || current.source.contentSha256 !== item.contentSha256) {
+      await audit({ failure: current ? "source_changed" : "source_unauthorized" });
+      throw unavailable();
+    }
     // Bytes other than the indexed content are not the page the passage cites.
     if (hash.digest("hex") !== found.source.contentSha256) {
       await audit({ bytes: size, failure: "source_changed" });
@@ -253,6 +256,7 @@ export async function cachePageOriginal(
     if (!kept.kept) {
       // Withdrawn while it was fetched: never served, and nothing of it stays.
       await deleteObjects(files, [objectKey]);
+      await audit({ failure: "source_unauthorized" });
       throw unavailable();
     }
     await audit({ bytes: size });

@@ -119,6 +119,29 @@ describe("the page cache of cited synced documents (KB 76)", () => {
     expect(await cachedObjects(world)).toEqual([]);
   });
 
+  it("audits a fetch that loses its grant while streaming without serving the page", async () => {
+    let revoke: (() => Promise<void>) | undefined;
+    const world = await setup((source) => ({
+      ...source,
+      async *fetch(input, context) {
+        yield* source.fetch(input, context);
+        await revoke?.();
+      }
+    }));
+    const { ids } = await synced(world, { "plan.txt": "Plan page." });
+    revoke = async () => {
+      await world.platform`delete from permission_grants where action='connection.use'
+        and holder_id in (select id from service_principals where owner_asset_id=${world.record.id})`;
+    };
+    await expect(open(world, required(ids["plan.txt"]))).rejects.toMatchObject({
+      code: "NOT_FOUND"
+    });
+    expect(await cachedObjects(world)).toEqual([]);
+    const events = await fetchEvents(world);
+    expect(events).toMatchObject([{ status: "failed", reason: "source_unauthorized" }]);
+    expect(JSON.stringify(events)).not.toContain("Plan page.");
+  });
+
   it("rechecks a retained hit before returning pages or a copy", async () => {
     const world = await setup();
     await synced(world, { "plan.txt": "Plan page." });
