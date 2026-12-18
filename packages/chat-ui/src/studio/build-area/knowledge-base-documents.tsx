@@ -55,7 +55,6 @@ import type {
   KnowledgeSourceStatus
 } from "./knowledge-base-source";
 import { useSyncNotice } from "./knowledge-sync-notice";
-import type { ActionNotice } from "./build-model";
 import { ReleasedSourcesContext } from "./knowledge-base-sources";
 import { KnowledgeUploadSection } from "./knowledge-base-upload";
 import { uploadFormatList, uploadFormats } from "./knowledge-upload-model";
