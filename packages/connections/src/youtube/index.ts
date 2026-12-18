@@ -7,46 +7,27 @@ import {
 } from "@work-shape/catalyst-core";
 import { sourceHttpTransport, type SourceHttpTransport } from "../document-source";
 import { oauthSettingsSchema, staticOAuth } from "../http-api/oauth-settings";
-import {
-  NO_MANAGED_OAUTH_CLIENTS,
-  refuseUnavailableManagedClient,
-  type ManagedOAuthClients
-} from "../oauth/managed-clients";
 import { youtubeOAuth, youtubeTarget } from "../registration";
 import { createYouTubeSource, type CaptionDocument } from "./source";
 
 export const YOUTUBE_CONNECTOR_TYPE = "youtube";
 
 const READ_ONLY_SCOPE = youtubeOAuth.readOnlyScope;
-const oauthSchema = z
-  .strictObject({
-    clientId: oauthSettingsSchema.shape.clientId,
-    managedClient: oauthSettingsSchema.shape.managedClient,
-    scopes: z.array(z.literal(READ_ONLY_SCOPE)).length(1).default([READ_ONLY_SCOPE])
-  })
-  .refine(
-    ({ clientId, managedClient }) => (clientId === undefined) !== (managedClient === undefined),
-    {
-      message: "Specify exactly one of clientId or managedClient"
-    }
-  );
+const oauthSchema = z.strictObject({
+  clientId: oauthSettingsSchema.shape.clientId.unwrap(),
+  scopes: z.array(z.literal(READ_ONLY_SCOPE)).length(1).default([READ_ONLY_SCOPE])
+});
+const settingsSchema = z.strictObject({ oauth: oauthSchema.optional() });
 
 export interface YouTubeConnectorOptions {
   /** The same formatter as the Knowledge Base Workflow import, supplied by the assembly. */
   captionDocument: CaptionDocument;
   transport?: SourceHttpTransport;
-  managedClients?: ManagedOAuthClients;
 }
 
 export function createYouTubeConnectorType(
   options: YouTubeConnectorOptions
 ): ConnectorTypeDefinition {
-  const managedClients = options.managedClients ?? NO_MANAGED_OAUTH_CLIENTS;
-  const settingsSchema = z
-    .strictObject({ oauth: oauthSchema.optional() })
-    .superRefine((settings, context) => {
-      refuseUnavailableManagedClient(managedClients, settings.oauth?.managedClient, context);
-    });
   const source = createYouTubeSource(
     options.transport ?? sourceHttpTransport,
     options.captionDocument
@@ -59,7 +40,7 @@ export function createYouTubeConnectorType(
     ...staticOAuth(
       () => egressOriginOf(youtubeTarget),
       (settings) => {
-        const { oauth } = settingsSchema.parse(settings);
+        const oauth = settingsSchema.safeParse(settings).data?.oauth;
         if (!oauth) return undefined;
         return {
           ...oauth,
@@ -69,8 +50,7 @@ export function createYouTubeConnectorType(
           revocationUrl: youtubeOAuth.revocationUrl,
           authorizationParams: { access_type: "offline", prompt: "consent" }
         };
-      },
-      managedClients
+      }
     ),
     secretFields: ["token"],
     catalog: [],

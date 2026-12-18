@@ -77,25 +77,36 @@ describe("YouTube document source", () => {
     expect(connector.signIn?.oauthSettings(settings)).toEqual({ ...oauth, scopes });
   });
 
-  it("only accepts one available client and the YouTube read-only scope", () => {
+  it("declines malformed stored OAuth settings without exposing a parse error", () => {
+    const connector = createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
+    const settings = { oauth: { clientId: 42 } };
+    expect(connector.oauthEndpoints?.(settings)).toBeUndefined();
+    expect(connector.signIn?.oauthSettings(settings)).toEqual({});
+  });
+
+  it("rejects a managed client even when the instance has it", () => {
     const clientId = crypto.randomUUID();
-    const connector = createYouTubeConnectorType({
+    const options = {
       captionDocument: youtubeCaptionDocument,
       managedClients: {
         ...NO_MANAGED_OAUTH_CLIENTS,
-        get: (id) => (id === "video" ? { id, clientId } : undefined)
+        get: (id: string) => (id === "video" ? { id, clientId } : undefined)
       }
-    });
+    };
+    const connector = createYouTubeConnectorType(options);
+    const settings = { oauth: { managedClient: "video" } };
+    expect(connector.settingsSchema.safeParse(settings).success).toBe(false);
+    expect(connector.oauthEndpoints?.(settings)).toBeUndefined();
+  });
+
+  it("requires a client id and only accepts the YouTube read-only scope for OAuth", () => {
+    const clientId = crypto.randomUUID();
+    const connector = createYouTubeConnectorType({ captionDocument: youtubeCaptionDocument });
     const managedClient = "video";
-    const scopes = ["https://www.googleapis.com/auth/youtube.readonly"];
-    expect(connector.oauthEndpoints?.({ oauth: { managedClient, scopes } })).toMatchObject({
-      clientId,
-      managedClient,
-      scopes
-    });
     for (const oauth of [
       {},
-      { managedClient: "missing" },
+      { managedClient },
+      { clientId: "" },
       { clientId, managedClient },
       { clientId, scopes: ["https://www.googleapis.com/auth/youtube.upload"] },
       { clientId, issuer: "https://fixture.invalid" },
