@@ -69,7 +69,10 @@ export function createDocumentSourceOpener(
       let refreshed: Promise<ConnectorContext> | undefined;
       context.oauthRead = async (send, ctx) => {
         const resend = async (fresh: Promise<ConnectorContext>) =>
-          send({ ...(await fresh), signal: ctx.signal });
+          send({
+            ...(await raceSignal(fresh, ctx.signal, () => ctx.signal.reason)),
+            signal: ctx.signal
+          });
         if (refreshed) return resend(refreshed);
         const response = await send(ctx);
         if (response.status !== 401) return response;

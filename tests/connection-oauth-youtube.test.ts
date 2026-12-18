@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { z } from "zod";
 import type { YouTubeConnectorOptions } from "@work-shape/catalyst-connections";
 import type { ConnectorTypeDefinition } from "@work-shape/catalyst-core";
-import { barrier, required } from "./support/assertions";
+import { barrier, deferred, required } from "./support/assertions";
 import {
   REST_CLIENT_ID,
   createOAuthWorld,
@@ -202,6 +202,43 @@ it("uses the adapter context for the refused request and each retry signal", asy
   expect(signals[0]).toBe(first);
   expect(signals[1]).toBe(first);
   expect(signals[2]).toBe(second);
+});
+
+it("releases an aborted reader while another reader waits for the shared refresh", async () => {
+  const open = await signIn("waiting", 3600);
+  const { capability, context } = await open();
+  const first = new AbortController();
+  const before = world.oauth.counts().refreshToken;
+  world.oauth.expireAccessTokens();
+  const entered = deferred<void>();
+  const resume = deferred<void>();
+  const connections = world.worker.stores.connections;
+  const getBinding = connections.getConnectionBinding.bind(connections);
+  const binding = vi
+    .spyOn(connections, "getConnectionBinding")
+    .mockImplementationOnce(async (input) => {
+      entered.resolve();
+      await resume.promise;
+      return getBinding(input);
+    });
+  let aborted = false;
+  const reader = capability.list(playlist, { ...context, signal: first.signal }).catch(() => {
+    aborted = true;
+  });
+  await entered.promise;
+  const other = capability.list(playlist, context);
+  try {
+    first.abort();
+    // Allow time to release the call lease, but keep the token exchange blocked.
+    await vi.waitFor(() => expect(aborted).toBe(true), { timeout: 2000 });
+  } finally {
+    resume.resolve();
+    binding.mockRestore();
+  }
+  expect((await other).items).toEqual([]);
+  await reader;
+  expect(world.oauth.counts().refreshToken - before).toBe(1);
+  expect(requests).toBe(2);
 });
 
 it("keeps the refresh usable when the first caller aborts during token exchange", async () => {
