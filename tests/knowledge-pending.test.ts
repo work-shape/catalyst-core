@@ -286,17 +286,21 @@ describe(
       );
 
       // Revoke between selecting the batch and reading the first document's pages.
-      const source = await vi.importActual<
-        typeof import("../packages/data-stores/src/knowledge/source-principal")
-      >("../packages/data-stores/src/knowledge/source-principal");
-      const check = source.requireSourceUse;
-      const spy = vi.spyOn(source, "requireSourceUse").mockImplementationOnce(async (...args) => {
-        await check(...args);
-        await w.platform`delete from permission_grants where action='connection.use'
+      const visibility = await vi.importActual<
+        typeof import("../packages/data-stores/src/knowledge/builtin/source-visibility")
+      >("../packages/data-stores/src/knowledge/builtin/source-visibility");
+      const check = visibility.visibleSourceDocumentIds;
+      const spy = vi
+        .spyOn(visibility, "visibleSourceDocumentIds")
+        .mockImplementationOnce(async (...args) => {
+          expect(args[3]).toHaveLength(2);
+          await w.platform`delete from permission_grants where action='connection.use'
           and holder_id in (select id from service_principals where owner_asset_id=${w.kb.id})`;
-      });
+          return check(...args);
+        });
       try {
         expect((await pull({ limit: 10 })).rows).toEqual([]);
+        expect(spy).toHaveBeenCalledTimes(1);
       } finally {
         spy.mockRestore();
       }

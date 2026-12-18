@@ -86,6 +86,119 @@ describe("Knowledge Base document listing", () => {
     return calls;
   }
 
+  async function withConnections(count: number) {
+    const world = await setup();
+    const names = Array.from({ length: count }, (_, i) => `extra-${i + 1}`);
+    await world.instance.stores.configAssets.applyConfigAssetMutations({
+      clientInstanceId,
+      baseRevisions: Object.fromEntries(names.map((name) => [`connection:${name}`, null])),
+      mutations: names.map((name) => ({
+        type: "upsert",
+        kind: "connection",
+        name,
+        config: { name, connectorType: "fixture", enabled: true }
+      }))
+    });
+    await world.publishSources(names.map((name) => ({ ...folder, id: name, connection: name })));
+    return { world, store: storeFor(world) };
+  }
+
+  it.each([1, 10])(
+    "bounds authorization reads for search and listing with %i Connections",
+    async (count) => {
+      const { world, store } = await withConnections(count);
+      const { configAssets, apiAccess, access } = world.instance.stores;
+      // Give each source its own matching chunk so every Connection is represented in search.
+      await world.sql`insert into catalyst_kb.contents (sha256, format, state, chunking_revision)
+        select lpad(to_hex(n),64,'0'), 'txt', 'extracted', 1 from generate_series(1,${count}::int) n`;
+      await world.sql`insert into catalyst_kb.source_items
+        (id,source_id,item_id,version,path,name,mime,size,modified_at,state,document_id,parents)
+        select 'item'||n,'extra-'||n,n,'1','/'||n||'.txt',n||'.txt','text/plain',1,now(),'fetched','doc'||n,'["folder"]'
+        from generate_series(1,${count}::int) n`;
+      await world.sql`insert into catalyst_kb.documents
+        (id,managed_file_id,content_sha256,title,file_name,added_at,source_item_id)
+        select document_id, 'file'||id, lpad(to_hex(item_id::int),64,'0'), name, name, now(), id
+        from catalyst_kb.source_items`;
+      await world.sql`insert into catalyst_kb.chunks
+        (id,content_sha256,chunking_revision,position,text,token_count)
+        select id,content_sha256,1,0,'turbine',1 from catalyst_kb.documents`;
+
+      const reads = [
+        vi.spyOn(configAssets, "getConfigAsset"),
+        vi.spyOn(configAssets, "listConfigAssetsByKey"),
+        vi.spyOn(apiAccess, "findServicePrincipalByOwner"),
+        vi.spyOn(access, "loadPersistedAccess")
+      ];
+      expect((await store.search({ query: "turbine", limit: 10 })).hits).toHaveLength(count);
+      const search = reads.map((read) => read.mock.calls.length);
+      for (const read of reads) read.mockClear();
+      expect((await store.listDocuments({ limit: 10 })).documents).toHaveLength(count);
+      const listing = reads.map((read) => read.mock.calls.length);
+      expect({ search, listing }).toEqual({ search: [1, 1, 1, 1], listing: [1, 1, 1, 1] });
+    }
+  );
+
+  it("applies workspace denies over asset and instance grants and rechecks revocation", async () => {
+    const { world, store } = await seeded(undefined, 1);
+    const { access, users, workspaces, apiAccess } = world.instance.stores;
+    const owner = await users.createUser({ clientInstanceId, displayLabel: "Owner" });
+    const team = await workspaces.createWorkspace({
+      clientInstanceId,
+      kind: "shared",
+      name: "Team",
+      creatorUserId: owner.id
+    });
+    const principal = required(
+      await apiAccess.findServicePrincipalByOwner({
+        clientInstanceId,
+        owner: { kind: "knowledge_base", assetId: world.record.id }
+      })
+    );
+    const right = {
+      clientInstanceId,
+      holderKind: "service_principal",
+      holderId: principal.id,
+      action: "connection.use",
+      grantedBy: owner.id
+    } as const;
+    const assetGrant = required((await access.listGrants(right))[0]);
+    // Keep the asset grant in place to exercise deny precedence independently of move cleanup.
+    await world.platform`update config_assets set scope_kind='workspace',scope_id=${team.id}
+      where id=${required(assetGrant.scopeId)}`;
+    const count = async () => (await store.listDocuments({ limit: 1 })).summary?.count;
+    expect(await count()).toBe(1);
+    const deny = await access.createGrant({
+      ...right,
+      effect: "deny",
+      scopeKind: "workspace",
+      scopeId: team.id
+    });
+    expect(await count()).toBe(0);
+    await access.deleteGrant({ clientInstanceId, grantId: assetGrant.id });
+    const instance = await access.createGrant({ ...right, effect: "allow", scopeKind: "instance" });
+    expect(await count()).toBe(0);
+    await access.deleteGrant({ clientInstanceId, grantId: deny.id });
+    expect(await count()).toBe(1);
+    await access.deleteGrant({ clientInstanceId, grantId: instance.id });
+    expect(await count()).toBe(0);
+  });
+
+  it("does not let the ingestion principal use an owner-only Connection through its grant", async () => {
+    const { world, store } = await seeded(undefined, 1);
+    const { users, workspaces } = world.instance.stores;
+    const owner = await users.createUser({ clientInstanceId, displayLabel: "Owner" });
+    const personal = await workspaces.ensurePersonalWorkspace({
+      clientInstanceId,
+      userId: owner.id
+    });
+    await world.platform`update config_assets set scope_kind='workspace',scope_id=${personal.id}
+      where kind='connection' and name='fixture'`;
+    await world.platform`update config_asset_revisions set config=config ||
+      jsonb_build_object('ownerOnly',true,'ownerPrincipalId',${owner.id}::text)
+      where id=(select active_revision_id from config_assets where kind='connection' and name='fixture')`;
+    expect((await store.listDocuments({ limit: 1 })).documents).toEqual([]);
+  });
+
   it("aggregates granted sources without patterns in SQL, respecting ancestry and legacy keys", async () => {
     const { world, store } = await seeded();
     const key = sourceBoundaryKey({ ...folder, folders: ["folder", "other"] });
@@ -212,28 +325,12 @@ describe("Knowledge Base document listing", () => {
     expect(calls.scans).toEqual([[2, 2, 2, 1], [2]]);
   });
 
-  it("stops before the next Connection when cancelled during grant resolution", async () => {
-    const world = await setup();
-    await world.instance.stores.configAssets.applyConfigAssetMutations({
-      clientInstanceId,
-      baseRevisions: { "connection:second": null },
-      mutations: [
-        {
-          type: "upsert",
-          kind: "connection",
-          name: "second",
-          config: { name: "second", connectorType: "fixture", enabled: true }
-        }
-      ]
-    });
-    await world.publishSources([
-      folder,
-      { id: "second", connection: "second", folders: ["other"] }
-    ]);
-    const store = storeFor(world);
+  it("stops before the Connection batch when cancelled during principal lookup", async () => {
+    const { world, store } = await withConnections(2);
     const controller = new AbortController();
     const reason = new Error("cancel listing");
     const api = world.instance.stores.apiAccess;
+    const batch = vi.spyOn(world.instance.stores.configAssets, "listConfigAssetsByKey");
     const find = api.findServicePrincipalByOwner.bind(api);
     const lookup = vi
       .spyOn(api, "findServicePrincipalByOwner")
@@ -244,6 +341,7 @@ describe("Knowledge Base document listing", () => {
       });
     await expect(store.listDocuments({ limit: 1 }, controller.signal)).rejects.toBe(reason);
     expect(lookup).toHaveBeenCalledTimes(1);
+    expect(batch).not.toHaveBeenCalled();
   });
 
   it("stops before checking grants when the listing is cancelled", async () => {

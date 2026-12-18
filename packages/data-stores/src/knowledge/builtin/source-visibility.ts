@@ -1,13 +1,9 @@
 import { z } from "zod";
-import {
-  AppError,
-  DocumentSourceError,
-  type KnowledgeSearchAnswer
-} from "@work-shape/catalyst-core";
+import type { KnowledgeSearchAnswer } from "@work-shape/catalyst-core";
 import type { DataStoreRuntime } from "../../runtime";
 import type { PostgresChangeStatements } from "@work-shape/catalyst-postgres-connector";
 import { knowledgeBaseDefinitionSchema } from "../definition";
-import { requireSourceUse } from "../source-principal";
+import { usableSourceConnections } from "../source-principal";
 import { sourceBoundaryKey, type SyncedSource, withinSource } from "../source-boundary";
 
 /** A boundary publish commits in the platform database, while tombstones are batched in
@@ -126,22 +122,15 @@ export async function createSourceVisibility(
   const candidates = (definition.sources ?? []).filter(
     (source) => !represented || represented.has(source.id)
   );
-  const denied = new Set<string>();
-  for (const connection of new Set(candidates.map((source) => source.connection))) {
-    try {
-      await requireSourceUse(runtime.stores, runtime.clientInstanceId, knowledgeBaseId, connection);
-    } catch (error) {
-      if (
-        (error instanceof DocumentSourceError && error.sourceCode === "unauthorized") ||
-        (error instanceof AppError && error.code === "NOT_FOUND")
-      )
-        denied.add(connection);
-      else throw error;
-    }
-    signal?.throwIfAborted();
-  }
+  const usable = await usableSourceConnections(
+    runtime.stores,
+    runtime.clientInstanceId,
+    knowledgeBaseId,
+    new Set(candidates.map((source) => source.connection)),
+    signal
+  );
   for (const source of candidates) {
-    if (!denied.has(source.connection)) sources.set(source.id, source);
+    if (usable.has(source.connection)) sources.set(source.id, source);
   }
   return visibilityFor(sources, candidates);
 }
