@@ -49,6 +49,7 @@ import {
   heldAssetRequestedRevision,
   type HeldAssetPreviewer
 } from "./held-asset-preview";
+import { furtherRightDecision } from "./further-right";
 import type { HeldCallApprovalKind } from "./held-call-kind";
 import {
   payloadSchema,
@@ -421,7 +422,7 @@ function mayDecideHeld(
     return (
       access.authorize(kind.requiredPermission, resource).allowed &&
       (kind.furtherPermissions?.(subject) ?? []).every(
-        ({ permission, resource: further }) => access.authorize(permission, further).allowed
+        (right) => furtherRightDecision(kind.requiredPermission, right, access).allowed
       )
     );
   } catch {

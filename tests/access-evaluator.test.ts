@@ -234,6 +234,44 @@ describe("access evaluator: another person's Personal Workspace (ADR-0015)", () 
     expect(access.authorizeTransfer("agent.write", theirs)).toEqual(noGrant);
     expect(access.authorizeTransfer("agent.write", sharedResource)).toEqual(allowedByGrant);
   });
+
+  it("counts an instance allow there for deciding a held request only, and keeps denies, key scopes and an inactive holder", () => {
+    const store = { kind: "data_store", name: "lena-store", assetId: "store-1" };
+    const lenaStore = { ...store, workspaceId: "lena-home" };
+    const publish = grant({ action: "data_store.publish" });
+    const access = createActorAccess(holder(), persisted([publish], true, reached));
+    expect(access.authorize("data_store.publish", lenaStore)).toEqual(noGrant);
+    expect(access.authorizeDeciding("data_store.publish", lenaStore)).toEqual(allowedByGrant);
+    expect(
+      access.authorizeDeciding("data_store.publish", { ...store, workspaceId: "workspace-1" })
+    ).toEqual(allowedByGrant);
+
+    const deny = grant({ action: "data_store.publish", effect: "deny" });
+    expect(
+      createActorAccess(holder(), persisted([publish, deny], true, reached)).authorizeDeciding(
+        "data_store.publish",
+        lenaStore
+      )
+    ).toEqual(denied);
+    expect(
+      createActorAccess(holder(), persisted([publish], false, reached)).authorizeDeciding(
+        "data_store.publish",
+        lenaStore
+      )
+    ).toEqual({ allowed: false, reason: "holder_inactive" });
+    expect(
+      createActorAccess(holder(), persisted([publish], true, reached), [
+        "agent.read"
+      ]).authorizeDeciding("data_store.publish", lenaStore)
+    ).toEqual({ allowed: false, reason: "outside_key_scope" });
+    // Who holds nothing on the whole instance gains nothing by deciding.
+    expect(
+      createActorAccess(holder(), persisted([], true, reached)).authorizeDeciding(
+        "data_store.publish",
+        lenaStore
+      )
+    ).toEqual(noGrant);
+  });
 });
 
 describe("access evaluator: whose rows apply", () => {

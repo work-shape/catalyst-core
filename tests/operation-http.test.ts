@@ -218,6 +218,7 @@ describe("operation over HTTP: who checks the right", () => {
             throw new AppError("FORBIDDEN", "Refused by the test", { action, reason: "denied" });
           },
           authorizeTransfer: () => ({ allowed: false, reason: "no_grant" }),
+          authorizeDeciding: () => ({ allowed: false, reason: "no_grant" }),
           holdsGrantAt: () => false,
           denials: () => []
         })

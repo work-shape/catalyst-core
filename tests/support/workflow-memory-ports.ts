@@ -108,6 +108,7 @@ export const unusedActorAccess: ActorAccess = {
   scopeOf: unsupported,
   authorize: unsupported,
   authorizeTransfer: unsupported,
+  authorizeDeciding: unsupported,
   require: unsupported,
   holdsGrantAt: unsupported,
   denials: unsupported

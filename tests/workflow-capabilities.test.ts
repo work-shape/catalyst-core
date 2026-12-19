@@ -129,6 +129,7 @@ function accessOf(options: {
           ? { allowed: true, source: "grant" }
           : { allowed: false, reason: "no_grant" },
     authorizeTransfer: () => ({ allowed: false, reason: "no_grant" }),
+    authorizeDeciding: () => ({ allowed: false, reason: "no_grant" }),
     require: () => undefined,
     holdsGrantAt: (action) => action === "workflow.write" && options.writesSomewhere === true,
     denials: () => []

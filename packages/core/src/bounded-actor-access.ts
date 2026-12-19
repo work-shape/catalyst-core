@@ -37,6 +37,10 @@ export function boundedActorAccess(
       const own = tester.authorizeTransfer(action, resource);
       return own.allowed ? principal.authorizeTransfer(action, resource) : own;
     },
+    authorizeDeciding(action, resource) {
+      const own = tester.authorizeDeciding(action, resource);
+      return own.allowed ? principal.authorizeDeciding(action, resource) : own;
+    },
     holdsGrantAt: (action, scopeKinds) =>
       tester.holdsGrantAt(action, scopeKinds) && principal.holdsGrantAt(action, scopeKinds),
     denials: (action) => [...tester.denials(action), ...principal.denials(action)]

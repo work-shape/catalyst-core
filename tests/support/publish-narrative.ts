@@ -76,6 +76,7 @@ export const everything: ActorAccess = {
   scopeOf: () => "all",
   authorize: () => allowed,
   authorizeTransfer: () => allowed,
+  authorizeDeciding: () => allowed,
   require: () => undefined,
   holdsGrantAt: () => true,
   denials: () => []
@@ -83,7 +84,8 @@ export const everything: ActorAccess = {
 export const nothing: ActorAccess = {
   ...everything,
   authorize: () => ({ allowed: false, reason: "no_grant" }),
-  authorizeTransfer: () => ({ allowed: false, reason: "no_grant" })
+  authorizeTransfer: () => ({ allowed: false, reason: "no_grant" }),
+  authorizeDeciding: () => ({ allowed: false, reason: "no_grant" })
 };
 
 const EFFECTS: Record<string, OperationEffect> = {
