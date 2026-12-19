@@ -1,4 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
+import { apiOperations } from "@work-shape/catalyst-api-contract";
+import { currentConversationId, readPagedList } from "./chat-fixtures";
 import { expect } from "./test";
 
 // What the specs about a Page beside the conversation share: the messages the test model reads
@@ -116,13 +118,16 @@ export const pageSource = (heading: string): Record<string, string> => ({
 });
 
 /**
- * Sends one message and waits for the run it starts to end. The test model reads a message
- * that starts with `/tool` as one call of that tool, and answers every finished call with one
- * more message, so the number of those answers says how many runs have ended.
+ * Sends one message, waits for the run it starts to end and requires that its call succeeded.
+ * The test model reads a message that starts with `/tool` as one call of that tool, and answers
+ * every finished call with one more message, so the number of those answers says how many runs
+ * have ended. It answers a failed call the same way, so the stored result decides: a failed
+ * call stops the test here with its error, not at a later step that relied on it.
  */
 async function sendToolCall(page: Page, tool: string, input: unknown): Promise<void> {
   const answers = page.getByText(/^Tool work completed:/u);
   const before = await answers.count();
+  const earlier = before > 0 ? await toolResults(page, tool) : [];
   const composer = page.getByPlaceholder(/^(?:Message|Nachricht)$/u);
   await composer.fill(`/tool ${tool} ${JSON.stringify(input)}`);
   // The button is there once the run before has ended.
@@ -130,6 +135,28 @@ async function sendToolCall(page: Page, tool: string, input: unknown): Promise<v
   // workspace.open may build the App before the run answers: this waits for tool work,
   // rather than a local UI update, including when the test host is busy.
   await expect(answers).toHaveCount(before + 1, { timeout: 30_000 });
+  const seen = new Set(earlier.map((each) => each.toolCallId));
+  const results = (await toolResults(page, tool)).filter((each) => !seen.has(each.toolCallId));
+  expect(results, `one new result of ${tool}`).toHaveLength(1);
+  expect(results[0]?.result, `the result of ${tool}`).toMatchObject({ status: "success" });
+}
+
+/** The stored results of the calls of `tool` in the conversation the page shows. */
+async function toolResults(
+  page: Page,
+  tool: string
+): Promise<{ toolCallId: string; result: unknown }[]> {
+  const messages = await readPagedList(
+    page,
+    `/api/v1/conversations/${encodeURIComponent(currentConversationId(page))}/messages`,
+    apiOperations["conversations.messages.list"].response.schema
+  );
+  return messages.flatMap((message) => {
+    const runtime = message.metadata?.agentRuntime;
+    return runtime?.kind === "tool_result" && runtime.toolName === tool
+      ? [{ toolCallId: String(runtime.toolCallId), result: runtime.result }]
+      : [];
+  });
 }
 
 /** Lets the agent write files of the Page. */
