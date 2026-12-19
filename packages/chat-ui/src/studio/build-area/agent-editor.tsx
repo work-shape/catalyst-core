@@ -87,7 +87,7 @@ import type { DraftAgentField } from "./agent-draft-model";
 import { useDraftFollow, type AgentDraftSource } from "./agent-draft-source";
 import type { DraftDecision } from "./build-data";
 import { PlatformInstructions } from "./platform-instructions";
-import { shippedFieldsView } from "./shipped-agent-fields";
+import { countAgentFormChanges, shippedFieldsView } from "./shipped-agent-fields";
 
 export function AgentEditor({
   frame,
@@ -392,7 +392,7 @@ export function AgentEditor({
   const instructionsLabel = t(
     shipped.shipped ? "agentDraft.platformInstructions" : "configSystemPrompt"
   );
-  const changedFields = state.changes;
+  const changedFields = countAgentFormChanges(form, state.baseline);
   const dirty = changedFields > 0 || availabilityChanged || useEdit.changed;
   const { amend } = state;
   const { latest, latestRevision, behind, busy, answer, stale } = useDraftFollow(draft, {

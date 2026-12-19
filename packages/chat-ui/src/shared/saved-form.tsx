@@ -132,10 +132,15 @@ export function useSavedForm<Form extends object>(
 
 /** How many fields of a form differ from the form it is compared with. */
 export function countChangedFields<Form extends object>(form: Form, baseline: Form): number {
+  return changedFieldNames(form, baseline).length;
+}
+
+/** The fields of a form that differ from the form it is compared with. */
+export function changedFieldNames<Form extends object>(form: Form, baseline: Form): string[] {
   const before = new Map(Object.entries(baseline));
-  return Object.entries(form).filter(
-    ([field, value]) => JSON.stringify(value) !== JSON.stringify(before.get(field))
-  ).length;
+  return Object.entries(form)
+    .filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(before.get(field)))
+    .map(([field]) => field);
 }
 
 /**

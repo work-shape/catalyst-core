@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 
-import { createElement, createRef } from "react";
-import { describe, expect, it } from "vitest";
+import { act, createElement, createRef } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vitest";
 import { AgentEditor, agentConfigToForm } from "@work-shape/catalyst-chat-ui/build-area";
+import { UiRoot, uiLabelsEn } from "@work-shape/catalyst-ui";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
 import { headMenuItems } from "./support/head-menu";
 
@@ -122,6 +124,55 @@ describe("the page of an agent that ships with the platform", () => {
     expect(markup).not.toContain("Reset to shipped");
     // Who may not change the field reads both versions and decides nothing.
     expect(page(config, [])).not.toContain("Keep mine");
+  });
+
+  // Fails without the change: taking the new version also counted the closed notice, so the save
+  // row read "2 changes" for one field.
+  it("counts a decision on a release's new version as one change", async () => {
+    const config = {
+      name: "workshaper",
+      ...shippedFields,
+      instructions: "Our own.",
+      displayName: { en: "Our name", de: "Unser Name" },
+      shipped: {
+        ...shippedFields,
+        instructions: "The new release's text.",
+        displayName: { en: "New name", de: "Neuer Name" }
+      },
+      shippedNewer: ["instructions", "displayName"]
+    };
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(
+          UiRoot,
+          { mode: "light", labels: uiLabelsEn },
+          createElement(
+            TranslationProvider,
+            { children: null, locale: "en" },
+            editor(config, ["instructions", "displayName"])
+          )
+        )
+      );
+    });
+    const decide = async (field: string, label: string) => {
+      const button = [
+        ...host.querySelectorAll<HTMLButtonElement>(`[data-shipped-newer="${field}"] button`)
+      ].find((each) => each.textContent?.trim() === label);
+      expect(button).toBeDefined();
+      await act(async () => button?.click());
+    };
+    const counted = () => host.textContent?.match(/\d+\s+changes?/u)?.[0].replace(/\s+/u, " ");
+    await decide("instructions", "Take new version");
+    expect(counted()).toBe("1 change");
+    // Keeping the instance's own changes no field, and is still a decision to save.
+    await decide("displayName", "Keep mine");
+    expect(counted()).toBe("2 changes");
+    await act(async () => root.unmount());
+    host.remove();
   });
 
   it("shows any other agent as before", () => {

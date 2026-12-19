@@ -6,6 +6,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { Banner, Button, FoldedText } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
+import { changedFieldNames } from "../../shared/saved-form";
 import { agentConfigToForm, type AgentFormState, type LocalizedPair } from "./asset-form-model";
 
 type ShippedField = ShippedAgentField & keyof AgentFormState;
@@ -94,6 +95,22 @@ export function shippedFieldsView(input: {
       return newer(field) ?? <ShippedFieldNote />;
     }
   };
+}
+
+/**
+ * How many changes an agent's form holds against what it is compared with: each field that
+ * differs, and each release's new version the person decided on without changing its field, by
+ * keeping their own. Taking the new version is the change of its field: the notice it closes is
+ * no second change.
+ */
+export function countAgentFormChanges(form: AgentFormState, baseline: AgentFormState): number {
+  const changed = new Set(changedFieldNames(form, baseline));
+  if (!changed.delete("shippedNewer")) return changed.size;
+  const now = new Set(form.shippedNewer);
+  const before = new Set(baseline.shippedNewer);
+  const decided = [...before, ...now].filter((field) => now.has(field) !== before.has(field));
+  for (const field of decided) changed.add(field);
+  return changed.size;
 }
 
 function ShippedFieldNote() {
