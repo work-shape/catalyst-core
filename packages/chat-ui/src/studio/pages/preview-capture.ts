@@ -16,6 +16,11 @@ export interface PreviewCaptureTarget {
   capture(requestId: string): Promise<FrameCapture>;
   /** Sends the frame's answer to the request, with the frame's proof. */
   answer(captureId: string, capture: FrameCapture): Promise<unknown>;
+  /**
+   * A picture was sent: the instance ends the frame's address with it, because the picture may
+   * show that address to everyone who reads the conversation. The frame opens on a new one.
+   */
+  ended?(): void;
 }
 
 const targets = new Set<PreviewCaptureTarget>();
@@ -77,13 +82,17 @@ async function answerOne(
   // No frame of that revision is mounted here: another tab of the same person may have one.
   if (!target) return;
   answering.add(request.id);
+  let sent = false;
   try {
     const capture = await target.capture(request.id);
+    // Also when the answer fails on its way: the instance may have stored the picture.
+    sent = "image" in capture;
     await target.answer(request.id, capture);
   } catch {
     // The run answers that nobody looked once its wait ends.
   } finally {
     answering.delete(request.id);
+    if (sent) target.ended?.();
   }
 }
 

@@ -137,13 +137,15 @@ export function keepPageAddress<Address extends PageAddress>(
   ask: () => Promise<Address>,
   onChange: (state: PageAddressState<Address>) => void,
   surroundings: PageAddressSurroundings = browserSurroundings
-): { again: () => void; stop: () => void } {
+): { again: () => void; replace: () => void; stop: () => void } {
   let shown: HeldPageAddress<Address> | undefined;
   let newest: HeldPageAddress<Address> | undefined;
   let gone = false;
   let failed = false;
   let stopped = false;
   let asking = false;
+  // The answer on its way was asked for before the instance ended the addresses it held.
+  let askedBeforeEnd = false;
   let failures = 0;
   let renewal: ReturnType<typeof setTimeout> | undefined;
   let move: ReturnType<typeof setTimeout> | undefined;
@@ -184,6 +186,11 @@ export function keepPageAddress<Address extends PageAddress>(
         if (ended()) {
           return;
         }
+        if (askedBeforeEnd) {
+          askedBeforeEnd = false;
+          request();
+          return;
+        }
         newest = heldPageAddress(address, askedAt);
         failures = 0;
         if (failed) {
@@ -198,6 +205,8 @@ export function keepPageAddress<Address extends PageAddress>(
       },
       (error: unknown) => {
         asking = false;
+        // Whatever is asked next is asked after the end.
+        askedBeforeEnd = false;
         if (ended()) {
           return;
         }
@@ -231,6 +240,23 @@ export function keepPageAddress<Address extends PageAddress>(
 
   return {
     again: request,
+    // The instance ended the address the frame holds, and every one asked for so far, as it
+    // does when a picture of the preview was stored: the frame moves to a new one at once.
+    replace: () => {
+      if (ended()) {
+        return;
+      }
+      const now = Date.now();
+      if (shown) {
+        shown = { ...shown, servesUntil: now };
+      }
+      newest = undefined;
+      if (asking) {
+        askedBeforeEnd = true;
+        return;
+      }
+      request();
+    },
     stop: () => {
       stopped = true;
       clearTimeout(renewal);

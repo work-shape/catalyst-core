@@ -449,6 +449,42 @@ describe("answering the instance's requests", () => {
     unregister.forEach((remove) => remove());
   });
 
+  // The instance ends the frame's address with a stored picture (PREVIEW-SEE-1).
+  it("tells the frame its address ended after each picture it sent, also when sending failed", async () => {
+    const ended: string[] = [];
+    const target = (fileSetId: string, capture: FrameCapture, fails = false) =>
+      registerPreviewCaptureTarget({
+        conversationId: "conv-1",
+        fileSetId,
+        capture: () => Promise.resolve(capture),
+        answer: () => (fails ? Promise.reject(new Error("offline")) : Promise.resolve()),
+        ended: () => ended.push(fileSetId)
+      });
+    const unregister = [
+      target("fset-sent", picture),
+      target("fset-failed", picture, true),
+      target("fset-unavailable", { unavailable: true })
+    ];
+    const client = {
+      apps: {
+        preview_captures: {
+          pending: () =>
+            Promise.resolve({
+              captures: [
+                { id: "pcap-1", fileSetId: "fset-sent" },
+                { id: "pcap-2", fileSetId: "fset-failed" },
+                { id: "pcap-3", fileSetId: "fset-unavailable" }
+              ]
+            })
+        }
+      }
+    };
+    await answerPreviewCaptures(client, "conv-1", () => Promise.resolve());
+    // A browser that took no picture sent none, and its frame keeps its address.
+    expect(ended.sort()).toEqual(["fset-failed", "fset-sent"]);
+    unregister.forEach((remove) => remove());
+  });
+
   it("asks again a few times while the request is on its way, then stops", async () => {
     let reads = 0;
     const client = {

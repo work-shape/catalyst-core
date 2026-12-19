@@ -216,6 +216,7 @@ function AssetPreviewSurface({ kind, name, title }: { kind: string; name: string
             url={pageFrameAddress(address.url, apiBaseUrl, window.location.href)}
             address={address}
             makesCalls={false}
+            onAddressEnded={preview.replace}
           />
         ) : (
           <PreviewPane
@@ -253,7 +254,7 @@ function useAssetPreviewAddress(kind: string, name: string) {
     gone: false,
     failed: false
   });
-  const keeper = useRef<{ again: () => void }>(undefined);
+  const keeper = useRef<{ again: () => void; replace: () => void }>(undefined);
   useEffect(() => {
     const kept = keepPageAddress(
       () => client.assets.preview({ params: { kind, name }, body: {} }),
@@ -263,5 +264,6 @@ function useAssetPreviewAddress(kind: string, name: string) {
     return kept.stop;
   }, [client, kind, name]);
   const again = useCallback(() => keeper.current?.again(), []);
-  return { ...state, again };
+  const replace = useCallback(() => keeper.current?.replace(), []);
+  return { ...state, again, replace };
 }

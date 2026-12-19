@@ -286,6 +286,99 @@ describe("a picture of the preview", () => {
     });
     const result = await succeeded(tool.execute({}, contextFor(t.admin.id, frame.conversationId)));
     expect(result.output).toMatchObject({ captured: false, code: "capture_unavailable" });
+    // No picture was taken, so the frame's address serves on.
+    expect((await t.open(addressOf(frame))).status).toBe(200);
+  });
+
+  // The Page draws the picture in its own realm and can write any address it can read into it:
+  // its own, or one another frame of the same person left in the App's storage. So every
+  // address of the pictured Page or App the person held when the picture was stored ends with
+  // it, and the interface opens the frame again on a new one.
+  const addressOf = (frame: Frame) => `/app-content/${frame.proof.fileSetId}/${frame.proof.token}/`;
+  const pictureOf = async (frame: Frame, conversationId: string) => {
+    expectStatus(
+      await t.call(t.admin.id, "apps.sessions.report", {
+        params: { pageSessionId: frame.pageSessionId },
+        payload: { ...frame.proof, conversationId, report: viewed }
+      }),
+      200
+    );
+    const tool = toolWith(async () => {
+      const [request] = await pendingIds(t.admin.id, conversationId);
+      if (!request) throw new Error("No request");
+      const response = await t.call(t.admin.id, "apps.sessions.capture", {
+        params: { pageSessionId: frame.pageSessionId, captureId: request.id },
+        payload: {
+          ...frame.proof,
+          conversationId,
+          image: Buffer.from(webp(100, 100)).toString("base64")
+        }
+      });
+      expect(response.json()).toEqual({ accepted: true });
+    });
+    const result = await succeeded(tool.execute({}, contextFor(t.admin.id, conversationId)));
+    expect(result.output).toMatchObject({ captured: true });
+  };
+
+  it("ends every address of the pictured Page the person held, and none of another Page", async () => {
+    const frame = await t.openPage(t.admin.id);
+    const reopen = async () => {
+      const response = await t.call(t.admin.id, "pages.preview", {
+        params: { conversationId: frame.conversationId, pageId: frame.pageId },
+        payload: { fileSetId: frame.proof.fileSetId }
+      });
+      expectStatus(response, 200);
+      return z.object({ url: z.string() }).parse(response.json()).url;
+    };
+    const earlier = await reopen();
+    const elsewhere = await t.openPage(t.admin.id);
+    expect((await t.open(addressOf(frame))).status).toBe(200);
+    expect((await t.open(earlier)).status).toBe(200);
+
+    await pictureOf(frame, frame.conversationId);
+
+    // Whoever read the address in the picture, or held another of the person's, is refused.
+    expect((await t.open(addressOf(frame))).status).toBe(404);
+    expect((await t.open(earlier)).status).toBe(404);
+    // The frame the interface opens next serves, and so does the person's frame of another Page.
+    expect((await t.open(await reopen())).status).toBe(200);
+    expect((await t.open(addressOf(elsewhere))).status).toBe(200);
+  });
+
+  it("ends an App's addresses with a picture of its draft, and no one reads the person's storage through them", async () => {
+    const page = await t.openPage(t.admin.id);
+    const conversationId = page.conversationId;
+    await t.stores.conversations.setConversationSubject({
+      clientInstanceId,
+      conversationId: asConversationId(conversationId),
+      subject: { kind: "app", name: "orders" }
+    });
+    await t.stores.pages.mutateAppUserStorage({
+      clientInstanceId,
+      appId: await t.assetId("app", "orders"),
+      userId: asUserId(t.admin.id),
+      mutation: { type: "set", key: "note", value: "kept-for-the-admin-only" }
+    });
+    const draft = await t.openApp(t.admin.id, "draft");
+    const published = await t.openApp(t.admin.id, "published");
+    const before = await t.open(addressOf(draft));
+    expect(before.status).toBe(200);
+    expect(before.body).toContain("kept-for-the-admin-only");
+
+    await pictureOf(draft, conversationId);
+
+    for (const frame of [draft, published]) {
+      const after = await t.open(addressOf(frame));
+      expect(after.status).toBe(404);
+      expect(after.body).not.toContain("kept-for-the-admin-only");
+    }
+    // The App outlives the conversation the picture was taken in: its addresses stay ended.
+    expectStatus(
+      await t.call(t.admin.id, "conversations.delete", { params: { conversationId } }),
+      200
+    );
+    expect((await t.open(addressOf(draft))).status).toBe(404);
+    expect((await t.open(addressOf(await t.openApp(t.admin.id, "draft")))).status).toBe(200);
   });
 
   it("never pictures a preview that reaches data through a personal connection", async () => {
