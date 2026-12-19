@@ -329,6 +329,13 @@ export interface ActorAccess {
   authorize(action: string, resource?: AccessResource): AccessDecision;
   /** Rights that may be handed on: excludes membership and availability, preserving denies and key scopes. */
   authorizeTransfer(action: string, resource?: AccessResource): AccessDecision;
+  /**
+   * A right a held request asks of who decides it beside its deciding right, read as that
+   * deciding right is read (`decidesUnsealed`): an instance-wide allow also counts inside another
+   * person's Personal Workspace. Denies and key scopes still refuse. It decides that request
+   * only and never opens, shows or changes anything by itself.
+   */
+  authorizeDeciding(action: string, resource?: AccessResource): AccessDecision;
   /** Throws FORBIDDEN with the action and reason. */
   require(action: string, resource?: AccessResource): void;
   /**
@@ -680,6 +687,8 @@ interface AccessEvaluationInput {
   persisted: PersistedAccess;
   action: string;
   resource?: AccessResource;
+  /** Asked as a further right of deciding a held request (`ActorAccess.authorizeDeciding`). */
+  deciding?: boolean;
 }
 
 export function evaluateAccess(input: AccessEvaluationInput): AccessDecision {
@@ -755,7 +764,7 @@ function evaluateAccessEntries(
  */
 function sealsInstanceAllows(input: AccessEvaluationInput): boolean {
   const workspaceId = input.resource?.workspaceId;
-  if (workspaceId === undefined || UNSEALED_ACTIONS.some((unsealed) => unsealed(input.action)))
+  if (workspaceId === undefined || input.deciding === true || decidesUnsealed(input.action))
     return false;
   const reached = input.persisted.instanceReachWorkspaceIds;
   return reached !== "every" && !(reached?.includes(workspaceId) ?? false);
@@ -771,6 +780,15 @@ const UNSEALED_ACTIONS: readonly ((action: string) => boolean)[] = [
   (action) => action.endsWith(".approve"),
   (action) => action === "feedback.review"
 ];
+
+/**
+ * Whether an instance right to the action still decides inside another person's Personal
+ * Workspace (`UNSEALED_ACTIONS`). A held request decided by such a right asks its further rights
+ * the same way (`ActorAccess.authorizeDeciding`).
+ */
+export function decidesUnsealed(action: string): boolean {
+  return UNSEALED_ACTIONS.some((unsealed) => unsealed(action));
+}
 
 /**
  * A right on an asset only its owner uses, or nothing where the resource is no such asset or the
@@ -843,6 +861,12 @@ export function createActorAccess(
     scopeOf: (dimension) =>
       persisted.holderActive ? resolveDataScope(persisted.scopeAssignments ?? [], dimension) : [],
     authorize,
+    authorizeDeciding: (action, resource) =>
+      decide(
+        evaluateAccess({ holder, persisted, action, resource, deciding: true }),
+        action,
+        resource
+      ),
     authorizeTransfer(action, resource) {
       const transferable = transferableAccessEntries(listAccessEntries(holder, persisted));
       // Availability is permission to use here, never authority to give a lasting right away.

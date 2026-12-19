@@ -42,6 +42,7 @@ import {
 import { guardrailDenial } from "@work-shape/catalyst-tool-execution";
 import { HELD_ASSET_OPERATION } from "./held-asset-preview";
 import { approvalRequestChecks } from "./approval-request-checks";
+import { furtherRightDecision } from "./further-right";
 
 /** Scopes the approval routes require; the view flags use the same ones. */
 const APPROVAL_DECIDE_AUTH_SCOPE = "governance:write";
@@ -372,8 +373,8 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
     // they reach it here.
     if (request.addresseeUserId === undefined) {
       requireDecidingRight(handler, request, user, access);
-      for (const { permission, resource } of furtherPermissionsOf(handler, request))
-        access.require(permission, resource);
+      for (const right of furtherPermissionsOf(handler, request))
+        requireFurtherRight(handler.requiredPermission, right, access);
       // Approving a hand-over of a source's data confirms it (DS-13c): only a person signed in
       // to the interface does, never a key.
       if (
@@ -501,8 +502,8 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
     const request = await this.visibleRequest(user, access, requestId);
     const handler = this.handler(request.kind);
     requireDecidingRight(handler, request, user, access);
-    for (const { permission, resource } of furtherPermissionsOf(handler, request))
-      access.require(permission, resource);
+    for (const right of furtherPermissionsOf(handler, request))
+      requireFurtherRight(handler.requiredPermission, right, access);
     const revert = handler.revert?.bind(handler);
     if (!revert)
       throw new AppError("CONFLICT", "This approval request kind does not support revert");
@@ -949,11 +950,26 @@ function decidesFurther(
 ): boolean {
   try {
     return furtherPermissionsOf(handler, request).every(
-      ({ permission, resource }) => access.authorize(permission, resource).allowed
+      (right) => furtherRightDecision(handler.requiredPermission, right, access).allowed
     );
   } catch {
     return false;
   }
+}
+
+/** Throws FORBIDDEN where `furtherRightDecision` refuses, as `ActorAccess.require` does. */
+function requireFurtherRight(
+  decidingPermission: string,
+  right: ApprovalFurtherRight,
+  access: ActorAccess
+): void {
+  const decision = furtherRightDecision(decidingPermission, right, access);
+  if (!decision.allowed)
+    throw operationDenialError({
+      kind: "forbidden",
+      action: right.permission,
+      reason: decision.reason
+    });
 }
 
 /**

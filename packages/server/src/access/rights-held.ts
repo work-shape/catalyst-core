@@ -91,6 +91,10 @@ function within(now: ActorAccess, admitted: ActorAccess): ActorAccess {
       const decision = now.authorizeTransfer(action, resource);
       return decision.allowed ? admitted.authorizeTransfer(action, resource) : decision;
     },
+    authorizeDeciding(action, resource) {
+      const decision = now.authorizeDeciding(action, resource);
+      return decision.allowed ? admitted.authorizeDeciding(action, resource) : decision;
+    },
     require(action, resource) {
       const decision = authorize(action, resource);
       if (!decision.allowed) {

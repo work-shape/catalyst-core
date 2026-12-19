@@ -130,6 +130,7 @@ function setup(rootTrigger: WorkflowRunView["trigger"] = "outside") {
       scopeOf: () => "all",
       authorize: () => ({ allowed: true, source: "grant" }),
       authorizeTransfer: () => ({ allowed: true, source: "grant" }),
+      authorizeDeciding: () => ({ allowed: true, source: "grant" }),
       require: () => undefined,
       holdsGrantAt: () => true,
       denials: () => []

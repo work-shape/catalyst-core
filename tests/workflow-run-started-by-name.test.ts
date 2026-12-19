@@ -116,6 +116,7 @@ async function readRun(stored: WorkflowRunView, users: readonly UserRecord[]) {
       scopeOf: () => "all",
       authorize: () => ({ allowed: true, source: "grant" }),
       authorizeTransfer: () => ({ allowed: true, source: "grant" }),
+      authorizeDeciding: () => ({ allowed: true, source: "grant" }),
       require: () => undefined,
       holdsGrantAt: () => true,
       denials: () => []
