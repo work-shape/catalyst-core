@@ -216,7 +216,6 @@ describe("the guardrails at message.before_send", () => {
     } finally {
       ids.mockRestore();
     }
-    expect(made).toBeGreaterThan(0);
     const rows = await withTestSql(
       (sql) =>
         sql`SELECT * FROM guardrail_hits WHERE client_instance_id = ${instance} AND guardrail_name = 'chat-card-numbers'`
@@ -231,6 +230,7 @@ describe("the guardrails at message.before_send", () => {
         match_count: 2
       })
     ]);
+    expect(rows[0]?.id).toContain("4111");
     // No part of the card number is kept. The row's own id is random and can hold "4111".
     expect(JSON.stringify(rows.map(({ id: _id, ...row }) => row))).not.toContain("4111");
     // Hits on chat messages are counted by rule, never listed.
