@@ -10,8 +10,11 @@ import {
   asUserId,
   connectionCallReasonOf,
   createPlatformId,
+  isAuthenticatedServicePrincipal,
+  type AuthenticatedIdentity,
   type ConnectionConversationAttachments,
-  type ConnectorOperationDescriptor
+  type ConnectorOperationDescriptor,
+  type WorkflowRunPrincipal
 } from "@work-shape/catalyst-core";
 import {
   createConnectionConversationAttachments,
@@ -256,9 +259,107 @@ describe("where a conversation file a Connection saved lands", () => {
       });
       const opened = await files.open(w.owner, {
         conversationId: w.conversationId,
+        agentRunId: w.run.id,
         fileId: saved.fileId
       });
       expect(await opened?.read()).toEqual(bytes);
+    } finally {
+      await rm(w.objects, { recursive: true, force: true });
+    }
+  });
+
+  it("in a Workflow agent step's thread is a file of that thread, for the run's own actor only", async () => {
+    // `getConversation` reads no step's thread: the step is known by the run of its call. A
+    // test run's step calls as the person testing, a published Workflow's as its principal.
+    const w = await world();
+    const owner = w.owner;
+    if (isAuthenticatedServicePrincipal(owner)) throw new Error("A chat's owner is a person");
+    try {
+      const principal: WorkflowRunPrincipal = {
+        kind: "service",
+        id: createPlatformId<"ServicePrincipalId">("svc"),
+        displayLabel: "A Workflow run",
+        permissionRefs: [],
+        permissions: [],
+        clientInstanceId,
+        authSource: "workflow_run",
+        scopes: ["*"],
+        workflowRunId: createPlatformId<"WorkflowRunId">("wfr")
+      };
+      const stepRun = (tester?: typeof owner) =>
+        w.instance.stores.childAgentRuns.startWorkflowAgentRun({
+          clientInstanceId,
+          runId: principal.workflowRunId,
+          stepRunId: `wfsr_${globalThis.crypto.randomUUID()}`,
+          agentName: "assistant",
+          principal,
+          ...(tester ? { tester } : {}),
+          task: "File the mail's attachment",
+          title: "File",
+          correlationId: "corr_step_thread",
+          retainedUntil: "2026-07-29T00:00:00.000Z"
+        });
+      const tested = await stepRun(owner);
+      const live = await stepRun();
+      const save = (actor: AuthenticatedIdentity, run: typeof live) =>
+        w.port.save(
+          actor,
+          { conversationId: run.conversationId, agentRunId: run.id, operation: OPERATION },
+          { name: "notes.txt", mediaType: "text/plain", bytes: encode("notes") }
+        );
+      for (const [actor, run] of [
+        [owner, tested],
+        [principal, live]
+      ] as const) {
+        const saved = await save(actor, run);
+        expect(saved).toMatchObject({ name: "notes.txt", byteSize: 5, status: "ready" });
+        const sent = await w.instance.stores.files.listSentConversationAttachments({
+          clientInstanceId,
+          conversationId: run.conversationId
+        });
+        expect(sent.find((attachment) => attachment.fileId === saved.fileId)).toMatchObject({
+          conversationId: run.conversationId,
+          messageId: run.inputMessageId
+        });
+      }
+
+      const reasonOf = (work: Promise<unknown>) =>
+        work.then(
+          () => undefined,
+          (error: unknown) => connectionCallReasonOf(error)
+        );
+      const otherPrincipal: WorkflowRunPrincipal = {
+        ...principal,
+        id: createPlatformId<"ServicePrincipalId">("svc")
+      };
+      // Another actor than the run's: the principal in a test run, the person in a published
+      // run, another Workflow's principal.
+      for (const [actor, run] of [
+        [principal, tested],
+        [owner, live],
+        [otherPrincipal, live]
+      ] as const) {
+        expect(await reasonOf(save(actor, run))).toBe("output_file_unavailable");
+      }
+      // A run of another thread, and the run of a chat named with a step's thread.
+      expect(
+        await reasonOf(
+          w.port.save(
+            principal,
+            { conversationId: live.conversationId, agentRunId: tested.id, operation: OPERATION },
+            { name: "notes.txt", bytes: encode("notes") }
+          )
+        )
+      ).toBe("output_file_unavailable");
+      expect(
+        await reasonOf(
+          w.port.save(
+            owner,
+            { conversationId: tested.conversationId, agentRunId: w.run.id, operation: OPERATION },
+            { name: "notes.txt", bytes: encode("notes") }
+          )
+        )
+      ).toBe("output_file_unavailable");
     } finally {
       await rm(w.objects, { recursive: true, force: true });
     }

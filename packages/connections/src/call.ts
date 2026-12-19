@@ -508,6 +508,7 @@ async function openInputFiles(
     if (typeof fileId !== "string") throw connectionCallError("input_invalid");
     const file = await conversationFiles.open(actor, {
       conversationId: origin.conversationId,
+      agentRunId: origin.agentRunId,
       fileId
     });
     if (file === undefined) throw connectionCallError("input_file_unavailable");

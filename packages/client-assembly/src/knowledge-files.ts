@@ -13,6 +13,7 @@ import {
   getSubjectUserId,
   isAppError,
   isAuthenticatedServicePrincipal,
+  type AgentRun,
   type AuthenticatedIdentity,
   type ClientInstanceId,
   type ConnectionConversationAttachments,
@@ -31,6 +32,28 @@ import {
  */
 function isWorkflowStepThread(conversation: Pick<Conversation, "kind" | "parentConversationId">) {
   return conversation.kind === "run_thread" && !conversation.parentConversationId;
+}
+
+/**
+ * The run of a call made in a Workflow agent step's thread, where `actor` is the one the step
+ * calls as: the run's principal, or in a test run the person testing. `getConversation` reads
+ * no step's thread, so the step is known by the run of the call, which only the agent's runtime
+ * names. Nothing for any other run, thread or actor.
+ */
+async function stepRunOfCall(
+  { clientInstanceId, stores }: { clientInstanceId: ClientInstanceId; stores: PlatformStores },
+  actor: AuthenticatedIdentity,
+  ref: { conversationId: string; agentRunId: string }
+): Promise<AgentRun | undefined> {
+  const run = await stores.agentRuns.getAgentRun({
+    clientInstanceId,
+    runId: asAgentRunId(ref.agentRunId)
+  });
+  if (!run?.workflowStepRunId || run.conversationId !== ref.conversationId) return undefined;
+  const callsAs = isAuthenticatedServicePrincipal(actor)
+    ? run.principalId === actor.id
+    : run.ownerUserId === getSubjectUserId(actor);
+  return callsAs ? run : undefined;
 }
 
 interface ConversationFileParts {
@@ -114,20 +137,44 @@ export function createKnowledgeFiles(
  * conversation the call is made in, by its fileId, or else a file of its execution workspace, by
  * its path, such as a deck the agent made. A subagent's thread holds no attachments of its own,
  * so it is resolved to its root chat, as every tool that takes a conversation file does, and
- * reads its root's workspace. A person must be allowed to open the root chat now. An agent
- * step's thread has no root chat: it, and a service principal, reach only the workspace of the
- * thread, as its workspace tools do.
+ * reads its root's workspace. A person must be allowed to open the root chat now. A Workflow
+ * agent step's thread has no root chat: the step reaches only the workspace of its thread, as
+ * its workspace tools do, whoever it calls as. A service principal reaches nothing else.
  */
 export function createConnectionConversationFiles(
   input: ConversationFileParts & { workspace?: Pick<WorkspaceCommandService, "openFile"> }
 ): ConnectionConversationFiles {
+  const openWorkspaceFile = async (
+    workspace: Pick<WorkspaceCommandService, "openFile">,
+    conversationId: string,
+    path: string
+  ) => {
+    const file = await workspace.openFile({
+      clientInstanceId: input.clientInstanceId,
+      conversationId: asConversationId(conversationId),
+      path
+    });
+    if (!file) return undefined;
+    const name = path.split("/").at(-1);
+    return {
+      byteSize: file.byteSize,
+      ...(name ? { name } : {}),
+      ...(file.mimeType === undefined ? {} : { mediaType: file.mimeType }),
+      read: file.read,
+      stream: file.stream
+    };
+  };
   return {
     async open(actor, ref) {
       const conversation = await input.stores.conversations.getConversation(
         input.clientInstanceId,
         asConversationId(ref.conversationId)
       );
-      if (!conversation) return undefined;
+      if (!conversation) {
+        // A Workflow agent step's thread, known by the run of the call.
+        if (!input.workspace || !(await stepRunOfCall(input, actor, ref))) return undefined;
+        return openWorkspaceFile(input.workspace, ref.conversationId, ref.fileId);
+      }
       const rootId =
         conversation.kind === "run_thread" ? conversation.parentConversationId : conversation.id;
       if (rootId) {
@@ -147,31 +194,14 @@ export function createConnectionConversationFiles(
           };
         }
       }
-      if (!input.workspace) return undefined;
-      if (isAuthenticatedServicePrincipal(actor)) {
-        if (!isWorkflowStepThread(conversation)) return undefined;
-      } else if (rootId) {
-        try {
-          await requireConversationAccess(input, asConversationId(rootId), actor);
-        } catch (error) {
-          if (isAppError(error) && error.code === "NOT_FOUND") return undefined;
-          throw error;
-        }
+      if (!input.workspace || !rootId || isAuthenticatedServicePrincipal(actor)) return undefined;
+      try {
+        await requireConversationAccess(input, asConversationId(rootId), actor);
+      } catch (error) {
+        if (isAppError(error) && error.code === "NOT_FOUND") return undefined;
+        throw error;
       }
-      const file = await input.workspace.openFile({
-        clientInstanceId: input.clientInstanceId,
-        conversationId: conversation.id,
-        path: ref.fileId
-      });
-      if (!file) return undefined;
-      const name = ref.fileId.split("/").at(-1);
-      return {
-        byteSize: file.byteSize,
-        ...(name ? { name } : {}),
-        ...(file.mimeType === undefined ? {} : { mediaType: file.mimeType }),
-        read: file.read,
-        stream: file.stream
-      };
+      return openWorkspaceFile(input.workspace, conversation.id, ref.fileId);
     }
   };
 }
@@ -233,8 +263,9 @@ export type KeepUnsupportedConversationFile = (file: {
  * Where a Connection operation that `producesConversationFiles` saves: the files of the root
  * conversation of the agent's call, through the instance's attachment handlers as a person's
  * upload goes, so they prepare it where they keep their files. A subagent's thread saves into
- * its root chat, a Workflow agent step's thread into itself. A person must be allowed to open
- * the root chat now. The attachment belongs to the message that started the run in the root
+ * its root chat, and a person must be allowed to open the root chat now. A Workflow agent
+ * step's thread saves into itself, for whom the step calls as: its run's principal, or in a
+ * test run the person testing. The attachment belongs to the message that started the run in the root
  * conversation, so it is one of the conversation's files at once and never waits in the
  * composer. A type no handler takes is kept as `unsupported` where `keepUnsupported` is given.
  */
@@ -246,39 +277,53 @@ export function createConnectionConversationAttachments(input: {
 }): ConnectionConversationAttachments {
   const { clientInstanceId, stores } = input;
   const unavailable = () => connectionCallError("output_file_unavailable");
+  /**
+   * The run of the root conversation a person's call in a chat or a subagent's thread was made
+   * under: a subagent's parent. The person must be allowed to open the root chat now.
+   */
+  const rootRunOf = async (
+    conversation: Conversation,
+    actor: AuthenticatedIdentity,
+    agentRunId: string
+  ) => {
+    if (isAuthenticatedServicePrincipal(actor)) return undefined;
+    const rootId =
+      conversation.kind === "run_thread"
+        ? (conversation.parentConversationId ?? conversation.id)
+        : conversation.id;
+    try {
+      await requireConversationAccess(
+        { clientInstanceId, stores },
+        asConversationId(rootId),
+        actor
+      );
+    } catch (error) {
+      if (isAppError(error) && error.code === "NOT_FOUND") return undefined;
+      throw error;
+    }
+    let run = await stores.agentRuns.getAgentRun({
+      clientInstanceId,
+      runId: asAgentRunId(agentRunId)
+    });
+    if (run?.conversationId !== conversation.id) return undefined;
+    while (run && run.conversationId !== rootId && run.parentRunId) {
+      run = await stores.agentRuns.getAgentRun({ clientInstanceId, runId: run.parentRunId });
+    }
+    return run?.conversationId === rootId ? run : undefined;
+  };
   return {
     async save(actor, ref, file) {
       const conversation = await stores.conversations.getConversation(
         clientInstanceId,
         asConversationId(ref.conversationId)
       );
-      if (!conversation) throw unavailable();
-      const rootId = asConversationId(
-        conversation.kind === "run_thread"
-          ? (conversation.parentConversationId ?? conversation.id)
-          : conversation.id
-      );
-      if (isAuthenticatedServicePrincipal(actor)) {
-        if (!isWorkflowStepThread(conversation)) throw unavailable();
-      } else {
-        try {
-          await requireConversationAccess({ clientInstanceId, stores }, rootId, actor);
-        } catch (error) {
-          if (isAppError(error) && error.code === "NOT_FOUND") throw unavailable();
-          throw error;
-        }
-      }
-      // The run of the root conversation the call was made under: a subagent's parent.
-      let run = await stores.agentRuns.getAgentRun({
-        clientInstanceId,
-        runId: asAgentRunId(ref.agentRunId)
-      });
-      if (run?.conversationId !== conversation.id) throw unavailable();
-      while (run && run.conversationId !== rootId && run.parentRunId) {
-        run = await stores.agentRuns.getAgentRun({ clientInstanceId, runId: run.parentRunId });
-      }
+      // A Workflow agent step's thread, known by the run of the call, saves into itself.
+      const run = conversation
+        ? await rootRunOf(conversation, actor, ref.agentRunId)
+        : await stepRunOfCall(input, actor, ref);
       const ownerUserId = run?.ownerUserId ?? run?.principalId;
-      if (!run || run.conversationId !== rootId || !ownerUserId) throw unavailable();
+      if (!run || !ownerUserId) throw unavailable();
+      const rootId = run.conversationId;
       const mimeType = file.mediaType;
       let attachment: ConversationAttachment;
       try {

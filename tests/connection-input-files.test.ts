@@ -27,7 +27,10 @@ import {
   type JsonObject,
   type JsonValue
 } from "@work-shape/catalyst-core";
-import { createConnectionConversationFiles } from "@work-shape/catalyst-client-assembly";
+import {
+  createConnectionConversationFiles,
+  createConnectionWorkspaceFiles
+} from "@work-shape/catalyst-client-assembly";
 import { required } from "./support/assertions";
 import { clientInstanceId, setupAccessInstance } from "./support/access-instance";
 import {
@@ -38,6 +41,7 @@ import {
   type ConnectionOperationsFixture
 } from "./support/connection-operations";
 import { asMember, useKnowledgeFiles } from "./support/knowledge-files";
+import { createWorkspaceHarness } from "./support/workspace-tools-harness";
 
 // An operation's input may name a file of the calling conversation. The platform decides whether
 // the caller may open it; the Connector type only ever receives a bounded reader.
@@ -124,7 +128,9 @@ describe("a conversation file as an operation's input", () => {
       }
     });
     expect(read).toEqual(BYTES);
-    expect(asked).toEqual([{ conversationId: "conv_test", fileId: "file_1" }]);
+    expect(asked).toEqual([
+      { conversationId: "conv_test", agentRunId: "agentrun_test", fileId: "file_1" }
+    ]);
     expect(answer).toEqual({
       input: { fileId: "file_1" },
       size: BYTES.byteLength,
@@ -347,19 +353,29 @@ describe("which conversation file a person may open", () => {
       }
     });
 
-    const opened = await files.open(actor, own);
+    const opened = await files.open(actor, { ...own, agentRunId: CHAT_RUN });
     expect(opened?.byteSize).toBe(4);
     expect(opened?.name).toBe("scan.txt");
     expect(new TextDecoder().decode(await opened?.read())).toBe("scan");
     expect(
-      (await files.open(actor, { conversationId: threadId, fileId: own.fileId }))?.byteSize
+      (
+        await files.open(actor, {
+          conversationId: threadId,
+          agentRunId: CHAT_RUN,
+          fileId: own.fileId
+        })
+      )?.byteSize
     ).toBe(4);
     // Another person's chat, and a file that belongs to another chat.
-    expect(await files.open(actor, other)).toBeUndefined();
+    expect(await files.open(actor, { ...other, agentRunId: CHAT_RUN })).toBeUndefined();
     expect(
-      await files.open(actor, { conversationId: own.conversationId, fileId: other.fileId })
+      await files.open(actor, {
+        conversationId: own.conversationId,
+        agentRunId: CHAT_RUN,
+        fileId: other.fileId
+      })
     ).toBeUndefined();
-    expect(await files.open(service, own)).toBeUndefined();
+    expect(await files.open(service, { ...own, agentRunId: CHAT_RUN })).toBeUndefined();
   });
 
   it("opens a file of the chat's workspace by its path, for whom may open the chat", async () => {
@@ -387,27 +403,9 @@ describe("which conversation file a person may open", () => {
           : undefined
       )
     );
-    const stepThread = "conv_step";
-    const stores = {
-      ...instance.stores,
-      conversations: new Proxy(instance.stores.conversations, {
-        get(target, property) {
-          if (property !== "getConversation") return Reflect.get(target, property) as unknown;
-          return (scope: typeof clientInstanceId, id: string) =>
-            id === stepThread
-              ? Promise.resolve({
-                  ...root,
-                  id,
-                  kind: "run_thread",
-                  parentConversationId: undefined
-                })
-              : target.getConversation(scope, asConversationId(id));
-        }
-      })
-    };
     const files = createConnectionConversationFiles({
       clientInstanceId,
-      stores,
+      stores: instance.stores,
       attachments: {
         readConversationFile: (input) =>
           Promise.resolve({
@@ -420,29 +418,136 @@ describe("which conversation file a person may open", () => {
       workspace: { openFile }
     });
 
-    expect(await files.open(actor, { conversationId: own.conversationId, fileId: deck })).toEqual(
-      expect.objectContaining({ byteSize: 7, name: "deck.pptx" })
-    );
+    expect(
+      await files.open(actor, {
+        conversationId: own.conversationId,
+        agentRunId: CHAT_RUN,
+        fileId: deck
+      })
+    ).toEqual(expect.objectContaining({ byteSize: 7, name: "deck.pptx" }));
     // An attachment's fileId is the attachment, never looked up in the workspace.
-    expect((await files.open(actor, own))?.byteSize).toBe(4);
+    expect((await files.open(actor, { ...own, agentRunId: CHAT_RUN }))?.byteSize).toBe(4);
     expect(openFile).toHaveBeenCalledTimes(1);
     // Another person's chat, and a path the workspace does not hold.
     expect(
-      await files.open(actor, { conversationId: other.conversationId, fileId: deck })
+      await files.open(actor, {
+        conversationId: other.conversationId,
+        agentRunId: CHAT_RUN,
+        fileId: deck
+      })
     ).toBeUndefined();
     expect(
-      await files.open(actor, { conversationId: own.conversationId, fileId: "outputs/none.pdf" })
+      await files.open(actor, {
+        conversationId: own.conversationId,
+        agentRunId: CHAT_RUN,
+        fileId: "outputs/none.pdf"
+      })
     ).toBeUndefined();
     expect(openFile).toHaveBeenCalledTimes(2);
-    // A Workflow's agent reaches the workspace of its own step thread, and no chat's.
+    // A Workflow's principal reaches no chat's workspace.
     expect(
-      await files.open(service, { conversationId: own.conversationId, fileId: deck })
+      await files.open(service, {
+        conversationId: own.conversationId,
+        agentRunId: CHAT_RUN,
+        fileId: deck
+      })
     ).toBeUndefined();
+  });
+
+  it("in a Workflow agent step's thread opens a file of the step's workspace, for the run's own actor only", async () => {
+    // `getConversation` reads no step's thread: the step is known by the run of its call. A
+    // test run's step calls as the person testing, a published Workflow's as its principal.
+    const harness = await createWorkspaceHarness();
+    const { store } = harness;
+    const scope = harness.clientInstanceId;
+    const tester = harness.context.user;
+    const principal: WorkflowRunPrincipal = { ...service, clientInstanceId: scope };
+    const stepRun = (testedBy?: typeof tester) =>
+      store.childAgentRuns.startWorkflowAgentRun({
+        clientInstanceId: scope,
+        runId: principal.workflowRunId,
+        stepRunId: `wfsr_${globalThis.crypto.randomUUID()}`,
+        agentName: "assistant",
+        principal,
+        ...(testedBy ? { tester: testedBy } : {}),
+        task: "Send the deck",
+        title: "Send",
+        correlationId: "corr_step_thread",
+        retainedUntil: "2026-07-29T00:00:00.000Z"
+      });
+    const files = createConnectionConversationFiles({
+      clientInstanceId: scope,
+      stores: store,
+      attachments: undefined,
+      workspace: harness.service
+    });
+    const saves = createConnectionWorkspaceFiles({
+      clientInstanceId: scope,
+      stores: store,
+      workspace: harness.service
+    });
+    const tested = await stepRun(tester);
+    const live = await stepRun();
+    const paths = new Map<string, string>();
+    for (const [actor, run, ownerUserId] of [
+      [tester, tested, tester.id],
+      [principal, live, principal.id]
+    ] as const) {
+      // A step with `workspace: true` has its workspace before its first turn.
+      await store.executionWorkspaces.ensureExecutionWorkspace({
+        clientInstanceId: scope,
+        conversationId: run.conversationId,
+        ownerUserId
+      });
+      const { path } = await saves.save(
+        actor,
+        { conversationId: run.conversationId, operation: "connection.crm.fetch_file" },
+        { name: "deck.pptx", bytes: BYTES }
+      );
+      paths.set(run.id, path);
+      const opened = await files.open(actor, {
+        conversationId: run.conversationId,
+        agentRunId: run.id,
+        fileId: path
+      });
+      expect(opened).toMatchObject({ byteSize: BYTES.byteLength, name: "deck.pptx" });
+      expect(await opened?.read()).toEqual(BYTES);
+    }
+
+    const openIn = (
+      actor: typeof tester | WorkflowRunPrincipal,
+      run: typeof live,
+      agentRunId: string = run.id
+    ) =>
+      files.open(actor, {
+        conversationId: run.conversationId,
+        agentRunId,
+        fileId: required(paths.get(run.id))
+      });
+    const otherPrincipal: WorkflowRunPrincipal = {
+      ...principal,
+      id: createPlatformId<"ServicePrincipalId">("svc")
+    };
+    // Another actor than the run's: the principal in a test run, the person in a published
+    // run, another Workflow's principal; and a run of another thread.
+    expect(await openIn(principal, tested)).toBeUndefined();
+    expect(await openIn(tester, live)).toBeUndefined();
+    expect(await openIn(otherPrincipal, live)).toBeUndefined();
+    expect(await openIn(principal, live, tested.id)).toBeUndefined();
+    expect(await openIn(principal, live, harness.agentRun.id)).toBeUndefined();
+    // A path the step's workspace does not hold.
     expect(
-      (await files.open(service, { conversationId: stepThread, fileId: deck }))?.byteSize
-    ).toBe(7);
+      await files.open(principal, {
+        conversationId: live.conversationId,
+        agentRunId: live.id,
+        fileId: "outputs/none.pdf"
+      })
+    ).toBeUndefined();
   });
 });
+
+/** The run of a call in a chat, which no chat's file looks up. */
+const CHAT_RUN = "agentrun_chat";
 
 const service: WorkflowRunPrincipal = {
   kind: "service",
