@@ -123,12 +123,9 @@ describe("who may write a grant, and what a grant may say", () => {
       ],
       [{ ...base, holderKind: "group" }, 422, "VALIDATION_FAILED", "invalid_scope"],
       [{ ...base, scopeKind: "instance" }, 422, "VALIDATION_FAILED", "invalid_scope"],
-      [
-        { ...base, scopeKind: "workspace", scopeId: "workspace-1" },
-        422,
-        "VALIDATION_FAILED",
-        "invalid_scope"
-      ],
+      // A workspace nobody made: instance rights reach only the Shared Workspaces and the
+      // giver's own Personal Workspace (ADR-0015), so the giver holds nothing to give there.
+      [{ ...base, scopeKind: "workspace", scopeId: "workspace-1" }, 403, "FORBIDDEN", "no_grant"],
       [{ ...base, scopeId: undefined }, 422, "VALIDATION_FAILED", "invalid_scope"],
       [{ ...base, scopeKind: "asset" }, 422, "VALIDATION_FAILED", "invalid_scope"],
       [

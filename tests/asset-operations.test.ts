@@ -648,11 +648,11 @@ describe("assets.sync", () => {
       message:
         "A batch names the workspace it belongs to. Only a release writes the instance's own assets"
     });
+    // A workspace nobody made is refused before it is looked up: instance rights reach only the
+    // Shared Workspaces and the caller's own Personal Workspace, so no answer tells whether
+    // another person's Personal Workspace exists (ADR-0015).
     const unknown = await sync(t, t.admin.id, [putItem("agent", "team-intake")], "cws_none");
-    expect(errorSchema.parse(unknown.json()).error).toMatchObject({
-      code: "VALIDATION_FAILED",
-      details: { reason: "workspace_not_found" }
-    });
+    expect(errorSchema.parse(unknown.json()).error).toMatchObject({ code: "FORBIDDEN" });
     const twice = await sync(t, t.admin.id, [
       putItem("agent", "kai-intake"),
       putItem("agent", "kai-intake")

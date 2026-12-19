@@ -446,7 +446,7 @@ export function useKnowledgeSync({
           roles: ["superadmin"],
           permissionRefs: []
         },
-        { holderActive: true, grants: [] }
+        { holderActive: true, grants: [], instanceReachWorkspaceIds: "every" }
       );
       await instance.stores.transaction(async (stores) => {
         await knowledge.publish(stores, {

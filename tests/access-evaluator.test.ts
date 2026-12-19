@@ -53,13 +53,14 @@ function legacyRows(entries: string[]): PermissionGrant[] {
   return legacyGrantRows(entries).map((row) => grant(row));
 }
 
-/** `workspace-1` is a Shared Workspace: no other person's Personal Workspace is named. */
+/** The workspaces below are Shared Workspaces, which instance rights reach. */
+const REACHED = ["workspace-1", "workspace-2", "kai", "other", "asset-1"];
 function persisted(
   grants: PermissionGrant[] = [],
   holderActive = true,
-  otherPersonalWorkspaceIds: readonly string[] = []
+  instanceReachWorkspaceIds: readonly string[] = REACHED
 ): PersistedAccess {
-  return { holderActive, grants, otherPersonalWorkspaceIds };
+  return { holderActive, grants, instanceReachWorkspaceIds };
 }
 
 function decide(
@@ -69,12 +70,12 @@ function decide(
     action?: string;
     resource?: AccessResource;
     holderActive?: boolean;
-    otherPersonalWorkspaceIds?: readonly string[];
+    instanceReachWorkspaceIds?: readonly string[];
   } = {}
 ) {
   return evaluateAccess({
     holder: input.holder ?? holder(),
-    persisted: persisted(input.grants, input.holderActive, input.otherPersonalWorkspaceIds),
+    persisted: persisted(input.grants, input.holderActive, input.instanceReachWorkspaceIds),
     action: input.action ?? "agent.write",
     ...(input.resource === undefined ? {} : { resource: input.resource })
   });
@@ -156,7 +157,8 @@ describe("access evaluator: what a row covers", () => {
 
 describe("access evaluator: another person's Personal Workspace (ADR-0015)", () => {
   const theirs = { ...sharedResource, workspaceId: "lena-home" };
-  const others = ["lena-home"];
+  // Kai's instance rights reach the Shared Workspace, not Lena's Personal Workspace.
+  const reached = ["workspace-1"];
 
   it("lets no instance allow reach it, of any source, and still the same workspace's own rows", () => {
     const sources: { holder?: AccessHolder; grants?: PermissionGrant[] }[] = [
@@ -170,9 +172,9 @@ describe("access evaluator: another person's Personal Workspace (ADR-0015)", () 
     ];
     for (const source of sources) {
       expect(
-        decide({ ...source, resource: sharedResource, otherPersonalWorkspaceIds: others })
+        decide({ ...source, resource: sharedResource, instanceReachWorkspaceIds: reached })
       ).toMatchObject({ allowed: true });
-      expect(decide({ ...source, resource: theirs, otherPersonalWorkspaceIds: others })).toEqual(
+      expect(decide({ ...source, resource: theirs, instanceReachWorkspaceIds: reached })).toEqual(
         noGrant
       );
     }
@@ -180,28 +182,37 @@ describe("access evaluator: another person's Personal Workspace (ADR-0015)", () 
       decide({
         grants: [grant({ scopeKind: "asset", scopeId: "asset-1" })],
         resource: theirs,
-        otherPersonalWorkspaceIds: others
+        instanceReachWorkspaceIds: reached
       })
     ).toEqual(allowedByGrant);
   });
 
-  it("still refuses through an instance deny, and leaves deciding a held request as it was", () => {
+  it("still refuses through an instance deny, and leaves deciding a request and reviewing feedback as they were", () => {
     const deny = grant({ effect: "deny" });
     const asset = grant({ scopeKind: "asset", scopeId: "asset-1" });
     expect(
-      decide({ grants: [asset, deny], resource: theirs, otherPersonalWorkspaceIds: others })
+      decide({ grants: [asset, deny], resource: theirs, instanceReachWorkspaceIds: reached })
     ).toEqual(denied);
     expect(
       decide({
         holder: holder({ roles: ["admin"] }),
         action: "agent.approve",
         resource: theirs,
-        otherPersonalWorkspaceIds: others
+        instanceReachWorkspaceIds: reached
+      })
+    ).toMatchObject({ allowed: true });
+    // Feedback its owner sent on their own agent stays the reviewers' to open and close.
+    expect(
+      decide({
+        holder: holder({ roles: ["admin"] }),
+        action: "feedback.review",
+        resource: theirs,
+        instanceReachWorkspaceIds: reached
       })
     ).toMatchObject({ allowed: true });
   });
 
-  it("counts every workspace as one where the store names none, and reaches no transfer", () => {
+  it("reaches no workspace where the store names none, and gives no transfer there", () => {
     const resource = sharedResource;
     expect(
       evaluateAccess({
@@ -219,7 +230,7 @@ describe("access evaluator: another person's Personal Workspace (ADR-0015)", () 
         resource: instanceResource
       })
     ).toEqual(allowedByGrant);
-    const access = createActorAccess(holder(), persisted([grant()], true, others));
+    const access = createActorAccess(holder(), persisted([grant()], true, reached));
     expect(access.authorizeTransfer("agent.write", theirs)).toEqual(noGrant);
     expect(access.authorizeTransfer("agent.write", sharedResource)).toEqual(allowedByGrant);
   });

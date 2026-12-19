@@ -305,12 +305,13 @@ export interface PersistedAccess {
    */
   personalBuildWorkspaceId?: string;
   /**
-   * Every Personal Workspace of the instance but the holder's own. A Personal Workspace is
-   * private, even to instance admins (ADR-0015), so what the holder may do on the whole
-   * instance reaches none of these (`sealsInstanceAllows`). Absent, a resource inside any
-   * workspace counts as one of them: a store that does not say is closed, never open.
+   * The workspaces what the holder holds on the whole instance reaches: every Shared Workspace
+   * of the instance and the holder's own Personal Workspace. Another person's Personal
+   * Workspace is private, even to instance admins (ADR-0015), so it is never among them
+   * (`sealsInstanceAllows`). Absent, no workspace is: a store that does not say is closed.
+   * `every` is for access built in place that separates no workspace, never a store's answer.
    */
-  otherPersonalWorkspaceIds?: readonly string[];
+  instanceReachWorkspaceIds?: readonly string[] | "every";
 }
 
 export interface AccessStore {
@@ -748,18 +749,28 @@ function evaluateAccessEntries(
 }
 
 /**
- * Whether the resource lies in another person's Personal Workspace, where what the holder holds
- * on the whole instance gives nothing: a Personal Workspace is private, even to instance admins
- * (ADR-0015). Without the list a store loaded, every workspace counts as one. Deciding a held
- * request (`*.approve`) is left as it was: its preview shows no content to who may not read it,
- * and the held call runs with its caller's rights.
+ * Whether the resource lies in a workspace the holder's instance rights do not reach: another
+ * person's Personal Workspace, private even to instance admins (ADR-0015), or any workspace
+ * where the store named none (`instanceReachWorkspaceIds`).
  */
 function sealsInstanceAllows(input: AccessEvaluationInput): boolean {
   const workspaceId = input.resource?.workspaceId;
-  if (workspaceId === undefined || input.action.endsWith(".approve")) return false;
-  const others = input.persisted.otherPersonalWorkspaceIds;
-  return others === undefined || others.includes(workspaceId);
+  if (workspaceId === undefined || UNSEALED_ACTIONS.some((unsealed) => unsealed(input.action)))
+    return false;
+  const reached = input.persisted.instanceReachWorkspaceIds;
+  return reached !== "every" && !(reached?.includes(workspaceId) ?? false);
 }
+
+/**
+ * Actions an instance right still decides inside another person's Personal Workspace, as none
+ * of them shows what it owns: deciding a held request (`*.approve`), whose preview shows no
+ * content to who may not read it and whose held call runs with its caller's rights, and
+ * reviewing the feedback its owner sent on their own agent, App or Workflow.
+ */
+const UNSEALED_ACTIONS: readonly ((action: string) => boolean)[] = [
+  (action) => action.endsWith(".approve"),
+  (action) => action === "feedback.review"
+];
 
 /**
  * A right on an asset only its owner uses, or nothing where the resource is no such asset or the
@@ -892,7 +903,7 @@ export function createAuthorizer(accessStore?: AccessStore): Authorizer {
             holder: { kind: holder.kind, id: holder.id },
             ...(scope ? { workspaceId: scope.workspaceId } : {})
           })
-        : { holderActive: true, grants: [], otherPersonalWorkspaceIds: [] };
+        : { holderActive: true, grants: [] };
       return createActorAccess(
         holder,
         persisted,
