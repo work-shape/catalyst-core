@@ -147,8 +147,8 @@ describe("an idle job worker in a process of its own", () => {
       // has asked for its jobs can be told to stop. A pass asks in two reads, of its due jobs
       // and then of its wakes, on one connection. `pg_stat_activity` shows a connection's last
       // statement, so between passes it names the wakes: a probe that waited for the jobs read
-      // alone saw it only while it ran, for a millisecond a second, and on a loaded runner
-      // missed it for 90 seconds. Either read says the worker has asked.
+      // alone saw it only while it ran, for a millisecond a second, which a loaded runner can
+      // miss for the whole wait. Either read says the worker has asked.
       const polled = async () => {
         const rows = await db.sql`
           select 1 from pg_stat_activity
