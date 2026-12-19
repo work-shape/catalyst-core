@@ -854,7 +854,11 @@ export async function createClientInstanceExecutionAssembly(
   // Where an instance has no workspace storage, an operation that saves a file is refused.
   if (workspaceService) {
     connections?.bindWorkspaceFiles(
-      createConnectionWorkspaceFiles({ clientInstanceId, workspace: workspaceService })
+      createConnectionWorkspaceFiles({
+        clientInstanceId,
+        stores: store,
+        workspace: workspaceService
+      })
     );
   }
   const workspaceOpen = createInstanceWorkspaceOpen({
