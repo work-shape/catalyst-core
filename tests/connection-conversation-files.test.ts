@@ -268,7 +268,7 @@ describe("where a conversation file a Connection saved lands", () => {
     }
   });
 
-  it("in a Workflow agent step's thread is a file of that thread, for the run's own actor only", async () => {
+  it("in a Workflow agent step's thread is a file of that thread, which the step hands on, for the run's own actor only", async () => {
     // `getConversation` reads no step's thread: the step is known by the run of its call. A
     // test run's step calls as the person testing, a published Workflow's as its principal.
     const w = await world();
@@ -307,20 +307,67 @@ describe("where a conversation file a Connection saved lands", () => {
           { conversationId: run.conversationId, agentRunId: run.id, operation: OPERATION },
           { name: "notes.txt", mediaType: "text/plain", bytes: encode("notes") }
         );
+      // The step hands a saved file on by its fileId, as a mail draft takes saved attachments.
+      const files = createConnectionConversationFiles({
+        clientInstanceId,
+        stores: w.instance.stores,
+        attachments: w.handler
+      });
+      const saved = new Map<string, string>();
       for (const [actor, run] of [
         [owner, tested],
         [principal, live]
       ] as const) {
-        const saved = await save(actor, run);
-        expect(saved).toMatchObject({ name: "notes.txt", byteSize: 5, status: "ready" });
+        const file = await save(actor, run);
+        expect(file).toMatchObject({ name: "notes.txt", byteSize: 5, status: "ready" });
+        saved.set(run.id, file.fileId);
         const sent = await w.instance.stores.files.listSentConversationAttachments({
           clientInstanceId,
           conversationId: run.conversationId
         });
-        expect(sent.find((attachment) => attachment.fileId === saved.fileId)).toMatchObject({
+        expect(sent.find((attachment) => attachment.fileId === file.fileId)).toMatchObject({
           conversationId: run.conversationId,
           messageId: run.inputMessageId
         });
+        const opened = await files.open(actor, {
+          conversationId: run.conversationId,
+          agentRunId: run.id,
+          fileId: file.fileId
+        });
+        expect(opened).toMatchObject({ name: "notes.txt", byteSize: 5 });
+        expect(new TextDecoder().decode(await opened?.read())).toBe("notes");
+      }
+      const stranger = identityOf(
+        required(
+          await w.instance.stores.users.getUser({
+            clientInstanceId,
+            userId: asUserId(
+              required(
+                (
+                  await w.instance.stores.conversations.getConversation(
+                    clientInstanceId,
+                    asConversationId(w.other.conversationId)
+                  )
+                )?.createdByUserId
+              )
+            )
+          })
+        )
+      );
+      // Nobody else opens them: the other run's actor, another person, a chat's run.
+      for (const [actor, run, agentRunId] of [
+        [principal, tested, tested.id],
+        [stranger, tested, tested.id],
+        [owner, live, live.id],
+        [owner, tested, w.run.id]
+      ] as const) {
+        expect(
+          await files.open(actor, {
+            conversationId: run.conversationId,
+            agentRunId,
+            fileId: required(saved.get(run.id))
+          })
+        ).toBeUndefined();
       }
 
       const reasonOf = (work: Promise<unknown>) =>
@@ -332,10 +379,11 @@ describe("where a conversation file a Connection saved lands", () => {
         ...principal,
         id: createPlatformId<"ServicePrincipalId">("svc")
       };
-      // Another actor than the run's: the principal in a test run, the person in a published
-      // run, another Workflow's principal.
+      // Another actor than the run's: the principal in a test run, another person, the person
+      // in a published run, another Workflow's principal.
       for (const [actor, run] of [
         [principal, tested],
+        [stranger, tested],
         [owner, live],
         [otherPrincipal, live]
       ] as const) {

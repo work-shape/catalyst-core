@@ -23,6 +23,7 @@ import {
   type ConnectionWorkspaceFiles,
   type KnowledgeFiles,
   type ObjectStorage,
+  type OpenedConversationFile,
   type PlatformStores
 } from "@work-shape/catalyst-core";
 
@@ -64,25 +65,18 @@ interface ConversationFileParts {
 }
 
 /**
- * A file of a Conversation as `actor` may open it now: read as
- * `conversations.files.get_content` reads it, through the attachment service that stores it. A
- * service principal is no person and opens none.
+ * An attachment of a Conversation by its file, where `opens` lets it be opened: read as
+ * `conversations.files.get_content` reads it, through the attachment service that stores it.
  */
-async function openConversationFile(
+async function openAttachment(
   { clientInstanceId, stores, attachments }: ConversationFileParts,
-  actor: AuthenticatedIdentity,
   ref: { conversationId: string; fileId: string },
+  opens: (attachment: ConversationAttachment) => Promise<boolean> | boolean,
   /** A file kept `unsupported` too, which a Connection files or attaches and nothing reads. */
-  unsupported = false
+  unsupported: boolean
 ) {
-  if (!attachments || isAuthenticatedServicePrincipal(actor)) return undefined;
+  if (!attachments) return undefined;
   const conversationId = asConversationId(ref.conversationId);
-  try {
-    await requireConversationAccess({ clientInstanceId, stores }, conversationId, actor);
-  } catch (error) {
-    if (isAppError(error) && error.code === "NOT_FOUND") return undefined;
-    throw error;
-  }
   const attachment = await stores.files.findConversationAttachmentByFile({
     clientInstanceId,
     conversationId,
@@ -91,8 +85,7 @@ async function openConversationFile(
   if (
     !attachment ||
     (attachment.status !== "ready" && !(unsupported && attachment.status === "unsupported")) ||
-    // Another person's draft attachment, not sent yet, is theirs alone.
-    !(await seesAttachment({ clientInstanceId, stores }, attachment, actor))
+    !(await opens(attachment))
   ) {
     return undefined;
   }
@@ -120,6 +113,50 @@ async function openConversationFile(
 }
 
 /**
+ * A file of a Conversation as `actor` may open it now. A service principal is no person and
+ * opens none.
+ */
+async function openConversationFile(
+  input: ConversationFileParts,
+  actor: AuthenticatedIdentity,
+  ref: { conversationId: string; fileId: string },
+  unsupported = false
+) {
+  if (!input.attachments || isAuthenticatedServicePrincipal(actor)) return undefined;
+  const { clientInstanceId, stores } = input;
+  try {
+    await requireConversationAccess(
+      { clientInstanceId, stores },
+      asConversationId(ref.conversationId),
+      actor
+    );
+  } catch (error) {
+    if (isAppError(error) && error.code === "NOT_FOUND") return undefined;
+    throw error;
+  }
+  // Another person's draft attachment, not sent yet, is theirs alone.
+  return openAttachment(
+    input,
+    ref,
+    (attachment) => seesAttachment({ clientInstanceId, stores }, attachment, actor),
+    unsupported
+  );
+}
+
+/** An attachment as a Connection call takes it. */
+function connectionInputFile(
+  file: NonNullable<Awaited<ReturnType<typeof openAttachment>>>
+): OpenedConversationFile {
+  return {
+    byteSize: file.byteSize,
+    name: file.filename,
+    ...(file.mimeType === undefined ? {} : { mediaType: file.mimeType }),
+    read: file.read,
+    ...(file.stream ? { stream: file.stream } : {})
+  };
+}
+
+/**
  * The files a person adds to a Knowledge Base: a file of a Conversation they may read. Copies go
  * to the instance's store of files.
  */
@@ -138,8 +175,9 @@ export function createKnowledgeFiles(
  * its path, such as a deck the agent made. A subagent's thread holds no attachments of its own,
  * so it is resolved to its root chat, as every tool that takes a conversation file does, and
  * reads its root's workspace. A person must be allowed to open the root chat now. A Workflow
- * agent step's thread has no root chat: the step reaches only the workspace of its thread, as
- * its workspace tools do, whoever it calls as. A service principal reaches nothing else.
+ * agent step's thread has no root chat: the step reaches the files of its own thread, those of
+ * its task and those an operation saved into it, and the workspace of its thread, as its
+ * workspace tools do, whoever it calls as. A service principal reaches nothing else.
  */
 export function createConnectionConversationFiles(
   input: ConversationFileParts & { workspace?: Pick<WorkspaceCommandService, "openFile"> }
@@ -171,8 +209,17 @@ export function createConnectionConversationFiles(
         asConversationId(ref.conversationId)
       );
       if (!conversation) {
-        // A Workflow agent step's thread, known by the run of the call.
-        if (!input.workspace || !(await stepRunOfCall(input, actor, ref))) return undefined;
+        // A Workflow agent step's thread, known by the run of the call. A draft there is no
+        // file of the step yet.
+        if (!(await stepRunOfCall(input, actor, ref))) return undefined;
+        const own = await openAttachment(
+          input,
+          ref,
+          (attachment) => attachment.messageId !== undefined,
+          true
+        );
+        if (own) return connectionInputFile(own);
+        if (!input.workspace) return undefined;
         return openWorkspaceFile(input.workspace, ref.conversationId, ref.fileId);
       }
       const rootId =
@@ -184,15 +231,7 @@ export function createConnectionConversationFiles(
           { conversationId: rootId, fileId: ref.fileId },
           true
         );
-        if (file) {
-          return {
-            byteSize: file.byteSize,
-            name: file.filename,
-            ...(file.mimeType === undefined ? {} : { mediaType: file.mimeType }),
-            read: file.read,
-            ...(file.stream ? { stream: file.stream } : {})
-          };
-        }
+        if (file) return connectionInputFile(file);
       }
       if (!input.workspace || !rootId || isAuthenticatedServicePrincipal(actor)) return undefined;
       try {
