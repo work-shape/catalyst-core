@@ -36,6 +36,7 @@ import {
   finishServerPreviewCapture,
   getPreviewCapture,
   pendingPreviewCaptures,
+  previewPicturedSince,
   requestPreviewCapture,
   settlePreviewCapture,
   viewedPreview
@@ -623,6 +624,7 @@ export const pageOperations = {
   claimPreviewCapture,
   settlePreviewCapture,
   getPreviewCapture,
+  previewPicturedSince,
   ensurePage,
   createPageFileSet,
   listPages,

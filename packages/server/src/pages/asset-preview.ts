@@ -9,7 +9,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { accessResource } from "../assets/asset-access";
 import type { ResolvedChatServerOptions } from "../types";
-import { APP_CONTENT_TOKEN_TTL_SECONDS, appContentPath, mintAppContentToken } from "./app-content";
+import { appContentPath, browserFrameClaims, mintAppContentToken } from "./app-content";
 
 // The preview of an asset's draft, for a kind that brings one (`AssetKindPreview`), such as a
 // form page: its writers see the draft beside the chat, in the frame of a Page. The document is
@@ -71,13 +71,14 @@ export async function mintAssetPreview(
   if (!fileSet || !contentKey) {
     throw previewUnavailable();
   }
-  const expiresAt = Math.floor(Date.now() / 1000) + APP_CONTENT_TOKEN_TTL_SECONDS;
+  const { expiresAt, issuedAt } = browserFrameClaims(Date.now());
   const pageSessionId = randomUUID();
   const token = mintAppContentToken(contentKey, options.clientInstanceId, {
     fileSetId: fileSet.id,
     viewerId: getSubjectUserId(caller.user),
     pageSessionId,
     expiresAt,
+    issuedAt,
     mode: "draft"
   });
   return {

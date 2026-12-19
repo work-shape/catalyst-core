@@ -264,6 +264,7 @@ function PageSurface({
                 url={pageFrameAddress(address.url, apiBaseUrl, window.location.href)}
                 address={address}
                 onPreviewIsNoApp={onPreviewIsNoApp}
+                onAddressEnded={preview.replace}
               />
             </div>
           </div>
@@ -323,7 +324,7 @@ function usePageAddress(conversationId: string, pageId: string, fileSetId: strin
     gone: false,
     failed: false
   });
-  const keeper = useRef<{ again: () => void }>(undefined);
+  const keeper = useRef<{ again: () => void; replace: () => void }>(undefined);
   // Each turn is a new mount of the frame: a valid address is not kept for it.
   const [turn, setTurn] = useState(0);
   useEffect(() => {
@@ -340,7 +341,8 @@ function usePageAddress(conversationId: string, pageId: string, fileSetId: strin
   const again = useCallback(() => keeper.current?.again(), []);
   // A host allowed for this viewer reaches the frame only with a new address.
   const reload = useCallback(() => setTurn((count) => count + 1), []);
-  return { ...state, again, reload };
+  const replace = useCallback(() => keeper.current?.replace(), []);
+  return { ...state, again, reload, replace };
 }
 
 /**
@@ -461,7 +463,8 @@ export function LivePagePreview({
   address,
   makesCalls = true,
   offersFeedback = false,
-  onPreviewIsNoApp
+  onPreviewIsNoApp,
+  onAddressEnded
 }: {
   /** Names the frame for someone who does not see it. */
   title: string;
@@ -488,6 +491,11 @@ export function LivePagePreview({
   offersFeedback?: boolean;
   /** A call was refused because the frame is a preview of a conversation, which is no App. */
   onPreviewIsNoApp?: () => void;
+  /**
+   * The instance ended the frame's address because a picture of the preview was stored, which
+   * may show it: the surface asks for a new one and the Page loads again on it.
+   */
+  onAddressEnded?: () => void;
 }) {
   const { locale } = useTranslation();
   const { client } = useWorkspaceApiClient();
@@ -513,6 +521,7 @@ export function LivePagePreview({
     [client, address, makesCalls, texts, onPreviewIsNoApp, onGuardrailAnswer]
   );
   const callsRef = useRef(calls);
+  const onAddressEndedRef = useRef(onAddressEnded);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<PageBridge | undefined>(undefined);
   const routeRef = useRef(route);
@@ -544,6 +553,7 @@ export function LivePagePreview({
     contextRef.current = context;
     routeRef.current = route;
     callsRef.current = calls;
+    onAddressEndedRef.current = onAddressEnded;
   });
   const hosted = host !== undefined;
 
@@ -597,7 +607,8 @@ export function LivePagePreview({
               ? { image: bytesToBase64(capture.image) }
               : { unavailable: true as const })
           }
-        })
+        }),
+      ended: () => onAddressEndedRef.current?.()
     });
     const frame = frameRef.current;
     const onLoad = () => reporter.frameLoaded();

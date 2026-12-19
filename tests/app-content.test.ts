@@ -13,11 +13,18 @@ import {
   asClientInstanceId,
   asConversationId,
   pageFileObjectKey,
+  type FileSetId,
   type Logger
 } from "@work-shape/catalyst-core";
 import { createTestConfig } from "./support/fixtures";
 import { MemoryObjectStorage } from "./support/memory-object-storage";
 import { callTestPath, createTestInstanceWith, listenTestInstance } from "./support/test-instance";
+import {
+  appContentIssuedAt,
+  browserFrameClaims,
+  checkAppContentToken,
+  mintAppContentToken
+} from "../packages/server/src/pages/app-content";
 
 // A Page revision is served to the frame that shows it and to nobody else. The address a member
 // is given holds a token for one file set; every answer under it carries the same header set,
@@ -225,6 +232,38 @@ const asScript = { "sec-fetch-dest": "script" };
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("the moment an address was minted", () => {
+  // A later picture of the preview is compared with it (PREVIEW-SEE-1).
+  const key = deriveAppContentKey("a-secret-of-the-instance-for-this-test");
+  const instance = asClientInstanceId("instance_minted");
+  const fileSetId = "fset_00000000-0000-4000-8000-000000000001" as FileSetId;
+  const check = (token: string) => {
+    const checked = checkAppContentToken(key, instance, { token, fileSetId, nowSeconds: 1 });
+    if (!checked.ok) throw new Error(checked.refusal);
+    return checked.claims;
+  };
+  const base = { fileSetId, viewerId: "usr_viewer", pageSessionId: "session" };
+
+  it("is signed into the address to the millisecond, beside its expiry", () => {
+    const now = 1_797_000_000_123;
+    const claims = browserFrameClaims(now);
+    expect(claims).toEqual({
+      expiresAt: Math.floor(now / 1000) + APP_CONTENT_TOKEN_TTL_SECONDS,
+      issuedAt: now
+    });
+    const read = check(mintAppContentToken(key, instance, { ...base, ...claims }));
+    expect(read.issuedAt).toBe(now);
+    expect(appContentIssuedAt(read)).toBe(now);
+  });
+
+  it("counts an address minted without it as minted a lifetime before it expires", () => {
+    const expiresAt = 1_797_003_600;
+    const read = check(mintAppContentToken(key, instance, { ...base, expiresAt }));
+    expect(read.issuedAt).toBeUndefined();
+    expect(appContentIssuedAt(read)).toBe((expiresAt - APP_CONTENT_TOKEN_TTL_SECONDS) * 1000);
+  });
 });
 
 describe("the content route of a Page", () => {
