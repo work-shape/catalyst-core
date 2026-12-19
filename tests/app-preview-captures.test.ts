@@ -16,7 +16,12 @@ import {
   createJobWorker,
   createPreviewCaptureObjectReader
 } from "@work-shape/catalyst-client-assembly";
-import { createChatServerJobs } from "@work-shape/catalyst-server";
+import {
+  APP_CONTENT_TOKEN_TTL_SECONDS,
+  appContentPath,
+  createChatServerJobs,
+  mintAppContentToken
+} from "@work-shape/catalyst-server";
 import {
   createPreviewCaptureTool,
   PREVIEW_CAPTURE_TOOL_NAME
@@ -332,14 +337,29 @@ describe("a picture of the preview", () => {
     };
     const earlier = await reopen();
     const elsewhere = await t.openPage(t.admin.id);
-    expect((await t.open(addressOf(frame))).status).toBe(200);
-    expect((await t.open(earlier)).status).toBe(200);
+    // An address an earlier release minted names no moment: it counts as minted a lifetime
+    // before it expires.
+    const key = testServerOptions(t.instance)?.pages?.contentKey;
+    if (!key || !isFileSetId(frame.proof.fileSetId)) throw new Error("No content key");
+    const legacy = appContentPath(
+      frame.proof.fileSetId,
+      mintAppContentToken(key, clientInstanceId, {
+        fileSetId: frame.proof.fileSetId,
+        viewerId: t.admin.id,
+        pageSessionId: "session-of-an-earlier-release",
+        expiresAt: Math.floor(Date.now() / 1000) + APP_CONTENT_TOKEN_TTL_SECONDS
+      })
+    );
+    for (const address of [addressOf(frame), earlier, legacy]) {
+      expect((await t.open(address)).status).toBe(200);
+    }
 
     await pictureOf(frame, frame.conversationId);
 
     // Whoever read the address in the picture, or held another of the person's, is refused.
-    expect((await t.open(addressOf(frame))).status).toBe(404);
-    expect((await t.open(earlier)).status).toBe(404);
+    for (const address of [addressOf(frame), earlier, legacy]) {
+      expect((await t.open(address)).status).toBe(404);
+    }
     // The frame the interface opens next serves, and so does the person's frame of another Page.
     expect((await t.open(await reopen())).status).toBe(200);
     expect((await t.open(addressOf(elsewhere))).status).toBe(200);
