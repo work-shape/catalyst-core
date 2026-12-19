@@ -1,6 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 import { apiOperations } from "@work-shape/catalyst-api-contract";
-import { currentConversationId, readPagedList } from "./chat-fixtures";
+import {
+  collaborationWorkspaceConversationUrlPattern,
+  currentConversationId,
+  readPagedList
+} from "./chat-fixtures";
 import { expect } from "./test";
 
 // What the specs about a Page beside the conversation share: the messages the test model reads
@@ -135,10 +139,15 @@ async function sendToolCall(page: Page, tool: string, input: unknown): Promise<v
   // workspace.open may build the App before the run answers: this waits for tool work,
   // rather than a local UI update, including when the test host is busy.
   await expect(answers).toHaveCount(before + 1, { timeout: 30_000 });
+  // The first call of a new chat moves the page onto the conversation the run created.
+  await expect(page).toHaveURL(collaborationWorkspaceConversationUrlPattern);
   const seen = new Set(earlier.map((each) => each.toolCallId));
   const results = (await toolResults(page, tool)).filter((each) => !seen.has(each.toolCallId));
   expect(results, `one new result of ${tool}`).toHaveLength(1);
-  expect(results[0]?.result, `the result of ${tool}`).toMatchObject({ status: "success" });
+  const result = results[0]?.result;
+  expect(result, `the result of ${tool}: ${JSON.stringify(result)}`).toMatchObject({
+    status: "success"
+  });
 }
 
 /** The stored results of the calls of `tool` in the conversation the page shows. */
