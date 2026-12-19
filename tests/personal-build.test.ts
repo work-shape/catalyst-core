@@ -218,8 +218,13 @@ describe("a plain user with personal building on", () => {
       code: "FORBIDDEN",
       details: { reason: "model_not_usable", modelProviderId: "second" }
     });
-    // Who manages models picks any binding.
-    expect((await put(t, t.root.id, "kai-other", home, bound("other"))).statusCode).toBe(200);
+    // Who manages models picks any binding, in their own Personal Workspace: another person's
+    // is private, even to them (ADR-0015).
+    const rootHome = await homeOf(t, t.root.id);
+    expect((await put(t, t.root.id, "root-other", rootHome, bound("other"))).statusCode).toBe(200);
+    expect([403, 404]).toContain(
+      (await put(t, t.root.id, "kai-other", home, bound("other"))).statusCode
+    );
   });
 
   it("holds nothing with the switch off", async () => {

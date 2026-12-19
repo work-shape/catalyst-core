@@ -142,7 +142,7 @@ afterEach(() => {
 });
 
 describe("embedding the documents of a Knowledge Base", () => {
-  const { start, person } = useDataStoreInstance();
+  const { start } = useDataStoreInstance();
 
   async function instanceWith(
     methods: string[],
@@ -163,7 +163,8 @@ describe("embedding the documents of a Knowledge Base", () => {
       ? (
           await instance.stores.workspaces.ensurePersonalWorkspace({
             clientInstanceId,
-            userId: asUserId((await person(instance, "user-1", ["user", "admin", "superadmin"])).id)
+            // The caller's own: another person's Personal Workspace is private to an admin too.
+            userId: asUserId((await instance.api.call("me.get", {})).json<{ id: string }>().id)
           })
         ).id
       : undefined;

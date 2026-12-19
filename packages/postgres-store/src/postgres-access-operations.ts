@@ -93,7 +93,7 @@ export function createPostgresAccessStore(
           and ((a.holder_kind = ${input.holder.kind} and a.holder_id = ${input.holder.id})
             or (${input.holder.kind === "user"} and a.holder_kind = 'group' and a.holder_id in (select jsonb_array_elements_text(u.groups) from product_users u where u.client_instance_id = ${input.clientInstanceId} and u.id = ${input.holder.id})))
       ), '[]'::jsonb)`;
-      const [holder, grantRows] = await Promise.all([
+      const [holder, grantRows, otherPersonal] = await Promise.all([
         input.holder.kind === "user"
           ? db
               .select({
@@ -184,6 +184,21 @@ export function createPostgresAccessStore(
                   : undefined
               )
             )
+          ),
+        // Every other person's Personal Workspace: private even to an instance admin (ADR-0015),
+        // so the holder's instance rights reach none of them. Read for every holder, also one
+        // without a record here, and the holder's own is never among them.
+        db
+          .select({ id: collaborationWorkspaces.id })
+          .from(collaborationWorkspaces)
+          .where(
+            and(
+              eq(collaborationWorkspaces.clientInstanceId, input.clientInstanceId),
+              eq(collaborationWorkspaces.kind, "personal"),
+              input.holder.kind === "user"
+                ? sql`${collaborationWorkspaces.personalUserId} is distinct from ${input.holder.id}`
+                : undefined
+            )
           )
       ]);
       return {
@@ -200,6 +215,7 @@ export function createPostgresAccessStore(
         availableAssets: holder[0]?.availableAssets ?? [],
         scopeAssignments: holder[0]?.scopeAssignments ?? [],
         storedRoleIds: holder[0]?.storedRoleIds ?? [],
+        otherPersonalWorkspaceIds: otherPersonal.map((workspace) => workspace.id),
         ...(holder[0]?.personalBuildWorkspaceId
           ? { personalBuildWorkspaceId: holder[0].personalBuildWorkspaceId }
           : {})

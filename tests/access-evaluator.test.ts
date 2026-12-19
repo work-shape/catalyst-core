@@ -53,8 +53,13 @@ function legacyRows(entries: string[]): PermissionGrant[] {
   return legacyGrantRows(entries).map((row) => grant(row));
 }
 
-function persisted(grants: PermissionGrant[] = [], holderActive = true): PersistedAccess {
-  return { holderActive, grants };
+/** `workspace-1` is a Shared Workspace: no other person's Personal Workspace is named. */
+function persisted(
+  grants: PermissionGrant[] = [],
+  holderActive = true,
+  otherPersonalWorkspaceIds: readonly string[] = []
+): PersistedAccess {
+  return { holderActive, grants, otherPersonalWorkspaceIds };
 }
 
 function decide(
@@ -64,11 +69,12 @@ function decide(
     action?: string;
     resource?: AccessResource;
     holderActive?: boolean;
+    otherPersonalWorkspaceIds?: readonly string[];
   } = {}
 ) {
   return evaluateAccess({
     holder: input.holder ?? holder(),
-    persisted: persisted(input.grants, input.holderActive),
+    persisted: persisted(input.grants, input.holderActive, input.otherPersonalWorkspaceIds),
     action: input.action ?? "agent.write",
     ...(input.resource === undefined ? {} : { resource: input.resource })
   });
@@ -145,6 +151,77 @@ describe("access evaluator: what a row covers", () => {
     expect(decide({ grants, action: "agent.write" })).toEqual(allowedByGrant);
     expect(decide({ grants, action: "agent.delete" })).toEqual(noGrant);
     expect(decide({ grants, action: "skill.write" })).toEqual(noGrant);
+  });
+});
+
+describe("access evaluator: another person's Personal Workspace (ADR-0015)", () => {
+  const theirs = { ...sharedResource, workspaceId: "lena-home" };
+  const others = ["lena-home"];
+
+  it("lets no instance allow reach it, of any source, and still the same workspace's own rows", () => {
+    const sources: { holder?: AccessHolder; grants?: PermissionGrant[] }[] = [
+      { holder: holder({ roles: ["admin"] }) },
+      { holder: holder({ roles: ["superadmin"] }) },
+      { grants: [grant()] },
+      {
+        holder: holder({ kind: "service_principal", id: "sp-1", roles: [], tokenKeys: [] }),
+        grants: [grant({ holderKind: "service_principal", holderId: "sp-1" })]
+      }
+    ];
+    for (const source of sources) {
+      expect(
+        decide({ ...source, resource: sharedResource, otherPersonalWorkspaceIds: others })
+      ).toMatchObject({ allowed: true });
+      expect(decide({ ...source, resource: theirs, otherPersonalWorkspaceIds: others })).toEqual(
+        noGrant
+      );
+    }
+    expect(
+      decide({
+        grants: [grant({ scopeKind: "asset", scopeId: "asset-1" })],
+        resource: theirs,
+        otherPersonalWorkspaceIds: others
+      })
+    ).toEqual(allowedByGrant);
+  });
+
+  it("still refuses through an instance deny, and leaves deciding a held request as it was", () => {
+    const deny = grant({ effect: "deny" });
+    const asset = grant({ scopeKind: "asset", scopeId: "asset-1" });
+    expect(
+      decide({ grants: [asset, deny], resource: theirs, otherPersonalWorkspaceIds: others })
+    ).toEqual(denied);
+    expect(
+      decide({
+        holder: holder({ roles: ["admin"] }),
+        action: "agent.approve",
+        resource: theirs,
+        otherPersonalWorkspaceIds: others
+      })
+    ).toMatchObject({ allowed: true });
+  });
+
+  it("counts every workspace as one where the store names none, and reaches no transfer", () => {
+    const resource = sharedResource;
+    expect(
+      evaluateAccess({
+        holder: holder(),
+        persisted: { holderActive: true, grants: [grant()] },
+        action: "agent.write",
+        resource
+      })
+    ).toEqual(noGrant);
+    expect(
+      evaluateAccess({
+        holder: holder(),
+        persisted: { holderActive: true, grants: [grant()] },
+        action: "agent.write",
+        resource: instanceResource
+      })
+    ).toEqual(allowedByGrant);
+    const access = createActorAccess(holder(), persisted([grant()], true, others));
+    expect(access.authorizeTransfer("agent.write", theirs)).toEqual(noGrant);
+    expect(access.authorizeTransfer("agent.write", sharedResource)).toEqual(allowedByGrant);
   });
 });
 

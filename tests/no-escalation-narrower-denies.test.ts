@@ -157,7 +157,8 @@ describe("the rule over a workspace", () => {
     assets: Map<string, { kind: string; name: string; workspaceId?: string }>
   ) =>
     authorizeHeldRights(
-      createActorAccess(holder, { holderActive: true, grants }),
+      // `ws_a` and `ws_b` are Shared Workspaces: no other person's Personal Workspace is named.
+      createActorAccess(holder, { holderActive: true, grants, otherPersonalWorkspaceIds: [] }),
       [{ action: "app.write", resource: { workspaceId: "ws_a" } }],
       { gives: { label: "Kai" } },
       assets
