@@ -82,18 +82,33 @@ async function answerOne(
   // No frame of that revision is mounted here: another tab of the same person may have one.
   if (!target) return;
   answering.add(request.id);
-  let sent = false;
+  let stored = false;
   try {
     const capture = await target.capture(request.id);
-    // Also when the answer fails on its way: the instance may have stored the picture.
-    sent = "image" in capture;
-    await target.answer(request.id, capture);
+    const sent = "image" in capture;
+    try {
+      const answered = await target.answer(request.id, capture);
+      stored = sent && isAccepted(answered);
+    } catch {
+      // The answer failed on its way: the instance may have stored the picture all the same.
+      stored = sent;
+    }
   } catch {
     // The run answers that nobody looked once its wait ends.
   } finally {
     answering.delete(request.id);
-    if (sent) target.ended?.();
+    if (stored) target.ended?.();
   }
+}
+
+/** Whether the instance took the answer. One it did not take stored no picture. */
+function isAccepted(answered: unknown): boolean {
+  return (
+    typeof answered === "object" &&
+    answered !== null &&
+    "accepted" in answered &&
+    answered.accepted === true
+  );
 }
 
 /** Bytes as base64, in pieces small enough for one call each. */

@@ -245,9 +245,11 @@ export const previewViewerReports = pgTable(
  * The pictures of a preview a run asked for (PREVIEW-SEE-1): one row per tool call, which the
  * person's browser answers. It holds where the request stands and, once answered, the managed
  * artifact of the picture, never the picture itself. The rows count the limits per run and per
- * person and hour, and are removed 24 hours after the request, when the conversation is deleted
- * or expires, and with the conversation, the file set or the account. The picture is an
- * artifact of the conversation and stays under its retention.
+ * person and hour, and a row a browser answered with a picture ends the addresses that person
+ * held of the pictured Page or App. They are removed 24 hours after the request, and with the
+ * conversation, the file set or the account. When the conversation is deleted or expires, the
+ * rows go with it except those answered with a browser picture, which wait for the 24 hours.
+ * The picture is an artifact of the conversation and stays under its retention.
  */
 export const previewCaptures = pgTable(
   "preview_captures",
