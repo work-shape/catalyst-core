@@ -144,11 +144,16 @@ describe("an idle job worker in a process of its own", () => {
       processes.push(child);
       const state = ending(child);
       // The entry point listens for the signal before it starts the worker, so a worker that
-      // has asked for its jobs can be told to stop.
+      // has asked for its jobs can be told to stop. A pass asks in two reads, of its due jobs
+      // and then of its wakes, on one connection. `pg_stat_activity` shows a connection's last
+      // statement, so between passes it names the wakes: a probe that waited for the jobs read
+      // alone saw it only while it ran, for a millisecond a second, and on a loaded runner
+      // missed it for 90 seconds. Either read says the worker has asked.
       const polled = async () => {
         const rows = await db.sql`
           select 1 from pg_stat_activity
-          where application_name = ${applicationName} and query like '%platform_jobs%'
+          where application_name = ${applicationName}
+            and (query like '%from "platform_jobs"%' or query like '%from "platform_job_wakes"%')
         `;
         return rows.length > 0;
       };
