@@ -2,4 +2,4 @@
 section: Added
 ---
 
-- An operator report counts, per instance, legacy grants on assets in another person's Personal Workspace and assets their owner can neither change nor remove. It writes nothing. Cleanup follows separately.
+- A read-only report identifies each instance and counts legacy grants in Personal Workspaces, including grants on deleted assets. For each kind of live asset, it counts how many the owner cannot change, how many they cannot remove and how many are stranded because they can do neither. Cleanup follows separately.

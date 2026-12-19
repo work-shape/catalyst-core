@@ -3,17 +3,20 @@
 //
 // One line per instance in client_instance_id order. Only A is a cleanup candidate. B was
 // granted by the owner, C is held by the owner, D is a deny, E names the workspace itself.
+// Grant and live asset counts use two read-only snapshots. The inventory and the access
+// store can see different moments. A later SQL migration must copy BUCKET_A_PREDICATE's
+// expanded text because it cannot import from scripts/.
 import { pathToFileURL } from "node:url";
 import postgres, { type TransactionSql } from "postgres";
 import type { AccessStore, ClientInstanceId } from "@work-shape/catalyst-core";
 
 const PERSONAL_ASSETS = `
-  select a.client_instance_id, a.id, a.kind, a.name, w.id as workspace_id, w.personal_user_id
+  select a.client_instance_id, a.id, a.kind, a.name, a.status, w.id as workspace_id, w.personal_user_id
   from config_assets a
   join collaboration_workspaces w on w.client_instance_id = a.client_instance_id and w.id = a.scope_id
   where a.scope_kind = 'workspace' and w.kind = 'personal'`;
 
-// Self-contained so the cleanup can use exactly what the report counted after WHERE.
+// Include deleted assets in A because their allows would revive on restore.
 export const BUCKET_A_PREDICATE = `
   permission_grants.scope_kind = 'asset' and permission_grants.effect = 'allow'
   and exists (
@@ -82,11 +85,11 @@ async function assetCounts(tx: TransactionSql, store: AccessStore, instance: Cli
       jsonb_agg(jsonb_build_object('kind', p.kind, 'name', p.name, 'assetId', p.id)) as assets
     from (${tx.unsafe(PERSONAL_ASSETS)}) p
     join product_users u on u.client_instance_id = p.client_instance_id and u.id = p.personal_user_id
-    where p.client_instance_id = ${instance}
+    where p.client_instance_id = ${instance} and p.status = 'active'
     group by u.id, p.workspace_id
   `;
   let unchecked = 0;
-  const counts = new Map<string, { noWrite: number; noDelete: number }>();
+  const counts = new Map<string, { noWrite: number; noDelete: number; stranded: number }>();
   for (const owner of owners) {
     const access = await authorizer.forActor({
       id: owner.id,
@@ -104,9 +107,18 @@ async function assetCounts(tx: TransactionSql, store: AccessStore, instance: Cli
         continue;
       }
       const resource = { ...asset, workspaceId: owner.workspace_id };
-      const count = counts.get(asset.kind) ?? { noWrite: 0, noDelete: 0 };
-      if (!access.authorize(`${right}.write`, resource).allowed) count.noWrite++;
-      if (!access.authorize(`${right}.delete`, resource).allowed) count.noDelete++;
+      const count = counts.get(asset.kind) ?? { noWrite: 0, noDelete: 0, stranded: 0 };
+      const write = access.authorize(`${right}.write`, resource);
+      // Mirror deleteDecision in server/src/assets/asset-access.ts. Only explicit read
+      // or write denies override a delete right.
+      const read = access.authorize(`${right}.read`, resource);
+      const noDelete =
+        !access.authorize(`${right}.delete`, resource).allowed ||
+        (!read.allowed && read.reason === "denied") ||
+        (!write.allowed && write.reason === "denied");
+      if (!write.allowed) count.noWrite++;
+      if (noDelete) count.noDelete++;
+      if (!write.allowed && noDelete) count.stranded++;
       counts.set(asset.kind, count);
     }
   }
@@ -115,7 +127,8 @@ async function assetCounts(tx: TransactionSql, store: AccessStore, instance: Cli
     ...[...counts]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(
-        ([kind, count]) => `${kind}.no-write=${count.noWrite} ${kind}.no-delete=${count.noDelete}`
+        ([kind, count]) =>
+          `${kind}.no-write=${count.noWrite} ${kind}.no-delete=${count.noDelete} ${kind}.stranded=${count.stranded}`
       )
   ];
 }
@@ -138,6 +151,7 @@ export async function runPersonalWorkspaceLegacyReport(input: {
           const assets = await assetCounts(tx, access, row.client_instance_id);
           input.write(
             [
+              `instance=${row.client_instance_id}`,
               `personal-building=${personalBuilding ? "on" : "off"}`,
               `A=${row.a} B=${row.b} C=${row.c} D=${row.d} E=${row.e}`,
               ...assets
@@ -173,9 +187,12 @@ if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
       personalBuilding: value === "on",
       write: (line) => process.stdout.write(`${line}\n`)
     });
-  } catch {
-    // A connection error can repeat the connection string.
-    process.stderr.write("personal-workspace-legacy could not run\n");
+  } catch (error) {
+    // The message of a connection error can repeat the connection string.
+    const name = error instanceof Error ? error.name : "UnknownError";
+    const code =
+      typeof error === "object" && error !== null && "code" in error ? String(error.code) : "none";
+    process.stderr.write(`personal-workspace-legacy could not run (${name}, code ${code})\n`);
     process.exitCode = 2;
   }
 }
