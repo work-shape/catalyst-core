@@ -129,6 +129,7 @@ export async function createWorkspaceHarness(input: WorkspaceHarnessInput = {}) 
     ownerUserId,
     store,
     conversation,
+    agentRun,
     objectStore,
     service,
     tools,

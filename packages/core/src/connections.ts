@@ -473,11 +473,13 @@ export type OpenedConversationFile = Omit<ConnectorInputFile, "stream"> & {
 /**
  * Opens a file of a conversation for one Connection call, as `actor` may open it now. Nothing
  * where it does not exist or the actor may not open it, which a caller answers alike.
+ * `agentRunId` is the run of the agent's call: a Workflow agent step's thread is known by its
+ * run, as no conversation read answers it.
  */
 export interface ConnectionConversationFiles {
   open(
     actor: AuthenticatedIdentity,
-    ref: { conversationId: string; fileId: string }
+    ref: { conversationId: string; agentRunId: string; fileId: string }
   ): Promise<OpenedConversationFile | undefined>;
 }
 

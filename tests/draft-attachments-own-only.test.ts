@@ -143,7 +143,11 @@ describe("a draft attachment is its uploader's alone", () => {
             })
           )
         ),
-        { conversationId: f.scope.conversationId, fileId: draft.fileId }
+        {
+          conversationId: f.scope.conversationId,
+          agentRunId: "agentrun_chat",
+          fileId: draft.fileId
+        }
       );
     expect(await open(f.author.id)).toMatchObject({ name: draft.filename });
     expect(await open(f.other.id)).toBeUndefined();
