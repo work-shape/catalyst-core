@@ -301,7 +301,18 @@ describe("AP-4 verifier: rights before and after migration 0079", () => {
     await migrateDatabase({ databaseUrl });
     const stores = await storesOn(databaseUrl);
     cleanups.push(() => stores.close());
-    const authorizer = createAuthorizer(stores.access);
+    // `ws_1` of the resources stands for a Shared Workspace, which instance rights reach; the
+    // verifier asks about rows, not about which workspaces exist (ADR-0015).
+    const authorizer = createAuthorizer({
+      async loadPersistedAccess(input) {
+        const loaded = await stores.access.loadPersistedAccess(input);
+        const reached = loaded.instanceReachWorkspaceIds;
+        return {
+          ...loaded,
+          instanceReachWorkspaceIds: [...(Array.isArray(reached) ? reached : []), "ws_1"]
+        };
+      }
+    });
     const differences: string[] = [];
     for (const user of seeded.users) {
       const clientInstanceId = asClientInstanceId(user.instance);

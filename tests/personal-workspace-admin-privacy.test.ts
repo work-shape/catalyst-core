@@ -71,7 +71,8 @@ const listed = async (t: AccessInstance, userId: string, kind: string, workspace
 
 describe("another person's Personal Workspace, for an instance admin", () => {
   it("keeps its skill and agent unread, also for a superadmin, and readable for their owner", async () => {
-    const t = await setupAccessInstance();
+    // Personal building on: the owner reads their own (PERSONAL-BUILD-1).
+    const t = await setupAccessInstance({ editingLimits: { allowPersonalBuilding: true } });
     const kaiHome = await homeOf(t, t.kai.id);
     const team = await t.sharedWorkspace("Team");
     await stored(t, "skill", "kai-notes", kaiHome);
@@ -92,6 +93,9 @@ describe("another person's Personal Workspace, for an instance admin", () => {
       // A Shared Workspace stays the admin's to look after.
       expect((await get(t, outsider, "skill", "team-notes", team)).statusCode).toBe(200);
     }
+    const own = await get(t, t.kai.id, "skill", "kai-notes", kaiHome);
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.body).toContain("kai-notes content");
   });
 
   it("refuses writing, publishing and deleting what it owns", async () => {

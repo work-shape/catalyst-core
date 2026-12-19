@@ -37,6 +37,8 @@ export function accessOf(
   }));
   return createActorAccess(holder, {
     holderActive: true,
+    // Built in place, it separates no workspace unless the test names where it reaches.
+    instanceReachWorkspaceIds: "every",
     ...persisted,
     grants: [...listRows, ...(persisted.grants ?? [])]
   });
