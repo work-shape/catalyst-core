@@ -78,6 +78,7 @@ it("counts only personal assets and removes exactly the non-owner allows written
         ('c', ${clientInstanceId}, 'user', ${owner}, 'app.write', 'asset', ${page.assetId}, 'allow', ${admin}),
         ('d', ${clientInstanceId}, 'user', ${other}, 'skill.delete', 'asset', ${notes.assetId}, 'deny', ${admin}),
         ('e', ${clientInstanceId}, 'user', ${other}, 'skill.delete', 'workspace', ${home}, 'allow', ${admin}),
+        ('team', ${clientInstanceId}, 'user', ${other}, 'skill.delete', 'workspace', ${shared.workspaceId}, 'allow', ${admin}),
         ('shared', ${clientInstanceId}, 'user', ${other}, 'skill.read', 'asset', ${shared.assetId}, 'allow', ${admin}),
         ('instance', ${clientInstanceId}, 'user', ${other}, 'agent.read', 'asset', ${assistant}, 'allow', ${admin})`;
     // A holder id equal to the owner's only makes a user the owner.
@@ -89,15 +90,15 @@ it("counts only personal assets and removes exactly the non-owner allows written
     }
   });
 
-  // Exact lines also rule out any stored id, name, email or unlisted kind in the output.
+  // Only the instance id may appear alongside the known kinds and counts.
   const counts =
-    "A=4 B=1 C=1 D=1 E=1 unchecked=1 form_page.no-write=0 form_page.no-delete=1 " +
-    "knowledge_base.no-write=1 knowledge_base.no-delete=1";
+    "A=4 B=1 C=1 D=1 E=1 unchecked=1 form_page.no-write=0 form_page.no-delete=1 form_page.stranded=0 " +
+    "knowledge_base.no-write=1 knowledge_base.no-delete=1 knowledge_base.stranded=1";
   expect(await report(true)).toEqual([
-    `personal-building=on ${counts} skill.no-write=0 skill.no-delete=0`
+    `instance=${clientInstanceId} personal-building=on ${counts} skill.no-write=0 skill.no-delete=0 skill.stranded=0`
   ]);
   expect(await report(false)).toEqual([
-    `personal-building=off ${counts} skill.no-write=1 skill.no-delete=1`
+    `instance=${clientInstanceId} personal-building=off ${counts} skill.no-write=1 skill.no-delete=1 skill.stranded=1`
   ]);
 
   const access = (user: UserRecord) =>
@@ -137,9 +138,70 @@ it("uses the owner's role defaults and never follows a grant across instances", 
         (id, client_instance_id, holder_kind, holder_id, action, scope_kind, scope_id, granted_by)
       values ('other', ${otherClientInstanceId}, 'role', 'user', 'app.read', 'asset', ${page.assetId}, 'admin')`;
   });
+  const lines = await report(false);
+  await withTestSql(async (sql) => {
+    await sql`delete from permission_grants where ${sql.unsafe(BUCKET_A_PREDICATE)}`;
+    expect(await sql`select id from permission_grants where id = 'other'`).toEqual([
+      { id: "other" }
+    ]);
+  });
   const zero = "personal-building=off A=0 B=0 C=0 D=0 E=0 unchecked=0";
-  expect(await report(false)).toEqual([
-    zero,
-    `${zero} form_page.no-write=0 form_page.no-delete=0 knowledge_base.no-write=0 knowledge_base.no-delete=0`
+  expect(lines).toEqual([
+    `instance=${otherClientInstanceId} ${zero}`,
+    `instance=${clientInstanceId} ${zero} form_page.no-write=0 form_page.no-delete=0 form_page.stranded=0 ` +
+      "knowledge_base.no-write=0 knowledge_base.no-delete=0 knowledge_base.stranded=0"
   ]);
+});
+
+it.each([
+  ["deny", "skill.read", true, "skill.no-write=0 skill.no-delete=1 skill.stranded=0"],
+  ["deny", "skill.write", true, "skill.no-write=1 skill.no-delete=1 skill.stranded=1"],
+  // Without personal building, missing read and write grants do not veto a delete allow.
+  ["allow", "skill.delete", false, "skill.no-write=1 skill.no-delete=0 skill.stranded=0"]
+] as const)(
+  "checks deletion for an owner with %s on %s",
+  async (effect, action, building, expected) => {
+    const t = await setupAccessInstance();
+    const notes = await stored(t, await homeOf(t, t.kai), "skill", "private-notes");
+    await withTestSql(async (sql) => {
+      await sql`
+        insert into permission_grants
+          (id, client_instance_id, holder_kind, holder_id, action, scope_kind, scope_id, effect, granted_by)
+        values ('owner', ${clientInstanceId}, 'user', ${t.kai.id}, ${action}, 'asset', ${notes.assetId}, ${effect}, ${t.admin.id})`;
+    });
+    expect((await report(building))[0]).toContain(expected);
+  }
+);
+
+it("keeps a deleted personal asset's admin allow in A but omits the asset from live counts", async () => {
+  const t = await setupAccessInstance();
+  const workspaceId = await homeOf(t, t.kai);
+  const notes = await stored(t, workspaceId, "skill", "private-notes");
+  await applyAtCurrentRevisions(t.stores.configAssets, {
+    clientInstanceId,
+    mutations: [
+      {
+        type: "delete",
+        kind: notes.kind,
+        name: notes.name,
+        scope: { kind: "workspace", workspaceId }
+      }
+    ]
+  });
+  await withTestSql(async (sql) => {
+    await sql`
+      insert into permission_grants
+        (id, client_instance_id, holder_kind, holder_id, action, scope_kind, scope_id, granted_by)
+      values ('deleted', ${clientInstanceId}, 'user', ${t.lena.id}, 'skill.read', 'asset', ${notes.assetId}, ${t.admin.id})`;
+  });
+  const [line] = await report(false);
+  expect(line).toContain("A=1 ");
+  expect(line).not.toContain("skill.");
+});
+
+it("counts a deactivated administrator's personal asset as stranded", async () => {
+  const t = await setupAccessInstance();
+  await stored(t, await homeOf(t, t.admin), "skill", "private-notes");
+  await t.stores.users.updateUser({ clientInstanceId, userId: t.admin.id, status: "disabled" });
+  expect((await report(true))[0]).toContain("skill.no-write=1 skill.no-delete=1 skill.stranded=1");
 });
