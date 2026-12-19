@@ -6,7 +6,7 @@ import {
   type CollaborationWorkspaceId,
   type Conversation
 } from "@work-shape/catalyst-core";
-import { and, asc, eq, ne, notExists } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, notExists, or } from "drizzle-orm";
 import { type PostgresConnection, type PostgresTransaction } from "./postgres-database";
 import { conversationFields } from "./postgres-conversation-fields";
 import { mapConversation } from "./rows";
@@ -276,9 +276,7 @@ async function markLockedConversationDeleted(
       )
     );
   // What its previews reported is diagnostics of the conversation and goes with it.
-  // So are the capture requests of its runs (PREVIEW-SEE-1); their pictures are artifacts of
-  // the conversation and go with those.
-  for (const reports of [previewViewerReports, previewReports, previewCaptures]) {
+  for (const reports of [previewViewerReports, previewReports]) {
     await tx
       .delete(reports)
       .where(
@@ -288,6 +286,19 @@ async function markLockedConversationDeleted(
         )
       );
   }
+  // So do the capture requests of its runs (PREVIEW-SEE-1), and their pictures are artifacts of
+  // the conversation that go with those. A request a browser answered with a picture stays
+  // until the requests are pruned: it holds ids only, and it is what ends the addresses the
+  // picture may show of an App, which outlives the conversation.
+  await tx
+    .delete(previewCaptures)
+    .where(
+      and(
+        eq(previewCaptures.clientInstanceId, input.clientInstanceId),
+        eq(previewCaptures.conversationId, input.conversationId),
+        or(ne(previewCaptures.status, "captured"), isNotNull(previewCaptures.serverRequest))
+      )
+    );
   const [row] = await tx
     .update(conversations)
     .set({

@@ -723,6 +723,8 @@ export interface AppAddress extends PageAddressState<AppPreviewResponse> {
   /** Why there is no address, once the instance refused or the asking failed. */
   problem: AppPreviewProblem | undefined;
   again(): void;
+  /** The instance ended the address the frame holds: a new one is asked for at once. */
+  replace(): void;
 }
 
 /**
@@ -738,7 +740,7 @@ export function useAppAddress(app: string, mode: AppMode, turn = 0): AppAddress 
     failed: false
   });
   const [problem, setProblem] = useState<AppPreviewProblem>();
-  const keeper = useRef<{ again: () => void }>(undefined);
+  const keeper = useRef<{ again: () => void; replace: () => void }>(undefined);
   useEffect(() => {
     setState({ gone: false, failed: false });
     setProblem(undefined);
@@ -760,5 +762,6 @@ export function useAppAddress(app: string, mode: AppMode, turn = 0): AppAddress 
     return kept.stop;
   }, [app, client, mode, turn]);
   const again = useCallback(() => keeper.current?.again(), []);
-  return { ...state, problem: state.gone || state.failed ? problem : undefined, again };
+  const replace = useCallback(() => keeper.current?.replace(), []);
+  return { ...state, problem: state.gone || state.failed ? problem : undefined, again, replace };
 }

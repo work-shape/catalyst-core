@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, inArray, isNull, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, isNotNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   asManagedArtifactId,
   serverPreviewCaptureJob,
@@ -282,6 +283,51 @@ export async function getPreviewCapture(
       };
     }
     return { status: "refused", code: refusalOf(row.code) };
+  } catch {
+    throw withoutValues("read");
+  }
+}
+
+/** A file set of the same Page or App as the one an address serves. */
+const servedFileSets = alias(fileSets, "served_file_sets");
+
+/**
+ * Longer than a request waits for its answer. A picture stored after `since` was asked for at
+ * most this long before it, which lets the read use the index on person and request time.
+ */
+const ASKED_BEFORE_ANSWER_MS = 10 * 60 * 1000;
+
+export async function previewPicturedSince(
+  db: PostgresConnection,
+  input: Input<"previewPicturedSince">
+): Promise<boolean> {
+  const since = new Date(input.since);
+  try {
+    const [row] = await db
+      .select({ id: previewCaptures.id })
+      .from(previewCaptures)
+      .innerJoin(fileSets, eq(fileSets.id, previewCaptures.fileSetId))
+      .innerJoin(
+        servedFileSets,
+        and(
+          eq(servedFileSets.ownerKind, fileSets.ownerKind),
+          eq(servedFileSets.ownerId, fileSets.ownerId)
+        )
+      )
+      .where(
+        and(
+          eq(previewCaptures.clientInstanceId, input.clientInstanceId),
+          eq(previewCaptures.userId, input.userId),
+          eq(previewCaptures.status, "captured"),
+          isNull(previewCaptures.serverRequest),
+          gt(previewCaptures.requestedAt, new Date(since.getTime() - ASKED_BEFORE_ANSWER_MS)),
+          gte(previewCaptures.answeredAt, since),
+          eq(servedFileSets.clientInstanceId, input.clientInstanceId),
+          eq(servedFileSets.id, input.fileSetId)
+        )
+      )
+      .limit(1);
+    return row !== undefined;
   } catch {
     throw withoutValues("read");
   }

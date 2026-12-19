@@ -1,4 +1,5 @@
 import { captureAddressActive } from "../apps/server-preview-captures";
+import { addressShownInPicture } from "../apps/preview-captures";
 import { randomUUID } from "node:crypto";
 import { apiOperations } from "@work-shape/catalyst-api-contract";
 import {
@@ -20,12 +21,12 @@ import {
 } from "@work-shape/catalyst-core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
-  APP_CONTENT_TOKEN_TTL_SECONDS,
   appContentCacheControl,
   appContentDestinationAllowed,
   appContentHeaders,
   appContentPath,
   appContentView,
+  browserFrameClaims,
   checkAppContentToken,
   composePageShell,
   createAppContentViewerChecks,
@@ -207,13 +208,14 @@ export function registerPageRoutes(route: Route, options: ResolvedChatServerOpti
   route(apiOperations["pages.preview"], async ({ user, params, body, reply }) => {
     const page = await requirePage(params, user);
     const fileSet = await requireFileSet(page.id, body.fileSetId);
-    const expiresAt = Math.floor(Date.now() / 1000) + APP_CONTENT_TOKEN_TTL_SECONDS;
+    const { expiresAt, issuedAt } = browserFrameClaims(Date.now());
     const pageSessionId = randomUUID();
     const token = mintAppContentToken(contentKey(), options.clientInstanceId, {
       fileSetId: fileSet.id,
       viewerId: getSubjectUserId(user),
       pageSessionId,
-      expiresAt
+      expiresAt,
+      issuedAt
     });
     // What the frame holds back of the hosts the Page lists, and which of them the caller may
     // allow for their own view: a Page is the caller's own draft, never reviewed.
@@ -263,6 +265,9 @@ export function registerPageRoutes(route: Route, options: ResolvedChatServerOpti
     }
     const capture = checked.claims.pageSessionId.startsWith("capture:");
     if (!(await captureAddressActive(options, checked.claims)))
+      throw contentRefusal("token_expired");
+    // A picture of the preview may show the address to everyone who reads the conversation.
+    if (!capture && (await addressShownInPicture(options, checked.claims)))
       throw contentRefusal("token_expired");
     const fileSet = await options.stores.pages.getServedFileSet({
       clientInstanceId: options.clientInstanceId,
