@@ -450,19 +450,25 @@ describe("answering the instance's requests", () => {
   });
 
   // The instance ends the frame's address with a stored picture (PREVIEW-SEE-1).
-  it("tells the frame its address ended after each picture it sent, also when sending failed", async () => {
+  it("tells the frame its address ended after each picture the instance took, also when sending failed", async () => {
     const ended: string[] = [];
-    const target = (fileSetId: string, capture: FrameCapture, fails = false) =>
+    const target = (
+      fileSetId: string,
+      capture: FrameCapture,
+      answered: () => Promise<unknown> = () => Promise.resolve({ accepted: true })
+    ) =>
       registerPreviewCaptureTarget({
         conversationId: "conv-1",
         fileSetId,
         capture: () => Promise.resolve(capture),
-        answer: () => (fails ? Promise.reject(new Error("offline")) : Promise.resolve()),
+        answer: answered,
         ended: () => ended.push(fileSetId)
       });
     const unregister = [
       target("fset-sent", picture),
-      target("fset-failed", picture, true),
+      target("fset-failed", picture, () => Promise.reject(new Error("offline"))),
+      // The instance did not take it: no picture was stored, the frame keeps its address.
+      target("fset-not-taken", picture, () => Promise.resolve({ accepted: false })),
       target("fset-unavailable", { unavailable: true })
     ];
     const client = {
@@ -473,7 +479,8 @@ describe("answering the instance's requests", () => {
               captures: [
                 { id: "pcap-1", fileSetId: "fset-sent" },
                 { id: "pcap-2", fileSetId: "fset-failed" },
-                { id: "pcap-3", fileSetId: "fset-unavailable" }
+                { id: "pcap-3", fileSetId: "fset-not-taken" },
+                { id: "pcap-4", fileSetId: "fset-unavailable" }
               ]
             })
         }
