@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   asClientInstanceId,
   CHAT_INPUT_EVENT,
@@ -204,7 +204,19 @@ describe("the guardrails at message.before_send", () => {
   // Fails without the change: a hit could name no field and counted nothing.
   it("keep the rule, the message id, the field and a count, never the text, and list none", async () => {
     const f = await floor();
-    await f.runner.answer(message(`Karten: ${CARD} und ${CARD}`), context);
+    // Every id made here holds "4111", as a random one now and then does.
+    let made = 0;
+    const ids = vi
+      .spyOn(globalThis.crypto, "randomUUID")
+      .mockImplementation(
+        () => `${(made++).toString(16).padStart(8, "0")}-4111-4111-8111-411141114111`
+      );
+    try {
+      await f.runner.answer(message(`Karten: ${CARD} und ${CARD}`), context);
+    } finally {
+      ids.mockRestore();
+    }
+    expect(made).toBeGreaterThan(0);
     const rows = await withTestSql(
       (sql) =>
         sql`SELECT * FROM guardrail_hits WHERE client_instance_id = ${instance} AND guardrail_name = 'chat-card-numbers'`
@@ -219,7 +231,8 @@ describe("the guardrails at message.before_send", () => {
         match_count: 2
       })
     ]);
-    expect(JSON.stringify(rows)).not.toContain("4111");
+    // No part of the card number is kept. The row's own id is random and can hold "4111".
+    expect(JSON.stringify(rows.map(({ id: _id, ...row }) => row))).not.toContain("4111");
     // Hits on chat messages are counted by rule, never listed.
     expect(
       await f.stores.guardrails.listHits({
