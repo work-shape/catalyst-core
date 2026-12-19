@@ -66,6 +66,23 @@ function availableThroughMembership(
   )))`;
 }
 
+/** Every Shared Workspace of the instance, for a holder whose own record says nothing more. */
+async function sharedWorkspaceIds(
+  db: PostgresConnection,
+  clientInstanceId: string
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: collaborationWorkspaces.id })
+    .from(collaborationWorkspaces)
+    .where(
+      and(
+        eq(collaborationWorkspaces.clientInstanceId, clientInstanceId),
+        eq(collaborationWorkspaces.kind, "shared")
+      )
+    );
+  return rows.map((row) => row.id);
+}
+
 /**
  * `inTransaction` is true for the store of a transaction, the only one that holds a lock.
  * `personalBuilding`: every person may build in their own Personal Workspace, so a person's load
@@ -86,6 +103,17 @@ export function createPostgresAccessStore(
     },
 
     async loadPersistedAccess(input) {
+      // Where the holder's instance rights reach: every Shared Workspace and the holder's own
+      // Personal Workspace, never another person's, which is private even to an instance admin
+      // (ADR-0015). Read with the holder, keeping authorization at two statements per call. A
+      // service principal owns no Personal Workspace.
+      const reachRows = (ownPersonal: boolean) => sql<string[]>`coalesce((
+        select array_agg(reached.id) from collaboration_workspaces reached
+        where reached.client_instance_id = ${input.clientInstanceId}
+          and (reached.kind = 'shared'
+            or (${ownPersonal} and reached.kind = 'personal'
+              and reached.personal_user_id = ${input.holder.id}))
+      ), '{}'::text[])`;
       const scopeRows = sql<NonNullable<PersistedAccess["scopeAssignments"]>>`coalesce((
         select jsonb_agg(jsonb_build_object('dimension', a.dimension, 'holderKind', a.holder_kind,
           'holderId', a.holder_id, 'effect', a.effect, 'values', a.values))
@@ -93,7 +121,7 @@ export function createPostgresAccessStore(
           and ((a.holder_kind = ${input.holder.kind} and a.holder_id = ${input.holder.id})
             or (${input.holder.kind === "user"} and a.holder_kind = 'group' and a.holder_id in (select jsonb_array_elements_text(u.groups) from product_users u where u.client_instance_id = ${input.clientInstanceId} and u.id = ${input.holder.id})))
       ), '[]'::jsonb)`;
-      const [holder, grantRows, reached] = await Promise.all([
+      const [holder, grantRows] = await Promise.all([
         input.holder.kind === "user"
           ? db
               .select({
@@ -133,7 +161,8 @@ export function createPostgresAccessStore(
                       where own.client_instance_id = ${input.clientInstanceId}
                         and own.kind = 'personal' and own.personal_user_id = ${input.holder.id}
                       limit 1)`
-                  : sql<string | null>`null`
+                  : sql<string | null>`null`,
+                instanceReachWorkspaceIds: reachRows(true)
               })
               .from(productUsers)
               .where(
@@ -151,7 +180,8 @@ export function createPostgresAccessStore(
                 memberWorkspaceIds: sql<string[]>`'{}'::text[]`,
                 availableAssets: sql<NonNullable<PersistedAccess["availableAssets"]>>`'[]'::jsonb`,
                 storedRoleIds: sql<string[]>`'{}'::text[]`,
-                personalBuildWorkspaceId: sql<string | null>`null`
+                personalBuildWorkspaceId: sql<string | null>`null`,
+                instanceReachWorkspaceIds: reachRows(false)
               })
               .from(servicePrincipals)
               .where(
@@ -184,28 +214,6 @@ export function createPostgresAccessStore(
                   : undefined
               )
             )
-          ),
-        // Where the holder's instance rights reach: every Shared Workspace and the holder's own
-        // Personal Workspace. Another person's is private, even to an instance admin
-        // (ADR-0015). Read for every holder, also one without a record here; a service
-        // principal owns no Personal Workspace.
-        db
-          .select({ id: collaborationWorkspaces.id })
-          .from(collaborationWorkspaces)
-          .where(
-            and(
-              eq(collaborationWorkspaces.clientInstanceId, input.clientInstanceId),
-              input.holder.kind === "user"
-                ? or(
-                    eq(collaborationWorkspaces.kind, "shared"),
-                    // Named with its kind, so the partial index of Personal Workspaces serves it.
-                    and(
-                      eq(collaborationWorkspaces.kind, "personal"),
-                      eq(collaborationWorkspaces.personalUserId, input.holder.id)
-                    )
-                  )
-                : eq(collaborationWorkspaces.kind, "shared")
-            )
           )
       ]);
       return {
@@ -222,7 +230,10 @@ export function createPostgresAccessStore(
         availableAssets: holder[0]?.availableAssets ?? [],
         scopeAssignments: holder[0]?.scopeAssignments ?? [],
         storedRoleIds: holder[0]?.storedRoleIds ?? [],
-        instanceReachWorkspaceIds: reached.map((workspace) => workspace.id),
+        // A holder without a record owns no Personal Workspace: it reaches the Shared ones.
+        instanceReachWorkspaceIds:
+          holder[0]?.instanceReachWorkspaceIds ??
+          (await sharedWorkspaceIds(db, input.clientInstanceId)),
         ...(holder[0]?.personalBuildWorkspaceId
           ? { personalBuildWorkspaceId: holder[0].personalBuildWorkspaceId }
           : {})
