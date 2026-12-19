@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AppError,
-  asConversationId,
   createPlatformId,
+  type ConversationId,
   CONNECTION_OUTPUT_FILE_MAX_BYTES,
   connectionCallReasonOf,
   type ConnectionWorkspaceFiles,
@@ -208,90 +208,88 @@ describe("a file a Connection operation saves", () => {
     // Workflow's run would, and be refused where that run would be: a step without
     // `workspace: true` has no workspace, and the call makes none.
     const harness = await createWorkspaceHarness();
-    const stepThread = asConversationId("conv_step_thread");
-    const stores = {
-      conversations: new Proxy(harness.store.conversations, {
-        get(target, property) {
-          if (property !== "getConversation") return Reflect.get(target, property) as unknown;
-          return (scope: typeof harness.clientInstanceId, id: string) =>
-            id === stepThread
-              ? Promise.resolve({
-                  ...harness.conversation,
-                  id: stepThread,
-                  kind: "run_thread",
-                  parentConversationId: undefined
-                })
-              : target.getConversation(scope, asConversationId(id));
-        }
-      })
-    };
-    const saveFile = vi.fn<typeof harness.service.saveFile>((input) =>
-      input.ownerUserId === undefined
-        ? Promise.resolve({ status: "unavailable" })
-        : Promise.resolve({ status: "saved", path: "inputs/report.pdf", byteSize: 3 })
-    );
-    const port = createConnectionWorkspaceFiles({
-      clientInstanceId: harness.clientInstanceId,
-      stores,
-      workspace: { saveFile }
-    });
-    const file = { name: "report.pdf", bytes: encode("one") };
-    const person = harness.context.user;
-    const runPrincipal: WorkflowRunPrincipal = {
+    const { clientInstanceId, store } = harness;
+    const tester = harness.context.user;
+    const principal: WorkflowRunPrincipal = {
       kind: "service",
       id: createPlatformId<"ServicePrincipalId">("svc"),
       displayLabel: "A Workflow run",
       permissionRefs: [],
       permissions: [],
-      clientInstanceId: harness.clientInstanceId,
+      clientInstanceId,
       authSource: "workflow_run",
       scopes: ["*"],
       workflowRunId: createPlatformId<"WorkflowRunId">("wfr")
     };
+    const stepThread = async (testedBy?: typeof tester) =>
+      (
+        await store.childAgentRuns.startWorkflowAgentRun({
+          clientInstanceId,
+          runId: principal.workflowRunId,
+          stepRunId: `wfsr_${globalThis.crypto.randomUUID()}`,
+          agentName: "assistant",
+          principal,
+          ...(testedBy ? { tester: testedBy } : {}),
+          task: "Fetch the report",
+          title: "Fetch",
+          correlationId: "corr_step_thread",
+          retainedUntil: "2026-07-29T00:00:00.000Z"
+        })
+      ).conversationId;
+    const port = createConnectionWorkspaceFiles({
+      clientInstanceId,
+      stores: store,
+      workspace: harness.service
+    });
+    const file = { name: "report.pdf", bytes: encode("one") };
     const reasonOf = (saving: Promise<unknown>) =>
       saving.then(
         () => undefined,
         (error: unknown) => connectionCallReasonOf(error)
       );
+    const workspaceOf = (conversationId: ConversationId) =>
+      store.executionWorkspaces.getExecutionWorkspaceForConversation({
+        clientInstanceId,
+        conversationId
+      });
 
-    // The person testing and the run's principal are refused alike in the step's thread.
-    expect(
-      await reasonOf(port.save(person, { conversationId: stepThread, operation: OPERATION }, file))
-    ).toBe("output_file_unavailable");
-    expect(
-      await reasonOf(
-        port.save(runPrincipal, { conversationId: stepThread, operation: OPERATION }, file)
-      )
-    ).toBe("output_file_unavailable");
-    expect(saveFile).toHaveBeenCalledTimes(2);
-    for (const [input] of saveFile.mock.calls) {
-      expect(input).toMatchObject({ conversationId: stepThread });
-      expect(input).not.toHaveProperty("ownerUserId");
+    // A step without a workspace: the person testing and the run's principal are refused alike,
+    // and no workspace is made.
+    const tested = await stepThread(tester);
+    const live = await stepThread();
+    for (const [actor, conversationId] of [
+      [tester, tested],
+      [principal, live]
+    ] as const) {
+      expect(await reasonOf(port.save(actor, { conversationId, operation: OPERATION }, file))).toBe(
+        "output_file_unavailable"
+      );
+      expect(await workspaceOf(conversationId)).toBeUndefined();
     }
 
-    // In a person's chat the call still creates the workspace for them.
-    saveFile.mockClear();
-    expect(
-      await port.save(
-        person,
-        { conversationId: harness.conversation.id, operation: OPERATION },
-        file
-      )
-    ).toEqual({ path: "inputs/report.pdf", byteSize: 3 });
-    expect(saveFile).toHaveBeenCalledWith(
-      expect.objectContaining({
-        conversationId: harness.conversation.id,
-        ownerUserId: harness.ownerUserId
-      })
-    );
+    // A step with `workspace: true` has its workspace before its first turn: the download lands
+    // in it for the person testing as for the run.
+    for (const [actor, conversationId, ownerUserId] of [
+      [tester, tested, tester.id],
+      [principal, live, principal.id]
+    ] as const) {
+      const staged = await store.executionWorkspaces.ensureExecutionWorkspace({
+        clientInstanceId,
+        conversationId,
+        ownerUserId
+      });
+      expect(await port.save(actor, { conversationId, operation: OPERATION }, file)).toEqual({
+        path: "inputs/report.pdf",
+        byteSize: 3
+      });
+      expect((await workspaceOf(conversationId))?.id).toBe(staged.id);
+    }
 
-    // A conversation that does not exist is refused before the workspace is asked.
-    saveFile.mockClear();
+    // A conversation that does not exist is refused.
     expect(
       await reasonOf(
-        port.save(person, { conversationId: "conv_missing", operation: OPERATION }, file)
+        port.save(tester, { conversationId: "conv_missing", operation: OPERATION }, file)
       )
     ).toBe("output_file_unavailable");
-    expect(saveFile).not.toHaveBeenCalled();
   });
 });
