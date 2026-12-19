@@ -18,7 +18,6 @@ describe("owner reach through the assembled API", () => {
   async function setup() {
     const world = await start(true, undefined, auth, undefined, true, true);
     const admin = await person(world, "admin", ["user", "admin", "superadmin"]);
-    const owner = await person(world, "owner", ["user"]);
     await seed(world, "agent", agent("default"));
     await applyAtCurrentRevisions(world.stores.configAssets, {
       clientInstanceId,
@@ -33,9 +32,13 @@ describe("owner reach through the assembled API", () => {
       });
     const team = await shared("Team");
     const other = await shared("Other team");
+    // The administrator who calls, a member of Team, who may make agents there. The Personal
+    // Workspace is the administrator's own: another person's is private to an admin too
+    // (ADR-0015), so only its owner reaches its assets, and the owner check is theirs to pass.
+    const caller = asUserId((await world.api.call("me.get", {})).json<{ id: string }>().id);
     const personal = await world.stores.workspaces.ensurePersonalWorkspace({
       clientInstanceId,
-      userId: asUserId(owner.id)
+      userId: caller
     });
     const mine: AssetScope = { kind: "workspace", workspaceId: personal.id };
     // A person's own agent with their own skill, Knowledge Base, store and a subagent.
@@ -52,8 +55,6 @@ describe("owner reach through the assembled API", () => {
       }),
       mine
     );
-    // The administrator who calls, a member of Team, who may make agents there.
-    const caller = asUserId((await world.api.call("me.get", {})).json<{ id: string }>().id);
     const membership = { clientInstanceId, collaborationWorkspaceId: team.id, userId: caller };
     if (!(await world.stores.workspaces.getMembership(membership)))
       await world.stores.workspaces.addMembership({ ...membership, role: "member" });

@@ -304,6 +304,13 @@ export interface PersistedAccess {
    * that one workspace owns.
    */
   personalBuildWorkspaceId?: string;
+  /**
+   * Every Personal Workspace of the instance but the holder's own. A Personal Workspace is
+   * private, even to instance admins (ADR-0015), so what the holder may do on the whole
+   * instance reaches none of these (`sealsInstanceAllows`). Absent, a resource inside any
+   * workspace counts as one of them: a store that does not say is closed, never open.
+   */
+  otherPersonalWorkspaceIds?: readonly string[];
 }
 
 export interface AccessStore {
@@ -713,9 +720,12 @@ function evaluateAccessEntries(
     return refused ?? allowed ?? { allowed: false, reason: "no_grant" };
   }
   if (isPlatformAction(input.action)) {
-    const ownerBound = ownerBoundDecision(input, granting);
+    const held = sealsInstanceAllows(input)
+      ? granting.filter((entry) => entry.scopeKind !== "instance" || entry.effect === "deny")
+      : granting;
+    const ownerBound = ownerBoundDecision(input, held);
     if (ownerBound !== undefined) return ownerBound;
-    const decision = evaluateRegisteredAction(granting, input.action, input.resource);
+    const decision = evaluateRegisteredAction(held, input.action, input.resource);
     const availability = input.resource?.appAvailability;
     if (input.action === "app.use" && availability) {
       // Availability narrows every use, including a direct asset grant. Explicit denies still
@@ -724,8 +734,7 @@ function evaluateAccessEntries(
       if (availability.audience === "self") {
         return input.holder.kind === "user" &&
           availability.userId === input.holder.id &&
-          (decision.allowed ||
-            evaluateRegisteredAction(granting, "app.write", input.resource).allowed)
+          (decision.allowed || evaluateRegisteredAction(held, "app.write", input.resource).allowed)
           ? { allowed: true, source: "membership" }
           : { allowed: false, reason: "no_grant" };
       }
@@ -736,6 +745,20 @@ function evaluateAccessEntries(
     return decision;
   }
   return { allowed: false, reason: "unknown_action" };
+}
+
+/**
+ * Whether the resource lies in another person's Personal Workspace, where what the holder holds
+ * on the whole instance gives nothing: a Personal Workspace is private, even to instance admins
+ * (ADR-0015). Without the list a store loaded, every workspace counts as one. Deciding a held
+ * request (`*.approve`) is left as it was: its preview shows no content to who may not read it,
+ * and the held call runs with its caller's rights.
+ */
+function sealsInstanceAllows(input: AccessEvaluationInput): boolean {
+  const workspaceId = input.resource?.workspaceId;
+  if (workspaceId === undefined || input.action.endsWith(".approve")) return false;
+  const others = input.persisted.otherPersonalWorkspaceIds;
+  return others === undefined || others.includes(workspaceId);
 }
 
 /**
@@ -869,7 +892,7 @@ export function createAuthorizer(accessStore?: AccessStore): Authorizer {
             holder: { kind: holder.kind, id: holder.id },
             ...(scope ? { workspaceId: scope.workspaceId } : {})
           })
-        : { holderActive: true, grants: [] };
+        : { holderActive: true, grants: [], otherPersonalWorkspaceIds: [] };
       return createActorAccess(
         holder,
         persisted,

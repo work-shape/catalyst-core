@@ -130,7 +130,30 @@ async function own(
   const assetId = await t.assetId(kind, name);
   for (const verb of ["read", "write"])
     if (!(await held(t, `${kind}.${verb}`, assetId)))
-      await t.grant(t.kai.id, `${kind}.${verb}`, { assetId });
+      await storedGrant(t, t.kai.id, `${kind}.${verb}`, assetId);
+}
+
+/**
+ * A row on an asset of a Personal Workspace, written to the store: no admin may give one, as
+ * another person's Personal Workspace is private to them too (ADR-0015).
+ */
+async function storedGrant(
+  t: AccessInstance,
+  holderId: string,
+  action: string,
+  assetId: string
+): Promise<string> {
+  const row = await t.stores.access.createGrant({
+    clientInstanceId,
+    holderKind: "user",
+    holderId,
+    action,
+    effect: "allow",
+    scopeKind: "asset",
+    scopeId: assetId,
+    grantedBy: asUserId(t.root.id)
+  });
+  return row.id;
 }
 
 async function held(t: AccessInstance, action: string, assetId: string) {
@@ -485,7 +508,9 @@ describe("who may move an asset out of its place", () => {
         {},
         check
       );
-      expect(refusalOf(response)).toMatchObject({ status: 403, reason: "move_not_owner" });
+      // Another person's Personal Workspace is private to an admin too (ADR-0015): the admin
+      // may not even write the agent, so the move is refused before its owner is asked.
+      expect(refusalOf(response)).toMatchObject({ status: 403, reason: "no_grant" });
     }
     expect(await scopeOf(t, "agent", "kai-agent")).toEqual({
       kind: "workspace",
@@ -503,7 +528,7 @@ describe("who may move an asset out of its place", () => {
         await t.grant(t.lena.id, action, { workspaceId: team });
       const agentId = await t.assetId("agent", "kai-agent");
       for (const action of ["agent.read", "agent.write"])
-        await t.grant(t.lena.id, action, { assetId: agentId });
+        await storedGrant(t, t.lena.id, action, agentId);
       const response = await move(t, t.lena.id, "agent", "kai-agent", mine, toTeam(team));
       expect(refusalOf(response)).toMatchObject({ status: 403, reason: "move_not_owner" });
       expect(await scopeOf(t, "skill", "kai-skill")).toEqual({
@@ -665,9 +690,9 @@ describe("edit rights follow the new place", () => {
     await own(t, mine, "agent", "kai-agent");
     const agentId = await t.assetId("agent", "kai-agent");
     // Lena is no member of the team; the admin is.
-    const lenaReads = await t.grant(t.lena.id, "agent.read", { assetId: agentId });
-    const lenaWrites = await t.grant(t.lena.id, "agent.write", { assetId: agentId });
-    const adminReads = await t.grant(t.admin.id, "agent.read", { assetId: agentId });
+    const lenaReads = await storedGrant(t, t.lena.id, "agent.read", agentId);
+    const lenaWrites = await storedGrant(t, t.lena.id, "agent.write", agentId);
+    const adminReads = await storedGrant(t, t.admin.id, "agent.read", agentId);
     const check = await move(t, t.kai.id, "agent", "kai-agent", mine, toTeam(team), {}, true);
     // Kai's own write, Lena's write and Lena's read go; Kai's and the admin's reads stay.
     expect(check.json()).toMatchObject({
