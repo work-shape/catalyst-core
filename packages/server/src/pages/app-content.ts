@@ -24,7 +24,10 @@ import { PREVIEW_CAPTURE_SOURCE } from "./preview-capture-source";
 // and reads the conversation the Page belongs to. That is asked again for every token every
 // `APP_CONTENT_VIEWER_CHECK_SECONDS`, so an address stops serving at most that long after its
 // viewer lost access. While the viewer keeps access the address serves whoever holds it: it is
-// not bound to the viewer's sign-in session, and signing out does not end it early.
+// not bound to the viewer's sign-in session, and signing out does not end it early. A picture
+// of a preview can show an address to everyone who reads the conversation, so every address
+// the viewer was given of the pictured Page or App before the picture was stored ends with it,
+// at once and not after the viewer check's window (`addressShownInPicture`).
 
 /**
  * How long an address a frame was given stays valid, for anyone who holds it. A frame that
@@ -55,6 +58,11 @@ export interface AppContentClaims {
   pageSessionId: string;
   /** Seconds since the epoch. */
   expiresAt: number;
+  /**
+   * When the address was minted, in milliseconds since the epoch. An address minted before it
+   * was signed in has none and counts as minted a lifetime before it expires.
+   */
+  issuedAt?: number;
   /**
    * Which view of an App the address was asked for. The draft and the published revision can
    * be one file set, right after a publish or a discarded draft, so the file set alone does not
@@ -91,6 +99,7 @@ const payloadSchema = z
     u: z.string().min(1),
     s: z.string().min(1),
     e: z.number().int().positive(),
+    i: z.number().int().positive().optional(),
     m: z.enum(APP_MODES).optional()
   })
   .strict();
@@ -110,6 +119,7 @@ export function mintAppContentToken(
       u: claims.viewerId,
       s: claims.pageSessionId,
       e: claims.expiresAt,
+      ...(claims.issuedAt === undefined ? {} : { i: claims.issuedAt }),
       ...(claims.mode === undefined ? {} : { m: claims.mode })
     })
   ).toString("base64url");
@@ -155,9 +165,26 @@ export function checkAppContentToken(
       viewerId: parsed.data.u,
       pageSessionId: parsed.data.s,
       expiresAt: parsed.data.e,
+      ...(parsed.data.i === undefined ? {} : { issuedAt: parsed.data.i }),
       ...(parsed.data.m === undefined ? {} : { mode: parsed.data.m })
     }
   };
+}
+
+/**
+ * The claims of a new address of a frame in the viewer's browser: valid for a lifetime from
+ * `now`, and minted at `now`, which a later picture of the preview is compared with.
+ */
+export function browserFrameClaims(now: number): Pick<AppContentClaims, "expiresAt" | "issuedAt"> {
+  return { expiresAt: Math.floor(now / 1000) + APP_CONTENT_TOKEN_TTL_SECONDS, issuedAt: now };
+}
+
+/**
+ * When an address was minted. One minted before addresses held the moment counts as minted a
+ * lifetime before it expires, which is never later than it was.
+ */
+export function appContentIssuedAt(claims: Pick<AppContentClaims, "expiresAt" | "issuedAt">) {
+  return claims.issuedAt ?? (claims.expiresAt - APP_CONTENT_TOKEN_TTL_SECONDS) * 1000;
 }
 
 function mac(

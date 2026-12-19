@@ -133,6 +133,7 @@ describe("a preview that stays open", () => {
       state: () => state,
       shown: () => state.shown?.url,
       again: kept.again,
+      replace: kept.replace,
       stop: kept.stop,
       comeIntoView: () => visible.forEach((listener) => listener()),
       listening: () => visible.size
@@ -206,6 +207,39 @@ describe("a preview that stays open", () => {
     expect(preview.shown()).toContain("token-4");
     // Each change of the frame was told once.
     expect(preview.told()).toBe(4);
+    preview.stop();
+  });
+
+  // A picture of the preview ends the addresses the person held of it (PREVIEW-SEE-1).
+  it("moves the frame to a new address at once when the instance ended the one it holds", async () => {
+    const preview = watch((call) => addressOf(`token-${call}`));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(preview.shown()).toContain("token-1");
+
+    preview.replace();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(preview.calls()).toBe(2);
+    expect(preview.shown()).toContain("token-2");
+    // The new address is renewed a lifetime after it was asked for, once.
+    await vi.advanceTimersByTimeAsync(RENEWAL_MS - 1);
+    expect(preview.calls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(preview.calls()).toBe(3);
+    preview.stop();
+  });
+
+  it("never shows an address asked for before the instance ended them", async () => {
+    const renewal = slow();
+    const preview = watch((call) => (call === 2 ? renewal.promise : addressOf(`token-${call}`)));
+    await vi.advanceTimersByTimeAsync(RENEWAL_MS);
+    expect(preview.calls()).toBe(2);
+
+    // The renewal is on its way when the picture is stored: its answer was minted before.
+    preview.replace();
+    renewal.resolve(addressOf("token-2"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(preview.calls()).toBe(3);
+    expect(preview.shown()).toContain("token-3");
     preview.stop();
   });
 

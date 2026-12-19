@@ -19,11 +19,7 @@ import {
   type Page
 } from "@work-shape/catalyst-core";
 import { accessResource, decide, readsAssetDraft, type AssetCall } from "../assets/asset-access";
-import {
-  APP_CONTENT_TOKEN_TTL_SECONDS,
-  appContentPath,
-  mintAppContentToken
-} from "../pages/app-content";
+import { appContentPath, browserFrameClaims, mintAppContentToken } from "../pages/app-content";
 import type { WorkflowAssetKind } from "../asset-kinds/shared";
 import { requireAssetKindModuleOn } from "../assets/asset-write-rules";
 import { AssetWorkflow } from "../assets/asset-service";
@@ -527,13 +523,14 @@ export class AppWorkflow {
             targets: policyTargets
           })
         : undefined;
-    const expiresAt = Math.floor(Date.now() / 1000) + APP_CONTENT_TOKEN_TTL_SECONDS;
+    const { expiresAt, issuedAt } = browserFrameClaims(Date.now());
     const pageSessionId = randomUUID();
     const token = mintAppContentToken(contentKey, this.options.clientInstanceId, {
       fileSetId: fileSet.id,
       viewerId: getSubjectUserId(caller.user),
       pageSessionId,
       expiresAt,
+      issuedAt,
       // Signed into the address: a call the frame makes is decided by the view that was asked
       // for, whichever revisions share this file set.
       mode: input.mode

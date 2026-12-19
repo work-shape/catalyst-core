@@ -171,6 +171,8 @@ describe("the file sets of a Page", () => {
       "listPages",
       "mutateAppUserStorage",
       "pendingPreviewCaptures",
+      // Reads whether a picture of a Page or App was stored, which ends its earlier addresses.
+      "previewPicturedSince",
       "previewViewedSince",
       "prunePreviewReports",
       "putPreviewReport",

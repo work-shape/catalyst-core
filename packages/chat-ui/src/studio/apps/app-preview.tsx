@@ -104,6 +104,7 @@ export function AppPreview({
         route={route}
         address={shown}
         offersFeedback={mode === "published"}
+        onAddressEnded={address.replace}
       />
     );
   }

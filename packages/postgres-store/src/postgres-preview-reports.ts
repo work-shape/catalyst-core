@@ -207,8 +207,9 @@ export async function prunePreviewReports(
       )
     )
     .returning({ fileSetId: previewReports.fileSetId });
-  // The capture requests of a run (PREVIEW-SEE-1) count limits of an hour at most; their
-  // pictures stay with their conversation.
+  // The capture requests of a run (PREVIEW-SEE-1) count limits of an hour and end the
+  // addresses of a pictured preview, which live an hour; their pictures stay with their
+  // conversation.
   const captures = await prunePreviewCaptures(db, {
     clientInstanceId: input.clientInstanceId,
     before

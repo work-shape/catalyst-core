@@ -20,6 +20,7 @@ import { ConversationWorkflow } from "../conversations/conversation-service";
 import type { ResolvedChatServerOptions } from "../types";
 import type { AppActionCalls, FrameSessionProof } from "./action-call";
 import { frameConversation } from "./preview-reports";
+import { appContentIssuedAt, type AppContentClaims } from "../pages/app-content";
 
 // A picture of a preview, taken on a run's request (PREVIEW-SEE-1). The run asks the browser of
 // the person whose turn it serves; the interface of that person learns of the request when it
@@ -34,6 +35,26 @@ import { frameConversation } from "./preview-reports";
 //
 // The picture is an artifact of the conversation, kept under its retention and removed with it.
 // It is no governance event: no audit event, Operation Run or log line holds it or its request.
+
+/**
+ * Whether a picture may show this address of a frame. The picture is drawn in the Page's own
+ * realm, so the Page can write into it any address it can read: its own, or one another frame
+ * of the same person left in the App's storage. An address therefore ends once the viewer's
+ * browser stored a picture of any revision of the same Page or App after it was minted. Asked
+ * at every request, so it holds from the moment the picture is stored, before anyone can read
+ * it; the interface opens the frame again on a new address.
+ */
+export function addressShownInPicture(
+  options: Pick<ResolvedChatServerOptions, "clientInstanceId" | "stores">,
+  claims: AppContentClaims
+): Promise<boolean> {
+  return options.stores.pages.previewPicturedSince({
+    clientInstanceId: options.clientInstanceId,
+    userId: asUserId(claims.viewerId),
+    fileSetId: claims.fileSetId,
+    since: new Date(appContentIssuedAt(claims)).toISOString()
+  });
+}
 
 /** How long after the request an answer is taken: the run's wait, and time to store it. */
 const ANSWER_WINDOW_MS = PREVIEW_CAPTURE_WAIT_MS + 5_000;

@@ -492,6 +492,17 @@ export interface PagesStore {
     clientInstanceId: ClientInstanceId;
     id: string;
   }): Promise<PreviewCaptureState | undefined>;
+  /**
+   * Whether the person's browser gave a picture of the Page or App `fileSetId` is a revision of,
+   * of any of its revisions, that was stored at or after `since`. Kept until the requests are
+   * pruned, also after the conversation the picture was taken in is deleted.
+   */
+  previewPicturedSince(input: {
+    clientInstanceId: ClientInstanceId;
+    userId: UserId;
+    fileSetId: FileSetId;
+    since: string;
+  }): Promise<boolean>;
 
   getServerPreviewCapture(input: {
     clientInstanceId: ClientInstanceId;
