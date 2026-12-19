@@ -183,8 +183,7 @@ export function createConnectionConversationFiles(
  * workspace where there is none yet. A Workflow agent step's thread uses only the workspace the
  * step has with `workspace: true`, whoever calls: a run's service principal, or in a test run
  * the person testing, so a test run saves where the published Workflow's run would and refuses
- * where it would. A service principal never creates one. The record names the operation as
- * its source.
+ * where it would. The record names the operation as its source.
  */
 export function createConnectionWorkspaceFiles(input: {
   clientInstanceId: ClientInstanceId;
@@ -194,13 +193,16 @@ export function createConnectionWorkspaceFiles(input: {
   return {
     async save(actor, ref, file) {
       const conversationId = asConversationId(ref.conversationId);
+      // `getConversation` reads no Workflow agent step's thread: it, like a conversation that
+      // does not exist, is only looked up in the workspace store, which knows its run.
       const conversation = await input.stores.conversations.getConversation(
         input.clientInstanceId,
         conversationId
       );
-      if (!conversation) throw connectionCallError("output_file_unavailable");
       const createsWorkspace =
-        !isAuthenticatedServicePrincipal(actor) && !isWorkflowStepThread(conversation);
+        conversation !== undefined &&
+        !isWorkflowStepThread(conversation) &&
+        !isAuthenticatedServicePrincipal(actor);
       const saved = await input.workspace.saveFile({
         clientInstanceId: input.clientInstanceId,
         conversationId,
