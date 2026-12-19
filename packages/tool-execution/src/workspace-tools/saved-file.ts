@@ -32,8 +32,9 @@ export interface SaveWorkspaceFileInput {
   /** A subagent's thread saves into its root's workspace, as its workspace tools do. */
   conversationId: ConversationId;
   /**
-   * The person a missing workspace is created for. Without one (a service principal) only a
-   * workspace that exists is used, such as a Workflow agent step's with `workspace: true`.
+   * The person a missing workspace is created for. Without one only a workspace that exists is
+   * used: a service principal's call, and any call in a Workflow agent step's thread, whose
+   * workspace is the step's with `workspace: true`.
    */
   ownerUserId?: string;
   /** What the file's record names as its source. */

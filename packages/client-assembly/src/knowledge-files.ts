@@ -17,12 +17,21 @@ import {
   type ClientInstanceId,
   type ConnectionConversationAttachments,
   type ConnectionConversationFiles,
+  type Conversation,
   type ConversationAttachment,
   type ConnectionWorkspaceFiles,
   type KnowledgeFiles,
   type ObjectStorage,
   type PlatformStores
 } from "@work-shape/catalyst-core";
+
+/**
+ * The thread of a Workflow agent step: a run thread with no root chat. Its execution workspace
+ * is the one the step has with `workspace: true`, and no call creates one in it.
+ */
+function isWorkflowStepThread(conversation: Pick<Conversation, "kind" | "parentConversationId">) {
+  return conversation.kind === "run_thread" && !conversation.parentConversationId;
+}
 
 interface ConversationFileParts {
   clientInstanceId: ClientInstanceId;
@@ -140,8 +149,7 @@ export function createConnectionConversationFiles(
       }
       if (!input.workspace) return undefined;
       if (isAuthenticatedServicePrincipal(actor)) {
-        // Only the thread of a Workflow agent step, which has no root chat.
-        if (conversation.kind !== "run_thread" || rootId) return undefined;
+        if (!isWorkflowStepThread(conversation)) return undefined;
       } else if (rootId) {
         try {
           await requireConversationAccess(input, asConversationId(rootId), actor);
@@ -171,20 +179,32 @@ export function createConnectionConversationFiles(
 /**
  * Where a Connection operation that `producesFiles` saves: the execution workspace of the
  * conversation the agent's call is made in, through the store path `web_download` takes. A
- * subagent's thread saves into its root's workspace. A person's call creates the workspace
- * where there is none yet; a service principal's call uses only one that exists, such as a
- * Workflow agent step's with `workspace: true`. The record names the operation as its source.
+ * subagent's thread saves into its root's workspace. A person's call in a chat creates the
+ * workspace where there is none yet. A Workflow agent step's thread uses only the workspace the
+ * step has with `workspace: true`, whoever calls: a run's service principal, or in a test run
+ * the person testing, so a test run saves where the published Workflow's run would and refuses
+ * where it would. A service principal never creates one. The record names the operation as
+ * its source.
  */
 export function createConnectionWorkspaceFiles(input: {
   clientInstanceId: ClientInstanceId;
+  stores: Pick<PlatformStores, "conversations">;
   workspace: Pick<WorkspaceCommandService, "saveFile">;
 }): ConnectionWorkspaceFiles {
   return {
     async save(actor, ref, file) {
+      const conversationId = asConversationId(ref.conversationId);
+      const conversation = await input.stores.conversations.getConversation(
+        input.clientInstanceId,
+        conversationId
+      );
+      if (!conversation) throw connectionCallError("output_file_unavailable");
+      const createsWorkspace =
+        !isAuthenticatedServicePrincipal(actor) && !isWorkflowStepThread(conversation);
       const saved = await input.workspace.saveFile({
         clientInstanceId: input.clientInstanceId,
-        conversationId: asConversationId(ref.conversationId),
-        ...(isAuthenticatedServicePrincipal(actor) ? {} : { ownerUserId: getSubjectUserId(actor) }),
+        conversationId,
+        ...(createsWorkspace ? { ownerUserId: getSubjectUserId(actor) } : {}),
         source: ref.operation,
         name: file.name,
         ...(file.mediaType === undefined ? {} : { mediaType: file.mediaType }),
@@ -237,10 +257,7 @@ export function createConnectionConversationAttachments(input: {
           : conversation.id
       );
       if (isAuthenticatedServicePrincipal(actor)) {
-        // Only the thread of a Workflow agent step, which has no root chat.
-        if (conversation.kind !== "run_thread" || conversation.parentConversationId) {
-          throw unavailable();
-        }
+        if (!isWorkflowStepThread(conversation)) throw unavailable();
       } else {
         try {
           await requireConversationAccess({ clientInstanceId, stores }, rootId, actor);
