@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createToolAssetKind } from "@work-shape/catalyst-client-assembly";
+import {
+  OUTSIDE_SCHEMA_MAX_PATTERNS,
+  OUTSIDE_SCHEMA_PATTERN_MAX_CHARS
+} from "@work-shape/catalyst-connections";
 import { clientInstanceId, setupAccessInstance } from "./support/access-instance";
 
 // Tools as assets through the asset operations (TOOL-1): a draft until publish, the rights of
@@ -91,6 +95,41 @@ describe("tools as assets", () => {
       payload: { config: { ...tool("runner"), run: "rm -rf /" } }
     });
     expect(withCode.statusCode).toBe(422);
+  });
+
+  it("hold the input schema to the bounds of a schema an outside system wrote", async () => {
+    const t = await setup();
+    // Every `pattern` is a regular expression a call's input runs through.
+    const patterns = (count: number, length = 3) => ({
+      type: "object",
+      properties: Object.fromEntries(
+        Array.from({ length: count }, (_unused, index) => [
+          `field${index}`,
+          { type: "string", pattern: "a".repeat(length) }
+        ])
+      )
+    });
+
+    const atBound = await putTool(
+      t,
+      t.admin.id,
+      "many_fields",
+      tool("many_fields", patterns(OUTSIDE_SCHEMA_MAX_PATTERNS))
+    );
+    expect(atBound.statusCode, atBound.body).toBe(200);
+
+    for (const [name, input, refusal] of [
+      ["too_many", patterns(OUTSIDE_SCHEMA_MAX_PATTERNS + 1), "schema_too_many_patterns"],
+      ["too_long", patterns(1, OUTSIDE_SCHEMA_PATTERN_MAX_CHARS + 1), "schema_pattern_too_long"]
+    ] as const) {
+      const refused = await putTool(t, t.admin.id, name, tool(name, input));
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect(refused.body).toContain("tool_input_schema_unusable");
+      expect(refused.body).toContain(refusal);
+      expect(
+        await t.stores.configAssets.getConfigAsset({ clientInstanceId, kind: "tool", name })
+      ).toBeUndefined();
+    }
   });
 
   it("are named by agents, which cannot name a tool that does not exist", async () => {
