@@ -300,7 +300,8 @@ describe("the operation of a published tool", () => {
         ...definition,
         input: {
           type: "object",
-          // Two to the power of forty ways to split forty `a` that end otherwise.
+          // Two to the power of 28 ways to split 28 `a` that end otherwise: seconds of work,
+          // so a check on this thread would finish, late and with an answer, and fail below.
           properties: { verdict: { type: "string", pattern: "^(a+)+$" } },
           required: ["verdict"]
         }
@@ -323,7 +324,7 @@ describe("the operation of a published tool", () => {
         last = now;
       }, 5);
       const stalled = await operation.inputSchema
-        .safeParseAsync({ verdict: `${"a".repeat(40)}!` })
+        .safeParseAsync({ verdict: `${"a".repeat(28)}!` })
         .then(
           () => "answered",
           (error: unknown) => connectionCallReasonOf(error) ?? "another error"
