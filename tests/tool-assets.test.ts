@@ -4,6 +4,7 @@ import {
   asClientInstanceId,
   asConversationId,
   asToolCallId,
+  connectionCallReasonOf,
   createActorAccess,
   createPlatformId,
   dataToolPrefixOf,
@@ -290,6 +291,51 @@ describe("the operation of a published tool", () => {
     expect(await asked({ kind: "cli" })).toMatchObject({ allowed: false });
     expect(await asked({ kind: "user" })).toMatchObject({ allowed: false });
     await expect(operation.execute({}, contextOf({ kind: "user" }))).rejects.toThrow();
+  });
+
+  it("checks input against a backtracking pattern off this thread and gives up in time", async () => {
+    const bounded = createOutsideSchemaChecker({ timeoutMs: 400, threads: 1 });
+    try {
+      const stalling = {
+        ...definition,
+        input: {
+          type: "object",
+          // Two to the power of forty ways to split forty `a` that end otherwise.
+          properties: { verdict: { type: "string", pattern: "^(a+)+$" } },
+          required: ["verdict"]
+        }
+      } satisfies JsonObject;
+      const told: (string | undefined)[] = [];
+      const operation = await createToolOperationSource({
+        clientInstanceId,
+        store: storeOf(record({ config: stalling, publishedConfig: stalling })),
+        checker: bounded,
+        warn: ({ reason }) => told.push(reason)
+      }).resolve(operationName);
+      if (!operation) throw new Error("The tool did not resolve");
+
+      expect((await operation.inputSchema.safeParseAsync({ verdict: "aaa" })).success).toBe(true);
+      let longest = 0;
+      let last = performance.now();
+      const timer = setInterval(() => {
+        const now = performance.now();
+        longest = Math.max(longest, now - last);
+        last = now;
+      }, 5);
+      const stalled = await operation.inputSchema
+        .safeParseAsync({ verdict: `${"a".repeat(40)}!` })
+        .then(
+          () => "answered",
+          (error: unknown) => connectionCallReasonOf(error) ?? "another error"
+        )
+        .finally(() => clearInterval(timer));
+      expect(stalled).toBe("schema_check_timeout");
+      expect(told).toEqual(["schema_check_timeout"]);
+      // The check ran in the checker's thread: this one kept taking turns.
+      expect(longest).toBeLessThan(200);
+    } finally {
+      await bounded.close();
+    }
   });
 
   it("writes the agent's input as the conversation's result of its display kind", async () => {
