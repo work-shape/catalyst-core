@@ -21,6 +21,7 @@ import {
   createConnectionConversationFiles,
   createExecutionWorkspaceSourceAttachmentHandler
 } from "@work-shape/catalyst-client-assembly";
+import { createUploadFileContent } from "@work-shape/catalyst-capability-sdk";
 import { createFilesystemObjectStorage } from "@work-shape/catalyst-object-storage";
 import { required } from "./support/assertions";
 import { clientInstanceId, setupAccessInstance } from "./support/access-instance";
@@ -354,21 +355,59 @@ describe("where a conversation file a Connection saved lands", () => {
           })
         )
       );
-      // Nobody else opens them: the other run's actor, another person, a chat's run.
-      for (const [actor, run, agentRunId] of [
-        [principal, tested, tested.id],
-        [stranger, tested, tested.id],
-        [owner, live, live.id],
-        [owner, tested, w.run.id]
+      // Nobody else opens them: the other run's actor, another person, a chat's run, and the
+      // other thread's own actor naming this thread's file in its thread.
+      for (const [actor, run, agentRunId, fileOf] of [
+        [principal, tested, tested.id, tested],
+        [stranger, tested, tested.id, tested],
+        [owner, live, live.id, live],
+        [owner, tested, w.run.id, tested],
+        [principal, live, live.id, tested]
       ] as const) {
         expect(
           await files.open(actor, {
             conversationId: run.conversationId,
             agentRunId,
-            fileId: required(saved.get(run.id))
+            fileId: required(saved.get(fileOf.id))
           })
         ).toBeUndefined();
       }
+      // A type the chat does not read is kept unsupported and still handed on; a draft in the
+      // thread, not claimed for the task, is no file of the step.
+      const archive = await w.port.save(
+        principal,
+        { conversationId: live.conversationId, agentRunId: live.id, operation: OPERATION },
+        {
+          name: "archive.zip",
+          mediaType: "application/zip",
+          bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])
+        }
+      );
+      expect(archive.status).toBe("unsupported");
+      expect(
+        (
+          await files.open(principal, {
+            conversationId: live.conversationId,
+            agentRunId: live.id,
+            fileId: archive.fileId
+          })
+        )?.byteSize
+      ).toBe(7);
+      const { attachment: draft } = await w.handler.uploadDraftAttachment({
+        conversationId: asConversationId(tested.conversationId),
+        ownerUserId: owner.id,
+        filename: "draft.txt",
+        mimeType: "text/plain",
+        content: createUploadFileContent(encode("draft"))
+      });
+      expect(draft.messageId).toBeUndefined();
+      expect(
+        await files.open(owner, {
+          conversationId: tested.conversationId,
+          agentRunId: tested.id,
+          fileId: draft.fileId
+        })
+      ).toBeUndefined();
 
       const reasonOf = (work: Promise<unknown>) =>
         work.then(
