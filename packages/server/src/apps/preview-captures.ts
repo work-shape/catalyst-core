@@ -67,6 +67,9 @@ export interface PreviewCaptureAnswer extends FrameSessionProof {
   unavailable?: true | undefined;
 }
 
+/** The run ended the request while its picture was stored: the answer is not taken. */
+class RequestEnded extends Error {}
+
 export class PreviewCaptures {
   private readonly options: ResolvedChatServerOptions;
   private readonly actions: AppActionCalls;
@@ -193,30 +196,46 @@ export class PreviewCaptures {
       }
       const objectKey = `${previewCaptureObjectPrefix(conversationId)}${input.captureId}.webp`;
       await objects.put(objectKey, bytes, { contentType: "image/webp" });
-      const artifact = await this.options.stores.files.createManagedArtifact({
-        clientInstanceId: this.options.clientInstanceId,
-        conversationId,
-        kind: "image.webp",
-        objectKey,
-        filename: `preview-${input.captureId}.webp`,
-        mimeType: "image/webp",
-        byteSize: bytes.byteLength,
-        checksum: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
-        metadata: {
-          source: PREVIEW_CAPTURE_ARTIFACT_SOURCE,
-          // Shown to the model and in the run's work, never in the conversation's files.
-          purpose: "inspection",
-          fileSetId: input.fileSetId,
-          width: size.width,
-          height: size.height
-        }
-      });
-      await this.settle(input.captureId, ["answering"], {
-        status: "captured",
-        artifactId: artifact.id,
-        width: size.width,
-        height: size.height
-      });
+      // The artifact and the request's end are one write: a run that stopped waiting while the
+      // picture was stored ended the request, so neither the artifact nor the object stays.
+      try {
+        await this.options.stores.transaction(async (stores) => {
+          const artifact = await stores.files.createManagedArtifact({
+            clientInstanceId: this.options.clientInstanceId,
+            conversationId,
+            kind: "image.webp",
+            objectKey,
+            filename: `preview-${input.captureId}.webp`,
+            mimeType: "image/webp",
+            byteSize: bytes.byteLength,
+            checksum: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+            metadata: {
+              source: PREVIEW_CAPTURE_ARTIFACT_SOURCE,
+              // Shown to the model and in the run's work, never in the conversation's files.
+              purpose: "inspection",
+              fileSetId: input.fileSetId,
+              width: size.width,
+              height: size.height
+            }
+          });
+          const taken = await this.settle(
+            input.captureId,
+            ["answering"],
+            {
+              status: "captured",
+              artifactId: artifact.id,
+              width: size.width,
+              height: size.height
+            },
+            stores.pages
+          );
+          if (!taken) throw new RequestEnded();
+        });
+      } catch (error) {
+        await objects.delete(objectKey).catch(() => undefined);
+        if (error instanceof RequestEnded) return { accepted: false };
+        throw error;
+      }
       return { accepted: true };
     } catch (error) {
       // A request that could not be answered ends at once: the run does not wait for it.
@@ -250,9 +269,10 @@ export class PreviewCaptures {
   private settle(
     id: string,
     from: readonly ("pending" | "answering")[],
-    outcome: Parameters<PagesStore["settlePreviewCapture"]>[0]["outcome"]
+    outcome: Parameters<PagesStore["settlePreviewCapture"]>[0]["outcome"],
+    pages: Pick<PagesStore, "settlePreviewCapture"> = this.options.stores.pages
   ): Promise<boolean> {
-    return this.options.stores.pages.settlePreviewCapture({
+    return pages.settlePreviewCapture({
       clientInstanceId: this.options.clientInstanceId,
       id,
       from,
