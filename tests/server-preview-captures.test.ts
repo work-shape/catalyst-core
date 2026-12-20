@@ -83,7 +83,8 @@ describe("dark server preview requests", () => {
     if (!("id" in request)) throw Error("Capture limit");
     return request.id;
   }
-  async function work(id: string) {
+  /** Runs the capture job until the request has ended, or until `done` says it went far enough. */
+  async function work(id: string, done?: () => boolean) {
     const worker = createJobWorker({
       stores: t.stores,
       clientInstanceId,
@@ -94,13 +95,15 @@ describe("dark server preview requests", () => {
     });
     worker.start();
     try {
-      await expect
-        .poll(
-          async () =>
-            (await t.stores.pages.getServerPreviewCapture({ clientInstanceId, id }))?.status,
-          { timeout: 5000 }
-        )
-        .not.toMatch(/pending|answering/);
+      if (done) await expect.poll(done, { timeout: 5000 }).toBe(true);
+      else
+        await expect
+          .poll(
+            async () =>
+              (await t.stores.pages.getServerPreviewCapture({ clientInstanceId, id }))?.status,
+            { timeout: 5000 }
+          )
+          .not.toMatch(/pending|answering/);
     } finally {
       await worker.stop();
     }
@@ -190,7 +193,18 @@ describe("dark server preview requests", () => {
         blocked: []
       };
     };
-    await work(capture);
+    // The row ends before the picture is stored: the job runs on until it stored and removed it.
+    const put = vi.spyOn(t.objects, "put");
+    try {
+      await work(
+        capture,
+        () =>
+          put.mock.calls.some(([key]) => key.startsWith(prefix)) &&
+          !t.objects.keys().some((key) => key.startsWith(prefix))
+      );
+    } finally {
+      put.mockRestore();
+    }
     expect(
       (await t.stores.pages.getPreviewCapture({ clientInstanceId, id: capture }))?.status
     ).toBe("refused");

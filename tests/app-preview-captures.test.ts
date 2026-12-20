@@ -322,8 +322,7 @@ describe("a picture of the preview", () => {
       });
       const response = await answer(t.admin.id, frame, request.id, {
         image: Buffer.from(webp(100, 100)).toString("base64")
-      });
-      put.mockRestore();
+      }).finally(() => put.mockRestore());
       expectStatus(response, 200);
       answered = response.json();
     });
@@ -365,8 +364,7 @@ describe("a picture of the preview", () => {
       );
       const response = await answer(t.admin.id, frame, request.id, {
         image: Buffer.from(webp(100, 100)).toString("base64")
-      });
-      transaction.mockRestore();
+      }).finally(() => transaction.mockRestore());
       expect(response.statusCode).toBeGreaterThanOrEqual(500);
     });
     const result = await succeeded(tool.execute({}, contextFor(t.admin.id, frame.conversationId)));
