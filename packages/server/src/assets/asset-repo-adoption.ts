@@ -34,6 +34,7 @@ import { commitAssetFileSet, reasonOf, repositoryObjectSize } from "./asset-repo
  * answers well within the five minutes of an operation, and the caller goes on with `after`.
  */
 const ADOPTION_CALL_BUDGET_MS = 30_000;
+const MAX_ADOPTION_ATTEMPTS = 4;
 
 /** Who wrote an earlier asset revision, as a commit names its author: the opaque id. */
 function authorOfRevision(actor: AuditActor | null): string {
@@ -42,13 +43,15 @@ function authorOfRevision(actor: AuditActor | null): string {
 }
 
 /**
- * The save of one revision's commit. Keyed by the revision, so every run finds the commit an
- * earlier one made, and no two saves name the same bundle. A save left pending for a day is
- * given up by the sweeper; until its row is gone a day later, its asset is refused, and a run
- * after that commits it again.
+ * Attempt zero keeps the original save id so a restart finds earlier work. A swept save
+ * still owns its bundle key for a day. Each retry needs both a fresh save id and a distinct
+ * commit message so that its bundle has a different key.
  */
-function adoptionRunId(revision: ConfigAssetRevisionRecord): OperationRunId {
-  const digest = createHash("sha256").update(`adopt:${revision.id}`).digest("hex");
+function adoptionRunId(revision: ConfigAssetRevisionRecord, attempt: number): OperationRunId {
+  const key = `adopt:${revision.id}`;
+  const digest = createHash("sha256")
+    .update(attempt === 0 ? key : `${key}:${attempt}`)
+    .digest("hex");
   const id = `oprun_adopt_${digest.slice(0, 40)}`;
   if (!isOperationRunId(id)) throw new AppError("INTERNAL", "Not the id of an Operation Run");
   return id;
@@ -267,47 +270,62 @@ async function adoptAsset(
     }
     const fileSet = await options.stores.pages.getAssetFileSet({ ...address, fileSetId });
     if (!fileSet) return refuse(next.revision, "file_set_missing");
-    let repository;
-    try {
-      repository = await commitAssetFileSet(options, {
-        assetId: asset.id,
-        operationRunId: adoptionRunId(next),
-        fileSet,
-        baseCommit: before?.commit ?? null,
-        actor,
-        recorded: {
-          author: authorOfRevision(next.actor),
-          time: Math.floor(Date.parse(next.createdAt) / 1000)
-        },
-        kind: kind.kind,
-        message:
-          before === undefined
-            ? `Create ${kind.kind} '${asset.name}'`
-            : `Write ${kind.kind} '${asset.name}'`
-      });
-    } catch (error) {
-      // A refusal of the files or the history. No worker, no room on its disk or a commit
-      // that was not made in time is the instance's.
-      const outcome = refused(error, ["VALIDATION_FAILED"]);
-      if (outcome) return outcome;
-      throw error;
+    const message = `${before ? "Write" : "Create"} ${kind.kind} '${asset.name}'`;
+    for (let attempt = 0; ; attempt += 1) {
+      if (Date.now() >= deadline) return { status: "unfinished", revisions, commits };
+      const operationRunId = adoptionRunId(next, attempt);
+      let repository;
+      try {
+        repository = await commitAssetFileSet(options, {
+          assetId: asset.id,
+          operationRunId,
+          fileSet,
+          baseCommit: before?.commit ?? null,
+          actor,
+          recorded: {
+            author: authorOfRevision(next.actor),
+            time: Math.floor(Date.parse(next.createdAt) / 1000)
+          },
+          kind: kind.kind,
+          message: attempt === 0 ? message : `${message} (attempt ${attempt})`
+        });
+        await store.fillAssetRepoRevision({
+          ...address,
+          revision: next.revision,
+          fileSetId,
+          repository,
+          repositoryObjectSize: repositoryObjectSize(options.pages?.objects)
+        });
+      } catch (error) {
+        const reason = isAppError(error) ? reasonOf(error) : undefined;
+        if (repository && reason === "revision_committed") {
+          all = await revisionsOf(options, kind, asset);
+          break;
+        }
+        // A live save can also answer save_not_pending. If the sweeper removed the
+        // object before the fill checked its size, the fill reports a missing bundle.
+        if (reason === "save_not_pending" || (repository && reason === "bundle_object_missing")) {
+          const save = await store.getAssetRepoSave({ ...address, operationRunId });
+          if (save?.state === "live") {
+            all = await revisionsOf(options, kind, asset);
+            if (all.some((revision) => revision.id === next.id && revision.commit)) break;
+          }
+          if (save?.state === "swept") {
+            if (attempt + 1 === MAX_ADOPTION_ATTEMPTS) return refuse(next.revision, reason);
+            continue;
+          }
+        }
+        // Worker and disk failures belong to the instance. Only a validation refusal
+        // from the commit, or a store refusal from the fill, refuses the asset.
+        const outcome = refused(error, repository ? STORE_REFUSALS : ["VALIDATION_FAILED"]);
+        if (outcome) return outcome;
+        throw error;
+      }
+      all[index] = { ...next, fileSetId, commit: repository.commit, tree: repository.tree };
+      revisions += 1;
+      commits += 1;
+      break;
     }
-    try {
-      await store.fillAssetRepoRevision({
-        ...address,
-        revision: next.revision,
-        fileSetId,
-        repository,
-        repositoryObjectSize: repositoryObjectSize(options.pages?.objects)
-      });
-    } catch (error) {
-      const outcome = refused(error, STORE_REFUSALS);
-      if (outcome) return outcome;
-      throw error;
-    }
-    all[index] = { ...next, fileSetId, commit: repository.commit, tree: repository.tree };
-    revisions += 1;
-    commits += 1;
   }
 }
 

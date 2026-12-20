@@ -377,6 +377,76 @@ describe("the adoption of Workflows from before their repositories", () => {
     expect(all.map((revision) => revision.commit)).toEqual([...made.slice(0, 4), ...made.slice(5)]);
   }, 300_000);
 
+  it.each([
+    "after a stop",
+    "before the bundle check",
+    "after the bundle check",
+    "as another run wins"
+  ])(
+    "keeps the Workflow editable when the second save is swept %s",
+    async (when) => {
+      const { t, hooks, made, objects, writeOld, put, revisions, ledger, adopt, adoptOnce } =
+        await ready();
+      const name = "adopt-swept";
+      const assetId = await writeOld(name, 3);
+      const sweep = async () => {
+        // Later than the pending save, but a future cutoff would also remove the swept row.
+        const pass = await t.stores.configAssets.sweepAssetRepoSaves({
+          olderThan: new Date(),
+          limit: 100,
+          removeObject: ({ objectKey }) => objects.delete(objectKey)
+        });
+        expect(pass).toEqual({ swept: 1, removed: 0 });
+      };
+      hooks.after = () => {
+        if (made.length !== 2) return;
+        hooks.after = undefined;
+        if (when === "after a stop") throw new Error("The worker stopped");
+
+        // The fill checks the named bundle's size just before it locks the revision.
+        const head = objects.head.bind(objects);
+        objects.head = async (key) => {
+          objects.head = head;
+          if (when === "before the bundle check") {
+            await sweep();
+            return head(key);
+          }
+          const size = await head(key);
+          await sweep();
+          if (when === "as another run wins") {
+            expect(await adopt({ name })).toMatchObject({ adopted: 1, commits: 2, refused: 0 });
+          }
+          return size;
+        };
+      };
+      if (when === "after a stop") {
+        const stopped = await adoptOnce({ name });
+        expect(stopped.statusCode).toBeGreaterThanOrEqual(500);
+        expect(await ledger(assetId)).toHaveLength(1);
+        await sweep();
+      }
+
+      const answer = await adopt({ name });
+      expect(answer).toMatchObject({ adopted: 1, refused: 0 });
+      if (when === "as another run wins") expect(answer.commits).toBe(1);
+      for (const body of answer.bodies) expect(body).not.toContain(name);
+      const all = await revisions(name);
+      const bundles = await ledger(assetId);
+      expect(bundles).toHaveLength(3);
+      expect(made).toHaveLength(4);
+      const commits = all.map((revision) => revision.commit);
+      expect(commits).not.toContain(made[1]);
+      expect(commits).toEqual(bundles.map((bundle) => bundle.tipCommit));
+      for (const [index, revision] of all.entries()) {
+        const read = await readRepoCommit(objects, bundles, revision.commit ?? "");
+        expect(read.parent).toBe(all[index - 1]?.commit);
+        expect(read.files["steps/run.py"]).toBe(script(index));
+      }
+      await put(name, 3);
+    },
+    300_000
+  );
+
   // Fails where the operation asks a writer's right: a person who may write Workflows rewrites
   // the history of every Workflow of the instance, Personal Workspaces among them.
   it("refuses a caller without the release right, and a key without the release scope", async () => {
