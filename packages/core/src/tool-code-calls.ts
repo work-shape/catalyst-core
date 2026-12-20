@@ -80,7 +80,21 @@ export interface ToolCodeCall {
  */
 export const TOOL_CODE_CALL_KEEP_MS = 60 * 60 * 1000;
 
+/**
+ * Whose calls a conversation's calls count among: the chat, for itself and its subagents'
+ * threads, or the Workflow run, for its steps' threads. Threads do not nest, so this is one
+ * level up at most.
+ */
+export type ToolCodeCaller =
+  | { kind: "chat"; conversationId: ConversationId }
+  | { kind: "workflow_run"; workflowRunId: string };
+
 export interface ToolCodeCallsStore {
+  /** Whose the calls of an agent in `conversationId` are. Missing where it is gone. */
+  callerOf(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+  }): Promise<ToolCodeCaller | undefined>;
   createToolCodeCall(
     call: Omit<ToolCodeCall, "outcome" | "finishedAt" | "startedAt" | "request" | "answer">
   ): Promise<void>;

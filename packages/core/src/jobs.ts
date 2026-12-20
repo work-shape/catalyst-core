@@ -293,6 +293,15 @@ export interface JobsStore {
     kind: JobKind,
     options: { clientInstanceId: ClientInstanceId; dedupeKey: string }
   ): Promise<void>;
+  /**
+   * How many jobs of `kind` run under `concurrencyKey`, as the claim counts them against the
+   * key's limit, leaving out a job of `exceptSubject`: for a caller that waits for its own job
+   * to tell whether the key holds it back.
+   */
+  countRunning(
+    kind: JobKind,
+    input: { clientInstanceId: ClientInstanceId; concurrencyKey: string; exceptSubject?: string }
+  ): Promise<number>;
   /** The last report of the workers that serve `kind`. Missing when none ever reported. */
   readWorkerReport(input: {
     clientInstanceId: ClientInstanceId;

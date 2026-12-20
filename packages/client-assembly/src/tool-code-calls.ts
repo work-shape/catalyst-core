@@ -11,6 +11,7 @@ import {
   TOOL_CODE_REQUEST_ANSWER_MAX_BYTES,
   TOOL_CODE_REQUEST_MAX_BYTES,
   TOOL_CODE_REQUESTS_MAX,
+  TOOL_CODE_TIMEOUT_MAX_SECONDS,
   toolCodeAnswerSchema,
   connectionOperationName,
   createPlatformId,
@@ -34,6 +35,7 @@ import {
   type PlatformStores,
   type RegisteredJobHandler,
   type ToolCodeCallOutcome,
+  type ToolCodeCaller,
   type ToolCodeCallRequest,
   type ToolCodeCallRequestAnswer,
   type ToolHandlerResult
@@ -78,8 +80,19 @@ export const TOOL_CODE_SWEEP_JOB_KIND = "tool.sweep_code";
 
 /** How many handlers of code tools one command worker runs at once. */
 export const TOOL_CODE_CALL_SLOTS = 2;
-/** A conversation's next call queues behind its first to leave a slot for others. */
-const TOOL_CODE_CALLS_PER_CONVERSATION = 1;
+/**
+ * How many handlers of one chat, with its subagents, or of one Workflow run, with its steps,
+ * run at once across all workers: fewer than a worker's slots, so a chat with parallel
+ * subagents leaves a slot to others. Its further calls wait behind its running one.
+ */
+const TOOL_CODE_CALLS_PER_CALLER = TOOL_CODE_CALL_SLOTS - 1;
+
+/** The key a call's job is bounded by: its chat's or its Workflow run's. */
+function callerKey(caller: ToolCodeCaller): string {
+  return caller.kind === "chat"
+    ? `chat:${caller.conversationId}`
+    : `workflow_run:${caller.workflowRunId}`;
+}
 
 const toolCodeCallJob = defineJobKind({
   kind: TOOL_CODE_CALL_JOB_KIND,
@@ -89,7 +102,7 @@ const toolCodeCallJob = defineJobKind({
   backoff: { baseMs: 500, maxMs: 2_000 },
   leaseMs: 60_000,
   heartbeatMs: 15_000,
-  concurrency: { perKey: TOOL_CODE_CALLS_PER_CONVERSATION }
+  concurrency: { perKey: TOOL_CODE_CALLS_PER_CALLER }
 });
 
 const toolCodeSweepJob = defineJobKind({
@@ -506,6 +519,11 @@ export type ToolCodeCallResult =
    * stayed busy for the time a call may queue, or the agent's deadline came first.
    */
   | { status: "queued" }
+  /**
+   * No container was started for it before the wait ran out because a call of the same chat
+   * or Workflow run still ran: they run one at a time.
+   */
+  | { status: "own_call_running" }
   /** The agent's run was cancelled. */
   | { status: "cancelled" }
   /** No worker took the call: the platform runs no sandbox now. */
@@ -531,8 +549,18 @@ export interface ToolCodeCallClient {
   }): Promise<ToolCodeCallResult>;
 }
 
-/** How long a call may wait for a worker to start its handler's container. */
+/**
+ * How long a call may wait for a worker to start its handler's container, not counting the
+ * time a running call of its own chat or Workflow run holds it back.
+ */
 const TOOL_CODE_QUEUE_MAX_MS = 30_000;
+/**
+ * How long a call may be held back by the running calls of its own chat or Workflow run, from
+ * when it was queued: one handler of the longest time.
+ */
+const TOOL_CODE_OWN_WAIT_MAX_MS = TOOL_CODE_TIMEOUT_MAX_SECONDS * 1_000;
+/** How often a queued call looks whether a call of its own holds it back. */
+const OWN_CHECK_MS = 1_000;
 
 /** The answer to a request, or the refusal of one larger than an answer may be. */
 async function answerOf(
@@ -566,9 +594,17 @@ async function answerOf(
  * the sandbox to stop the handler and the worker to write how it ended.
  */
 export const TOOL_CODE_END_GRACE_MS = 5_000;
-/** The longest a call can wait in all: queued to the last moment, then its handler's time. */
+/**
+ * The longest a call can wait in all: held back by its own calls and queued to the last
+ * moment, then its handler's time.
+ */
 export function toolCodeCallMaxWaitMs(timeoutSeconds: number): number {
-  return TOOL_CODE_QUEUE_MAX_MS + timeoutSeconds * 1_000 + TOOL_CODE_END_GRACE_MS;
+  return (
+    TOOL_CODE_OWN_WAIT_MAX_MS +
+    TOOL_CODE_QUEUE_MAX_MS +
+    timeoutSeconds * 1_000 +
+    TOOL_CODE_END_GRACE_MS
+  );
 }
 const POLL_MS = 200;
 
@@ -580,17 +616,20 @@ export function createToolCodeCallClient(options: {
   unclaimedMs?: number;
   /** For a test: in place of `TOOL_CODE_QUEUE_MAX_MS`. */
   queueMaxMs?: number;
+  /** For a test: in place of `TOOL_CODE_OWN_WAIT_MAX_MS`. */
+  ownWaitMaxMs?: number;
 }): ToolCodeCallClient {
   const { stores } = options;
   const pollMs = options.pollMs ?? POLL_MS;
   const unclaimedMs = options.unclaimedMs ?? JOB_UNCLAIMED_MS;
   const queueMaxMs = options.queueMaxMs ?? TOOL_CODE_QUEUE_MAX_MS;
+  const ownWaitMaxMs = options.ownWaitMaxMs ?? TOOL_CODE_OWN_WAIT_MAX_MS;
   return {
     async run(input) {
       const { clientInstanceId } = input;
       const id = createPlatformId("tcc");
       const dedupeKey = subjectDedupeKey(toolCodeCallJob.kind, id);
-      await stores.transaction(async (tx) => {
+      const concurrencyKey = await stores.transaction(async (tx) => {
         await tx.toolCodeCalls.createToolCodeCall({
           id,
           clientInstanceId,
@@ -601,6 +640,12 @@ export function createToolCodeCallClient(options: {
           timeoutSeconds: input.timeoutSeconds,
           createdAt: new Date().toISOString()
         });
+        // The row just written holds its conversation, so the conversation is there to read.
+        const caller = await tx.toolCodeCalls.callerOf({
+          clientInstanceId,
+          conversationId: input.conversationId
+        });
+        const key = callerKey(caller ?? { kind: "chat", conversationId: input.conversationId });
         await tx.jobs.enqueue(
           toolCodeCallJob,
           { callId: id },
@@ -608,10 +653,11 @@ export function createToolCodeCallClient(options: {
             clientInstanceId,
             subject: id,
             dedupeKey,
-            concurrencyKey: input.conversationId,
+            concurrencyKey: key,
             correlationId: input.correlationId
           }
         );
+        return key;
       });
       // The row goes once the wait has ended, whatever ended it: a worker that still runs the
       // handler finds it gone and stops the container.
@@ -621,25 +667,47 @@ export function createToolCodeCallClient(options: {
       };
       const queued = Date.now();
       const deadline = input.deadline?.getTime() ?? Number.POSITIVE_INFINITY;
-      // While the call is queued, it waits at most `queueMaxMs`; once a worker started its
-      // container, the handler's time from then and a moment to write how it ended. Never
-      // longer than the agent's deadline, nor than the longest a call can wait in all.
+      // While the call is queued, it waits at most `queueMaxMs` for a slot, and while a call of
+      // its own chat or Workflow run holds it back, until `ownWaitMaxMs` after it was queued;
+      // once a worker started its container, the handler's time from then and a moment to
+      // write how it ended. Never longer than the agent's deadline, nor than the longest a
+      // call can wait in all.
       const last = Math.min(
         deadline,
-        queued + queueMaxMs + input.timeoutSeconds * 1_000 + TOOL_CODE_END_GRACE_MS
+        queued + ownWaitMaxMs + queueMaxMs + input.timeoutSeconds * 1_000 + TOOL_CODE_END_GRACE_MS
       );
       let startedAt: number | undefined;
       let seenStart: string | undefined;
+      // The time for a slot counts from the look that found the call no longer held back by a
+      // call of its own: the time behind it is not spent waiting for a slot.
+      let queueFrom = queued;
+      let heldBack = false;
+      let nextOwnCheck = queued;
+      const lookAtOwn = async () => {
+        nextOwnCheck = Date.now() + OWN_CHECK_MS;
+        const running = await stores.jobs.countRunning(toolCodeCallJob, {
+          clientInstanceId,
+          concurrencyKey,
+          exceptSubject: id
+        });
+        const before = heldBack;
+        heldBack = running >= TOOL_CODE_CALLS_PER_CALLER;
+        if (heldBack || before) queueFrom = Date.now();
+      };
       const until = () =>
         Math.min(
-          startedAt === undefined
-            ? queued + queueMaxMs
-            : startedAt + input.timeoutSeconds * 1_000 + TOOL_CODE_END_GRACE_MS,
+          startedAt !== undefined
+            ? startedAt + input.timeoutSeconds * 1_000 + TOOL_CODE_END_GRACE_MS
+            : heldBack
+              ? queued + ownWaitMaxMs
+              : queueFrom + queueMaxMs,
           last
         );
-      // A call that never started says why: no worker at all, or every sandbox busy.
+      // A call that never started says why: its own call still ran, no worker at all, or
+      // every sandbox busy.
       const ranOut = async (): Promise<ToolCodeCallResult> => {
         if (startedAt !== undefined) return { status: "timed_out" };
+        if (heldBack) return { status: "own_call_running" };
         const noWorker = await noWorkerTakesJobs(stores.jobs, {
           clientInstanceId,
           kind: toolCodeCallJob,
@@ -654,7 +722,15 @@ export function createToolCodeCallClient(options: {
         while (true) {
           if (input.signal?.aborted)
             return isOperationTimeout(input.signal) ? await ranOut() : { status: "cancelled" };
-          if (Date.now() >= until()) return await ranOut();
+          if (Date.now() >= until()) {
+            // A call that would end unstarted looks once more: a call of its own that started
+            // or ended since the last look moves the end of its wait.
+            if (startedAt === undefined && Date.now() < last) {
+              await lookAtOwn();
+              if (Date.now() < until()) continue;
+            }
+            return await ranOut();
+          }
           await sleep(Math.max(1, Math.min(pollMs, until() - Date.now())), undefined, {
             ...(input.signal ? { signal: input.signal } : {})
           }).catch(() => undefined);
@@ -680,6 +756,7 @@ export function createToolCodeCallClient(options: {
             });
             continue;
           }
+          if (startedAt === undefined && Date.now() >= nextOwnCheck) await lookAtOwn();
           if (Date.now() >= nextWorkerCheck) {
             nextWorkerCheck = Date.now() + JOB_WORKER_CHECK_INTERVAL_MS;
             if (
@@ -733,6 +810,12 @@ export function toolCodeCallAnswer(input: {
     return failure(
       "queued",
       `The tool '${tool}' did not start: every sandbox for code tools stayed busy. Nothing of it ran; it can be called again.`
+    );
+  }
+  if (result.status === "own_call_running") {
+    return failure(
+      "own_call_running",
+      `The tool '${tool}' did not start: another code tool call of the same chat or Workflow run was still running; they run one at a time. Nothing ran; call again.`
     );
   }
   const { outcome } = result;
