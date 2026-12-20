@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-- **Code tools:** A chat with parallel subagents no longer keeps other chats' code tool calls waiting. Calls of one chat, its subagents included, and of one Workflow run, its agent steps included, take turns with others: where calls of several are waiting, a freed sandbox goes first to one that runs no handler yet, and a chat runs further handlers side by side only on sandboxes nobody else is waiting for. A call that waits 30 seconds without a sandbox still fails with `queued`. Job kinds can opt into this with `concurrency.perKeyYields`.
+- **Code tools:** The waiting code tool calls of a busy chat, its subagents included, no longer go ahead of another chat's call. Each command worker runs two code tool calls at a time; a slot that frees goes first to a waiting call of a chat or Workflow run that has none running, and a chat's further calls run side by side only where no other call waits. A chat that already runs a call in every slot keeps them until one of its calls ends: another chat's call waits for that and still fails with `queued` if no slot frees within 30 seconds. Job kinds can opt into this order with `concurrency.perKeyYields`.

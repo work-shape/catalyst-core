@@ -14,6 +14,7 @@ import {
   type ClientInstanceId,
   type JobControl,
   type JobId,
+  type JobKind,
   type JobSchedule,
   type JobWorker,
   type Logger,
@@ -94,7 +95,7 @@ interface KindPassDecision {
   slots: number;
   active: number;
   workFound: boolean;
-  concurrency: { readonly global?: number; readonly perKey?: number };
+  concurrency: JobKind["concurrency"];
   reason: "no_due_work" | "no_local_slots" | "global_limit" | "no_candidate" | "claimed" | "error";
   claim?: Omit<JobClaimResult, "jobs"> & { requestedSlots: number; claimedJobIds: JobId[] };
 }
