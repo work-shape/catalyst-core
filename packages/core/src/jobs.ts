@@ -68,7 +68,10 @@ export interface JobKind<Payload extends JsonObject = JsonObject> {
    * `perKeyYields` the limit per key, the kind's or a job's own, is a share, not a bound: a job
    * of a full key is claimed where no job of a key with room is due, so a slot nobody else
    * waits for is not left idle. A kind whose jobs of one key must never run side by side
-   * leaves it out.
+   * leaves it out. The share covers the first jobs of a key only: past it every key is full
+   * alike, so with `perKey: 1` a key that runs two and a key that runs one are both full, and
+   * the oldest due job of either is claimed first. One key's backlog can so take a further slot
+   * before another key's second job.
    */
   readonly concurrency: {
     readonly global?: number;

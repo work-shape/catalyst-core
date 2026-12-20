@@ -154,6 +154,8 @@ let tempRoot = "";
 const handed: WorkspaceCommandProcessInput[] = [];
 /** The conversation of each call handed to the sandbox, by the command's id. */
 const handedFrom = new Map<string, Promise<ConversationId | undefined>>();
+/** What the handlers of a conversation wait for before they run, where a test holds them. */
+const holds = new Map<ConversationId, Promise<void>>();
 /** How the worker ended each call, as it wrote it on the call's row. */
 const finished: ToolCodeCallOutcome[] = [];
 const workers: JobWorker[] = [];
@@ -201,6 +203,7 @@ afterEach(async () => {
   await Promise.all(workers.splice(0).map((worker) => worker.stop()));
   handed.length = 0;
   handedFrom.clear();
+  holds.clear();
   finished.length = 0;
 });
 
@@ -230,17 +233,14 @@ function startWorker(sandbox?: WorkspaceCommandProcessExecutor, slots = 2) {
       limits: LIMITS,
       cancelCheckMs: 50,
       sandbox: sandbox ?? {
-        execute(given) {
+        async execute(given) {
           handed.push(given);
-          handedFrom.set(
-            given.command.id,
-            t.stores.toolCodeCalls
-              .getToolCodeCall({
-                clientInstanceId,
-                id: given.command.id.slice("tool-call-".length)
-              })
-              .then((row) => row?.conversationId)
-          );
+          const from = t.stores.toolCodeCalls
+            .getToolCodeCall({ clientInstanceId, id: given.command.id.slice("tool-call-".length) })
+            .then((row) => row?.conversationId);
+          handedFrom.set(given.command.id, from);
+          const conversation = await from;
+          if (conversation) await holds.get(conversation);
           return local.execute({
             ...given,
             env: { ...given.env, PATH: `${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin` }
@@ -621,45 +621,50 @@ describe("a code tool's handler", () => {
       await subagentThread(conversationId),
       await subagentThread(conversationId)
     ];
-    // Both slots, for one chat: nobody else waits. The second runs past the first.
-    const started = Date.now();
-    const short = call(
-      "sum_py",
-      { numbers: [], mode: "sleep" },
-      { conversation: first, deadline: new Date(started + 2_500) }
-    );
-    const long = call(
-      "sum_py",
-      { numbers: [], mode: "sleep" },
-      { conversation: second, deadline: new Date(started + 5_000) }
-    );
-    await expect.poll(() => handed.length, { timeout: 5_000 }).toBe(2);
-    expect(finished).toHaveLength(0);
+    // The first two handlers run until the test lets them go.
+    const release: (() => void)[] = [];
+    for (const thread of [first, second])
+      holds.set(thread, new Promise<void>((resolve) => release.push(resolve)));
+    const [releaseFirst, releaseSecond] = release;
+    try {
+      // Both slots, for one chat: nobody else waits.
+      const running = [
+        call("sum_py", { numbers: [1] }, { conversation: first }),
+        call("sum_py", { numbers: [4] }, { conversation: second })
+      ];
+      await expect.poll(() => handed.length, { timeout: 5_000 }).toBe(2);
 
-    // Queued while both run: the chat's third call first, then another chat's.
-    const later = call("sum_py", { numbers: [2] }, { conversation: third });
-    await expect
-      .poll(
-        () =>
-          withTestSql(
-            (sql) => sql`select count(*)::int as queued from platform_jobs
-              where client_instance_id = ${clientInstanceId} and kind = 'tool.run_code'
-                and status = 'queued'`
-          ).then(([row]) => Number(row?.queued)),
-        { timeout: 5_000 }
-      )
-      .toBe(1);
-    const other = call("sum_py", { numbers: [3] }, { conversation: otherConversationId });
-    expect(await Promise.all([short, long, later, other])).toMatchObject([
-      { status: "timed_out" },
-      { status: "timed_out" },
-      { status: "success", output: { total: 2 } },
-      { status: "success", output: { total: 3 } }
-    ]);
-    // The slot the first freed went to the other chat, though the chat's third call was older.
-    const from = await Promise.all(handed.map((given) => handedFrom.get(given.command.id)));
-    expect(from.slice(2)).toEqual([otherConversationId, third]);
-    expect(await leftRows()).toBe(0);
+      // Queued while both run: the chat's third call first, then another chat's.
+      const queuedJobs = () =>
+        withTestSql(
+          (sql) => sql`select count(*)::int as queued from platform_jobs
+            where client_instance_id = ${clientInstanceId} and kind = 'tool.run_code'
+              and status = 'queued'`
+        ).then(([row]) => Number(row?.queued));
+      const later = call("sum_py", { numbers: [2] }, { conversation: third });
+      await expect.poll(queuedJobs, { timeout: 5_000 }).toBe(1);
+      const other = call("sum_py", { numbers: [3] }, { conversation: otherConversationId });
+      await expect.poll(queuedJobs, { timeout: 5_000 }).toBe(2);
+
+      // The first slot to free goes to the other chat, though the chat's third call is older;
+      // the third then takes the slot the other chat leaves, beside the chat's second.
+      releaseFirst?.();
+      expect(await Promise.all([later, other])).toEqual([
+        { status: "success", output: { total: 2 } },
+        { status: "success", output: { total: 3 } }
+      ]);
+      releaseSecond?.();
+      expect(await Promise.all(running)).toEqual([
+        { status: "success", output: { total: 1 } },
+        { status: "success", output: { total: 4 } }
+      ]);
+      const from = await Promise.all(handed.map((given) => handedFrom.get(given.command.id)));
+      expect(from).toEqual([expect.any(String), expect.any(String), otherConversationId, third]);
+      expect(new Set(from.slice(0, 2))).toEqual(new Set([first, second]));
+      expect(await leftRows()).toBe(0);
+    } finally {
+      for (const resolve of release) resolve();
+    }
   });
 
   it("fails with the reason queued where no container starts within the time a call may queue", async () => {
