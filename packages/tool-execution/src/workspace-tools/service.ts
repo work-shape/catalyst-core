@@ -34,6 +34,7 @@ import { promoteWorkspaceArtifact } from "./promote-artifact";
 import { readWorkspaceFile } from "./read-file";
 import {
   openWorkspaceFile,
+  removeSavedWorkspaceFile,
   saveWorkspaceFile,
   type OpenedWorkspaceFile,
   type SaveWorkspaceFileInput,
@@ -108,6 +109,11 @@ export class WorkspaceCommandService {
   /** Saves a file a call that is no workspace tool made, such as a Connection operation's. */
   saveFile(input: SaveWorkspaceFileInput): Promise<SavedWorkspaceFile> {
     return saveWorkspaceFile(this.dependencies, input);
+  }
+
+  /** Removes a file `saveFile` saved, unless its path was saved over since. */
+  removeSavedFile(input: Parameters<typeof removeSavedWorkspaceFile>[1]): Promise<void> {
+    return removeSavedWorkspaceFile(this.dependencies, input);
   }
 
   /** Opens a file by its path for a call that is no workspace tool, such as a Connection's. */

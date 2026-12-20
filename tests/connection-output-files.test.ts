@@ -14,6 +14,7 @@ import { required } from "./support/assertions";
 import { setupAccessInstance } from "./support/access-instance";
 import {
   agentOrigin,
+  DEFAULT_LIMITS,
   fixtureOn,
   operationOf,
   type ConnectionOperationsFixture
@@ -61,13 +62,54 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A port that keeps what it saved by path and version, and removes only a version it gave. */
+function keepingPort(options: { saveMs?: number } = {}) {
+  const kept = new Map<string, string>();
+  const pending: Promise<unknown>[] = [];
+  let count = 0;
+  const port: ConnectionWorkspaceFiles = {
+    save(_actor, _ref, file) {
+      const saving = (async () => {
+        await sleep(options.saveMs ?? 0);
+        count += 1;
+        const path = file.replaces ?? `inputs/${String(count)}-${file.name}`;
+        const version = `v${String(count)}`;
+        kept.set(path, version);
+        return { path, byteSize: file.bytes.byteLength, version };
+      })();
+      pending.push(saving.catch(() => undefined));
+      return saving;
+    },
+    remove(_ref, file) {
+      const removing = (async () => {
+        await sleep(0);
+        if (kept.get(file.path) === file.version) kept.delete(file.path);
+      })();
+      pending.push(removing);
+      return removing;
+    }
+  };
+  const settled = async () => {
+    // A removal can start once a save settles; wait until nothing new starts.
+    for (let seen = -1; seen !== pending.length;) {
+      seen = pending.length;
+      await Promise.all(pending);
+      await sleep(10);
+    }
+  };
+  return { port, kept, settled };
+}
+
 describe("a file a Connection operation saves", () => {
   it("is saved through the port, and the result and the run hold only its path", async () => {
     const t = await setup();
     const save = vi.fn<ConnectionWorkspaceFiles["save"]>(() =>
-      Promise.resolve({ path: "inputs/report.pdf", byteSize: CONTENT.length })
+      Promise.resolve({ path: "inputs/report.pdf", byteSize: CONTENT.length, version: "v1" })
     );
-    withPort(t, { save });
+    const remove = vi.fn<ConnectionWorkspaceFiles["remove"]>();
+    withPort(t, { save, remove });
 
     const outcome = await call(t);
 
@@ -81,12 +123,79 @@ describe("a file a Connection operation saves", () => {
       { name: "report.pdf", mediaType: "application/pdf", bytes: encode(CONTENT) }
     );
     expect(JSON.stringify(await t.runs())).not.toContain(CONTENT);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  // Fails without the change: the save the deadline overtook went on, and its file stayed in
+  // the workspace of a call that failed, under a path nobody was told.
+  it("is removed when the call's deadline passes while it is saved", async () => {
+    const t = await setup();
+    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: 50 };
+    const { port, kept, settled } = keepingPort({ saveMs: 150 });
+    withPort(t, port);
+
+    expect((await t.failure(call(t))).reason).toBe("upstream_timeout");
+    await settled();
+
+    expect([...kept.keys()]).toEqual([]);
+  });
+
+  it("is removed when the call fails after it was saved, and kept when it succeeds", async () => {
+    const t = await setup();
+    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: 50 };
+    const { port, kept, settled } = keepingPort();
+    withPort(t, port);
+    t.setBehaviour(async (_operation, _input, context) => {
+      await context.outputFiles?.save({ name: "report.pdf", bytes: encode(CONTENT) });
+      await sleep(150);
+      return {};
+    });
+
+    expect((await t.failure(call(t))).reason).toBe("upstream_timeout");
+    await settled();
+    expect([...kept.keys()]).toEqual([]);
+
+    t.setBehaviour(async (_operation, _input, context) => {
+      const saved = await context.outputFiles?.save({ name: "report.pdf", bytes: encode(CONTENT) });
+      return { path: saved?.path ?? null };
+    });
+    const outcome = await call(t);
+    await settled();
+    expect(outcome.result).toMatchObject({
+      status: "done",
+      output: { path: "inputs/2-report.pdf" }
+    });
+    expect([...kept.keys()]).toEqual(["inputs/2-report.pdf"]);
+  });
+
+  it("is refused once the deadline passed, so a type that ignores it saves nothing", async () => {
+    const t = await setup();
+    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: 50 };
+    const { port, kept, settled } = keepingPort();
+    const save = vi.spyOn(port, "save");
+    withPort(t, port);
+    let late: unknown;
+    t.setBehaviour(async (_operation, _input, context) => {
+      await sleep(100);
+      late = await context.outputFiles
+        ?.save({ name: "report.pdf", bytes: encode(CONTENT) })
+        .catch((error: unknown) => connectionCallReasonOf(error));
+      return {};
+    });
+
+    expect((await t.failure(call(t))).reason).toBe("upstream_timeout");
+    await sleep(100);
+    await settled();
+
+    expect(late).toBe("upstream_timeout");
+    expect(save).not.toHaveBeenCalled();
+    expect([...kept.keys()]).toEqual([]);
   });
 
   it("is refused before the type runs outside an agent's conversation or without a port", async () => {
     const t = await setup();
     const save = vi.fn<ConnectionWorkspaceFiles["save"]>();
-    withPort(t, { save });
+    withPort(t, { save, remove: vi.fn() });
     expect((await t.failure(call(t, { kind: "cli" }))).reason).toBe("output_file_unavailable");
     withPort(t, undefined);
     expect((await t.failure(call(t))).reason).toBe("output_file_unavailable");
@@ -98,7 +207,7 @@ describe("a file a Connection operation saves", () => {
   it("is refused over 50 MiB before the port sees it", async () => {
     const t = await setup();
     const save = vi.fn<ConnectionWorkspaceFiles["save"]>();
-    withPort(t, { save });
+    withPort(t, { save, remove: vi.fn() });
     t.setBehaviour(async (_operation, _input, context) => {
       await context.outputFiles?.save({
         name: "big.bin",
@@ -121,7 +230,7 @@ describe("a file a Connection operation saves", () => {
     const ref = { conversationId: harness.conversation.id, operation: OPERATION };
     const file = { name: "Q3 report.pdf", mediaType: "application/pdf", bytes: encode("one") };
 
-    expect(await port.save(actor, ref, file)).toEqual({
+    expect(await port.save(actor, ref, file)).toMatchObject({
       path: "inputs/Q3-report.pdf",
       byteSize: 3
     });
@@ -165,6 +274,45 @@ describe("a file a Connection operation saves", () => {
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(AppError);
     expect(connectionCallReasonOf(refused)).toBe("output_file_too_large");
+  });
+
+  it("removes a saved file from the workspace, but not one saved over since", async () => {
+    const harness = await createWorkspaceHarness();
+    const port = createConnectionWorkspaceFiles({
+      clientInstanceId: harness.clientInstanceId,
+      stores: harness.store,
+      workspace: harness.service
+    });
+    const actor = harness.context.user;
+    const ref = { conversationId: harness.conversation.id, operation: OPERATION };
+    const paths = async () => {
+      const workspace =
+        await harness.store.executionWorkspaces.getExecutionWorkspaceForConversation({
+          clientInstanceId: harness.clientInstanceId,
+          conversationId: harness.conversation.id
+        });
+      const files = await harness.store.executionWorkspaces.listWorkspaceFiles({
+        clientInstanceId: harness.clientInstanceId,
+        workspaceId: required(workspace).id
+      });
+      return files.map(({ path }) => path).sort();
+    };
+
+    const first = await port.save(actor, ref, { name: "a.pdf", bytes: encode("one") });
+    const other = await port.save(actor, ref, { name: "b.pdf", bytes: encode("one") });
+    const over = await port.save(actor, ref, {
+      name: "b.pdf",
+      bytes: encode("two"),
+      replaces: other.path
+    });
+    expect(over.version).not.toBe(other.version);
+
+    await port.remove(ref, first);
+    // What the earlier save wrote at the path is gone already; the file saved over it stays.
+    await port.remove(ref, other);
+    expect(await paths()).toEqual(["inputs/b.pdf"]);
+    await port.remove(ref, over);
+    expect(await paths()).toEqual([]);
   });
 
   it("never gives two saves of one name side by side the same path", async () => {
@@ -278,7 +426,7 @@ describe("a file a Connection operation saves", () => {
         conversationId,
         ownerUserId
       });
-      expect(await port.save(actor, { conversationId, operation: OPERATION }, file)).toEqual({
+      expect(await port.save(actor, { conversationId, operation: OPERATION }, file)).toMatchObject({
         path: "inputs/report.pdf",
         byteSize: 3
       });
