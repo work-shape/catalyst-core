@@ -1,3 +1,4 @@
+import type { KnowledgeCaller } from "./outside-reach";
 import { openKnowledgeDocument } from "./open-document";
 import {
   createPageCacheExpiryHandler,
@@ -131,16 +132,17 @@ export interface KnowledgeBases {
     schedules: JobSchedule[];
   };
   /**
-   * Original bytes of a live document; the calling operation checks knowledge_base.use. A
-   * synced document's released original is fetched through its source for `reader`, whose
-   * fetch is audited (KB-13b).
+   * Original bytes of a live document. The operation checks knowledge_base.use and passes
+   * its caller for the outside exposure check. A synced document's released original is
+   * fetched through its source for `reader`, whose fetch is audited (KB-13b).
    */
   openDocument(
     files: KnowledgeFiles | undefined,
     knowledgeBase: string,
     documentId: string,
     signal?: AbortSignal,
-    reader?: KnowledgePageReader
+    reader?: KnowledgePageReader,
+    caller?: KnowledgeCaller
   ): Promise<{
     filename: string;
     contentType: string;
@@ -148,13 +150,14 @@ export interface KnowledgeBases {
     inline?: boolean;
   }>;
   /**
-   * The document a search hit names by its file id, with its Knowledge Base as a resource;
-   * the caller checks `knowledge_base.use` on it before it hands the document on (KB-7c).
+   * The document a search hit names by its file id. The tool passes its caller for the
+   * outside exposure check and checks `knowledge_base.use` on the returned resource (KB-7c).
    */
   hitDocument(
     files: KnowledgeFiles | undefined,
     fileId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    caller?: KnowledgeCaller
   ): ReturnType<typeof knowledgeHitDocument>;
   /**
    * What deleting a Workflow ends: the Knowledge Bases it feeds, with their documents. The
@@ -271,18 +274,19 @@ export function createKnowledgeBases(input: {
     };
   };
   return {
-    hitDocument: (files, fileId, signal) => knowledgeHitDocument(runtime, files, fileId, signal),
+    hitDocument: (files, fileId, signal, caller) =>
+      knowledgeHitDocument(runtime, files, fileId, signal, caller),
     workflowSources: async (workflow, access, signal) =>
       input.sources
         ? input.sources.workflowSources(workflow, access, signal ?? new AbortController().signal)
         : { knowledgeBases: [], hidden: { knowledgeBases: 0, documents: 0 } },
-    async openDocument(files, knowledgeBase, documentId, signal, reader) {
+    async openDocument(files, knowledgeBase, documentId, signal, reader, caller) {
       const asset = await input.stores.configAssets.getConfigAsset({
         clientInstanceId: input.clientInstanceId,
         kind: KNOWLEDGE_BASE_ASSET_KIND,
         name: knowledgeBase
       });
-      return openKnowledgeDocument(runtime, files, asset, documentId, signal, reader);
+      return openKnowledgeDocument(runtime, files, asset, documentId, signal, reader, caller);
     },
     publishQuestion: async (question) => {
       const { sources, review } = await publishReview(question);

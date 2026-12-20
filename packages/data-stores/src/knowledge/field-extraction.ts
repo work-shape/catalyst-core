@@ -11,14 +11,14 @@ import {
   readObjectBytes,
   type JsonObject,
   type JsonValue,
-  type KnowledgeDocumentStore,
   type KnowledgeFieldDocument,
-  type OperationDefinition,
-  type OperationResource
+  type OperationDefinition
 } from "@work-shape/catalyst-core";
 import { recordEvidence } from "@work-shape/catalyst-core";
+import type { DocumentsTarget } from "./document-operations";
+import { requireKnowledgeReadExposure } from "./outside-reach";
 import type { KnowledgeRuntime } from "./runtime";
-import { knowledgeExtractionBudgetSchema, type KnowledgeBaseDefinition } from "./definition";
+import { knowledgeExtractionBudgetSchema } from "./definition";
 
 // A timed out call retains its reservation; larger documents get time proportional to their input.
 const FIELD_EXTRACTION_BASE_TIMEOUT_MS = 60_000;
@@ -145,13 +145,7 @@ export async function readDocumentPages(
 
 export function extractFieldsOperation(
   runtime: KnowledgeRuntime,
-  target: {
-    name: string;
-    assetId: string;
-    definition: KnowledgeBaseDefinition;
-    resource: OperationResource;
-    store: KnowledgeDocumentStore;
-  }
+  target: DocumentsTarget
 ): OperationDefinition {
   const contract = KNOWLEDGE_WRITE_OPERATIONS.extract_fields;
   return {
@@ -176,6 +170,7 @@ export function extractFieldsOperation(
     outputSchema: contract.outputSchema,
     resource: () => target.resource,
     async execute(input, context) {
+      await requireKnowledgeReadExposure(runtime, target.definition, context);
       const { documentId, schema } = contract.inputSchema.parse(input);
       const { fieldExtractor: extractor } = runtime;
       const store = target.store.fieldExtraction;

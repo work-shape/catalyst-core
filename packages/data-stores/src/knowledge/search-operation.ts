@@ -9,15 +9,15 @@ import {
   KNOWLEDGE_SEARCH_QUERY_MAX_CHARS,
   KNOWLEDGE_SEARCH_SIGNALS,
   knowledgeSearchOperationName,
-  type KnowledgeDocumentStore,
   type KnowledgeQueryEmbedding,
   type KnowledgeSearchFilter,
   type OperationDefinition,
-  type OperationExecutionContext,
-  type OperationResource
+  type OperationExecutionContext
 } from "@work-shape/catalyst-core";
 import type { KnowledgeFilterDeclaration } from "./definition";
 import { markPersonalKnowledgeRead } from "./personal-read";
+import type { DocumentsTarget } from "./document-operations";
+import { requireKnowledgeReadExposure } from "./outside-reach";
 import type { KnowledgeRuntime } from "./runtime";
 
 // `knowledge.<id>.search` (right `knowledge_base.use`, asked on every call): the passages of a
@@ -103,25 +103,14 @@ const searchOutputSchema = z.object({
   signals: z.array(z.enum(KNOWLEDGE_SEARCH_SIGNALS))
 });
 
-/** The Knowledge Base a search serves: one that keeps documents, with how it searches them. */
-export interface SearchTarget {
-  name: string;
-  assetId: string;
-  resource: OperationResource;
-  store: KnowledgeDocumentStore;
-  methods: readonly string[];
-  /** The filters its published revision declares. */
-  filters?: readonly KnowledgeFilterDeclaration[];
-}
-
 /** How long a search may take, the embedding of its query included. */
 const SEARCH_TIMEOUT_MS = 60_000;
 
 export function searchOperation(
   runtime: KnowledgeRuntime,
-  knowledgeBase: SearchTarget
+  knowledgeBase: DocumentsTarget
 ): OperationDefinition {
-  const declared = knowledgeBase.filters ?? [];
+  const declared = knowledgeBase.definition.filters ?? [];
   const inputSchema = knowledgeSearchInputSchemaOf(declared);
   return {
     name: knowledgeSearchOperationName(knowledgeBase.name),
@@ -137,11 +126,12 @@ export function searchOperation(
     module: "knowledge",
     timeoutMs: SEARCH_TIMEOUT_MS,
     async execute(input, context) {
+      await requireKnowledgeReadExposure(runtime, knowledgeBase.definition, context);
       const { query, limit, filters: values } = inputSchema.parse(input);
       const filters = searchFiltersOf(declared, values);
       await markPersonalKnowledgeRead(runtime, knowledgeBase.resource, context);
       const started = performance.now();
-      const embed = knowledgeBase.methods.includes("semantic")
+      const embed = knowledgeBase.definition.methods.some((method) => method === "semantic")
         ? queryEmbedding(runtime, query, context)
         : undefined;
       const answer = await knowledgeBase.store.search(

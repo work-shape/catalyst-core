@@ -29,7 +29,12 @@ export function createKnowledgeHitDocuments(input: {
   return {
     async open({ user, conversationId, fileId, signal }) {
       // A file no Knowledge Base holds, such as a conversation's own, ends at its first read.
-      const found = await input.knowledgeBases.hitDocument(input.files, fileId, signal);
+      const found = await input.knowledgeBases
+        .hitDocument(input.files, fileId, signal, { actor: user, origin: { kind: "user" } })
+        .catch((error: unknown) => {
+          if (isAppError(error) && error.code === "FORBIDDEN") return undefined;
+          throw error;
+        });
       if (!found) return undefined;
       let workspaceId: string;
       try {

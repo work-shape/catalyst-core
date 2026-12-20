@@ -1,5 +1,8 @@
 import {
+  AppError,
   CONNECTION_ASSET_KIND,
+  CONNECTION_EXPOSURE_ACTION_PREFIX,
+  isOutsideCall,
   KNOWLEDGE_OPERATION_PREFIX,
   WORKFLOW_ASSET_KIND,
   parseConnectionOperationName,
@@ -7,6 +10,7 @@ import {
   type ClientInstanceId,
   type ConfigAssetRecord,
   type ConfigAssetStore,
+  type OperationExecutionContext,
   workflowToolNames,
   workflowToolSchema
 } from "@work-shape/catalyst-core";
@@ -14,19 +18,35 @@ import { z } from "zod";
 import { useOfOperations } from "../store-use";
 import { appUse } from "../used-by";
 import type { KnowledgeBaseDefinition } from "./definition";
+import type { KnowledgeRuntime } from "./runtime";
 
-// A Knowledge Base answers an outside client (an API key, the CLI or the platform MCP server,
-// or a call made for one) only while the Connections its rows come from are open to outside
-// clients: the Connection's admin decides whether its data leaves the instance, and a Knowledge
-// Base must not hand a key what a Connection kept from outside clients (connections-and-secrets.md,
-// Workflows started from outside, WF-OUT). The same rule refuses a Knowledge Base's source names
-// to an outside call (`sourceNamesRight`).
-//
-// A source Connection of a Knowledge Base is one its definition names as a synced source, and
-// one a published Workflow, App or live agent that adds rows to the Data Store it reads calls:
-// the platform's own provenance of a store's rows (`used_by`). A writer set that is too large
-// to read, or an asset that cannot be read, counts as closed (manager, 2026-10-29). A synced source is read through the
-// `document_source` capability, which no operation exposes to `outside`.
+// Outside clients (CLI, MCP and calls made for a personal key) may read rows, documents
+// and document metadata only while every source Connection is open to them (WF-OUT).
+// A synced source uses `document_source`, which no operation exposes to outside clients.
+// Source items and paths have their own check (`sourceNamesRight`).
+// For a Data Store, the published Workflows and Apps and live agents that write its rows
+// tell us which Connections it reads. An unknown writer set counts as closed.
+
+export type KnowledgeCaller = Pick<OperationExecutionContext, "actor" | "origin">;
+
+/** Check the published definition before reading. The refusal names no Connection. */
+export async function requireKnowledgeReadExposure(
+  runtime: KnowledgeRuntime,
+  definition: KnowledgeBaseDefinition,
+  { actor, origin }: KnowledgeCaller
+): Promise<void> {
+  if (!isOutsideCall(actor, origin)) return;
+  const { clientInstanceId, stores } = runtime;
+  const deps = { clientInstanceId, configAssets: stores.configAssets };
+  if (await knowledgeBaseReadsClosedConnection(deps, definition)) {
+    throw new AppError(
+      "FORBIDDEN",
+      `The Knowledge Base '${definition.name}' reads data that is not exposed to outside clients`,
+      { reason: "no_grant", action: `${CONNECTION_EXPOSURE_ACTION_PREFIX}outside` },
+      { exposeMessage: true }
+    );
+  }
+}
 
 const connectionExposureSchema = z.object({
   operations: z.array(z.object({ name: z.string(), exposure: z.array(z.string()) }))
@@ -75,8 +95,7 @@ async function* assetsOf(deps: Deps, kind: string): AsyncGenerator<ConfigAssetRe
 }
 
 /**
- * Whether the Knowledge Base reads rows that come from a Connection not open to outside
- * clients. A synced source always is (its capability is exposed to nobody outside). For a
+ * Whether any source is closed to outside clients. Every synced source is closed. For a
  * Knowledge Base on a Data Store: a published Workflow that adds rows to the store and calls a
  * Connection operation not exposed to `outside` (or reads a Knowledge Base, which is closed to
  * outside clients), or a published App that adds rows and calls a Connection. A Connection

@@ -10,6 +10,7 @@ import {
 import { decodeKnowledgeText, normalizeKnowledgeText } from "./builtin/chunking";
 import { isExtracted, readCopy, readExtraction } from "./index-extraction";
 import { indexTargetOf } from "./index-job";
+import { requireKnowledgeReadExposure, type KnowledgeCaller } from "./outside-reach";
 import type { KnowledgeRuntime } from "./runtime";
 import { assetResource } from "../store-audience";
 import { cachePageOriginal, type KnowledgePageReader } from "./page-cache";
@@ -24,7 +25,8 @@ export async function knowledgeHitDocument(
   runtime: KnowledgeRuntime,
   files: KnowledgeFiles | undefined,
   fileId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  caller?: KnowledgeCaller
 ): Promise<
   | {
       resource: AccessResource;
@@ -48,8 +50,10 @@ export async function knowledgeHitDocument(
     return undefined;
   const knowledgeBaseId = file.owner.id;
   const found = await indexTargetOf(runtime, knowledgeBaseId);
-  const document = await found?.store.documentOfFile(file.id, signal);
-  if (!found || !document) return undefined;
+  if (!found) return undefined;
+  if (caller) await requireKnowledgeReadExposure(runtime, found.definition, caller);
+  const document = await found.store.documentOfFile(file.id, signal);
+  if (!document) return undefined;
   const content = { knowledgeBaseId, contentSha256: document.contentSha256 };
   const released = file.status === "released";
   // A reader may hold the hit across a withdrawal, a publish or a grant change.

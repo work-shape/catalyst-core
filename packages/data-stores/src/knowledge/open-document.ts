@@ -6,6 +6,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { knowledgeBaseDefinitionSchema, knowledgeTargetOf } from "./definition";
 import { openCachedPage, type KnowledgePageReader } from "./page-cache";
+import { requireKnowledgeReadExposure, type KnowledgeCaller } from "./outside-reach";
 import type { KnowledgeRuntime } from "./runtime";
 
 // Use the accepted document format, never the caller-supplied MIME type, for a browser view.
@@ -30,7 +31,8 @@ export async function openKnowledgeDocument(
   asset: ConfigAssetRecord | undefined,
   documentId: string,
   signal?: AbortSignal,
-  reader?: KnowledgePageReader
+  reader?: KnowledgePageReader,
+  caller?: KnowledgeCaller
 ) {
   const definition = knowledgeBaseDefinitionSchema.safeParse(asset?.publishedConfig);
   if (
@@ -41,6 +43,7 @@ export async function openKnowledgeDocument(
     !definition.success
   )
     throw unavailable();
+  if (caller) await requireKnowledgeReadExposure(runtime, definition.data, caller);
   const target = knowledgeTargetOf(definition.data, asset.id);
   const store = runtime.backend.documentStore(target);
   const document = await store?.fieldExtraction?.document(documentId, signal);
