@@ -126,7 +126,7 @@ export function searchOperation(
     module: "knowledge",
     timeoutMs: SEARCH_TIMEOUT_MS,
     async execute(input, context) {
-      await requireKnowledgeReadExposure(runtime, knowledgeBase.definition, context);
+      await requireKnowledgeReadExposure(runtime, knowledgeBase, context, context.runtime.signal);
       const { query, limit, filters: values } = inputSchema.parse(input);
       const filters = searchFiltersOf(declared, values);
       await markPersonalKnowledgeRead(runtime, knowledgeBase.resource, context);

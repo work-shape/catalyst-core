@@ -137,7 +137,7 @@ export function listDocumentsOperation(
     module: "knowledge",
     timeoutMs: LIST_TIMEOUT_MS,
     async execute(input, context) {
-      await requireKnowledgeReadExposure(runtime, knowledgeBase.definition, context);
+      await requireKnowledgeReadExposure(runtime, knowledgeBase, context, context.runtime.signal);
       const { limit, cursor } = listInputSchema.parse(input);
       const page = await knowledgeBase.store.listDocuments(
         { limit: limit ?? LIST_DEFAULT, ...(cursor === undefined ? {} : { cursor }) },

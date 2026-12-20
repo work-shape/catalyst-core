@@ -7,11 +7,12 @@ import {
   type KnowledgeQueryEmbedder
 } from "@work-shape/catalyst-core";
 import { accessOf, withNoopAudit } from "./support/access";
-import { required } from "./support/assertions";
+import { eventually, required } from "./support/assertions";
 import { errorSchema } from "./support/access-instance";
 import { clientInstanceId } from "./support/data-store-instance";
-import { synced } from "./support/knowledge-page-cache";
+import { synced, type World } from "./support/knowledge-page-cache";
 import { knowledgePublisher, useKnowledgeSync } from "./support/knowledge-sync";
+import { item, operationRunOf, SOURCE, useKnowledgeWorkflow } from "./support/knowledge-workflow";
 
 const params = { knowledgeBase: "sync-test" };
 const passage = "Orchards bloom in April.";
@@ -35,6 +36,113 @@ function grantRowScope() {
   onTestFinished(() => spy.mockRestore());
 }
 
+async function searchHeaders(world: World) {
+  const { api, stores } = world.instance;
+  const principal = await stores.apiAccess.createServicePrincipal({
+    clientInstanceId,
+    displayLabel: "Reader"
+  });
+  const grant = await api.call("permissions.grant", {
+    payload: {
+      holderKind: "service_principal",
+      holderId: principal.id,
+      action: "knowledge_base.use",
+      scopeKind: "asset",
+      scopeId: world.record.id
+    }
+  });
+  expect(grant.statusCode, grant.body).toBe(200);
+  const { secret } = await stores.apiAccess.createApiCredential({
+    clientInstanceId,
+    servicePrincipalId: principal.id,
+    name: "Reader",
+    scopes: ["data_store_rows:read"]
+  });
+  const exchanged = await api.call("access_tokens.exchange", {
+    headers: { authorization: `Bearer ${secret}` }
+  });
+  expect(exchanged.statusCode, exchanged.body).toBe(200);
+  return {
+    authorization: `Bearer ${exchanged.json<{ accessToken: string }>().accessToken}`
+  };
+}
+
+describe("outside reads of Workflow-fed documents (WF-OUT)", () => {
+  const { world } = useKnowledgeWorkflow();
+
+  it("refuses search from the first ingest through the purge of an ended source", async () => {
+    const w = await world();
+    await w.publishSources([]);
+    const headers = await searchHeaders(w);
+    grantRowScope();
+    const search = () =>
+      w.instance.api.call("knowledge_bases.search", {
+        params,
+        payload: { query: "zq1x" },
+        headers
+      });
+    const expectRefusal = async () => {
+      const response = await search();
+      expect(response.statusCode, response.body).toBe(403);
+      expect(errorSchema.parse(response.json()).error).toMatchObject(refusal);
+    };
+
+    const allowed = await search();
+    expect(allowed.statusCode, allowed.body).toBe(200);
+
+    const run = await w.startRun();
+    const id = operationRunOf(await run.call("ingest", { items: [item(1)] }));
+    // The source is already live, even before the worker writes the first document.
+    await expectRefusal();
+    await eventually(async () => {
+      await w.worker.runDue();
+      const pass = await w.instance.stores.operationRuns.get({ clientInstanceId, id });
+      expect(pass?.status).toBe("done");
+    });
+    const [document] = await w.sql<{ id: string }[]>`select id from catalyst_kb.documents`;
+
+    // Pause deletion between ending the source and withdrawing its documents.
+    expect(
+      await w.sql`update catalyst_kb.source_cursors set ended_at=now()
+      where source_id=${SOURCE} returning source_id`
+    ).toHaveLength(1);
+    await expectRefusal();
+
+    const removed = await w.instance.api.call("knowledge_bases.remove_documents", {
+      params,
+      payload: { documentIds: [required(document).id] }
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    await expectRefusal();
+    await w.worker.runDue();
+    expect(await w.sql`select id from catalyst_kb.documents`).toHaveLength(0);
+    const afterPurge = await search();
+    expect(afterPurge.statusCode, afterPurge.body).toBe(200);
+  });
+
+  it("refuses search when the source records cannot be read", async () => {
+    const w = await world();
+    await w.publishSources([]);
+    const read = vi
+      .spyOn(w.dataStores.knowledgeSources, "hasWorkflowSource")
+      .mockRejectedValue(new Error("unavailable"));
+    onTestFinished(() => read.mockRestore());
+    const operation = required(
+      await w.knowledge.operationSource(w.files).resolve("knowledge.sync-test.search")
+    );
+    const context = withNoopAudit({
+      actor: knowledgePublisher,
+      origin: { kind: "mcp" },
+      access: accessOf(knowledgePublisher),
+      runId: createPlatformId<"OperationRunId">("opr"),
+      correlationId: "outside",
+      runtime: {}
+    });
+    await expect(operation.execute({ query: "Orchards" }, context)).rejects.toMatchObject(refusal);
+    expect(read).toHaveBeenCalledWith(w.record.id, expect.any(AbortSignal));
+  });
+});
+
 describe("documents of a Knowledge Base with a synced source (WF-OUT)", () => {
   const { setup } = useKnowledgeSync();
 
@@ -43,34 +151,7 @@ describe("documents of a Knowledge Base with a synced source (WF-OUT)", () => {
     const { api, stores } = world.instance;
     await synced(world, { "calendar.txt": passage });
 
-    const principal = await stores.apiAccess.createServicePrincipal({
-      clientInstanceId,
-      displayLabel: "Reader"
-    });
-    const grant = await api.call("permissions.grant", {
-      payload: {
-        holderKind: "service_principal",
-        holderId: principal.id,
-        action: "knowledge_base.use",
-        scopeKind: "asset",
-        scopeId: world.record.id
-      }
-    });
-    expect(grant.statusCode, grant.body).toBe(200);
-    const { secret } = await stores.apiAccess.createApiCredential({
-      clientInstanceId,
-      servicePrincipalId: principal.id,
-      name: "Reader",
-      scopes: ["data_store_rows:read"]
-    });
-    const exchanged = await api.call("access_tokens.exchange", {
-      headers: { authorization: `Bearer ${secret}` }
-    });
-    expect(exchanged.statusCode, exchanged.body).toBe(200);
-    const headers = {
-      authorization: `Bearer ${exchanged.json<{ accessToken: string }>().accessToken}`
-    };
-
+    const headers = await searchHeaders(world);
     const payload = { query: "Orchards" };
     const person = await api.call("knowledge_bases.search", { params, payload });
     expect(person.statusCode, person.body).toBe(200);

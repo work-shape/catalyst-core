@@ -43,7 +43,12 @@ export async function openKnowledgeDocument(
     !definition.success
   )
     throw unavailable();
-  await requireKnowledgeReadExposure(runtime, definition.data, caller);
+  await requireKnowledgeReadExposure(
+    runtime,
+    { assetId: asset.id, definition: definition.data },
+    caller,
+    signal
+  );
   const target = knowledgeTargetOf(definition.data, asset.id);
   const store = runtime.backend.documentStore(target);
   const document = await store?.fieldExtraction?.document(documentId, signal);

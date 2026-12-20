@@ -143,6 +143,8 @@ export interface KnowledgeSources {
     input: { source: string; sourceItemIds?: readonly string[] },
     signal: AbortSignal
   ): Promise<number>;
+  /** A live Workflow-fed source or a document still held from an ended one. */
+  hasWorkflowSource(id: string, signal: AbortSignal): Promise<boolean>;
   /**
    * The delete question of a Workflow: the Knowledge Bases its live sources feed, each with its
    * documents there; one the reader may not open is counted, never named (KBW-2c).

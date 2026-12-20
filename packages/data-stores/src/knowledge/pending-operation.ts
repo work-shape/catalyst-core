@@ -38,7 +38,7 @@ export function pendingOperation(
     outputSchema: contract.outputSchema,
     resource: () => target.resource,
     async execute(input, context) {
-      await requireKnowledgeReadExposure(runtime, target.definition, context);
+      await requireKnowledgeReadExposure(runtime, target, context, context.runtime.signal);
       const { origin } = context;
       if (origin.kind !== "workflow")
         throw new AppError(

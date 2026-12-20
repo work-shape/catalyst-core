@@ -317,7 +317,12 @@ function queryOperation(
     module: KNOWLEDGE_MODULE,
     timeoutMs: RUN_TIMEOUT_MS,
     async execute(input, context) {
-      await requireKnowledgeReadExposure(runtime, definition, context);
+      await requireKnowledgeReadExposure(
+        runtime,
+        { assetId: knowledgeBase.asset.id, definition },
+        context,
+        context.runtime.signal
+      );
       const asked = knowledgeQueryInputSchema.parse(input);
       const named =
         asked.query === undefined

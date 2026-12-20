@@ -461,6 +461,24 @@ export function createKnowledgeSources(runtime: DataStoreRuntime): KnowledgeSour
     ingest: (call, signal) => startIngest(runtime, call, signal),
     pending: (call, signal) => pendingDataset(runtime, call, signal),
     withdraw: (input, signal) => withdrawWorkflowItems(runtime, input, signal),
+    async hasWorkflowSource(id, signal) {
+      // Ending a source precedes batched withdrawal. Even withdrawn documents stay
+      // linked to their source items until the purge deletes them.
+      const [row] = z.tuple([z.object({ found: z.boolean() })]).parse(
+        await store(id, signal).change((sql) =>
+          sql.run(
+            `select exists (
+               select 1 from catalyst_kb.source_cursors where kind='workflow' and ended_at is null
+             ) or exists (
+               select 1 from catalyst_kb.source_items i
+               join catalyst_kb.documents d on d.source_item_id=i.id
+               where ${workflowItemSql("i")}
+             ) as found`
+          )
+        )
+      );
+      return row.found;
+    },
     workflowSources: (workflow, access, signal) =>
       workflowSourceDocuments(runtime, workflow, access, signal),
     async retry(
