@@ -113,10 +113,10 @@ async function saveInto(
 }
 
 /**
- * Removes a file `saveWorkspaceFile` saved, if its path still holds what that save wrote: a
- * file saved over since, by any writer, stays. In line with the saves of the workspace, so a
- * save still waiting is removed after it is written. Nothing where the conversation has no
- * active workspace. The object stays until the workspace is cleaned up, as with every removal.
+ * Removes a file `saveWorkspaceFile` saved, if its path still holds what that save wrote: the
+ * store deletes only that object, so a file written over since, by any writer, stays. In line
+ * with this process's saves of the workspace. Nothing where the conversation has no active
+ * workspace. The object stays until the workspace is cleaned up, as with every removal.
  */
 export async function removeSavedWorkspaceFile(
   deps: WorkspaceToolDependencies,
@@ -132,16 +132,12 @@ export async function removeSavedWorkspaceFile(
     conversationId: input.conversationId
   });
   if (!workspace) return;
-  const ref = { clientInstanceId: input.clientInstanceId, workspaceId: workspace.id };
   await oneSaveAtATime(workspace.id, async () => {
-    const file = await deps.store.executionWorkspaces.getWorkspaceFile({
-      ...ref,
-      path: input.path
-    });
-    if (file?.objectKey !== input.version) return;
     await deps.store.executionWorkspaces.deleteWorkspaceFile({
-      ...ref,
+      clientInstanceId: input.clientInstanceId,
+      workspaceId: workspace.id,
       path: input.path,
+      ifObjectKey: input.version,
       deletedAt: deps.now()
     });
   });

@@ -62,6 +62,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Room for the call's own store reads before the connector, so the deadline meets the save. */
+const DEADLINE_MS = 300;
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A port that keeps what it saved by path and version, and removes only a version it gave. */
@@ -130,11 +133,14 @@ describe("a file a Connection operation saves", () => {
   // the workspace of a call that failed, under a path nobody was told.
   it("is removed when the call's deadline passes while it is saved", async () => {
     const t = await setup();
-    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: 50 };
-    const { port, kept, settled } = keepingPort({ saveMs: 150 });
+    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: DEADLINE_MS };
+    const { port, kept, settled } = keepingPort({ saveMs: DEADLINE_MS + 300 });
+    const save = vi.spyOn(port, "save");
     withPort(t, port);
 
     expect((await t.failure(call(t))).reason).toBe("upstream_timeout");
+    // The save had begun before the deadline, and wrote its file after it.
+    expect(save).toHaveBeenCalledTimes(1);
     await settled();
 
     expect([...kept.keys()]).toEqual([]);
@@ -142,12 +148,12 @@ describe("a file a Connection operation saves", () => {
 
   it("is removed when the call fails after it was saved, and kept when it succeeds", async () => {
     const t = await setup();
-    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: 50 };
+    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: DEADLINE_MS };
     const { port, kept, settled } = keepingPort();
     withPort(t, port);
     t.setBehaviour(async (_operation, _input, context) => {
       await context.outputFiles?.save({ name: "report.pdf", bytes: encode(CONTENT) });
-      await sleep(150);
+      await sleep(DEADLINE_MS + 300);
       return {};
     });
 
@@ -155,6 +161,7 @@ describe("a file a Connection operation saves", () => {
     await settled();
     expect([...kept.keys()]).toEqual([]);
 
+    t.state.limits = DEFAULT_LIMITS;
     t.setBehaviour(async (_operation, _input, context) => {
       const saved = await context.outputFiles?.save({ name: "report.pdf", bytes: encode(CONTENT) });
       return { path: saved?.path ?? null };
@@ -170,13 +177,13 @@ describe("a file a Connection operation saves", () => {
 
   it("is refused once the deadline passed, so a type that ignores it saves nothing", async () => {
     const t = await setup();
-    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: 50 };
+    t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: DEADLINE_MS };
     const { port, kept, settled } = keepingPort();
     const save = vi.spyOn(port, "save");
     withPort(t, port);
     let late: unknown;
     t.setBehaviour(async (_operation, _input, context) => {
-      await sleep(100);
+      await sleep(DEADLINE_MS + 200);
       late = await context.outputFiles
         ?.save({ name: "report.pdf", bytes: encode(CONTENT) })
         .catch((error: unknown) => connectionCallReasonOf(error));
@@ -184,7 +191,7 @@ describe("a file a Connection operation saves", () => {
     });
 
     expect((await t.failure(call(t))).reason).toBe("upstream_timeout");
-    await sleep(100);
+    await sleep(300);
     await settled();
 
     expect(late).toBe("upstream_timeout");

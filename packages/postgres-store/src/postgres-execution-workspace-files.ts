@@ -111,7 +111,10 @@ export async function deleteWorkspaceFile(
           eq(executionWorkspaceFiles.clientInstanceId, input.clientInstanceId),
           eq(executionWorkspaceFiles.workspaceId, input.workspaceId),
           eq(executionWorkspaceFiles.path, input.path),
-          isNull(executionWorkspaceFiles.deletedAt)
+          isNull(executionWorkspaceFiles.deletedAt),
+          input.ifObjectKey === undefined
+            ? undefined
+            : eq(executionWorkspaceFiles.objectKey, input.ifObjectKey)
         )
       )
       .limit(1);
@@ -135,7 +138,10 @@ export async function deleteWorkspaceFile(
           eq(executionWorkspaceFiles.clientInstanceId, input.clientInstanceId),
           eq(executionWorkspaceFiles.workspaceId, input.workspaceId),
           eq(executionWorkspaceFiles.path, input.path),
-          isNull(executionWorkspaceFiles.deletedAt)
+          isNull(executionWorkspaceFiles.deletedAt),
+          input.ifObjectKey === undefined
+            ? undefined
+            : eq(executionWorkspaceFiles.objectKey, input.ifObjectKey)
         )
       )
       .returning();

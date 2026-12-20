@@ -598,12 +598,15 @@ function openOutputFiles(
   const refusal = () =>
     connectionCallError(signal.aborted ? "upstream_timeout" : "output_file_unavailable");
   const remove = (file: { path: string; version: string }) => {
-    workspaceFiles.remove(ref, file).catch(() => {
-      deps.logger.warn(
-        { connection: target.connectionName, operation: target.operationName },
-        "A file of a Connection call that did not succeed could not be removed"
-      );
-    });
+    // Started on a later turn, so a port that throws at once cannot replace the call's error.
+    Promise.resolve()
+      .then(() => workspaceFiles.remove(ref, file))
+      .catch(() => {
+        deps.logger.warn(
+          { connection: target.connectionName, operation: target.operationName },
+          "A file of a Connection call that did not succeed could not be removed"
+        );
+      });
   };
   return {
     attempt() {
