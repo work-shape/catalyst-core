@@ -494,6 +494,13 @@ export interface AssetRepoCommitClient {
   }): Promise<{ result: AssetRepoCommitResult; savedAt?: string }>;
 }
 
+/** The answer to a save the sweeper gave up, when it begins or while it is awaited. */
+const SWEPT_SAVE: AssetRepoCommitResult = {
+  status: "refused",
+  code: "save_not_pending",
+  message: "This save was given up because it did not finish within a day. Save again."
+};
+
 /** Queues the commit of a save as its pending row and its job, and polls the row. */
 export function createAssetRepoCommitClient(
   options: AssetRepoCommitClientOptions
@@ -509,15 +516,7 @@ export function createAssetRepoCommitClient(
       const address = { clientInstanceId, assetId, operationRunId };
       const begun = await saves.beginAssetRepoSave({ ...address, request: input.request });
       const { savedAt } = begun;
-      if (begun.state === "swept") {
-        return {
-          result: {
-            status: "refused",
-            code: "save_not_pending",
-            message: "This save was given up because it did not finish within a day. Save again."
-          }
-        };
-      }
+      if (begun.state === "swept") return { result: SWEPT_SAVE };
       if (begun.result && begun.result.status !== "failed") {
         return { result: begun.result, savedAt };
       }
@@ -553,6 +552,8 @@ export function createAssetRepoCommitClient(
         if (save.result) {
           return { result: save.result, savedAt };
         }
+        // Given up by the sweeper while this call waited: nothing answers it any more.
+        if (save.state === "swept") return { result: SWEPT_SAVE };
         let noWorker = false;
         if (Date.now() >= nextWorkerCheck) {
           nextWorkerCheck = Date.now() + workerCheckIntervalMs;

@@ -431,6 +431,35 @@ describe("the commit of a save of an asset's repository as a job", () => {
     });
   }, 60_000);
 
+  it("answers a save the sweeper gave up while the caller waits, and stops polling", async () => {
+    const waiting = arrange("swept-while-waiting", { worker: false });
+    const client = createAssetRepoCommitClient({
+      stores: db.store,
+      pollIntervalMs: 20,
+      waitMs: 200
+    });
+    const request = await waiting.folder({ "a.txt": "1" }, null);
+    const answer = client.commit({
+      clientInstanceId: waiting.clientInstanceId,
+      assetId: waiting.assetId,
+      operationRunId: runId(),
+      request
+    });
+    await vi.waitFor(async () => {
+      expect(await waiting.rows()).toMatchObject([{ state: "pending" }]);
+    });
+    const pass = await db.store.configAssets.sweepAssetRepoSaves({
+      olderThan: new Date(),
+      limit: 100,
+      removeObject: async () => {}
+    });
+    // The suite's database also holds the pending rows of earlier tests.
+    expect(pass.swept).toBeGreaterThanOrEqual(1);
+    expect(await waiting.rows()).toMatchObject([{ state: "swept" }]);
+    expect((await answer).result).toMatchObject({ status: "refused", code: "save_not_pending" });
+    expect(waiting.commits()).toBe(0);
+  }, 10_000);
+
   it("removes nothing for a row that names an object that is no bundle of its asset", async () => {
     const { clientInstanceId, assetId, objects, worker } = arrange("foreign-key", {
       worker: false
