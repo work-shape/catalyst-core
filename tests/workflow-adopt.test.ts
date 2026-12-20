@@ -102,7 +102,7 @@ async function ready() {
   const writeOldRevision = async (
     name: string,
     base: number | null,
-    write: { index: number } | "delete"
+    write: { index: number; legacyKey?: boolean } | "delete"
   ) => {
     const key = `${WORKFLOW_ASSET_KIND}:${name}`;
     const written = await t.stores.configAssets.applyConfigAssetMutations({
@@ -125,6 +125,7 @@ async function ready() {
               draft: true,
               config: {
                 name,
+                ...(write.legacyKey ? { legacy: true } : {}),
                 manifest: definition(name, `${name} ${write.index}`),
                 files: [{ path: "steps/run.py", content: script(write.index) }]
               }
@@ -134,10 +135,10 @@ async function ready() {
     return written.revisions[key] ?? null;
   };
   /** Writes `count` revisions as an earlier release did. */
-  const writeOld = async (name: string, count: number) => {
+  const writeOld = async (name: string, count: number, folderlessIndex?: number) => {
     let base: number | null = null;
     for (let index = 0; index < count; index += 1) {
-      base = await writeOldRevision(name, base, { index });
+      base = await writeOldRevision(name, base, { index, legacyKey: index === folderlessIndex });
     }
     const asset = await t.stores.configAssets.getConfigAsset({
       clientInstanceId,
@@ -146,6 +147,20 @@ async function ready() {
     });
     if (!asset) throw new Error("not stored");
     return asset.id;
+  };
+  const put = async (name: string, expectedRevision: number) => {
+    const response = await t.call(t.admin.id, "assets.put", {
+      params: { kind: WORKFLOW_ASSET_KIND, name },
+      payload: {
+        config: {
+          name,
+          manifest: definition(name, "updated"),
+          files: [{ path: "steps/run.py", content: script(99) }]
+        },
+        expectedRevision
+      }
+    });
+    expect(response.statusCode, response.body).toBe(200);
   };
   const revisions = (name: string): Promise<ConfigAssetRevisionRecord[]> =>
     t.stores.configAssets.listConfigAssetRevisions({
@@ -193,6 +208,7 @@ async function ready() {
     hooks,
     made,
     writeOld,
+    put,
     writeOldRevision,
     revisions,
     ledger,
@@ -261,6 +277,36 @@ describe("the adoption of Workflows from before their repositories", () => {
     expect(await Promise.all(names.map(revisions))).toEqual(before);
   }, 300_000);
 
+  it.each([0, 1, 2])(
+    "keeps the Workflow editable when the revision at index %i makes no folder",
+    async (index) => {
+      const { t, objects, writeOld, put, revisions, ledger, adopt } = await ready();
+      const name = "adopt-legacy";
+      const assetId = await writeOld(name, 3, index);
+      const answer = await adopt({ name });
+      expect(answer).toMatchObject({ adopted: 1, revisions: 3, commits: 3, refused: 0 });
+      for (const body of answer.bodies) expect(body).not.toContain(name);
+
+      const all = await revisions(name);
+      const before = all[index - 1];
+      const revision = all[index];
+      expect(revision?.fileSetId).toBeDefined();
+      const read = await readRepoCommit(objects, await ledger(assetId), revision?.commit ?? "");
+      expect(read.commits).toBe(index + 1);
+      expect(read.author).toBe(t.admin.id);
+      expect(read.parent).toBe(before?.commit);
+      expect(read.tree).toBe(revision?.tree);
+      if (before) {
+        expect(revision?.fileSetId).toBe(before.fileSetId);
+        expect(read.tree).toBe(before.tree);
+      } else {
+        expect(read.files).toEqual({});
+      }
+      await put(name, 3);
+    },
+    300_000
+  );
+
   // Fails where a deletion is given a commit of its own, or none: the Workflow written again
   // after it would not stand on the history it had.
   it("keeps the commit before a deletion on its tombstone, and commits the Workflow written again on it", async () => {
@@ -286,7 +332,7 @@ describe("the adoption of Workflows from before their repositories", () => {
   // Fails where the draft is committed without its lock: the revision the write added meanwhile
   // stays without a commit, and the Workflow has a repository for part of its revisions.
   it("commits a revision a write adds during the adoption", async () => {
-    const { t, hooks, writeOld, revisions, ledger, adopt } = await ready();
+    const { hooks, writeOld, put, revisions, ledger, adopt } = await ready();
     const name = "adopt-busy";
     const assetId = await writeOld(name, 4);
     let wrote = false;
@@ -294,18 +340,7 @@ describe("the adoption of Workflows from before their repositories", () => {
       if (wrote) return;
       wrote = true;
       const draft = (await revisions(name)).at(-1)?.revision ?? 0;
-      const response = await t.call(t.admin.id, "assets.put", {
-        params: { kind: WORKFLOW_ASSET_KIND, name },
-        payload: {
-          config: {
-            name,
-            manifest: definition(name, "written meanwhile"),
-            files: [{ path: "steps/run.py", content: script(99) }]
-          },
-          expectedRevision: draft
-        }
-      });
-      expect(response.statusCode, response.body).toBe(200);
+      await put(name, draft);
     };
     const answer = await adopt({ name });
     expect(answer).toMatchObject({ adopted: 1, revisions: 5, commits: 5, refused: 0 });

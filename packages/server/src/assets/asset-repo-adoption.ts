@@ -8,10 +8,10 @@ import {
   type AuthenticatedIdentity,
   type ConfigAssetRevisionRecord,
   type FileSetId,
-  type JsonObject,
   type OperationRunId
 } from "@work-shape/catalyst-core";
 import type { WorkflowAssetKind } from "../asset-kinds/shared";
+import type { PageFileInput } from "../pages/page-file-sets";
 import type { AssetWorkflowOptions } from "../types";
 import type { AssetCall } from "./asset-access";
 import { removeUnnamedAssetFileSet, storeRevisionFiles } from "./asset-files";
@@ -185,7 +185,7 @@ async function revisionsOf(
 /**
  * Commits the revisions of one asset that name none, oldest first, until every revision names
  * one. A write that lands meanwhile adds a revision without a commit, which is committed next.
- * A revision whose config makes no folder refuses the asset before anything of it is written.
+ * A config that makes no folder keeps the last tree, or starts with an empty one.
  */
 async function adoptAsset(
   options: AssetWorkflowOptions,
@@ -220,14 +220,6 @@ async function adoptAsset(
     }
     const next = all[index];
     if (!next) return { status: "adopted", revisions, commits };
-    const empty = all.find(
-      (revision) =>
-        revision.commit === undefined &&
-        revision.config !== null &&
-        revision.fileSetId === undefined &&
-        (!hook || hook.filesOfConfig(revision.config).length === 0)
-    );
-    if (empty) return refuse(empty.revision, "no_folder");
     if (Date.now() >= deadline) return { status: "unfinished", revisions, commits };
     const before = all[index - 1];
     // What the store refuses of this revision holds for every later run too, and refuses the
@@ -253,14 +245,25 @@ async function adoptAsset(
       revisions += 1;
       continue;
     }
-    let fileSetId: FileSetId;
-    try {
-      fileSetId =
-        next.fileSetId ?? (await storeFolder(options, kind, asset.id, next.revision, next.config));
-    } catch (error) {
-      const outcome = refused(error, STORE_REFUSALS);
-      if (outcome) return outcome;
-      throw error;
+    let fileSetId = next.fileSetId;
+    if (!fileSetId) {
+      if (!hook) return refuse(next.revision, "file_set_missing");
+      const files = hook.filesOfConfig(next.config);
+      if (files.length === 0) {
+        options.logger.warn(
+          { assetId: asset.id, revision: next.revision, reason: "revision_without_folder" },
+          "An asset revision has no folder and will keep the previous tree or start empty"
+        );
+        // A deletion keeps the commit but may have no file set of its own.
+        fileSetId = all.slice(0, index).findLast((revision) => revision.fileSetId)?.fileSetId;
+      }
+      try {
+        fileSetId ??= await storeFolder(options, kind, asset.id, next.revision, files);
+      } catch (error) {
+        const outcome = refused(error, STORE_REFUSALS);
+        if (outcome) return outcome;
+        throw error;
+      }
     }
     const fileSet = await options.stores.pages.getAssetFileSet({ ...address, fileSetId });
     if (!fileSet) return refuse(next.revision, "file_set_missing");
@@ -318,9 +321,8 @@ async function storeFolder(
   kind: WorkflowAssetKind,
   assetId: string,
   revision: number,
-  config: JsonObject
+  files: readonly PageFileInput[]
 ): Promise<FileSetId> {
-  const files = kind.revisionFiles?.filesOfConfig(config) ?? [];
   const stored = await storeRevisionFiles(options, { kind, assetId, files, extras: [] });
   if (!stored) throw new AppError("INTERNAL", "This instance has no store of files");
   let named: FileSetId | undefined;
