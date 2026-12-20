@@ -197,6 +197,7 @@ describe("Postgres execution workspace store", () => {
     const recreated = await store.executionWorkspaces.upsertWorkspaceFile({
       clientInstanceId: fixture.clientInstanceId,
       workspaceId: fixture.workspace.id,
+      ifAbsent: true,
       path: "tmp/scratch.txt",
       objectKey: "workspace/scratch-v3.txt",
       byteSize: 9,

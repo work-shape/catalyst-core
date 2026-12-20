@@ -96,6 +96,7 @@ async function saveInto(
         conversationId: workspace.conversationId
       },
       path: target.value,
+      ifAbsent: input.replaces === undefined,
       bytes: input.bytes,
       // A replaced file keeps nothing of what it was.
       existing: undefined,

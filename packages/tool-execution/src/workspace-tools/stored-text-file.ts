@@ -115,6 +115,7 @@ export async function storeTextFile(
     toolName: string;
     workspace: ResolvedWorkspaceHandle;
     path: string;
+    ifAbsent?: boolean;
     bytes: Uint8Array;
     existing: WorkspaceFile | undefined;
     /** The type of a file that is no text, such as the PDF `workspace.html_to_pdf` writes. */
@@ -143,6 +144,7 @@ export async function storeTextFile(
     clientInstanceId: context.clientInstanceId,
     workspaceId: workspace.handle.id,
     path: input.path,
+    ifAbsent: input.ifAbsent,
     objectKey: stored.objectKey,
     byteSize: input.bytes.byteLength,
     checksum,
