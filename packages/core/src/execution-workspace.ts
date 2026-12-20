@@ -228,6 +228,8 @@ export interface DeleteWorkspaceFileInput {
   clientInstanceId: ClientInstanceId;
   workspaceId: ExecutionWorkspaceId;
   path: string;
+  /** Deletes only while the path still holds this object: a file written over since stays. */
+  ifObjectKey?: string;
   lastCommandId?: WorkspaceCommandId;
   deletedAt?: ISODateString;
 }
