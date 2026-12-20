@@ -21,7 +21,8 @@ import { oneSaveAtATime } from "./workspace-saves";
 // takes, addressed by the conversation instead of a tool request.
 
 export type SavedWorkspaceFile =
-  | { status: "saved"; path: string; byteSize: number }
+  /** `version` names what this save wrote at `path`, for `removeSavedWorkspaceFile`. */
+  | { status: "saved"; path: string; byteSize: number; version: string }
   /** Over the room the workspace has left. Nothing was kept. */
   | { status: "too_large" }
   /** No workspace to save in, or no path the name can take. Nothing was kept. */
@@ -103,7 +104,47 @@ async function saveInto(
       mimeType: mediaType
     }
   );
-  return { status: "saved", path: stored.path, byteSize: stored.byteSize };
+  return {
+    status: "saved",
+    path: stored.path,
+    byteSize: stored.byteSize,
+    version: stored.objectKey
+  };
+}
+
+/**
+ * Removes a file `saveWorkspaceFile` saved, if its path still holds what that save wrote: a
+ * file saved over since, by any writer, stays. In line with the saves of the workspace, so a
+ * save still waiting is removed after it is written. Nothing where the conversation has no
+ * active workspace. The object stays until the workspace is cleaned up, as with every removal.
+ */
+export async function removeSavedWorkspaceFile(
+  deps: WorkspaceToolDependencies,
+  input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    path: string;
+    version: string;
+  }
+): Promise<void> {
+  const workspace = await workspaceOf(deps, {
+    clientInstanceId: input.clientInstanceId,
+    conversationId: input.conversationId
+  });
+  if (!workspace) return;
+  const ref = { clientInstanceId: input.clientInstanceId, workspaceId: workspace.id };
+  await oneSaveAtATime(workspace.id, async () => {
+    const file = await deps.store.executionWorkspaces.getWorkspaceFile({
+      ...ref,
+      path: input.path
+    });
+    if (file?.objectKey !== input.version) return;
+    await deps.store.executionWorkspaces.deleteWorkspaceFile({
+      ...ref,
+      path: input.path,
+      deletedAt: deps.now()
+    });
+  });
 }
 
 async function workspaceOf(

@@ -257,7 +257,7 @@ export function createConnectionConversationFiles(
 export function createConnectionWorkspaceFiles(input: {
   clientInstanceId: ClientInstanceId;
   stores: Pick<PlatformStores, "conversations">;
-  workspace: Pick<WorkspaceCommandService, "saveFile">;
+  workspace: Pick<WorkspaceCommandService, "saveFile" | "removeSavedFile">;
 }): ConnectionWorkspaceFiles {
   return {
     async save(actor, ref, file) {
@@ -284,7 +284,15 @@ export function createConnectionWorkspaceFiles(input: {
       });
       if (saved.status === "too_large") throw connectionCallError("output_file_too_large");
       if (saved.status === "unavailable") throw connectionCallError("output_file_unavailable");
-      return { path: saved.path, byteSize: saved.byteSize };
+      return { path: saved.path, byteSize: saved.byteSize, version: saved.version };
+    },
+    remove(ref, file) {
+      return input.workspace.removeSavedFile({
+        clientInstanceId: input.clientInstanceId,
+        conversationId: asConversationId(ref.conversationId),
+        path: file.path,
+        version: file.version
+      });
     }
   };
 }

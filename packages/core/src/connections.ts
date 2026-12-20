@@ -371,13 +371,19 @@ export interface ConnectionWorkspaceFiles {
   /**
    * `operation` is the operation's full name, which the file's record names as its source.
    * `replaces` is a path this call saved before, which a retried attempt saves over; without it
-   * the file takes a free path from its name and never replaces another file.
+   * the file takes a free path from its name and never replaces another file. `version` names
+   * what this save wrote at its path.
    */
   save(
     actor: AuthenticatedIdentity,
     ref: { conversationId: string; operation: string },
     file: { name: string; mediaType?: string; bytes: Uint8Array; replaces?: string }
-  ): Promise<{ path: string; byteSize: number }>;
+  ): Promise<{ path: string; byteSize: number; version: string }>;
+  /**
+   * Removes a file a call saved and did not keep, such as one of a call that failed. Only the
+   * `version` its save answered is removed: a file saved over since at the path stays.
+   */
+  remove(ref: { conversationId: string }, file: { path: string; version: string }): Promise<void>;
 }
 
 /** The largest conversation file one Connection call is handed, or reads whole (25 MiB). */

@@ -553,20 +553,35 @@ async function openInputFiles(
   return opened;
 }
 
+/** The files a call of an operation that `producesFiles` saves, over all its attempts. */
+interface CallOutputFiles {
+  /** The saver one attempt of the call is handed. */
+  attempt(): ConnectorOutputFiles;
+  /**
+   * Ends the call's saving: a call that did not succeed keeps none of the files it saved. A
+   * save that ends after this is removed and refused. Never throws and never waits for a
+   * removal, so a store that does not answer cannot hold the call.
+   */
+  end(kept: boolean): void;
+}
+
 /**
  * Where an operation that `producesFiles` saves, for each attempt of the call: the execution
  * workspace of the agent's conversation the call is made in. Only a release's static catalog
  * marks an operation, and a call with nowhere to save is refused before anything outside is
  * contacted. A file over the bound is refused before the port sees it, so nothing of it is kept.
  * An attempt made again after a refused token saves over the paths the attempt before saved
- * under the same names, so a retry leaves no second copy.
+ * under the same names, so a retry leaves no second copy. Nothing is saved once the call's
+ * `signal` ended, and a save the deadline overtook is removed: the call failed, and nobody
+ * would know the file's path.
  */
 function openOutputFiles(
   deps: ConnectionOperationSourceDeps,
   found: Callable,
   target: ConnectionCallTarget,
-  context: ConnectionCallContext
-): (() => ConnectorOutputFiles) | undefined {
+  context: ConnectionCallContext,
+  signal: AbortSignal
+): CallOutputFiles | undefined {
   if (!found.type.catalog || found.descriptor.producesFiles !== true) return undefined;
   const { origin, actor } = context;
   const workspaceFiles = deps.workspaceFiles;
@@ -577,29 +592,56 @@ function openOutputFiles(
     conversationId: origin.conversationId,
     operation: connectionOperationName(target.connectionName, target.operationName)
   };
-  const saved: { name: string; path: string }[] = [];
-  return () => {
-    const savedNow = new Set<string>();
-    return {
-      maxBytes: CONNECTION_OUTPUT_FILE_MAX_BYTES,
-      async save(file) {
-        if (file.bytes.byteLength > CONNECTION_OUTPUT_FILE_MAX_BYTES) {
-          throw connectionCallError("output_file_too_large");
+  const saved: { name: string; path: string; version: string }[] = [];
+  let ended = false;
+  const over = () => ended || signal.aborted;
+  const refusal = () =>
+    connectionCallError(signal.aborted ? "upstream_timeout" : "output_file_unavailable");
+  const remove = (file: { path: string; version: string }) => {
+    workspaceFiles.remove(ref, file).catch(() => {
+      deps.logger.warn(
+        { connection: target.connectionName, operation: target.operationName },
+        "A file of a Connection call that did not succeed could not be removed"
+      );
+    });
+  };
+  return {
+    attempt() {
+      const savedNow = new Set<string>();
+      return {
+        maxBytes: CONNECTION_OUTPUT_FILE_MAX_BYTES,
+        async save(file) {
+          if (file.bytes.byteLength > CONNECTION_OUTPUT_FILE_MAX_BYTES) {
+            throw connectionCallError("output_file_too_large");
+          }
+          if (over()) throw refusal();
+          const earlier = saved.find(
+            (entry) => entry.name === file.name && !savedNow.has(entry.path)
+          );
+          const answer = await workspaceFiles.save(actor, ref, {
+            name: file.name,
+            ...(file.mediaType === undefined ? {} : { mediaType: file.mediaType }),
+            bytes: file.bytes,
+            ...(earlier ? { replaces: earlier.path } : {})
+          });
+          if (ended) {
+            // The call already ended without this file: whatever it saved is removed.
+            remove(answer);
+            throw refusal();
+          }
+          savedNow.add(answer.path);
+          if (earlier) earlier.version = answer.version;
+          else saved.push({ name: file.name, path: answer.path, version: answer.version });
+          if (signal.aborted) throw refusal();
+          return { path: answer.path, byteSize: answer.byteSize };
         }
-        const earlier = saved.find(
-          (entry) => entry.name === file.name && !savedNow.has(entry.path)
-        );
-        const answer = await workspaceFiles.save(actor, ref, {
-          name: file.name,
-          ...(file.mediaType === undefined ? {} : { mediaType: file.mediaType }),
-          bytes: file.bytes,
-          ...(earlier ? { replaces: earlier.path } : {})
-        });
-        savedNow.add(answer.path);
-        if (!earlier) saved.push({ name: file.name, path: answer.path });
-        return { path: answer.path, byteSize: answer.byteSize };
-      }
-    };
+      };
+    },
+    end(kept) {
+      if (ended) return;
+      ended = true;
+      if (!kept) for (const file of saved) remove(file);
+    }
   };
 }
 
@@ -1037,6 +1079,9 @@ async function call(
 
   const { release } = await slots.acquire(first.connection.assetId, limits, context.runtime.signal);
   let sourceLease: Promise<() => Promise<void>> | undefined;
+  let outputFiles: CallOutputFiles | undefined;
+  /** The call answered: the files it saved are kept. */
+  let succeeded = false;
   /** The type was asked: a failure from here on is said by its reason alone (`safeCallError`). */
   let calling = false;
   let secret: string | undefined;
@@ -1075,7 +1120,7 @@ async function call(
           }) ?? Promise.resolve(undefined)
         );
         const files = await session.race(openInputFiles(deps, found, jsonInput, context));
-        const outputFiles = openOutputFiles(deps, found, target, context);
+        outputFiles = openOutputFiles(deps, found, target, context, session.signal);
         const conversationFiles = openConversationFiles(deps, found, target, context);
         const key = idempotencyKeyOf(found, target, context.idempotencyKey);
         named.keyed = key.idempotencyKey !== undefined;
@@ -1132,7 +1177,7 @@ async function call(
               ...(files?.inputFileLists === undefined
                 ? {}
                 : { inputFileLists: files.inputFileLists }),
-              ...(outputFiles === undefined ? {} : { outputFiles: outputFiles() }),
+              ...(outputFiles === undefined ? {} : { outputFiles: outputFiles.attempt() }),
               ...(conversationFiles === undefined
                 ? {}
                 : { conversationFiles: conversationFiles() }),
@@ -1219,7 +1264,10 @@ async function call(
         record: context.target === "test" ? false : undefined
       }
     );
-    if (outcome.ok) return outcome.value;
+    if (outcome.ok) {
+      succeeded = true;
+      return outcome.value;
+    }
     const { error: caught, reason } = outcome;
     // A refusal before the type was asked, or of what it answered, leaves as it is.
     if (!calling) throw caught;
@@ -1246,6 +1294,7 @@ async function call(
     throw safeCallError(error, reason, secret);
   } finally {
     release();
+    outputFiles?.end(succeeded);
     // An admission that ends after the call stopped waiting for it is released all the same;
     // a lease nobody releases ends with its call's timeout.
     sourceLease
