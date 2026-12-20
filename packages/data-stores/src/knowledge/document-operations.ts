@@ -24,6 +24,7 @@ import {
   type OperationResource
 } from "@work-shape/catalyst-core";
 import { discardUnusableKnowledgeExtraction } from "./index-extraction";
+import { requireKnowledgeReadExposure } from "./outside-reach";
 import type { KnowledgeRuntime } from "./runtime";
 
 // The documents of a Knowledge Base that keeps them, as its page shows and retries them.
@@ -112,12 +113,12 @@ const listOutputSchema = z.object({
 });
 
 /** The Knowledge Base the operations serve. */
-interface DocumentsTarget {
+export interface DocumentsTarget {
   name: string;
   assetId: string;
   resource: OperationResource;
   store: KnowledgeDocumentStore;
-  definition?: KnowledgeBaseDefinition;
+  definition: KnowledgeBaseDefinition;
 }
 
 export function listDocumentsOperation(
@@ -136,6 +137,7 @@ export function listDocumentsOperation(
     module: "knowledge",
     timeoutMs: LIST_TIMEOUT_MS,
     async execute(input, context) {
+      await requireKnowledgeReadExposure(runtime, knowledgeBase.definition, context);
       const { limit, cursor } = listInputSchema.parse(input);
       const page = await knowledgeBase.store.listDocuments(
         { limit: limit ?? LIST_DEFAULT, ...(cursor === undefined ? {} : { cursor }) },
@@ -184,7 +186,7 @@ export function retryDocumentsOperation(
     timeoutMs: RETRY_TIMEOUT_MS,
     async execute(input, context) {
       const parsed = knowledgeRetryInputSchema.parse(input);
-      const definitions = knowledgeBase.definition?.sources ?? [];
+      const definitions = knowledgeBase.definition.sources ?? [];
       const signal = context.runtime.signal ?? new AbortController().signal;
       const retrySource = (sourceId: string, selection: KnowledgeRetryInput) =>
         runtime.sources?.retry(

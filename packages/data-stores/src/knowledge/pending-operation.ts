@@ -2,11 +2,12 @@ import {
   AppError,
   KNOWLEDGE_BASE_ACTIONS,
   KNOWLEDGE_WRITE_OPERATIONS,
-  type OperationDefinition,
-  type OperationResource
+  type OperationDefinition
 } from "@work-shape/catalyst-core";
 import { normalizeKnowledgeText } from "./builtin/chunking";
 import { readDocumentPages } from "./field-extraction";
+import type { DocumentsTarget } from "./document-operations";
+import { requireKnowledgeReadExposure } from "./outside-reach";
 import type { KnowledgeRuntime } from "./runtime";
 
 // PROC-W: `knowledge.<id>.pending` hands a Workflow step the documents of a type whose pages
@@ -18,7 +19,7 @@ const PENDING_TIMEOUT_MS = 10 * 60_000;
 
 export function pendingOperation(
   runtime: KnowledgeRuntime,
-  target: { assetId: string; name: string; resource: OperationResource }
+  target: Omit<DocumentsTarget, "store">
 ): OperationDefinition | undefined {
   const sources = runtime.sources;
   if (!sources) return undefined;
@@ -37,6 +38,7 @@ export function pendingOperation(
     outputSchema: contract.outputSchema,
     resource: () => target.resource,
     async execute(input, context) {
+      await requireKnowledgeReadExposure(runtime, target.definition, context);
       const { origin } = context;
       if (origin.kind !== "workflow")
         throw new AppError(
