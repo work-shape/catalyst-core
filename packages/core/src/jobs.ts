@@ -63,8 +63,18 @@ export interface JobKind<Payload extends JsonObject = JsonObject> {
    * must be noticed soon takes a short lease and names its heartbeat.
    */
   readonly heartbeatMs?: number;
-  /** Limits on running jobs across the instance. A missing limit is no limit. */
-  readonly concurrency: { readonly global?: number; readonly perKey?: number };
+  /**
+   * Limits on running jobs across the instance. A missing limit is no limit. With
+   * `perKeyYields` the limit per key, the kind's or a job's own, is a share, not a bound: a job
+   * of a full key is claimed where no job of a key with room is due, so a slot nobody else
+   * waits for is not left idle. A kind whose jobs of one key must never run side by side
+   * leaves it out.
+   */
+  readonly concurrency: {
+    readonly global?: number;
+    readonly perKey?: number;
+    readonly perKeyYields?: true;
+  };
   /**
    * `false` when a person cannot retry an ended job of the kind, because running it again
    * would not redo its work. A schedule tick is such a job: the next tick is its retry.
@@ -293,15 +303,6 @@ export interface JobsStore {
     kind: JobKind,
     options: { clientInstanceId: ClientInstanceId; dedupeKey: string }
   ): Promise<void>;
-  /**
-   * How many jobs of `kind` run under `concurrencyKey`, as the claim counts them against the
-   * key's limit, leaving out a job of `exceptSubject`: for a caller that waits for its own job
-   * to tell whether the key holds it back.
-   */
-  countRunning(
-    kind: JobKind,
-    input: { clientInstanceId: ClientInstanceId; concurrencyKey: string; exceptSubject?: string }
-  ): Promise<number>;
   /** The last report of the workers that serve `kind`. Missing when none ever reported. */
   readWorkerReport(input: {
     clientInstanceId: ClientInstanceId;

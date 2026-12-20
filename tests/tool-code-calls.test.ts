@@ -11,7 +11,6 @@ import {
   createAuthorizer,
   createOperationRegistry,
   createPlatformId,
-  defineJobKind,
   isToolOperationAnswer,
   NoopAuditRecorder,
   toolCallOperationName,
@@ -28,7 +27,6 @@ import {
 } from "@work-shape/catalyst-core";
 import { createOutsideSchemaChecker } from "@work-shape/catalyst-connections";
 import {
-  TOOL_CODE_CALL_JOB_KIND,
   createJobWorker,
   createToolAssetKind,
   createToolCodeCallClient,
@@ -154,6 +152,8 @@ let otherConversationId: ConversationId;
 let workspaceId: CollaborationWorkspaceId;
 let tempRoot = "";
 const handed: WorkspaceCommandProcessInput[] = [];
+/** The conversation of each call handed to the sandbox, by the command's id. */
+const handedFrom = new Map<string, Promise<ConversationId | undefined>>();
 /** How the worker ended each call, as it wrote it on the call's row. */
 const finished: ToolCodeCallOutcome[] = [];
 const workers: JobWorker[] = [];
@@ -200,6 +200,7 @@ afterAll(async () => {
 afterEach(async () => {
   await Promise.all(workers.splice(0).map((worker) => worker.stop()));
   handed.length = 0;
+  handedFrom.clear();
   finished.length = 0;
 });
 
@@ -231,6 +232,15 @@ function startWorker(sandbox?: WorkspaceCommandProcessExecutor, slots = 2) {
       sandbox: sandbox ?? {
         execute(given) {
           handed.push(given);
+          handedFrom.set(
+            given.command.id,
+            t.stores.toolCodeCalls
+              .getToolCodeCall({
+                clientInstanceId,
+                id: given.command.id.slice("tool-call-".length)
+              })
+              .then((row) => row?.conversationId)
+          );
           return local.execute({
             ...given,
             env: { ...given.env, PATH: `${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin` }
@@ -261,7 +271,6 @@ async function call(
     deadline?: Date;
     personal?: boolean;
     queueMaxMs?: number;
-    ownWaitMaxMs?: number;
     conversation?: ConversationId;
   } = {}
 ): Promise<ToolHandlerResult> {
@@ -272,8 +281,7 @@ async function call(
     codeCalls: createToolCodeCallClient({
       stores: t.stores,
       pollMs: 20,
-      ...(options.queueMaxMs ? { queueMaxMs: options.queueMaxMs } : {}),
-      ...(options.ownWaitMaxMs ? { ownWaitMaxMs: options.ownWaitMaxMs } : {})
+      ...(options.queueMaxMs ? { queueMaxMs: options.queueMaxMs } : {})
     }),
     personalConversation: async () => options.personal ?? false
   });
@@ -604,70 +612,53 @@ describe("a code tool's handler", () => {
     expect(await leftRows()).toBe(0);
   }, 20_000);
 
-  // Fails before the fix: the subagent's call took the second slot at once, so the other
-  // chat's call waited for it.
-  it("runs one handler of a chat at a time, its subagents' too, and leaves a slot to another chat", async () => {
+  // Fails before the fix: without a key the third thread's call, queued first, took the slot
+  // that freed; with a bound per chat that never yields the second subagent waited for the first.
+  it("runs a chat's subagents side by side on idle slots, and gives a freed slot to another chat first", async () => {
     startWorker();
-    const [first, second] = [
+    const [first, second, third] = [
+      await subagentThread(conversationId),
       await subagentThread(conversationId),
       await subagentThread(conversationId)
     ];
-    const busy = call("slow_py", { numbers: [], mode: "sleep" }, { conversation: first });
-    await expect.poll(() => handed.length, { timeout: 5_000 }).toBe(1);
+    // Both slots, for one chat: nobody else waits. The second runs past the first.
+    const started = Date.now();
+    const short = call(
+      "sum_py",
+      { numbers: [], mode: "sleep" },
+      { conversation: first, deadline: new Date(started + 2_500) }
+    );
+    const long = call(
+      "sum_py",
+      { numbers: [], mode: "sleep" },
+      { conversation: second, deadline: new Date(started + 5_000) }
+    );
+    await expect.poll(() => handed.length, { timeout: 5_000 }).toBe(2);
+    expect(finished).toHaveLength(0);
 
-    const sibling = call("sum_py", { numbers: [2] }, { conversation: second });
+    // Queued while both run: the chat's third call first, then another chat's.
+    const later = call("sum_py", { numbers: [2] }, { conversation: third });
+    await expect
+      .poll(
+        () =>
+          withTestSql(
+            (sql) => sql`select count(*)::int as queued from platform_jobs
+              where client_instance_id = ${clientInstanceId} and kind = 'tool.run_code'
+                and status = 'queued'`
+          ).then(([row]) => Number(row?.queued)),
+        { timeout: 5_000 }
+      )
+      .toBe(1);
     const other = call("sum_py", { numbers: [3] }, { conversation: otherConversationId });
-    expect(await Promise.all([busy, sibling, other])).toMatchObject([
+    expect(await Promise.all([short, long, later, other])).toMatchObject([
+      { status: "timed_out" },
       { status: "timed_out" },
       { status: "success", output: { total: 2 } },
       { status: "success", output: { total: 3 } }
     ]);
-    // The other chat answered first; the subagent's call ran once its sibling had ended.
-    expect(finished).toMatchObject([
-      { kind: "answered", value: { output: { total: 3 } } },
-      { kind: "failed" },
-      { kind: "answered", value: { output: { total: 2 } } }
-    ]);
-    expect(await leftRows()).toBe(0);
-  });
-
-  it("does not count the time behind a call of its own chat against the time it may queue", async () => {
-    startWorker();
-    const [first, second] = [
-      await subagentThread(conversationId),
-      await subagentThread(conversationId)
-    ];
-    const busy = call("slow_py", { numbers: [], mode: "sleep" }, { conversation: first });
-    await expect.poll(() => handed.length, { timeout: 5_000 }).toBe(1);
-    // Held back past its time to queue by the sibling, which runs for a second.
-    expect(
-      await call("sum_py", { numbers: [2] }, { conversation: second, queueMaxMs: 300 })
-    ).toEqual({ status: "success", output: { total: 2 } });
-    expect(await busy).toMatchObject({ status: "timed_out" });
-  });
-
-  it("fails with the reason own_call_running where a call of its own chat runs too long", async () => {
-    startWorker();
-    const [first, second] = [
-      await subagentThread(conversationId),
-      await subagentThread(conversationId)
-    ];
-    const busy = call("slow_py", { numbers: [], mode: "sleep" }, { conversation: first });
-    await expect.poll(() => handed.length, { timeout: 5_000 }).toBe(1);
-    const held = await call(
-      "sum_py",
-      { numbers: [2] },
-      { conversation: second, ownWaitMaxMs: 300 }
-    );
-    expect(held).toMatchObject({
-      status: "failed",
-      error: { code: "handler_failed", details: { reason: "own_call_running" } }
-    });
-    expect(held.status === "failed" ? held.error.message : "").toContain("one at a time");
-    expect(await busy).toMatchObject({ status: "timed_out" });
-    // Nothing of the held call ran, then or after.
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(handed).toHaveLength(1);
+    // The slot the first freed went to the other chat, though the chat's third call was older.
+    const from = await Promise.all(handed.map((given) => handedFrom.get(given.command.id)));
+    expect(from.slice(2)).toEqual([otherConversationId, third]);
     expect(await leftRows()).toBe(0);
   });
 
@@ -701,40 +692,6 @@ describe("a code tool's handler", () => {
     ).toMatchObject({ status: "failed", error: { details: { reason: "queued" } } });
     expect(Date.now() - began).toBeLessThan(5_000);
     await busyAgain;
-    expect(await leftRows()).toBe(0);
-  });
-
-  // A worker that died while it ran a call of the chat leaves the job running until its lease
-  // runs out; the claim after that takes it back, and the chat's next call waits for that.
-  it("runs once a call of its own chat that a dead worker left running gives back its key", async () => {
-    const kind = defineJobKind({
-      kind: TOOL_CODE_CALL_JOB_KIND,
-      payloadSchema: z.strictObject({ callId: z.string().min(1) }),
-      maxAttempts: 3,
-      backoff: { baseMs: 500, maxMs: 2_000 },
-      leaseMs: 60_000,
-      concurrency: {}
-    });
-    const left = await t.stores.jobs.enqueue(
-      kind,
-      { callId: createPlatformId("tcc") },
-      {
-        clientInstanceId,
-        subject: createPlatformId("tcc"),
-        concurrencyKey: `chat:${conversationId}`
-      }
-    );
-    await withTestSql(
-      (sql) => sql`update platform_jobs set status = 'running', attempts = 1,
-          lease_owner = 'dead-worker', lease_token = 'dead-lease',
-          lease_expires_at = now() + interval '1 second', heartbeat_at = now(), started_at = now()
-        where id = ${left.id}`
-    );
-    startWorker();
-    expect(await call("sum_py", { numbers: [4] }, { queueMaxMs: 300 })).toEqual({
-      status: "success",
-      output: { total: 4 }
-    });
     expect(await leftRows()).toBe(0);
   });
 
