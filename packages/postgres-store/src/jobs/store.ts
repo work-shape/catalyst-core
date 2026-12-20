@@ -20,7 +20,7 @@ import {
   type JsonObject,
   type PruneEndedJobsResult
 } from "@work-shape/catalyst-core";
-import { and, asc, eq, gt, inArray, lt, lte, not, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lt, lte, not, sql, type SQL } from "drizzle-orm";
 import { bindOperations, type StoreOperations } from "../bind-operations";
 import type { PostgresConnection } from "../postgres-database";
 import { jobWakes, jobWorkerReports, platformJobs } from "../schema/jobs";
@@ -152,21 +152,6 @@ function jobOperations(enqueued: () => void) {
             eq(platformJobs.status, "queued")
           )
         );
-    },
-    // What the claim counts against a key's limit: every running job of the key, live or not.
-    countRunning(db, kind, input) {
-      return db.$count(
-        platformJobs,
-        and(
-          eq(platformJobs.clientInstanceId, input.clientInstanceId),
-          eq(platformJobs.kind, kind.kind),
-          eq(platformJobs.status, "running"),
-          eq(platformJobs.concurrencyKey, input.concurrencyKey),
-          ...(input.exceptSubject === undefined
-            ? []
-            : [sql`${platformJobs.subject} is distinct from ${input.exceptSubject}`])
-        )
-      );
     },
     readWorkerReport: readJobWorkerReport,
     readKindActivity: readJobKindActivity,
@@ -542,7 +527,8 @@ export interface JobClaimResult {
  * transaction, so the running counts read here are exact and both concurrency limits hold
  * across every worker of the instance: the kind's `global`, and per key the job's own
  * `concurrencyLimit` or the kind's `perKey`. A job whose key is full is passed over, and the
- * next due job of another key is claimed in its place.
+ * next due job of another key is claimed in its place. Of a kind whose `perKey` yields, a job
+ * of a full key is claimed, in the same order, once no job of a key with room is due.
  */
 export async function claimJobs(
   db: PostgresConnection,
@@ -589,29 +575,34 @@ export async function claimJobs(
     }
     const claimed: JobRow[] = [];
     let candidateExhausted = false;
+    const due = and(
+      ofKind,
+      eq(platformJobs.status, "queued"),
+      lte(platformJobs.runAfter, sql`now()`)
+    );
+    // The limit of a key is the job's own where it carries one, the kind's otherwise.
+    const keyHasRoom = sql`(${platformJobs.concurrencyKey} is null or coalesce(${platformJobs.concurrencyLimit}, ${kind.concurrency.perKey ?? null}::integer) is null or (
+          select count(*) from platform_jobs running
+          where running.client_instance_id = ${clientInstanceId}
+            and running.kind = ${kind.kind}
+            and running.status = 'running'
+            and running.concurrency_key = ${platformJobs.concurrencyKey}
+        ) < coalesce(${platformJobs.concurrencyLimit}, ${kind.concurrency.perKey ?? null}::integer))`;
+    const next = async (where: SQL | undefined) =>
+      (
+        await tx
+          .select({ id: platformJobs.id })
+          .from(platformJobs)
+          .where(where)
+          .orderBy(asc(platformJobs.runAfter), asc(platformJobs.createdAt), asc(platformJobs.id))
+          .limit(1)
+          .for("update", { skipLocked: true })
+      )[0];
     // One at a time, so each claim counts the ones before it against the limit per key.
     while (claimed.length < free) {
-      const [candidate] = await tx
-        .select({ id: platformJobs.id })
-        .from(platformJobs)
-        .where(
-          and(
-            ofKind,
-            eq(platformJobs.status, "queued"),
-            lte(platformJobs.runAfter, sql`now()`),
-            // The limit of a key is the job's own where it carries one, the kind's otherwise.
-            sql`(${platformJobs.concurrencyKey} is null or coalesce(${platformJobs.concurrencyLimit}, ${kind.concurrency.perKey ?? null}::integer) is null or (
-                  select count(*) from platform_jobs running
-                  where running.client_instance_id = ${clientInstanceId}
-                    and running.kind = ${kind.kind}
-                    and running.status = 'running'
-                    and running.concurrency_key = ${platformJobs.concurrencyKey}
-                ) < coalesce(${platformJobs.concurrencyLimit}, ${kind.concurrency.perKey ?? null}::integer))`
-          )
-        )
-        .orderBy(asc(platformJobs.runAfter), asc(platformJobs.createdAt), asc(platformJobs.id))
-        .limit(1)
-        .for("update", { skipLocked: true });
+      const candidate =
+        (await next(and(due, keyHasRoom))) ??
+        (kind.concurrency.perKeyYields ? await next(due) : undefined);
       if (!candidate) {
         candidateExhausted = true;
         break;

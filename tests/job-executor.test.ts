@@ -6,6 +6,7 @@ import {
   defineJobKind,
   defineSchedule,
   scheduledJobPayloadSchema,
+  type ClientInstanceId,
   type Job,
   type JobControl,
   type JobHandler,
@@ -115,6 +116,95 @@ describe("job executor", () => {
     await only.stop();
 
     expect([...started].sort()).toEqual(["a", "b", "c"]);
+  });
+
+  describe("a limit per key that yields", () => {
+    const yielding = (name: string) =>
+      kindOf(name, { concurrency: { perKey: 1, perKeyYields: true } });
+
+    /** Enqueues job `n` of `key`; a running one as another worker holds it, under a live lease. */
+    async function enqueue(
+      clientInstanceId: ClientInstanceId,
+      kind: ReturnType<typeof kindOf>,
+      n: number,
+      key: string,
+      running = false
+    ): Promise<void> {
+      const job = await db.store.jobs.enqueue(
+        kind,
+        { n },
+        { clientInstanceId, concurrencyKey: key }
+      );
+      if (running)
+        await db.sql`update platform_jobs set status = 'running', attempts = 1,
+            lease_owner = 'elsewhere', lease_token = ${`lease-${n}`},
+            lease_expires_at = now() + interval '1 hour', heartbeat_at = now(), started_at = now()
+          where id = ${job.id}`;
+    }
+
+    /** The jobs one pass of a worker with `slots` claims, by their numbers. */
+    async function claimedInOnePass(
+      clientInstanceId: ClientInstanceId,
+      kind: ReturnType<typeof kindOf>,
+      slots: number
+    ): Promise<number[]> {
+      const ran: number[] = [];
+      const only = worker(db.store, clientInstanceId, [
+        defineJobHandler({
+          kind,
+          slots,
+          async run(job) {
+            ran.push(job.payload.n);
+          }
+        })
+      ]);
+      await only.runDue();
+      return ran.sort((a, b) => a - b);
+    }
+
+    it("claims a second job of a key where nothing else is due", async () => {
+      const clientInstanceId = db.clientInstance("yield_alone");
+      const kind = yielding("test.yield_alone");
+      await enqueue(clientInstanceId, kind, 1, "a");
+      await enqueue(clientInstanceId, kind, 2, "a");
+
+      expect(await claimedInOnePass(clientInstanceId, kind, 2)).toEqual([1, 2]);
+    });
+
+    it("claims a job of a key with room before an older one of a full key", async () => {
+      const clientInstanceId = db.clientInstance("yield_order");
+      const kind = yielding("test.yield_order");
+      await enqueue(clientInstanceId, kind, 1, "a", true);
+      await enqueue(clientInstanceId, kind, 2, "a");
+      await enqueue(clientInstanceId, kind, 3, "b");
+
+      expect(await claimedInOnePass(clientInstanceId, kind, 1)).toEqual([3]);
+    });
+
+    // Fails before the fix: both keys were full, so both slots stayed idle.
+    it("claims the jobs of two full keys where both have one running", async () => {
+      const clientInstanceId = db.clientInstance("yield_both");
+      const kind = yielding("test.yield_both");
+      await enqueue(clientInstanceId, kind, 1, "a", true);
+      await enqueue(clientInstanceId, kind, 3, "b", true);
+      await enqueue(clientInstanceId, kind, 2, "a");
+      await enqueue(clientInstanceId, kind, 4, "b");
+
+      expect(await claimedInOnePass(clientInstanceId, kind, 2)).toEqual([2, 4]);
+    });
+
+    it("leaves the job of a full key queued where the kind's limit does not yield", async () => {
+      const clientInstanceId = db.clientInstance("no_yield");
+      const kind = kindOf("test.no_yield", { concurrency: { perKey: 1 } });
+      await enqueue(clientInstanceId, kind, 1, "a", true);
+      await enqueue(clientInstanceId, kind, 2, "a");
+
+      expect(await claimedInOnePass(clientInstanceId, kind, 1)).toEqual([]);
+      expect((await jobs(clientInstanceId)).map((job) => job.status)).toEqual([
+        "running",
+        "queued"
+      ]);
+    });
   });
 
   it("refuses a write through control.transaction after the lease was taken over", async () => {
