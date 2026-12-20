@@ -1,4 +1,4 @@
-import { WorkspaceFilePathTaken } from "@work-shape/catalyst-core";
+import { WorkspaceFilePathTakenError } from "@work-shape/catalyst-core";
 
 // Keep local saves in order so their room checks include earlier saves and they avoid
 // uploading competing objects. The store enforces free names across workers.
@@ -14,7 +14,8 @@ export function oneSaveAtATime<T>(workspaceId: string, work: () => Promise<T>): 
         return await work();
       } catch (error) {
         // Another worker took the path. List again to check the next name and remaining room.
-        if (!(error instanceof WorkspaceFilePathTaken) || attempt >= SAVE_ATTEMPTS) throw error;
+        if (!(error instanceof WorkspaceFilePathTakenError) || attempt >= SAVE_ATTEMPTS)
+          throw error;
       }
     }
   });

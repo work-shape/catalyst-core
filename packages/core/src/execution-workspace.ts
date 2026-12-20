@@ -202,13 +202,18 @@ export interface EnsureExecutionWorkspaceInput {
 }
 
 /** A live file already occupies a path requested with `ifAbsent`. */
-export class WorkspaceFilePathTaken extends Error {}
+export class WorkspaceFilePathTakenError extends Error {
+  constructor() {
+    super("Another save took this workspace path first");
+    this.name = "WorkspaceFilePathTakenError";
+  }
+}
 
 export interface UpsertWorkspaceFileInput {
   clientInstanceId: ClientInstanceId;
   workspaceId: ExecutionWorkspaceId;
   path: string;
-  /** Atomically refuse to replace a live file with WorkspaceFilePathTaken. Deleted paths are free. */
+  /** Refuse to replace a live file, with WorkspaceFilePathTakenError. A deleted path is free. */
   ifAbsent?: boolean;
   objectKey: string;
   byteSize: number;

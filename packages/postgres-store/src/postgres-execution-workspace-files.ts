@@ -4,7 +4,7 @@ import {
   type ExecutionWorkspaceId,
   type UpsertWorkspaceFileInput,
   type WorkspaceFile,
-  WorkspaceFilePathTaken
+  WorkspaceFilePathTakenError
 } from "@work-shape/catalyst-core";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { requireActiveConversationLock } from "./postgres-conversation-operations";
@@ -83,7 +83,7 @@ export async function upsertWorkspaceFile(
         }
       })
       .returning();
-    if (!row) throw new WorkspaceFilePathTaken();
+    if (!row) throw new WorkspaceFilePathTakenError();
 
     await tx
       .update(executionWorkspaces)
