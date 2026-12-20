@@ -140,9 +140,9 @@ export interface KnowledgeBases {
     files: KnowledgeFiles | undefined,
     knowledgeBase: string,
     documentId: string,
+    caller: KnowledgeCaller,
     signal?: AbortSignal,
-    reader?: KnowledgePageReader,
-    caller?: KnowledgeCaller
+    reader?: KnowledgePageReader
   ): Promise<{
     filename: string;
     contentType: string;
@@ -156,8 +156,8 @@ export interface KnowledgeBases {
   hitDocument(
     files: KnowledgeFiles | undefined,
     fileId: string,
-    signal?: AbortSignal,
-    caller?: KnowledgeCaller
+    caller: KnowledgeCaller,
+    signal?: AbortSignal
   ): ReturnType<typeof knowledgeHitDocument>;
   /**
    * What deleting a Workflow ends: the Knowledge Bases it feeds, with their documents. The
@@ -274,19 +274,19 @@ export function createKnowledgeBases(input: {
     };
   };
   return {
-    hitDocument: (files, fileId, signal, caller) =>
-      knowledgeHitDocument(runtime, files, fileId, signal, caller),
+    hitDocument: (files, fileId, caller, signal) =>
+      knowledgeHitDocument(runtime, files, fileId, caller, signal),
     workflowSources: async (workflow, access, signal) =>
       input.sources
         ? input.sources.workflowSources(workflow, access, signal ?? new AbortController().signal)
         : { knowledgeBases: [], hidden: { knowledgeBases: 0, documents: 0 } },
-    async openDocument(files, knowledgeBase, documentId, signal, reader, caller) {
+    async openDocument(files, knowledgeBase, documentId, caller, signal, reader) {
       const asset = await input.stores.configAssets.getConfigAsset({
         clientInstanceId: input.clientInstanceId,
         kind: KNOWLEDGE_BASE_ASSET_KIND,
         name: knowledgeBase
       });
-      return openKnowledgeDocument(runtime, files, asset, documentId, signal, reader, caller);
+      return openKnowledgeDocument(runtime, files, asset, documentId, caller, signal, reader);
     },
     publishQuestion: async (question) => {
       const { sources, review } = await publishReview(question);

@@ -24,8 +24,8 @@ import type { KnowledgeRuntime } from "./runtime";
 // and document metadata only while every source Connection is open to them (WF-OUT).
 // A synced source uses `document_source`, which no operation exposes to outside clients.
 // Source items and paths have their own check (`sourceNamesRight`).
-// For a Data Store, the published Workflows and Apps and live agents that write its rows
-// tell us which Connections it reads. An unknown writer set counts as closed.
+// Workflow-fed documents have no source in the definition. As for Data Store rows, the
+// writers tell us which Connections they come from. An unknown writer set counts as closed.
 
 export type KnowledgeCaller = Pick<OperationExecutionContext, "actor" | "origin">;
 
@@ -55,7 +55,7 @@ const connectionExposureSchema = z.object({
 const publishedWorkflowSchema = z.object({
   manifest: z.object({
     name: z.string().optional(),
-    steps: z.unknown(),
+    steps: z.array(z.unknown()),
     tools: z.array(workflowToolSchema).optional()
   })
 });
@@ -76,7 +76,7 @@ type Deps = {
   >;
 };
 
-/** More assets exist than a read looks through: who writes the store is not known. */
+/** More assets exist than a read looks through: the writer set is unknown. */
 class WriterSetUnknown extends Error {}
 
 /** Every asset of the kind, page by page; an agent's live config, the others' published one. */
@@ -94,21 +94,14 @@ async function* assetsOf(deps: Deps, kind: string): AsyncGenerator<ConfigAssetRe
   }
 }
 
-/**
- * Whether any source is closed to outside clients. Every synced source is closed. For a
- * Knowledge Base on a Data Store: a published Workflow that adds rows to the store and calls a
- * Connection operation not exposed to `outside` (or reads a Knowledge Base, which is closed to
- * outside clients), or a published App that adds rows and calls a Connection. A Connection
- * that is gone or unreadable counts as closed: the rule never guesses open.
- */
+/** A synced source, a writer with a closed input or an unknown writer set closes the whole base. */
 export async function knowledgeBaseReadsClosedConnection(
   deps: Deps,
   definition: KnowledgeBaseDefinition
 ): Promise<boolean> {
   if (definition.sources?.length) return true;
-  if (!("backend" in definition)) return false;
   try {
-    return await storeFilledFromClosedConnection(deps, definition.backend.dataStore);
+    return await filledFromClosedConnection(deps, definition);
   } catch (error) {
     // A writer set that is too large to read, or a definition that cannot be read, is unknown.
     if (error instanceof WriterSetUnknown) return true;
@@ -116,7 +109,12 @@ export async function knowledgeBaseReadsClosedConnection(
   }
 }
 
-async function storeFilledFromClosedConnection(deps: Deps, store: string): Promise<boolean> {
+async function filledFromClosedConnection(
+  deps: Deps,
+  definition: KnowledgeBaseDefinition
+): Promise<boolean> {
+  const store = "backend" in definition ? definition.backend.dataStore : undefined;
+  const ingest = `${KNOWLEDGE_OPERATION_PREFIX}${definition.name}.ingest`;
   const exposures = new Map<string, Promise<Map<string, readonly string[]> | undefined>>();
   const exposuresOf = (connection: string) => {
     let pending = exposures.get(connection);
@@ -147,10 +145,28 @@ async function storeFilledFromClosedConnection(deps: Deps, store: string): Promi
       : !exposure.get(operation)?.includes("outside");
   };
 
+  const writesFromClosedSource = async (operations: readonly string[], title: string) => {
+    const writes =
+      store === undefined
+        ? operations.includes(ingest)
+        : useOfOperations(operations, store, title)?.writes;
+    if (!writes) return false;
+    for (const name of operations) {
+      // Ingest is the document writer itself. Keep the Data Store rule that any
+      // Knowledge Base operation alongside a row writer counts as a closed input.
+      if (name.startsWith(KNOWLEDGE_OPERATION_PREFIX)) {
+        if (store === undefined && name.endsWith(".ingest")) continue;
+        return true;
+      }
+      const called = parseConnectionOperationName(name);
+      if (called && (await closed(called.connection, called.operation))) return true;
+    }
+    return false;
+  };
+
   for await (const asset of assetsOf(deps, WORKFLOW_ASSET_KIND)) {
     if (asset.status !== "active") continue;
     const config = publishedWorkflowSchema.safeParse(asset.publishedConfig);
-    // A published Workflow that cannot be read may write the store: unknown counts as closed.
     if (!config.success) return true;
     const { manifest } = config.data;
     const operations = [
@@ -159,35 +175,26 @@ async function storeFilledFromClosedConnection(deps: Deps, store: string): Promi
       ),
       ...workflowToolNames(manifest.tools)
     ];
-    if (!useOfOperations(operations, store, asset.name)?.writes) continue;
-    for (const name of operations) {
-      if (name.startsWith(KNOWLEDGE_OPERATION_PREFIX)) return true;
-      const called = parseConnectionOperationName(name);
-      if (called && (await closed(called.connection, called.operation))) return true;
-    }
+    if (await writesFromClosedSource(operations, asset.name)) return true;
   }
   for await (const asset of assetsOf(deps, "app")) {
     if (asset.status !== "active") continue;
     if (!appActionsSchema.safeParse(asset.publishedConfig).success) return true;
+    // Apps can write rows directly. To ingest documents they must start a Workflow,
+    // whose published operations were checked above.
+    if (store === undefined) continue;
     const use = appUse(asset, store);
     if (!use?.writes) continue;
     for (const connection of use.connections) {
       if (await closed(connection)) return true;
     }
   }
-  // An agent's tools are its live config. A tool of the store that adds rows, beside a Connection
-  // tool or a Knowledge Base tool of the same agent, fills the store from them (DS-13c).
+  // Agents declare their tools on the live revision.
   for await (const asset of assetsOf(deps, AGENT_KIND)) {
     if (asset.status !== "active") continue;
     const tools = agentToolsSchema.safeParse(asset.config);
     if (!tools.success) return true;
-    const { toolNames } = tools.data;
-    if (!useOfOperations(toolNames, store, asset.name)?.writes) continue;
-    for (const name of toolNames) {
-      if (name.startsWith(KNOWLEDGE_OPERATION_PREFIX)) return true;
-      const called = parseConnectionOperationName(name);
-      if (called && (await closed(called.connection, called.operation))) return true;
-    }
+    if (await writesFromClosedSource(tools.data.toolNames, asset.name)) return true;
   }
   return false;
 }

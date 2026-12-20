@@ -10,7 +10,7 @@ import {
 import { required } from "./support/assertions";
 import { asMember, developmentAuth } from "./support/knowledge-files";
 import { reader, synced, type World } from "./support/knowledge-page-cache";
-import { useKnowledgeSync } from "./support/knowledge-sync";
+import { sessionCaller, useKnowledgeSync } from "./support/knowledge-sync";
 
 // KB-13b: a cited page of a synced document whose original was released after extraction is
 // fetched through the source's Connection into a page cache of 7 days, bounded per Knowledge
@@ -50,6 +50,7 @@ async function open(world: World, documentId: string, signal?: AbortSignal) {
     world.files,
     KB,
     documentId,
+    sessionCaller,
     signal,
     reader(world)
   );
@@ -306,7 +307,9 @@ describe("the page cache of cited synced documents (KB 76)", () => {
     // Model the interval between indexing and release of the source copy.
     const [file] = await world.platform`update managed_files set status='available'
       where owner_id=${world.record.id} returning id`;
-    const hit = required(await world.knowledge.hitDocument(world.files, String(required(file).id)));
+    const hit = required(
+      await world.knowledge.hitDocument(world.files, String(required(file).id), sessionCaller)
+    );
     expect(await hit.openOriginal(reader(world))).toEqual({ kind: "copy" });
     expect(await hit.document.pages()).toEqual([{ page: 1, text: "Plan page." }]);
     await revokeSourceGrant(world);
@@ -356,7 +359,7 @@ describe("the page cache of cited synced documents (KB 76)", () => {
     const fileId = String(row?.managed_file_id);
     source.state.fetches = 0;
 
-    const hit = required(await world.knowledge.hitDocument(world.files, fileId));
+    const hit = required(await world.knowledge.hitDocument(world.files, fileId, sessionCaller));
     expect(hit.document.original).toBe("released");
     const original = await hit.openOriginal(reader(world));
     expect(original).toMatchObject({ kind: "page_cache" });
@@ -377,7 +380,7 @@ describe("the page cache of cited synced documents (KB 76)", () => {
     // Withdrawn: the hit is gone, and no page of it is fetched.
     world.world.remove(required(items["plan.txt"]));
     await world.drain(await world.sync("changes"));
-    expect(await world.knowledge.hitDocument(world.files, fileId)).toBeUndefined();
+    expect(await world.knowledge.hitDocument(world.files, fileId, sessionCaller)).toBeUndefined();
     await expect(hit.openOriginal(reader(world))).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(source.state.fetches).toBe(1);
   });

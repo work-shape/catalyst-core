@@ -30,9 +30,9 @@ export async function openKnowledgeDocument(
   files: KnowledgeFiles | undefined,
   asset: ConfigAssetRecord | undefined,
   documentId: string,
+  caller: KnowledgeCaller,
   signal?: AbortSignal,
-  reader?: KnowledgePageReader,
-  caller?: KnowledgeCaller
+  reader?: KnowledgePageReader
 ) {
   const definition = knowledgeBaseDefinitionSchema.safeParse(asset?.publishedConfig);
   if (
@@ -43,7 +43,7 @@ export async function openKnowledgeDocument(
     !definition.success
   )
     throw unavailable();
-  if (caller) await requireKnowledgeReadExposure(runtime, definition.data, caller);
+  await requireKnowledgeReadExposure(runtime, definition.data, caller);
   const target = knowledgeTargetOf(definition.data, asset.id);
   const store = runtime.backend.documentStore(target);
   const document = await store?.fieldExtraction?.document(documentId, signal);

@@ -4,7 +4,7 @@ import {
   type DocumentSourceListInput,
   documentSourceItemSchema
 } from "@work-shape/catalyst-core";
-import { useKnowledgeSync } from "./support/knowledge-sync";
+import { sessionCaller, useKnowledgeSync } from "./support/knowledge-sync";
 import { required, eventually } from "./support/assertions";
 
 // What a pass does at `knowledge.maxDocuments`, which folders it asks the source not to walk, and
@@ -139,7 +139,7 @@ describe("a source's listing", () => {
     const [row] =
       await world.sql`select managed_file_id from catalyst_kb.documents where file_name='legacy-hidden.txt'`;
     const fileId = String(required(row).managed_file_id);
-    expect(await world.knowledge.hitDocument(world.files, fileId)).toBeUndefined();
+    expect(await world.knowledge.hitDocument(world.files, fileId, sessionCaller)).toBeUndefined();
     const hits = await world.instance.api.call("knowledge_bases.search", {
       params: { knowledgeBase: KB },
       payload: { query: "legacy" }
