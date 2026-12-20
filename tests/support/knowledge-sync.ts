@@ -70,6 +70,8 @@ export const knowledgePublisher: AuthenticatedUser = {
   authSource: "test"
 };
 
+export const sessionCaller = { actor: knowledgePublisher, origin: { kind: "user" } } as const;
+
 export function useKnowledgeSync({
   withDataStoreJobs = false,
   firstPassStop,
@@ -136,6 +138,7 @@ export function useKnowledgeSync({
       },
       child: () => logger
     };
+    const attachments = withFileRoute ? createManagedObjectTestAttachmentCapability() : undefined;
     const instance = await start(
       true,
       undefined,
@@ -154,9 +157,7 @@ export function useKnowledgeSync({
               }
             }
           : {}),
-        ...(withFileRoute
-          ? { attachments: createManagedObjectTestAttachmentCapability().capability }
-          : {})
+        ...(attachments ? { attachments: attachments.capability } : {})
       },
       workflows
     );
@@ -467,6 +468,7 @@ export function useKnowledgeSync({
       });
     }
     return {
+      knowledgeDocuments: attachments?.knowledgeDocuments,
       publishSources,
       recordFailures,
       datasets,

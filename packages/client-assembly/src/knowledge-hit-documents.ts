@@ -28,9 +28,10 @@ export function createKnowledgeHitDocuments(input: {
   const { clientInstanceId, stores } = input;
   return {
     async open({ user, conversationId, fileId, signal }) {
-      // A file no Knowledge Base holds, such as a conversation's own, ends at its first read.
+      // Only a conversation user reaches this capability. Service principals cannot,
+      // and callerPresence still identifies a personal key on the user.
       const found = await input.knowledgeBases
-        .hitDocument(input.files, fileId, signal, { actor: user, origin: { kind: "user" } })
+        .hitDocument(input.files, fileId, { actor: user, origin: { kind: "user" } }, signal)
         .catch((error: unknown) => {
           if (isAppError(error) && error.code === "FORBIDDEN") return undefined;
           throw error;

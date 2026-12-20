@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { eventually, required } from "./support/assertions";
 import { createMultipartFilePayload } from "./support/chat-server-attachment-harness";
 import { clientInstanceId } from "./support/data-store-instance";
-import { knowledgePublisher, useKnowledgeSync } from "./support/knowledge-sync";
+import { knowledgePublisher, sessionCaller, useKnowledgeSync } from "./support/knowledge-sync";
 import { A, B, C, playlistFixture, response, title } from "./youtube-source-fixture";
 
 describe("scheduled YouTube listings", () => {
@@ -102,6 +102,7 @@ describe("YouTube captions through the sync engine", () => {
         world.files,
         "sync-test",
         required(item).document_id,
+        sessionCaller,
         undefined,
         reader
       )
@@ -319,7 +320,12 @@ describe("YouTube captions through the sync engine", () => {
         headers: { "x-correlation-id": "open-caption" }
       });
     // Only the sync harness has the fixture transport for the initial fetch.
-    const fetched = await world.knowledge.openDocument(world.files, "sync-test", caption);
+    const fetched = await world.knowledge.openDocument(
+      world.files,
+      "sync-test",
+      caption,
+      sessionCaller
+    );
     for await (const chunk of fetched.body) expect(chunk.length).toBeGreaterThan(0);
     const first = await open(caption);
     expect(first.statusCode, first.body).toBe(200);
@@ -349,7 +355,13 @@ describe("YouTube captions through the sync engine", () => {
     const [row] = await world.sql<{ id: string }[]>`select id from catalyst_kb.documents limit 1`;
     const controller = new AbortController();
     const open = () =>
-      world.knowledge.openDocument(world.files, "sync-test", required(row).id, controller.signal);
+      world.knowledge.openDocument(
+        world.files,
+        "sync-test",
+        required(row).id,
+        sessionCaller,
+        controller.signal
+      );
     for await (const chunk of (await open()).body) expect(chunk.length).toBeGreaterThan(0);
     const { access } = world.instance.stores;
     const load = access.loadPersistedAccess.bind(access);

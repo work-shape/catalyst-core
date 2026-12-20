@@ -43,7 +43,7 @@ The **account and workspaces level** lets a key change your own account (`accoun
 What a key cannot reach, whatever you tick:
 
 - The rows of a Data Store, unless the key carries the **Use** level. With it, the tool reads a page of rows and runs a read-only query on the stores where the key names `data_store.read` and `data_store.execute`, adds rows where it names `data_store.insert`, and queries a Knowledge Base where it names `knowledge_base.use`, each only on the workspace and asset the scope is limited to. A Knowledge Base answers a query only while every Connection its rows come from is open to outside clients. It does not change or remove rows, and it sees no other record of a store. Tick `data_store.insert`, `data_store.execute` or `knowledge_base.use` only for a tool you would trust with that data.
-- Documents in a Knowledge Base with a synced source. Even with `knowledge_base.use`, outside clients cannot search or open those documents, list their names or extract fields from them. This applies to the whole Knowledge Base, including files added by hand.
+- Knowledge Base documents. A key cannot currently search, list or open documents or extract fields, even with `knowledge_base.use`. A synced source or a Workflow that brings in documents from a closed Connection also blocks these reads for all outside clients across the whole Knowledge Base.
 - A Connection's operations, unless an administrator has marked that operation **Outside clients** on the Connection's page. No operation is marked so until someone does.
 - Conversations, yours or anyone else's, and the runs and results of other people.
 
