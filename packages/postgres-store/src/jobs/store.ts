@@ -153,6 +153,21 @@ function jobOperations(enqueued: () => void) {
           )
         );
     },
+    // What the claim counts against a key's limit: every running job of the key, live or not.
+    countRunning(db, kind, input) {
+      return db.$count(
+        platformJobs,
+        and(
+          eq(platformJobs.clientInstanceId, input.clientInstanceId),
+          eq(platformJobs.kind, kind.kind),
+          eq(platformJobs.status, "running"),
+          eq(platformJobs.concurrencyKey, input.concurrencyKey),
+          ...(input.exceptSubject === undefined
+            ? []
+            : [sql`${platformJobs.subject} is distinct from ${input.exceptSubject}`])
+        )
+      );
+    },
     readWorkerReport: readJobWorkerReport,
     readKindActivity: readJobKindActivity,
     pruneEndedJobs,

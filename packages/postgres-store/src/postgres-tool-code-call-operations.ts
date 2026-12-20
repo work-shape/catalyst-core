@@ -1,6 +1,11 @@
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
-import type { ToolCodeCall, ToolCodeCallsStore } from "@work-shape/catalyst-core";
+import {
+  asConversationId,
+  type ToolCodeCall,
+  type ToolCodeCallsStore
+} from "@work-shape/catalyst-core";
 import type { PostgresConnection } from "./postgres-database";
+import { conversations } from "./schema/conversations";
 import { toolCodeCalls } from "./schema/toolCodeCalls";
 
 function mapCall(row: typeof toolCodeCalls.$inferSelect): ToolCodeCall {
@@ -24,6 +29,29 @@ function mapCall(row: typeof toolCodeCalls.$inferSelect): ToolCodeCall {
 /** The calls of code tools while they run (TOOL-2b). */
 export function createPostgresToolCodeCallsStore(db: PostgresConnection): ToolCodeCallsStore {
   return {
+    async callerOf({ clientInstanceId, conversationId }) {
+      const [row] = await db
+        .select({
+          parentConversationId: conversations.parentConversationId,
+          workflowRunId: conversations.workflowRunId
+        })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.clientInstanceId, clientInstanceId),
+            eq(conversations.id, conversationId)
+          )
+        )
+        .limit(1);
+      if (!row) return undefined;
+      // A step's thread names its run; a subagent's thread its chat; a chat neither.
+      if (row.workflowRunId !== null)
+        return { kind: "workflow_run", workflowRunId: row.workflowRunId };
+      return {
+        kind: "chat",
+        conversationId: asConversationId(row.parentConversationId ?? conversationId)
+      };
+    },
     async createToolCodeCall(call) {
       await db.insert(toolCodeCalls).values({
         id: call.id,

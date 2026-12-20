@@ -96,6 +96,7 @@ export const unusedJobsStore: JobsStore = {
   hasten: unsupported,
   enqueue: unsupported,
   withdraw: unsupported,
+  countRunning: unsupported,
   readWorkerReport: unsupported,
   readKindActivity: unsupported,
   pruneEndedJobs: unsupported,
