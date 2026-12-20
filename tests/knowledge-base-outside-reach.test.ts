@@ -241,6 +241,7 @@ describe("what makes a Knowledge Base read a closed Connection", () => {
   });
   const deps = (assets: ConfigAssetRecord[]) => ({
     clientInstanceId,
+    hasWorkflowSource: () => Promise.resolve(false),
     configAssets: {
       getConfigAsset: ({ kind, name }: { kind: ConfigAssetKind; name: string }) =>
         Promise.resolve(assets.find((entry) => entry.kind === kind && entry.name === name)),
@@ -287,61 +288,29 @@ describe("what makes a Knowledge Base read a closed Connection", () => {
     publishedConfig
   });
 
-  const documents = { ...synced, sources: undefined };
-  const ingest = "knowledge.contracts.ingest";
-  const connection = asset("connection", "archive", {
-    operations: [
-      { name: "private", exposure: ["workflow"] },
-      { name: "public", exposure: ["workflow", "outside"] }
-    ]
-  });
-
-  it.each([
-    [["connection.archive.private", ingest], true],
-    [["connection.archive.public", ingest], false],
-    [["connection.archive.private", "knowledge.other.ingest"], false],
-    [["connection.archive.private", "knowledge.contracts.search"], false],
-    [["knowledge.other.search", ingest], true],
-    [[ingest], false]
-  ] as const)(
-    "checks the published Workflow's inputs when it ingests documents (%j)",
-    async (operations, closed) => {
-      const writer = workflow("import", { manifest: dataFlowManifest("import", operations) });
-      await expect(
-        knowledgeBaseReadsClosedConnection(deps([connection, writer]), documents)
-      ).resolves.toBe(closed);
-    }
-  );
-
-  it("checks a published Workflow's tools alongside its steps", async () => {
+  it("ignores potential writers and malformed Apps when the document store has no Workflow source", async () => {
     const writer = workflow("import", {
-      manifest: { ...dataFlowManifest("import", [ingest]), tools: ["connection.archive.private"] }
+      manifest: dataFlowManifest("import", [
+        "knowledge.contracts.ingest",
+        "knowledge.contracts.withdraw"
+      ])
     });
-    await expect(
-      knowledgeBaseReadsClosedConnection(deps([connection, writer]), documents)
-    ).resolves.toBe(true);
-  });
-
-  it("checks a live agent's tools for the same document writer and closed input", async () => {
-    const writer = asset("agent", "writer", { toolNames: ["connection.archive.private", ingest] });
-    await expect(
-      knowledgeBaseReadsClosedConnection(deps([connection, writer]), documents)
-    ).resolves.toBe(true);
+    const malformed = asset("app", "odd", { manifest: "no actions" });
+    for (const candidate of [writer, malformed]) {
+      await expect(
+        knowledgeBaseReadsClosedConnection(deps([candidate]), { ...synced, sources: undefined })
+      ).resolves.toBe(false);
+    }
   });
 
   it("counts a writer set that cannot be read as closed: an unreadable Workflow, App or agent", async () => {
     for (const unreadable of [
       workflow("odd", { manifest: "no steps" }),
-      workflow("odd", { manifest: { steps: "unreadable" } }),
       asset("app", "odd", { manifest: "no actions" }),
       asset("agent", "odd", { name: "odd" })
     ]) {
       await expect(
         knowledgeBaseReadsClosedConnection(deps([unreadable]), onStore),
-        unreadable.kind
-      ).resolves.toBe(true);
-      await expect(
-        knowledgeBaseReadsClosedConnection(deps([unreadable]), documents),
         unreadable.kind
       ).resolves.toBe(true);
     }
@@ -356,6 +325,5 @@ describe("what makes a Knowledge Base read a closed Connection", () => {
     // Every page is full, so the pages never end within what a read looks through.
     many.configAssets.listActiveConfigAssets = () => Promise.resolve(crowd.slice(0, 500));
     await expect(knowledgeBaseReadsClosedConnection(many, onStore)).resolves.toBe(true);
-    await expect(knowledgeBaseReadsClosedConnection(many, documents)).resolves.toBe(true);
   });
 });

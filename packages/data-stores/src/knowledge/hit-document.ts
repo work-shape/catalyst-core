@@ -51,7 +51,12 @@ export async function knowledgeHitDocument(
   const knowledgeBaseId = file.owner.id;
   const found = await indexTargetOf(runtime, knowledgeBaseId);
   if (!found) return undefined;
-  await requireKnowledgeReadExposure(runtime, found.definition, caller);
+  await requireKnowledgeReadExposure(
+    runtime,
+    { assetId: knowledgeBaseId, definition: found.definition },
+    caller,
+    signal
+  );
   const document = await found.store.documentOfFile(file.id, signal);
   if (!document) return undefined;
   const content = { knowledgeBaseId, contentSha256: document.contentSha256 };

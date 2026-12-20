@@ -170,7 +170,7 @@ export function extractFieldsOperation(
     outputSchema: contract.outputSchema,
     resource: () => target.resource,
     async execute(input, context) {
-      await requireKnowledgeReadExposure(runtime, target.definition, context);
+      await requireKnowledgeReadExposure(runtime, target, context, context.runtime.signal);
       const { documentId, schema } = contract.inputSchema.parse(input);
       const { fieldExtractor: extractor } = runtime;
       const store = target.store.fieldExtraction;
