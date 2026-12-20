@@ -1,5 +1,6 @@
 import {
   isAppError,
+  WorkspaceFilePathTaken,
   type ClientInstanceId,
   type ConversationId,
   type ExecutionWorkspaceFileStore,
@@ -16,9 +17,8 @@ import {
 
 /**
  * Records a workspace file whose bytes were just stored under `input.objectKey`. The store
- * refuses the row when the Conversation was deleted in the meantime. No row names the bytes
- * then, so they are removed here, best effort; a failed removal is reported to the telemetry
- * with the key.
+ * refuses the row if the Conversation was deleted or another save took a requested free path.
+ * No row names these bytes then, so remove them best effort and report a failed removal.
  */
 export async function upsertStoredWorkspaceFile(
   store: Pick<ExecutionWorkspaceFileStore, "upsertWorkspaceFile">,
@@ -29,7 +29,10 @@ export async function upsertStoredWorkspaceFile(
   try {
     return await store.upsertWorkspaceFile(input);
   } catch (error: unknown) {
-    if (isAppError(error) && error.code === "NOT_FOUND") {
+    if (
+      error instanceof WorkspaceFilePathTaken ||
+      (isAppError(error) && error.code === "NOT_FOUND")
+    ) {
       try {
         await objectStorage.delete(input.objectKey);
       } catch {

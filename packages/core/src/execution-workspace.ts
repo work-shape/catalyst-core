@@ -201,10 +201,15 @@ export interface EnsureExecutionWorkspaceInput {
   now?: ISODateString;
 }
 
+/** A live file already occupies a path requested with `ifAbsent`. */
+export class WorkspaceFilePathTaken extends Error {}
+
 export interface UpsertWorkspaceFileInput {
   clientInstanceId: ClientInstanceId;
   workspaceId: ExecutionWorkspaceId;
   path: string;
+  /** Atomically refuse to replace a live file with WorkspaceFilePathTaken. Deleted paths are free. */
+  ifAbsent?: boolean;
   objectKey: string;
   byteSize: number;
   checksum: string;

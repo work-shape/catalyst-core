@@ -3,9 +3,10 @@ import {
   type DeleteWorkspaceFileInput,
   type ExecutionWorkspaceId,
   type UpsertWorkspaceFileInput,
-  type WorkspaceFile
+  type WorkspaceFile,
+  WorkspaceFilePathTaken
 } from "@work-shape/catalyst-core";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { requireActiveConversationLock } from "./postgres-conversation-operations";
 import { type PostgresConnection } from "./postgres-database";
 import { requireActiveWorkspace } from "./postgres-execution-workspace-metadata";
@@ -68,6 +69,8 @@ export async function upsertWorkspaceFile(
       })
       .onConflictDoUpdate({
         target: [executionWorkspaceFiles.workspaceId, executionWorkspaceFiles.path],
+        // A free-name save can revive a deleted row, but never overwrite another worker's file.
+        setWhere: input.ifAbsent ? isNotNull(executionWorkspaceFiles.deletedAt) : undefined,
         set: {
           objectKey: input.objectKey,
           byteSize: input.byteSize,
@@ -80,6 +83,7 @@ export async function upsertWorkspaceFile(
         }
       })
       .returning();
+    if (!row) throw new WorkspaceFilePathTaken();
 
     await tx
       .update(executionWorkspaces)

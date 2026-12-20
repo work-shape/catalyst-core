@@ -137,7 +137,7 @@ async function downloadIntoWorkspace(
     throw error;
   }
 
-  // The free name is taken and written in one step per workspace.
+  // A name collision retries the save with the bytes already downloaded.
   const saved = await oneSaveAtATime(workspace.handle.id, async () => {
     const files = await listFiles();
     // A name the server or the address gives never replaces a file, such as an imported
@@ -163,6 +163,7 @@ async function downloadIntoWorkspace(
       toolName: WEB_DOWNLOAD_TOOL_NAME,
       workspace,
       path: target.value,
+      ifAbsent: namedPath === undefined,
       bytes: file.bytes,
       // A replaced file keeps nothing of what it was, such as the upload it came from.
       existing: undefined,
