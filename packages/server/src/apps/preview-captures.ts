@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { compiledActionsOf, type CompiledAppAction } from "@work-shape/catalyst-app-build";
 import {
   AppError,
@@ -8,9 +7,7 @@ import {
   getSubjectUserId,
   isFileSetId,
   isPreviewCaptureWithinBounds,
-  PREVIEW_CAPTURE_ARTIFACT_SOURCE,
   PREVIEW_CAPTURE_WAIT_MS,
-  previewCaptureObjectPrefix,
   type ActorAccess,
   type AuthenticatedUser,
   type FileSetId,
@@ -21,6 +18,7 @@ import type { ResolvedChatServerOptions } from "../types";
 import type { AppActionCalls, FrameSessionProof } from "./action-call";
 import { frameConversation } from "./preview-reports";
 import { appContentIssuedAt, type AppContentClaims } from "../pages/app-content";
+import { keepPreviewCapturePicture } from "./preview-capture-picture";
 
 // A picture of a preview, taken on a run's request (PREVIEW-SEE-1). The run asks the browser of
 // the person whose turn it serves; the interface of that person learns of the request when it
@@ -66,9 +64,6 @@ export interface PreviewCaptureAnswer extends FrameSessionProof {
   image?: string | undefined;
   unavailable?: true | undefined;
 }
-
-/** The run ended the request while its picture was stored: the answer is not taken. */
-class RequestEnded extends Error {}
 
 export class PreviewCaptures {
   private readonly options: ResolvedChatServerOptions;
@@ -127,7 +122,8 @@ export class PreviewCaptures {
   /**
    * Takes the answer of the frame the proof names, for the signed-in caller it was minted for,
    * to the request it names: when the request asks that caller, in the frame's conversation,
-   * for the frame's revision, and waits. `accepted: false` says it was no such request.
+   * for the frame's revision, and waits. `accepted: false` says it was no such request, or that
+   * the run ended it while the picture was being stored.
    */
   async answer(
     caller: { user: AuthenticatedUser; access: ActorAccess },
@@ -194,48 +190,26 @@ export class PreviewCaptures {
         }
         return { accepted: true };
       }
-      const objectKey = `${previewCaptureObjectPrefix(conversationId)}${input.captureId}.webp`;
-      await objects.put(objectKey, bytes, { contentType: "image/webp" });
-      // The artifact and the request's end are one write: a run that stopped waiting while the
-      // picture was stored ended the request, so neither the artifact nor the object stays.
-      try {
-        await this.options.stores.transaction(async (stores) => {
-          const artifact = await stores.files.createManagedArtifact({
-            clientInstanceId: this.options.clientInstanceId,
-            conversationId,
-            kind: "image.webp",
-            objectKey,
-            filename: `preview-${input.captureId}.webp`,
-            mimeType: "image/webp",
-            byteSize: bytes.byteLength,
-            checksum: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
-            metadata: {
-              source: PREVIEW_CAPTURE_ARTIFACT_SOURCE,
-              // Shown to the model and in the run's work, never in the conversation's files.
-              purpose: "inspection",
-              fileSetId: input.fileSetId,
-              width: size.width,
-              height: size.height
-            }
-          });
-          const taken = await this.settle(
+      // A run that stopped waiting while the picture was stored ended the request: neither the
+      // artifact nor the object stays, and the answer is not taken.
+      const kept = await keepPreviewCapturePicture({
+        clientInstanceId: this.options.clientInstanceId,
+        objects,
+        transaction: (fn) => this.options.stores.transaction(fn),
+        conversationId,
+        captureId: input.captureId,
+        fileSetId: input.fileSetId,
+        bytes,
+        size,
+        finish: (stores, artifactId) =>
+          this.settle(
             input.captureId,
             ["answering"],
-            {
-              status: "captured",
-              artifactId: artifact.id,
-              width: size.width,
-              height: size.height
-            },
+            { status: "captured", artifactId, width: size.width, height: size.height },
             stores.pages
-          );
-          if (!taken) throw new RequestEnded();
-        });
-      } catch (error) {
-        await objects.delete(objectKey).catch(() => undefined);
-        if (error instanceof RequestEnded) return { accepted: false };
-        throw error;
-      }
+          )
+      });
+      if (!kept) return { accepted: false };
       return { accepted: true };
     } catch (error) {
       // A request that could not be answered ends at once: the run does not wait for it.

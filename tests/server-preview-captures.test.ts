@@ -6,6 +6,7 @@ import {
   asMessageId,
   asUserId,
   isFileSetId,
+  previewCaptureObjectPrefix,
   type ServerPreviewCaptureInput,
   type ServerPreviewCaptureOutcome
 } from "@work-shape/catalyst-core";
@@ -167,6 +168,38 @@ describe("dark server preview requests", () => {
       expect(JSON.stringify(stored?.server_diagnostics)).not.toContain("private-value");
       expect(stored?.server_diagnostics).toMatchObject({ data: "none", report: { empty: false } });
     });
+  });
+  it("keeps no picture of a request that ended while it was taken", async () => {
+    const { id, frame } = await run();
+    const capture = await ask(id);
+    const conversationId = asConversationId(frame.conversationId);
+    const prefix = previewCaptureObjectPrefix(conversationId);
+    duringCapture = async () => {
+      // The request ends while the service draws the picture.
+      await t.stores.pages.finishServerPreviewCapture({
+        clientInstanceId,
+        id: capture,
+        answeredAt: new Date().toISOString(),
+        outcome: { status: "refused", code: "capture_failed" }
+      });
+      return {
+        status: "done",
+        image: Buffer.from(webp(100, 100)).toString("base64"),
+        report: { settled: true, empty: true, entries: [], more: 0 },
+        calls: [],
+        blocked: []
+      };
+    };
+    await work(capture);
+    expect(
+      (await t.stores.pages.getPreviewCapture({ clientInstanceId, id: capture }))?.status
+    ).toBe("refused");
+    const artifacts = await t.stores.files.listConversationManagedArtifacts({
+      clientInstanceId,
+      conversationId
+    });
+    expect(artifacts.filter((artifact) => artifact.objectKey.startsWith(prefix))).toEqual([]);
+    expect(t.objects.keys().filter((key) => key.startsWith(prefix))).toEqual([]);
   });
   it("refuses after the deadline, even when the request row has not ended", async () => {
     const { id, frame } = await run();

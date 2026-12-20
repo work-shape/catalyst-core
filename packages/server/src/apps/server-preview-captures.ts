@@ -7,7 +7,6 @@ import {
   serverPreviewCaptureOutcomeSchema
 } from "@work-shape/catalyst-core";
 
-import { createHash } from "node:crypto";
 import {
   AppError,
   asAgentRunId,
@@ -17,8 +16,6 @@ import {
   claimSubjectRow,
   defineJobHandler,
   isPreviewCaptureWithinBounds,
-  previewCaptureObjectPrefix,
-  PREVIEW_CAPTURE_ARTIFACT_SOURCE,
   PREVIEW_CAPTURES_PER_RUN,
   PREVIEW_CAPTURES_PER_HOUR,
   serverPreviewCaptureJob,
@@ -32,6 +29,7 @@ import type { ChatServerOptions } from "../types";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import { accessResource } from "../assets/asset-access";
 import { appContentPath, mintAppContentToken, type AppContentClaims } from "../pages/app-content";
+import { keepPreviewCapturePicture } from "./preview-capture-picture";
 
 // Dark SRV-1 entry point. No HTTP route or tool starts a capture. A future tool calls this
 // from its live run, whether it executes in the API or a separate worker, without a content key.
@@ -246,46 +244,29 @@ export function createServerPreviewCaptureJobs(options: ChatServerOptions): Regi
             runId: run.id
           });
           if (stillRunning?.status !== "running") throw unavailable();
-          const objectKey = `${previewCaptureObjectPrefix(row.conversationId)}${row.id}.webp`;
-          await objects.put(objectKey, bytes, { contentType: "image/webp" });
-          try {
-            await control.transaction(async (stores) => {
-              const artifact = await stores.files.createManagedArtifact({
-                clientInstanceId,
-                conversationId: row.conversationId,
-                kind: "image.webp",
-                objectKey,
-                filename: `preview-${row.id}.webp`,
-                mimeType: "image/webp",
-                byteSize: bytes.byteLength,
-                checksum: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
-                metadata: {
-                  source: PREVIEW_CAPTURE_ARTIFACT_SOURCE,
-                  PREVIEW_CAPTURES_PER_RUN,
-                  PREVIEW_CAPTURES_PER_HOUR,
-                  purpose: "inspection",
-                  fileSetId: row.fileSetId,
-                  width: size.width,
-                  height: size.height
-                }
-              });
-              const written = await stores.pages.finishServerPreviewCapture({
+          const kept = await keepPreviewCapturePicture({
+            clientInstanceId,
+            objects,
+            transaction: (fn) => control.transaction(fn),
+            conversationId: row.conversationId,
+            captureId: row.id,
+            fileSetId: row.fileSetId,
+            bytes,
+            size,
+            finish: (stores, artifactId) =>
+              stores.pages.finishServerPreviewCapture({
                 clientInstanceId,
                 id: row.id,
                 answeredAt: new Date().toISOString(),
                 outcome: {
                   status: "captured",
-                  artifactId: artifact.id,
+                  artifactId,
                   ...size,
                   diagnostics: scrubCaptureDiagnostics(outcome)
                 }
-              });
-              if (!written) throw unavailable();
-            });
-          } catch {
-            await objects.deletePrefix(objectKey).catch(() => undefined);
-            throw unavailable();
-          }
+              })
+          });
+          if (!kept) throw unavailable();
         } catch {
           // Do not propagate provider exceptions: their URLs or statements may carry secrets.
           await finish(row, { status: "refused", code: "capture_failed" });
