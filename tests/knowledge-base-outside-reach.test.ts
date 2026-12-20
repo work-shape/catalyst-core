@@ -303,6 +303,31 @@ describe("what makes a Knowledge Base read a closed Connection", () => {
     }
   });
 
+  it("counts a document store as closed when its sources cannot be asked or read, and says so", async () => {
+    const documents = { ...synced, sources: undefined };
+    const { hasWorkflowSource: _asked, ...withoutPort } = deps([]);
+    await expect(knowledgeBaseReadsClosedConnection(withoutPort, documents)).resolves.toBe(true);
+    await expect(
+      knowledgeBaseReadsClosedConnection(
+        { ...deps([]), hasWorkflowSource: () => Promise.resolve(true) },
+        documents
+      )
+    ).resolves.toBe(true);
+    const told: unknown[] = [];
+    const failure = new Error("store not ready");
+    await expect(
+      knowledgeBaseReadsClosedConnection(
+        {
+          ...deps([]),
+          hasWorkflowSource: () => Promise.reject(failure),
+          onSourcesUnreadable: (error) => told.push(error)
+        },
+        documents
+      )
+    ).resolves.toBe(true);
+    expect(told).toEqual([failure]);
+  });
+
   it("counts a writer set that cannot be read as closed: an unreadable Workflow, App or agent", async () => {
     for (const unreadable of [
       workflow("odd", { manifest: "no steps" }),

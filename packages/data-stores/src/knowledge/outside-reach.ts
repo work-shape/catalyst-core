@@ -20,10 +20,24 @@ import { appUse } from "../used-by";
 import type { KnowledgeBaseDefinition } from "./definition";
 import type { KnowledgeRuntime } from "./runtime";
 
-// A synced source uses `document_source`, which no operation exposes to outside clients.
-// A Workflow can ingest run input or data from earlier revisions and indirect calls.
-// Its current tools cannot establish where those documents came from. Check the stored
-// sources for documents and the Data Store's writers for rows (WF-OUT).
+// A Knowledge Base answers an outside client (an API key, the CLI or the platform MCP server,
+// or a call made for one) only while the Connections its content comes from are open to outside
+// clients: the Connection's admin decides whether its data leaves the instance, and a Knowledge
+// Base must not hand a key what a Connection kept from outside clients (connections-and-secrets.md,
+// Workflows started from outside, WF-OUT). The same rule refuses a Knowledge Base's source names
+// to an outside call (`sourceNamesRight`).
+//
+// Rows: a source Connection of a Knowledge Base on a Data Store is one a published Workflow, App
+// or live agent that adds rows to the store calls: the platform's own provenance of a store's
+// rows (`used_by`). A writer set that is too large to read, or an asset that cannot be read,
+// counts as closed (manager, 2026-10-29).
+//
+// Documents: a synced source is read through the `document_source` capability, which no
+// operation exposes to `outside`, so it always closes the base. A Workflow can ingest run input,
+// a child's output or data from an earlier revision, so its current tools cannot tell where its
+// documents came from: a live Workflow-fed source, or any document still linked to one until the
+// purge, closes the base as well, read from the stored sources. Files an agent adds with
+// `add_files` are not covered by this rule.
 
 export type KnowledgeCaller = Pick<OperationExecutionContext, "actor" | "origin">;
 
@@ -41,9 +55,21 @@ export async function requireKnowledgeReadExposure(
     configAssets: stores.configAssets,
     hasWorkflowSource: sources
       ? () => sources.hasWorkflowSource(assetId, signal ?? new AbortController().signal)
-      : undefined
+      : undefined,
+    onSourcesUnreadable: (error: unknown) =>
+      runtime.logger.warn(
+        {
+          type: "knowledge_base.outside_sources_unreadable",
+          knowledgeBase: definition.name,
+          errorName: error instanceof Error ? error.name : "unknown"
+        },
+        "The sources of a Knowledge Base could not be read, so it is closed to outside clients"
+      )
   };
-  if (await knowledgeBaseReadsClosedConnection(deps, definition)) {
+  const closed = await knowledgeBaseReadsClosedConnection(deps, definition);
+  // A cancelled call ends as cancelled, not as a refusal.
+  signal?.throwIfAborted();
+  if (closed) {
     throw new AppError(
       "FORBIDDEN",
       `The Knowledge Base '${definition.name}' reads data that is not exposed to outside clients`,
@@ -75,7 +101,10 @@ const appActionsSchema = z.object({ manifest: z.object({ actions: z.array(z.unkn
 
 type Deps = {
   clientInstanceId: ClientInstanceId;
+  /** Whether a document Knowledge Base has or had a Workflow-fed source; absent counts as yes. */
   hasWorkflowSource?: () => Promise<boolean>;
+  /** Told when that read failed and the base was closed for it. */
+  onSourcesUnreadable?: (error: unknown) => void;
   configAssets: Pick<
     ConfigAssetStore,
     "getConfigAsset" | "listPublishedConfigAssets" | "listActiveConfigAssets"
@@ -100,6 +129,16 @@ async function* assetsOf(deps: Deps, kind: string): AsyncGenerator<ConfigAssetRe
   }
 }
 
+/**
+ * Whether the Knowledge Base reads content that comes from a Connection not open to outside
+ * clients. A synced source always is (its capability is exposed to nobody outside). For a
+ * Knowledge Base that keeps documents: a live Workflow-fed source or a document still linked to
+ * one, or sources that cannot be read. For a Knowledge Base on a Data Store: a published Workflow
+ * that adds rows to the store and calls a Connection operation not exposed to `outside` (or
+ * reads a Knowledge Base, which is closed to outside clients), or a published App that adds rows
+ * and calls a Connection. A Connection that is gone or unreadable counts as closed: the rule
+ * never guesses open.
+ */
 export async function knowledgeBaseReadsClosedConnection(
   deps: Deps,
   definition: KnowledgeBaseDefinition
@@ -109,7 +148,8 @@ export async function knowledgeBaseReadsClosedConnection(
     // Only a successful read showing no Workflow-fed source permits outside access.
     try {
       return (await deps.hasWorkflowSource?.()) !== false;
-    } catch {
+    } catch (error) {
+      deps.onSourcesUnreadable?.(error);
       return true;
     }
   }
