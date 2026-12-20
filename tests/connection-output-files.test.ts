@@ -151,13 +151,17 @@ describe("a file a Connection operation saves", () => {
     t.state.limits = { ...DEFAULT_LIMITS, callTimeoutMs: DEADLINE_MS };
     const { port, kept, settled } = keepingPort();
     withPort(t, port);
+    let savedInTime = false;
     t.setBehaviour(async (_operation, _input, context) => {
       await context.outputFiles?.save({ name: "report.pdf", bytes: encode(CONTENT) });
+      savedInTime = true;
       await sleep(DEADLINE_MS + 300);
       return {};
     });
 
     expect((await t.failure(call(t))).reason).toBe("upstream_timeout");
+    // The file was saved before the deadline, and the failed call removed it.
+    expect(savedInTime).toBe(true);
     await settled();
     expect([...kept.keys()]).toEqual([]);
 
@@ -181,20 +185,24 @@ describe("a file a Connection operation saves", () => {
     const { port, kept, settled } = keepingPort();
     const save = vi.spyOn(port, "save");
     withPort(t, port);
-    let late: unknown;
+    let late: (reason: unknown) => void = () => undefined;
+    const lateReason = new Promise((resolve) => {
+      late = resolve;
+    });
     t.setBehaviour(async (_operation, _input, context) => {
       await sleep(DEADLINE_MS + 200);
-      late = await context.outputFiles
-        ?.save({ name: "report.pdf", bytes: encode(CONTENT) })
-        .catch((error: unknown) => connectionCallReasonOf(error));
+      late(
+        await context.outputFiles
+          ?.save({ name: "report.pdf", bytes: encode(CONTENT) })
+          .catch((error: unknown) => connectionCallReasonOf(error))
+      );
       return {};
     });
 
     expect((await t.failure(call(t))).reason).toBe("upstream_timeout");
-    await sleep(300);
+    expect(await lateReason).toBe("upstream_timeout");
     await settled();
 
-    expect(late).toBe("upstream_timeout");
     expect(save).not.toHaveBeenCalled();
     expect([...kept.keys()]).toEqual([]);
   });
