@@ -146,6 +146,7 @@ const revisionSchema = z.object({ revision: z.number() }).loose();
 
 let t: Awaited<ReturnType<typeof setupAccessInstance>>;
 let conversationId: ConversationId;
+let otherConversationId: ConversationId;
 let tempRoot = "";
 const handed: WorkspaceCommandProcessInput[] = [];
 /** How the worker ended each call, as it wrote it on the call's row. */
@@ -168,17 +169,18 @@ async function putAndPublish(config: JsonObject, name = String(config.name)) {
 beforeAll(async () => {
   t = await setupAccessInstance({ furtherKinds: [createToolAssetKind({ checker })] });
   const workspaceId = await t.sharedWorkspace("tools");
-  conversationId = (
-    await t.stores.conversations.createConversation({
+  const createConversation = (title: string) =>
+    t.stores.conversations.createConversation({
       clientInstanceId,
       collaborationWorkspaceId: workspaceId,
       createdByUserId: t.admin.id,
       createdByExternalUserId: t.admin.id,
       visibility: "private",
-      title: "Tools",
+      title,
       retainedUntil: "2099-01-01T00:00:00.000Z"
-    })
-  ).id;
+    });
+  conversationId = (await createConversation("Tools")).id;
+  otherConversationId = (await createConversation("Other tools")).id;
   tempRoot = await mkdtemp(join(tmpdir(), "tool-code-calls-"));
   await putAndPublish(pythonTool());
   await putAndPublish(pythonTool({ name: "slow_py", timeoutSeconds: 1 }), "slow_py");
@@ -250,7 +252,12 @@ const actor: AuthenticatedUser = {
 async function call(
   tool: string,
   given: JsonObject,
-  options: { deadline?: Date; personal?: boolean; queueMaxMs?: number } = {}
+  options: {
+    deadline?: Date;
+    personal?: boolean;
+    queueMaxMs?: number;
+    conversation?: ConversationId;
+  } = {}
 ): Promise<ToolHandlerResult> {
   const source = createToolOperationSource({
     clientInstanceId,
@@ -268,7 +275,7 @@ async function call(
   const origin: OperationOrigin = {
     kind: "agent",
     agentRunId: asAgentRunId("run-1"),
-    conversationId: asConversationId(conversationId),
+    conversationId: options.conversation ?? conversationId,
     agentName: "calculator",
     toolCallId: asToolCallId("call-1"),
     toolName: toolCallOperationName(tool)
@@ -564,6 +571,26 @@ describe("a code tool's handler", () => {
     expect(started).toEqual([expect.any(String)]);
     expect(await leftRows()).toBe(0);
   }, 20_000);
+
+  it("leaves a slot for another conversation while its own next call waits", async () => {
+    startWorker();
+    const first = call("slow_py", { numbers: [], mode: "sleep" });
+    await expect.poll(() => handed.length, { timeout: 5_000 }).toBe(1);
+
+    const second = call("sum_py", { numbers: [2] });
+    const other = call("sum_py", { numbers: [3] }, { conversation: otherConversationId });
+    const answers = await Promise.all([first, second, other]);
+    expect(answers).toMatchObject([
+      { status: "timed_out" },
+      { status: "success", output: { total: 2 } },
+      { status: "success", output: { total: 3 } }
+    ]);
+    expect(finished).toMatchObject([
+      { kind: "answered", value: { output: { total: 3 } } },
+      { kind: "failed" },
+      { kind: "answered", value: { output: { total: 2 } } }
+    ]);
+  });
 
   it("fails with the reason queued where no container starts within the time a call may queue", async () => {
     // One slot, which a handler that sleeps past its second holds.

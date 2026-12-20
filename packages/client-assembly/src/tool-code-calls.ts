@@ -76,6 +76,11 @@ export const TOOL_CODE_CALL_JOB_KIND = "tool.run_code";
 /** The job that removes what a killed worker left of calls: rows, directories, containers. */
 export const TOOL_CODE_SWEEP_JOB_KIND = "tool.sweep_code";
 
+/** How many handlers of code tools one command worker runs at once. */
+export const TOOL_CODE_CALL_SLOTS = 2;
+/** A conversation's next call queues behind its first to leave a slot for others. */
+const TOOL_CODE_CALLS_PER_CONVERSATION = 1;
+
 const toolCodeCallJob = defineJobKind({
   kind: TOOL_CODE_CALL_JOB_KIND,
   payloadSchema: z.strictObject({ callId: z.string().min(1) }),
@@ -84,7 +89,7 @@ const toolCodeCallJob = defineJobKind({
   backoff: { baseMs: 500, maxMs: 2_000 },
   leaseMs: 60_000,
   heartbeatMs: 15_000,
-  concurrency: {}
+  concurrency: { perKey: TOOL_CODE_CALLS_PER_CONVERSATION }
 });
 
 const toolCodeSweepJob = defineJobKind({
@@ -102,9 +107,6 @@ const toolCodeSweepSchedule: JobSchedule = defineSchedule({
   every: 10 * 60 * 1_000,
   dueAtStart: true
 });
-
-/** How many handlers of code tools one command worker runs at once. */
-export const TOOL_CODE_CALL_SLOTS = 2;
 
 /** How much of a handler's error stream a failed call hands the model, from its end. */
 const STDERR_TAIL_BYTES = 400;
@@ -602,7 +604,13 @@ export function createToolCodeCallClient(options: {
         await tx.jobs.enqueue(
           toolCodeCallJob,
           { callId: id },
-          { clientInstanceId, subject: id, dedupeKey, correlationId: input.correlationId }
+          {
+            clientInstanceId,
+            subject: id,
+            dedupeKey,
+            concurrencyKey: input.conversationId,
+            correlationId: input.correlationId
+          }
         );
       });
       // The row goes once the wait has ended, whatever ended it: a worker that still runs the
