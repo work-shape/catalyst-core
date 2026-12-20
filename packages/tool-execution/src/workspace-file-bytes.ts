@@ -1,6 +1,6 @@
 import {
   isAppError,
-  WorkspaceFilePathTaken,
+  WorkspaceFilePathTakenError,
   type ClientInstanceId,
   type ConversationId,
   type ExecutionWorkspaceFileStore,
@@ -30,7 +30,7 @@ export async function upsertStoredWorkspaceFile(
     return await store.upsertWorkspaceFile(input);
   } catch (error: unknown) {
     if (
-      error instanceof WorkspaceFilePathTaken ||
+      error instanceof WorkspaceFilePathTakenError ||
       (isAppError(error) && error.code === "NOT_FOUND")
     ) {
       try {
