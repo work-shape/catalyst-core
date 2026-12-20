@@ -307,17 +307,18 @@ describe("a picture of the preview", () => {
       if (!request) throw new Error("No request");
       // The run's wait and grace end while the picture is being stored: the tool ends the
       // request it found answering, as it does after its grace.
-      const put = vi.spyOn(t.objects, "put");
-      put.mockImplementationOnce(async (...args) => {
-        put.mockRestore();
-        await t.stores.pages.settlePreviewCapture({
-          clientInstanceId,
-          id: request.id,
-          from: ["answering"],
-          outcome: { status: "refused", code: "preview_not_viewed" },
-          answeredAt: new Date().toISOString()
-        });
-        return t.objects.put(...args);
+      const storePicture = t.objects.put.bind(t.objects);
+      const put = vi.spyOn(t.objects, "put").mockImplementation(async (key, ...rest) => {
+        if (key.startsWith(prefix)) {
+          await t.stores.pages.settlePreviewCapture({
+            clientInstanceId,
+            id: request.id,
+            from: ["answering"],
+            outcome: { status: "refused", code: "preview_not_viewed" },
+            answeredAt: new Date().toISOString()
+          });
+        }
+        return storePicture(key, ...rest);
       });
       const response = await answer(t.admin.id, frame, request.id, {
         image: Buffer.from(webp(100, 100)).toString("base64")
@@ -347,9 +348,21 @@ describe("a picture of the preview", () => {
     const tool = toolWith(async () => {
       const [request] = await pendingIds(t.admin.id, frame.conversationId);
       if (!request) throw new Error("No request");
-      const transaction = vi
-        .spyOn(t.stores, "transaction")
-        .mockRejectedValueOnce(new Error("The database is gone"));
+      // Only the answer's transaction writes a picture's artifact: the job workers' stay whole.
+      const transact = t.stores.transaction.bind(t.stores);
+      const transaction = vi.spyOn(t.stores, "transaction").mockImplementation((fn) =>
+        transact((stores) =>
+          fn({
+            ...stores,
+            files: new Proxy(stores.files, {
+              get: (files, name, receiver) =>
+                name === "createManagedArtifact"
+                  ? () => Promise.reject(new Error("The database is gone"))
+                  : Reflect.get(files, name, receiver)
+            })
+          })
+        )
+      );
       const response = await answer(t.admin.id, frame, request.id, {
         image: Buffer.from(webp(100, 100)).toString("base64")
       });
