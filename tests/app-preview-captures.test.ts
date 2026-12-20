@@ -7,6 +7,7 @@ import {
   asToolCallId,
   asUserId,
   isFileSetId,
+  previewCaptureObjectPrefix,
   type PreviewReport,
   type ToolExecutionContext,
   type ToolHandlerResult,
@@ -293,6 +294,71 @@ describe("a picture of the preview", () => {
     expect(result.output).toMatchObject({ captured: false, code: "capture_unavailable" });
     // No picture was taken, so the frame's address serves on.
     expect((await t.open(addressOf(frame))).status).toBe(200);
+  });
+
+  it("keeps no picture the run stopped waiting for while it was being stored", async () => {
+    const frame = await t.openPage(t.admin.id);
+    expectStatus(await report(t.admin.id, frame), 200);
+    const conversationId = asConversationId(frame.conversationId);
+    const prefix = previewCaptureObjectPrefix(conversationId);
+    let answered: unknown;
+    const tool = toolWith(async () => {
+      const [request] = await pendingIds(t.admin.id, frame.conversationId);
+      if (!request) throw new Error("No request");
+      // The run's wait and grace end while the picture is being stored: the tool ends the
+      // request it found answering, as it does after its grace.
+      const put = vi.spyOn(t.objects, "put");
+      put.mockImplementationOnce(async (...args) => {
+        put.mockRestore();
+        await t.stores.pages.settlePreviewCapture({
+          clientInstanceId,
+          id: request.id,
+          from: ["answering"],
+          outcome: { status: "refused", code: "preview_not_viewed" },
+          answeredAt: new Date().toISOString()
+        });
+        return t.objects.put(...args);
+      });
+      const response = await answer(t.admin.id, frame, request.id, {
+        image: Buffer.from(webp(100, 100)).toString("base64")
+      });
+      put.mockRestore();
+      expectStatus(response, 200);
+      answered = response.json();
+    });
+    const result = await succeeded(tool.execute({}, contextFor(t.admin.id, frame.conversationId)));
+    expect(result.output).toMatchObject({ captured: false, code: "preview_not_viewed" });
+    // The late picture was not taken: no artifact of the conversation and no object holds it.
+    const artifacts = await t.stores.files.listConversationManagedArtifacts({
+      clientInstanceId,
+      conversationId
+    });
+    expect(artifacts.filter((artifact) => artifact.objectKey.startsWith(prefix))).toEqual([]);
+    expect(t.objects.keys().filter((key) => key.startsWith(prefix))).toEqual([]);
+    expect(answered).toEqual({ accepted: false });
+    // No picture was kept, so the frame's address serves on.
+    expect((await t.open(addressOf(frame))).status).toBe(200);
+  });
+
+  it("removes the stored picture when its artifact cannot be written", async () => {
+    const frame = await t.openPage(t.admin.id);
+    expectStatus(await report(t.admin.id, frame), 200);
+    const prefix = previewCaptureObjectPrefix(asConversationId(frame.conversationId));
+    const tool = toolWith(async () => {
+      const [request] = await pendingIds(t.admin.id, frame.conversationId);
+      if (!request) throw new Error("No request");
+      const transaction = vi
+        .spyOn(t.stores, "transaction")
+        .mockRejectedValueOnce(new Error("The database is gone"));
+      const response = await answer(t.admin.id, frame, request.id, {
+        image: Buffer.from(webp(100, 100)).toString("base64")
+      });
+      transaction.mockRestore();
+      expect(response.statusCode).toBeGreaterThanOrEqual(500);
+    });
+    const result = await succeeded(tool.execute({}, contextFor(t.admin.id, frame.conversationId)));
+    expect(result.output).toMatchObject({ captured: false, code: "capture_unavailable" });
+    expect(t.objects.keys().filter((key) => key.startsWith(prefix))).toEqual([]);
   });
 
   // The Page draws the picture in its own realm and can write any address it can read into it:
