@@ -4,6 +4,7 @@ import { assetSchema, assetSummarySchema } from "@work-shape/catalyst-api-contra
 import { ROLE_DEFAULT_ACTIONS, type CollaborationWorkspaceId } from "@work-shape/catalyst-core";
 import { clientInstanceId, errorSchema, grantSchema } from "./support/access-instance";
 import { appFiles, expectStatus, setupAppInstance, type AppInstance } from "./support/app-instance";
+import { createNoticeKind } from "./support/notice-kind";
 
 // RIGHTS-1c: the rights of Apps are granted to a person, in one workspace, on one App or for
 // the whole instance. Access acceptance check 39 and D3. Fails without the App rows of
@@ -230,5 +231,96 @@ describe("App list and record rights", () => {
     const row = (await list()).find((item) => item.id === asset.id);
     expect(record.allowed).toEqual(["read"]);
     expect(row?.allowed).toEqual(record.allowed);
+  });
+});
+
+// A kind that borrows the rights of Apps, as the form page of outside forms does: a right on one
+// of its assets is written at that asset and decides there. Fails without the change: the grant
+// was refused with `invalid_scope`, since the asset's kind is not the action's prefix.
+describe("a right on one asset of a kind that borrows the App rights", () => {
+  let t: AppInstance;
+  beforeAll(async () => {
+    t = await setupAppInstance({
+      furtherKinds: [{ ...createNoticeKind(), owners: ["instance", "workspace"] }]
+    });
+    for (const name of ["banner", "footer"]) {
+      await t.expectOk(t.admin.id, "assets.put", {
+        params: { kind: "notice", name },
+        payload: { config: { name, text: name }, workspaceId: t.workspaceId }
+      });
+    }
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+
+  const grant = (
+    action: string,
+    effect: "allow" | "deny",
+    scopeKind: "workspace" | "asset",
+    scopeId: string
+  ) =>
+    t.call(t.admin.id, "permissions.grant", {
+      payload: { holderKind: "user", holderId: t.kai.id, action, effect, scopeKind, scopeId }
+    });
+  const noticeOf = async (name: string) =>
+    assetSchema.parse(
+      (
+        await t.expectOk(t.admin.id, "assets.get", {
+          params: { kind: "notice", name },
+          query: { workspaceId: t.workspaceId }
+        })
+      ).json()
+    );
+  const publish = async (name: string) =>
+    t.call(t.kai.id, "assets.publish", {
+      params: { kind: "notice", name },
+      payload: { revision: (await noticeOf(name)).revision, workspaceId: t.workspaceId }
+    });
+
+  it("denies publishing that one asset over a workspace grant and leaves the other", async () => {
+    expectStatus(await grant("app.publish", "allow", "workspace", t.workspaceId), 200);
+    const banner = await noticeOf("banner");
+
+    const deny = await grant("app.publish", "deny", "asset", banner.id);
+
+    expectStatus(deny, 200);
+    expect(grantSchema.parse(deny.json())).toMatchObject({
+      action: "app.publish",
+      effect: "deny",
+      scopeKind: "asset",
+      scopeId: banner.id
+    });
+    const refusedPublish = await publish("banner");
+    expectStatus(refusedPublish, 403);
+    expect(errorSchema.parse(refusedPublish.json()).error.details).toMatchObject({
+      action: "app.publish"
+    });
+    expectStatus(await publish("footer"), 200);
+  });
+
+  it("gives a right on that one asset only", async () => {
+    const footer = await noticeOf("footer");
+
+    expectStatus(await grant("app.write", "allow", "asset", footer.id), 200);
+
+    const write = (name: string) =>
+      t.call(t.kai.id, "assets.put", {
+        params: { kind: "notice", name },
+        payload: { config: { name, text: "kai" }, workspaceId: t.workspaceId }
+      });
+    expectStatus(await write("footer"), 200);
+    expectStatus(await write("banner"), 403);
+  });
+
+  it("still refuses a right of another kind on the asset", async () => {
+    const banner = await noticeOf("banner");
+
+    const refusedGrant = await grant("agent.publish", "deny", "asset", banner.id);
+
+    expectStatus(refusedGrant, 422);
+    expect(errorSchema.parse(refusedGrant.json()).error.details).toMatchObject({
+      reason: "invalid_scope"
+    });
   });
 });

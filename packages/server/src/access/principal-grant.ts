@@ -176,7 +176,10 @@ export function grantAssetResource(asset: Omit<GrantScopeAsset, "active">): Acce
  * no other resource takes the right.
  */
 export async function grantableAsset(
-  options: Pick<PrincipalGrantOptions, "clientInstanceId" | "stores" | "mailSenders">,
+  options: Pick<
+    PrincipalGrantOptions,
+    "clientInstanceId" | "stores" | "configAssets" | "mailSenders"
+  >,
   command: Pick<PrincipalGrantCommand, "action" | "scopeId">
 ): Promise<Omit<GrantScopeAsset, "active">> {
   if (command.scopeId === undefined) {
@@ -195,8 +198,7 @@ export async function grantableAsset(
     clientInstanceId: options.clientInstanceId,
     assetId: command.scopeId
   });
-  // The action carries the kind, so a skill action on an agent could never match.
-  if (!asset || asset.kind !== kindOfAction(command.action)) {
+  if (!asset || !assetTakesAction(options, asset.kind, command.action)) {
     throw refused("invalid_scope", "The asset is not an active asset of the action's kind");
   }
   // A person's own server: its rights are its owner's, and no grant names it (PMCP).
@@ -211,6 +213,21 @@ export async function grantableAsset(
     }
   }
   return asset;
+}
+
+/**
+ * Whether a right holds on an asset of this kind: the action carries the kind, so a skill action
+ * on an agent never matches, or the kind registers the right it borrows, as a form page decides
+ * its publishing by `app.publish`.
+ */
+function assetTakesAction(
+  options: Pick<PrincipalGrantOptions, "configAssets">,
+  kind: string,
+  action: string
+): boolean {
+  if (kind === kindOfAction(action)) return true;
+  const registered = options.configAssets.kinds.get(kind)?.actions ?? {};
+  return Object.values(registered).some((right) => right === action);
 }
 
 /** A sender as the grant rules and the evaluator read it: its id stands for kind, name and id. */
