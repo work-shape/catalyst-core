@@ -20,6 +20,7 @@ live in other repositories and consume these packages.
 | Task | Start here |
 | --- | --- |
 | Add a trusted React page to a client | [Frame starter](packages/docs/src/content/docs/extend/frame-starter.md) · [Register pages](clients/frame-starter/src/app.tsx) · [Page contract](packages/frame/src/index.ts) |
+| Show a Workflow run on such a page | [`WorkflowRun` and `useWorkflowRun`](packages/workflow-ui/src/index.ts) |
 | Build an App in a conversation | [Sandboxed Apps](packages/docs/src/content/docs/apps/build.md) · [App bridge](packages/docs/src/content/docs/reference/app-bridge.md) |
 | Assemble an instance | [Client assembly](packages/docs/src/content/docs/configure/client-assembly.md) · [Modules](packages/docs/src/content/docs/configure/modules.md) |
 | Add a tool for agents | [Custom tools](packages/docs/src/content/docs/extend/custom-tools.md) |
