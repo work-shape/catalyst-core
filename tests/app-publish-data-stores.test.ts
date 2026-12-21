@@ -129,6 +129,51 @@ describe("GOLIVE-1: an App's Publish carries the Data Stores it binds", () => {
       })
     );
 
+  it("hides the new owner of a Data Store when a key publishes an older App revision", async () => {
+    const userId = t.admin.id;
+    const { id: workspaceId } = await t.stores.workspaces.ensurePersonalWorkspace({
+      clientInstanceId,
+      userId
+    });
+    const name = "moved-store";
+    const app = "store-probe";
+    const params = { kind: "app", name: app };
+    await t.publishStore(name, [storeManifest(name), init], workspaceId);
+    for (const files of [
+      appFiles(app, { id: app, kit: "1.3.0", dataStores: [{ name }] }),
+      appFiles(app, { id: app })
+    ]) {
+      await t.expectOk(userId, "assets.put", { params, payload: { workspaceId, files } });
+    }
+
+    const other = await t.sharedWorkspace("Private team");
+    const membership = { clientInstanceId, collaborationWorkspaceId: other, userId };
+    const moved = await t.expectOk(userId, "assets.move", {
+      params: { kind: DATA_STORE_ASSET_KIND, name },
+      payload: { workspaceId, to: { kind: "workspace", workspaceId: other } }
+    });
+    expect(moved.json()).toMatchObject({ status: "moved" });
+    await t.stores.workspaces.removeMembership(membership);
+
+    const publish = () =>
+      t.call(userId, "assets.publish", {
+        params,
+        payload: { workspaceId, revision: 1, audience: "workspace" },
+        headers: { "x-test-key": "personal", "x-test-key-scopes": `app.publish:${workspaceId}` }
+      });
+    const hidden = await publish();
+    await t.removeStoreDefinition(name);
+    const missing = await publish();
+
+    expectStatus(hidden, 404);
+    expectStatus(missing, 404);
+    expect(t.refusal(hidden)).toEqual(t.refusal(missing));
+    expect(t.refusal(hidden).details).toEqual({ reason: "data_store_unavailable", dataStore: name });
+    expect(hidden.body).not.toContain(other);
+    expect(hidden.body).not.toContain("Private team");
+    expect((await asset("app", app))?.publishedRevision).toBeUndefined();
+  });
+
   it("reviews the store with its live level, the level the App needs and its pending migration", async () => {
     const { store } = await storeWithPendingMigration("golive-review", "golive-review-app");
 
