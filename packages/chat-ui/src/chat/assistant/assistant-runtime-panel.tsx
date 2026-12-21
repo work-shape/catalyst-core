@@ -37,7 +37,7 @@ import {
 import { refusedRequest } from "../conversation/subject-run";
 import { readCompatibleMessageRunId } from "./assistant-message-compat";
 import { useTranslation } from "../../shared/i18n";
-import { apiErrorMessage } from "../../shared/workspace-utils";
+import { apiErrorMessage, createDraftKey } from "../../shared/workspace-utils";
 import { useAutoOpenPageSurface } from "../../studio/pages/page-card";
 import { useOpenConversationFile } from "../files/conversation-file-presentation";
 import {
@@ -606,7 +606,10 @@ function AssistantRuntimePane({
           <FollowUpQueueProvider value={followUpQueue}>
             <AgentOpensProvider value={agentOpens}>
               <DraftBridge
-                draftKey={selectedConversationId ?? "new"}
+                draftKey={createDraftKey({
+                  conversationId: selectedConversationId,
+                  newIn: collaborationWorkspaceId
+                })}
                 draft={draft}
                 onDraftChange={onDraftChange}
               />
@@ -859,18 +862,14 @@ function DraftBridge({
   const restoredDraftKeyRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (restoredDraftKeyRef.current === draftKey) {
-      return;
-    }
-    restoredDraftKeyRef.current = draftKey;
-    composer.setText(draft);
-  }, [composer, draft, draftKey]);
-
-  useEffect(() => {
-    if (currentText !== draft) {
+    if (restoredDraftKeyRef.current !== draftKey) {
+      // The composer still holds the text of the draft before: it is replaced, not kept as this one.
+      restoredDraftKeyRef.current = draftKey;
+      composer.setText(draft);
+    } else if (currentText !== draft) {
       onDraftChange(currentText);
     }
-  }, [currentText, draft, onDraftChange]);
+  }, [composer, currentText, draft, draftKey, onDraftChange]);
 
   return null;
 }

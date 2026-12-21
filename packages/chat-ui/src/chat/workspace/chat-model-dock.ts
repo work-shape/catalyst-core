@@ -116,7 +116,10 @@ export function useChatDock({
         );
       return;
     }
-    draftController.setDraft({ conversationId: undefined }, prompt);
+    draftController.setDraft(
+      { conversationId: undefined, newIn: collaborationWorkspaceId },
+      prompt
+    );
     newStartedFrom.current = from;
     dock.show(undefined);
     setNotice(undefined);

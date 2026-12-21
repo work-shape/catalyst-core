@@ -50,6 +50,8 @@ export interface CollaborationWorkspaceModel {
   personalCollaborationWorkspaceId: string | undefined;
   loading: boolean;
   loadFailed: boolean;
+  /** Asks for the person's workspaces again. */
+  retryLoad(): void;
   dialog: CollaborationWorkspaceDialogState;
   canMoveConversation: boolean;
   selectCollaborationWorkspace(collaborationWorkspaceId: string): void;
@@ -452,6 +454,7 @@ export function useCollaborationWorkspaceModel(
     personalCollaborationWorkspaceId,
     loading: listLoading,
     loadFailed: Boolean(collaborationWorkspacesQuery.error),
+    retryLoad: () => void collaborationWorkspacesQuery.refetch(),
     dialog,
     canMoveConversation: enabled && collaborationWorkspaces.length > 1,
     selectCollaborationWorkspace,

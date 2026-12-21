@@ -39,7 +39,15 @@ import {
   type WorkspaceRouteChangeOptions,
   type WorkspaceRouteView
 } from "../../shared/workspace-route";
-import { useWorkspaceDock, type ShowRouteOptions, type WorkspaceDock } from "./use-workspace-dock";
+import { useWorkspaceDock, type WorkspaceDock } from "./use-workspace-dock";
+import type { AreaRegistry } from "@work-shape/catalyst-frame";
+import { routeWithOpenAreas } from "../../shared/business-areas";
+
+/** The open workspace, and which of the business areas the client is assembled with are open. */
+interface DockSurroundings {
+  activeWorkspaceId: string | undefined;
+  openAreas: AreaRegistry | undefined;
+}
 
 interface WorkspaceRouteContextValue {
   route: WorkspaceRoute;
@@ -59,7 +67,11 @@ interface WorkspaceRouteContextValue {
   ): void;
   /** Opens a page of the Settings area; without one, the person's own profile. */
   showSettings(group?: string, page?: string, options?: WorkspaceRouteChangeOptions): void;
-  showRoute(route: WorkspaceRoute, options?: ShowRouteOptions): void;
+  showRoute(route: WorkspaceRoute, options?: WorkspaceRouteChangeOptions): void;
+  /** Tells the dock what the address does not say, once the instance has said it. */
+  tellDock(known: DockSurroundings): void;
+  /** Whether the dock knows if the page on screen exists: it waits only for a business area's. */
+  dockPageKnown: boolean;
   selectWorkspaceView(view: WorkspaceRouteView): void;
   isConversationVisible(conversationId: string): boolean;
 }
@@ -128,10 +140,28 @@ export function WorkspaceUiStateProvider({
   onRouteChange(route: WorkspaceRoute, options?: WorkspaceRouteChangeOptions): void;
   children: ReactNode;
 }) {
+  const [{ activeWorkspaceId, openAreas }, setSurroundings] = useState<DockSurroundings>({
+    activeWorkspaceId: undefined,
+    openAreas: undefined
+  });
+  const tellDock = useCallback((known: DockSurroundings) => {
+    setSurroundings((current) =>
+      current.activeWorkspaceId === known.activeWorkspaceId && current.openAreas === known.openAreas
+        ? current
+        : known
+    );
+  }, []);
+  // The page of an area that is not open is not found, for the dock beside it as well.
+  const dockRoute = useMemo(
+    () => (openAreas ? routeWithOpenAreas(route, openAreas) : route),
+    [openAreas, route]
+  );
   // Every change of route goes through the dock, which carries its conversation along.
+  const dockPageKnown = route.kind !== "business-page" || openAreas !== undefined;
   const { dock, showRoute: onRouteChange } = useWorkspaceDock({
-    route,
+    route: dockRoute,
     chat,
+    activeWorkspaceId,
     onRouteChange: changeRoute
   });
   const selectedConversationId = routeConversationId(route) ?? dock.conversationId;
@@ -346,11 +376,14 @@ export function WorkspaceUiStateProvider({
       showConversation,
       showSettings,
       showRoute: onRouteChange,
+      tellDock,
+      dockPageKnown,
       selectWorkspaceView,
       isConversationVisible
     }),
     [
       dock,
+      dockPageKnown,
       goToDefaultChat,
       isConversationVisible,
       onRouteChange,
@@ -359,6 +392,7 @@ export function WorkspaceUiStateProvider({
       selectedConversationId,
       showConversation,
       showSettings,
+      tellDock,
       view
     ]
   );
