@@ -344,8 +344,10 @@ export function useCollaborationWorkspaceModel(
       return;
     }
     // The page says why it went elsewhere, and whom to ask: a link from a colleague otherwise
-    // just lands here.
-    setClosedLinkWorkspaceId(activeCollaborationWorkspaceId);
+    // just lands here. A business page opens all the same, in the person's own workspace.
+    if (route.kind !== "business-page") {
+      setClosedLinkWorkspaceId(activeCollaborationWorkspaceId);
+    }
     goToCollaborationWorkspace(fallbackCollaborationWorkspaceId, { replace: true });
   }, [
     activeCollaborationWorkspace,
@@ -354,7 +356,8 @@ export function useCollaborationWorkspaceModel(
     buildingWorkspacesKnown,
     collaborationWorkspacesLoaded,
     fallbackCollaborationWorkspaceId,
-    goToCollaborationWorkspace
+    goToCollaborationWorkspace,
+    route.kind
   ]);
 
   useEffect(() => {

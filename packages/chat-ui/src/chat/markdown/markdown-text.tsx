@@ -10,6 +10,8 @@ import {
   type ControlsConfig,
   type StreamdownTranslations
 } from "streamdown";
+import type { AreaRegistry } from "@work-shape/catalyst-frame";
+import { useOpenBusinessAreas } from "../../shared/business-areas";
 import { CODE_THEMES, codeHighlighter } from "../../shared/code-highlight";
 import { useTranslation } from "../../shared/i18n";
 import { COPY_FENCE_TAG, CopyFence } from "./copy-fence";
@@ -82,22 +84,23 @@ function useMarkdownRehypePlugins() {
   const image = t("markdownImageNotLoadedNoDescription");
   // Links open pages in place only where something opens them: in a conversation.
   const inPlace = usePageLinks() !== undefined;
+  const areas = useOpenBusinessAreas();
   return useMemo(
     () =>
       markdownRehypePlugins(
         policy ?? { allowedLinkHosts: [], ownOrigins: pageOrigin() },
         { imageWithDescription, image },
-        inPlace ? pageLinksOfPage() : undefined
+        inPlace ? pageLinksOfPage(areas) : undefined
       ),
-    [policy, imageWithDescription, image, inPlace]
+    [policy, imageWithDescription, image, inPlace, areas]
   );
 }
 
 /** Links to the pages of this app, on the origin the page itself is served from. */
-function pageLinksOfPage(): MarkdownPageLinks | undefined {
+function pageLinksOfPage(areas: AreaRegistry): MarkdownPageLinks | undefined {
   if (typeof window === "undefined") return undefined;
   const origin = window.location.origin;
-  return { tag: PAGE_LINK_TAG, pathOf: (href) => pageLinkPath(href, origin) };
+  return { tag: PAGE_LINK_TAG, pathOf: (href) => pageLinkPath(href, origin, areas) };
 }
 
 function pageOrigin(): string[] {

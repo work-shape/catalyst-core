@@ -51,6 +51,7 @@ const requiredBuilds = [
   ["packages/api-client", "build"],
   ["packages/ui", "build"],
   ["packages/workflow-ui", "build"],
+  ["packages/frame", "build"],
   ["packages/chat-ui", "build"],
   ["packages/config-cli", "build"],
   ["clients/demo", "build:server"]

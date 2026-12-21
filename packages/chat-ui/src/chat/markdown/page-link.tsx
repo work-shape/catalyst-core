@@ -1,5 +1,7 @@
 import { TextLink } from "@work-shape/catalyst-ui";
+import type { AreaRegistry } from "@work-shape/catalyst-frame";
 import { createContext, useContext, type ReactNode } from "react";
+import { useOpenBusinessAreas } from "../../shared/business-areas";
 import {
   workspaceRouteFromPath,
   workspaceRoutePath,
@@ -24,9 +26,14 @@ const UNRESOLVED_ROUTES = new Set<WorkspaceRoute["kind"]>([
 
 /**
  * The page a link opens in place: the route of an address on the page's own origin that the
- * route table knows. Nothing for another origin, another protocol or a path no route reads.
+ * route table or an open business area knows. Nothing for another origin, another protocol or a
+ * path no route reads.
  */
-export function pageLinkRoute(href: string, pageOrigin: string): WorkspaceRoute | undefined {
+export function pageLinkRoute(
+  href: string,
+  pageOrigin: string,
+  areas?: AreaRegistry
+): WorkspaceRoute | undefined {
   let url: URL;
   try {
     url = new URL(href, pageOrigin);
@@ -34,7 +41,7 @@ export function pageLinkRoute(href: string, pageOrigin: string): WorkspaceRoute 
     return undefined;
   }
   if (url.origin !== pageOrigin) return undefined;
-  const route = workspaceRouteFromPath(url.pathname);
+  const route = workspaceRouteFromPath(url.pathname, areas);
   return UNRESOLVED_ROUTES.has(route.kind) ? undefined : route;
 }
 
@@ -42,8 +49,12 @@ export function pageLinkRoute(href: string, pageOrigin: string): WorkspaceRoute 
  * The address a link to a page of the app carries: the page's own path. A query or a fragment
  * the model wrote is left out, so a copied link holds no conversation and no token.
  */
-export function pageLinkPath(href: string, pageOrigin: string): string | undefined {
-  const route = pageLinkRoute(href, pageOrigin);
+export function pageLinkPath(
+  href: string,
+  pageOrigin: string,
+  areas?: AreaRegistry
+): string | undefined {
+  const route = pageLinkRoute(href, pageOrigin, areas);
   return route === undefined ? undefined : workspaceRoutePath(route);
 }
 
@@ -70,7 +81,8 @@ export function usePageLinks(): PageLinks | undefined {
  */
 export function PageLink({ href, children }: { href?: string; children?: ReactNode }) {
   const links = usePageLinks();
-  const route = href === undefined ? undefined : workspaceRouteFromPath(href);
+  const areas = useOpenBusinessAreas();
+  const route = href === undefined ? undefined : workspaceRouteFromPath(href, areas);
   const link = links && route ? routeLink(route, links.open) : { href };
   return (
     <TextLink

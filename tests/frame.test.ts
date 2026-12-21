@@ -1,55 +1,55 @@
 import { describe, expect, it } from "vitest";
-import { createPageRegistry, defineCatalystApp } from "@work-shape/catalyst-frame";
+import { createAreaRegistry, defineArea, type BusinessArea } from "@work-shape/catalyst-frame";
 
-const page = { path: "/tasks", label: "Tasks", component: () => null };
-const tasks = defineCatalystApp({ id: "tasks", name: "Tasks", pages: [page] });
-const reports = defineCatalystApp({
-  id: "reports",
-  name: "Reports",
-  pages: [{ ...page, path: "/reports/month-1" }]
-});
-
-describe("frame page registry", () => {
-  it("keeps menu order independent of the configured start page and reports missing routes", () => {
-    const registry = createPageRegistry([tasks, reports], "/reports/month-1");
-    expect(registry.pages).toEqual([page, ...reports.pages]);
-    expect(registry.startPage).toBe(registry.findPage("/reports/month-1"));
-    expect(registry.findPage("/tasks")).toEqual(page);
-    expect(registry.findPage("/unknown")).toBeUndefined();
-    const input = { ...page };
-    const assembled = createPageRegistry([{ ...tasks, pages: [input] }]);
-    input.path = "/edited";
-    expect(assembled.findPage("/tasks")).toBe(assembled.startPage);
-    expect(assembled.startPage.path).toBe("/tasks");
+const component = () => null;
+const area = (id: string, paths: string[]): BusinessArea =>
+  defineArea({
+    id,
+    labels: { de: "Aufträge", en: "Orders" },
+    icon: component,
+    module: "orders",
+    pages: paths.map((path) => ({ path, component }))
   });
 
-  it("rejects conflicting contributions, incompatible contracts and broken start pages before mount", () => {
-    expect(() => createPageRegistry([tasks, tasks])).toThrow("Duplicate app id");
-    expect(() => createPageRegistry([tasks, { ...reports, pages: [page] }])).toThrow(
-      "Duplicate page path"
+describe("the areas of a client", () => {
+  it("finds a record's page by its address, and a fixed page before a parameter", () => {
+    const registry = createAreaRegistry([
+      area("sales", ["/", "/orders/:id", "/orders/new", "/orders/:id/lines/:line"]),
+      area("audit", ["/"])
+    ]);
+    const find = (path: string) => {
+      const match = registry.findPage("sales", path);
+      return match && [match.page.path, match.params];
+    };
+
+    expect(registry.areas.map(({ id }) => id)).toEqual(["sales", "audit"]);
+    expect(find("/")).toEqual(["/", {}]);
+    expect(find("/orders/A%2F7%20b")).toEqual(["/orders/:id", { id: "A/7 b" }]);
+    expect(find("/orders/new")).toEqual(["/orders/new", {}]);
+    expect(find("/orders/7/lines/2")).toEqual(["/orders/:id/lines/:line", { id: "7", line: "2" }]);
+    expect(find("/orders")).toBeUndefined();
+    expect(registry.findPage("audit", "/orders/7")).toBeUndefined();
+    expect(createAreaRegistry([]).areas).toEqual([]);
+  });
+
+  it("refuses repeated ids, two pages for one address and an area without a first page", () => {
+    expect(() => createAreaRegistry([area("sales", ["/"]), area("sales", ["/"])])).toThrow(
+      "Duplicate area id: sales"
     );
-    // Simulate a JavaScript client built against a newer contract.
-    const newerApp = { ...tasks };
-    Reflect.set(newerApp, "version", 2);
-    expect(() => createPageRegistry([newerApp])).toThrow("Unsupported contract version");
-    expect(() => createPageRegistry([tasks], "/unknown")).toThrow("Missing start page");
+    expect(() =>
+      createAreaRegistry([area("sales", ["/", "/orders/:id", "/orders/:number"])])
+    ).toThrow("Conflicting page paths in area sales: /orders/:id and /orders/:number");
+    expect(() => createAreaRegistry([area("sales", ["/orders"])])).toThrow("needs a page at /");
+    // A client built against a newer contract.
+    const newer = { ...area("sales", ["/"]) };
+    Reflect.set(newer, "version", 2);
+    expect(() => createAreaRegistry([newer])).toThrow("Unsupported contract version");
   });
 
-  it("accepts only canonical static paths", () => {
-    for (const path of [
-      "",
-      "/",
-      "/items/",
-      "/a//b",
-      "tasks",
-      "/A",
-      "/../b",
-      "/a?b",
-      "/a#b",
-      "/:id"
-    ]) {
-      expect(() => createPageRegistry([{ ...tasks, pages: [{ ...page, path }] }])).toThrow(
-        "Invalid static path"
+  it("refuses a path the shell cannot read", () => {
+    for (const path of ["", "orders", "/orders/", "/a//b", "/A", "/../b", "/a?b", "/:id/:id"]) {
+      expect(() => createAreaRegistry([area("sales", ["/", path])]), path).toThrow(
+        "Invalid page path"
       );
     }
   });
