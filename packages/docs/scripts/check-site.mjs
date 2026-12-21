@@ -125,6 +125,16 @@ for (const pathname of crawled) {
   if (!sitemapPages.includes(SITE + pathname))
     problems.push(`page missing in the sitemap: ${pathname}`);
 }
+// The agent index must resolve locally and cover the same pages as the site.
+const index = await get(BASE + "llms.txt");
+const indexed = new Set([...index.body.matchAll(/^- \[.*?\]\(([^)]+)\)/gmu)].map(([, url]) => url));
+if (index.status !== 200 || !indexed.size) problems.push("missing or empty agent index");
+for (const url of indexed) {
+  if (!sitemapPages.includes(url)) problems.push(`unknown agent index entry: ${url}`);
+}
+for (const url of sitemapPages) {
+  if (!indexed.has(url)) problems.push(`page missing in agent index: ${url}`);
+}
 const robots = (await get("/robots.txt")).body;
 if (!robots.includes(`Sitemap: ${SITE}${BASE}sitemap-index.xml`))
   problems.push("robots.txt does not name the sitemap");

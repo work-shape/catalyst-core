@@ -5,7 +5,7 @@ description: Keep customer-specific code thin and source-controlled.
 
 A client assembly app imports platform packages and wires them to one organization's config, tools, and deployment settings.
 
-It should not copy platform internals.
+It should not copy platform internals. To try a trusted React page before wiring an instance, [run the local frame starter](/extend/frame-starter/).
 
 ## Recommended Shape
 
