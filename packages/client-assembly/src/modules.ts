@@ -1,3 +1,4 @@
+import { apiOperations } from "@work-shape/catalyst-api-contract";
 import { withBuiltInCapabilities } from "./built-in-capabilities";
 import type { ClientInstanceCapability } from "./capabilities";
 import { assembleDataStores, dataStoresModule } from "./data-stores";
@@ -18,6 +19,7 @@ import { projectsModule } from "./platform-modules/projects";
 import { resourcesModule } from "./platform-modules/resources";
 import { userInvitationsModule } from "./platform-modules/user-invitations";
 import { workshaperModule } from "./platform-modules/workshaper";
+import { agentListableToolNames } from "./platform-orientation";
 import { assembleToolAssets } from "./tool-assets";
 import { assembleWorkflows, workflowsModule } from "./workflows";
 import {
@@ -26,6 +28,8 @@ import {
 } from "@work-shape/catalyst-config-schema";
 import {
   AppError,
+  assertOwnModulesAddOnly,
+  AUDIT_ASSET_KINDS,
   createModuleRegistry,
   type KnowledgeHitDocuments,
   moduleConfigKey,
@@ -131,6 +135,14 @@ export function resolveInstanceModules(
     ...withBuiltInCapabilities(config, capabilities).flatMap(
       (capability) => capability.modules ?? []
     )
+  ]);
+  // What the platform owns without a module, or in one this build does not ship.
+  assertOwnModulesAddOnly(registry.modules, [
+    {
+      operations: Object.keys(apiOperations),
+      tools: agentListableToolNames([]),
+      kinds: AUDIT_ASSET_KINDS
+    }
   ]);
   const switches = resolveModuleSwitches(config);
   return {

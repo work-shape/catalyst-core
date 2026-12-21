@@ -184,6 +184,10 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
     }
     byName.set(definition.name, defineModule(definition));
   }
+  assertOwnModulesAddOnly(
+    [...byName.values()],
+    [...byName.values()].filter((definition) => isModuleName(definition.name))
+  );
   const modules = Object.freeze([...byName.values()]);
   const known: readonly ModuleName[] = [
     ...MODULE_NAMES,
@@ -241,6 +245,42 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
       });
     }
   });
+}
+
+/**
+ * Refuses a module of an assembly that lists what the product owns. A contribution two modules
+ * list is on while either is, so a module of the assembly would answer for one that is off.
+ * Modules of the product share contributions among themselves.
+ */
+export function assertOwnModulesAddOnly(
+  modules: readonly ModuleDefinition[],
+  product: readonly Omit<ModuleDefinition, "name">[]
+): void {
+  const contributionsOf = (definition: Omit<ModuleDefinition, "name">) => ({
+    operation: [...(definition.operations ?? []), ...(definition.selfCheckedOperations ?? [])],
+    tool: definition.tools ?? [],
+    "job kind": [...(definition.jobKinds ?? []), ...(definition.commandWorkerJobKinds ?? [])],
+    kind: definition.kinds ?? []
+  });
+  const owned = new Set(
+    product.flatMap((definition) =>
+      Object.entries(contributionsOf(definition)).flatMap(([type, names]) =>
+        names.map((name) => `${type} '${name}'`)
+      )
+    )
+  );
+  for (const module of modules) {
+    if (isModuleName(module.name)) continue;
+    for (const [type, names] of Object.entries(contributionsOf(module))) {
+      const claimed = names.find((name) => owned.has(`${type} '${name}'`));
+      if (claimed !== undefined) {
+        throw new AppError(
+          "VALIDATION_FAILED",
+          `Module '${module.name}' of this assembly lists the ${type} '${claimed}', which the product owns`
+        );
+      }
+    }
+  }
 }
 
 function frozenList<T>(values: readonly T[] | undefined): readonly T[] {
