@@ -1,4 +1,5 @@
 import { apiOperations, safeConfigSchema } from "@work-shape/catalyst-api-contract";
+import { DEFAULT_THEME_INPUTS } from "@work-shape/catalyst-ui/theme";
 import type { Connect, Plugin } from "vite";
 
 /** The language of the preview: `de` or `en`. */
@@ -51,26 +52,6 @@ const context = {
   visibleSections: []
 };
 
-const theme = {
-  accentColor: "#b5573a",
-  accentStrongColor: "#8c3f26",
-  backgroundColor: "#f3f3f0",
-  surfaceColor: "#fafaf8",
-  textColor: "#1c1c1b",
-  mutedTextColor: "#5e5d5a",
-  borderColor: "#e1e0dc"
-};
-
-const darkTheme = {
-  accentColor: "#d98c6c",
-  accentStrongColor: "#e8ab90",
-  backgroundColor: "#131315",
-  surfaceColor: "#18181a",
-  textColor: "#ececeb",
-  mutedTextColor: "#a9aaac",
-  borderColor: "#2d2d30"
-};
-
 const localization = { locale, defaultLocale: locale, supportedLocales: ["de", "en"] };
 
 const config = safeConfigSchema.parse({
@@ -99,9 +80,9 @@ const config = safeConfigSchema.parse({
     logoInvertOnDark: false,
     showAgentName: true,
     showAgentDescriptions: true,
-    accentColor: theme.accentColor,
-    theme,
-    darkTheme,
+    accentColor: DEFAULT_THEME_INPUTS.light.accentColor,
+    theme: DEFAULT_THEME_INPUTS.light,
+    darkTheme: DEFAULT_THEME_INPUTS.dark,
     defaultThemeMode: "system"
   }
 });
