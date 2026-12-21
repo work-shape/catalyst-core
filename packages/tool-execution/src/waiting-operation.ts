@@ -19,6 +19,7 @@ import {
   type PolicyResolution
 } from "@work-shape/catalyst-core";
 import {
+  appReachReasonOf,
   authorizeActor,
   authorizeOrigin,
   createRunContext,
@@ -566,7 +567,10 @@ async function admitAgain(
   const asked = surface.allowed
     ? await authorizeActor(context, access).catch((error: unknown) => {
         if (error instanceof AppError) {
-          return { thrown: { code: error.code, message: error.message } };
+          const reason = appReachReasonOf(error);
+          return {
+            thrown: { code: error.code, message: error.message, ...(reason ? { reason } : {}) }
+          };
         }
         throw error;
       })
