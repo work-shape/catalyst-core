@@ -7,7 +7,7 @@ import {
   GUARDRAIL_OUTCOMES,
   OPERATION_ORIGIN_KINDS
 } from "@work-shape/catalyst-asset-schemas";
-import type { AssetScope } from "./asset-kinds";
+import type { AssetRevisionAction, AssetScope } from "./asset-kinds";
 import type { GuardrailAnswerRef, GuardrailOrigin } from "./guardrail-answer-ref";
 import type { GuardrailEvent } from "./guardrail-events";
 import type { ClientInstanceId } from "./ids";
@@ -336,7 +336,7 @@ export interface GuardrailStore {
    */
   listRecentSubjects(input: {
     clientInstanceId: ClientInstanceId;
-    action: "write" | "publish";
+    action: AssetRevisionAction;
     since: Date;
     /** Only these kinds. */
     kinds?: readonly string[];

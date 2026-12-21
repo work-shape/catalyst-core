@@ -186,7 +186,7 @@ const STORE_RIGHT_OF_EFFECT = {
 } as const;
 
 /** The same read-only checks before a joint publish and inside the App's transaction. */
-export interface AppPublishCheck {
+interface AppPublishCheck {
   actor: AuthenticatedIdentity;
   clientInstanceId: ClientInstanceId;
   access: ActorAccess;
@@ -197,6 +197,20 @@ export interface AppPublishCheck {
   dataStoreLevels?: ReadonlyMap<string, number>;
   /** Only the named Workflow revisions being published with the App. */
   workflowConfigs?: ReadonlyMap<string, { revisionId: string; config: JsonObject }>;
+}
+
+export interface AppAssetKind extends InstanceAssetKind {
+  readonly kind: typeof APP_ASSET_KIND;
+  /** Run the App's onPublish checks before a joint publish moves any Data Store. */
+  requireAppPublish(input: AppPublishCheck): Promise<void>;
+}
+
+export function isAppAssetKind(kind: InstanceAssetKind): kind is AppAssetKind {
+  return (
+    kind.kind === APP_ASSET_KIND &&
+    "requireAppPublish" in kind &&
+    typeof kind.requireAppPublish === "function"
+  );
 }
 
 /**
@@ -350,7 +364,7 @@ export function appWorkflowInputMisfit(
  */
 export function createAppAssetKind(options: {
   checkPublishReach(input: AppPublishCheck, actions: readonly CompiledAppAction[]): Promise<void>;
-}): InstanceAssetKind {
+}): AppAssetKind {
   async function requireAppPublish(input: AppPublishCheck): Promise<void> {
     const actions = compiledActionsOf(input.config.manifest);
     await requireDataStores(input, actions);

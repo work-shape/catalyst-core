@@ -24,7 +24,7 @@ import type { AssetAddress } from "../assets/asset-target";
 import { publishEvents } from "../guardrails/asset-guardrail-events";
 import type { AssetWorkflowOptions } from "../types";
 import type { AppAudience } from "@work-shape/catalyst-core";
-import { APP_ASSET_KIND } from "./app-kind";
+import { APP_ASSET_KIND, isAppAssetKind } from "./app-kind";
 import {
   assetTitle,
   dataStoresPublishedWith,
@@ -222,7 +222,7 @@ export class AppPublishTogether {
       });
     } else if (carries) {
       const { target, asset, revision } = await this.assets.drafts.checkPublish(call, input);
-      if (!target.kind.requireAppPublish) throw new Error("Missing App publish checks");
+      if (!isAppAssetKind(target.kind)) throw new Error("Missing App publish checks");
       const workflowConfigs = new Map<string, { revisionId: string; config: JsonObject }>();
       for (const member of members.workflows) {
         const stored = await this.options.configAssets.store.getConfigAssetRevision({
