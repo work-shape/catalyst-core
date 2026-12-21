@@ -1,5 +1,6 @@
 import { agentDependencyWarnings } from "./agent-dependency-availability";
 import { deleteTryConversations } from "../deletion/conversation-cleanup";
+import { requireAgentPublishReach } from "./agent-publication";
 import { agentDraftAuthor } from "./agent-drafts";
 import { writesSharedDraft } from "./shared-drafts";
 import { fileSkillChange, pendingSkillDraftRefusal, skillWriteOutcome } from "./skill-live-writes";
@@ -342,6 +343,8 @@ async function checkBatch(
         ? {}
         : { workspaceId: asCollaborationWorkspaceId(input.workspaceId) }
   });
+  const toDraft = (entry: ReadyItem) =>
+    entry.asset?.status === "active" && writesSharedDraft(entry.kind.kind);
   const puts = putsByAsset(ready());
   for (const { agentName, error } of changed.refusals) {
     const entry = puts.get(assetKey("agent", agentName));
@@ -371,6 +374,8 @@ async function checkBatch(
         stores: options.stores,
         actor: call.actor
       });
+      if (!toDraft(entry))
+        await requireAgentPublishReach(options, call, entry.kind, next, stored.assets);
     } catch (error) {
       if (!isAppError(error)) throw error;
       entry.refusal = toRefusal(error);
@@ -408,14 +413,13 @@ async function checkBatch(
         return { type: "delete", kind: entry.kind.kind, name: entry.name, scope: entry.scope };
       const config = toJsonObject(acceptedByName(entry.kind.kind).get(entry.name));
       // An agent's write goes to its one shared draft (AD-1).
-      const toDraft = entry.asset?.status === "active" && writesSharedDraft(entry.kind.kind);
       return {
         type: "upsert",
         kind: entry.kind.kind,
         name: entry.name,
         config,
         scope: entry.scope,
-        ...(toDraft
+        ...(toDraft(entry)
           ? {
               agentDraft: {
                 expectedDraftRevision: entry.item.expectedDraftRevision ?? null,

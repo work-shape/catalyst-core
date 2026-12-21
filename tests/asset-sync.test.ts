@@ -51,6 +51,31 @@ describe("the revision each item of a batch is made against", () => {
   const version = async () =>
     (await t.stores.configAssets.getConfigAssetState({ clientInstanceId })).version;
 
+  it("refuses a key creating a live agent with a closed tool and writes none of the batch", async () => {
+    const name = "closed-helper";
+    const refused = await sync(
+      t,
+      t.admin.id,
+      [
+        {
+          type: "put",
+          kind: "agent",
+          config: agent(name, { toolNames: ["known.tool"] }),
+          expectedRevision: null
+        },
+        putSkill("alongside-helper", null)
+      ],
+      { "x-test-key": "personal" }
+    );
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refusalOf(refused).details?.items).toMatchObject([
+      { name, status: "refused", error: { code: "FORBIDDEN", reason: "reach_person_only" } },
+      { name: "alongside-helper" }
+    ]);
+    expect(await t.stored("agent", name)).toBeUndefined();
+    expect(await t.stored("skill", "alongside-helper")).toBeUndefined();
+  });
+
   // Fails without the change: an item without a revision was written over whatever was there.
   it("refuses a batch with an item that names no revision, names the asset and stores nothing", async () => {
     const refused = await sync(t, t.kai.id, [

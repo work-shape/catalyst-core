@@ -2,8 +2,10 @@ import {
   AppError,
   asCollaborationWorkspaceId,
   type AgentAvailability,
+  type ConfigAssetRecord,
   type AgentProposal
 } from "@work-shape/catalyst-core";
+import type { WorkflowAssetKind } from "../asset-kinds/shared";
 import type { AssetWorkflowOptions } from "../types";
 import {
   recordHandover,
@@ -15,6 +17,26 @@ import type { AssetTarget } from "./asset-target";
 import { makeAgentDependenciesAvailable } from "./agent-dependency-availability";
 import { authorizeInteractiveWrite } from "./asset-write-rules";
 import { firstOffering, firstVersionOffering } from "../approvals/agent-publish-review";
+
+/** Every write of a live agent, including one made outside the draft workflow. */
+export async function requireAgentPublishReach(
+  options: AssetWorkflowOptions,
+  call: AssetCall,
+  kind: WorkflowAssetKind,
+  config: unknown,
+  assets?: readonly ConfigAssetRecord[]
+): Promise<void> {
+  if (kind.kind !== "agent") return;
+  if (!kind.checkAgentPublishReach) throw new Error("Missing agent publish checks");
+  await kind.checkAgentPublishReach({
+    clientInstanceId: options.clientInstanceId,
+    stores: options.stores,
+    actor: call.actor,
+    access: call.access,
+    config,
+    assets
+  });
+}
 
 /**
  * Publish, explicit dependency availability and the first publish's offering share one lock,
@@ -103,6 +125,7 @@ export async function publishFirstVersion(
       configAssets: { ...options.configAssets, store: stores.configAssets }
     };
     const called = transactionalAssetCall(call, options.clientInstanceId, stores.audit);
+    await requireAgentPublishReach(within, called, target.kind, asset.config);
     // Version 1 as it was checked: a revision written meanwhile refuses the offering.
     await offerInOwnWorkspace(within, called, target, offers, revision);
     await recordHandover(called);

@@ -1,4 +1,7 @@
-import { createInstanceAppAssetKind } from "@work-shape/catalyst-client-assembly";
+import {
+  createInstanceAgentAssetKind,
+  createInstanceAppAssetKind
+} from "@work-shape/catalyst-client-assembly";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { WORKFLOW_NAME_PATTERN, WORKFLOW_NAME_RULE } from "@work-shape/catalyst-asset-schemas";
@@ -16,11 +19,7 @@ import {
   type AssetValidationContext,
   type RegisteredAssetKind
 } from "@work-shape/catalyst-core";
-import {
-  createAgentAssetKind,
-  createGuardrailAssetKind,
-  createSkillAssetKind
-} from "@work-shape/catalyst-server";
+import { createGuardrailAssetKind, createSkillAssetKind } from "@work-shape/catalyst-server";
 
 // A third kind as a later slice would write it: everything it is stands in this one
 // definition, and nothing outside it names the kind.
@@ -56,7 +55,7 @@ const validationRefs = {
   reasoningEfforts: [],
   enabledToolNames: ["read_skill"]
 };
-const agentKind = createAgentAssetKind({ config, validationRefs });
+const agentKind = createInstanceAgentAssetKind({ config, validationRefs });
 const skillKind = createSkillAssetKind({ config, shippedSkillNames: [] });
 const skill = { name: "research", title: "Research", description: "How to", content: "Read." };
 const withSkills = (...skills: unknown[]): AssetValidationContext => ({

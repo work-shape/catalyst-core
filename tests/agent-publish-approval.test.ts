@@ -10,9 +10,12 @@ import { runOperation } from "@work-shape/catalyst-tool-execution";
 import {
   agent,
   clientInstanceId,
+  errorSchema,
+  recordAuthAdapter,
   setupAccessInstance,
   type AccessInstance
 } from "./support/access-instance";
+import { setupConnectionInstance } from "./support/connections";
 import { guardedEvents } from "./support/guardrails";
 import { getTestJobs, getTestOperationCalls } from "./support/test-instance";
 
@@ -185,6 +188,182 @@ async function join(t: AccessInstance, user: UserRecord, workspaceId: Collaborat
     role: "member"
   });
 }
+
+describe("an agent published with a credential", () => {
+  const key = { "x-test-key": "personal" };
+  const closed = "connection.crm.echo";
+  const builtIns = [
+    "read_skill",
+    "show_view",
+    "ask_question",
+    "propose_skill_change",
+    "feedback.send_general",
+    "platform.conversations.rename"
+  ];
+  async function instance() {
+    const t = await setupConnectionInstance({
+      furtherToolNames: ["run_agent", ...builtIns],
+      server: () => ({ authAdapter: { ...recordAuthAdapter(), credentialMode: "explicit" } })
+    });
+    instances.push(t);
+    await t.seed("crm");
+    const put = (
+      name: string,
+      fields: Record<string, unknown>,
+      expectedRevision: number | null = null,
+      headers = {}
+    ) =>
+      t.call(t.admin.id, "assets.put", {
+        params: { kind: "agent", name },
+        headers,
+        payload: { config: agent(name, fields), expectedRevision, expectedDraftRevision: null }
+      });
+    const publish = (name: string, revision: number, headers: Record<string, string> = key) =>
+      t.call(t.admin.id, "assets.publish", {
+        params: { kind: "agent", name },
+        headers,
+        payload: { revision }
+      });
+    const live = (name: string) =>
+      t.stores.configAssets.getConfigAsset({ clientInstanceId, kind: "agent", name });
+    return { t, put, publish, live };
+  }
+
+  function refused(response: Awaited<ReturnType<AccessInstance["call"]>>, name: string) {
+    expect(response.statusCode, response.body).toBe(403);
+    const { error } = errorSchema.parse(response.json());
+    expect(error.code).toBe("FORBIDDEN");
+    expect(error.details).toEqual({ reason: "reach_person_only", agent: name });
+    expect(error.message).toContain(
+      `The agent '${name}' reads data that is not exposed to outside clients`
+    );
+    return error.message;
+  }
+
+  it("checks a new live agent and every draft publish, including an instructions-only change", async () => {
+    const { put, publish, live } = await instance();
+    const name = "helper";
+    const tools = { toolNames: [closed] };
+    refused(await put(name, tools, null, key), name);
+    expect(await live(name)).toBeUndefined();
+    expect((await put(name, {})).statusCode).toBe(200);
+    expect((await put(name, tools, 1, key)).statusCode).toBe(200);
+    refused(await publish(name, 1), name);
+    expect((await publish(name, 1, {})).statusCode).toBe(200);
+    expect((await put(name, { ...tools, instructions: "New." }, 2, key)).statusCode).toBe(200);
+    refused(await publish(name, 2), name);
+    expect(await live(name)).toMatchObject({ revision: 2, config: { instructions: "Help." } });
+  });
+
+  it("allows a key to publish harmless built-ins", async () => {
+    const { put, publish } = await instance();
+    expect((await put("helper", {})).statusCode).toBe(200);
+    expect((await put("helper", { toolNames: builtIns }, 1)).statusCode).toBe(200);
+    const response = await publish("helper", 1);
+    expect(response.statusCode, response.body).toBe(200);
+  });
+
+  it("follows live subagents through a cycle, ignoring an open draft", async () => {
+    const { put, publish } = await instance();
+    const calls = (name: string) => ({ toolNames: ["run_agent"], subagentNames: [name] });
+    expect((await put("parent", {})).statusCode).toBe(200);
+    expect((await put("child", calls("parent"))).statusCode).toBe(200);
+    expect((await put("parent", calls("child"), 1)).statusCode).toBe(200);
+    expect((await publish("parent", 1)).statusCode).toBe(200);
+    expect(
+      (await put("child", { ...calls("parent"), toolNames: ["run_agent", closed] }, 1)).statusCode
+    ).toBe(200);
+    expect((await publish("child", 1, {})).statusCode).toBe(200);
+    expect((await put("child", {}, 2)).statusCode).toBe(200);
+    expect(
+      (await put("parent", { ...calls("child"), instructions: "Updated." }, 2)).statusCode
+    ).toBe(200);
+    expect(refused(await publish("parent", 2), "parent")).toContain("Connection");
+    refused(
+      await put("wildcard", { toolNames: ["run_agent"], subagentNames: "*" }, null, key),
+      "wildcard"
+    );
+  });
+
+  it("counts unreadable subagents once without naming them or their tools", async () => {
+    const { t, put } = await instance();
+    expect((await put("hidden", { toolNames: ["known.tool"] })).statusCode).toBe(200);
+    await t.grant(
+      t.admin.id,
+      "agent.read",
+      { assetId: await t.assetId("agent", "hidden") },
+      "deny"
+    );
+    const message = refused(
+      await put("parent", { toolNames: ["run_agent"], subagentNames: "*" }, null, key),
+      "parent"
+    );
+    expect(message).toContain("a subagent you may not read");
+    expect(message).not.toContain("hidden");
+    expect(message).not.toContain("known.tool");
+  });
+
+  it("checks a revert that restores a deleted agent to live", async () => {
+    const { t, put, live } = await instance();
+    const params = { kind: "agent", name: "restore" };
+    expect((await put("restore", { toolNames: [closed] })).statusCode).toBe(200);
+    await t.expectOk(t.admin.id, "assets.delete", { params, payload: { expectedRevision: 1 } });
+    refused(
+      await t.call(t.admin.id, "assets.revert", {
+        params,
+        payload: { revision: 1, expectedRevision: 2 },
+        headers: key
+      }),
+      "restore"
+    );
+    expect(await live("restore")).toMatchObject({ status: "deleted" });
+  });
+
+  it("refuses a first version offered without a draft", async () => {
+    const { t } = await instance();
+    const workspaceId = await t.sharedWorkspace("Team");
+    await join(t, t.lena, workspaceId);
+    await t.grant(t.lena.id, "builder", { workspaceId });
+    const params = { kind: "agent", name: "first" };
+    await t.expectOk(t.lena.id, "assets.put", {
+      params,
+      payload: {
+        workspaceId,
+        config: agent("first", { toolNames: ["known.tool"] }),
+        expectedRevision: null
+      }
+    });
+    const input = { params, payload: { revision: 1, workspaceId } };
+    refused(await t.call(t.admin.id, "assets.publish", { ...input, headers: key }), "first");
+    await t.expectOk(t.admin.id, "assets.publish", input);
+  });
+
+  it("keeps a key's Inbox confirmation subject to the same refusal", async () => {
+    const { t, put, publish, live } = await instance();
+    expect((await put("helper", { toolNames: [closed] })).statusCode).toBe(200);
+    expect((await put("helper", { toolNames: [closed], instructions: "New." }, 1)).statusCode).toBe(
+      200
+    );
+    const response = await publish("helper", 1, { ...key, "catalyst-unattended": "1" });
+    expect(response.statusCode, response.body).toBe(202);
+    const { id, approvalRequestId } = heldSchema
+      .extend({ status: z.literal("pending_confirmation") })
+      .parse(response.json());
+    await t.expectOk(t.admin.id, "approval_requests.decide", {
+      params: { requestId: approvalRequestId },
+      payload: { decision: "approve" }
+    });
+    await getTestJobs(t.instance).runDue();
+    expect(await t.stores.operationRuns.get({ clientInstanceId, id })).toMatchObject({
+      status: "failed",
+      error: {
+        code: "FORBIDDEN",
+        message: expect.stringContaining("The agent 'helper' reads data")
+      }
+    });
+    expect(await live("helper")).toMatchObject({ revision: 1 });
+  });
+});
 
 describe("publishing an agent a workspace owns (WS-PUB-1b)", () => {
   it("waits for agent.approve, then makes the draft live and offers it in its workspace only", async () => {
@@ -399,18 +578,19 @@ describe("publishing an agent a workspace owns (WS-PUB-1b)", () => {
   });
 
   it("offers on approval only an agent the creation rule hid, never one an admin or its maker kept hidden", async () => {
-    const { t, team, other, create, push, publish, listed, request, decide } = await setup();
+    const { t, team, other, create, push, publish, listed, request, decide, live } = await setup();
     await t.grant(t.lena.id, "agent.approve", { workspaceId: team });
     const approve = async (name: string) => {
       // A tool it did not have widens its reach, so the publish waits (GR-PUB-2). Sent from
       // the CLI, it waits also where Kai may approve it himself.
-      await push(t.kai.id, name, { instructions: `${name} draft.`, toolNames: ["known.tool"] });
+      await push(t.kai.id, name, { instructions: `${name} draft.`, toolNames: ["read_skill"] });
       const held = heldSchema.parse((await publish(t.kai.id, name, 1, true)).json());
       expect((await request(t.lena.id, held.approvalRequestId)).preview.review).toMatchObject({
         agent: { offers: false }
       });
       const approved = await decide(t.lena.id, held.approvalRequestId);
       expect(approved.statusCode, approved.body).toBe(200);
+      expect(await live(name)).toMatchObject({ revision: 2 });
     };
     const hide = async (name: string, collaborationWorkspaceIds: string[] = []) =>
       t.expectOk(t.admin.id, "assets.set_availability", {

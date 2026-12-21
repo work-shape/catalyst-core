@@ -127,6 +127,14 @@ interface PublishReach {
   id: string;
   operations: Iterable<string>;
   children: Iterable<string>;
+  knowledgeBases?: Iterable<string>;
+}
+
+/** Collected from the proposed agent and its readable live subagents. */
+interface AgentReach {
+  toolNames: Iterable<string>;
+  knowledgeBases: Iterable<string>;
+  unreadableSubagents: number;
 }
 
 /** Starts by Workflow steps and by operations, including agent tools. */
@@ -135,13 +143,22 @@ function workflowReach(definition: Pick<WorkflowManifest, "id" | "steps" | "tool
   for (const { step } of indexWorkflowSteps(definition).values()) {
     if (step.type === "workflow") children.add(step.workflow);
   }
+  return operationReach(definition.id, workflowOperationNames(definition), children);
+}
+
+/** Start tools name child Workflows, whether held by a Workflow step or by an agent. */
+function operationReach(
+  id: string,
+  names: Iterable<string>,
+  children = new Set<string>()
+): PublishReach {
   const operations = [];
-  for (const name of workflowOperationNames(definition)) {
+  for (const name of names) {
     const child = startedWorkflow(name);
     if (child !== undefined) children.add(child);
     else operations.push(name);
   }
-  return { id: definition.id, operations, children };
+  return { id, operations, children };
 }
 
 /** `knowledge.<id>.<operation>`: the Knowledge Base any of its operations names. */
@@ -202,6 +219,7 @@ async function scanOutsideBlockers(
   async function visit(definition: PublishReach) {
     if (seen.has(definition.id)) return;
     seen.add(definition.id);
+    for (const name of definition.knowledgeBases ?? []) block("knowledge_base", name);
     for (const name of definition.operations) {
       const operation = parseConnectionOperationName(name);
       if (operation) {
@@ -342,20 +360,36 @@ export type WorkflowPublishReader = OutsideReader & {
 };
 
 /** The kinds whose publish by a credential is held to their reach, by the word a refusal uses. */
-const CREDENTIAL_PUBLISH_SUBJECTS = { workflow: "Workflow", app: "App" } as const;
+const CREDENTIAL_PUBLISH_SUBJECTS = { workflow: "Workflow", app: "App", agent: "agent" } as const;
 
 /** A credential may publish only revisions whose entire reach is open to outside clients. */
 export async function credentialPublishReachRefusal(
   subject: { kind: keyof typeof CREDENTIAL_PUBLISH_SUBJECTS; name: string },
-  reach: PublishReach,
+  reach: PublishReach | (() => Promise<AgentReach>),
   actor: AuthenticatedIdentity,
   deps: OutsideReader
 ): Promise<AppError | undefined> {
   if (publishesAsPerson(actor)) return undefined;
-  // Workflow ids key both cycle detection and operation disclosure. An App can have the
-  // same name as a Workflow it starts and must never stand in for that Workflow.
-  const root = subject.kind === "app" ? { ...reach, id: `app:${reach.id}` } : reach;
+  // Resolve subagents only for credentials. Keep non-Workflow roots distinct from
+  // same-named children for both cycle detection and operation disclosure.
+  let root: PublishReach;
+  let hidden = 0;
+  if (typeof reach === "function") {
+    const agent = await reach();
+    root = {
+      ...operationReach(subject.name, agent.toolNames),
+      knowledgeBases: agent.knowledgeBases
+    };
+    hidden = agent.unreadableSubagents;
+  } else {
+    root = reach;
+  }
+  if (subject.kind !== "workflow") root = { ...root, id: `${subject.kind}:${root.id}` };
   const parts = await outsideBlockerParts(root, deps);
+  if (hidden)
+    parts.push(
+      hidden === 1 ? "a subagent you may not read" : `${hidden} subagents you may not read`
+    );
   if (!parts.length) return undefined;
   const label = CREDENTIAL_PUBLISH_SUBJECTS[subject.kind];
   return new AppError(

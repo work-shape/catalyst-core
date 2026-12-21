@@ -1,16 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WORKSPACE_OWNED_RIGHT_KINDS } from "@work-shape/catalyst-asset-schemas";
 import {
+  createInstanceAgentAssetKind,
   createInstanceAppAssetKind,
   createWorkflowAssetKind
 } from "@work-shape/catalyst-client-assembly";
 import { parseClientInstanceConfig } from "@work-shape/catalyst-config-schema";
 import { asClientInstanceId, type RegisteredAssetKind } from "@work-shape/catalyst-core";
-import {
-  createAgentAssetKind,
-  createGuardrailAssetKind,
-  createSkillAssetKind
-} from "@work-shape/catalyst-server";
+import { createGuardrailAssetKind, createSkillAssetKind } from "@work-shape/catalyst-server";
 import { WORKFLOW_UNBOUNDED_CEILINGS } from "@work-shape/catalyst-workflows";
 import { agent } from "./support/access-instance";
 import {
@@ -44,7 +41,7 @@ function rightKindsOf(kind: Pick<RegisteredAssetKind, "actions">): string[] {
 describe("the kinds a workspace bundle reaches", () => {
   it("are the right kinds of the registered kinds a workspace can own, and no other", () => {
     const kinds: RegisteredAssetKind[] = [
-      createAgentAssetKind({
+      createInstanceAgentAssetKind({
         config,
         validationRefs: {
           modelProviderIds: ["local"],

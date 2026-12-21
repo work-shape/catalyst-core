@@ -100,10 +100,29 @@ async function setup() {
 }
 
 describe("a CLI publish of a workspace agent's draft, confirmed in the Inbox", () => {
+  it("still refuses closed reach after both Inbox confirmation and workspace approval", async () => {
+    const { t, team, live, create, push, publishYes, decide, run } = await setup();
+    await create(t.admin.id, "closed", team);
+    await push(t.kai.id, "closed", { toolNames: ["known.tool"] });
+    const waiting = waitingSchema.parse((await publishYes(t.kai.id, "closed", 1)).json());
+    await decide(t.kai.id, waiting.approvalRequestId);
+    const held = await run(waiting.id);
+    expect(held?.status).toBe("pending_approval");
+    await decide(t.admin.id, held?.approvalRequestId ?? "");
+    expect(await run(waiting.id)).toMatchObject({
+      status: "failed",
+      error: {
+        code: "FORBIDDEN",
+        message: expect.stringContaining("The agent 'closed' reads data")
+      }
+    });
+    expect(await live("closed")).toMatchObject({ revision: 1 });
+  });
+
   it("goes live after the owner's Allow and an approver's approval", async () => {
     const { t, team, live, create, push, publishYes, decide, request, run } = await setup();
     await create(t.admin.id, "helper", team);
-    await push(t.kai.id, "helper", { instructions: "Draft.", toolNames: ["known.tool"] });
+    await push(t.kai.id, "helper", { instructions: "Draft.", toolNames: ["read_skill"] });
 
     const filed = await publishYes(t.kai.id, "helper", 1);
     expect(filed.statusCode, filed.body).toBe(202);
@@ -136,7 +155,7 @@ describe("an owner's Allow that is the approval", () => {
     const { t, team, live, create, push, publishYes, decide, request, run } = await setup();
     await t.grant(t.kai.id, "agent.approve", { workspaceId: team });
     await create(t.admin.id, "approver-own", team);
-    await push(t.kai.id, "approver-own", { instructions: "Draft.", toolNames: ["known.tool"] });
+    await push(t.kai.id, "approver-own", { instructions: "Draft.", toolNames: ["read_skill"] });
     const before = await t.stores.approvals.countApprovalRequests({
       clientInstanceId,
       kinds: ["agent_publish"]
@@ -503,7 +522,7 @@ describe("a request its requester may decide", () => {
     const { t, team, live, create, push, decide, request } = await setup();
     await t.grant(t.kai.id, "agent.approve", { workspaceId: team });
     await create(t.admin.id, "own-call", team);
-    await push(t.kai.id, "own-call", { instructions: "Draft.", toolNames: ["known.tool"] });
+    await push(t.kai.id, "own-call", { instructions: "Draft.", toolNames: ["read_skill"] });
     const held = await publish(t, team, t.kai.id, "own-call");
     expect(held.statusCode, held.body).toBe(202);
     const requestId = z

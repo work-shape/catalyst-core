@@ -35,6 +35,7 @@ import type { InstanceAssetKind } from "../types";
 
 export interface AgentAssetKindOptions {
   config: ClientInstanceConfig;
+  checkPublishReach: NonNullable<InstanceAssetKind["checkAgentPublishReach"]>;
   validationRefs: ConfigAssetValidationRefs;
   /**
    * Checks only the assembly can make, such as what a model binding supports. `changed` are the
@@ -123,6 +124,7 @@ export function createAgentAssetKind(options: AgentAssetKindOptions): InstanceAs
         };
       }
     }),
+    checkAgentPublishReach: options.checkPublishReach,
     inRelease: true,
     holdsInstanceDefault: true,
     hasWorkspaceAvailability: true,

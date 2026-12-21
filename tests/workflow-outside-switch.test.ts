@@ -520,6 +520,45 @@ describe("what keeps a Workflow from outside clients", () => {
   const { authenticationMethod: _session, ...user } = person;
   const key = { ...user, keyScopes: ["config_assets:publish"] };
 
+  it("checks an agent's own Knowledge Bases and follows same-named Workflow tools", async () => {
+    const subject = { kind: "agent", name: "reports" } as const;
+    const reach =
+      (knowledgeBases: string[] = []) =>
+      async () => ({
+        toolNames: ["workflow.reports.start"],
+        knowledgeBases,
+        unreadableSubagents: 0
+      });
+    const published = (operation: string) => ({
+      ...deps,
+      definitions: {
+        read: async (id: string) => ({
+          revisionId: "live",
+          manifest: {
+            ...blockerManifest([operation]),
+            id,
+            name: "Reports",
+            inputs: { type: "object" },
+            outputs: { type: "object" }
+          }
+        })
+      }
+    });
+    const open = published("connection.crm.echo");
+    expect(await credentialPublishReachRefusal(subject, reach(), key, open)).toBeUndefined();
+    const closed = await credentialPublishReachRefusal(
+      subject,
+      reach(),
+      key,
+      published("connection.crm.write")
+    );
+    expect(closed?.message).toContain("the Connection 'crm'");
+    const unpublished = await credentialPublishReachRefusal(subject, reach(), key, deps);
+    expect(unpublished?.message).toContain("unpublished child Workflow 'reports'");
+    const kb = await credentialPublishReachRefusal(subject, reach(["uploads"]), key, open);
+    expect(kb?.message).toContain("the Knowledge Base 'uploads'");
+  });
+
   it("counts a hidden Connection once without naming it to an App publisher", async () => {
     const refusal = await credentialPublishReachRefusal(
       { kind: "app", name: "orders" },

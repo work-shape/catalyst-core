@@ -5,6 +5,7 @@ import { createClientInstanceExecutionAssembly } from "../../packages/client-ass
 import { inject, afterAll, afterEach, beforeEach } from "vitest";
 import {
   createClientInstanceApp,
+  createInstanceAgentAssetKind,
   createInstanceWorkflows,
   createJobWorker,
   createLogger,
@@ -13,7 +14,6 @@ import {
 } from "@work-shape/catalyst-client-assembly";
 import {
   createChatServer,
-  createAgentAssetKind,
   createAssetRepoJobs,
   createChatServerJobs,
   createOperationCalls,
@@ -86,7 +86,7 @@ export type TestServerOptions = Omit<
     configAssets?: Omit<ChatServerOptions["configAssets"], "source" | "kinds"> &
       Partial<Pick<ChatServerOptions["configAssets"], "source" | "kinds">> & {
         /** The assembly's own agent checks, handed to the agent kind where `kinds` is left out. */
-        validateAgents?: Parameters<typeof createAgentAssetKind>[0]["validateAgents"];
+        validateAgents?: Parameters<typeof createInstanceAgentAssetKind>[0]["validateAgents"];
       };
     /**
      * What answers the server's own model calls, such as a conversation title. It stands
@@ -457,10 +457,10 @@ const providerOfNoAnswers: ScriptedModelProvider = {
 
 /** The registry an assembled instance holds: the platform's own kinds, agent and skill. */
 export function createTestAssetKinds(
-  input: Parameters<typeof createAgentAssetKind>[0]
+  input: Parameters<typeof createInstanceAgentAssetKind>[0]
 ): ChatServerOptions["configAssets"]["kinds"] {
   return createAssetKindRegistry([
-    createAgentAssetKind(input),
+    createInstanceAgentAssetKind(input),
     createSkillAssetKind({ config: input.config, shippedSkillNames: [] })
   ]);
 }

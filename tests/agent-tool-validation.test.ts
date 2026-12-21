@@ -67,7 +67,7 @@ describe("agent tool references on the target instance", () => {
                 {
                   name: "echo",
                   effect: "reading",
-                  exposure: ["agent"],
+                  exposure: ["agent", "outside"],
                   enabled: reason !== "operation disabled"
                 }
               ]
@@ -262,21 +262,28 @@ describe("agent tool references on the target instance", () => {
     }
   );
 
-  // Check 54 of apps-and-pages: a former tool name still starts. Fails without the former names:
-  // the write was refused with each name as an unavailable tool.
-  it("accepts an agent that names a former tool name in its tools and its instructions", async () => {
+  // Check 54 of apps-and-pages: a former tool name still validates. It has no proof
+  // of outside exposure, so a release credential can save it only as a draft.
+  it("accepts a former tool in a draft but refuses a release making it live", async () => {
     const t = await setupRelease({ furtherToolNames: ["workspace.open", "app.save"] });
-    const config = agent("rel-former", {
+    const fields = {
       toolNames: ["page.save"],
       instructions: "Help.\nBuild it with page.save and keep it with page.save_as_app."
-    });
+    };
     for (const operation of ["assets.sync_check", "assets.sync"] as const) {
       const response = await asService(t, operation, {
-        payload: { items: [putAgent(config.name, config)] }
+        payload: { items: [putAgent("rel-former", fields)] }
       });
-      expect(response.statusCode, response.body).toBe(200);
+      expect(response.statusCode, response.body).toBe(403);
+      expect(response.json()).toMatchObject({
+        error: { details: { items: [{ error: { reason: "reach_person_only" } }] } }
+      });
+      const draft = await asService(t, operation, {
+        payload: { items: [{ ...putAgent("rel-old", fields, 1), expectedDraftRevision: null }] }
+      });
+      expect(draft.statusCode, draft.body).toBe(200);
     }
-    expect(Boolean(await t.stored("agent", config.name))).toBe(true);
+    expect(await t.stored("agent", "rel-former")).toBeUndefined();
   });
 
   it("refuses an instruction reference whose tool module is off", async () => {

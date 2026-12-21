@@ -10,6 +10,7 @@ import {
   setupAccessInstance,
   type AccessInstance
 } from "./support/access-instance";
+import { setupConnectionInstance } from "./support/connections";
 import { guardedEvents, judge } from "./support/guardrails";
 import { getTestJobs } from "./support/test-instance";
 
@@ -110,6 +111,38 @@ async function setup(
 }
 
 describe("giving tools to an agent", () => {
+  it("lets a key give a Data Store tool but only a person give a closed Connection tool", async () => {
+    const t = await setupConnectionInstance({ furtherToolNames: ["data_store.orders.query"] });
+    instances.push(t);
+    await t.seed("crm");
+    await t.expectOk(t.admin.id, "assets.put", {
+      params: { kind: "agent", name: AGENT },
+      payload: { config: agent(AGENT), expectedRevision: null }
+    });
+    const address = { clientInstanceId, kind: "agent", name: AGENT };
+    const agentId = await t.assetId("agent", AGENT);
+    const give = (tool: string, expectedLiveRevision: number, key: boolean) =>
+      t.call(t.admin.id, "agents.give_tools", {
+        params: { name: AGENT },
+        payload: { agentId, toolNames: [tool], expectedLiveRevision },
+        ...(key ? { headers: { "x-test-key": "personal" } } : {})
+      });
+    const open = await give("data_store.orders.query", 1, true);
+    expect(open.statusCode, open.body).toBe(200);
+    const closed = await give("connection.crm.echo", 2, true);
+    expect(closed.statusCode, closed.body).toBe(403);
+    expect(errorSchema.parse(closed.json()).error).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason: "reach_person_only", agent: AGENT }
+    });
+    expect(await t.stores.configAssets.getConfigAsset(address)).toMatchObject({
+      revision: 2,
+      config: { toolNames: ["data_store.orders.query"] }
+    });
+    const person = await give("connection.crm.echo", 2, false);
+    expect(person.statusCode, person.body).toBe(200);
+  });
+
   it("makes live plus the tools one revision; a release draft keeps its content and author and gains them", async () => {
     const { t, live, draft, releaseDraft, give } = await setup();
     const saved = await releaseDraft("Released instructions.");

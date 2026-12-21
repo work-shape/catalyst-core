@@ -156,6 +156,16 @@ export interface WorkflowAssetKind
   readonly useOpensPublishedRevision?: false;
   /** The account label for this revision, including a Workflow's planned own account. No ids or internal names. */
   readRunsAs?(config: JsonObject): Promise<string | undefined>;
+  /** Checks the whole agent revision before it goes live, including a first offering without a draft. */
+  checkAgentPublishReach?(input: {
+    clientInstanceId: ClientInstanceId;
+    stores: PlatformStores;
+    actor: AuthenticatedIdentity;
+    access: ActorAccess;
+    config: unknown;
+    /** Already loaded for validation on a put or sync. Agent drafts are stored separately. */
+    assets?: readonly ConfigAssetRecord[];
+  }): Promise<void>;
   /** The Workflow schedule, using the engine's cron and clock. */
   readSchedule?(config: JsonObject): { timeZone: string; nextDueAt?: string };
   /**

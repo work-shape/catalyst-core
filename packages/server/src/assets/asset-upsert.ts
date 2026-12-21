@@ -11,6 +11,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { configValuesEqual } from "../asset-kinds/shared";
 import { afterWrite, clearLiveOnceSwitches } from "./asset-after-write";
+import { requireAgentPublishReach } from "./agent-publication";
 import { agentDraftAuthor } from "./agent-drafts";
 import { writesSharedDraft } from "./shared-drafts";
 import { fileSkillChange, pendingSkillDraftRefusal, skillWriteOutcome } from "./skill-live-writes";
@@ -191,6 +192,7 @@ export async function upsertAsset(
     write.agentPublish === undefined &&
     write.agentToolsGiven === undefined &&
     writesSharedDraft(kind.kind);
+  if (!toDraft) await requireAgentPublishReach(options, call, kind, next, stored.assets);
   const mutations: ConfigAssetMutation[] = [
     {
       type: "upsert",

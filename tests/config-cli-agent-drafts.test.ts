@@ -57,9 +57,11 @@ async function workingCopy(workspaceId?: string): Promise<string> {
  */
 async function setup(
   guardrails: Record<string, unknown> = {},
-  owner: "workspace" | "instance" = "workspace"
+  owner: "workspace" | "instance" = "workspace",
+  toolNames: string[] = []
 ) {
   const t = await setupAccessInstance({
+    furtherToolNames: ["read_skill"],
     modules: { assetManagement: { enabled: true } },
     server: (stores) => ({
       // The CLI sends its token: the sign-in takes it beside the test header.
@@ -74,7 +76,7 @@ async function setup(
   await t.expectOk(t.admin.id, "assets.put", {
     params: { kind: "agent", name: AGENT },
     payload: {
-      config: agent(AGENT, { instructions: "Help." }),
+      config: agent(AGENT, { instructions: "Help.", toolNames }),
       expectedRevision: null,
       ...(owner === "workspace" ? { workspaceId: team } : {})
     }
@@ -329,6 +331,21 @@ describe("catalyst config and agent drafts (Platform Access 66)", () => {
     });
   });
 
+  it("reports closed reach on push --publish and keeps the instructions as a draft", async () => {
+    const { t, team, live, draft } = await setup({}, "workspace", ["known.tool"]);
+    const mine = await workingCopy(team);
+    const cli = cliAs(t.instance, { user: t.admin.id }, mine);
+    await cli.ok(["config", "pull"]);
+    await editInstructions(mine, "Draft only.");
+    const pushed = await cli.run(["config", "push", "--publish"]);
+    expect(pushed.code, pushed.err).toBe(1);
+    expect(pushed.err).toContain(
+      "The agent 'kai-helper' reads data that is not exposed to outside clients"
+    );
+    expect(await live()).toMatchObject({ revision: 1, config: { instructions: "Help." } });
+    expect(await draft()).toMatchObject({ revision: 1, config: { instructions: "Draft only." } });
+  });
+
   it("publishes a workspace's agent it pushed with an admin's personal key, asking nothing", async () => {
     const { t, team, live, draft, version } = await setup();
     const stateVersion = await version();
@@ -547,25 +564,25 @@ describe("catalyst config and agent drafts (Platform Access 66)", () => {
     expect(await draft()).toMatchObject({ revision: 1, author: { release: true } });
 
     // The release key gives nothing: only a person may publish.
-    const refused = await release.run(["agent", "give-tools", AGENT, "--tool", "known.tool"]);
+    const refused = await release.run(["agent", "give-tools", AGENT, "--tool", "read_skill"]);
     expect(refused.code).toBe(1);
     expect(await live()).toMatchObject({ revision: 1 });
 
     const person = cliAs(t.instance, { user: t.admin.id }, mine);
-    const given = await person.run(["agent", "give-tools", AGENT, "--tool", "known.tool"]);
+    const given = await person.run(["agent", "give-tools", AGENT, "--tool", "read_skill"]);
     expect(given.code, given.err).toBe(0);
     expect(given.out).toContain(
-      "Gave agent 'kai-helper' 1 tool as live revision 2 in place of revision 1: known.tool."
+      "Gave agent 'kai-helper' 1 tool as live revision 2 in place of revision 1: read_skill."
     );
     expect(await live()).toMatchObject({
       revision: 2,
-      config: { instructions: "Help.", toolNames: ["known.tool"] }
+      config: { instructions: "Help.", toolNames: ["read_skill"] }
     });
     expect(await draft()).toMatchObject({
       revision: 2,
       baseRevision: 2,
       author: { release: true },
-      config: { instructions: "Released instructions.", toolNames: ["known.tool"] }
+      config: { instructions: "Released instructions.", toolNames: ["read_skill"] }
     });
 
     // A revision the live agent moved past is refused; the draft is still publishable.
@@ -577,7 +594,7 @@ describe("catalyst config and agent drafts (Platform Access 66)", () => {
     await person.ok(["agent", "publish", AGENT, "--revision", "2"]);
     expect(await live()).toMatchObject({
       revision: 3,
-      config: { instructions: "Released instructions.", toolNames: ["known.tool"] }
+      config: { instructions: "Released instructions.", toolNames: ["read_skill"] }
     });
   });
 
