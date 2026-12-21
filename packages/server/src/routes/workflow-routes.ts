@@ -1009,9 +1009,9 @@ function toRunResource(run: WorkflowRunView, includeData = true) {
     principal,
     outputPreview,
     hasAgentSteps: _hasAgentSteps,
-    // The run that started it by a call: the reach check reads it, the API names no run that
-    // the caller may not read.
+    // The reach check needs the starter. The caller may lack access to that run or App.
     starterRunId: _starter,
+    starterApp: _starterApp,
     datasets,
     ...resource
   } = run;

@@ -104,6 +104,8 @@ export const workflowRuns = pgTable(
     // The Workflow run whose operation step or agent's tool started this run, copied to every
     // continuation. Null on every other run, and on runs opened before it was kept.
     starterRunId: text("starter_run_id").$type<WorkflowRunId>(),
+    starterAppName: text("starter_app_name"),
+    starterAppRevisionId: text("starter_app_revision_id"),
     parentRunId: text("parent_run_id").$type<WorkflowRunId>(),
     parentStepRunId: text("parent_step_run_id").$type<WorkflowStepRunId>(),
     rootRunId: text("root_run_id").$type<WorkflowRunId>(),

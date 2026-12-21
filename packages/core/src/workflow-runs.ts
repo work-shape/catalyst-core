@@ -130,6 +130,11 @@ export interface WorkflowRun
    */
   starterRunId?: WorkflowRunId;
   /**
+   * The App revision whose action started the first history (WF-OUT). Kept on every
+   * history after the Operation Run is deleted. A conversation Page has no App name.
+   */
+  starterApp?: { name?: string; revisionId: string };
+  /**
    * Where a test run was started from besides a person's own start: the action of an App's
    * draft whose click started it (DP-1). Names only, no value. Missing on every other run.
    */
@@ -256,6 +261,7 @@ export type NewWorkflowRun = Pick<
   | "triggerEvent"
   | "operationRunId"
   | "starterRunId"
+  | "starterApp"
   | "startedFrom"
   | "pinnedSteps"
   | "rerunOf"
