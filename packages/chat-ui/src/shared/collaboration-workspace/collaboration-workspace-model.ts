@@ -454,7 +454,10 @@ export function useCollaborationWorkspaceModel(
     personalCollaborationWorkspaceId,
     loading: listLoading,
     loadFailed: Boolean(collaborationWorkspacesQuery.error),
-    retryLoad: () => void collaborationWorkspacesQuery.refetch(),
+    // A list that fails again shows in the state of the query.
+    retryLoad: () => {
+      collaborationWorkspacesQuery.refetch().catch(() => undefined);
+    },
     dialog,
     canMoveConversation: enabled && collaborationWorkspaces.length > 1,
     selectCollaborationWorkspace,

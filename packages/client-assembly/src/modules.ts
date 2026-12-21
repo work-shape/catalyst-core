@@ -1,4 +1,3 @@
-import { apiOperations } from "@work-shape/catalyst-api-contract";
 import { withBuiltInCapabilities } from "./built-in-capabilities";
 import type { ClientInstanceCapability } from "./capabilities";
 import { assembleDataStores, dataStoresModule } from "./data-stores";
@@ -22,6 +21,7 @@ import { workshaperModule } from "./platform-modules/workshaper";
 import { agentListableToolNames } from "./platform-orientation";
 import { assembleToolAssets } from "./tool-assets";
 import { assembleWorkflows, workflowsModule } from "./workflows";
+import { apiOperations } from "@work-shape/catalyst-api-contract";
 import {
   type ClientInstanceConfig,
   resolveModuleSwitches
