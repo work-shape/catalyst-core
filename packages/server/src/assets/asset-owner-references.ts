@@ -1,8 +1,13 @@
 import {
   AppError,
+  CONNECTION_ASSET_KIND,
+  DATA_STORE_ASSET_KIND,
+  WORKFLOW_ASSET_KIND,
   appWorkflowRefusalError,
   asCollaborationWorkspaceId,
   assetScopesEqual,
+  connectionCallError,
+  dataStoreRefusalError,
   INSTANCE_ASSET_SCOPE,
   ownerReachRefusal,
   type AgentAvailability,
@@ -274,16 +279,29 @@ export async function assertReferencesWithinOwners(
     const kind = kindsByName.get(asset.kind);
     const references = kind?.references;
     if (!references) continue;
+    const sourceTouched = touched.has(at);
     for (const reference of references(asset.definition)) {
-      const named = owned.get(key(reference.kind, reference.name));
-      if (!named || (!touched.has(at) && !created.has(key(named.kind, named.name)))) continue;
+      const targetKey = key(reference.kind, reference.name);
+      if (!sourceTouched && !created.has(targetKey)) continue;
+      const named = owned.get(targetKey);
       // The same owner, or the instance: nothing to read.
-      if (named.scope.kind === "instance" || assetScopesEqual(asset.scope, named.scope)) continue;
-      // An older App revision may predate the Workflow. Match requireWorkflows before
-      // the owner diagnostic can disclose the other workspace to the publisher.
-      if (phase === "publish" && asset.kind === "app" && named.kind === "workflow") {
-        throw appWorkflowRefusalError("workflow_unavailable", named.name);
+      if (named && (named.scope.kind === "instance" || assetScopesEqual(asset.scope, named.scope)))
+        continue;
+      // An older App revision can reference an asset that has since moved or disappeared.
+      // Refuse before the owner diagnostic can disclose another workspace to the publisher.
+      if (phase === "publish" && sourceTouched && asset.kind === "app") {
+        switch (reference.kind) {
+          case WORKFLOW_ASSET_KIND:
+            throw appWorkflowRefusalError("workflow_unavailable", reference.name);
+          case DATA_STORE_ASSET_KIND:
+            throw dataStoreRefusalError("data_store_unavailable", reference.name);
+          case CONNECTION_ASSET_KIND:
+            // Connections are instance-only. Leave a missing definition to manifest validation.
+            if (!named) continue;
+            throw connectionCallError("operation_unknown");
+        }
       }
+      if (!named) continue;
       await assertOwnerReach(
         options,
         asset,
@@ -291,7 +309,7 @@ export async function assertReferencesWithinOwners(
           kind: "reference",
           target: named,
           acrossOwners: kind.crossOwnerReferences?.includes(named.kind) === true,
-          sourceUnread: !touched.has(at)
+          sourceUnread: !sourceTouched
         },
         locale,
         workspaces
