@@ -1,84 +1,183 @@
-/** A reference to the current record. It carries no grant or record contents. */
-export interface ChatReference {
-  readonly type: string;
-  readonly id: string;
+import type { ComponentType, MouseEvent } from "react";
+
+/** An area's name in every language of the interface. */
+export interface AreaLabels {
+  readonly de: string;
+  readonly en: string;
 }
 
-/** Supplied by the host. A page can render even when there is no chat. */
-export interface CatalystPageProps {
+export type AreaLocale = keyof AreaLabels;
+
+/** Where a link to a page of the area leads: spread it onto an `<a>`. */
+export interface AreaLink {
+  readonly href: string;
+  readonly onClick: (event: MouseEvent<HTMLAnchorElement>) => void;
+}
+
+/** Supplied by the shell to every page of an area. */
+export interface AreaPageProps {
   readonly user: { readonly id: string; readonly displayName: string };
-  readonly openChat?: (reference: ChatReference) => void;
-  readonly closeChat?: () => void;
+  /** The workspace the person looks from. A record of the instance is the same in each. */
+  readonly workspace: { readonly id: string; readonly name: string };
+  readonly locale: AreaLocale;
+  /** What the parameters of the page's path read, by name and decoded. */
+  readonly params: Readonly<Record<string, string>>;
+  /**
+   * Opens a page of the same area by its path within the area, such as `/orders/42`. Encode a
+   * value that may hold a slash with `encodeURIComponent`.
+   */
+  readonly openPage: (path: string) => void;
+  /** The same as a link, so the page also opens in a new tab. */
+  readonly linkTo: (path: string) => AreaLink;
+  /** While this is true, the shell asks the person before they leave the page. */
+  readonly setUnsaved: (unsaved: boolean) => void;
 }
 
-/** The host supplies the component type so this contract needs no router or UI runtime. */
-export interface CatalystPage<Component> {
+export interface AreaPage {
+  /**
+   * The path within the area. `/` is the page the sidebar opens. A segment starting with a
+   * colon reads a parameter, as in `/orders/:id`.
+   */
   readonly path: string;
-  readonly label: string;
-  readonly component: Component;
+  readonly component: ComponentType<AreaPageProps>;
 }
 
-export interface CatalystApp<Component> {
+/** What one business module adds to the shell: a row in the sidebar and the pages behind it. */
+export interface BusinessArea {
   readonly version: 1;
+  /** Part of every address of the area, `/w/<workspace>/m/<id>/...`. */
   readonly id: string;
-  readonly name: string;
-  readonly pages: readonly CatalystPage<Component>[];
+  readonly labels: AreaLabels;
+  readonly icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  /**
+   * The name of the Module that switches the area, as `modules.<name>.enabled` in the release
+   * config. The area exists only while the server says that Module is on.
+   */
+  readonly module: string;
+  readonly pages: readonly AreaPage[];
 }
 
-export function defineCatalystApp<Component>(
-  app: Omit<CatalystApp<Component>, "version">
-): CatalystApp<Component> {
-  return { ...app, version: 1 };
+export function defineArea(area: Omit<BusinessArea, "version">): BusinessArea {
+  return { ...area, version: 1 };
 }
 
-export interface PageRegistry<Component> {
-  readonly pages: readonly CatalystPage<Component>[];
-  readonly startPage: CatalystPage<Component>;
-  readonly findPage: (path: string) => CatalystPage<Component> | undefined;
+/** The page an address opens, with what its parameters read. */
+export interface AreaPageMatch {
+  readonly page: AreaPage;
+  readonly params: Readonly<Record<string, string>>;
 }
 
-const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+export interface AreaRegistry {
+  /** In the order the client lists them, which is the order of the sidebar. */
+  readonly areas: readonly BusinessArea[];
+  readonly area: (id: string) => BusinessArea | undefined;
+  /** The page of an area at a path within it, as the address bar holds it. */
+  readonly findPage: (areaId: string, path: string) => AreaPageMatch | undefined;
+}
 
-/** Assemble trusted, statically imported pages. Check all contributions before mounting any. */
-export function createPageRegistry<Component>(
-  apps: readonly CatalystApp<Component>[],
-  startPath?: string
-): PageRegistry<Component> {
-  const ids = new Set<string>();
-  const byPath = new Map<string, CatalystPage<Component>>();
-  for (const app of apps) {
-    if (app.version !== 1) throw new Error(`Unsupported contract version for ${app.id}`);
-    if (typeof app.id !== "string" || !slug.test(app.id) || !app.name.trim() || !app.pages.length) {
-      throw new Error(`Invalid app: ${app.id}. Expected an id, a name and at least one page.`);
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+const PARAMETER = /^:[a-z][a-zA-Z0-9]*$/u;
+const MODULE_NAME = /^[a-z][a-zA-Z0-9]*$/u;
+
+/**
+ * Assembles the areas of one client. Everything that cannot work fails here, before anything is
+ * shown: a repeated id, two pages for one address, a path the shell cannot read. No area is valid.
+ */
+export function createAreaRegistry(areas: readonly BusinessArea[]): AreaRegistry {
+  const byId = new Map<string, BusinessArea>();
+  for (const area of areas) {
+    if (area.version !== 1) throw new Error(`Unsupported contract version for area ${area.id}`);
+    if (!SLUG.test(area.id)) throw new Error(`Invalid area id: ${area.id}`);
+    if (byId.has(area.id)) throw new Error(`Duplicate area id: ${area.id}`);
+    if (!area.labels.de.trim() || !area.labels.en.trim()) {
+      throw new Error(`Area ${area.id} needs a label in de and en`);
     }
-    if (ids.has(app.id)) throw new Error(`Duplicate app id: ${app.id}`);
-    ids.add(app.id);
-    for (const page of app.pages) {
-      const { path, label, component } = page;
-      if (
-        !path.startsWith("/") ||
-        !path
-          .slice(1)
-          .split("/")
-          .every((part) => slug.test(part))
-      ) {
-        throw new Error(`Invalid static path in ${app.id}: ${path}`);
+    if (!MODULE_NAME.test(area.module)) {
+      throw new Error(`Invalid Module name of area ${area.id}: ${area.module}`);
+    }
+    // The assembler may reuse or edit its input after mounting.
+    const pages = area.pages.map(({ path, component }) => Object.freeze({ path, component }));
+    checkPages(area.id, pages);
+    // A fixed segment wins over a parameter, so `/orders/new` is never the record `new`.
+    pages.sort((a, b) => compareBySpecificity(a.path, b.path));
+    byId.set(
+      area.id,
+      Object.freeze({ ...area, labels: { ...area.labels }, pages: Object.freeze(pages) })
+    );
+  }
+  return Object.freeze({
+    areas: Object.freeze([...byId.values()]),
+    area: (id: string) => byId.get(id),
+    findPage(areaId: string, path: string) {
+      for (const page of byId.get(areaId)?.pages ?? []) {
+        const params = matchPage(page.path, path);
+        if (params) return { page, params };
       }
-      if (!label.trim() || component == null) {
-        throw new Error(`Missing label or component for ${path}`);
-      }
-      if (byPath.has(path)) throw new Error(`Duplicate page path: ${path}`);
-      // The assembler may reuse or edit its input after mounting.
-      byPath.set(path, Object.freeze({ path, label, component }));
+      return undefined;
+    }
+  });
+}
+
+function checkPages(areaId: string, pages: readonly AreaPage[]): void {
+  const byShape = new Map<string, string>();
+  for (const { path } of pages) {
+    const segments = segmentsOf(path);
+    const names = segments.filter((part) => part.startsWith(":"));
+    if (
+      !path.startsWith("/") ||
+      !segments.every((part) => SLUG.test(part) || PARAMETER.test(part)) ||
+      new Set(names).size !== names.length
+    ) {
+      throw new Error(`Invalid page path in area ${areaId}: ${path}`);
+    }
+    // Two parameters at the same place read the same addresses, whatever they are called.
+    const shape = segments.map((part) => (part.startsWith(":") ? ":" : part)).join("/");
+    const other = byShape.get(shape);
+    if (other !== undefined) {
+      throw new Error(`Conflicting page paths in area ${areaId}: ${other} and ${path}`);
+    }
+    byShape.set(shape, path);
+  }
+  if (!byShape.has("")) throw new Error(`Area ${areaId} needs a page at /`);
+}
+
+function compareBySpecificity(a: string, b: string): number {
+  const left = segmentsOf(a);
+  const right = segmentsOf(b);
+  // Paths of different lengths never read the same address.
+  if (left.length !== right.length) return left.length - right.length;
+  const differs = left.findIndex(
+    (part, index) => part.startsWith(":") !== right[index]?.startsWith(":")
+  );
+  if (differs < 0) return 0;
+  return left[differs]?.startsWith(":") ? 1 : -1;
+}
+
+function matchPage(pattern: string, path: string): Record<string, string> | undefined {
+  const parts = segmentsOf(pattern);
+  const segments = segmentsOf(path);
+  if (parts.length !== segments.length) return undefined;
+  const params: Record<string, string> = {};
+  for (const [index, part] of parts.entries()) {
+    const segment = segments[index];
+    if (!segment) return undefined;
+    if (part.startsWith(":")) {
+      params[part.slice(1)] = decodeSegment(segment);
+    } else if (part !== segment) {
+      return undefined;
     }
   }
+  return params;
+}
 
-  const pages = Object.freeze(Array.from(byPath.values()));
-  const startPage = startPath === undefined ? pages[0] : byPath.get(startPath);
-  if (!startPage) throw new Error(`Missing start page: ${startPath ?? "no apps registered"}`);
-  return {
-    pages,
-    startPage,
-    findPage: (path: string) => byPath.get(path)
-  };
+function segmentsOf(path: string): string[] {
+  return path === "/" ? [] : path.slice(1).split("/");
+}
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }

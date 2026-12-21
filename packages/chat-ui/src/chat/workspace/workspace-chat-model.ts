@@ -26,8 +26,9 @@ import {
   useWorkspaceThreadQuery
 } from "../../shared/api/workspace-queries";
 import { useCollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
+import { routeWithOpenAreas, useOpenBusinessAreasOf } from "../../shared/business-areas";
 import { createTranslationContext } from "../../shared/i18n";
-import { isChatWorkspaceRoute } from "../../shared/workspace-route";
+import { isChatWorkspaceRoute, workspaceRouteView } from "../../shared/workspace-route";
 import { useProjectStart } from "../projects/project-start";
 import { apiErrorReason, apiErrorStatus } from "../../shared/workspace-utils";
 import { agentListStatus, agentsRowShown } from "../../studio/agents/agents-model";
@@ -105,7 +106,8 @@ export type {
 export function useWorkspaceChatModel({
   administration,
   manageDocumentTitle,
-  collaborationWorkspacesAvailable
+  collaborationWorkspacesAvailable,
+  areas: assembledAreas
 }: WorkspaceChatModelInput): WorkspaceChatModel {
   const [notice, setNotice] = useState<string | undefined>();
   // The run whose notice the person answered by picking another model.
@@ -117,10 +119,10 @@ export function useWorkspaceChatModel({
   const conversationActivity = useWorkspaceConversationActivityState();
   const draftController = useWorkspaceDraftController();
   const displayPanel = useToolDisplayPanel();
-  const { route, selectedConversationId, view, dock } = routeState;
+  const { selectedConversationId, dock } = routeState;
   // Off the chat route the conversation is the dock's: a conversation shown or dropped there
   // stays in the dock of the page. A project's page is the start page of a chat in it.
-  const docked = !isChatWorkspaceRoute(route);
+  const docked = !isChatWorkspaceRoute(routeState.route);
   const activeDraft = useWorkspaceDraft({
     conversationId: selectedConversationId
   });
@@ -138,6 +140,32 @@ export function useWorkspaceChatModel({
     retryConfig,
     modelPreferenceQuery
   } = useChatSession({ preferences, interfaceOutdated, onErrorMessage: setNotice });
+  // The instance says which business areas exist: the page of any other is not found.
+  const openAreas = useOpenBusinessAreasOf({
+    areas: assembledAreas,
+    config: configQuery.data,
+    user: meQuery.data,
+    collaborationWorkspacesAvailable
+  });
+  const route = useMemo(
+    () => routeWithOpenAreas(routeState.route, openAreas),
+    [openAreas, routeState.route]
+  );
+  const view = workspaceRouteView(route);
+  const { goToDefaultChat, showRoute } = routeState;
+  // A record of a business area stays open in another workspace, without the chat beside it,
+  // which belongs to the workspace before.
+  const businessRoute = route.kind === "business-page" ? route : undefined;
+  const goToCollaborationWorkspace = useCallback(
+    (collaborationWorkspaceId: string, options?: { replace?: true }) => {
+      if (businessRoute) {
+        showRoute({ ...businessRoute, collaborationWorkspaceId }, { ...options, closeDock: true });
+      } else {
+        goToDefaultChat(collaborationWorkspaceId, options);
+      }
+    },
+    [businessRoute, goToDefaultChat, showRoute]
+  );
   const threadQuery = useWorkspaceThreadQuery({
     conversationId: selectedConversationId,
     enabled: isAuthenticated && Boolean(selectedConversationId)
@@ -189,7 +217,7 @@ export function useWorkspaceChatModel({
     loadedConversationCollaborationWorkspaceId: loadedConversation?.collaborationWorkspaceId,
     legacyConversationUnavailable:
       route.kind === "legacy-conversation" && Boolean(threadQuery.error),
-    goToCollaborationWorkspace: routeState.goToDefaultChat,
+    goToCollaborationWorkspace,
     showConversation: routeState.showConversation,
     showSettings: routeState.showSettings
   });
@@ -590,6 +618,7 @@ export function useWorkspaceChatModel({
   }
 
   return {
+    openAreas,
     dockChat: dockChat.dockChat,
     auth: {
       apiBaseUrl,
@@ -635,10 +664,11 @@ export function useWorkspaceChatModel({
       showRoute: routeState.showRoute
     },
     chrome: {
-      sidebarCollapsed: chrome.sidebarCollapsed,
+      sidebarCollapsed: view === "business" ? chrome.areaSidebarCollapsed : chrome.sidebarCollapsed,
       sidebarDrawerOpen: chrome.sidebarDrawerOpen,
       composerFocusRequestId: chrome.composerFocusRequestId,
-      toggleSidebarCollapsed: chrome.toggleSidebarCollapsed,
+      toggleSidebarCollapsed:
+        view === "business" ? chrome.toggleAreaSidebarCollapsed : chrome.toggleSidebarCollapsed,
       openSidebarDrawer: chrome.openSidebarDrawer,
       closeSidebarDrawer: chrome.closeSidebarDrawer,
       requestComposerFocus: chrome.requestComposerFocus

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
+import type { AreaRegistry } from "@work-shape/catalyst-frame";
 import type { ThemeMode } from "@work-shape/catalyst-ui/theme";
 import type { ClientLabelOverrides } from "./shared/i18n";
 import { ChatWorkspace } from "./chat-workspace";
@@ -36,6 +37,11 @@ export interface ChatShellProps {
   administration?: ChatShellAdministration;
   displayWidgets?: ToolDisplayWidgetRegistry;
   labelOverrides?: ClientLabelOverrides;
+  /**
+   * The areas of business modules, from `createAreaRegistry`; their pages arrive in `route`. A
+   * session with a host's token never shows them.
+   */
+  areas?: AreaRegistry;
   manageDocumentTitle?: boolean;
   /**
    * Told the light or dark mode the shell shows. An entry that owns its document uses it to

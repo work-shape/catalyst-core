@@ -561,6 +561,9 @@ importers:
       '@work-shape/catalyst-core':
         specifier: workspace:*
         version: link:../core
+      '@work-shape/catalyst-frame':
+        specifier: workspace:*
+        version: link:../frame
       '@work-shape/catalyst-ui':
         specifier: workspace:*
         version: link:../ui
@@ -897,6 +900,12 @@ importers:
 
   packages/frame:
     devDependencies:
+      '@types/react':
+        specifier: ^19.2.17
+        version: 19.2.17
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.22.4)(typescript@6.0.3)(yaml@2.9.1)

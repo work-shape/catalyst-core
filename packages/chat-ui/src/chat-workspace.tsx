@@ -93,9 +93,11 @@ import { uiLabelsFor } from "./shared/ui-labels";
 import { MarkdownLinkPolicyProvider } from "./chat/markdown/markdown-text";
 import { ViewPolicyProvider } from "./chat/views/view-policy";
 import { agentChipDisplayFor, OwnAgentsElsewhereContext } from "./chat/workspace/agent-selector";
+import { OpenBusinessAreasProvider } from "./shared/business-areas";
 import { EmbeddedSessionProvider, isEmbeddedSession } from "./shared/embedded-session";
 import { ClientBrandingHeader, mailBrandFrom } from "./chat/workspace/client-branding";
 import { ConversationPalette } from "./chat/workspace/conversation-palette";
+import { BusinessPage } from "./chat/workspace/business-page";
 import { RouteNotFound } from "./chat/workspace/route-not-found";
 import { UserMenu } from "./chat/workspace/user-menu";
 import { GeneralFeedbackDialog, generalFeedbackOffered } from "./chat/feedback/general-feedback";
@@ -160,6 +162,7 @@ export function ChatWorkspace({
   manageDocumentTitle,
   onThemeModeChange,
   className,
+  areas,
   route,
   chat,
   viewTransitions = false,
@@ -183,6 +186,7 @@ export function ChatWorkspace({
         onThemeModeChange={onThemeModeChange}
         className={className}
         viewTransitions={viewTransitions}
+        areas={areas}
         collaborationWorkspacesAvailable={workspacesAvailable}
       />
     </WorkspaceProviders>
@@ -196,10 +200,16 @@ function ChatWorkspaceContent({
   onThemeModeChange,
   className,
   viewTransitions,
+  areas,
   collaborationWorkspacesAvailable
 }: Pick<
   ChatWorkspaceProps,
-  "administration" | "labelOverrides" | "manageDocumentTitle" | "onThemeModeChange" | "className"
+  | "administration"
+  | "labelOverrides"
+  | "manageDocumentTitle"
+  | "onThemeModeChange"
+  | "className"
+  | "areas"
 > & {
   /** The host plays the dock's movement as a view transition. */
   viewTransitions: boolean;
@@ -208,8 +218,10 @@ function ChatWorkspaceContent({
   const model = useWorkspaceChatModel({
     administration,
     manageDocumentTitle,
-    collaborationWorkspacesAvailable
+    collaborationWorkspacesAvailable,
+    areas
   });
+  const businessRoute = model.route.route.kind === "business-page" ? model.route.route : undefined;
   // A project's page is the start of a chat in it: the chat's own route, with the project's
   // parts around its composer (PRJ-1).
   const projectStartRoute =
@@ -888,6 +900,24 @@ function ChatWorkspaceContent({
             conversationsStatus={rail.conversationsStatus}
             selectedConversationId={rail.selectedConversationId}
             canViewBuild={model.controlPlane.canViewBuild}
+            areas={model.openAreas.areas.map(({ id, labels, icon }) => ({
+              id,
+              label: labels[model.config.activeLocale],
+              icon
+            }))}
+            openAreaId={businessRoute?.area}
+            onOpenArea={(area) => {
+              if (railAppsWorkspaceId) {
+                closeDrawer();
+                model.route.showRoute({
+                  kind: "business-page",
+                  collaborationWorkspaceId: railAppsWorkspaceId,
+                  area,
+                  page: "/",
+                  params: {}
+                });
+              }
+            }}
             inbox={rail.inbox}
             agents={rail.agents}
             apps={rail.apps}
@@ -1386,6 +1416,25 @@ function ChatWorkspaceContent({
                                             {model.route.view === "not-found" ? (
                                               <RouteNotFound onOpenChat={startNewChat} />
                                             ) : null}
+                                            {businessRoute ? (
+                                              <BusinessPage
+                                                route={businessRoute}
+                                                user={{
+                                                  id: model.auth.user.id,
+                                                  displayName: userLabel
+                                                }}
+                                                workspace={
+                                                  activeWorkspace &&
+                                                  activeWorkspaceName !== undefined
+                                                    ? {
+                                                        id: activeWorkspace.id,
+                                                        name: activeWorkspaceName
+                                                      }
+                                                    : undefined
+                                                }
+                                                onOpenRoute={model.route.showRoute}
+                                              />
+                                            ) : null}
                                           </ControlPlaneRoutes>
                                         </DockCreationScopeProvider>
                                       </DockPageChatProvider>
@@ -1474,7 +1523,11 @@ function ChatWorkspaceContent({
       >
         <DocsAddressProvider address={model.config.config.ui.docsUrl}>
           <OwnAgentsElsewhereContext value={model.config.ownAgentsElsewhere}>
-            <EmbeddedSessionProvider user={model.auth.user}>{workspace}</EmbeddedSessionProvider>
+            <EmbeddedSessionProvider user={model.auth.user}>
+              <OpenBusinessAreasProvider value={model.openAreas}>
+                {workspace}
+              </OpenBusinessAreasProvider>
+            </EmbeddedSessionProvider>
           </OwnAgentsElsewhereContext>
         </DocsAddressProvider>
       </MarkdownLinkPolicyProvider>

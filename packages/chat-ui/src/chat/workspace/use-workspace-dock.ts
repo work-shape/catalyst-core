@@ -24,6 +24,11 @@ interface DockMemory {
 
 const FRESH_DOCK: DockMemory = { emptyOpen: false, inFront: true };
 
+/** How the person moves to a page. The dock comes along unless `closeDock` says otherwise. */
+export interface ShowRouteOptions extends WorkspaceRouteChangeOptions {
+  closeDock?: true;
+}
+
 /** The chat dock of the shell, as the address and the shell's memory say it. */
 export interface WorkspaceDock {
   /**
@@ -93,7 +98,7 @@ export function useWorkspaceDock({
   onRouteChange(route: WorkspaceRoute, options?: WorkspaceRouteChangeOptions): void;
 }): {
   dock: WorkspaceDock;
-  showRoute(route: WorkspaceRoute, options?: WorkspaceRouteChangeOptions): void;
+  showRoute(route: WorkspaceRoute, options?: ShowRouteOptions): void;
 } {
   const addressChat = addressDockConversation({ route, chat });
   const onChatRoute = isChatWorkspaceRoute(route);
@@ -144,7 +149,12 @@ export function useWorkspaceDock({
   );
 
   const showRoute = useCallback(
-    (target: WorkspaceRoute, options?: WorkspaceRouteChangeOptions) => {
+    (target: WorkspaceRoute, options?: ShowRouteOptions) => {
+      if (options?.closeDock) {
+        setMemory(FRESH_DOCK);
+        go(target, undefined, options);
+        return;
+      }
       // A page the person goes to is the page they want to see, also where the dock lies over it.
       setMemory((current) => (current.inFront ? { ...current, inFront: false } : current));
       go(target, options?.chat ?? addressRef.current.chat, options);

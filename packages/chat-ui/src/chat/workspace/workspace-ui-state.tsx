@@ -39,7 +39,7 @@ import {
   type WorkspaceRouteChangeOptions,
   type WorkspaceRouteView
 } from "../../shared/workspace-route";
-import { useWorkspaceDock, type WorkspaceDock } from "./use-workspace-dock";
+import { useWorkspaceDock, type ShowRouteOptions, type WorkspaceDock } from "./use-workspace-dock";
 
 interface WorkspaceRouteContextValue {
   route: WorkspaceRoute;
@@ -59,7 +59,7 @@ interface WorkspaceRouteContextValue {
   ): void;
   /** Opens a page of the Settings area; without one, the person's own profile. */
   showSettings(group?: string, page?: string, options?: WorkspaceRouteChangeOptions): void;
-  showRoute(route: WorkspaceRoute, options?: WorkspaceRouteChangeOptions): void;
+  showRoute(route: WorkspaceRoute, options?: ShowRouteOptions): void;
   selectWorkspaceView(view: WorkspaceRouteView): void;
   isConversationVisible(conversationId: string): boolean;
 }
@@ -68,6 +68,12 @@ interface WorkspaceChromeContextValue {
   /** The rail shows icons only. It is not kept across reloads. */
   sidebarCollapsed: boolean;
   toggleSidebarCollapsed(): void;
+  /**
+   * The same on the pages of a business area, which start with the strip (ADR-0036). Opening
+   * the sidebar there changes nothing on the other pages.
+   */
+  areaSidebarCollapsed: boolean;
+  toggleAreaSidebarCollapsed(): void;
   /** Under 768 px the rail is a drawer; this is whether it is open. */
   sidebarDrawerOpen: boolean;
   openSidebarDrawer(): void;
@@ -137,6 +143,7 @@ export function WorkspaceUiStateProvider({
     ReadonlySet<string>
   >(() => new Set());
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [areaSidebarCollapsed, setAreaSidebarCollapsed] = useState(true);
   const [sidebarDrawerOpen, setSidebarDrawerOpen] = useState(false);
   const [composerFocusRequestId, setComposerFocusRequestId] = useState(0);
   const [browserLocale] = useState<LocaleCode | undefined>(() => readBrowserLocale());
@@ -293,6 +300,10 @@ export function WorkspaceUiStateProvider({
     setSidebarCollapsed((collapsed) => !collapsed);
   }, []);
 
+  const toggleAreaSidebarCollapsed = useCallback(() => {
+    setAreaSidebarCollapsed((collapsed) => !collapsed);
+  }, []);
+
   const openSidebarDrawer = useCallback(() => {
     setSidebarDrawerOpen(true);
   }, []);
@@ -356,6 +367,8 @@ export function WorkspaceUiStateProvider({
     () => ({
       sidebarCollapsed,
       toggleSidebarCollapsed,
+      areaSidebarCollapsed,
+      toggleAreaSidebarCollapsed,
       sidebarDrawerOpen,
       openSidebarDrawer,
       closeSidebarDrawer,
@@ -363,12 +376,14 @@ export function WorkspaceUiStateProvider({
       requestComposerFocus
     }),
     [
+      areaSidebarCollapsed,
       closeSidebarDrawer,
       composerFocusRequestId,
       openSidebarDrawer,
       requestComposerFocus,
       sidebarCollapsed,
       sidebarDrawerOpen,
+      toggleAreaSidebarCollapsed,
       toggleSidebarCollapsed
     ]
   );

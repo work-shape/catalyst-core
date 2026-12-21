@@ -1,0 +1,138 @@
+import { Button, EmptyState, Spinner } from "@work-shape/catalyst-ui";
+import type { AreaPageProps, BusinessArea } from "@work-shape/catalyst-frame";
+import { Component, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
+import { AreaFrame, useAreaTitleFocus } from "../../shared/area-frame";
+import { useOpenBusinessAreas } from "../../shared/business-areas";
+import { useTranslation } from "../../shared/i18n";
+import { leaveUnasked, useLeaveGuard } from "../../shared/leave-guard";
+import { workspaceRouteFromPath, type WorkspaceRoute } from "../../shared/routes";
+import { uiLabelsFor } from "../../shared/ui-labels";
+import { routeLink } from "../../studio/workflows/workflows-frame";
+
+type BusinessPageRoute = Extract<WorkspaceRoute, { kind: "business-page" }>;
+
+interface BusinessPageProps {
+  route: BusinessPageRoute;
+  user: AreaPageProps["user"];
+  /** The open workspace; absent until the person's workspaces are known. */
+  workspace: AreaPageProps["workspace"] | undefined;
+  onOpenRoute(route: WorkspaceRoute): void;
+}
+
+/**
+ * A page of a business area in the shell. Each record is a page of its own, so nothing typed or
+ * loaded for one shows on the next; another workspace keeps the page as it stands.
+ */
+export function BusinessPage({ route, workspace, ...props }: BusinessPageProps) {
+  const { locale } = useTranslation();
+  const area = useOpenBusinessAreas().area(route.area);
+  if (!area || !workspace) return null;
+  const key = JSON.stringify([route.area, route.page, route.params]);
+  return (
+    <PageErrorBoundary key={key} label={area.labels[locale]}>
+      <Suspense
+        fallback={
+          <div
+            role="status"
+            aria-label={uiLabelsFor(locale).loading}
+            className="grid h-full place-items-center bg-background text-muted-foreground"
+          >
+            <Spinner size="lg" />
+          </div>
+        }
+      >
+        <PageHost area={area} route={route} workspace={workspace} {...props} />
+      </Suspense>
+    </PageErrorBoundary>
+  );
+}
+
+function PageHost({
+  area,
+  route,
+  user,
+  workspace,
+  onOpenRoute
+}: BusinessPageProps & {
+  area: BusinessArea;
+  workspace: AreaPageProps["workspace"];
+}) {
+  const { locale } = useTranslation();
+  const areas = useOpenBusinessAreas();
+  const areaRef = useAreaTitleFocus(true);
+  const [unsaved, setUnsavedState] = useState(false);
+  useLeaveGuard(unsaved);
+  const setUnsaved = useCallback((next: boolean) => {
+    // A page that saved and opens the next one right away is not asked about what it saved.
+    if (!next) leaveUnasked();
+    setUnsavedState(next);
+  }, []);
+  const workspaceId = route.collaborationWorkspaceId;
+  const { openPage, linkTo } = useMemo(() => {
+    const pageRoute = (path: string): WorkspaceRoute => {
+      const target = workspaceRouteFromPath(
+        `/w/${encodeURIComponent(workspaceId)}/m/${area.id}${path === "/" ? "" : path}`,
+        areas
+      );
+      if (target.kind !== "business-page") {
+        throw new Error(`Area ${area.id} has no page at ${path}`);
+      }
+      return target;
+    };
+    return {
+      openPage: (path: string) => onOpenRoute(pageRoute(path)),
+      linkTo: (path: string) => routeLink(pageRoute(path), onOpenRoute)
+    };
+  }, [area, areas, onOpenRoute, workspaceId]);
+  const Page = area.pages.find(({ path }) => path === route.page)?.component;
+  if (!Page) return null;
+  return (
+    <AreaFrame ref={areaRef} label={area.labels[locale]}>
+      <Page
+        user={user}
+        workspace={workspace}
+        locale={locale}
+        params={route.params}
+        openPage={openPage}
+        linkTo={linkTo}
+        setUnsaved={setUnsaved}
+      />
+    </AreaFrame>
+  );
+}
+
+/** Keeps a page that fails to itself: the sidebar, the chat and every other page stay. */
+class PageErrorBoundary extends Component<
+  { label: string; children: ReactNode },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    if (!this.state.failed) return this.props.children;
+    return <PageFailed label={this.props.label} onRetry={() => this.setState({ failed: false })} />;
+  }
+}
+
+function PageFailed({ label, onRetry }: { label: string; onRetry(): void }) {
+  const { locale, t } = useTranslation();
+  const areaRef = useAreaTitleFocus(true);
+  return (
+    <AreaFrame ref={areaRef} label={label}>
+      <EmptyState
+        role="alert"
+        action={
+          <Button variant="outline" onClick={onRetry}>
+            {uiLabelsFor(locale).tryAgain}
+          </Button>
+        }
+      >
+        {t("nav.pageFailed")}
+      </EmptyState>
+    </AreaFrame>
+  );
+}

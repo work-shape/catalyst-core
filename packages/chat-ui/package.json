@@ -105,6 +105,7 @@
     "@work-shape/catalyst-api-contract": "workspace:*",
     "@work-shape/catalyst-config-schema": "workspace:*",
     "@work-shape/catalyst-core": "workspace:*",
+    "@work-shape/catalyst-frame": "workspace:*",
     "@work-shape/catalyst-ui": "workspace:*",
     "@work-shape/catalyst-workflow-ui": "workspace:*",
     "ai": "6.0.224",

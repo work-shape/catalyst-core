@@ -16,6 +16,7 @@ import type { ThemeInputs } from "@work-shape/catalyst-ui/theme";
 import type { InstanceTimeZone } from "@work-shape/catalyst-workflow-ui/internal";
 import { type ControlPlaneModel } from "../../admin/control-plane/control-plane-model";
 import { type CollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
+import type { AreaRegistry } from "@work-shape/catalyst-frame";
 import type { ChatShellAdministration } from "../../shared/page-definition";
 import type { ResolvedThemeMode, ThemeModePreference } from "../../shared/theme";
 import type { WorkspaceRoute } from "../../shared/workspace-route";
@@ -42,9 +43,13 @@ export interface WorkspaceChatModelInput {
   manageDocumentTitle: boolean | undefined;
   /** False for embedded token sessions, which stay fixed-context. */
   collaborationWorkspacesAvailable: boolean;
+  /** The areas of business modules this client was assembled with. */
+  areas?: AreaRegistry | undefined;
 }
 
 export interface WorkspaceChatModel {
+  /** The areas of business modules that are open to this session (ADR-0036). */
+  openAreas: AreaRegistry;
   dockChat: DockChatModel;
   auth: WorkspaceAuthModel;
   config: WorkspaceConfigModel;
