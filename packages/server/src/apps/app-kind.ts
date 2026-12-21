@@ -203,13 +203,21 @@ export interface AppAssetKind extends InstanceAssetKind {
   readonly kind: typeof APP_ASSET_KIND;
   /** Run the App's onPublish checks before a joint publish moves any Data Store. */
   requireAppPublish(input: AppPublishCheck): Promise<void>;
+  checkUseReach(input: {
+    clientInstanceId: ClientInstanceId;
+    configAssets: PlatformStores["configAssets"];
+    name: string;
+    actions: readonly CompiledAppAction[];
+  }): Promise<void>;
 }
 
 export function isAppAssetKind(kind: InstanceAssetKind): kind is AppAssetKind {
   return (
     kind.kind === APP_ASSET_KIND &&
     "requireAppPublish" in kind &&
-    typeof kind.requireAppPublish === "function"
+    typeof kind.requireAppPublish === "function" &&
+    "checkUseReach" in kind &&
+    typeof kind.checkUseReach === "function"
   );
 }
 
@@ -363,6 +371,7 @@ export function appWorkflowInputMisfit(
  * workspace, is no part of the release bundle and holds no instance default.
  */
 export function createAppAssetKind(options: {
+  checkUseReach: AppAssetKind["checkUseReach"];
   checkPublishReach(input: AppPublishCheck, actions: readonly CompiledAppAction[]): Promise<void>;
 }): AppAssetKind {
   async function requireAppPublish(input: AppPublishCheck): Promise<void> {
@@ -375,6 +384,7 @@ export function createAppAssetKind(options: {
 
   return {
     requireAppPublish,
+    checkUseReach: options.checkUseReach,
     ...defineAssetKind({
       kind: APP_ASSET_KIND,
       plural: "apps",

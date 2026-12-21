@@ -333,7 +333,7 @@ async function outsideBlockerParts(root: PublishReach, deps: OutsideReader): Pro
   return parts;
 }
 
-/** The reason a credential's publish or start of a Workflow that reaches closed data is refused. */
+/** Why a credential's App or Workflow is refused at publish or use. */
 export const WORKFLOW_REACH_PERSON_ONLY = "reach_person_only";
 
 /** What a publish reads to name what blocks a Workflow: the publisher's view, and every Workflow. */
@@ -344,6 +344,27 @@ export type WorkflowPublishReader = OutsideReader & {
 /** The kinds whose publish by a credential is held to their reach, by the word a refusal uses. */
 const CREDENTIAL_PUBLISH_SUBJECTS = { workflow: "Workflow", app: "App" } as const;
 
+// Workflow ids key both cycle detection and operation disclosure. An App can have the
+// same name as a Workflow it starts and must never stand in for that Workflow.
+function appRoot(reach: PublishReach): PublishReach {
+  return { ...reach, id: `app:${reach.id}` };
+}
+
+/** A caller may use the App without being allowed to see any of its dependencies. */
+export async function credentialAppUseRefusal(
+  reach: PublishReach,
+  deps: Parameters<typeof workflowOutsideBlockers>[1]
+): Promise<AppError | undefined> {
+  const { blockers } = await scanOutsideBlockers(appRoot(reach), deps);
+  if (!blockers.length) return undefined;
+  return new AppError(
+    "CONFLICT",
+    `The App '${reach.id}' was published with an API key or a technical account and now reads data that is not exposed to outside clients. To use it with this data, have a person signed in to Catalyst publish it again.`,
+    { reason: WORKFLOW_REACH_PERSON_ONLY, app: reach.id },
+    { exposeMessage: true }
+  );
+}
+
 /** A credential may publish only revisions whose entire reach is open to outside clients. */
 export async function credentialPublishReachRefusal(
   subject: { kind: keyof typeof CREDENTIAL_PUBLISH_SUBJECTS; name: string },
@@ -352,9 +373,7 @@ export async function credentialPublishReachRefusal(
   deps: OutsideReader
 ): Promise<AppError | undefined> {
   if (publishesAsPerson(actor)) return undefined;
-  // Workflow ids key both cycle detection and operation disclosure. An App can have the
-  // same name as a Workflow it starts and must never stand in for that Workflow.
-  const root = subject.kind === "app" ? { ...reach, id: `app:${reach.id}` } : reach;
+  const root = subject.kind === "app" ? appRoot(reach) : reach;
   const parts = await outsideBlockerParts(root, deps);
   if (!parts.length) return undefined;
   const label = CREDENTIAL_PUBLISH_SUBJECTS[subject.kind];
