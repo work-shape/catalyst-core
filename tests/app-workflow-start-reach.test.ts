@@ -59,7 +59,7 @@ describe("the reach of an App that starts a Workflow", () => {
   });
   afterAll(() => t.closeAll());
 
-  async function publishWorkflow(workflow: string, publisher: "key" | "person") {
+  async function publishWorkflow(workflow: string, publisher: "key" | "person", child?: string) {
     const params = { kind: WORKFLOW_ASSET_KIND, name: workflow };
     const manifest = {
       id: workflow,
@@ -67,7 +67,15 @@ describe("the reach of an App that starts a Workflow", () => {
       inputs: { type: "object", properties: { text: { type: "string" } } },
       outputs: { type: "object" },
       steps: [
-        { id: "start", name: "Start", type: "trigger", triggers: [{ kind: "manual" }] },
+        {
+          id: "start",
+          name: "Start",
+          type: "trigger",
+          triggers: [{ kind: "manual" }, { kind: "parent" }]
+        },
+        ...(child
+          ? [{ id: "child", name: "Child", type: "workflow", workflow: child, input: {} }]
+          : []),
         {
           id: "result",
           name: "Result",
@@ -229,6 +237,33 @@ describe("the reach of an App that starts a Workflow", () => {
     const { app } = await publishReader(workflow, "open");
     await putReader(workflow, "closed");
     await expectRefused(workflow, await click(workflow, app, "draft"));
+  });
+
+  async function readerWithUnpublishedChild(workflow: string) {
+    const child = `${workflow}-child`;
+    await publishWorkflow(child, "person");
+    await publishWorkflow(workflow, "key", child);
+    const { app } = await publishReader(workflow, "open");
+    await t.expectOk(t.root.id, "workflows.unpublish", { params: { workflow: child } });
+    return app;
+  }
+
+  it("starts a test run from an open draft frame when the Workflow's child is unpublished", async () => {
+    const workflow = "keep-test";
+    const app = await readerWithUnpublishedChild(workflow);
+    expectStatus(await click(workflow, app, "draft"), 200);
+    expect(await runs(workflow)).toMatchObject([{ mode: "test" }]);
+  });
+
+  it("refuses a published frame for the Workflow's own reach when its child is unpublished", async () => {
+    const workflow = "keep-live";
+    const app = await readerWithUnpublishedChild(workflow);
+    const response = await click(workflow, app);
+    expectStatus(response, 409);
+    expect(t.refusal(response).details).toMatchObject({ reason: "reach_person_only", workflow });
+    expect(response.body).toContain("it now reads data");
+    expect(response.body).not.toContain("the App that starts it");
+    expect(await runs(workflow)).toEqual([]);
   });
 
   it("uses the open revision in the origin after a closed revision replaces it", async () => {
