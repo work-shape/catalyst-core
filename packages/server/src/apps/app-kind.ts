@@ -6,7 +6,8 @@ import {
   PAGE_MANIFEST_FILE,
   compiledActionsOf,
   declaredDataStoresOf,
-  declaredExternalHostsOf
+  declaredExternalHostsOf,
+  type CompiledAppAction
 } from "@work-shape/catalyst-app-build";
 import {
   CONNECTION_ASSET_KIND,
@@ -22,6 +23,7 @@ import {
   type ActorAccess,
   type AssetScope,
   type AssetValidationIssue,
+  type AuthenticatedIdentity,
   type ClientInstanceId,
   type JsonObject,
   type PlatformStores
@@ -184,7 +186,8 @@ const STORE_RIGHT_OF_EFFECT = {
 } as const;
 
 /** The same read-only checks before a joint publish and inside the App's transaction. */
-interface AppPublishCheck {
+export interface AppPublishCheck {
+  actor: AuthenticatedIdentity;
   clientInstanceId: ClientInstanceId;
   access: ActorAccess;
   scope: AssetScope;
@@ -193,12 +196,7 @@ interface AppPublishCheck {
   /** Only stores being published or awaited, at the levels their revisions will reach. */
   dataStoreLevels?: ReadonlyMap<string, number>;
   /** Only the named Workflow revisions being published with the App. */
-  workflowConfigs?: ReadonlyMap<string, JsonObject>;
-}
-
-export async function requireAppPublish(input: AppPublishCheck): Promise<void> {
-  await requireDataStores(input);
-  await requireWorkflows(input);
+  workflowConfigs?: ReadonlyMap<string, { revisionId: string; config: JsonObject }>;
 }
 
 /**
@@ -215,12 +213,13 @@ export async function requireAppPublish(input: AppPublishCheck): Promise<void> {
  * level the manifest asks for. Two point reads per listed store, in the transaction of the
  * publish.
  */
-async function requireDataStores(input: AppPublishCheck): Promise<void> {
+async function requireDataStores(
+  input: AppPublishCheck,
+  compiled: readonly CompiledAppAction[]
+): Promise<void> {
   const { clientInstanceId, access, scope, stores } = input;
   const listed = declaredDataStoresOf(input.config.manifest);
-  const actions = compiledActionsOf(input.config.manifest).flatMap((action) =>
-    action.kind === "sql" ? [action] : []
-  );
+  const actions = compiled.filter((action) => action.kind === "sql");
   for (const action of actions) {
     const unlisted = unlistedDataStore(listed, action);
     if (unlisted) throw unlisted;
@@ -289,17 +288,18 @@ const workflowInputsSchema = z.object({
  * starts them with nothing on the Workflow. Nothing is written for it: the published pointer of
  * the App is the record. One point read per Workflow, in the transaction of the publish.
  */
-async function requireWorkflows(input: AppPublishCheck): Promise<void> {
-  const actions = compiledActionsOf(input.config.manifest).flatMap((action) =>
-    action.kind === "workflow" ? [action] : []
-  );
-  for (const action of actions) {
+async function requireWorkflows(
+  input: AppPublishCheck,
+  compiled: readonly CompiledAppAction[]
+): Promise<void> {
+  for (const action of compiled) {
+    if (action.kind !== "workflow") continue;
     const asset = await input.stores.configAssets.getConfigAsset({
       clientInstanceId: input.clientInstanceId,
       kind: WORKFLOW_ASSET_KIND,
       name: action.workflow
     });
-    const config = input.workflowConfigs?.get(action.workflow) ?? asset?.publishedConfig;
+    const config = input.workflowConfigs?.get(action.workflow)?.config ?? asset?.publishedConfig;
     if (
       asset?.status !== "active" ||
       config === undefined ||
@@ -348,8 +348,18 @@ export function appWorkflowInputMisfit(
  * revision. A write moves the draft, and nobody but its writers is shown it. It belongs to one
  * workspace, is no part of the release bundle and holds no instance default.
  */
-export function createAppAssetKind(): InstanceAssetKind {
+export function createAppAssetKind(options: {
+  checkPublishReach(input: AppPublishCheck, actions: readonly CompiledAppAction[]): Promise<void>;
+}): InstanceAssetKind {
+  async function requireAppPublish(input: AppPublishCheck): Promise<void> {
+    const actions = compiledActionsOf(input.config.manifest);
+    await options.checkPublishReach(input, actions);
+    await requireDataStores(input, actions);
+    await requireWorkflows(input, actions);
+  }
+
   return {
+    requireAppPublish,
     ...defineAssetKind({
       kind: APP_ASSET_KIND,
       plural: "apps",

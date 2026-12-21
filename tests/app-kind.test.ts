@@ -1,6 +1,6 @@
+import { createInstanceAppAssetKind } from "@work-shape/catalyst-client-assembly";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createAppAssetKind } from "@work-shape/catalyst-server";
 import {
   ROLE_DEFAULT_ACTIONS,
   WORKSPACE_MEMBER_ACTIONS,
@@ -39,7 +39,7 @@ const effectiveSchema = z.looseObject({
 
 describe("the lifecycle and the representation of an asset kind", () => {
   it("defaults a kind to an active revision that is its config", () => {
-    const app = createAppAssetKind();
+    const app = createInstanceAppAssetKind();
 
     expect({
       lifecycle: app.lifecycle,
@@ -127,7 +127,7 @@ describe("the lifecycle and the representation of an asset kind", () => {
     // A config kind holds no file set to name; its folder may be a repository (WF-GIT-1).
     expect(() => defineAssetKind({ ...base, content: "file_set" })).toThrow("holds no files");
     expect(defineAssetKind({ ...base, content: "repository" }).content).toBe("repository");
-    expect(createAppAssetKind().content).toBe("repository");
+    expect(createInstanceAppAssetKind().content).toBe("repository");
   });
 
   it("answers the active revision of an active kind and the published one of a kind with a draft", () => {

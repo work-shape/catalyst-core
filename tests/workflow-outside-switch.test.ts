@@ -13,6 +13,7 @@ import {
   type WorkflowTrigger
 } from "@work-shape/catalyst-core";
 import {
+  credentialPublishReachRefusal,
   workflowOutsideSwitchRefusal,
   workflowPublishReachRefusal,
   type WorkflowPublishReader
@@ -442,11 +443,14 @@ describe("what keeps a Workflow from outside clients", () => {
     input: {}
   });
 
-  function blockerManifest(operations: string[]): Pick<WorkflowManifest, "id" | "steps"> {
+  function blockerManifest(
+    operations: string[],
+    trigger: WorkflowTrigger = { kind: "outside" }
+  ): Pick<WorkflowManifest, "id" | "steps"> {
     return {
       id: "outside",
       steps: [
-        { id: "start", name: "Start", type: "trigger", triggers: [{ kind: "outside" }] },
+        { id: "start", name: "Start", type: "trigger", triggers: [trigger] },
         ...operations.map((operation, index) => op(`s${index}`, operation)),
         { id: "result", name: "Result", type: "output", input: {} }
       ]
@@ -512,6 +516,61 @@ describe("what keeps a Workflow from outside clients", () => {
       .optional()
       .parse(refusal?.details)?.issues[0];
   };
+
+  const { authenticationMethod: _session, ...user } = person;
+  const key = { ...user, keyScopes: ["config_assets:publish"] };
+
+  it("counts a hidden Connection once without naming it to an App publisher", async () => {
+    const refusal = await credentialPublishReachRefusal(
+      { kind: "app", name: "orders" },
+      {
+        id: "orders",
+        operations: ["connection.crm.write", "connection.crm.private"],
+        children: []
+      },
+      key,
+      { ...deps, readable: () => Promise.resolve(false) }
+    );
+    expect(refusal).toMatchObject({ code: "FORBIDDEN", statusCode: 403, exposeMessage: true });
+    expect(refusal?.details).toEqual({ reason: "reach_person_only", app: "orders" });
+    expect(refusal?.message).toContain("(a Connection you may not read)");
+    expect(refusal?.message).not.toContain("crm");
+  });
+
+  it("scans a same-named child without revealing its hidden operations or unpublished children", async () => {
+    const child: WorkflowManifest = {
+      ...blockerManifest(["private.tool", "workflow.private-child.start"]),
+      id: "orders",
+      name: "Orders",
+      inputs: { type: "object" },
+      outputs: { type: "object" }
+    };
+    const refusal = await credentialPublishReachRefusal(
+      { kind: "app", name: "orders" },
+      { id: "orders", operations: [], children: ["orders"] },
+      key,
+      {
+        ...deps,
+        definitions: {
+          read: (id) =>
+            Promise.resolve(id === child.id ? { revisionId: "rev", manifest: child } : undefined)
+        },
+        readable: () => Promise.resolve(false)
+      }
+    );
+    expect(refusal?.message).toContain("an unpublished child Workflow you may not read");
+    expect(refusal?.message).toContain("an operation you may not read");
+    expect(refusal?.message).not.toContain("private");
+  });
+
+  it("keeps the credential refusal for a Workflow with its outside switch off", async () => {
+    const manifest = blockerManifest(["connection.crm.write"], { kind: "manual" });
+    const refusal = await workflowPublishReachRefusal(manifest, key, deps);
+    expect(refusal?.details).toEqual({ reason: "reach_person_only", workflow: manifest.id });
+    expect(refusal?.message).toContain("the Connection 'crm'");
+    await expect(workflowPublishReachRefusal(manifest, person, deps)).resolves.toBeUndefined();
+  });
+
   it("opens a Connection operation exposed to outside, a Data Store and mail", async () => {
     await expect(
       outsideIssue(blockerManifest(["connection.crm.echo", "data_store.leads.query", "mail.send"]))

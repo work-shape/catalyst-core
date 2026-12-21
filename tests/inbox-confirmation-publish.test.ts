@@ -7,6 +7,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { clientInstanceId, errorSchema } from "./support/access-instance";
 import { operationOf } from "./support/connection-operations";
+import { setupAppActions } from "./support/app-actions";
 import { appFiles, expectStatus, setupAppInstance, type AppInstance } from "./support/app-instance";
 import { guardedEvents } from "./support/guardrails";
 import { getTestJobs } from "./support/test-instance";
@@ -48,6 +49,34 @@ const requestSchema = z.looseObject({
 });
 const listSchema = z.object({ items: z.array(z.object({ id: z.string() })) });
 const countSchema = z.looseObject({ count: z.number(), canReview: z.boolean() });
+
+it("keeps a confirmed key publish of a closed App subject to the reach check", async () => {
+  const t = await setupAppActions({ explicitCredentials: true });
+  try {
+    const response = await t.call(t.admin.id, "assets.publish", {
+      params: { kind: "app", name: "orders" },
+      payload: { revision: 2, workspaceId: t.workspaceId },
+      headers: UNATTENDED_KEY
+    });
+    expectStatus(response, 202);
+    const { requestId, runId } = waitingSchema.parse(response.json());
+    expectStatus(
+      await t.call(t.admin.id, "approval_requests.decide", {
+        params: { requestId },
+        payload: { decision: "approve" }
+      }),
+      200
+    );
+    await getTestJobs(t.instance).runDue();
+    expect(await t.stores.operationRuns.get({ clientInstanceId, id: runId })).toMatchObject({
+      status: "failed",
+      error: { code: "FORBIDDEN", message: expect.stringContaining("The App 'orders' reads data") }
+    });
+    expect((await t.listed("orders")).publishedRevision).toBe(1);
+  } finally {
+    await t.closeAll();
+  }
+});
 
 describe("an unattended CLI publish waits in its person's Inbox (OP-4b)", () => {
   let t: AppInstance;

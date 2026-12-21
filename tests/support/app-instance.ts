@@ -1,3 +1,4 @@
+import { createInstanceAppAssetKind } from "@work-shape/catalyst-client-assembly";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,7 +6,6 @@ import { join } from "node:path";
 import { expect } from "vitest";
 import { z } from "zod";
 import {
-  createAppAssetKind,
   createAssetRepoCommitClient,
   createAssetRepoJobs,
   createPageBuildClient,
@@ -192,7 +192,10 @@ export async function setupAppInstance(options: AppInstanceOptions = {}): Promis
   const pages = { objects, contentKey: deriveAppContentKey("content-secret-".repeat(4)) };
   const access = await setupAccessInstance({
     modules: { ...options.modules, apps: { enabled: true } },
-    furtherKinds: [options.appKind ?? createAppAssetKind(), ...(options.furtherKinds ?? [])],
+    furtherKinds: [
+      options.appKind ?? createInstanceAppAssetKind(),
+      ...(options.furtherKinds ?? [])
+    ],
     server: (stores, config, kinds) => ({
       pages: {
         ...pages,

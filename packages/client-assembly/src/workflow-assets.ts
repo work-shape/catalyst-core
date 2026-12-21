@@ -131,6 +131,63 @@ const WORKFLOW_LIST_PAGE_SIZE = 200;
 export const WORKFLOW_LIST_NAME_MAX = 200;
 export const WORKFLOW_LIST_DESCRIPTION_MAX = 500;
 
+/** Resolve each child at the revision going live and disclose only what the publisher may read. */
+export function publishReachReader(
+  clientInstanceId: ClientInstanceId,
+  stores: PlatformStores,
+  access: ActorAccess,
+  workflowConfigs?: ReadonlyMap<string, { revisionId: string; config: JsonObject }>
+): WorkflowPublishReader {
+  const definitions = createWorkflowAssetDefinitions({
+    clientInstanceId,
+    configAssets: stores.configAssets
+  });
+  return {
+    clientInstanceId,
+    configAssets: stores.configAssets,
+    definitions: {
+      list: definitions.list,
+      async read(id, assets) {
+        const pending = workflowConfigs?.get(id);
+        if (!pending) return definitions.read(id, assets);
+        const parsed = parseStoredManifest(pending.config.manifest);
+        if (!parsed.ok || parsed.manifest.id !== id) return undefined;
+        return { revisionId: pending.revisionId, manifest: parsed.manifest };
+      }
+    },
+    // A child can name assets and operations its parent's publisher may not see.
+    async readable(kind, name) {
+      const asset = await stores.configAssets.getConfigAsset({
+        clientInstanceId,
+        kind,
+        name
+      });
+      if (asset?.status !== "active") return false;
+      const resource: AccessResource = {
+        kind: asset.kind,
+        name: asset.name,
+        assetId: asset.id,
+        ...(asset.scope.kind === "workspace" ? { workspaceId: asset.scope.workspaceId } : {})
+      };
+      if (access.authorize(`${kind}.read`, resource).allowed) return true;
+      if (
+        kind === "workflow" &&
+        [WORKFLOW_ACTIONS.write, WORKFLOW_ACTIONS.publish].some(
+          (right) => access.authorize(right, resource).allowed
+        )
+      )
+        return true;
+      // Knowledge Base use opens search, not its definition. Workflow use opens only
+      // the published revision, never an unpublished child's draft.
+      return (
+        (kind === CONNECTION_ASSET_KIND ||
+          (kind === "workflow" && asset.publishedRevision !== undefined)) &&
+        access.authorize(`${kind}.use`, resource).allowed
+      );
+    }
+  };
+}
+
 /**
  * A stored manifest read as the engine reads `workflow.yaml`: held to the bound of the file,
  * measured as JSON, then parsed. Every run copies its definition, so one over the bound is no
@@ -357,45 +414,7 @@ export function createWorkflowAssetKind(
     actor: AuthenticatedIdentity,
     access: ActorAccess
   ): Promise<void> {
-    // What it reaches is named to the publisher only where they may read it.
-    const reader: WorkflowPublishReader = {
-      clientInstanceId,
-      configAssets: stores.configAssets,
-      definitions: createWorkflowAssetDefinitions({
-        clientInstanceId,
-        configAssets: stores.configAssets
-      }),
-      // A child can name assets and operations its parent's publisher may not see.
-      async readable(kind, name) {
-        const asset = await stores.configAssets.getConfigAsset({
-          clientInstanceId,
-          kind,
-          name
-        });
-        if (asset?.status !== "active") return false;
-        const resource: AccessResource = {
-          kind: asset.kind,
-          name: asset.name,
-          assetId: asset.id,
-          ...(asset.scope.kind === "workspace" ? { workspaceId: asset.scope.workspaceId } : {})
-        };
-        if (access.authorize(`${kind}.read`, resource).allowed) return true;
-        if (
-          kind === "workflow" &&
-          [WORKFLOW_ACTIONS.write, WORKFLOW_ACTIONS.publish].some(
-            (right) => access.authorize(right, resource).allowed
-          )
-        )
-          return true;
-        // Knowledge Base use opens search, not its definition. Workflow use opens only
-        // the published revision, never an unpublished child's draft.
-        return (
-          (kind === CONNECTION_ASSET_KIND ||
-            (kind === "workflow" && asset.publishedRevision !== undefined)) &&
-          access.authorize(`${kind}.use`, resource).allowed
-        );
-      }
-    };
+    const reader = publishReachReader(clientInstanceId, stores, access);
     // Named here, early; the start gate asks again, since a Connection or a child changes
     // after this publish (WF-OUT).
     const refusal = await workflowPublishReachRefusal(manifest, actor, reader);

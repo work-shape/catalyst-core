@@ -1,8 +1,5 @@
-import {
-  createAppAssetKind,
-  createConnectionAssetKind,
-  createGuardrailAssetKind
-} from "@work-shape/catalyst-server";
+import { createInstanceAppAssetKind } from "@work-shape/catalyst-client-assembly";
+import { createConnectionAssetKind, createGuardrailAssetKind } from "@work-shape/catalyst-server";
 import { appActionsSchema } from "@work-shape/catalyst-api-contract";
 import { parseWorkflowManifest } from "@work-shape/catalyst-workflows";
 import { setupAppActions } from "./support/app-actions";
@@ -395,7 +392,7 @@ describe("asset reference owners through the assembled API", () => {
       { kind: "knowledge_base", name: "kb" }
     ]);
     expect(
-      createAppAssetKind().references?.({
+      createInstanceAppAssetKind().references?.({
         manifest: {
           connections: ["source"],
           dataStores: [{ name: "store" }],
