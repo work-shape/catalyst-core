@@ -724,11 +724,14 @@ describe("who may publish an App with actions closed to outside clients", () => 
 
   const exposeRead = (outside: boolean) =>
     t.seed("crm", {
-      operations: [operationOf("echo", { exposure: outside ? ["bridge", "outside"] : ["bridge"] })]
+      operations: [
+        operationOf("echo", { exposure: outside ? ["bridge", "outside"] : ["bridge"] }),
+        operationOf("write", { effect: "changing", exposure: ["bridge", "outside"] })
+      ]
     });
-  async function publishOpen(name: string) {
+  async function publishOpen(name: string, files = findingsApp({ id: name, marker: name })) {
     await exposeRead(true);
-    expectStatus(await t.putApp(t.admin.id, name, findingsApp({ id: name, marker: name })), 200);
+    expectStatus(await t.putApp(t.admin.id, name, files), 200);
     expectStatus(await byKey(name, 1), 200);
   }
   const insertInput = (run: string) => ({
@@ -818,6 +821,63 @@ describe("who may publish an App with actions closed to outside clients", () => 
     });
   });
 
+  async function approveAndExpectRefusal(runId: string) {
+    const { approvalRequestId } = await t.runOf(runId);
+    if (!approvalRequestId) throw new Error("Missing approval request");
+    expectStatus(
+      await t.call(t.admin.id, "approval_requests.decide", {
+        params: { requestId: approvalRequestId },
+        payload: { decision: "approve" }
+      }),
+      200
+    );
+    await getTestJobs(t.instance).runDue();
+    expect(await t.runOf(runId)).toMatchObject({
+      status: "failed",
+      error: { code: "CONFLICT", reason: "reach_person_only" }
+    });
+  }
+
+  it("keeps the reach refusal when an approved Connection call with an App origin resumes", async () => {
+    const name = "reach-origin-held";
+    const files = appSource(name, name).filter(
+      (file) => file.path !== "actions/agent-only.action.yaml"
+    );
+    await publishOpen(name, files);
+    const app = await t.stores.configAssets.getConfigAsset({ clientInstanceId, kind: "app", name });
+    if (!app?.publishedRevisionId) throw new Error("Missing published revision");
+    const appRevisionId = app.publishedRevisionId;
+    await t.withRight(t.kai.id, "connection.use", { assetId: t.crm }, async () => {
+      const operation = "connection.crm.write";
+      t.state.centralSettings = [{ operation, value: "approval" }];
+      try {
+        const held = await t.invoke(
+          t.kai,
+          operation,
+          { note: name },
+          {
+            effect: "changing",
+            idempotencyKey: name,
+            origin: {
+              kind: "app",
+              appName: name,
+              appRevisionId,
+              pageSessionId: "frame",
+              actionName: "save"
+            }
+          }
+        );
+        expect(held.result.status).toBe("pending_approval");
+        await exposeRead(false);
+        const before = t.handed.length;
+        await approveAndExpectRefusal(held.run.id);
+        expect(t.handed).toHaveLength(before);
+      } finally {
+        t.state.centralSettings = [];
+      }
+    });
+  });
+
   it("uses one lookup and skips the reach scan for a person's App", async () => {
     const frame = await t.openApp(t.admin.id, "published", "findings");
     const lookup = vi.spyOn(t.stores.workflowNotices, "publishedByCredential");
@@ -848,22 +908,9 @@ describe("who may publish an App with actions closed to outside clients", () => 
       });
       expectStatus(held, 200);
       const { runId } = resultSchema.parse(held.json());
-      const { approvalRequestId } = await t.runOf(runId);
-      if (!approvalRequestId) throw new Error("Missing approval request");
       await exposeRead(false);
       const before = await t.findingRows();
-      expectStatus(
-        await t.call(t.admin.id, "approval_requests.decide", {
-          params: { requestId: approvalRequestId },
-          payload: { decision: "approve" }
-        }),
-        200
-      );
-      await getTestJobs(t.instance).runDue();
-      expect(await t.runOf(runId)).toMatchObject({
-        status: "failed",
-        error: { code: "CONFLICT", reason: "reach_person_only" }
-      });
+      await approveAndExpectRefusal(runId);
       expect(await t.findingRows()).toEqual(before);
     } finally {
       t.state.centralSettings = [];

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createInstanceWorkflows,
@@ -475,9 +475,7 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
     return z.object({ revision: z.number() }).parse(written.json()).revision;
   }
 
-  async function publishOpenAppByKey(app: string, workflow: string) {
-    const open = await putWorkflow(workflow);
-    await publishWorkflow(workflow, open);
+  async function publishAppByKey(app: string, workflow: string) {
     expectStatus(await t.putApp(t.admin.id, app, pagesApp(app, workflow)), 200);
     expectStatus(
       await t.call(t.admin.id, "assets.publish", {
@@ -487,6 +485,12 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
       }),
       200
     );
+  }
+
+  async function publishOpenAppByKey(app: string, workflow: string) {
+    const open = await putWorkflow(workflow);
+    await publishWorkflow(workflow, open);
+    await publishAppByKey(app, workflow);
     return open;
   }
 
@@ -510,6 +514,34 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
       message: expect.stringContaining(app)
     });
     expect(refused.body).not.toContain(workflow);
+  });
+
+  it("treats an invalid published child Workflow as closed at use", async () => {
+    const app = "reach-invalid";
+    const parent = "reach-parent";
+    const child = "invalid-child";
+    await publishWorkflow(child, await putWorkflow(child, NOTE_INPUTS));
+    await publishWorkflow(parent, await putParent(parent, child));
+    await publishAppByKey(app, parent);
+
+    const read = vi.mocked(t.stores.configAssets.getConfigAsset);
+    const original = read.getMockImplementation();
+    if (!original) throw new Error("Missing asset reader");
+    await read.withImplementation(
+      async (input) => {
+        const asset = await original(input);
+        return asset && input.kind === WORKFLOW_ASSET_KIND && input.name === child
+          ? { ...asset, publishedConfig: { name: child, manifest: { id: child, steps: [] } } }
+          : asset;
+      },
+      async () => {
+        const refused = await click(app, "invalid-use");
+        expectStatus(refused, 409);
+        expect(t.refusal(refused).details).toEqual({ reason: "reach_person_only", app });
+        expect(refused.body).not.toContain(child);
+        expect(refused.body).not.toContain(parent);
+      }
+    );
   });
 
   it("refuses the frame's read of an earlier run once the key's App reaches closed data", async () => {
