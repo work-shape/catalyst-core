@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ApiError } from "@work-shape/catalyst-api-client";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,8 +18,9 @@ import { CONDITION_WAIT_MS, required } from "./support/assertions";
 
 // The editor takes the draft as the instance reads it. A discard moves the draft back to the
 // published revision, which is lower than the one the editor holds: the canvas then shows the
-// published steps at once. A read from before a save of its own, kept because the read after it
-// failed, never takes the saved revision back.
+// published steps at once, and what was not saved goes with the draft. A read from before a
+// save of its own, kept because the read after it failed, never takes the saved revision back.
+// A save refused because the draft was discarded meanwhile is made again on the published one.
 
 const WORKFLOW = "bookings";
 type Config = Readonly<Record<string, unknown>>;
@@ -36,13 +38,14 @@ const manifestNamed = (result: string) => ({
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const resultName = (editing: Editing | undefined): unknown => {
+const stepName = (editing: Editing | undefined, id: string): unknown => {
   const steps: unknown = editing?.manifest.steps;
-  const result = Array.isArray(steps)
-    ? steps.find((step): step is Record<string, unknown> => isRecord(step) && step.id === "result")
+  const found = Array.isArray(steps)
+    ? steps.find((step): step is Record<string, unknown> => isRecord(step) && step.id === id)
     : undefined;
-  return result?.name;
+  return found?.name;
 };
+const resultName = (editing: Editing | undefined) => stepName(editing, "result");
 
 /** A draft at revision 3 over the published revision 2, as the instance holds them. */
 function instance() {
@@ -52,6 +55,7 @@ function instance() {
     revision: 3
   };
   let failing = false;
+  const saves: number[] = [];
   const view = () => {
     const manifest = isRecord(draft.config.manifest) ? draft.config.manifest : {};
     return {
@@ -88,6 +92,10 @@ function instance() {
         ),
       validate: () => Promise.resolve([]),
       save: (_workflow, config, expected) => {
+        saves.push(expected);
+        if (expected !== draft.revision) {
+          return Promise.reject(new ApiError(412, "revision conflict", {}));
+        }
         draft = { config, revision: expected + 1 };
         return Promise.resolve({ revision: expected + 1 });
       }
@@ -95,6 +103,8 @@ function instance() {
   };
   return {
     source,
+    /** The revision each save expected. */
+    saves,
     /** Another writer, or the page's own menu, discards the draft. */
     discard: () => {
       draft = { ...published };
@@ -176,6 +186,42 @@ describe("the editor of a Workflow's draft, after a discard", () => {
 
     await settled(() => expect(resultName(editing)).toBe("Result"));
     expect(editing?.changes.steps.size ?? 0).toBe(0);
+  });
+
+  it("drops what was not saved with the discarded draft, and says no conflict", async () => {
+    const held = instance();
+    const queryClient = await mount(held.source);
+    await settled(() => expect(resultName(editing)).toBe("Changed"));
+    await act(async () => required(editing).set("result", { name: "Mine" }));
+    expect(resultName(editing)).toBe("Mine");
+
+    held.discard();
+    await act(async () => queryClient.invalidateQueries());
+
+    await settled(() => expect(resultName(editing)).toBe("Result"));
+    expect(editing?.unsaved.size).toBe(0);
+    expect(editing?.conflicts).toEqual([]);
+    expect(editing?.dropped).toEqual([]);
+  });
+
+  it("saves on the published revision where the draft was discarded behind the page's back", async () => {
+    const held = instance();
+    await mount(held.source);
+    await settled(() => expect(resultName(editing)).toBe("Changed"));
+
+    // Another writer discards; the page has not read it again. The person renames a step
+    // the discard left as it was.
+    held.discard();
+    await act(async () => required(editing).set("start", { name: "Start now" }));
+    await act(async () => required(editing).save());
+
+    await settled(() => expect(editing?.saving).toBe(false));
+    expect(held.saves).toEqual([3, 2]);
+    expect(editing?.error).toBeUndefined();
+    expect(editing?.conflicts).toEqual([]);
+    await settled(() => expect(stepName(editing, "start")).toBe("Start now"));
+    expect(resultName(editing)).toBe("Result");
+    expect(editing?.unsaved.size).toBe(0);
   });
 
   it("keeps what it saved where the read after that save failed", async () => {
