@@ -95,6 +95,9 @@ export const conversationSchema = z.object({
   /** The asset the conversation is about. Missing on a conversation about none. */
   subject: conversationSubjectSchema.optional(),
   recordRef: conversationRecordRefSchema.optional(),
+  /** Resolved for this reader and response only. */
+  recordTitle: z.string().optional(),
+  recordPage: z.string().optional(),
   /** `instance`: its first saves create agents, skills and guardrails for the instance. */
   creationTarget: conversationCreationTargetSchema.optional(),
   /** The project of its workspace it is in; its readers are the project's audience. */
@@ -1251,9 +1254,6 @@ export const runCommandResponseSchema = z.object({
 });
 
 export const conversationListItemSchema = conversationSchema.extend({
-  /** Resolved for this reader and response only. */
-  recordTitle: z.string().optional(),
-  recordPage: z.string().optional(),
   latestMessageAt: timestampSchema.optional(),
   activeRun: activeRunSummarySchema.optional(),
   unread: z.boolean().optional(),

@@ -1,5 +1,6 @@
 import { wakeWorkflowAgentStep } from "./postgres-workflow-agent-wake";
 import { lockAgentRunConversations } from "./postgres-agent-run-locks";
+import { cancelWaitingCalls } from "./postgres-agent-run-cancellation";
 import { lockParentRunsOf, settleEndedAgentRuns } from "./postgres-agent-run-lineage";
 import {
   dispatchConversationFollowUpJob,
@@ -511,6 +512,19 @@ async function insertClaimedAgentRunMessage(
     run.ownerUserId === null ? undefined : asUserId(run.ownerUserId)
   );
   const createdAt = new Date();
+  if (message.role === "assistant" && message.cancelWaitingCalls) {
+    // The final event clears resumeState. Settle the calls and their approvals under this lease first.
+    await cancelWaitingCalls(
+      tx,
+      run,
+      {
+        clientInstanceId: claim.clientInstanceId,
+        runId: claim.runId,
+        requestedAt: createdAt.toISOString()
+      },
+      "record_unavailable"
+    );
+  }
   const [row] = await tx
     .insert(messages)
     .values({

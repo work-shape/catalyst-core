@@ -1,4 +1,4 @@
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { Readable } from "node:stream";
 import {
   apiOperations,
@@ -23,6 +23,7 @@ import {
   withoutAgentPreviewConfig
 } from "@work-shape/catalyst-core";
 import { ConversationWorkflow } from "../conversations/conversation-service";
+import { withRecordOrigin } from "../conversations/record-reader";
 import { RunObservationWorkflow } from "../conversations/run-observation-service";
 import { awaitRunLifecycleAudit } from "../conversations/run-lifecycle-monitor";
 import { FollowUpWorkflow } from "../conversations/follow-up-service";
@@ -77,7 +78,7 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
 
   route(
     apiOperations["conversations.runs.start"],
-    async ({ user, access, context, params, body, request }) => {
+    async ({ user, access, context, params, body, request, reply }) => {
       // The descriptor carries one scope; starting a run needs this second one as well.
       requireRunStartScope(user);
       refuseKeyFollowUp(user, body.followUp);
@@ -105,6 +106,7 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
       if ("followUp" in started) return queuedConversationRunResponseSchema.parse(started);
       return createStartRunResponse(
         request,
+        reply,
         await readCurrentConversation(conversationId, user),
         started,
         user
@@ -114,7 +116,7 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
 
   route(
     apiOperations["conversations.runs.create"],
-    async ({ user, access, context, body, request }) => {
+    async ({ user, access, context, body, request, reply }) => {
       // The descriptor carries one scope; starting a run needs this second one as well.
       requireRunStartScope(user);
       const localizedContext = withRequestLocale(context, options, request, body.locale);
@@ -142,7 +144,7 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
           ...(body.conversation?.projectId ? { projectId: body.conversation.projectId } : {})
         }
       );
-      return createStartRunResponse(request, started.conversation, started, user);
+      return createStartRunResponse(request, reply, started.conversation, started, user);
     }
   );
 
@@ -220,6 +222,7 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
 
   async function createStartRunResponse(
     request: FastifyRequest,
+    reply: FastifyReply,
     conversation: Conversation,
     { userMessage, run, chatInput }: Omit<StartedConversationMessageRun, "runId">,
     user: AuthenticatedUser
@@ -231,11 +234,23 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
       }
     });
     const requestHost = request.headers.host ?? request.hostname;
+    const thread = await runObservation.getThreadSnapshot(conversation.id, user);
+    if (thread.conversation.recordRef) {
+      void reply.header("cache-control", "private, no-store");
+      // Creation already checked the pointer in this request. A replay or later turn reads it anew.
+      thread.conversation = conversation.recordTitle
+        ? {
+            ...thread.conversation,
+            recordTitle: conversation.recordTitle,
+            recordPage: conversation.recordPage
+          }
+        : await withRecordOrigin(options, user, thread.conversation);
+    }
     return startConversationRunResponseSchema.parse({
-      conversation,
+      conversation: thread.conversation.recordRef ? thread.conversation : conversation,
       userMessage: { ...userMessage, metadata: withoutAgentPreviewConfig(userMessage.metadata) },
       run,
-      thread: await runObservation.getThreadSnapshot(conversation.id, user),
+      thread,
       eventsUrl: new URL(eventsUrl, `${request.protocol}://${requestHost}`).toString(),
       ...(chatInput ? { chatInput } : {})
     });

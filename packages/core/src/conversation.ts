@@ -270,6 +270,9 @@ export interface Conversation {
   /** The asset the conversation is about. Missing on a conversation about none. */
   subject?: ConversationSubject;
   readonly recordRef?: ConversationRecordRef;
+  /** Resolved for the current reader only. Never stored on the conversation. */
+  recordTitle?: string;
+  recordPage?: string;
   /** Where its first saves create an agent, skill or guardrail. Missing: the workspace's rule. */
   creationTarget?: ConversationCreationTarget;
   /**
@@ -315,8 +318,6 @@ export interface AddConversationPersonInput {
 export type ConversationShareCandidate = z.infer<typeof conversationShareCandidateSchema>;
 
 export interface ConversationListItem extends Conversation {
-  recordTitle?: string;
-  recordPage?: string;
   latestMessageAt?: ISODateString;
   activeRun?: ActiveRunSummary;
   unread?: boolean;
@@ -423,6 +424,8 @@ export interface AppendAssistantMessageInput {
   conversationId: ConversationId;
   text: string;
   metadata?: JsonObject;
+  /** A refused resume ends its waiting calls in the same transaction as the final answer. */
+  cancelWaitingCalls?: true;
   /** Where the conversation's history starts for this provider: kept after a compaction. */
   providerContinuation?: {
     providerId: string;

@@ -1,6 +1,7 @@
 import {
   FOUND_FILE_KINDS,
   getSubjectUserId,
+  isPersonInOwnSession,
   type AuthenticatedUser,
   type CollaborationWorkspaceId,
   type FoundFile,
@@ -37,6 +38,7 @@ export async function findWorkspaceFiles(
     clientInstanceId: options.clientInstanceId,
     collaborationWorkspaceId: input.collaborationWorkspaceId,
     viewerUserId: getSubjectUserId(input.user),
+    ...(!isPersonInOwnSession(input.user) ? { excludeRecordChats: true } : {}),
     kinds,
     ...(input.text === undefined ? {} : { text: input.text }),
     page: input.page

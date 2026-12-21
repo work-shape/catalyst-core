@@ -15,6 +15,7 @@ import { RunObservationWorkflow } from "../conversations/run-observation-service
 import type { Route } from "../http/route";
 import { conversationReaderOffer } from "../conversations/reader-offer";
 import { requireConversationAccess } from "../conversations/conversation-access";
+import { withRecordOrigin } from "../conversations/record-reader";
 import { createConversationOnce } from "../conversations/create-conversation-once";
 import { searchConversationMessages, shownRecallHit } from "../conversations/conversation-recall";
 import { conversationIdParam, resolveRequestLocale, withRequestLocale } from "./request-context";
@@ -63,25 +64,29 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
     })
   );
 
-  route(apiOperations["conversations.create"], ({ user, access, context, body, request }) => {
-    const command = {
-      title: body.title,
-      collaborationWorkspaceId: body.collaborationWorkspaceId
-        ? asCollaborationWorkspaceId(body.collaborationWorkspaceId)
-        : undefined,
-      ...(body.recordRef ? { recordRef: body.recordRef } : {}),
-      ...(body.subject ? { subject: body.subject } : {}),
-      ...(body.visibility ? { visibility: body.visibility } : {}),
-      ...(body.creationTarget ? { creationTarget: body.creationTarget } : {}),
-      ...(body.projectId ? { projectId: body.projectId } : {})
-    };
-    const callContext = withRequestLocale(context, options, request, body.locale);
-    if (body.checkout) return conversations.createAppCheckout(user, access, callContext, command);
-    const create = () => conversations.createConversation(user, callContext, command);
-    return body.idempotencyKey
-      ? createConversationOnce(options, user, body.idempotencyKey, create, body.recordRef)
-      : create();
-  });
+  route(
+    apiOperations["conversations.create"],
+    ({ user, access, context, body, request, reply }) => {
+      if (body.recordRef) void reply.header("cache-control", "private, no-store");
+      const command = {
+        title: body.title,
+        collaborationWorkspaceId: body.collaborationWorkspaceId
+          ? asCollaborationWorkspaceId(body.collaborationWorkspaceId)
+          : undefined,
+        ...(body.recordRef ? { recordRef: body.recordRef } : {}),
+        ...(body.subject ? { subject: body.subject } : {}),
+        ...(body.visibility ? { visibility: body.visibility } : {}),
+        ...(body.creationTarget ? { creationTarget: body.creationTarget } : {}),
+        ...(body.projectId ? { projectId: body.projectId } : {})
+      };
+      const callContext = withRequestLocale(context, options, request, body.locale);
+      if (body.checkout) return conversations.createAppCheckout(user, access, callContext, command);
+      const create = () => conversations.createConversation(user, callContext, command);
+      return body.idempotencyKey
+        ? createConversationOnce(options, user, body.idempotencyKey, create, body.recordRef)
+        : create();
+    }
+  );
 
   route(apiOperations["conversations.messages.list"], ({ user, params }) =>
     runObservation.listMessages(conversationIdParam(params), user)
@@ -107,9 +112,12 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
     };
   });
 
-  route(apiOperations["conversations.thread.get"], ({ user, params }) =>
-    runObservation.getThreadSnapshot(conversationIdParam(params), user)
-  );
+  route(apiOperations["conversations.thread.get"], async ({ user, params, reply }) => {
+    const thread = await runObservation.getThreadSnapshot(conversationIdParam(params), user);
+    if (!thread.conversation.recordRef) return thread;
+    void reply.header("cache-control", "private, no-store");
+    return { ...thread, conversation: await withRecordOrigin(options, user, thread.conversation) };
+  });
 
   route(apiOperations["conversations.rename"], ({ user, context, params, body }) =>
     conversations.renameConversation(conversationIdParam(params), body.title, user, context)
