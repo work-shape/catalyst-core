@@ -35,7 +35,7 @@ export const callOfPrunedRun = prunedRun(operationRuns.clientInstanceId, callRun
 const heldCall = sql`${operationRuns.clientInstanceId} = ${approvalRequests.clientInstanceId}
   and ${operationRuns.id} = ${approvalRequests.payload}->>'runId'`;
 
-/** Lock the Workflow run of the request or its held call before any decision locks. */
+/** Lock the Workflow run of the request or its held call before the conversation and request rows. */
 export const requestOfPrunedRun = prunedRun(
   approvalRequests.clientInstanceId,
   sql`coalesce(
