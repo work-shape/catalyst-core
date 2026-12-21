@@ -236,7 +236,8 @@ export interface WorkflowEditing {
 /**
  * Editing by hand of the Workflow the page shows. Nothing where the reader may not write it
  * or the source holds no drafts. A draft the agent saves meanwhile is taken as the new base at
- * once: the edits are carried over to it and the canvas draws both.
+ * once: the edits are carried over to it and the canvas draws both. A discarded draft is taken
+ * as the base too, without the edits: what was not saved is discarded with it.
  */
 export function useWorkflowEditing(input: {
   workspaceId: string;
@@ -274,9 +275,10 @@ export function useWorkflowEditing(input: {
     setSaid((before) => (before.has(entry) ? before : new Set([...before, entry])));
   const asked = useRef(0);
 
-  // The draft as last read. A newer read whose revision is lower than the base is a discard:
-  // the draft went back to the published revision. The read a save left behind is not newer,
-  // so it never takes back the revision that save made the base.
+  // The draft as last read. A read that differs from it at a lower revision than the base is
+  // a discard: the draft went back to the published revision. The read a save left behind,
+  // kept where the read after the save failed, does not differ from it, so it never takes
+  // back the revision that save made the base.
   const [seen, setSeen] = useState(definition);
   const latest = definition;
   const discarded =
@@ -285,12 +287,14 @@ export function useWorkflowEditing(input: {
     base !== undefined &&
     latest.revision < base.revision;
   if (latest !== seen) setSeen(latest);
-  // A draft another writer saved or discarded becomes the base; what is not saved is carried
-  // over to it.
-  if (
-    latest !== undefined &&
-    (base === undefined || latest.revision > base.revision || discarded)
-  ) {
+  if (latest !== undefined && discarded) {
+    // What was not saved goes with the discarded draft: the canvas shows the published steps.
+    if (edits.length > 0) setEdits([]);
+    if (conflicts.length > 0) setConflicts([]);
+    if (dropped.length > 0) setDropped([]);
+    setBase(latest);
+  } else if (latest !== undefined && (base === undefined || latest.revision > base.revision)) {
+    // A draft another writer saved becomes the base; what is not saved is carried over to it.
     if (base !== undefined && edits.length > 0) {
       const rebased = rebaseStepEdits({
         base: base.manifest,
@@ -446,7 +450,9 @@ export function useWorkflowEditing(input: {
           const current = live.current;
           if (current.base === undefined) throw failure;
           let next = { base: current.base, edits: current.edits, conflicts: current.conflicts };
-          if (now.revision > current.base.revision) {
+          // Another revision than the base: saved by another writer, or discarded. What the
+          // person asked to save is carried over to it either way.
+          if (now.revision !== current.base.revision) {
             const rebased = rebaseStepEdits({
               baseFiles: workflowFiles(current.base.config),
               latestFiles: workflowFiles(now.config),
