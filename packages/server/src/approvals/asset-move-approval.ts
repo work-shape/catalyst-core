@@ -71,11 +71,13 @@ export function createAssetMoveApprovalHandlers(
 function moveStoresOf(context: ApprovalRequestContext): AssetMoveWriteStores {
   const stores = context.transaction;
   const moveConfigAssets = stores?.configAssets.moveConfigAssets;
+  const listPublishedConfigAssets = stores?.configAssets.listPublishedConfigAssets;
   const listActiveConfigAssets = stores?.configAssets.listActiveConfigAssets;
   if (
     !stores ||
     !moveConfigAssets ||
     !listActiveConfigAssets ||
+    !listPublishedConfigAssets ||
     !stores.audit ||
     !stores.access ||
     !stores.apiAccess ||
@@ -88,6 +90,8 @@ function moveStoresOf(context: ApprovalRequestContext): AssetMoveWriteStores {
   const { configAssets } = stores;
   return {
     configAssets: {
+      getConfigAsset: (input) => configAssets.getConfigAsset(input),
+      listPublishedConfigAssets: (input) => listPublishedConfigAssets.call(configAssets, input),
       moveConfigAssets: (input) => moveConfigAssets.call(configAssets, input),
       listActiveConfigAssets: (input) => listActiveConfigAssets.call(configAssets, input)
     },

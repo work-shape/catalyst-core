@@ -466,7 +466,10 @@ export async function requesterRefusal(
 
 /** The stores a move writes through, in one transaction: the request's decision or its own. */
 export interface AssetMoveWriteStores {
-  configAssets: Pick<ConfigAssetStore, "moveConfigAssets" | "listActiveConfigAssets">;
+  configAssets: Pick<
+    ConfigAssetStore,
+    "moveConfigAssets" | "listActiveConfigAssets" | "getConfigAsset" | "listPublishedConfigAssets"
+  >;
   audit: Pick<AuditEventStore, "recorder">;
   access: Pick<AccessAdministrationStore, "listGrants" | "deleteGrant">;
   apiAccess: Pick<ApiAccessStore, "findServicePrincipalByOwner">;
@@ -628,6 +631,9 @@ export async function writeAssetMove(
   const result = await stores.configAssets.moveConfigAssets({
     clientInstanceId,
     to: plan.to,
+    oneAtATimeKinds: plan.members.flatMap(({ kind }) =>
+      kind.publishOneAtATime ? [kind.kind] : []
+    ),
     assets: plan.members.map(({ record }) => ({
       id: record.id,
       from: plan.from,
@@ -635,6 +641,18 @@ export async function writeAssetMove(
       ...(record.publishedRevisionId ? { publishedRevisionId: record.publishedRevisionId } : {})
     }))
   });
+  // The store checked both revision ids under lock, so the planned publication still matches.
+  for (const { kind, record } of plan.members) {
+    await kind.onMove?.({
+      stores,
+      clientInstanceId,
+      assetId: record.id,
+      name: record.name,
+      from: plan.from,
+      to: plan.to,
+      publishedConfig: record.publishedConfig
+    });
+  }
   // Read again inside the transaction: a grant given since the plan goes as well.
   const leaving = await grantsLeavingWith(stores, clientInstanceId, plan);
   const dropped = [...leaving.onAssets, ...leaving.runAccounts];

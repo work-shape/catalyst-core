@@ -857,6 +857,8 @@ export interface ConfigAssetStore {
     name: string;
     /** Lock publishes of this kind in this instance until the outer transaction ends. */
     oneAtATime?: true;
+    /** Refuse a publish if the owner changed while waiting for the kind's lock. */
+    expectedScope?: AssetScope;
     /** Who published, as the publication names them; absent for a release's own publish. */
     actor?: AuditActor;
     /**
@@ -1189,6 +1191,8 @@ export interface ConfigAssetStore {
   moveConfigAssets(input: {
     clientInstanceId: ClientInstanceId;
     to: AssetScope;
+    /** Take these kinds' publish locks before locking the assets, through the outer commit. */
+    oneAtATimeKinds?: readonly ConfigAssetKind[];
     assets: readonly {
       id: string;
       from: AssetScope;

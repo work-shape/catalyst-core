@@ -45,7 +45,10 @@ export interface ApprovalTransactionStores {
     Partial<
       Pick<
         ConfigAssetStore,
-        "moveConfigAssets" | "listActiveConfigAssets" | "applyConfigAssetMutations"
+        | "moveConfigAssets"
+        | "listActiveConfigAssets"
+        | "listPublishedConfigAssets"
+        | "applyConfigAssetMutations"
       >
     >;
   /** A shared skill change is saved atomically with its approval decision. */
