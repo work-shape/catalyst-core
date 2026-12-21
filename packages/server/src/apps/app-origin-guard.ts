@@ -86,6 +86,8 @@ async function authorizeAppOfOrigin(
     name: asset.name,
     workspaceId: asset.scope.workspaceId
   });
+  // A Connection origin records the revision but not the frame mode. A draft sharing
+  // the published revision therefore gets the published reach check here too.
   if (origin.appRevisionId === asset.publishedRevisionId) {
     const right = authorizePublishedApp(context, resource);
     if (right.allowed) {
