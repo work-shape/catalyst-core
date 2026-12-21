@@ -27,7 +27,10 @@ export interface ModuleRouteContext {
 }
 
 /** The same checked reader as a page read. No Operation calls or page-supplied policy. */
-export type ModuleRecordContext = Omit<ModuleRouteContext, "runOperation">;
+export type ModuleRecordContext = Omit<ModuleRouteContext, "runOperation"> & {
+  /** Pass this to downstream reads so they can stop when the server's deadline expires. */
+  readonly signal: AbortSignal;
+};
 
 export interface ModuleRecord {
   title: string;

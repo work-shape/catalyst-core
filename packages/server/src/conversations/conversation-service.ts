@@ -52,7 +52,7 @@ import {
   workspaceOfConversation,
   type CheckedConversation
 } from "./conversation-access";
-import { recordReader, recordUnavailable } from "./record-reader";
+import { recordOrigin, recordReader, recordUnavailable, withRecordOrigins } from "./record-reader";
 import { assertConversationIdle } from "./conversation-idle";
 import { renameChatConversation } from "./conversation-rename";
 import {
@@ -165,25 +165,7 @@ export class ConversationWorkflow {
     });
     if (!items.some((item) => item.recordRef)) return items;
 
-    const read = recordReader(this.options, user, collaborationWorkspaceId);
-    // One lookup per distinct pointer on this page. Never put resolved data on a stored row.
-    const origins = new Map<string, Pick<ConversationListItem, "recordTitle" | "recordPage">>();
-    const result: ConversationListItem[] = [];
-    for (const item of items) {
-      if (!item.recordRef) {
-        result.push(item);
-        continue;
-      }
-      const key = JSON.stringify(item.recordRef);
-      let origin = origins.get(key);
-      if (!origin) {
-        const record = await read(item.recordRef);
-        origin = record ? { recordTitle: record.title, recordPage: record.page } : {};
-        origins.set(key, origin);
-      }
-      result.push({ ...item, ...origin });
-    }
-    return result;
+    return withRecordOrigins(items, recordReader(this.options, user, collaborationWorkspaceId));
   }
 
   async createConversation(
@@ -205,10 +187,13 @@ export class ConversationWorkflow {
       user,
       command.collaborationWorkspaceId
     );
+    let origin: ReturnType<typeof recordOrigin> | undefined;
     if (command.recordRef) {
       if (command.projectId !== undefined) throw recordConversationPrivateError();
       const read = recordReader(this.options, user, workspace.id);
-      if (!(await read(command.recordRef))) throw recordUnavailable();
+      const record = await read(command.recordRef);
+      if (!record) throw recordUnavailable();
+      origin = recordOrigin(record);
     }
     const project =
       command.projectId === undefined
@@ -262,7 +247,7 @@ export class ConversationWorkflow {
           ...(conversation.projectId ? { projectId: conversation.projectId } : {})
         }
       });
-    return conversation;
+    return origin ? { ...conversation, ...origin } : conversation;
   }
 
   /**

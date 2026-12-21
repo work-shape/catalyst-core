@@ -745,7 +745,7 @@ export async function createClientInstanceExecutionAssembly(
   const platformTools = createPlatformTools({
     readRecordText: async (user, workspaceId, ref) => {
       const read = recordReader(
-        { clientInstanceId, stores: store, modules, authorizer, recordResolvers },
+        { clientInstanceId, stores: store, modules, authorizer, recordResolvers, logger },
         user,
         workspaceId
       );

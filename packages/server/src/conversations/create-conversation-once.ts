@@ -8,6 +8,7 @@ import {
 } from "@work-shape/catalyst-core";
 import type { ChatServerOptions } from "../types";
 import { requireConversationAccess } from "./conversation-access";
+import { withRecordOrigin } from "./record-reader";
 
 /** Reusing a creation key on another record must never reopen the previous chat. */
 export function requireSameRecord(
@@ -37,7 +38,7 @@ const RECLAIM_PENDING_MS = 5 * 60 * 1000;
  * free for the next one.
  */
 export async function createConversationOnce(
-  options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
+  options: ChatServerOptions,
   user: AuthenticatedUser,
   idempotencyKey: string,
   create: () => Promise<Conversation>,
@@ -59,7 +60,7 @@ export async function createConversationOnce(
     if (claim.command.status === "completed" && conversationId) {
       const conversation = await requireConversationAccess(options, conversationId, user);
       requireSameRecord(conversation, recordRef);
-      return conversation;
+      return withRecordOrigin(options, user, conversation);
     }
     if (claim.command.status === "failed" || waited >= WAIT_MS) {
       throw new AppError("CONFLICT", "Conversation create is still pending");

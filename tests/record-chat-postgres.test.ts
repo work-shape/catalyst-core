@@ -1,15 +1,108 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { z } from "zod";
 import { defineCapability } from "@work-shape/catalyst-capability-sdk";
 import {
+  asAgentRunId,
   asClientInstanceId,
   asCollaborationWorkspaceId,
   asConversationId,
   asUserId,
   defineModule
 } from "@work-shape/catalyst-core";
+import { defineTool, toolSuccess } from "@work-shape/catalyst-tool-sdk";
+import { required, waitUntil } from "./support/assertions";
 import { drainRunEvents, injectStartConversationRun } from "./support/chat-server-run-harness";
 import { createTestConfig } from "./support/fixtures";
+import { createToolCallingModel, TOOL_CALLING_MODEL_PROVIDER } from "./support/held-model";
 import { createTestInstance, type TestInstance } from "./support/test-instance";
+
+const recordRef = { module: "documents", type: "order", id: "142" };
+const record = { title: "Restricted title", text: "Restricted data", page: "/orders/142" };
+
+function records(allowed: () => boolean) {
+  return defineCapability({
+    name: "stand-in",
+    modules: [defineModule({ name: "documents" })],
+    create: () => ({
+      recordResolvers: [
+        {
+          module: recordRef.module,
+          type: recordRef.type,
+          resolve(id) {
+            if (!allowed()) throw new Error(record.title);
+            return id === recordRef.id ? record : undefined;
+          }
+        }
+      ]
+    })
+  });
+}
+
+it("denies the confirmed operation when the record is unavailable on resume", async () => {
+  const execute = vi.fn(() => toolSuccess({}));
+  const change = defineTool({
+    name: "demo.change",
+    effect: "changing",
+    permission: { mode: "allow" },
+    description: "Change an item.",
+    inputSchema: z.object({}),
+    execute
+  });
+  const config = createTestConfig({
+    tools: [{ name: change.name, enabled: true }],
+    toolNames: [change.name]
+  });
+  config.modules = { documents: { enabled: true } };
+  config.infrastructure.models = {
+    local: { provider: TOOL_CALLING_MODEL_PROVIDER, model: "local" }
+  };
+  const clientInstanceId = asClientInstanceId(config.clientInstance.id);
+  let allowed = true;
+  const app = await createTestInstance({
+    config,
+    env: {},
+    tools: [change],
+    capabilities: [createToolCallingModel().capability, records(() => allowed)],
+    operations: {
+      centralPolicySettings: () => [{ operation: change.name, value: "confirm" as const }]
+    }
+  });
+  try {
+    const created = await app.call("conversations.create", { payload: { recordRef } });
+    expect(created.statusCode, created.body).toBe(200);
+    const { id } = created.json<{ id: string }>();
+    const { run } = await injectStartConversationRun(app, id, "/tool demo.change {}");
+    const status = async () =>
+      (
+        await app.stores.agentRuns.getAgentRun({
+          clientInstanceId,
+          runId: asAgentRunId(run.id)
+        })
+      )?.status;
+    await waitUntil(async () => (await status()) === "waiting_for_decision", "confirmation");
+    const waiting = required(
+      (await app.stores.operationRuns.list({ clientInstanceId })).find(
+        (call) => call.origin.kind === "agent" && call.origin.agentRunId === run.id
+      )
+    );
+    expect(waiting.status).toBe("pending_confirmation");
+    allowed = false;
+    const decision = await app.call("operations.decide", {
+      params: { runId: waiting.id },
+      payload: { decision: "confirm" }
+    });
+    expect(decision.statusCode, decision.body).toBe(200);
+    await waitUntil(async () => (await status()) === "completed", "refused resume");
+    expect(await app.stores.operationRuns.get({ clientInstanceId, id: waiting.id })).toMatchObject({
+      status: "denied",
+      decision: { mode: "confirmed" },
+      error: { reason: "record_unavailable" }
+    });
+    expect(execute).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
+});
 
 it("keeps a private pointer through subject changes, filters before paging and forgets it on deletion", async () => {
   const config = createTestConfig({
@@ -29,31 +122,12 @@ it("keeps a private pointer through subject changes, filters before paging and f
   });
   config.modules = { documents: { enabled: true } };
   const clientInstanceId = asClientInstanceId(config.clientInstance.id);
-  const recordRef = { module: "documents", type: "order", id: "142" };
-  const record = { title: "Restricted title", text: "Restricted data", page: "/orders/142" };
   let allowed = true;
   const app = await createTestInstance({
     config,
     env: {},
     tools: [],
-    capabilities: [
-      defineCapability({
-        name: "stand-in",
-        modules: [defineModule({ name: "documents" })],
-        create: () => ({
-          recordResolvers: [
-            {
-              module: recordRef.module,
-              type: recordRef.type,
-              resolve(id) {
-                if (!allowed) throw new Error(record.title);
-                return id === recordRef.id ? record : undefined;
-              }
-            }
-          ]
-        })
-      })
-    ]
+    capabilities: [records(() => allowed)]
   });
   const ok = async (call: ReturnType<TestInstance["call"]>) => {
     const response = await call;
@@ -82,6 +156,12 @@ it("keeps a private pointer through subject changes, filters before paging and f
     const conversationId = asConversationId(started.conversation.id);
     const params = { conversationId };
     await drainRunEvents(app, conversationId, started.run.id);
+    const thread = async () => ok(app.call("conversations.thread.get", { params }));
+    const opened = await thread();
+    expect(opened.headers["cache-control"]).toContain("no-store");
+    expect(opened.json()).toMatchObject({
+      conversation: { recordTitle: record.title, recordPage: record.page }
+    });
     const otherRecord = { ...recordRef, id: "143" };
     expect(
       (
@@ -139,6 +219,9 @@ it("keeps a private pointer through subject changes, filters before paging and f
       payload: { ...conversation, recordRef: otherRecord }
     });
     allowed = false;
+    const reopened = (await thread()).json<{ conversation: unknown }>();
+    expect(reopened.conversation).not.toHaveProperty("recordTitle");
+    expect(reopened.conversation).not.toHaveProperty("recordPage");
     const refused = await app.call("conversations.create", { payload: conversation });
     for (const response of [missing, refused]) {
       expect(response.statusCode).toBe(404);

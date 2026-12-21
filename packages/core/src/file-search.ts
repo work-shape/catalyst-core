@@ -37,6 +37,7 @@ export interface FileSearchStore {
     clientInstanceId: ClientInstanceId;
     collaborationWorkspaceId: CollaborationWorkspaceId;
     viewerUserId: string;
+    excludeRecordChats?: boolean;
     kinds: readonly FoundFileKind[];
     text?: string;
     page: StorePage;

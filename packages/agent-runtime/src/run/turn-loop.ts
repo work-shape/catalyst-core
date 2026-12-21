@@ -123,6 +123,7 @@ export class TurnLoop {
       const message = await this.options.conversationHistory.appendAssistantMessage({
         clientInstanceId: context.clientInstanceId,
         conversationId: input.conversationId,
+        ...(input.resume?.state.waiting.length ? { cancelWaitingCalls: true } : {}),
         text:
           context.locale === "de"
             ? "Der Datensatz ist nicht verfügbar."
@@ -234,7 +235,8 @@ export class TurnLoop {
         modelSelection: selection,
         tools: this.modelToolsOf(agent, selection, dataTools.described, runTools),
         compactThresholdTokens,
-        compactionEnabled: compactThresholdTokens !== undefined
+        // Record chats keep no checkpoint across turns. Load the recent window on every model.
+        compactionEnabled: !recordMessage && compactThresholdTokens !== undefined
       };
     };
     const { tools, compactThresholdTokens, compactionEnabled } = modelSetupOf(modelSelection);
@@ -658,7 +660,9 @@ export class TurnLoop {
         on.modelSelection.provider,
         {
           compactionEnabled: on.compactionEnabled,
-          model: on.modelSelection.model,
+          ...(setup.recordMessage
+            ? { withoutCheckpoint: true }
+            : { model: on.modelSelection.model }),
           ...(earlierAttemptsOf ? { earlierAttemptsOf } : {})
         }
       );

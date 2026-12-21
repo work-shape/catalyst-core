@@ -66,6 +66,9 @@ record-specific checks. Only the server supplies the person, workspace and acces
 Look up ownership from the record itself. The chat workspace only identifies where
 the reader is working. Return an instance-relative page path and up to 8,000
 characters of model text. Keep the display title (up to 512 characters) separate.
+Pass `reader.signal` to downstream reads. The server allows two seconds per lookup.
+Lists resolve up to eight distinct records at a time and share a 500 ms deadline
+across the page. A timeout makes the record unavailable for that read.
 
 ```ts
 import type { ModuleRecordResolver } from "@work-shape/catalyst-capability-sdk";
@@ -101,16 +104,20 @@ The pointer travels with the conversation in authorized reads and exports, stays
 in the instance region under chat retention and is cleared on deletion or expiry.
 Keep record contents, titles and addresses out of audit, logs and chat titles.
 
-Creation requires a readable record. Each list request resolves the optional
-`recordTitle` and `recordPage` afresh. A missing record, lost access or disabled
-module leaves the pointer and private history intact but omits both fields.
+Creation requires a readable record. Listing chats or opening a single thread
+resolves the optional `recordTitle` and `recordPage` for the current reader.
+If the record is missing, access is lost or the module is disabled, the server
+omits both fields and keeps the pointer and private history intact.
 On each run or resume the worker checks again. If unavailable it answers directly
 without sending history to the model. Otherwise only the resolver's short text
 goes to the configured chat model as untrusted data. Only enable a module where
-the instance's model routes and regions may receive that data. Earlier replies
-can quote it and remain in the private transcript. Subagent threads inherit the
-private audience only. Scheduled starts use independent chats. Neither inherits a
-pointer or receives an automatic copy of the record.
+the instance's model routes and regions may receive that data.
+
+Losing access does not erase data already copied into the chat. Earlier replies,
+reasoning summaries, tool inputs and results, subagent threads, created files and
+a chat title set by the agent can still reveal record data to the creator.
+Subagent threads inherit the private audience only. Scheduled starts use independent
+chats. Neither inherits a pointer or receives an automatic copy of the record.
 
 ## Configured Tool Shape
 
