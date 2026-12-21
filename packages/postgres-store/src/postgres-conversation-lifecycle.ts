@@ -303,6 +303,7 @@ async function markLockedConversationDeleted(
     .update(conversations)
     .set({
       status: input.status,
+      recordRef: null,
       deletedAt,
       updatedAt: deletedAt
     })

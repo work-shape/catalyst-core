@@ -61,6 +61,13 @@ export function conversationShareRefusal(
   return new AppError(code, message, { ...details, reason }, { exposeMessage: true });
 }
 
+export function recordConversationPrivateError(): AppError {
+  return conversationShareRefusal(
+    "conversation_not_shareable",
+    "A chat about a record stays private in its original workspace"
+  );
+}
+
 /** The refusal of a share or removal that is not the person's own step in their own session. */
 export function shareFirstPartyOnlyError(): AppError {
   return conversationShareRefusal(

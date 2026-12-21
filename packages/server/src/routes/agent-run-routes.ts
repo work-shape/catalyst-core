@@ -133,6 +133,7 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
           collaborationWorkspaceId: body.conversation?.collaborationWorkspaceId
             ? asCollaborationWorkspaceId(body.conversation.collaborationWorkspaceId)
             : undefined,
+          ...(body.conversation?.recordRef ? { recordRef: body.conversation.recordRef } : {}),
           ...(body.conversation?.subject ? { subject: body.conversation.subject } : {}),
           ...(body.conversation?.visibility ? { visibility: body.conversation.visibility } : {}),
           ...(body.conversation?.creationTarget

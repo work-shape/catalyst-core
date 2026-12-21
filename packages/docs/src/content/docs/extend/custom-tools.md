@@ -58,6 +58,60 @@ guardrails and the run, falling back to the page workspace when the resource has
 Retry a change with the same `idempotencyKey` and call Operations in a stable order. Each call's
 key depends on the route, page workspace, page key and position in the handler.
 
+## Private chat about a record
+
+A capability can return `recordResolvers` beside `routes`. Register one resolver per
+declared module and type. Use the same read policy as the page, including any
+record-specific checks. Only the server supplies the person, workspace and access.
+Look up ownership from the record itself. The chat workspace only identifies where
+the reader is working. Return an instance-relative page path and up to 8,000
+characters of model text. Keep the display title (up to 512 characters) separate.
+
+```ts
+import type { ModuleRecordResolver } from "@work-shape/catalyst-capability-sdk";
+
+const resolver: ModuleRecordResolver = {
+  module: "documents",
+  type: "order",
+  async resolve(id, reader) {
+    const row = await readVisibleOrder(id, reader);
+    if (!row) return undefined;
+    return { title: row.title, text: row.summary, page: row.path };
+  }
+};
+
+const recordRef = { module: "documents", type: "order", id: "142" };
+const conversation = await client.conversations.create({
+  body: { collaborationWorkspaceId, recordRef }
+});
+const chats = await client.conversations.list({
+  query: {
+    collaborationWorkspaceId,
+    recordModule: "documents",
+    recordType: "order",
+    recordId: "142"
+  }
+});
+```
+
+The creator alone reads the chat in its original workspace. It cannot move, join
+a project or name other readers. The record pointer is independent of the editable
+asset subject. Use opaque, stable IDs and never reuse one for a different record.
+The pointer travels with the conversation in authorized reads and exports, stays
+in the instance region under chat retention and is cleared on deletion or expiry.
+Keep record contents, titles and addresses out of audit, logs and chat titles.
+
+Creation requires a readable record. Each list request resolves the optional
+`recordTitle` and `recordPage` afresh. A missing record, lost access or disabled
+module leaves the pointer and private history intact but omits both fields.
+On each run or resume the worker checks again. If unavailable it answers directly
+without sending history to the model. Otherwise only the resolver's short text
+goes to the configured chat model as untrusted data. Only enable a module where
+the instance's model routes and regions may receive that data. Earlier replies
+can quote it and remain in the private transcript. Subagent threads inherit the
+private audience only. Scheduled starts use independent chats. Neither inherits a
+pointer or receives an automatic copy of the record.
+
 ## Configured Tool Shape
 
 Use the public tool SDK and product-owned types. Prefer configured tool factories when customer-specific values should live in release config.

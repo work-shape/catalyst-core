@@ -6,6 +6,7 @@ import {
   inProjectAudience,
   isAppError,
   isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
   personalApiKeyIdOf,
   type AuthenticatedIdentity,
   type AuthenticatedUser,
@@ -101,6 +102,12 @@ async function reachOf(
     }
   }
   const userId = getSubjectUserId(user);
+  if (
+    conversation.recordRef &&
+    (!isPersonInOwnSession(user) || conversation.createdByUserId !== userId)
+  ) {
+    throw new AppError("NOT_FOUND", "Conversation is not available");
+  }
   let member: boolean;
   try {
     ({ member } = await requireWorkspaceToWorkIn(

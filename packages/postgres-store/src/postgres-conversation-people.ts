@@ -20,6 +20,7 @@ import {
   conversationHasPeopleError,
   conversationShareRefusal,
   personalConversationPrivateError,
+  recordConversationPrivateError,
   type AddConversationPersonInput,
   type ClientInstanceId,
   type CollaborationWorkspaceId,
@@ -160,6 +161,7 @@ export async function addConversationPerson(
         "FORBIDDEN"
       );
     }
+    if (conversation.recordRef) throw recordConversationPrivateError();
     if (conversation.personalDataAt) throw personalConversationPrivateError();
     if (conversation.projectId !== undefined) {
       throw conversationShareRefusal(

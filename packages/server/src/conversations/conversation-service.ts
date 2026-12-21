@@ -9,6 +9,8 @@ import {
 import {
   AppError,
   personalConversationPrivateError,
+  recordConversationPrivateError,
+  type ConversationRecordRef,
   JobLeaseLostError,
   type ActorAccess,
   type AuthenticatedUser,
@@ -50,6 +52,7 @@ import {
   workspaceOfConversation,
   type CheckedConversation
 } from "./conversation-access";
+import { recordReader, recordUnavailable } from "./record-reader";
 import { assertConversationIdle } from "./conversation-idle";
 import { renameChatConversation } from "./conversation-rename";
 import {
@@ -88,6 +91,7 @@ export interface CreateConversationCommand {
   collaborationWorkspaceId?: CollaborationWorkspaceId;
   /** The asset the conversation is about. Its creator holds the read right on it. */
   subject?: ConversationSubject;
+  recordRef?: ConversationRecordRef;
   /**
    * `instance` where the conversation is started under Studio's scope "Instance": its first
    * saves create agents, skills and guardrails for the instance, where the person may. Set
@@ -121,8 +125,10 @@ export class ConversationWorkflow {
     user: AuthenticatedUser,
     page?: StorePage,
     titleQuery?: string,
-    projectId?: string
+    projectId?: string,
+    recordRef?: ConversationRecordRef
   ): Promise<ConversationListItem[]> {
+    if (recordRef && projectId !== undefined) throw recordConversationPrivateError();
     if (projectId !== undefined) {
       requireProjectsOn(this.options);
       const project = await requireProjectAccess(this.options, user, projectId);
@@ -148,13 +154,36 @@ export class ConversationWorkflow {
       collaborationWorkspaceId = personal.id;
     }
     const { member } = await requireWorkspaceToWorkIn(this.options, user, collaborationWorkspaceId);
-    return this.options.stores.conversations.listConversationsWithActiveRun({
+    const items = await this.options.stores.conversations.listConversationsWithActiveRun({
       clientInstanceId: this.options.clientInstanceId,
       collaborationWorkspaceId,
-      scope: { kind: member ? "viewer" : "author", userId: getSubjectUserId(user) },
+      scope: { kind: member && !recordRef ? "viewer" : "author", userId: getSubjectUserId(user) },
+      ...(recordRef ? { recordRef } : {}),
+      ...(!isPersonInOwnSession(user) ? { excludeRecordChats: true } : {}),
       titleQuery,
       page
     });
+    if (!items.some((item) => item.recordRef)) return items;
+
+    const read = recordReader(this.options, user, collaborationWorkspaceId);
+    // One lookup per distinct pointer on this page. Never put resolved data on a stored row.
+    const origins = new Map<string, Pick<ConversationListItem, "recordTitle" | "recordPage">>();
+    const result: ConversationListItem[] = [];
+    for (const item of items) {
+      if (!item.recordRef) {
+        result.push(item);
+        continue;
+      }
+      const key = JSON.stringify(item.recordRef);
+      let origin = origins.get(key);
+      if (!origin) {
+        const record = await read(item.recordRef);
+        origin = record ? { recordTitle: record.title, recordPage: record.page } : {};
+        origins.set(key, origin);
+      }
+      result.push({ ...item, ...origin });
+    }
+    return result;
   }
 
   async createConversation(
@@ -176,6 +205,11 @@ export class ConversationWorkflow {
       user,
       command.collaborationWorkspaceId
     );
+    if (command.recordRef) {
+      if (command.projectId !== undefined) throw recordConversationPrivateError();
+      const read = recordReader(this.options, user, workspace.id);
+      if (!(await read(command.recordRef))) throw recordUnavailable();
+    }
     const project =
       command.projectId === undefined
         ? undefined
@@ -196,17 +230,20 @@ export class ConversationWorkflow {
       // The transcript of a conversation about an asset holds the asset's definition, and a
       // member of the workspace need not hold the read right on it: it is its creator's alone,
       // as every conversation of a holder of a bundle who is no member is.
-      visibility: project
-        ? project.visibility
-        : (command.subject || command.visibility === "private" || !member) &&
-            workspace.kind !== "personal"
-          ? "private"
-          : workspace.defaultConversationVisibility,
+      visibility: command.recordRef
+        ? "private"
+        : project
+          ? project.visibility
+          : (command.subject || command.visibility === "private" || !member) &&
+              workspace.kind !== "personal"
+            ? "private"
+            : workspace.defaultConversationVisibility,
       title: command.title ?? "New conversation",
       retainedUntil: addDays(
         new Date(),
         this.options.config.retention.conversationDays
       ).toISOString(),
+      ...(command.recordRef ? { recordRef: command.recordRef } : {}),
       ...(command.subject ? { subject: command.subject } : {}),
       ...(command.creationTarget ? { creationTarget: command.creationTarget } : {}),
       ...(project ? { projectId: project.id } : {})
@@ -271,6 +308,7 @@ export class ConversationWorkflow {
     const conversation = await this.requireChatConversationAccess(conversationId, user);
     const current = conversation.projectId ?? null;
     if (current === projectId) return conversation;
+    if (conversation.recordRef) throw recordConversationPrivateError();
     let visibility = conversation.visibility;
     if (projectId !== null) {
       if (conversation.createdByUserId !== getSubjectUserId(user)) {
@@ -563,6 +601,7 @@ export class ConversationWorkflow {
     command: MoveConversationCommand
   ): Promise<Conversation> {
     const conversation = await this.requireChatConversationAccess(conversationId, user);
+    if (conversation.recordRef) throw recordConversationPrivateError();
     // A private chat moves only with its creator, also where it names people (CHAT-SHARE).
     requireCreatorOfPrivateChat(conversation, user);
     if (

@@ -58,6 +58,7 @@ import { createEmptyAttachmentManifest } from "./attachments";
 import { ownDraftAttachments } from "./conversation-access";
 import { checkChatInput } from "./chat-input-check";
 import { monitorRunLifecycle } from "./run-lifecycle-monitor";
+import { requireSameRecord } from "./create-conversation-once";
 import { createConversationTitle } from "./conversation-title";
 import { generateConversationTitleJob } from "../jobs/job-kinds";
 import type { ChatServerOptions } from "../types";
@@ -91,11 +92,13 @@ function newChatOf(
       createdByUserId: getSubjectUserId(user),
       // A new chat names nobody.
       people: [],
-      visibility: project
-        ? conversationVisibilityInProject(project.audience)
-        : workspace.kind !== "personal" && (command.subject || command.visibility === "private")
-          ? "private"
-          : workspace.defaultConversationVisibility
+      visibility: command.recordRef
+        ? "private"
+        : project
+          ? conversationVisibilityInProject(project.audience)
+          : workspace.kind !== "personal" && (command.subject || command.visibility === "private")
+            ? "private"
+            : workspace.defaultConversationVisibility
     }
   };
 }
@@ -746,6 +749,7 @@ export class RunStartWorkflow {
           claim.started.run.conversationId,
           user
         );
+        requireSameRecord(conversation, command.recordRef);
         return {
           conversation,
           ...claim.started
@@ -792,6 +796,7 @@ export class RunStartWorkflow {
       const conversation = await this.conversations.createConversation(user, context, {
         title: command.title ?? createConversationTitle(command.text),
         collaborationWorkspaceId: command.collaborationWorkspaceId,
+        ...(command.recordRef ? { recordRef: command.recordRef } : {}),
         ...(command.subject ? { subject: command.subject } : {}),
         ...(command.visibility ? { visibility: command.visibility } : {}),
         ...(command.creationTarget ? { creationTarget: command.creationTarget } : {}),

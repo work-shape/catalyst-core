@@ -29,6 +29,7 @@ import type {
   ExecutionWorkspaceCleanupStore,
   ManagedArtifactId,
   ModuleSnapshot,
+  ModuleRecordResolver,
   ObjectStorage
 } from "@work-shape/catalyst-core";
 import type {
@@ -126,6 +127,7 @@ export interface ChatServerOptions {
   config: ClientInstanceConfig;
   /** Which modules are on, resolved once by the assembly for the API and every worker. */
   modules: ModuleSnapshot;
+  recordResolvers?: readonly ModuleRecordResolver[];
   /**
    * What the instance runs on, with the checks of its providers. The routes and the scheduled
    * check share this one object. Absent on an API assembled without its providers.

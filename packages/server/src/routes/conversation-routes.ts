@@ -25,20 +25,31 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
   const runObservation = new RunObservationWorkflow(options);
   const people = new ConversationPeopleWorkflow(options);
 
-  route(apiOperations["conversations.list"], ({ user, query, paging }) => {
-    const { collaborationWorkspaceId } = query;
+  route(apiOperations["conversations.list"], async ({ user, query, paging, reply }) => {
+    const { collaborationWorkspaceId, recordModule, recordType, recordId } = query;
+    const recordRef =
+      recordModule && recordType && recordId
+        ? { module: recordModule, type: recordType, id: recordId }
+        : undefined;
+    if (!recordRef && (recordModule || recordType || recordId)) {
+      throw new AppError("BAD_REQUEST", "Supply recordModule, recordType and recordId together");
+    }
     if (collaborationWorkspaceId === "") {
       throw new AppError("BAD_REQUEST", "Missing collaborationWorkspaceId query parameter");
     }
-    return conversations.listConversations(
+    const items = await conversations.listConversations(
       collaborationWorkspaceId === undefined
         ? undefined
         : asCollaborationWorkspaceId(collaborationWorkspaceId),
       user,
       paging,
       query.query,
-      query.projectId
+      query.projectId,
+      recordRef
     );
+    if (items.some((item) => item.recordRef))
+      void reply.header("cache-control", "private, no-store");
+    return items;
   });
 
   // The chats shared with the caller from workspaces they are no member of (CHAT-SHARE-6b):
@@ -58,6 +69,7 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
       collaborationWorkspaceId: body.collaborationWorkspaceId
         ? asCollaborationWorkspaceId(body.collaborationWorkspaceId)
         : undefined,
+      ...(body.recordRef ? { recordRef: body.recordRef } : {}),
       ...(body.subject ? { subject: body.subject } : {}),
       ...(body.visibility ? { visibility: body.visibility } : {}),
       ...(body.creationTarget ? { creationTarget: body.creationTarget } : {}),
@@ -67,7 +79,7 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
     if (body.checkout) return conversations.createAppCheckout(user, access, callContext, command);
     const create = () => conversations.createConversation(user, callContext, command);
     return body.idempotencyKey
-      ? createConversationOnce(options, user, body.idempotencyKey, create)
+      ? createConversationOnce(options, user, body.idempotencyKey, create, body.recordRef)
       : create();
   });
 

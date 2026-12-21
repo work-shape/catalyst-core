@@ -45,6 +45,8 @@ export type ListConversationsInput = {
   collaborationWorkspaceId: Conversation["collaborationWorkspaceId"];
   scope: ConversationListScope;
   titleQuery?: string;
+  recordRef?: Conversation["recordRef"];
+  excludeRecordChats?: boolean;
   projectId?: string;
   page?: StorePage;
 };
@@ -71,6 +73,8 @@ export function listedConversations(db: PostgresConnection, input: ListConversat
     eq(conversations.status, "active"),
     // A subagent's run thread is read through its root, never listed (CR-1).
     eq(conversations.kind, "chat"),
+    input.excludeRecordChats ? isNull(conversations.recordRef) : undefined,
+    input.recordRef ? eq(conversations.recordRef, input.recordRef) : undefined,
     input.titleQuery === undefined
       ? undefined
       : ilike(conversations.title, containsPattern(input.titleQuery)),

@@ -36,7 +36,11 @@ export interface WorkspaceAccess {
  * the user cannot reach is answered as one that does not exist.
  */
 export async function requireWorkspaceAccess(
-  options: Pick<ChatServerOptions, "stores" | "clientInstanceId">,
+  options: Pick<ChatServerOptions, "clientInstanceId"> & {
+    stores: {
+      workspaces: Pick<ChatServerOptions["stores"]["workspaces"], "getWorkspace" | "getMembership">;
+    };
+  },
   user: AuthenticatedUser,
   collaborationWorkspaceId: CollaborationWorkspaceId
 ): Promise<WorkspaceAccess> {
