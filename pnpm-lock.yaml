@@ -564,6 +564,9 @@ importers:
       '@work-shape/catalyst-ui':
         specifier: workspace:*
         version: link:../ui
+      '@work-shape/catalyst-workflow-ui':
+        specifier: workspace:*
+        version: link:../workflow-ui
       ai:
         specifier: 6.0.224
         version: 6.0.224(zod@4.6.7)
@@ -1313,6 +1316,40 @@ importers:
       '@types/node':
         specifier: ^24.13.1
         version: 24.13.1
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.22.4)(typescript@6.0.3)(yaml@2.9.1)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
+  packages/workflow-ui:
+    dependencies:
+      '@work-shape/catalyst-api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@work-shape/catalyst-core':
+        specifier: workspace:*
+        version: link:../core
+      '@work-shape/catalyst-ui':
+        specifier: workspace:*
+        version: link:../ui
+      lucide-react:
+        specifier: ^1.17.0
+        version: 1.17.0(react@19.2.7)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.17
+        version: 19.2.17
+      '@types/react-dom':
+        specifier: ^19.2.3
+        version: 19.2.3(@types/react@19.2.17)
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
+      react-dom:
+        specifier: 19.2.7
+        version: 19.2.7(react@19.2.7)
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.22.4)(typescript@6.0.3)(yaml@2.9.1)

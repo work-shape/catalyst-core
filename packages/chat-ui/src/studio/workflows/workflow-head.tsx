@@ -8,12 +8,13 @@ import {
   TabsLink,
   TabsNav
 } from "@work-shape/catalyst-ui";
+import type { WorkflowStepView } from "@work-shape/catalyst-workflow-ui/internal";
 import { AssetStatus } from "../asset-head";
 import { CopyIdItem } from "../copy-id-item";
 import { useTranslation } from "../../shared/i18n";
 import { workflowWhen } from "./schedule-words";
 import type { WorkflowDraftBarState, WorkflowEdit } from "./workflow-draft";
-import type { WorkflowStepView, WorkflowView } from "./workflow-views";
+import type { WorkflowView } from "./workflow-views";
 import { workflowRightsOn } from "./workflow-model";
 import { WorkflowRemoveDialog, WorkflowRemoveItem } from "./workflow-remove";
 import { useWorkflowShare } from "./workflow-share";

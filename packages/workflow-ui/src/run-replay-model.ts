@@ -1,7 +1,7 @@
 import type { StepTone, TimelineRow } from "@work-shape/catalyst-ui";
-import { formatDuration, formatTime } from "../../shared/locale-format";
-import type { CanvasText } from "./workflow-canvas-model";
+import { formatDuration, formatTime } from "./format";
 import type { WorkflowLoopCounts, WorkflowStepRunView, WorkflowStepView } from "./workflow-views";
+import type { WorkflowText } from "./workflow-text";
 
 // A run played back from its step runs (T31): the moments at which a step began or ended, the
 // run as it stood at each of them, and the bars of a timeline that show which steps and which
@@ -121,7 +121,7 @@ export function timelineRows(
   steps: readonly WorkflowStepView[],
   stepRuns: readonly WorkflowStepRunView[],
   at: number,
-  { t, locale }: CanvasText
+  { t, locale }: WorkflowText
 ): TimelineRow[] {
   const byStep = new Map(
     stepRuns

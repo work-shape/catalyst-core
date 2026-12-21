@@ -1,5 +1,8 @@
 import type { WorkflowLoopCounts } from "@work-shape/catalyst-core";
-import type { WorkflowRunResource, WorkflowStepRunResource } from "../workflow-mapping";
+import type {
+  WorkflowRunResource,
+  WorkflowStepRunResource
+} from "@work-shape/catalyst-workflow-ui/internal";
 
 // Sample runs in the shape of the run view of the contract: one per state a run page shows.
 // A loop over 600 clients is its counts; the step runs of its items are made when a reader

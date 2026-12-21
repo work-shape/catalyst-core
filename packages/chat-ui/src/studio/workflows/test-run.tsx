@@ -1,5 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
+import type {
+  WorkflowStepRunView,
+  WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { instanceSentence, readRefusalDetails } from "../build-area/build-refusals";
 import { workflowAccountRefusal } from "./workflow-publish-rights-model";
 import { useTranslation } from "../../shared/i18n";
@@ -7,7 +11,7 @@ import type { StartRefusalIssue } from "./start-form";
 import { StartDialog, type StartRefusal } from "./start-run";
 import { useLiveOnceSwitches, useWorkflowDraftWrites, workflowWriteRefusal } from "./workflow-data";
 import { editOffered } from "./workflow-model";
-import type { WorkflowStepRunView, WorkflowStepView, WorkflowView } from "./workflow-views";
+import type { WorkflowView } from "./workflow-views";
 import { useWorkflowsHost } from "./workflows-host";
 
 // The test run of a Workflow's draft (ADR-0031): it acts as the reader, bounded by the

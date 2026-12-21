@@ -1,0 +1,4 @@
+/* The classes of this package, for a page that imports `@work-shape/catalyst-ui/styles.css`.
+   The first path is the workspace's, the second the published package's. */
+@source "./**/*.{ts,tsx}";
+@source "../dist/**/*.js";

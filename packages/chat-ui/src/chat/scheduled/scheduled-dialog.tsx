@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { Field, FormDialog, Input, Select, Textarea } from "@work-shape/catalyst-ui";
 import { SCHEDULED_START_MIN_INTERVAL_MINUTES } from "@work-shape/catalyst-core";
+import { zoneInWords } from "@work-shape/catalyst-workflow-ui/internal";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
-import { zoneInWords } from "../../studio/workflows/schedule-words";
 import {
   DEFAULT_SCHEDULE,
   SCHEDULE_PRESETS,

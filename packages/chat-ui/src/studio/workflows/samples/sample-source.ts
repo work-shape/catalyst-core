@@ -1,8 +1,9 @@
 import { workflowStepsDeep } from "@work-shape/catalyst-core";
 import type { Asset } from "@work-shape/catalyst-api-client";
 import { ApiError, type LocaleCode } from "@work-shape/catalyst-api-client";
+import { toWorkflowRun, toWorkflowStepRun } from "@work-shape/catalyst-workflow-ui/internal";
 import { startFormOf } from "../start-form";
-import { toWorkflow, toWorkflowRun, toWorkflowStepRun } from "../workflow-mapping";
+import { toWorkflow } from "../workflow-mapping";
 import type { WorkflowRunsSource, WorkflowsSource } from "../source-shapes";
 import {
   SAMPLE_PRINCIPAL,

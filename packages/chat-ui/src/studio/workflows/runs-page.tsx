@@ -1,5 +1,9 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { Input, LoadError } from "@work-shape/catalyst-ui";
+import type {
+  WorkflowReadProblem,
+  WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { useTranslation } from "../../shared/i18n";
 import { RunsList } from "./runs-list";
 import { useStartRun } from "./start-run";
@@ -8,12 +12,11 @@ import {
   useLiveSteps,
   useWorkflow,
   useWorkflowRuns,
-  type WorkflowReadProblem,
   type WorkflowRunList
 } from "./workflow-data";
 import { WorkflowHead } from "./workflow-head";
 import { runsReadable, startOffered } from "./workflow-model";
-import type { WorkflowStepView, WorkflowView } from "./workflow-views";
+import type { WorkflowView } from "./workflow-views";
 import { WorkflowsFrame, type OpenRoute } from "./workflows-frame";
 import { useWorkflowsHost } from "./workflows-host";
 

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
 import { Banner, Button, ChangeList, ConfirmDialog, DraftHeader } from "@work-shape/catalyst-ui";
+import type { WorkflowStepView } from "@work-shape/catalyst-workflow-ui/internal";
 import type { DraftDecision } from "../build-area/build-data";
 import { useAssetLifecycle } from "../asset-lifecycle";
 import { instanceSentence } from "../build-area/build-refusals";
@@ -26,7 +27,6 @@ import {
 import type {
   WorkflowPublishChangesView,
   WorkflowPublishStoreView,
-  WorkflowStepView,
   WorkflowView
 } from "./workflow-views";
 import { useWorkflowsHost } from "./workflows-host";

@@ -92,6 +92,7 @@ import { workflowRights } from "./workflow-rights";
 import { workflows } from "./workflows";
 import { workspace } from "./workspace";
 import { workspaceBundles } from "./workspace-bundles";
+import { workflowMessages } from "@work-shape/catalyst-workflow-ui/internal";
 
 /**
  * Every message of the interface by locale. Each area file owns its keys, and this list is
@@ -188,6 +189,7 @@ export const translations = combineTranslations(access)
   .and(workflowDraft)
   .and(workflowRights)
   .and(workflows)
+  .and(workflowMessages)
   .and(workspace)
   .and(workspaceBundles).messages;
 

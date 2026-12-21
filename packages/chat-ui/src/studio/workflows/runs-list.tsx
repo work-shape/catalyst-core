@@ -1,14 +1,18 @@
 import { useState } from "react";
 import { Badge, List, ListRow, LoadError, ReadView, SkeletonList } from "@work-shape/catalyst-ui";
+import {
+  doneWithFailedRuns,
+  durationText,
+  type WorkflowRunView
+} from "@work-shape/catalyst-workflow-ui/internal";
+import { TestRunBadge, RunStateBadge } from "./workflow-ui";
 import { pagedRead } from "../paged-read";
 import { formatMomentShortZoned } from "../../shared/locale-format";
 import { useTranslation } from "../../shared/i18n";
 import type { WorkflowRunList } from "./workflow-data";
-import { doneWithFailedRuns, runFailedBecause } from "./workflow-model";
+import { runFailedBecause } from "./workflow-model";
 import { runsListEntries, type RunGroup, type RunPart } from "./run-groups";
-import { TestRunBadge } from "./test-run-badge";
-import type { WorkflowRunView } from "./workflow-views";
-import { RunStateBadge, durationText, routeLink, type OpenRoute } from "./workflows-frame";
+import { routeLink, type OpenRoute } from "./workflows-frame";
 import { personName } from "../../shared/person-name";
 
 /** Who started a run, as a part of a sentence. */

@@ -1,7 +1,12 @@
+import {
+  placedSteps,
+  type WorkflowRunView,
+  type WorkflowStepRunView,
+  type WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { formatMoment } from "../../shared/locale-format";
-import { placedSteps, type CanvasText } from "./workflow-canvas-model";
+import type { TranslationContextValue } from "../../shared/i18n";
 import { failureHappened } from "./workflow-model";
-import type { WorkflowRunView, WorkflowStepRunView, WorkflowStepView } from "./workflow-views";
 
 /**
  * What "Fix with the agent" puts into the composer of the conversation about the Workflow:
@@ -13,7 +18,7 @@ export function fixWithAgentPrompt(
   run: Pick<WorkflowRunView, "createdAt" | "failure">,
   stepRuns: readonly WorkflowStepRunView[],
   steps: readonly WorkflowStepView[] | undefined,
-  { t, locale }: CanvasText
+  { t, locale }: Pick<TranslationContextValue, "locale" | "t">
 ): string {
   const failedStep = stepRuns.find((stepRun) => stepRun.failure !== undefined);
   const failure = failedStep?.failure ?? run.failure ?? { reason: "other" };

@@ -1,11 +1,12 @@
 import { RotateCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, ConfirmDialog } from "@work-shape/catalyst-ui";
+import type { WorkflowRunView, WorkflowStepView } from "@work-shape/catalyst-workflow-ui/internal";
 import { instanceSentence } from "../build-area/build-refusals";
 import { useTranslation } from "../../shared/i18n";
 import { useRerunSteps, useRerunWrite, workflowWriteRefusal } from "./workflow-data";
 import { editOffered } from "./workflow-model";
-import type { WorkflowRunView, WorkflowStepView, WorkflowView } from "./workflow-views";
+import type { WorkflowView } from "./workflow-views";
 import { useWorkflowsHost } from "./workflows-host";
 
 // Re-running an ended run from a chosen step (EW-11): the steps before the chosen one keep the

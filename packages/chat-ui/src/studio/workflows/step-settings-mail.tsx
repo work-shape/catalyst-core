@@ -1,3 +1,4 @@
+import { useWorkflowsHost } from "./workflows-host";
 import { useState, type ReactNode } from "react";
 import {
   Banner,
@@ -18,25 +19,26 @@ import {
   type RecipientItem,
   type TemplatePart
 } from "@work-shape/catalyst-ui";
-import { MarkdownArtifact } from "../../chat/markdown/markdown-text";
-import { useTranslation } from "../../shared/i18n";
 import {
+  fieldKey,
   MAIL_SYSTEM_SENDER,
-  addressOutside,
+  mailBrand,
+  mailFrom,
   mailRecipientsOf,
   mailTextOf,
   mailViewOf,
   previewValue,
-  sampleText,
   valueAt,
   type FieldRefResolver,
-  type MailRecipientField
-} from "./mail-step";
-import { earlierFields, fieldKey, fieldOfKey } from "./mapping-rows";
-import { mailFrom, useMailBrand } from "./step-mail";
+  type MailRecipientField,
+  type WorkflowStepRunView
+} from "@work-shape/catalyst-workflow-ui/internal";
+import { MarkdownArtifact } from "../../chat/markdown/markdown-text";
+import { useTranslation } from "../../shared/i18n";
+import { addressOutside, sampleText } from "./mail-sample";
+import { earlierFields, fieldOfKey } from "./mapping-rows";
 import { fieldWords, isRecord, type KindProps } from "./step-settings-parts";
 import { useWorkflowRun, useWorkflowRuns } from "./workflow-data";
-import type { WorkflowStepRunView } from "./workflow-views";
 import { useRecipientNames } from "./workflows-host";
 
 // The Settings of a Send email step (workflow-canvas 9.4, MAIL-3b): who it is from, whom it
@@ -450,7 +452,7 @@ function MailSettingsFrame({
   sample
 }: PreviewProps & { sample: Sample | undefined }) {
   const { t } = useTranslation();
-  const brand = useMailBrand();
+  const brand = mailBrand(useWorkflowsHost()?.brand);
   const valueOf: Sample = sample ?? (() => undefined);
   const shown = (list: readonly RecipientItem[]): MailPreviewRecipient[] =>
     list.map((item) => ({

@@ -1,12 +1,8 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
-import { Badge, PageHeaderBack, Skeleton, Spinner } from "@work-shape/catalyst-ui";
+import { PageHeaderBack, Skeleton } from "@work-shape/catalyst-ui";
 import { opensHere } from "../apps/app-header";
-import { formatElapsed } from "../../shared/locale-format";
-import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import { workspaceRoutePath } from "../../shared/routes";
 import type { WorkspaceRoute } from "../../shared/workspace-route";
-import type { WorkflowRunStatus } from "./workflow-views";
-import { runStatePresentation } from "./workflow-model";
 
 /** Goes to a route of the interface. */
 export type OpenRoute = (route: WorkspaceRoute) => void;
@@ -109,43 +105,4 @@ export function TitlePlaceholder({ children }: { children: string }) {
       <span className="sr-only">{children}</span>
     </>
   );
-}
-
-/** The state of a run as a badge. A run that is going carries a spinner in place of the dot. */
-export function RunStateBadge({
-  status,
-  stopping = false,
-  withFailedEntries = false
-}: {
-  status: WorkflowRunStatus;
-  /** The reader asked to cancel the run and the instance has not ended it yet. */
-  stopping?: boolean;
-  /** Entries of the run's loops failed: a run that ended `done` reads as a warning. */
-  withFailedEntries?: boolean;
-}) {
-  const { t } = useTranslation();
-  const state = runStatePresentation(status, stopping, withFailedEntries);
-  return state.spins ? (
-    <Badge tone={state.tone} size="sm" leading={<Spinner size="sm" />}>
-      {t(state.label)}
-    </Badge>
-  ) : (
-    <Badge tone={state.tone} size="sm" dot>
-      {t(state.label)}
-    </Badge>
-  );
-}
-
-/** How long something took, or has taken so far while it has not ended. */
-export function durationText(
-  moments: { startedAt?: string; finishedAt?: string },
-  now: Date,
-  { locale, t }: Pick<TranslationContextValue, "locale" | "t">
-): string | undefined {
-  if (moments.startedAt === undefined) {
-    return undefined;
-  }
-  return moments.finishedAt === undefined
-    ? t("workflows.run.soFar", { duration: formatElapsed(moments.startedAt, now, locale) })
-    : formatElapsed(moments.startedAt, new Date(moments.finishedAt), locale);
 }

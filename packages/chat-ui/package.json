@@ -106,6 +106,7 @@
     "@work-shape/catalyst-config-schema": "workspace:*",
     "@work-shape/catalyst-core": "workspace:*",
     "@work-shape/catalyst-ui": "workspace:*",
+    "@work-shape/catalyst-workflow-ui": "workspace:*",
     "ai": "6.0.224",
     "echarts": "6.1.0",
     "exceljs": "4.4.0",

@@ -13,6 +13,7 @@ import {
 } from "@work-shape/catalyst-api-client";
 import type { FollowUpSource } from "../conversation/use-follow-up-queue";
 import type { ThemeInputs } from "@work-shape/catalyst-ui/theme";
+import type { InstanceTimeZone } from "@work-shape/catalyst-workflow-ui/internal";
 import { type ControlPlaneModel } from "../../admin/control-plane/control-plane-model";
 import { type CollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
 import type { ChatShellAdministration } from "../../shared/page-definition";
@@ -21,11 +22,7 @@ import type { WorkspaceRoute } from "../../shared/workspace-route";
 import { type AgentListStatus } from "../../studio/agents/agents-model";
 import type { BuildWorkspace } from "../../shared/build-rights";
 import { type AppRights } from "../../studio/apps/app-model";
-import {
-  type InstanceTimeZone,
-  type WorkflowRights,
-  type WorkflowsAccess
-} from "../../studio/workflows/workflow-model";
+import { type WorkflowRights, type WorkflowsAccess } from "../../studio/workflows/workflow-model";
 import { type ApprovalRevisionHost } from "../approvals/approval-revision-host";
 import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
 import type { SendBlock } from "../assistant/send-block";

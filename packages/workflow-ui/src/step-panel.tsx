@@ -7,7 +7,6 @@ import {
   DisclosureContent,
   DisclosureTrigger,
   IconTile,
-  InlineError,
   KeyValue,
   KeyValueList,
   RegistryIcon,
@@ -22,37 +21,49 @@ import {
   type FlowGraphGroup,
   type FlowGraphNode
 } from "@work-shape/catalyst-ui";
-import { formatMoment } from "../../shared/locale-format";
-import { useTranslation } from "../../shared/i18n";
 import { FailureBanner } from "./failure-banner";
+import { formatMoment } from "./format";
 import { recipientsLine } from "./recipient-names";
-import type { LiveOnceControl } from "./test-run";
-import { StepPin, type StepPinControl } from "./step-pin";
-import { StepRerun, type StepRerunControl } from "./step-rerun";
+import { RunStateBadge, durationText } from "./run-badges";
 import { StepDatasets } from "./step-datasets";
-import { StepFiles } from "./step-files";
 import { MailStepDescription, MailStepRun } from "./step-mail";
 import { simulatedCall, stepDatasets, stepOutputRows } from "./step-output";
-import { countsLine } from "./workflow-canvas-model";
-import { useStepTranscript } from "./workflow-data";
+import { countsLine } from "./workflow-graph";
 import { stepConnection, stepFallbackSentence } from "./workflow-model";
+import { useWorkflowUi, type WorkflowText } from "./workflow-text";
 import type {
   WorkflowDatasetView,
   WorkflowLoopCounts,
   WorkflowOutputPreview,
   WorkflowStepRunView,
   WorkflowStepSource,
-  WorkflowStepTranscriptView,
   WorkflowStepView
 } from "./workflow-views";
-import { RunStateBadge, durationText } from "./workflows-frame";
-import { useRecipientNames } from "./workflows-host";
 
 /** How many lines of what a step returned are shown. */
 const OUTPUT_PREVIEW_LINES = 40;
 
 /** The views of a step's panel. */
 export type StepPanelTab = "what" | "settings" | "run" | "entries";
+
+/** The run an output was taken from, and the way to it where the page has one. */
+interface EarlierRun {
+  runId: string;
+  open?: (() => void) | undefined;
+}
+
+/**
+ * What an editor adds to a step's panel, such as pinning its output or running again from it.
+ * A page that only shows a run adds nothing.
+ */
+export interface StepExtras {
+  /** On "What it does", below the description. */
+  what?: ReactNode;
+  /** On "This run", between how the step went and the run its output was taken from. */
+  run?: ReactNode;
+  /** On "This run", above what the step returned. */
+  output?: ReactNode;
+}
 
 /** What a run says about the step the panel is about. */
 export interface StepPanelRun {
@@ -64,12 +75,10 @@ export interface StepPanelRun {
   countsEnded?: boolean;
   /** The loop that runs once for each entry of what the step returned, and how many those are. */
   passesOn?: { count: number; step: string };
-  /** In a test run, on a step that changes something: "Run live once" for the next test run. */
-  liveOnce?: LiveOnceControl;
   /** In a test run, on a step that ended with a pinned output: the run that output is from. */
-  pinnedFrom?: { runId: string; open(): void };
+  pinnedFrom?: EarlierRun;
   /** In a re-run from a chosen step, on a step before it: the run its output is from (EW-11). */
-  reusedFrom?: { runId: string; open(): void };
+  reusedFrom?: EarlierRun;
   /** The run's datasets: what an output names that an earlier step wrote. */
   runDatasets?: readonly WorkflowDatasetView[];
   now: Date;
@@ -101,7 +110,7 @@ function prettyJson(text: string): string {
 
 /** What a step returned, as text: the start of it, set out in lines. */
 function OutputText({ output, label }: { output: WorkflowOutputPreview; label: string }) {
-  const { t } = useTranslation();
+  const { t } = useWorkflowUi();
   return (
     <CodeBlock
       label={label}
@@ -115,7 +124,7 @@ function OutputText({ output, label }: { output: WorkflowOutputPreview; label: s
 
 /** The output as text behind a fold, below what the panel made of it. */
 function OutputDetails({ output }: { output: WorkflowOutputPreview }) {
-  const { t } = useTranslation();
+  const { t } = useWorkflowUi();
   return (
     <Disclosure>
       <DisclosureTrigger>{t("workflows.technicalDetails")}</DisclosureTrigger>
@@ -140,7 +149,7 @@ function OutputPreview({
   /** The records of the datasets the step and the run wrote. */
   datasets: readonly WorkflowDatasetView[];
 }) {
-  const { locale, t } = useTranslation();
+  const { locale, t } = useWorkflowUi();
   const named = stepDatasets(output, datasets);
   if (named.length > 0) {
     return (
@@ -210,8 +219,7 @@ export function StepPanel({
   onOpenChild,
   settings,
   actions,
-  pin,
-  rerun,
+  extras,
   onClose
 }: {
   step: WorkflowStepView;
@@ -235,13 +243,10 @@ export function StepPanel({
   settings?: { content: ReactNode; footer: ReactNode; editing: boolean };
   /** What can be done to the step, such as its "…" menu, for a reader who may write it. */
   actions?: ReactNode;
-  /** The reader's pin on the step's output for their test runs, where it is offered (EW-10). */
-  pin?: StepPinControl | undefined;
-  /** On an ended run: "Run again from here", or why the run is not re-run from the step (EW-11). */
-  rerun?: StepRerunControl | undefined;
+  extras?: StepExtras | undefined;
   onClose(): void;
 }) {
-  const { t } = useTranslation();
+  const { t } = useWorkflowUi();
   const tabs = stepPanelTabs(run, settings !== undefined);
   const shown = tabs.includes(tab) ? tab : "what";
   const labels: Record<StepPanelTab, string> = {
@@ -288,16 +293,14 @@ export function StepPanel({
           ) : (
             <MailStepDescription stepId={step.id} mail={step.mail} draft={settings !== undefined} />
           )}
-          {run === undefined && pin !== undefined ? <StepPin control={pin} /> : null}
-          {rerun === undefined ? null : <StepRerun control={rerun} />}
+          {extras?.what}
         </>
       ) : shown === "run" && run !== undefined ? (
         <StepRunDetails
           step={step}
           account={account}
           run={run}
-          pin={pin}
-          rerun={rerun}
+          extras={extras}
           transcript={transcript}
           onOpenChild={onOpenChild}
         />
@@ -308,10 +311,7 @@ export function StepPanel({
   );
 }
 
-function sourceWords(
-  source: WorkflowStepSource,
-  t: ReturnType<typeof useTranslation>["t"]
-): string {
+function sourceWords(source: WorkflowStepSource, t: WorkflowText["t"]): string {
   switch (source.from) {
     case "run_input":
       return t("workflows.step.sourceInput");
@@ -332,8 +332,7 @@ function StepDescription({
   summary: string | undefined;
   onOpenChild: (() => void) | undefined;
 }) {
-  const { locale, t } = useTranslation();
-  const recipientNames = useRecipientNames();
+  const { locale, t, recipients: recipientNames } = useWorkflowUi();
   const recipients =
     step.kind === "notify" ? recipientsLine(step.to, recipientNames, { t, locale }) : undefined;
   // A Notify node's line names its recipients, which the panel lists in a row of their own.
@@ -467,20 +466,18 @@ function StepRunDetails({
   step,
   account,
   run,
-  pin,
-  rerun,
+  extras,
   transcript,
   onOpenChild
 }: {
   step: WorkflowStepView;
   account: string | undefined;
   run: StepPanelRun;
-  pin: StepPinControl | undefined;
-  rerun: StepRerunControl | undefined;
+  extras: StepExtras | undefined;
   transcript: ReactNode;
   onOpenChild: (() => void) | undefined;
 }) {
-  const translation = useTranslation();
+  const translation = useWorkflowUi();
   const { locale, t } = translation;
   const { stepRun, counts } = run;
   if (stepRun === undefined) {
@@ -490,7 +487,7 @@ function StepRunDetails({
       <>
         <p>{countsLine(counts, translation, run.countsEnded) || t("workflows.panel.notReached")}</p>
         <p className="text-caption text-muted-foreground">{t("workflows.panel.perEntry")}</p>
-        {run.liveOnce === undefined ? null : <LiveOnce control={run.liveOnce} />}
+        {extras?.run}
       </>
     );
   }
@@ -561,16 +558,10 @@ function StepRunDetails({
         />
       ) : null}
       {stepRun.publishedWouldAsk === "approval" ? <PublishedAsksApproval /> : null}
-      {run.liveOnce === undefined ? null : <LiveOnce control={run.liveOnce} />}
+      {extras?.run}
       {run.pinnedFrom === undefined ? null : <PinnedFrom from={run.pinnedFrom} />}
       {run.reusedFrom === undefined ? null : <PinnedFrom from={run.reusedFrom} reused />}
-      {rerun === undefined ? null : <StepRerun control={rerun} />}
-      {pin === undefined ? null : (
-        <StepPin
-          control={pin}
-          sameAsRun={pin.pinned !== undefined && pin.pinned.runId === run.pinnedFrom?.runId}
-        />
-      )}
+      {extras?.output}
       {step.mail !== undefined ? (
         <MailStepRun mail={step.mail} stepRun={stepRun} />
       ) : stepRun.target === "dry_run" ? (
@@ -592,83 +583,11 @@ function StepRunDetails({
 }
 
 /**
- * The transcript of an agent step's run, as `workflows.get_step_transcript` answers it for a
- * reader with run-data access: who said what, and the tools the agent called.
- */
-export function StepTranscriptView({ transcript }: { transcript: WorkflowStepTranscriptView }) {
-  const { t } = useTranslation();
-  const code = transcript.messages
-    .map((message) => {
-      const speaker = t(
-        message.role === "user"
-          ? "workflows.panel.agentInput"
-          : message.role === "tool"
-            ? "workflows.panel.agentToolResult"
-            : "workflows.panel.agentSpeaker"
-      );
-      const work = (message.toolCalls ?? [])
-        .map((call) =>
-          call.input === undefined
-            ? call.toolName
-            : `${call.toolName} ${JSON.stringify(call.input)}`
-        )
-        .join("\n");
-      return `${speaker}: ${message.text}${work ? `\n${work}` : ""}`;
-    })
-    .join("\n\n");
-  return (
-    <Disclosure defaultOpen>
-      <DisclosureTrigger>{t("workflows.panel.agentTranscript")}</DisclosureTrigger>
-      <DisclosureContent>
-        <CodeBlock
-          label={t("workflows.panel.agentTranscript")}
-          code={code}
-          lineNumbers={false}
-          maxLines={OUTPUT_PREVIEW_LINES}
-        />
-        {transcript.truncated ? (
-          <p className="text-caption text-muted-foreground">
-            {t("workflows.panel.agentTranscriptTruncated")}
-          </p>
-        ) : null}
-      </DisclosureContent>
-    </Disclosure>
-  );
-}
-
-/** Reads an agent step's transcript while its panel is open. Nothing for a reader without it. */
-export function StepTranscript({
-  runId,
-  stepRunId,
-  following
-}: {
-  runId: string;
-  stepRunId: string;
-  following: boolean;
-}) {
-  const transcript = useStepTranscript({ runId, stepRunId, following });
-  if (transcript === undefined) return null;
-  return (
-    <>
-      {transcript.files?.length ? (
-        <StepFiles
-          runId={runId}
-          stepRunId={stepRunId}
-          files={transcript.files}
-          truncated={transcript.filesTruncated === true}
-        />
-      ) : null}
-      <StepTranscriptView transcript={transcript} />
-    </>
-  );
-}
-
-/**
  * Says that the test passed where a run of the published revision would stop and ask for an
  * approval: the tester's own start was the confirmation, and a published run has nobody there.
  */
 function PublishedAsksApproval() {
-  const { t } = useTranslation();
+  const { t } = useWorkflowUi();
   return (
     <Banner tone="warning" layout="inline" data-published-asks="approval">
       {t("workflows.run.publishedAsksApproval")}
@@ -678,7 +597,7 @@ function PublishedAsksApproval() {
 
 /** What a simulated step would have done, in sentences: nothing of it was changed. */
 function SimulatedOutput({ output }: { output: WorkflowOutputPreview | undefined }) {
-  const { t } = useTranslation();
+  const { t } = useWorkflowUi();
   const call = simulatedCall(output);
   return (
     <section data-simulated="" className="grid min-w-0 gap-2">
@@ -713,58 +632,22 @@ function SimulatedOutput({ output }: { output: WorkflowOutputPreview | undefined
  * On a step that ended with the output of an earlier run instead of running: a pinned output
  * of a test run, or the output a re-run from a later step reused. That it did, and the run.
  */
-function PinnedFrom({
-  from,
-  reused = false
-}: {
-  from: { runId: string; open(): void };
-  reused?: boolean;
-}) {
-  const { t } = useTranslation();
+function PinnedFrom({ from, reused = false }: { from: EarlierRun; reused?: boolean }) {
+  const { t } = useWorkflowUi();
   return (
     <Banner
       tone="info"
       layout="inline"
       {...(reused ? { "data-reused-from": from.runId } : { "data-pinned-from": from.runId })}
       action={
-        <Button variant="outline" size="sm" onClick={from.open}>
-          {t(reused ? "workflows.rerun.openOriginal" : "workflows.pin.openRun")}
-        </Button>
+        from.open === undefined ? undefined : (
+          <Button variant="outline" size="sm" onClick={from.open}>
+            {t(reused ? "workflows.rerun.openOriginal" : "workflows.pin.openRun")}
+          </Button>
+        )
       }
     >
       {t(reused ? "workflows.rerun.reused" : "workflows.pin.used")}
     </Banner>
-  );
-}
-
-/** "Run live once" for a step of a test run: the step runs for real in the reader's next one. */
-function LiveOnce({ control }: { control: LiveOnceControl }) {
-  const { locale, t } = useTranslation();
-  const offered = control.state === "off" || control.state === "busy" || control.state === "used";
-  return (
-    <section data-live-once={control.state} className="grid justify-items-start gap-2">
-      {control.state === "set" ? <p className="text-body">{t("workflows.liveOnce.done")}</p> : null}
-      {control.used === undefined ? null : (
-        <p className="text-body">
-          {t("workflows.liveOnce.used", { time: formatMoment(control.used.at, locale) })}
-        </p>
-      )}
-      {offered ? (
-        <>
-          <p className="text-caption text-muted-foreground">{t("workflows.liveOnce.hint")}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            loading={control.state === "busy"}
-            onClick={control.switchOn}
-          >
-            {t(
-              control.used === undefined ? "workflows.liveOnce.button" : "workflows.liveOnce.again"
-            )}
-          </Button>
-        </>
-      ) : null}
-      {control.error === undefined ? null : <InlineError>{control.error}</InlineError>}
-    </section>
   );
 }

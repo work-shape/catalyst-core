@@ -7,6 +7,7 @@
 
 /* Tailwind, the theme tokens and the default theme come with the shared UI library. */
 @import "@work-shape/catalyst-ui/styles.css";
+@import "@work-shape/catalyst-workflow-ui/styles.css";
 @import "@univerjs/preset-sheets-core/lib/index.css" layer(univer);
 /* The interface's own typeface, served with it, so every machine shows the same text. The
    browser loads only the character sets a page uses. */
