@@ -204,24 +204,17 @@ export function createContinuation(options: {
       previousRunId: run.id,
       number: (run.continuation?.number ?? 1) + 1
     };
-    // A run opened before the starter was kept reads it once more from its first history's
-    // start call, while that call is kept, and its successors keep it from now on.
-    const starterRunId =
-      run.starterRunId ??
-      (run.parentRunId === undefined
-        ? await workflowRunStarter(run, {
-            clientInstanceId,
-            stores: tx,
-            definitions: options.definitions
-          })
-        : undefined);
     const origin = {
       trigger: run.trigger,
       startedBy: run.startedBy,
       correlationId: run.correlationId,
-      // The Operation Run of the first history's start stays with it (its id is unique); the
-      // run whose call started it goes on with every history, so the reach walk finds it.
-      ...(starterRunId === undefined ? {} : { starterRunId }),
+      // Only the first history owns the unique Operation Run id. Keep its starter on
+      // every successor, including one continuing a history opened by an older release.
+      ...(await workflowRunStarter(run, {
+        clientInstanceId,
+        stores: tx,
+        definitions: options.definitions
+      })),
       ...(run.runKey === undefined ? {} : { runKey: run.runKey }),
       ...(run.startedFrom === undefined ? {} : { startedFrom: run.startedFrom }),
       labels: run.labels ?? {},

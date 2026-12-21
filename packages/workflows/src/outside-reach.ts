@@ -583,34 +583,51 @@ export async function workflowRunOfOrigin(
   return undefined;
 }
 
-/** The parent, the run whose step or agent started this run, or the App that started it. */
-async function resolveRunStarter(
-  run: Pick<WorkflowRun, "id" | "starterRunId" | "parentRunId" | "operationRunId" | "continuation">,
-  deps: StartReachDeps
-): Promise<
-  { kind: "run"; runId: WorkflowRunId } | Extract<WorkflowStarter, { kind: "app" }> | undefined
-> {
+type RunStarter = { kind: "run"; runId: WorkflowRunId } | Extract<WorkflowStarter, { kind: "app" }>;
+type StarterHistory = Pick<
+  WorkflowRun,
+  "id" | "starterRunId" | "starterApp" | "parentRunId" | "operationRunId" | "continuation"
+>;
+
+function recordedStarter(run: StarterHistory): RunStarter | undefined {
+  if (run.starterApp) {
+    return { kind: "app", app: run.starterApp.name, revisionId: run.starterApp.revisionId };
+  }
   const runId = run.starterRunId ?? run.parentRunId;
-  if (runId !== undefined) return { kind: "run", runId };
-  // Only the first history keeps the Operation Run of the start. It also tells us the
-  // starting run for histories opened before starterRunId was recorded.
+  return runId === undefined ? undefined : { kind: "run", runId };
+}
+
+/**
+ * Each history keeps the run or App revision that started it. Older continuations may
+ * have it only on their first history. Only that history names the original Operation
+ * Run, a fallback for starts that predate the recorded starter while the call survives.
+ */
+async function resolveRunStarter(
+  run: StarterHistory,
+  deps: StartReachDeps
+): Promise<RunStarter | undefined> {
+  const recorded = recordedStarter(run);
+  if (recorded) return recorded;
   let operationRunId = run.operationRunId;
   const first = run.continuation?.rootRunId;
-  if (operationRunId === undefined && first !== undefined && first !== run.id) {
+  if (first !== undefined && first !== run.id) {
     const history = await deps.stores.workflowRuns.readRun({
       clientInstanceId: deps.clientInstanceId,
       id: first
     });
-    if (history?.starterRunId !== undefined) return { kind: "run", runId: history.starterRunId };
-    operationRunId = history?.operationRunId;
+    if (history) {
+      const starter = recordedStarter(history);
+      if (starter) return starter;
+      operationRunId ??= history.operationRunId;
+    }
   }
   if (operationRunId === undefined) return undefined;
   const call = await deps.stores.operationRuns.get({
     clientInstanceId: deps.clientInstanceId,
     id: operationRunId
   });
-  // Once the Operation Run is pruned, the walk ends here as before. A person could
-  // have started this run, so a missing call alone cannot close its reach.
+  // A pruned legacy call with no recorded starter is indistinguishable from a
+  // person's start.
   if (!call) return undefined;
   const { origin } = call;
   if (origin.kind === "app")
@@ -619,13 +636,17 @@ async function resolveRunStarter(
   return starter === undefined ? undefined : { kind: "run", runId: starter };
 }
 
-/** The starting run id to carry forward when continuing as a new history. */
+/** Carry the resolved starter forward. A child already carries its parent separately. */
 export async function workflowRunStarter(
-  run: Parameters<typeof resolveRunStarter>[0],
+  run: StarterHistory,
   deps: StartReachDeps
-): Promise<WorkflowRunId | undefined> {
+): Promise<Pick<WorkflowRun, "starterRunId" | "starterApp">> {
+  if (run.parentRunId !== undefined) return {};
   const starter = await resolveRunStarter(run, deps);
-  return starter?.kind === "run" ? starter.runId : undefined;
+  if (!starter) return {};
+  return starter.kind === "run"
+    ? { starterRunId: starter.runId }
+    : { starterApp: { name: starter.app, revisionId: starter.revisionId } };
 }
 
 const manifestOfConfigSchema = z.object({ manifest: z.unknown() });
@@ -682,17 +703,7 @@ export type WorkflowStarter =
   | { kind: "run"; runId: string; child?: boolean; test?: boolean }
   | {
       kind: "continuation";
-      run: Pick<
-        WorkflowRun,
-        | "id"
-        | "rootRunId"
-        | "mode"
-        | "trigger"
-        | "starterRunId"
-        | "parentRunId"
-        | "operationRunId"
-        | "continuation"
-      >;
+      run: StarterHistory & Pick<WorkflowRun, "rootRunId" | "mode" | "trigger">;
     }
   | { kind: "app"; app?: string; revisionId: string; test?: boolean; outside?: boolean }
   | { kind: "person"; test?: boolean }
@@ -712,8 +723,10 @@ export type WorkflowStarter =
  *    reach, and that of every run above them, is open to outside clients: such a run may hand
  *    it what it read from a Connection kept from outside clients, for it to copy into a Data
  *    Store an outside Workflow reads. An App action can hand it data the same way, so the
- *    App revision that started it or any run above it must also be open. The started
- *    Workflow's own reach must be open except in a test.
+ *    App revision that started it or any run above it must also be open. Each history
+ *    keeps that revision even after age or conversation cleanup deletes the Operation Run.
+ *    A Page without an App name counts as closed. The started Workflow's own reach must
+ *    be open except in a test.
  *
  * A run or a definition that cannot be read counts as closed: the rule never guesses open. A
  * refusal names no Connection: the starter may not be one who may read them.
