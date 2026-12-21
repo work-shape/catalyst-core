@@ -330,12 +330,24 @@ export function createRunOpening(options: {
     const test = mode === "test" ? { test: true } : {};
     // A test run from outside is the person's test, its steps held to the key: no start from
     // outside, which needs the trigger `outside`.
-    const starter: WorkflowStarter =
-      input.outside === true && mode !== "test"
-        ? { kind: "outside", ...(starterRunId === undefined ? {} : { runId: starterRunId }) }
-        : starterRunId !== undefined
+    const outside = input.outside === true && mode !== "test";
+    let starter: WorkflowStarter;
+    if (input.callOrigin?.kind === "app") {
+      starter = {
+        kind: "app",
+        app: input.callOrigin.appName,
+        revisionId: input.callOrigin.appRevisionId,
+        outside,
+        ...test
+      };
+    } else if (outside) {
+      starter = { kind: "outside", runId: starterRunId };
+    } else {
+      starter =
+        starterRunId !== undefined
           ? { kind: "run", runId: starterRunId, ...test }
           : { kind: "person", ...test };
+    }
     const prepared = await options.prepareStart(revision, input.input, starter);
     const scripts = await codeStepIssues(revision, options.stepFiles);
     if (scripts.length > 0) throw workflowStepFilesRefusal(revision.manifest.id, scripts);

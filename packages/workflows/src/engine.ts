@@ -74,6 +74,7 @@ import {
   type WorkflowLimitCeilings,
   type WorkflowRunLimits
 } from "./limits";
+import type { AppReachReader } from "./outside-reach";
 import type { WorkflowOperationCalls } from "./operation-step";
 import { createBlockEnds } from "./run-blocks";
 import { principalActor } from "./run-identity";
@@ -127,6 +128,8 @@ export interface WorkflowEngineOptions {
   stores: PlatformStores;
   /** Where the published definition of a Workflow is read when a run is started. */
   definitions: WorkflowDefinitionSource;
+  /** Without a reader an App cannot start a revision a credential published. */
+  appReach?: AppReachReader;
   /**
    * The keys of the Secret Store: a Workflow's webhook secret is kept there. Without them the
    * instance has no webhooks.
@@ -870,7 +873,8 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     stores,
     operationCalls,
     limits,
-    definitions
+    definitions,
+    appReach: options.appReach
   });
 
   const { openRun, startByHand } = createRunOpening({
