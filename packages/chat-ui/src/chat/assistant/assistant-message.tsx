@@ -114,10 +114,7 @@ function ApprovalDecisionMessage() {
   }
 
   return (
-    <MessagePrimitive.Root
-      className="mx-auto -mt-4 w-full max-w-5xl px-1 last:mb-8"
-      data-role="system"
-    >
+    <MessagePrimitive.Root className="mx-auto -mt-4 w-full max-w-5xl last:mb-8" data-role="system">
       <ApprovalDecisionLine decision={decision} showSummary={decision.ambiguous} />
     </MessagePrimitive.Root>
   );
@@ -139,7 +136,7 @@ function PrivatePartLineMessage() {
   const privatePart = usePrivatePart();
   if (!privatePart) return null;
   return (
-    <MessagePrimitive.Root className="mx-auto w-full max-w-5xl px-1 pt-5" data-role="system">
+    <MessagePrimitive.Root className="mx-auto w-full max-w-5xl pt-5" data-role="system">
       <PrivatePartLine shown={privatePart} />
     </MessagePrimitive.Root>
   );
@@ -287,7 +284,7 @@ function AssistantMessage({
     >
       {contextCompacted ? (
         <div
-          className="mb-3 flex items-center gap-2 px-1 text-sm text-muted-foreground"
+          className="mb-3 flex items-center gap-2 text-sm text-muted-foreground"
           data-testid="context-compaction-notice"
         >
           <ListRestart size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -295,14 +292,11 @@ function AssistantMessage({
         </div>
       ) : null}
       {privatePart?.show === "shared" ? (
-        <PrivatePartLine shown={privatePart} className="px-1 pt-5" />
+        <PrivatePartLine shown={privatePart} className="pt-5" />
       ) : null}
       <PrivatePartFrame shown={framed ? privatePart : undefined} running={messageRunning}>
         <div
-          className={cn(
-            "min-w-0 rounded-md px-1 pb-1 text-sm leading-6",
-            privatePart ? "pt-2" : "pt-5"
-          )}
+          className={cn("min-w-0 rounded-md pb-1 text-sm leading-6", privatePart ? "pt-2" : "pt-5")}
         >
           <SubagentCallsContext.Provider value={subagentCalls}>
             <CopyFenceWritingProvider value={messageRunning}>
@@ -349,7 +343,7 @@ function AssistantMessage({
         </div>
       </PrivatePartFrame>
       {modelFallback && !messageRunning ? (
-        <p className="px-1 text-caption text-muted-foreground" data-testid="model-fallback-line">
+        <p className="text-caption text-muted-foreground" data-testid="model-fallback-line">
           {t(
             modelFallback.reason === "rate_limit"
               ? "modelFallbackRateLimit"
@@ -719,7 +713,7 @@ function UserMessage() {
       <MessageAttachments />
       {hasContent ? (
         <>
-          <div className="chat-user-message-bubble max-w-[min(42rem,88%)] rounded-2xl rounded-tr-md bg-secondary px-4 py-2.5 text-sm leading-6 text-foreground [overflow-wrap:anywhere]">
+          <div className="chat-user-message-bubble max-w-[min(42rem,88%)] rounded-2xl rounded-tr-md bg-secondary px-4 py-2.5 text-reading text-foreground [overflow-wrap:anywhere]">
             <CollapsibleUserContent>
               <MessagePrimitive.Parts
                 components={{ Text: UserTextPart, File: FilePart, Image: ImagePart }}

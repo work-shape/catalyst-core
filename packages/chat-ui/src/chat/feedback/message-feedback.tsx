@@ -93,7 +93,7 @@ function FeedbackLine({ state, own }: { state: MessageFeedbackState; own: OwnFee
   const [failure, setFailure] = useState<TranslationKey | undefined>(undefined);
   const handled = own.state === "handled";
   return (
-    <div className="grid max-w-3xl gap-2 px-1" data-testid="message-feedback-line">
+    <div className="grid max-w-3xl gap-2" data-testid="message-feedback-line">
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
         <span className="inline-flex items-center gap-1.5" data-feedback-state={own.state}>
           {handled ? <Check className="size-3.5" aria-hidden="true" /> : null}

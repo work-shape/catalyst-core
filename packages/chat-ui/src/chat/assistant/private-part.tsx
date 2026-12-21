@@ -79,7 +79,7 @@ export function PrivatePartFrame({
       >
         {t("chatShare.privateOnlyYou")}
       </Banner>
-      <div className="px-3">{children}</div>
+      <div className="px-4">{children}</div>
       {shown.last && !running ? <PrivatePartDecision partId={shown.partId} /> : null}
     </Card>
   );

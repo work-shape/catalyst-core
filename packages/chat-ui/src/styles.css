@@ -8,6 +8,9 @@
 /* Tailwind, the theme tokens and the default theme come with the shared UI library. */
 @import "@work-shape/catalyst-ui/styles.css";
 @import "@univerjs/preset-sheets-core/lib/index.css" layer(univer);
+/* The interface's own typeface, served with it, so every machine shows the same text. The
+   browser loads only the character sets a page uses. */
+@import "@fontsource-variable/inter";
 
 @source "./**/*.{ts,tsx}";
 /* Published packages carry the compiled components instead of a second copy of their source.
@@ -33,6 +36,7 @@
   body {
     @apply m-0 bg-background text-foreground antialiased;
     font-family:
+      "Inter Variable",
       Inter,
       ui-sans-serif,
       system-ui,
@@ -51,7 +55,7 @@
 
 @layer components {
   .chat-markdown {
-    @apply min-w-0 text-sm leading-6 text-inherit;
+    @apply min-w-0 text-reading text-inherit;
     /* A long string without a break, such as a hash or an address, wraps instead of running
        under what stands beside the conversation. */
     overflow-wrap: anywhere;
@@ -68,7 +72,7 @@
   }
 
   .artifact-markdown {
-    @apply mx-auto w-full max-w-4xl;
+    @apply mx-auto w-full max-w-4xl text-sm leading-6;
   }
 
   /* Reserves room for the floating Resources panel by shifting the thread
@@ -170,6 +174,10 @@
   .chat-work-timeline > .chat-tool-work + .chat-assistant-text,
   .chat-work-timeline > .chat-tool-work + .chat-tool-work {
     margin-top: 0 !important;
+  }
+
+  .chat-work-timeline .chat-markdown {
+    @apply text-sm leading-6;
   }
 
   .chat-work-timeline .chat-markdown > :first-child {
@@ -285,6 +293,60 @@
 
 :is(.chat-tool-part, .chat-message-block) + .chat-assistant-text:not(.chat-work-timeline *) {
   margin-top: var(--chat-block-gap);
+}
+
+/* A wrapped line of a list item starts under the item's text, not under its bullet. The
+   renderer sets its lists and headings with utilities, so these rules stand outside the
+   layers too. */
+.chat-markdown [data-streamdown="unordered-list"],
+.chat-markdown [data-streamdown="ordered-list"] {
+  padding-left: calc(var(--spacing) * 5.5);
+  list-style-position: outside;
+}
+
+.chat-markdown [data-streamdown="ordered-list"] {
+  padding-left: calc(var(--spacing) * 7);
+}
+
+/* A message reads as conversation, not as a document: a heading is barely larger than the text
+   and stands out by its weight and the space above it. A Markdown file keeps the renderer's
+   sizes. */
+.chat-markdown:not(.artifact-markdown) {
+  & > :is(p, ul, ol, blockquote):not(:last-child) {
+    margin-bottom: calc(var(--spacing) * 3);
+  }
+
+  & [data-streamdown="list-item"] {
+    padding-block: 0;
+  }
+
+  & [data-streamdown="list-item"] + [data-streamdown="list-item"],
+  & [data-streamdown="list-item"] > :is(ul, ol) {
+    margin-top: var(--spacing);
+  }
+
+  & [data-streamdown^="heading-"] {
+    font-size: var(--text-reading);
+    line-height: var(--text-reading--line-height);
+  }
+
+  & [data-streamdown="heading-1"] {
+    font-size: var(--text-title);
+    line-height: var(--text-title--line-height);
+  }
+
+  & [data-streamdown="heading-2"] {
+    font-size: var(--text-title-sm);
+    line-height: var(--text-title-sm--line-height);
+  }
+
+  & > [data-streamdown^="heading-"]:not(:first-child) {
+    margin-top: calc(var(--spacing) * 6);
+  }
+
+  & > [data-streamdown^="heading-"]:not(:last-child) {
+    margin-bottom: calc(var(--spacing) * 1.5);
+  }
 }
 
 .chat-markdown [data-streamdown="code-block-body"] pre code > span {

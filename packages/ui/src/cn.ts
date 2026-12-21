@@ -24,6 +24,7 @@ const mergeClasses = extendTailwindMerge({
         "heading",
         "label",
         "body",
+        "reading",
         "caption",
         "micro",
         "code"

@@ -30,7 +30,7 @@ export const uiGuardHints: Record<UiGuardCategory, string> = {
     "Use the library's Dialog, Picker, DropdownMenu or Tabs; they own these roles and their keyboard handling.",
   palette: "Use a theme token (for example text-success-soft-foreground), not a palette colour.",
   hex: "Use a theme token. Only packages/ui/src/theme and mail HTML in packages/mail may hold colour values.",
-  "font-size": "Use one of the nine type styles (text-title … text-code), not an arbitrary size.",
+  "font-size": "Use one of the ten type styles (text-title … text-code), not an arbitrary size.",
   radius: "Use rounded-sm, -md, -lg, -xl or -full, not an arbitrary radius.",
   scrollbar:
     "Style no scrollbar: the base rule in packages/ui/src/styles.css gives every scroll area the one scrollbar. Only the library hides one.",

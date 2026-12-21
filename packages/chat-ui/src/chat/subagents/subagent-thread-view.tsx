@@ -130,7 +130,7 @@ function ReadOnlyThread({
               scrollToBottomOnRunStart={false}
               className="chat-thread-inset relative flex min-h-0 flex-col overflow-y-auto overflow-x-hidden"
             >
-              <div className="mx-auto flex w-full max-w-[52rem] flex-1 flex-col px-5 pt-(--thread-start,5rem) pb-12">
+              <div className="mx-auto flex w-full max-w-(--layout-thread) flex-1 flex-col px-5 pt-(--thread-start,5rem) pb-12">
                 {head}
                 {loading ? (
                   <p

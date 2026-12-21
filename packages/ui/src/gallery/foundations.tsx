@@ -14,6 +14,7 @@ const typeStyles = [
   { name: "heading", className: "text-heading" },
   { name: "label", className: "text-label" },
   { name: "body", className: "text-body" },
+  { name: "reading", className: "text-reading" },
   { name: "caption", className: "text-caption" },
   { name: "micro", className: "text-micro uppercase" },
   { name: "code", className: "font-mono text-code" }

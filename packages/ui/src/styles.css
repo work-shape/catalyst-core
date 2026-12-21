@@ -114,7 +114,8 @@
   --spacing-control-md: 2.25rem;
   --spacing-control-lg: 2.5rem;
 
-  /* The nine type styles. Feature code uses these names and sets no font size. */
+  /* The ten type styles. Feature code uses these names and sets no font size. `reading` is
+     the text of a conversation: replies, messages and the field they are written in. */
   --text-title-lg: 1.375rem;
   --text-title-lg--line-height: 1.75rem;
   --text-title-lg--font-weight: 600;
@@ -133,6 +134,9 @@
   --text-body: 0.875rem;
   --text-body--line-height: 1.25rem;
   --text-body--font-weight: 400;
+  --text-reading: 0.9375rem;
+  --text-reading--line-height: 1.5rem;
+  --text-reading--font-weight: 400;
   --text-caption: 0.75rem;
   --text-caption--line-height: 1rem;
   --text-caption--font-weight: 400;
@@ -181,6 +185,9 @@
   --layout-content-narrow: 44rem;
   --layout-content: 64rem;
   --layout-split-min: 23.75rem;
+  /* The conversation's column with its gutters: 42.5rem of text, about 90 characters a line.
+     Messages, cards and the composer all fill it, so they share their left and right edges. */
+  --layout-thread: 45rem;
   /* How tall a message field grows before its text scrolls: 10 lines of body text on a wide
      window and 6 on a phone, plus the field's own padding above and below the text. */
   --layout-composer-max: calc(1.5rem * 10 + 0.625rem);
