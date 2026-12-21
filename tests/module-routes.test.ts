@@ -18,6 +18,7 @@ import { createTestInstance, getTestRuntime } from "./support/test-instance";
 const contract = {
   module: "documents",
   path: "records/lookup",
+  effect: "reading",
   input: z.object({ userId: z.string() }),
   output: z.object({ userId: z.string(), workspaceId: z.string().min(1) })
 } as const;
@@ -73,6 +74,9 @@ async function start(
     fetchImpl: (url, init) => {
       const request = new Request(url, init);
       expect(request.credentials).toBe("include");
+      const path = new URL(request.url).pathname;
+      const route = routes.find((candidate) => moduleRoutePath(candidate) === path);
+      if (route) expect(request.headers.has("idempotency-key")).toBe(route.effect === "changing");
       request.headers.set("x-user-id", "forged");
       return runtime.fetch(request);
     }
@@ -86,11 +90,9 @@ async function start(
         body: JSON.stringify(body)
       })
     );
-  const runs = () =>
-    instance.stores.operationRuns.list({
-      clientInstanceId: asClientInstanceId(config.clientInstance.id)
-    });
-  return { instance, client, workspaceId, userId, post, runs };
+  const clientInstanceId = asClientInstanceId(config.clientInstance.id);
+  const runs = () => instance.stores.operationRuns.list({ clientInstanceId });
+  return { instance, clientInstanceId, client, workspaceId, userId, post, runs };
 }
 
 describe("module routes", () => {
@@ -105,7 +107,9 @@ describe("module routes", () => {
       payload: { externalUserId: "embedded", displayLabel: "Embedded", roles: ["superadmin"] }
     });
     const { chatSessionToken } = issued.json<{ chatSessionToken: string }>();
-    expect((await post(body, { authorization: `Bearer ${chatSessionToken}` })).status).toBe(403);
+    const embedded = { authorization: `Bearer ${chatSessionToken}` };
+    expect((await post(body, embedded)).status).toBe(403);
+    expect((await post({ workspaceId, input: {} }, embedded)).status).toBe(403);
     const other = (await instance.call("workspaces.ensure_personal", {}, "member")).json<{
       id: string;
     }>();
@@ -117,7 +121,65 @@ describe("module routes", () => {
     expect(handle).toHaveBeenCalledOnce();
   });
 
-  it("keeps the authenticated identity across a read and a registered write and records only the write", async () => {
+  it.each(["deny", "approval"] as const)(
+    "applies the target workspace's %s policy just like a direct call",
+    async (value) => {
+      const update = defineModuleRoute(
+        {
+          ...contract,
+          effect: "changing",
+          input: z.object({ collaborationWorkspaceId: z.string(), name: z.string() }),
+          output: z.object({ status: z.string() })
+        },
+        (change, { runOperation }) => runOperation("workspaces.update", change)
+      );
+      const { instance, clientInstanceId, client, workspaceId, runs } = await start([update]);
+      const target = completedOutput(await client.workspaces.create({ body: { name: "Team" } }));
+      await instance.stores.centralPolicySettings.set({
+        clientInstanceId,
+        operation: "workspaces.update",
+        workspaceId: target.id,
+        value,
+        at: new Date().toISOString()
+      });
+      const params = { collaborationWorkspaceId: target.id };
+      const body = { name: "Renamed" };
+      const direct = () => client.workspaces.update({ params, body });
+      const page = () =>
+        client.callModuleRoute(update, { workspaceId, input: { ...params, ...body } });
+      for (const call of [direct, page]) {
+        if (value === "deny") {
+          await expect(call()).rejects.toMatchObject({ status: 403, code: "POLICY_DENIED" });
+        } else {
+          await expect(call()).resolves.toMatchObject({ status: "pending_approval" });
+        }
+      }
+      const expected = {
+        workspaceId: target.id,
+        status: value === "deny" ? "denied" : "pending_approval"
+      };
+      expect((await runs()).filter((run) => run.operation === "workspaces.update")).toMatchObject([
+        expected,
+        expected
+      ]);
+    }
+  );
+
+  it("refuses a changing Operation on a reading route", async () => {
+    const route = defineModuleRoute(contract, async (value, context) => {
+      await context.runOperation("workspaces.create", { name: "Team" });
+      return lookup.handle(value, context);
+    });
+    const { client, workspaceId, runs } = await start([route]);
+    const before = await runs();
+    await expect(client.callModuleRoute(contract, { workspaceId, input })).rejects.toMatchObject({
+      status: 403,
+      code: "FORBIDDEN"
+    });
+    expect(await runs()).toEqual(before);
+  });
+
+  it("records two identical writes as the caller and replays both on retry", async () => {
     const operation: OperationDefinition = {
       name: "fixture.save",
       auth: "user",
@@ -130,8 +192,9 @@ describe("module routes", () => {
       timeoutMs: 1000,
       execute: async (_input, { actor, workspaceId }) => ({ userId: actor.id, workspaceId })
     };
-    const save = { ...contract, path: "records/save" };
+    const save = { ...contract, path: "records/save", effect: "changing" } as const;
     const write = defineModuleRoute(save, async (value, { runOperation }) => {
+      await runOperation(operation.name, value);
       const result = await runOperation(operation.name, value);
       if (result.status !== "done") throw new Error("Write did not finish");
       return contract.output.parse(result.output);
@@ -146,20 +209,23 @@ describe("module routes", () => {
     expect(await runs()).toEqual(before);
     const request = { workspaceId, input, idempotencyKey: "save-once" };
     expect(await client.callModuleRoute(save, request)).toEqual(read);
+    const saved = {
+      workspaceId,
+      actor: { id: userId },
+      origin: { kind: "user" },
+      status: "done"
+    };
+    const writes = async () => (await runs()).filter((run) => run.operation === operation.name);
+    const recorded = await writes();
+    expect(recorded).toMatchObject([saved, saved]);
     expect(await client.callModuleRoute(save, request)).toEqual(read);
-    expect(await runs()).toContainEqual(
-      expect.objectContaining({
-        operation: operation.name,
-        workspaceId,
-        actor: expect.objectContaining({ id: userId }),
-        origin: { kind: "user" },
-        status: "done"
-      })
-    );
+    expect(await writes()).toEqual(recorded);
     const other = completedOutput(await client.workspaces.create({ body: { name: "Team" } }));
-    await expect(
-      client.callModuleRoute(save, { ...request, workspaceId: other.id })
-    ).rejects.toMatchObject({ status: 409, code: "IDEMPOTENCY_KEY_REUSED" });
+    expect(await client.callModuleRoute(save, { ...request, workspaceId: other.id })).toEqual({
+      userId,
+      workspaceId: other.id
+    });
+    expect(await writes()).toHaveLength(4);
   });
 
   it("leaves no route when off and keeps instance contracts out of OpenAPI", async () => {

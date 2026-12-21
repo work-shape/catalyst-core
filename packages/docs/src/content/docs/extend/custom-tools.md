@@ -23,6 +23,7 @@ import { z } from "zod";
 export const record = {
   module: "documents",
   path: "records/lookup",
+  effect: "reading",
   input: z.object({ id: z.string() }),
   output: z.object({ title: z.string() })
 } as const;
@@ -41,10 +42,21 @@ const { title } = await client.callModuleRoute(record, { workspaceId, input: { i
 
 The client uses its current session. Catalyst serves JSON POST requests at
 `/api/v1/m/documents/records/lookup` only while the module is on. Paths use literal segments.
-The server checks the person's own session and workspace access before calling the handler.
-Use the verified context for record checks. A page read leaves no Operation Run. For writes,
-call `await context.runOperation(name, input)` and handle its status, including pending approval.
-The Operation checks the caller's rights again. Module contracts stay out of public OpenAPI.
+The server checks the person's own session before validating input and checks workspace access
+before calling the handler. Use the verified context for record checks. Module contracts stay
+out of public OpenAPI.
+
+Set `effect: "reading"` for a lookup. It uses the read rate limit, sends no idempotency key and
+cannot call changing Operations. A plain page read leaves no Operation Run.
+
+Set `effect: "changing"` for writes. Call `await context.runOperation(name, input)` and handle
+its status, including pending approval. Choose Operation names in server code. Never build them
+from page input, since a missing name can reveal whether a resource exists. Pass record ids in
+the input. The Operation checks rights again and uses the resource's workspace for policy,
+guardrails and the run, falling back to the page workspace when the resource has none.
+
+Retry a change with the same `idempotencyKey` and call Operations in a stable order. Each call's
+key depends on the route, page workspace, page key and position in the handler.
 
 ## Configured Tool Shape
 

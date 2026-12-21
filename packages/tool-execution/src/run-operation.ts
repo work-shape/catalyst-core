@@ -172,7 +172,7 @@ export async function runOperation(
   const frozen: OperationCall = {
     ...call,
     input,
-    workspaceId: operationWorkspace(call, resource)
+    workspaceId: operationWorkspace(call, resource) ?? runtime.fallbackWorkspaceId
   };
   // The hash is kept and shown with the run, so it is never taken over a secret of the input.
   const withoutSecrets = definition.inputWithoutSecrets?.(input);
