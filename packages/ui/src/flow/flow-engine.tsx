@@ -11,6 +11,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -196,6 +197,22 @@ function Engine({
   );
 
   const moving = insertPoints?.mode === "move";
+  // Escape ends a move wherever the focus is: the menu that started it has closed by then, so
+  // the focus is mostly outside the canvas. A dialog keeps its own Escape.
+  const cancelMove = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    if (event.target instanceof Element && event.target.closest("dialog[open], [role='dialog']")) {
+      return;
+    }
+    event.preventDefault();
+    insertPoints?.onCancel?.();
+  });
+  useEffect(() => {
+    if (!moving) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => cancelMove(event);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [moving]);
   const room = insertPoints === undefined ? undefined : moving ? "target" : "point";
   const layout = useMemo(
     () => layoutFlow({ graph, direction, sizes, collapsed, room }),
@@ -565,11 +582,8 @@ function Engine({
           keyboardRef.current = false;
         }}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && moving && !event.defaultPrevented) {
-            event.preventDefault();
-            insertPoints?.onCancel?.();
-            return;
-          }
+          // A move ends on Escape through the document, above.
+          if (moving) return;
           if (event.key === "Escape" && selectedId !== undefined && !event.defaultPrevented) {
             onSelect?.(undefined);
             nodeElement(rootRef.current, selectedId)?.focus({ preventScroll: true });

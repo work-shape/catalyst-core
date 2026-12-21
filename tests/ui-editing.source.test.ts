@@ -305,6 +305,38 @@ describe("insert points on the canvas", () => {
     });
     expect(cancelled).toBe(1);
   });
+
+  // The step's menu starts the move and closes: the focus is outside the canvas then.
+  it("ends a move on Escape with the focus outside the canvas, but not in a dialog", async () => {
+    let cancelled = 0;
+    await renderCanvas({
+      insertPoints: {
+        mode: "move",
+        label: (place) => place.kind,
+        onPress: () => {},
+        onCancel: () => cancelled++
+      }
+    });
+    const escape = (target: EventTarget) =>
+      act(() => {
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+        );
+      });
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const field = document.createElement("input");
+    dialog.append(field);
+    document.body.append(dialog);
+    try {
+      escape(field);
+      expect(cancelled).toBe(0);
+      escape(document.body);
+      expect(cancelled).toBe(1);
+    } finally {
+      dialog.remove();
+    }
+  });
 });
 
 describe("where insert points stand", () => {
