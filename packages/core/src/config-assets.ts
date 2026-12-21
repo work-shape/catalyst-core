@@ -1118,6 +1118,11 @@ export interface ConfigAssetStore {
     expectedAssetId?: string;
     expectedAvailability?: AgentAvailability | null;
     /**
+     * The owner the change was checked at. Given, the store throws `CONFLICT` with the reason
+     * `asset_owner_changed` where the agent moved to another owner by now.
+     */
+    expectedScope?: AssetScope;
+    /**
      * Given, the store throws `CONFLICT` unless the agent still awaits its first publish. Every
      * save of an availability clears that mark, an unchanged one too, so an admin's explicit
      * "nowhere" wins over a later approval.

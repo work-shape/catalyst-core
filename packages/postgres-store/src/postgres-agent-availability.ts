@@ -1,9 +1,15 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { AppError, type AgentAvailability, type ConfigAssetStore } from "@work-shape/catalyst-core";
+import {
+  AppError,
+  assetScopesEqual,
+  type AgentAvailability,
+  type ConfigAssetStore
+} from "@work-shape/catalyst-core";
 import { findConfigAssetRow } from "./postgres-config-asset-operations";
 import { requireDefaultsKept } from "./postgres-default-agents";
 import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
+import { mapAssetScope } from "./rows";
 import {
   configAssetAvailability,
   configAssets,
@@ -133,6 +139,9 @@ async function setAgentAvailability(
     if (input.expectedAssetId !== undefined && input.expectedAssetId !== asset.id) {
       throw availabilityConflict(input.agentName, "asset_replaced", input.kind);
     }
+    if (input.expectedScope && !assetScopesEqual(mapAssetScope(asset), input.expectedScope)) {
+      throw availabilityConflict(input.agentName, "asset_owner_changed", input.kind);
+    }
     if (input.expectAwaitingFirstPublish) {
       const [marked] = await tx
         .select({ awaiting: configAssetAvailability.awaitingFirstPublish })
@@ -244,14 +253,16 @@ async function setAgentAvailability(
 /** The refusal of an availability change that was decided against what is no longer stored. */
 function availabilityConflict(
   agentName: string,
-  reason: "asset_replaced" | "availability_changed",
+  reason: "asset_replaced" | "asset_owner_changed" | "availability_changed",
   kind = "agent"
 ): AppError {
   return new AppError(
     "CONFLICT",
     reason === "asset_replaced"
       ? `Config ${kind} '${agentName}' is another asset than the one this change was made for`
-      : `The availability of config ${kind} '${agentName}' changed since it was read`,
+      : reason === "asset_owner_changed"
+        ? `Config ${kind} '${agentName}' moved to another owner since this change was checked`
+        : `The availability of config ${kind} '${agentName}' changed since it was read`,
     { kind, name: agentName, reason }
   );
 }

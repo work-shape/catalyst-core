@@ -140,7 +140,10 @@ async function offerInOwnWorkspace(
     clientInstanceId,
     agentName: target.name,
     kind: "agent",
-    ...(target.asset ? { expectedAssetId: target.asset.id } : {}),
+    // The asset and owner its publish was checked at: a move meanwhile refuses the offering.
+    ...(target.asset
+      ? { expectedAssetId: target.asset.id, expectedScope: target.asset.scope }
+      : {}),
     ...(expectedRevision === undefined ? {} : { expectedRevision }),
     expectedAvailability: current ?? null,
     expectAwaitingFirstPublish: true,
