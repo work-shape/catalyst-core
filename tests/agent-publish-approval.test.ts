@@ -177,6 +177,26 @@ function sneakAfterCheck(
   };
 }
 
+/**
+ * A move of the agent to the instance that lands once, after its first publish read the owner
+ * and before it offers the agent there: the race an admin could make by hand.
+ */
+function moveAfterCheck(t: AccessInstance, name: string, workspaceId: CollaborationWorkspaceId) {
+  const workspaces = t.stores.workspaces;
+  const read = workspaces.getWorkspace.bind(workspaces);
+  let moved = false;
+  workspaces.getWorkspace = async (...args) => {
+    if (!moved && new Error().stack?.includes("publishFirstVersion")) {
+      moved = true;
+      await t.expectOk(t.admin.id, "assets.move", {
+        params: { kind: "agent", name },
+        payload: { workspaceId, to: { kind: "instance" } }
+      });
+    }
+    return read(...args);
+  };
+}
+
 async function join(t: AccessInstance, user: UserRecord, workspaceId: CollaborationWorkspaceId) {
   await t.stores.workspaces.addMembership({
     clientInstanceId,
@@ -546,6 +566,25 @@ describe("publishing an agent a workspace owns (WS-PUB-1b)", () => {
       config: { instructions: "Help." }
     });
     expect(await listed(t.lena.id, team)).not.toContain("first-raced");
+  });
+
+  it("offers a first version nowhere if the agent moved after its publish was checked", async () => {
+    const { t, team, live, publish, listed } = await setup();
+    for (const bundle of ["builder", "publisher"])
+      await t.grant(t.lena.id, bundle, { workspaceId: team });
+    const made = await t.call(t.lena.id, "assets.put", {
+      params: { kind: "agent", name: "first-moved" },
+      payload: { config: agent("first-moved"), expectedRevision: null, workspaceId: team }
+    });
+    expect(made.statusCode, made.body).toBe(200);
+    moveAfterCheck(t, "first-moved", team);
+    const response = await publish(t.admin.id, "first-moved", 1);
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json()).toMatchObject({
+      error: { code: "CONFLICT", details: { reason: "asset_owner_changed" } }
+    });
+    expect(await live("first-moved")).toMatchObject({ scope: { kind: "instance" } });
+    expect(await listed(t.lena.id, team)).not.toContain("first-moved");
   });
 
   it("files no first version where a draft stands beside it, and none for an instance agent", async () => {
