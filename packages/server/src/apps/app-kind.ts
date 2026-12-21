@@ -32,7 +32,7 @@ import { z } from "zod";
 import { readDefinitionName, type PublishReach } from "../asset-kinds/shared";
 import { unlistedDataStore } from "./action-kinds";
 import { APP_ASSET_READS } from "./app-reads";
-import type { InstanceAssetKind } from "../types";
+import type { InstanceAssetKind, OperationCalls, ResolvedChatServerOptions } from "../types";
 
 /** The id of an App: what its manifest calls `id`. Unique on the instance. */
 export const APP_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/u;
@@ -219,6 +219,27 @@ export function isAppAssetKind(kind: InstanceAssetKind): kind is AppAssetKind {
     "checkUseReach" in kind &&
     typeof kind.checkUseReach === "function"
   );
+}
+
+/** Ask about the last publication on every call, even when the revision id hasn't changed. */
+export function appReachCheck(
+  options: Pick<ResolvedChatServerOptions, "clientInstanceId" | "stores"> & {
+    configAssets?: Pick<ResolvedChatServerOptions["configAssets"], "kinds">;
+  }
+): OperationCalls["checkAppReach"] {
+  const { clientInstanceId, stores } = options;
+  return async (name, revisionId, actionsOfRevision) => {
+    if (!(await stores.workflowNotices.publishedByCredential({ clientInstanceId, revisionId })))
+      return;
+    const kind = options.configAssets?.kinds.get(APP_ASSET_KIND);
+    if (!kind || !isAppAssetKind(kind)) throw new Error("Missing App reach check");
+    await kind.checkUseReach({
+      clientInstanceId,
+      configAssets: stores.configAssets,
+      name,
+      actions: actionsOfRevision()
+    });
+  };
 }
 
 /**

@@ -18,6 +18,7 @@ import {
   type ApprovalRequestWorkflowOptions
 } from "../approvals/approval-request-service";
 import { createAppActionOperationSource } from "../apps/action-source";
+import { appReachCheck } from "../apps/app-kind";
 import { guardAppOrigin } from "../apps/app-origin-guard";
 import { createAssetMoveApprovalHandlers } from "../approvals/asset-move-approval";
 import { createHeldAssetPreviewer } from "../approvals/held-asset-preview";
@@ -100,6 +101,7 @@ function mailSenderOf(
 /** Builds the call path of one process. See `OperationCalls`. */
 export function createOperationCalls(options: OperationCallsOptions): OperationCalls {
   const registry = createOperationRegistry();
+  const checkAppReach = appReachCheck(options);
   const { clientInstanceId } = options;
   const handlerOptions = {
     workflowAgentActor: options.workflowAgentActor,
@@ -225,6 +227,7 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
     // after an approval. A call of a Connection operation that came from a frame of an App is
     // asked there whether its App still stands and its caller may still use it.
     registry: guardAppOrigin(registry, {
+      checkAppReach,
       clientInstanceId,
       store: options.stores.configAssets,
       modules: options.modules
@@ -274,6 +277,7 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
   // read from the App when it is called, so nothing is read here.
   registry.addSource(
     createAppActionOperationSource({
+      checkAppReach,
       resolveResource: deps.resolveResource,
       clientInstanceId,
       store: options.stores.configAssets,
@@ -284,6 +288,7 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
   );
   return {
     registry,
+    checkAppReach,
     deps,
     approvalRequestHandlers,
     publishNarrator,

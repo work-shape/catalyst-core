@@ -37,6 +37,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import type { RunOperationDeps } from "@work-shape/catalyst-tool-execution";
+import type { OperationCalls } from "../types";
 import { decide } from "../assets/asset-access";
 import { appActionBinding, type AppActionOwner } from "./action-kinds";
 import { APP_ACTIONS } from "./app-kind";
@@ -326,6 +327,7 @@ export async function preloadedEnvironment(
 }
 
 export interface AppActionSourceDeps extends AppActionEnvironment {
+  checkAppReach: OperationCalls["checkAppReach"];
   clientInstanceId: ClientInstanceId;
   store: Pick<ConfigAssetStore, "getConfigAsset" | "listPublishedConfigAssets">;
   /** `APP_ACTION_LIST_MAX_APPS` unless a test of the limit sets a smaller one. */
@@ -334,7 +336,7 @@ export interface AppActionSourceDeps extends AppActionEnvironment {
 
 /** The App a published revision of which people are served, with what its actions need. */
 interface PublishedApp {
-  host: AppActionHost;
+  host(checkAppReach: OperationCalls["checkAppReach"]): AppActionHost;
   /** The revision people are served: what a held call of an action is pinned to. */
   revisionId: string;
   title: string;
@@ -454,22 +456,21 @@ function publishedApp(asset: ConfigAssetRecord | undefined): PublishedApp | unde
     name: asset.name,
     workspaceId: asset.scope.workspaceId
   });
+  const actions = compiledActionsOf(asset.publishedConfig.manifest);
+  const dataStores = declaredDataStoresOf(asset.publishedConfig.manifest);
   return {
-    host: {
-      ...appRevisionHost(
-        asset.name,
-        resource,
-        "published",
-        declaredDataStoresOf(asset.publishedConfig.manifest)
-      ),
-      authorize(context) {
+    host: (checkAppReach) => ({
+      ...appRevisionHost(asset.name, resource, "published", dataStores),
+      async authorize(context) {
         requirePublishedRevision(context.origin, revisionId);
-        return authorizePublishedApp(context, resource);
+        const right = authorizePublishedApp(context, resource);
+        if (right.allowed) await checkAppReach(asset.name, revisionId, () => actions);
+        return right;
       }
-    },
+    }),
     revisionId,
     title: appTitleOf(asset.publishedConfig, asset.name),
-    actions: compiledActionsOf(asset.publishedConfig.manifest)
+    actions
   };
 }
 
@@ -505,7 +506,8 @@ export function createAppActionOperationSource(deps: AppActionSourceDeps): Opera
             }
           }
         : deps;
-      return (await appActionDefinition(environment, app.host, action)).definition;
+      return (await appActionDefinition(environment, app.host(deps.checkAppReach), action))
+        .definition;
     },
     async list() {
       if (!deps.modules.isEnabled(APPS_MODULE)) return { operations: [], truncated: [] };
@@ -523,8 +525,9 @@ export function createAppActionOperationSource(deps: AppActionSourceDeps): Opera
       );
       const operations: OperationDefinition[] = [];
       for (const app of apps) {
+        const host = app.host(deps.checkAppReach);
         for (const action of app.actions) {
-          const built = await appActionDefinition(environment, app.host, action);
+          const built = await appActionDefinition(environment, host, action);
           if (built.callable) operations.push(built.definition);
         }
       }
