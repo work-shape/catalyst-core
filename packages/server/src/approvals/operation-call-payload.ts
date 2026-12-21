@@ -67,6 +67,8 @@ export const payloadSchema = z.object({
     toolName: z.string().optional()
   }),
   workspaceId: z.string().optional(),
+  /** The module page supplied the workspace, so recheck the unscoped policy too. */
+  workspaceFallback: z.literal(true).optional(),
   /**
    * What the call's before-events read when it was held, merged into the input when it is
    * executed: the revision of a Page an App is written from, for instance.

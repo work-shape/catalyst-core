@@ -258,9 +258,16 @@ export class GuardrailRunner implements BeforeActionCheck {
     input: Pick<BeforeActionInput, "event" | "match" | "aboutProtectedKind" | "subject">,
     published?: Promise<GuardrailOfAsset[]>
   ): Promise<Bound[]> {
+    // Match scope and filter in the same workspace. Bind each rule once, even if both match.
+    const { match } = input;
+    const matches =
+      match.resourceWorkspace === undefined
+        ? [match]
+        : [match, { ...match, workspace: match.resourceWorkspace }];
     const floor = Object.entries(this.floor)
       .filter(
-        ([, guardrail]) => guardrail.on === input.event && applies(guardrail.filter, input.match)
+        ([, guardrail]) =>
+          guardrail.on === input.event && matches.some((scope) => applies(guardrail.filter, scope))
       )
       .map(([name, guardrail]): Bound => ({
         name,
@@ -274,10 +281,9 @@ export class GuardrailRunner implements BeforeActionCheck {
       ? []
       : (await (published ?? this.publishedGuardrails()))
           .filter(
-            ({ guardrail, scope }) =>
-              guardrail.on === input.event &&
-              reaches(scope, input.match) &&
-              applies(guardrail.filter, input.match)
+            (asset) =>
+              asset.guardrail.on === input.event &&
+              matches.some((scope) => this.appliesTo(asset, scope))
           )
           .map((asset) => this.boundOf(asset));
     const shipped = aboutGuardrails ? [] : await this.shippedGuardrails(input.event, input.subject);

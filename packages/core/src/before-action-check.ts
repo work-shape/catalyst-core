@@ -8,7 +8,10 @@ import type { AgentRunId, ConversationId } from "./ids";
 // check's warning, hold or block. Spec: core-extraction-guardrails.md, section 3.
 
 /** What a check narrows by. A key the event has no value for matches nothing that names it. */
-export type BeforeActionMatch = GuardrailFilter;
+export type BeforeActionMatch = GuardrailFilter & {
+  /** A second workspace whose guardrails apply to the same event. */
+  resourceWorkspace?: string;
+};
 
 /** What a before-event hands the checks bound to it. */
 export interface BeforeActionInput {

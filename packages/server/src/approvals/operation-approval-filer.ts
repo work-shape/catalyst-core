@@ -186,6 +186,9 @@ export function createOperationApprovalFiler(
             : {})
         },
         ...(call.workspaceId ? { workspaceId: call.workspaceId } : {}),
+        ...(runtime.fallbackWorkspaceId && !resource?.workspaceId
+          ? { workspaceFallback: true as const }
+          : {}),
         // A source that refuses the call, and never makes it wait, is named by no request.
         ...(heldBy.success ? { heldBy: heldBy.data } : {}),
         ...(guardrails?.length ? { guardrails: guardrails.map((answer) => ({ ...answer })) } : {}),

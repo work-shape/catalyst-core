@@ -43,8 +43,12 @@ export interface BeforeEventsOf {
 type SubjectAnswer = PlatformEventAnswer & { subject?: GuardrailSubject };
 
 /** The answers of the call's before-events, each with what its guardrails may read. */
-export async function askBeforeEvents(context: BeforeEventsOf): Promise<SubjectAnswer[]> {
+export async function askBeforeEvents(
+  context: BeforeEventsOf,
+  resourceWorkspace?: string
+): Promise<SubjectAnswer[]> {
   const { definition, call } = context;
+  const workspace = resourceWorkspace === undefined ? {} : { resourceWorkspace };
   // Read before any is asked: whether the call is about guardrails decides who answers.
   const own = (await definition.beforeEvents?.(call.input, call.origin, call.actor)) ?? [];
   const about = aboutGuardrails(definition.name, call.input, own)
@@ -72,13 +76,23 @@ export async function askBeforeEvents(context: BeforeEventsOf): Promise<SubjectA
                 : (definition.inputWithoutSecrets?.(call.input) ?? call.input)
             ) ?? ""
         }),
-        filterBy: { operation: definition.name },
+        filterBy: { operation: definition.name, ...workspace },
         ...about
       }
     )
   ];
   if (definition.events?.before) {
-    answers.push(await context.emit(definition.events.before, "before", {}, about));
+    answers.push(
+      await context.emit(
+        definition.events.before,
+        "before",
+        {},
+        {
+          ...about,
+          ...(resourceWorkspace ? { filterBy: workspace } : {})
+        }
+      )
+    );
   }
   context.asked?.(own);
   for (const event of own) {
@@ -91,8 +105,8 @@ export async function askBeforeEvents(context: BeforeEventsOf): Promise<SubjectA
         checkable: event.checkable,
         filterBy:
           event.name === "operation.before_call"
-            ? { operation: event.subject.name }
-            : { kind: event.subject.kind },
+            ? { operation: event.subject.name, ...workspace }
+            : { kind: event.subject.kind, ...workspace },
         ...about
       }
     );

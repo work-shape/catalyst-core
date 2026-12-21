@@ -38,6 +38,7 @@ import { userEvents } from "./events/user";
 import { workflowEvents } from "./events/workflow";
 import { workflowRunEvents } from "./events/workflow-run";
 import { workspaceCommandEvents } from "./events/workspace-command";
+import type { BeforeActionMatch } from "./before-action-check";
 import type { GuardrailAnswer, GuardrailFields } from "./guardrails";
 import type { JsonObject } from "./json";
 import type { OperationCall } from "./operations";
@@ -108,10 +109,10 @@ export interface PlatformEventContext extends Pick<
    */
   checkable?(): GuardrailFields | Promise<GuardrailFields>;
   /**
-   * What a filter narrows by beside the origin: the asset kind or the operation's name, and for
-   * a person's chat message the agent it is sent to.
+   * What a filter narrows by beside the origin and calling workspace, including a different
+   * resource owner for calls across workspaces.
    */
-  filterBy?: { kind?: string; operation?: string; agent?: string };
+  filterBy?: Omit<BeforeActionMatch, "origin" | "workspace">;
   /**
    * Set where the action writes, publishes, deletes or tests guardrails: only the release floor
    * answers its before-events, so no published guardrail stops the change of guardrails.

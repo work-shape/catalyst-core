@@ -19,6 +19,7 @@ import {
   type PolicyInput,
   type PolicyPerson,
   type PolicyResolution,
+  type PolicyTarget,
   type PolicyValue
 } from "@work-shape/catalyst-core";
 import {
@@ -43,8 +44,23 @@ export interface OperationPolicyContext {
   emit: RunContext["emit"];
 }
 
-// What the policy asks of one call: what it is resolved from, and what the guardrails of the
-// call's before-events add to it.
+/**
+ * The run and its approval keep the calling workspace for attribution and reauthorization.
+ * The resource owner can tighten an agent or App call. A module fallback must also keep
+ * the unscoped target a direct call would have used, including its default.
+ */
+function additionalPolicyTarget(context: OperationPolicyContext): PolicyTarget | undefined {
+  const { call, definition, resource, runtime } = context;
+  if (definition.policyTargets || !call.workspaceId || call.workspaceId === resource?.workspaceId)
+    return;
+  if (resource?.workspaceId === undefined) {
+    if (runtime.fallbackWorkspaceId === call.workspaceId) return { assetKind: resource?.kind };
+    return;
+  }
+  if (call.origin.kind === "app" || (call.origin.kind === "agent" && !runtime.workflowAgent)) {
+    return { workspaceId: resource.workspaceId, assetKind: resource.kind };
+  }
+}
 
 /**
  * What the policy is resolved from for this call, before a guardrail answered. Where the
@@ -52,7 +68,8 @@ export interface OperationPolicyContext {
  * without it, so the card can say that this floor is why "Always allow" is not offered.
  */
 async function policyInputOf(
-  context: OperationPolicyContext
+  context: OperationPolicyContext,
+  additional: PolicyTarget | undefined
 ): Promise<{ input: PolicyInput; withoutPersonalFloor?: PolicyInput }> {
   const { definition, call, resource, deps, runtime } = context;
   const callFloor = await definition.policyFloorOf?.(
@@ -78,7 +95,10 @@ async function policyInputOf(
     // say it all. It is asked again, the same way, before a call that waited is executed.
     targets: definition.policyTargets
       ? await definition.policyTargets(call.input)
-      : [{ workspaceId: call.workspaceId, assetKind: resource?.kind }],
+      : [
+          { workspaceId: call.workspaceId, assetKind: resource?.kind },
+          ...(additional ? [additional] : [])
+        ],
     // A Workflow agent step's call is never confirmed by its caller: a published run has
     // nobody to ask, and its test run answers as that run will (CR-2).
     ...(person ? { person } : {}),
@@ -209,11 +229,12 @@ export async function resolveGuardedPolicy(context: OperationPolicyContext): Pro
   | { denial: OperationDenial; policy: PolicyResolution }
 > {
   const { definition } = context;
-  const { input: policyInput, withoutPersonalFloor } = await policyInputOf(context);
+  const additional = additionalPolicyTarget(context);
+  const { input: policyInput, withoutPersonalFloor } = await policyInputOf(context, additional);
   const before = resolvePolicy(policyInput);
   if (before.next === "refuse")
     return { denial: policyDenial(before, definition.name), policy: before };
-  const answers = await askBeforeEvents(context);
+  const answers = await askBeforeEvents(context, additional?.workspaceId);
   const guardrailOutcome = strictestOutcome(answers.map((answer) => answer.outcome));
   const policy = resolvePolicy({ ...policyInput, guardrailOutcome });
   const shown = shownGuardrailAnswers(answers);
