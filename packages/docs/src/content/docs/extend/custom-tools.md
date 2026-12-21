@@ -11,6 +11,41 @@ A tool that only hands the agent's finished result to the panel beside the chat 
 
 For larger reusable behavior, author a capability package with `@work-shape/catalyst-capability-sdk`. Capabilities can contribute tools, attachment handlers, managed object readers, and lifecycle cleanup while consuming platform-owned services such as the datasource registry and Managed Object Access.
 
+## Authenticated module routes
+
+Share a contract with the page. Keep the handler in the capability. For example, a capability
+that declares the `documents` module can return `routes: [lookup]` from `create`.
+
+```ts
+// Shared contract
+import { z } from "zod";
+
+export const record = {
+  module: "documents",
+  path: "records/lookup",
+  input: z.object({ id: z.string() }),
+  output: z.object({ title: z.string() })
+} as const;
+
+// Server
+import { defineModuleRoute } from "@work-shape/catalyst-capability-sdk";
+
+const lookup = defineModuleRoute(record, ({ id }, { userId, workspaceId, access }) => {
+  access.require("project.read", { workspaceId });
+  return readVisibleProjectDocument({ id, userId, workspaceId });
+});
+
+// Page
+const { title } = await client.callModuleRoute(record, { workspaceId, input: { id } });
+```
+
+The client uses its current session. Catalyst serves JSON POST requests at
+`/api/v1/m/documents/records/lookup` only while the module is on. Paths use literal segments.
+The server checks the person's own session and workspace access before calling the handler.
+Use the verified context for record checks. A page read leaves no Operation Run. For writes,
+call `await context.runOperation(name, input)` and handle its status, including pending approval.
+The Operation checks the caller's rights again. Module contracts stay out of public OpenAPI.
+
 ## Configured Tool Shape
 
 Use the public tool SDK and product-owned types. Prefer configured tool factories when customer-specific values should live in release config.

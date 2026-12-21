@@ -44,6 +44,7 @@ import type {
   ShippedSkillReference
 } from "@work-shape/catalyst-server";
 import { createManagedObjectAccess } from "@work-shape/catalyst-capability-sdk";
+import { moduleRoutePath } from "@work-shape/catalyst-api-contract";
 import type {
   CapabilityProcess,
   ClientInstanceCapabilityPlatformStores
@@ -340,7 +341,10 @@ export async function createClientInstanceApp(
     sessionToken,
     serviceAccessToken
   };
-  const server = await createChatServer(serverOptions, { routes: execution.modulesStarted.routes });
+  const server = await createChatServer(serverOptions, {
+    routes: execution.modulesStarted.routes,
+    moduleRoutes: execution.capabilityContributions.flatMap((part) => part.routes ?? [])
+  });
   const serverJobs = createChatServerJobs(serverOptions);
   const jobs = createJobWorker({
     stores: store,
@@ -549,6 +553,7 @@ export async function createClientInstanceExecutionAssembly(
   });
   try {
     assertGuardrailsCheck(modules, capabilities, capabilityContributions);
+    assertModuleRoutes(capabilities, capabilityContributions);
   } catch (error) {
     await closeCapabilityContributions(capabilityContributions);
     await store.close?.();
@@ -1190,6 +1195,28 @@ function assertGuardrailsCheck(
       "VALIDATION_FAILED",
       `Module 'guardrails' is on but capability '${silent.map((entry) => entry.name).join("', '")}' that ships it contributes no check. Turn 'modules.guardrails.enabled' off or ship a capability that checks`
     );
+  }
+}
+
+function assertModuleRoutes(
+  capabilities: readonly ClientInstanceCapability[],
+  contributions: readonly ClientInstanceCapabilityContribution[]
+): void {
+  const paths = new Set<string>();
+  for (const [index, capability] of capabilities.entries()) {
+    for (const route of contributions[index]?.routes ?? []) {
+      const path = moduleRoutePath(route);
+      if (!capability.modules?.some(({ name }) => name === route.module)) {
+        throw new AppError(
+          "VALIDATION_FAILED",
+          `Capability '${capability.name}' does not own module '${route.module}' for '${path}'`
+        );
+      }
+      if (paths.has(path)) {
+        throw new AppError("VALIDATION_FAILED", `Duplicate module route '${path}'`);
+      }
+      paths.add(path);
+    }
   }
 }
 

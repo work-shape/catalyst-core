@@ -300,7 +300,7 @@ export async function createChatServer(
 
   installErrorHandler(app);
   registerBetterAuthRoutes(app, options);
-  const route = createRoute(app, options);
+  const route = createRoute(app, options, extensions.moduleRoutes);
   registerDevMailRoutes(route, options);
   registerSessionTokenRoutes(route, options);
   registerServiceAccessTokenRoutes(route, options);

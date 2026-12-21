@@ -11,6 +11,7 @@ import { timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import {
   isRegisteredOperation,
+  moduleRouteOperation,
   operationPathParamNames,
   type Operation,
   type OperationPathParamName
@@ -25,6 +26,9 @@ import {
   type OperationDefinition,
   callerPresence,
   isAuthenticatedServicePrincipal,
+  isPersonInOwnSession,
+  asCollaborationWorkspaceId,
+  type ModuleRoute,
   normalizeAuthenticatedUser,
   requireAuthScope,
   requireOperationModuleOn,
@@ -57,6 +61,7 @@ import {
 } from "../operations/operation-face";
 import type { ResolvedChatServerOptions } from "../types";
 import { resolveRequestLocale } from "../routes/request-context";
+import { requireWorkspaceAccess } from "../workspaces/workspace-access";
 import { stageOperationUpload } from "./multipart-upload";
 import { accountTried, requireWithinLimit } from "./rate-limit";
 import { requireOwnPassword } from "./password-change-gate";
@@ -298,6 +303,8 @@ export interface Route {
 
 /** What a plain route may set beside its handler. */
 interface PlainRouteOptions {
+  /** Private to the instance. Return only the validated output, also in production. */
+  moduleRoute?: true;
   /** The most bytes the body may have, where the server's default of 1 MiB is too small. */
   bodyLimitBytes?: number;
 }
@@ -336,6 +343,7 @@ export function registerModuleOperations(
 
 /** What an assembly adds to a server beside its options. */
 export interface ChatServerExtensions {
+  moduleRoutes?: readonly ModuleRoute[];
   /** Routes of the modules the assembly builds, registered after the server's own. */
   routes?: readonly RouteRegistration[];
 }
@@ -365,7 +373,11 @@ interface AssembledCall {
  * credential's `scope`, parses query and body, checks the holder's rights for every action in
  * `requires`, runs the handler and validates what it returns.
  */
-export function createRoute(app: FastifyInstance, options: RouteServerOptions): Route {
+export function createRoute(
+  app: FastifyInstance,
+  options: RouteServerOptions,
+  moduleRoutes: readonly ModuleRoute[] = []
+): Route {
   const registered = registeredOperations.get(app) ?? [];
   registeredOperations.set(app, registered);
   // The overload is what a route module sees: its handler is typed from its operation. The
@@ -381,7 +393,7 @@ export function createRoute(app: FastifyInstance, options: RouteServerOptions): 
     handler: (call: AssembledCall) => unknown,
     routeOptions: PlainRouteOptions = {}
   ): void {
-    registered.push(operation);
+    if (!routeOptions.moduleRoute) registered.push(operation);
     app.route({
       method: operation.method,
       url: operation.path,
@@ -442,6 +454,11 @@ export function createRoute(app: FastifyInstance, options: RouteServerOptions): 
         }
         if (operation.response.kind === "json") {
           const { schema, unavailable } = operation.response;
+          if (routeOptions.moduleRoute) {
+            const parsed = schema.safeParse(result);
+            if (!parsed.success) throw new AppError("INTERNAL", "Invalid module response");
+            return parsed.data;
+          }
           if (unavailable && !schema.safeParse(result).success) {
             void reply.status(UNAVAILABLE_STATUS);
             checkResponse(options, operation, unavailable, result);
@@ -494,6 +511,38 @@ export function createRoute(app: FastifyInstance, options: RouteServerOptions): 
   }
 
   const face = createOperationFace(options);
+  for (const binding of moduleRoutes) {
+    if (!options.modules.isEnabled(binding.module)) continue;
+    route(
+      moduleRouteOperation(binding),
+      async ({ user, access, context, body, request }) => {
+        if (!isPersonInOwnSession(user)) {
+          throw new AppError("FORBIDDEN", "Module pages require a personal session");
+        }
+        const workspaceId = asCollaborationWorkspaceId(body.workspaceId);
+        const { userId } = await requireWorkspaceAccess(options, user, workspaceId);
+        const output = await binding.handle(body.input, {
+          userId,
+          workspaceId,
+          access,
+          runOperation: (operation, input) =>
+            face.callFromModule(
+              {
+                operation,
+                input,
+                actor: user,
+                workspaceId,
+                correlationId: context.correlationId,
+                idempotencyKey: readIdempotencyKey(request)
+              },
+              resolveRequestLocale(options, request)
+            )
+        });
+        return { output };
+      },
+      { moduleRoute: true }
+    );
+  }
   function registerOperation<const Op extends Operation>(
     operation: Op,
     binding: OperationBinding<Op>
