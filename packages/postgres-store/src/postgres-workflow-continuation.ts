@@ -34,6 +34,8 @@ export async function createWorkflowRun(
       itemLabel: run.itemLabel ?? null,
       operationRunId: run.operationRunId ?? null,
       starterRunId: run.starterRunId ?? null,
+      starterAppName: run.starterApp?.name ?? null,
+      starterAppRevisionId: run.starterApp?.revisionId ?? null,
       startedFrom: run.startedFrom ?? null,
       pinnedSteps: run.pinnedSteps ?? null,
       rerunOf: run.rerunOf ?? null,

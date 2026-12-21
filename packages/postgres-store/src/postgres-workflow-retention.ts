@@ -86,8 +86,10 @@ const runGovernance = {
   principalLabel: true,
   startedBy: true,
   operationRunId: true,
-  // The id of the run whose call started it: lineage the reach check reads, not a value.
+  // The reach check needs the starting run or App revision even after cleanup.
   starterRunId: true,
+  starterAppName: true,
+  starterAppRevisionId: true,
   // Names of the App, its revision and its action: governance, not a value of the run.
   startedFrom: true,
   // The pinned steps of a test run and their source runs: ids, not a value of the run.

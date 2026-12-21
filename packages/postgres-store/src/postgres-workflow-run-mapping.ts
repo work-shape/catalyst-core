@@ -86,6 +86,14 @@ function mapRun(row: Omit<RunRow, "input" | "output" | "definition" | "checkpoin
     ...(row.itemLabel === null ? {} : { itemLabel: row.itemLabel }),
     ...(row.operationRunId === null ? {} : { operationRunId: row.operationRunId }),
     ...(row.starterRunId === null ? {} : { starterRunId: row.starterRunId }),
+    ...(row.starterAppRevisionId === null
+      ? {}
+      : {
+          starterApp: {
+            name: row.starterAppName ?? undefined,
+            revisionId: row.starterAppRevisionId
+          }
+        }),
     ...(row.startedFrom === null ? {} : { startedFrom: row.startedFrom }),
     ...(row.pinnedSteps === null ? {} : { pinnedSteps: row.pinnedSteps }),
     ...(row.rerunOf === null ? {} : { rerunOf: row.rerunOf }),
