@@ -336,6 +336,11 @@ export function isLockNotAvailable(error: unknown): boolean {
   return false;
 }
 
+function refuseBusyRequest(error: unknown): never {
+  if (isLockNotAvailable(error)) throw approvalRequestBusyError();
+  throw error;
+}
+
 async function transition(
   transact: TransactWithStores,
   input: Parameters<ApprovalRequestStore["transitionPendingApprovalRequest"]>[0],
@@ -346,7 +351,12 @@ async function transition(
       eq(approvalRequests.clientInstanceId, input.clientInstanceId),
       eq(approvalRequests.id, input.requestId)
     );
-    const [seen] = await tx.select().from(approvalRequests).where(identity);
+    // Take the Workflow run first, as the prune does, before even the conversation lock.
+    const [seen] = await tx
+      .select({ origin: approvalRequests.origin, pruned: requestOfPrunedRun })
+      .from(approvalRequests)
+      .where(identity)
+      .catch(refuseBusyRequest);
     if (seen?.origin) {
       // Refuse competing decisions immediately even while the first waits for Stop's
       // conversation lock. Do not hold the request row while waiting for that conversation.
@@ -368,13 +378,8 @@ async function transition(
       .where(identity)
       .for("update", { noWait: true })
       .limit(1)
-      .catch((error: unknown) => {
-        if (isLockNotAvailable(error)) {
-          throw approvalRequestBusyError();
-        }
-        throw error;
-      });
-    if (!row) throw new AppError("NOT_FOUND", "Approval request was not found");
+      .catch(refuseBusyRequest);
+    if (!seen || !row) throw new AppError("NOT_FOUND", "Approval request was not found");
     if (row.status !== expectedStatus)
       throw new AppError(
         "CONFLICT",
@@ -392,16 +397,15 @@ async function transition(
         // prune, keeps what the prune left: no decider's comment, and of a held call's result
         // no more than which call it was and how it ended.
         decision:
-          decision?.comment === undefined
-            ? decision
-            : sql`case when ${requestOfPrunedRun} then ${jsonb(decision)} - 'comment'
-                else ${jsonb(decision)} end`,
+          seen.pruned && decision?.comment !== undefined
+            ? sql`${jsonb(decision)} - 'comment'`
+            : decision,
         applyResult:
-          outcome.applyResult === undefined
-            ? null
-            : sql`case when ${requestOfPrunedRun} and ${heldCallRequest}
+          seen.pruned && outcome.applyResult !== undefined
+            ? sql`case when ${heldCallRequest}
                 then ${minimizedHeldCallResult(jsonb(outcome.applyResult))}
-                else ${jsonb(outcome.applyResult)} end`,
+                else ${jsonb(outcome.applyResult)} end`
+            : (outcome.applyResult ?? null),
         ...(outcome.payload ? { payload: outcome.payload } : {}),
         updatedAt: new Date()
       })

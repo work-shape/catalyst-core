@@ -1,4 +1,4 @@
-import { sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { eq, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { approvalRequests, conversations, operationRuns } from "./schema";
 import { workflowRuns } from "./schema/workflowRuns";
 
@@ -7,11 +7,12 @@ import { workflowRuns } from "./schema/workflowRuns";
 // is written there after the prune (a call approved before it and executed after, a decision
 // made after it) keeps what the prune keeps and no more. One that belongs to no run is as ever.
 
-const prunedRun = (clientInstanceId: AnyColumn, runId: SQL) =>
-  sql`exists (select 1 from ${workflowRuns}
-    where ${workflowRuns.clientInstanceId} = ${clientInstanceId}
-      and ${workflowRuns.id} = ${runId}
-      and ${workflowRuns.dataPrunedAt} is not null)`;
+// A writer must lock even an unpruned run. If it waits for the prune, FOR SHARE returns the
+// updated row under READ COMMITTED; if it wins, the prune scrubs its write after commit.
+const prunedRun = (clientInstanceId: AnyColumn, runId: SQL, lock = sql``) =>
+  sql<boolean>`(select ${workflowRuns.dataPrunedAt} from ${workflowRuns}
+    where ${eq(workflowRuns.clientInstanceId, clientInstanceId)}
+      and ${workflowRuns.id} = ${runId} ${lock}) is not null`;
 
 /** The conversation of the row at hand is a thread of a pruned run. */
 export const isPrunedRunThread = prunedRun(
@@ -19,37 +20,31 @@ export const isPrunedRunThread = prunedRun(
   sql`${conversations.workflowRunId}`
 );
 
-/** The conversation is a thread of a pruned run. Not for a statement on `conversations`. */
-const prunedRunThread = (clientInstanceId: AnyColumn, conversationId: SQL | AnyColumn) =>
-  prunedRun(
-    clientInstanceId,
-    sql`(select ${conversations.workflowRunId} from ${conversations}
-      where ${conversations.clientInstanceId} = ${clientInstanceId}
-        and ${conversations.id} = ${conversationId})`
-  );
+const threadRunId = (clientInstanceId: AnyColumn, conversationId: SQL | AnyColumn) =>
+  sql`(select ${conversations.workflowRunId} from ${conversations}
+    where ${conversations.clientInstanceId} = ${clientInstanceId}
+      and ${conversations.id} = ${conversationId})`;
 
-/** The Operation Run of the row at hand belongs to a pruned run. */
-export const callOfPrunedRun = sql`(${prunedRunThread(
-  operationRuns.clientInstanceId,
-  operationRuns.conversationId
-)} or (${operationRuns.originKind} = 'workflow' and ${prunedRun(
-  operationRuns.clientInstanceId,
-  sql`${operationRuns.origin}->>'workflowRunId'`
-)}))`;
+const callRunId = sql`coalesce(
+  ${threadRunId(operationRuns.clientInstanceId, operationRuns.conversationId)},
+  case when ${operationRuns.originKind} = 'workflow' then ${operationRuns.origin}->>'workflowRunId' end)`;
 
-/** The approval request of the row at hand belongs to a pruned run, as do the calls it held. */
-export const requestOfPrunedRun = sql`(${prunedRunThread(
+export const callOfPrunedRun = prunedRun(operationRuns.clientInstanceId, callRunId, sql`for share`);
+
+const heldCall = sql`${operationRuns.clientInstanceId} = ${approvalRequests.clientInstanceId}
+  and ${operationRuns.id} = ${approvalRequests.payload}->>'runId'`;
+
+/** Lock the Workflow run of the request or its held call before any decision locks. */
+export const requestOfPrunedRun = prunedRun(
   approvalRequests.clientInstanceId,
-  sql`${approvalRequests.origin}->>'conversationId'`
-)} or exists (select 1 from ${operationRuns}
-    where ${operationRuns.clientInstanceId} = ${approvalRequests.clientInstanceId}
-      and ${operationRuns.id} = ${approvalRequests.payload}->>'runId'
-      and ${callOfPrunedRun}))`;
+  sql`coalesce(
+    ${threadRunId(approvalRequests.clientInstanceId, sql`${approvalRequests.origin}->>'conversationId'`)},
+    (select ${callRunId} from ${operationRuns} where ${heldCall}))`,
+  sql`for share nowait`
+);
 
 /** The request of the row at hand held a call: its payload names an Operation Run. */
-export const heldCallRequest = sql`exists (select 1 from ${operationRuns}
-    where ${operationRuns.clientInstanceId} = ${approvalRequests.clientInstanceId}
-      and ${operationRuns.id} = ${approvalRequests.payload}->>'runId')`;
+export const heldCallRequest = sql`exists (select 1 from ${operationRuns} where ${heldCall})`;
 
 /** A JSON value as `jsonb`, for a written value the statement may still drop. */
 export const jsonb = (value: unknown) => sql`${JSON.stringify(value)}::jsonb`;

@@ -37,6 +37,14 @@ async function runThread(f: Fixture) {
   });
   return {
     threadId,
+    duringPrune: <T>(work: () => Promise<T>) =>
+      withTestSql((sql) =>
+        sql.begin(async (tx) => {
+          await tx`update workflow_runs set data_pruned_at = now() where id = ${runId}`;
+          const write = work();
+          return { write, waited: await waitForLock(write) };
+        })
+      ),
     /** The run thread's agent made the call. */
     holds: (operationRunId: string) =>
       withTestSql(
@@ -65,6 +73,111 @@ const rowsOf = (runId: string, requestId: string) =>
     call: (await sql`select * from operation_runs where id = ${runId}`)[0],
     request: (await sql`select * from approval_requests where id = ${requestId}`)[0]
   }));
+
+// The file has its own database. Let the holder commit once Postgres reports the wait,
+// or the competing write has already slipped through.
+async function waitForLock(write: Promise<unknown>) {
+  let finished = false;
+  const finish = () => {
+    finished = true;
+  };
+  write.then(finish, finish);
+  return withTestSql(async (sql) => {
+    let blocked = false;
+    await expect
+      .poll(
+        async () => {
+          const [row] = await sql`select exists (select 1 from pg_stat_activity
+            where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0) as blocked`;
+          blocked = row?.blocked === true;
+          return blocked || finished;
+        },
+        { timeout: 5000 }
+      )
+      .toBe(true);
+    return blocked;
+  });
+}
+
+describe("a held call racing the prune of its Workflow run", () => {
+  it("refuses a thread decision as busy until the prune commits, then drops its comment", async () => {
+    const f = await fixture();
+    const thread = await runThread(f);
+    const held = await f.hold();
+    await thread.holds(held.runId);
+    const decide = () => f.decide("approver", held.requestId, "approve", "Confirmed by phone");
+
+    const { write, waited } = await thread.duringPrune(decide);
+    const busy = await write;
+    expect(waited).toBe(false);
+    expect(busy.statusCode).toBe(409);
+    expect(busy.body).toContain("being decided right now");
+    expect((await decide()).statusCode).toBe(200);
+    expect((await f.stored(held.requestId)).decision).not.toHaveProperty("comment");
+  });
+
+  it("waits for the prune before finishing a step call and keeps no answer or comment", async () => {
+    const f = await fixture();
+    const run = await runThread(f);
+    const held = await f.hold();
+    await run.stepHolds(held.runId);
+    const ref = { clientInstanceId: f.clientInstanceId, id: (await f.run(held.runId)).id };
+    const at = new Date().toISOString();
+    const decision = { mode: "approved", by: "approver", at } as const;
+    await f.app.stores.operationRuns.resume({ ...ref, startedAt: at, decision });
+
+    const { write, waited } = await run.duringPrune(() =>
+      f.app.stores.operationRuns.finish({
+        ...ref,
+        end: {
+          status: "done",
+          finishedAt: at,
+          output: { value: "answer" },
+          decision: { ...decision, comment: "Confirmed by phone" }
+        }
+      })
+    );
+    await write;
+    const { call } = await rowsOf(held.runId, held.requestId);
+    expect(call).toMatchObject({ status: "done", output: null, decision });
+    expect(call?.decision).not.toHaveProperty("comment");
+    expect(waited).toBe(true);
+  });
+
+  it.each(["thread", "step"])(
+    "makes the prune wait for a %s decision and scrub its committed comment",
+    async (source) => {
+      const f = await fixture();
+      const run = await runThread(f);
+      const held = await f.hold();
+      if (source === "thread") await run.holds(held.runId);
+      else await run.stepHolds(held.runId);
+
+      let prune!: Promise<boolean>;
+      const decided = await f.app.stores.approvals.transitionPendingApprovalRequest({
+        clientInstanceId: f.clientInstanceId,
+        requestId: held.requestId,
+        resolve: async () => {
+          prune = run.prune();
+          expect(await waitForLock(prune)).toBe(true);
+          return {
+            status: "approved",
+            decision: {
+              approved: true,
+              decidedBy: "approver",
+              decidedByLabel: "Approver",
+              decidedAt: new Date().toISOString(),
+              comment: "Confirmed by phone"
+            }
+          };
+        }
+      });
+      expect(decided.decision?.comment).toBe("Confirmed by phone");
+      expect(await prune).toBe(true);
+      expect((await f.stored(held.requestId)).decision).not.toHaveProperty("comment");
+    }
+  );
+});
 
 describe("a held call of a pruned Workflow run", () => {
   it("approved before the prune runs after it and keeps no answer or comment", async () => {

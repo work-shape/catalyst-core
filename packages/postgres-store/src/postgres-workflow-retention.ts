@@ -430,7 +430,17 @@ export const workflowRetentionOperations = {
         // decisions and denials without a comment, a call still running included. A running
         // call keeps its output, the recovery marker of a paged read. What a call or decision
         // writes after this keeps no more (`postgres-pruned-run`).
-        const ownCalls = tx
+        const threadCalls = tx
+          .select({ id: operationRuns.id })
+          .from(operationRuns)
+          .where(
+            and(
+              eq(operationRuns.clientInstanceId, ref.clientInstanceId),
+              isNotNull(operationRuns.conversationId),
+              inArray(operationRuns.conversationId, threads)
+            )
+          );
+        const calls = tx
           .select({ id: operationRuns.id })
           .from(operationRuns)
           .where(
@@ -439,7 +449,8 @@ export const workflowRetentionOperations = {
               eq(operationRuns.originKind, "workflow"),
               sql`${operationRuns.origin}->>'workflowRunId' = ${ref.id}`
             )
-          );
+          )
+          .unionAll(threadCalls);
         await tx
           .update(operationRuns)
           .set({
@@ -452,21 +463,15 @@ export const workflowRetentionOperations = {
           .where(
             and(
               eq(operationRuns.clientInstanceId, ref.clientInstanceId),
-              or(
-                and(
-                  isNotNull(operationRuns.conversationId),
-                  inArray(operationRuns.conversationId, threads)
-                ),
-                inArray(operationRuns.id, ownCalls)
-              )
+              inArray(operationRuns.id, calls)
             )
           );
-        // The requests of a thread, or of a call of the run's steps.
+        // A request may name its thread only through the call it held.
         const ofRun = and(
           eq(approvalRequests.clientInstanceId, ref.clientInstanceId),
           or(
             inArray(sql`${approvalRequests.origin}->>'conversationId'`, threads),
-            inArray(sql`${approvalRequests.payload}->>'runId'`, ownCalls)
+            inArray(sql`${approvalRequests.payload}->>'runId'`, calls)
           )
         );
         // A settled request keeps who decided and when. One that held a call keeps which call
