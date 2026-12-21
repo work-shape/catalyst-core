@@ -24,10 +24,37 @@ export const MODULE_NAMES = [
   "agentWorkspaces"
 ] as const;
 
-export type ModuleName = (typeof MODULE_NAMES)[number];
+type ProductModuleName = (typeof MODULE_NAMES)[number];
 
-export function isModuleName(value: string): value is ModuleName {
+declare const ownModule: unique symbol;
+
+/** The name of a module one client brings itself, made by `ownModuleName`. */
+export type OwnModuleName = string & { readonly [ownModule]: true };
+
+export type ModuleName = ProductModuleName | OwnModuleName;
+
+/** Whether the product itself knows the module. */
+export function isModuleName(value: string): value is ProductModuleName {
   return MODULE_NAMES.some((name) => name === value);
+}
+
+/**
+ * Names a module of one client's assembly, such as a business area. A capability of that
+ * assembly registers it with `defineModule`; until it does, release config that names it is
+ * refused like any unknown module.
+ */
+export function ownModuleName(name: string): OwnModuleName {
+  if (!isOwnModuleName(name)) {
+    throw new AppError(
+      "VALIDATION_FAILED",
+      `'${name}' cannot name a module of an assembly. Use letters and digits, starting with a small letter, and no name the product uses`
+    );
+  }
+  return name;
+}
+
+function isOwnModuleName(name: string): name is OwnModuleName {
+  return /^[a-z][a-zA-Z0-9]*$/u.test(name) && !isModuleName(name);
 }
 
 /** What one module contributes. Everything listed here is off when the module is off. */
@@ -80,7 +107,7 @@ export type ModuleSwitches = Readonly<Record<string, { readonly enabled: boolean
  * this and nothing else to decide whether a module is on.
  */
 export interface ModuleSnapshot {
-  /** Every known module with its state, in the order of `MODULE_NAMES`. */
+  /** Every known module with its state: `MODULE_NAMES` in order, then the assembly's own. */
   readonly modules: readonly ModuleState[];
   isEnabled(name: ModuleName): boolean;
   /**
@@ -158,19 +185,25 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
     byName.set(definition.name, defineModule(definition));
   }
   const modules = Object.freeze([...byName.values()]);
+  const known: readonly ModuleName[] = [
+    ...MODULE_NAMES,
+    ...[...byName.keys()].filter((name) => !isModuleName(name))
+  ];
 
   return Object.freeze({
     modules,
     get: (name: ModuleName) => byName.get(name),
     snapshot(switches: ModuleSwitches): ModuleSnapshot {
-      const unknown = Object.keys(switches).find((name) => !isModuleName(name));
+      const unknown = Object.keys(switches).find(
+        (name) => !known.some((module) => module === name)
+      );
       if (unknown !== undefined) {
         throw new AppError(
           "VALIDATION_FAILED",
-          `Unknown module '${unknown}' under 'modules'. Known modules: ${MODULE_NAMES.join(", ")}`
+          `Unknown module '${unknown}' under 'modules'. Known modules: ${known.join(", ")}`
         );
       }
-      const enabled = new Set(MODULE_NAMES.filter((name) => switches[name]?.enabled === true));
+      const enabled = new Set(known.filter((name) => switches[name]?.enabled === true));
       for (const name of enabled) {
         const definition = byName.get(name);
         if (!definition) {
@@ -196,7 +229,7 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
       ) => definition[contributionLists[contribution]]?.includes(name) === true;
       return Object.freeze({
         modules: Object.freeze(
-          MODULE_NAMES.map((name) =>
+          known.map((name) =>
             Object.freeze({ name, enabled: enabled.has(name), definition: byName.get(name) })
           )
         ),
