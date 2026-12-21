@@ -360,12 +360,15 @@ export interface AttachmentManifest {
 }
 
 export interface CreateManagedFileInput {
-  /** With an id, a second create answers the file already kept under that id. */
+  /** Reusing an id requires the same owner, checksum, byte size and object key. */
   id?: string;
   clientInstanceId: ClientInstanceId;
   ownerUserId: string;
   owner?: ManagedFileOwner;
-  /** Requires an owner. The owner's files together, including this one, may hold this many bytes. */
+  /**
+   * Requires an owner. Exceeding this total across the owner's files raises
+   * `CONFLICT` with reason `owned_bytes_full`.
+   */
   ownedBytesMax?: number;
   filename: string;
   mimeType?: string;
