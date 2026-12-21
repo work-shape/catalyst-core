@@ -83,9 +83,7 @@ export function SubagentThreadView({ route }: { route: SubagentThreadRoute }) {
     >
       <ReadOnlyThread
         controller={controller}
-        head={
-          <p className="px-1 pb-4 text-caption text-muted-foreground">{t("subagents.readOnly")}</p>
-        }
+        head={<p className="pb-4 text-caption text-muted-foreground">{t("subagents.readOnly")}</p>}
         loading={controller.snapshotStatus !== "ready"}
         loadingLabel={t("subagents.loading")}
       />
@@ -130,7 +128,7 @@ function ReadOnlyThread({
               scrollToBottomOnRunStart={false}
               className="chat-thread-inset relative flex min-h-0 flex-col overflow-y-auto overflow-x-hidden"
             >
-              <div className="mx-auto flex w-full max-w-[52rem] flex-1 flex-col px-5 pt-(--thread-start,5rem) pb-12">
+              <div className="mx-auto flex w-full max-w-(--layout-thread) flex-1 flex-col px-5 pt-(--thread-start,5rem) pb-12">
                 {head}
                 {loading ? (
                   <p

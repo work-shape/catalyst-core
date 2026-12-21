@@ -290,10 +290,7 @@ export function AssistantThread({
       className="grid h-full min-h-0 min-w-0 overflow-hidden bg-background"
       aria-label={t("chatRegionLabel")}
     >
-      <ThreadPrimitive.Root
-        className="grid h-full min-h-0 min-w-0 overflow-hidden"
-        style={{ ["--thread-max-width" as string]: "52rem" }}
-      >
+      <ThreadPrimitive.Root className="grid h-full min-h-0 min-w-0 overflow-hidden">
         <ThreadPrimitive.Viewport
           turnAnchor="top"
           topAnchorMessageClamp={{ tallerThan: "16rem", visibleHeight: "12rem" }}
@@ -305,7 +302,7 @@ export function AssistantThread({
           <ConversationRunTopAnchor activeRunId={activeRunId} />
           <div
             ref={columnRef}
-            className="mx-auto flex min-h-full w-full max-w-[var(--thread-max-width)] flex-1 flex-col px-5 pt-(--thread-start,5rem)"
+            className="mx-auto flex min-h-full w-full max-w-(--layout-thread) flex-1 flex-col px-5 pt-(--thread-start,5rem)"
           >
             {startPage ? (
               <ThreadWelcomeHeading
@@ -867,7 +864,7 @@ function RunActivityRow({
     // `-mt-6` cancels the message list gap so the row keeps its own small
     // offset from whatever it follows, instead of inheriting message spacing.
     <div
-      className="mx-auto -mt-6 w-full max-w-5xl px-1 pt-2 animate-in fade-in duration-150"
+      className="mx-auto -mt-6 w-full max-w-5xl pt-2 animate-in fade-in duration-150"
       data-role="assistant"
       data-testid="run-activity"
     >

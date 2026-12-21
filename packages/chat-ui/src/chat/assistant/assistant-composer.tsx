@@ -477,7 +477,7 @@ export function AssistantComposer({
               // this margin), so text that scrolls is cut clear of the rounded corner. Margin
               // and padding together keep a single line where it was. The field grows to the
               // library's cap and scrolls from there.
-              "mt-0.5 max-h-(--layout-composer-max) min-h-8.5 min-w-0 resize-none bg-transparent px-2 pt-1 pb-1.5 text-sm leading-6 outline-none placeholder:text-muted-foreground",
+              "mt-0.5 max-h-(--layout-composer-max) min-h-8.5 min-w-0 resize-none bg-transparent px-2 pt-1 pb-1.5 text-reading outline-none placeholder:text-muted-foreground",
               fieldRow,
               attachmentsEnabled ? "col-start-2" : "col-span-2 col-start-1",
               composerExpanded && "col-span-3 col-start-1 min-h-11.5 w-full"
