@@ -57,7 +57,7 @@ export default defineConfig({
     starlight({
       title: "Workshape Catalyst",
       description:
-        "Documentation for configuring, extending, and running dedicated Workshape Catalyst client instances.",
+        "Workshape Catalyst is a company OS for people and AI agents. How to work with it, set it up, extend it and run it.",
       // The docs variant of the Catalyst mark: the application's colours swapped, so a docs tab
       // stands apart from an instance tab. It follows the colour scheme itself.
       logo: { src: "./public/favicon.svg", alt: "" },
