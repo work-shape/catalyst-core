@@ -158,7 +158,12 @@ export default defineConfig({
             },
             {
               label: "Extend with code",
-              items: ["extend/frame-starter", "extend/custom-tools", "reference/app-bridge"]
+              items: [
+                "extend/frame-starter",
+                "extend/workflow-run",
+                "extend/custom-tools",
+                "reference/app-bridge"
+              ]
             },
             {
               label: "Run locally",
