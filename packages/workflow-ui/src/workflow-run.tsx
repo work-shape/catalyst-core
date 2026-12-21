@@ -1,5 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { LocaleCode } from "@work-shape/catalyst-api-client";
+import { UiRoot, uiLabelsDe, uiLabelsEn } from "@work-shape/catalyst-ui";
+import { DEFAULT_THEME_INPUTS, type ThemeMode } from "@work-shape/catalyst-ui/theme";
 import { formatMoment } from "./format";
 import { LoopEntriesView, defaultEntryFilter, type EntryFilter } from "./loop-entries";
 import { RunStateBadge } from "./run-badges";
@@ -17,6 +19,11 @@ const NOTHING = () => undefined;
 export interface WorkflowRunProps {
   /** The language of the view. */
   locale: LocaleCode;
+  /**
+   * For a page without a `UiRoot` of its own: the view brings one, with the default theme in
+   * this mode and the labels of `locale`. Inside a `UiRoot`, leave it out: the view follows it.
+   */
+  mode?: ThemeMode | undefined;
   /** The run, from `useWorkflowRun`, from `workflowRunData`, or put together by the page. */
   data: WorkflowRunData;
   /**
@@ -26,12 +33,33 @@ export interface WorkflowRunProps {
   onOpen?: ((target: { workflowId: string; runId?: string }) => void) | undefined;
 }
 
+/** The language of a view, and a root of its own where the page names a mode. */
+function Root({
+  locale,
+  mode,
+  children
+}: Pick<WorkflowRunProps, "locale" | "mode"> & { children: ReactNode }) {
+  const view = <WorkflowUiProvider locale={locale}>{children}</WorkflowUiProvider>;
+  return mode === undefined ? (
+    view
+  ) : (
+    <UiRoot
+      className="contents"
+      mode={mode}
+      theme={DEFAULT_THEME_INPUTS[mode]}
+      labels={locale === "de" ? uiLabelsDe : uiLabelsEn}
+    >
+      {view}
+    </UiRoot>
+  );
+}
+
 /**
  * One run of a Workflow, to read: what it says of itself, its timeline, and its steps on the
- * canvas with the panel of the chosen one. It fills its container, which needs a height, and
- * stands inside the page's `UiRoot`, which brings theme and mode.
+ * canvas with the panel of the chosen one. It fills its container, which needs a height. It
+ * follows the page's `UiRoot`, or brings one of its own where `mode` is given.
  */
-export function WorkflowRun({ locale, data, onOpen }: WorkflowRunProps) {
+export function WorkflowRun({ locale, mode, data, onOpen }: WorkflowRunProps) {
   const { run, workflow, workflowProblem, stepRuns, retry = NOTHING } = data;
   const now = useNow(run !== undefined && !run.ended);
   const frame = useMemo(() => (stepRuns === undefined ? undefined : frameOf(stepRuns)), [stepRuns]);
@@ -48,7 +76,7 @@ export function WorkflowRun({ locale, data, onOpen }: WorkflowRunProps) {
   const onOpenChild = onOpen === undefined ? undefined : openChild;
   const { t } = workflowText(locale);
   return (
-    <WorkflowUiProvider locale={locale}>
+    <Root locale={locale} mode={mode}>
       <section
         data-workflow-run=""
         aria-label={
@@ -97,7 +125,7 @@ export function WorkflowRun({ locale, data, onOpen }: WorkflowRunProps) {
           )}
         />
       </section>
-    </WorkflowUiProvider>
+    </Root>
   );
 }
 
@@ -147,12 +175,13 @@ function HeldLoopEntries({
 /** The state of a run as a badge, for the head of a page. Nothing until the run arrived. */
 export function WorkflowRunState({
   locale,
+  mode,
   data: { run, workflow, stepRuns }
-}: Pick<WorkflowRunProps, "locale" | "data">) {
+}: Pick<WorkflowRunProps, "locale" | "mode" | "data">) {
   const frame = useMemo(() => frameOf(stepRuns ?? []), [stepRuns]);
   if (run === undefined) return null;
   return (
-    <WorkflowUiProvider locale={locale}>
+    <Root locale={locale} mode={mode}>
       <RunStateBadge
         status={run.status}
         stopping={run.stopping}
@@ -161,6 +190,6 @@ export function WorkflowRunState({
           undefined
         }
       />
-    </WorkflowUiProvider>
+    </Root>
   );
 }

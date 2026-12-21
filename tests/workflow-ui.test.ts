@@ -7,6 +7,7 @@ import { UiRoot, uiLabelsDe, uiLabelsEn, type FlowCanvasProps } from "@work-shap
 import {
   WorkflowRun,
   useWorkflowRun,
+  workflowRunData,
   type WorkflowRunClient
 } from "@work-shape/catalyst-workflow-ui";
 import { workflowMessages } from "@work-shape/catalyst-workflow-ui/internal";
@@ -64,12 +65,15 @@ const stepRun = (stepId: string, change: object) => ({
   ...change
 });
 
+const refused = () =>
+  Response.json({ error: { code: "FORBIDDEN", message: "no" } }, { status: 403 });
+
 /** An instance with one run, whose answers a test changes while the page follows it. */
-function instance(answers: { status: string; mayReadWorkflow?: boolean }) {
+function instance(answers: { status: string; mayReadRun?: boolean; mayReadWorkflow?: boolean }) {
   return recordedApiClient(({ operation, query }) => {
     switch (operation) {
       case "workflows.get_run":
-        return { ...run, status: answers.status };
+        return answers.mayReadRun === false ? refused() : { ...run, status: answers.status };
       case "workflows.list_step_runs":
         return query.cursor === undefined
           ? { items: [stepRun("start", { stepType: "trigger" })], nextCursor: "second" }
@@ -87,7 +91,7 @@ function instance(answers: { status: string; mayReadWorkflow?: boolean }) {
         return { items: [] };
       case "assets.get":
         return answers.mayReadWorkflow === false
-          ? Response.json({ error: { code: "FORBIDDEN", message: "no" } }, { status: 403 })
+          ? refused()
           : {
               id: "asset_1",
               kind: "workflow",
@@ -118,12 +122,14 @@ async function open(client: WorkflowRunClient, locale: "en" | "de" = "en") {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => root.render(createElement(BusinessPage, { client, locale })));
+  const show = (reader: WorkflowRunClient) =>
+    act(async () => root.render(createElement(BusinessPage, { client: reader, locale })));
+  await show(client);
   unmounts.push(async () => {
     await act(async () => root.unmount());
     container.remove();
   });
-  return container;
+  return Object.assign(container, { show });
 }
 const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
@@ -156,6 +162,55 @@ describe("a Workflow run on a page of its own", () => {
     const read = reads();
     await pass(10_000);
     expect(reads()).toBe(read);
+  });
+
+  it("shows nothing it read before once the instance refuses it, and stops asking", async () => {
+    const answers = { status: "running", mayReadRun: true };
+    const { client, calls } = instance(answers);
+    const page = await open(client);
+    await pass(100);
+    expect(page.textContent).toContain("Load the letters");
+
+    answers.mayReadRun = false;
+    await pass(2_100);
+    expect(page.textContent).toContain(workflowMessages.en["workflows.run.unavailable"]);
+    expect(page.textContent).not.toContain("Load the letters");
+    const asked = calls.length;
+    await pass(10_000);
+    expect(calls).toHaveLength(asked);
+  });
+
+  it("never shows one reader what another reader's client read", async () => {
+    const page = await open(instance({ status: "running" }).client);
+    await pass(100);
+    expect(page.textContent).toContain("Load the letters");
+    // The other reader's instance does not answer yet: nothing of the first one stands meanwhile.
+    const silent = instance({ status: "running" }).client;
+    const never = () => new Promise<never>(() => undefined);
+    await page.show({ ...silent, workflows: { ...silent.workflows, get_run: never } });
+    expect(page.textContent).not.toContain("Load the letters");
+
+    await page.show(instance({ status: "running", mayReadWorkflow: false }).client);
+    await pass(100);
+    expect(page.textContent).toContain(workflowMessages.en["workflows.run.stepsHidden"]);
+    expect(page.textContent).not.toContain("Load the letters");
+  });
+
+  it("maps no steps of another run and no definition of another Workflow", () => {
+    const shown = { ...run, trigger: "manual", mode: "live", status: "running" } as const;
+    const step = { ...stepRun("load", {}), status: "done" } as const;
+    const workflow = { name: WORKFLOW, config: { manifest: definition } };
+    const own = workflowRunData({ run: shown, stepRuns: [step], workflow });
+    expect(own.stepRuns).toHaveLength(1);
+    expect(own.workflow?.steps).toHaveLength(2);
+
+    const other = workflowRunData({
+      run: shown,
+      stepRuns: [step, { ...step, runId: "wr_2" }],
+      workflow: { ...workflow, name: "another" }
+    });
+    expect(other.stepRuns).toBeUndefined();
+    expect(other.workflow).toBeUndefined();
   });
 
   it("says why the steps are missing where the reader may not read the Workflow", async () => {

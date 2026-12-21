@@ -44,21 +44,25 @@ const PAGE_SIZE = 200;
  * Run data from what the instance answered, for a page that reads by itself:
  * `workflows.get_run`, every page of `workflows.list_step_runs`, and `assets.get` of the
  * Workflow at its published revision, with the id of that revision where the page knows it.
+ * Steps of another run, or the definition of another Workflow, count as not arrived yet: a page
+ * that changes to another run never shows it with what belongs to the one before.
  */
 export function workflowRunData(answers: {
   run: WorkflowRunResource;
-  stepRuns?: readonly WorkflowStepRunResource[] | undefined;
+  stepRuns?: readonly (WorkflowStepRunResource & { runId: string })[] | undefined;
   workflow?:
     | (Pick<Asset, "name" | "config" | "stepFacts" | "runsAs"> & {
         revisionId?: string | undefined;
       })
     | undefined;
 }): WorkflowRunData {
-  const { workflow } = answers;
+  const { run, stepRuns, workflow } = answers;
   return {
-    run: toWorkflowRun(answers.run),
-    stepRuns: answers.stepRuns?.map(toWorkflowStepRun),
-    workflow: workflow === undefined ? undefined : toDrawnWorkflow(workflow, workflow)
+    run: toWorkflowRun(run),
+    stepRuns: stepRuns?.every((stepRun) => stepRun.runId === run.id)
+      ? stepRuns.map(toWorkflowStepRun)
+      : undefined,
+    workflow: workflow?.name === run.workflow ? toDrawnWorkflow(workflow, workflow) : undefined
   };
 }
 
@@ -105,7 +109,7 @@ export async function readStepRuns(
 }
 
 /** The engine's summary of one published Workflow, read page after page until it is found. */
-async function findWorkflowSummary(
+export async function findWorkflowSummary(
   client: { workflows: Pick<ApiClient["workflows"], "list"> },
   workflow: string,
   signal: AbortSignal
@@ -126,19 +130,22 @@ async function findWorkflowSummary(
 /**
  * The Workflow of a run as the reader may read it: the published revision, or for a test run
  * the draft it tested. Its entry of the list names the workspace that owns it, which the read
- * of a definition is addressed to, and the id of the published revision.
+ * of a definition is addressed to, and the id of the published revision. A Workflow that was
+ * never published is not on the list: `ownerWorkspaceId` stands for its entry then.
  */
 export async function readDrawnWorkflow(
   client: WorkflowRunClient,
   run: Pick<WorkflowRunView, "workflowId" | "test">,
+  ownerWorkspaceId: string | undefined,
   signal: AbortSignal
 ): Promise<DrawnWorkflow> {
   const summary = await findWorkflowSummary(client, run.workflowId, signal);
+  const workspaceId = summary === undefined ? ownerWorkspaceId : summary.workspaceId;
   const read = (revision?: number) =>
     client.assets.get({
       params: { kind: WORKFLOW_ASSET_KIND, name: run.workflowId },
       query: {
-        ...(summary?.workspaceId === undefined ? {} : { workspaceId: summary.workspaceId }),
+        ...(workspaceId === undefined ? {} : { workspaceId }),
         ...(revision === undefined ? {} : { revision: String(revision) })
       },
       signal

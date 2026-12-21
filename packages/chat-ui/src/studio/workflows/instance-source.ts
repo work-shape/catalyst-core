@@ -2,6 +2,7 @@ import { ApiError, type ApiClient } from "@work-shape/catalyst-api-client";
 import type { Asset } from "@work-shape/catalyst-api-client";
 import { WORKFLOW_ACTIONS, WORKFLOW_ASSET_KIND } from "@work-shape/catalyst-core";
 import {
+  findWorkflowSummary,
   frameOf,
   toWorkflowRun,
   toWorkflowStepRun
@@ -286,21 +287,6 @@ function mergedReader<Row>(
   };
 }
 
-/** The engine's summary of one published Workflow, read page after page until it is found. */
-async function findSummary(client: WorkflowsClient, workflow: string, signal: AbortSignal) {
-  let cursor: string | undefined;
-  do {
-    const page = await client.workflows.list({
-      query: { limit: WORKFLOW_SUMMARY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) },
-      signal
-    });
-    const summary = page.items.find((entry) => entry.id === workflow);
-    if (summary !== undefined) return summary;
-    cursor = page.nextCursor;
-  } while (cursor !== undefined);
-  return undefined;
-}
-
 /** The owners of the Workflows read so far, per client of an instance (see `createInstanceSource`). */
 const knownOwners = new WeakMap<WorkflowsClient, Map<string, string | undefined>>();
 function ownersOf(client: WorkflowsClient): Map<string, string | undefined> {
@@ -452,7 +438,7 @@ export function createInstanceSource(client: WorkflowsClient, key: string): Work
     getWorkflow: async (workspaceId, workflow, signal) => {
       const [asset, summary] = await Promise.all([
         readAsset(workflow, workspaceId, signal),
-        findSummary(client, workflow, signal)
+        findWorkflowSummary(client, workflow, signal)
       ]);
       learn(workflow, asset.scope);
       const definition = definitionOf(asset);

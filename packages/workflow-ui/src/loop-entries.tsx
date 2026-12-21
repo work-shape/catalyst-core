@@ -6,10 +6,10 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   SkeletonList,
-  TargetBadge,
-  type Read
+  TargetBadge
 } from "@work-shape/catalyst-ui";
 import { FailureBanner } from "./failure-banner";
+import { pagedRead } from "./paged-read";
 import { RunStateBadge } from "./run-badges";
 import { happenedText, stepConnection, type LoopEntriesRead } from "./workflow-model";
 import { useWorkflowUi } from "./workflow-text";
@@ -91,17 +91,6 @@ export function defaultEntryFilter(counts: WorkflowLoopCounts, runEnded: boolean
   return counts.failed > 0 ? "failed" : counts.running > 0 && !runEnded ? "running" : "all";
 }
 
-/** The entries read so far. A failure wins over them; absent ones are loading. */
-function entriesRead(read: LoopEntriesRead): Read<LoopEntry[]> {
-  if (read.failed) return { status: "error", retry: read.retry };
-  if (read.stepRuns === undefined) return { status: "loading" };
-  return {
-    status: "ready",
-    data: loopEntries(read.stepRuns),
-    ...(read.hasMore ? { more: { loading: read.loadingMore, load: read.loadMore } } : {})
-  };
-}
-
 /** The list of a loop's entries for a given reading. */
 export function LoopEntriesView({
   loop,
@@ -148,7 +137,7 @@ export function LoopEntriesView({
         </SegmentedControl>
       </div>
       <ReadView
-        read={entriesRead(read)}
+        read={pagedRead(read, read.stepRuns && loopEntries(read.stepRuns))}
         error={t("workflows.run.entriesFailed")}
         loading={<SkeletonList rows={4} />}
         moreLabel={t("workflows.showMore")}
