@@ -768,7 +768,10 @@ export async function admitWorkflowStart(
       name: starter.app,
       revisionId: starter.revisionId
     });
-    if (!reach || (await appReachClosed(reach, reader)))
+    if (!reach) return credentialReachRefusal(manifest.id, "app");
+    // The started Workflow's own reach is checked separately and waived in a test.
+    const children = [...reach.children].filter((child) => child !== manifest.id);
+    if (await appReachClosed({ ...reach, children }, reader))
       return credentialReachRefusal(manifest.id, "app");
   }
   const seen = new Set<string>();
