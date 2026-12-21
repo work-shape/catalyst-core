@@ -55,6 +55,7 @@ function instance() {
     revision: 3
   };
   let failing = false;
+  let latency = 0;
   const saves: number[] = [];
   const view = () => {
     const manifest = isRecord(draft.config.manifest) ? draft.config.manifest : {};
@@ -71,8 +72,11 @@ function instance() {
   const source: WorkflowsSource = {
     key: "workflow-editing-discard",
     listWorkflows: unused,
-    getWorkflow: () =>
-      failing ? Promise.reject(new Error("The instance did not answer.")) : Promise.resolve(view()),
+    getWorkflow: async () => {
+      if (latency > 0) await new Promise((resolve) => setTimeout(resolve, latency));
+      if (failing) throw new Error("The instance did not answer.");
+      return view();
+    },
     runs: undefined,
     drafts: {
       publish: unused,
@@ -108,6 +112,10 @@ function instance() {
     /** Another writer, or the page's own menu, discards the draft. */
     discard: () => {
       draft = { ...published };
+    },
+    /** Every read from now on takes this long, as over a network. */
+    slowReads: (ms: number) => {
+      latency = ms;
     },
     /** Every read from now on fails: the page keeps what it read last. */
     failReads: () => {
@@ -210,8 +218,10 @@ describe("the editor of a Workflow's draft, after a discard", () => {
     await settled(() => expect(resultName(editing)).toBe("Changed"));
 
     // Another writer discards; the page has not read it again. The person renames a step
-    // the discard left as it was.
+    // the discard left as it was. The read after the refused save lands before the reread
+    // the save makes itself, as it does over a network.
     held.discard();
+    held.slowReads(30);
     await act(async () => required(editing).set("start", { name: "Start now" }));
     await act(async () => required(editing).save());
 

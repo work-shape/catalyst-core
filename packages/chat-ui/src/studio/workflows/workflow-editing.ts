@@ -278,15 +278,17 @@ export function useWorkflowEditing(input: {
   // The draft as last read. A read that differs from it at a lower revision than the base is
   // a discard: the draft went back to the published revision. The read a save left behind,
   // kept where the read after the save failed, does not differ from it, so it never takes
-  // back the revision that save made the base.
+  // back the revision that save made the base. While a save is under way, a read is taken
+  // only once it ends: a save refused by a discard carries its changes over itself.
   const [seen, setSeen] = useState(definition);
   const latest = definition;
   const discarded =
+    !saving &&
     latest !== seen &&
     latest !== undefined &&
     base !== undefined &&
     latest.revision < base.revision;
-  if (latest !== seen) setSeen(latest);
+  if (latest !== seen && !saving) setSeen(latest);
   if (latest !== undefined && discarded) {
     // What was not saved goes with the discarded draft: the canvas shows the published steps.
     if (edits.length > 0) setEdits([]);
