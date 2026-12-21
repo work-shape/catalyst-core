@@ -16,13 +16,15 @@ import {
   type ToolExecutionResult
 } from "@work-shape/catalyst-core";
 import { UiRoot, uiLabelsEn } from "@work-shape/catalyst-ui";
-import { TranslationProvider } from "./support/chat-ui/shared";
+import { createTranslationContext, TranslationProvider } from "./support/chat-ui/shared";
 import {
   AssistantToolRegistry,
+  createControllerStateFromSnapshot,
   ThreadMessage,
   ToolDecisionsProvider,
   platformFailureOfRunError,
   platformReportSetup,
+  runNoticeOf,
   toAiSdkMessageRepository,
   toUiMessages,
   WorkspaceApiClientProvider
@@ -232,6 +234,76 @@ describe("reporting a platform problem", () => {
     expect(
       platformFailureOfRunError({ class: "stream", code: AGENT_RUN_COMMAND_NOT_TAKEN_CODE })
     ).toBeUndefined();
+  });
+
+  it("is offered again after a reload, beside the notice of the run that failed", () => {
+    // The thread as the server sends it once the page is loaded again: the run that ended for a
+    // platform reason is its last, and its projection keeps the code of its failure.
+    const snapshot = apiOperations["conversations.thread.get"].response.schema.parse({
+      conversation: {
+        id: "conv_1",
+        clientInstanceId: "client_test",
+        collaborationWorkspaceId: "cw_test",
+        visibility: "workspace",
+        createdByUserId: "user_1",
+        createdByExternalUserId: "external_1",
+        title: "Test",
+        status: "active",
+        createdAt: "2026-10-27T09:00:00.000Z",
+        updatedAt: "2026-10-27T09:15:00.000Z",
+        retainedUntil: "2026-11-26T09:00:00.000Z",
+        people: []
+      },
+      messages: [],
+      activeRun: {
+        run: {
+          id: "run_1",
+          conversationId: "conv_1",
+          agentName: "test_agent",
+          status: "failed",
+          startedAt: "2026-10-27T09:10:00.000Z",
+          updatedAt: "2026-10-27T09:15:00.000Z",
+          lastSequence: 4
+        },
+        projection: {
+          runId: "run_1",
+          lastSequence: 4,
+          status: "failed",
+          parts: [],
+          text: "",
+          reasoning: [],
+          activeToolCalls: [],
+          error: {
+            code: AGENT_RUN_COMMAND_NOT_TAKEN_CODE,
+            message: "no worker took the command",
+            category: "runtime_interrupted",
+            tool: "workspace.exec"
+          }
+        }
+      },
+      userState: {
+        clientInstanceId: "client_test",
+        conversationId: "conv_1",
+        userId: "user_1",
+        updatedAt: "2026-10-27T09:15:00.000Z"
+      },
+      serverTime: "2026-10-27T09:16:00.000Z"
+    });
+    const state = createControllerStateFromSnapshot(snapshot);
+    const notice = runNoticeOf({
+      notice: undefined,
+      answeredRunId: undefined,
+      error: state.error,
+      run: state.activeRun?.run,
+      t: createTranslationContext("en").t,
+      viewer: undefined,
+      conversationOwnerId: "user_1"
+    });
+    expect(notice.notice).toBeDefined();
+    expect(notice.report).toEqual({
+      runId: "run_1",
+      failure: { errorCode: AGENT_RUN_COMMAND_NOT_TAKEN_CODE }
+    });
   });
 
   it("names the platform failure on the run's finished answer and on no other message", () => {
