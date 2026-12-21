@@ -100,6 +100,27 @@ describe("the module registry", () => {
     expect(() => ownModuleName("workflows")).toThrow(/cannot name a module of an assembly/u);
   });
 
+  // What two modules list is on while either is: an assembly that lists what the product owns
+  // would open an operation whose module the release keeps off.
+  it.each([
+    ["an operation of a module", { operations: ["feedback.list_own"] }],
+    ["an operation a module checks itself", { selfCheckedOperations: ["feedback.list_own"] }],
+    ["an operation of no module", { operations: ["me.get"] }],
+    ["a tool of a module", { tools: ["feedback.send_general"] }],
+    ["a tool of no module", { tools: ["read_skill"] }],
+    ["a job kind", { jobKinds: ["feedback.prune"] }],
+    ["an asset kind", { kinds: ["app"] }]
+  ])("refuses a module of the assembly that lists %s of the product", (_name, claims) => {
+    const capability = defineCapability({
+      name: "orders",
+      modules: [defineModule({ name: ownModuleName("orders"), ...claims })],
+      create: () => ({})
+    });
+    expect(() =>
+      resolveInstanceModules(parseClientInstanceConfig(baseConfig()), [capability])
+    ).toThrow(/Module 'orders' of this assembly lists the .*which the product owns/u);
+  });
+
   it("fails on an enabled module this build ships no code for, naming it", () => {
     const registry = createModuleRegistry(platformModules);
 
