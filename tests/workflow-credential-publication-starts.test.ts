@@ -766,6 +766,72 @@ describe("a run an operation step started, after its start call is gone", () => 
     ]);
   }, 60_000);
 
+  it.each(["first history", "Operation Run"])(
+    "recovers the App from the %s when continuing a legacy history",
+    async (source) => {
+      const { t, key } = await readyErp();
+      await expose(t, "erp", true, true);
+      await published(t, KEEPER, key);
+      await published(t, looping([CHILD_STEP]));
+      const app = { name: "reader", revisionId: "rev-reader" };
+      const started = await t.invoke(
+        t.root,
+        "workflows.start",
+        {
+          workflow: "keep-going",
+          input: { items: [{ id: "one" }, { id: "two" }, { id: "three" }] }
+        },
+        {
+          effect: "changing",
+          idempotencyKey: "keep-going",
+          origin: {
+            kind: "app",
+            appName: app.name,
+            appRevisionId: app.revisionId,
+            actionName: "keep",
+            pageSessionId: "session"
+          }
+        }
+      );
+      expect(started.result.status).toBe("done");
+      const worker = t.worker();
+      const parts = await until(t, worker, 2);
+      expect(parts.map((part) => part.starterApp)).toEqual([app, app]);
+      const [first, second] = parts;
+      if (!first?.operationRunId || !second) throw new Error("Missing history");
+      const read = await t.expectOk(t.root.id, "workflows.get_run", {
+        params: { runId: second.id }
+      });
+      expect(read.body).not.toContain("starterApp");
+
+      // Only a first history with a surviving call could have been backfilled.
+      await withTestSql(
+        (sql) => sql`update workflow_runs
+        set starter_app_name = null, starter_app_revision_id = null
+        where id = ${second.id} or (id = ${first.id} and ${source === "Operation Run"})`
+      );
+      if (source === "first history") {
+        await t.stores.operationRuns.deleteWithoutConversationOlderThan({
+          clientInstanceId,
+          days: 0,
+          limit: 1000
+        });
+        expect(
+          await t.stores.operationRuns.get({ clientInstanceId, id: first.operationRunId })
+        ).toBeUndefined();
+      }
+      const histories = await until(t, worker);
+      expect(histories.map((part) => part.status)).toEqual(["continued", "continued", "failed"]);
+      expect(histories[2]?.starterApp).toEqual(app);
+      // The named App revision cannot be read, so its reach is closed.
+      const child = (await stepRunsOf(t, histories[2]?.id ?? "")).find(
+        (step) => step.stepId === "child"
+      );
+      expect(child?.error?.code).toBe("reach_person_only");
+    },
+    60_000
+  );
+
   it("keeps the starter a run opened before it was kept reads from its start call, at its next continuation", async () => {
     const { t, key } = await readyErp();
     await expose(t, "hr", false, true);

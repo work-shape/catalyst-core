@@ -21,6 +21,7 @@ export type RunOrigin = Pick<WorkflowRun, "trigger" | "startedBy" | "correlation
     Partial<WorkflowRun>,
     | "operationRunId"
     | "starterRunId"
+    | "starterApp"
     | "startedFrom"
     | "pinnedSteps"
     | "rerunOf"

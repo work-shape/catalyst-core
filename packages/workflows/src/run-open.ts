@@ -320,10 +320,8 @@ export function createRunOpening(options: {
     if (input.key !== undefined && !workflowRunKeySchema.safeParse(input.key).success) {
       throw runKeyRefusal();
     }
-    // An operation step or an agent's tool in a run hands the run's data on as input, as a
-    // `workflow` step does. The run started keeps that run as its starter for every later
-    // history, which neither its Operation Run (not carried on, pruned by age) nor a parent
-    // tells; the start gate asks it of a revision a credential published.
+    // A run's step, its agent or an App can hand data to this run. Keep the starter
+    // for the reach check on every history, even after the start call is deleted.
     const starterRunId = input.callOrigin
       ? await workflowRunOfOrigin(input.callOrigin, { clientInstanceId, stores })
       : undefined;
@@ -375,6 +373,9 @@ export function createRunOpening(options: {
             },
             ...(input.operationRunId ? { operationRunId: input.operationRunId } : {}),
             ...(starterRunId === undefined ? {} : { starterRunId }),
+            ...(starter.kind === "app"
+              ? { starterApp: { name: starter.app, revisionId: starter.revisionId } }
+              : {}),
             ...(input.key === undefined ? {} : { runKey: input.key }),
             ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
             // Only a test run takes pins, and records those it took (EW-10).
