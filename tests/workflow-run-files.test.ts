@@ -30,6 +30,19 @@ afterEach(async () => {
 const pdf = new TextEncoder().encode("%PDF-1.7 a signed contract");
 const upload = { filename: "contract.pdf", mimeType: "application/pdf", content: pdf };
 
+function managedFileInput(run: WorkflowRun) {
+  return {
+    id: createPlatformId("file"),
+    clientInstanceId,
+    ownerUserId: run.principal.id,
+    owner: runFilesOwner(run.id),
+    filename: upload.filename,
+    byteSize: pdf.byteLength,
+    checksum: "a".repeat(64),
+    objectKey: `workflow-runs/${run.id}/files/first`
+  };
+}
+
 // Let both calls get past the first count of the run's bytes before either writes a row.
 function waitForBothPuts(objects: MemoryObjectStorage) {
   const put = objects.put.bind(objects);
@@ -143,6 +156,30 @@ describe("the files of a Workflow run", () => {
     expect(JSON.stringify(kept)).not.toContain("contract.pdf");
     const read = await files.read(reference.$file);
     expect(read && new TextDecoder().decode(read.bytes)).toBe("%PDF-1.7 a signed contract");
+  });
+
+  it("refuses a managed file id already used by another owner or checksum", async () => {
+    const { t, run } = await prepared();
+    const input = managedFileInput(run);
+    await t.stores.files.createManagedFile(input);
+    const conflict = { code: "CONFLICT", message: "Managed file id is unavailable" };
+    await expect(
+      t.stores.files.createManagedFile({ ...input, owner: runFilesOwner("another-run") })
+    ).rejects.toMatchObject(conflict);
+    await expect(
+      t.stores.files.createManagedFile({
+        ...input,
+        checksum: "b".repeat(64),
+        ownedBytesMax: input.byteSize
+      })
+    ).rejects.toMatchObject(conflict);
+  });
+
+  it("reports the owner's byte limit independently of the workflow", async () => {
+    const { t, run } = await prepared();
+    await expect(
+      t.stores.files.createManagedFile({ ...managedFileInput(run), ownedBytesMax: 1 })
+    ).rejects.toMatchObject({ code: "CONFLICT", details: { reason: "owned_bytes_full" } });
   });
 
   it("answers the same file on retry even when it filled the run", async () => {

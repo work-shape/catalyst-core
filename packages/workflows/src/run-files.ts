@@ -4,6 +4,7 @@ import {
   AppError,
   ObjectNotFound,
   asManagedFileId,
+  isRecord,
   readObjectBytes,
   WORKFLOW_RUN_FILE_MAX_BYTES,
   WORKFLOW_RUN_FILES_MAX_BYTES,
@@ -35,6 +36,14 @@ export const runFilesOwner = (runId: string): ManagedFileOwner => ({
 });
 
 const runFilesPrefix = (runId: string) => `workflow-runs/${runId}/files/`;
+
+function runFilesFull() {
+  return new AppError(
+    "CONFLICT",
+    `The files of one run hold at most ${WORKFLOW_RUN_FILES_MAX_BYTES} bytes`,
+    { reason: "run_files_full" }
+  );
+}
 
 function referenceOf(run: WorkflowRun, file: ManagedFileRecord): WorkflowFileReference {
   if (
@@ -152,17 +161,13 @@ export function createWorkflowRunFiles(options: {
         // Another call may have kept this file between the lookup and the count.
         const concurrent = await kept();
         if (concurrent) return referenceOf(run, concurrent);
-        throw new AppError(
-          "CONFLICT",
-          `The files of one run hold at most ${WORKFLOW_RUN_FILES_MAX_BYTES} bytes`,
-          { reason: "run_files_full" }
-        );
+        throw runFilesFull();
       }
       const objectKey = `${runFilesPrefix(run.id)}${hash ?? randomUUID()}`;
       // The bytes first: a row never names an object that is not there. An object whose row
       // was never written lies below the run's prefix and goes with the run's files.
       await objects.put(objectKey, content, { contentType: mimeType });
-      const file = await stores.files.createManagedFile({
+      const input = {
         ...(id ? { id } : {}),
         clientInstanceId,
         // A test run's files are its tester's, as its agent acts for the tester.
@@ -177,6 +182,17 @@ export function createWorkflowRunFiles(options: {
         byteSize: content.byteLength,
         checksum: sha256,
         objectKey
+      };
+      const file = await stores.files.createManagedFile(input).catch((error: unknown) => {
+        if (
+          error instanceof AppError &&
+          error.code === "CONFLICT" &&
+          isRecord(error.details) &&
+          error.details.reason === "owned_bytes_full"
+        ) {
+          throw runFilesFull();
+        }
+        throw error;
       });
       const reference = referenceOf(run, file);
       if (file.reused) return reference;

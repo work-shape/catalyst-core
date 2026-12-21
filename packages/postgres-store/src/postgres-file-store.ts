@@ -135,8 +135,8 @@ class PostgresPlatformFileStore implements PlatformFileStore {
         // The call we waited for may have kept this very file.
         const existing = await files.existingManagedFile(input);
         if (existing) return existing;
-        throw new AppError("CONFLICT", `The files of one run hold at most ${ownedBytesMax} bytes`, {
-          reason: "run_files_full"
+        throw new AppError("CONFLICT", `The owner's files hold at most ${ownedBytesMax} bytes`, {
+          reason: "owned_bytes_full"
         });
       }
       return files.insertManagedFile(input);
@@ -174,7 +174,17 @@ class PostgresPlatformFileStore implements PlatformFileStore {
       fileId: asManagedFileId(input.id),
       includeDeleted: true
     });
-    return existing && { ...existing, reused: true };
+    if (!existing) return undefined;
+    if (
+      existing.owner?.kind !== input.owner?.kind ||
+      existing.owner?.id !== input.owner?.id ||
+      existing.checksum !== input.checksum ||
+      existing.byteSize !== input.byteSize ||
+      existing.objectKey !== input.objectKey
+    ) {
+      throw new AppError("CONFLICT", "Managed file id is unavailable");
+    }
+    return { ...existing, reused: true };
   }
 
   async getManagedFile(input: {
