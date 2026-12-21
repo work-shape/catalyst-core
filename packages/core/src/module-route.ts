@@ -26,6 +26,27 @@ export interface ModuleRouteContext {
   >;
 }
 
+/** The same checked reader as a page read. No Operation calls or page-supplied policy. */
+export type ModuleRecordContext = Omit<ModuleRouteContext, "runOperation">;
+
+export interface ModuleRecord {
+  title: string;
+  /** A short, untrusted description for the chat model. */
+  text: string;
+  /** An instance-relative path to the page. */
+  page: string;
+}
+
+export interface ModuleRecordResolver {
+  readonly module: string;
+  readonly type: string;
+  /** Return nothing unless this reader may see the record now. */
+  resolve(
+    id: string,
+    context: ModuleRecordContext
+  ): ModuleRecord | undefined | Promise<ModuleRecord | undefined>;
+}
+
 export interface ModuleRoute<Input = unknown, Output = unknown> extends ModuleRouteContract<
   Input,
   Output

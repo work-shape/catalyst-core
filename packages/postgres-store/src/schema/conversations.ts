@@ -58,6 +58,8 @@ export const conversations = pgTable(
     // The asset the conversation is about, by kind and name. Both null on every other one.
     subjectKind: text("subject_kind"),
     subjectName: text("subject_name"),
+    // Only the pointer, never the resolved record. Cleared with the transcript.
+    recordRef: jsonb("record_ref").$type<NonNullable<Conversation["recordRef"]>>(),
     // Where the first saves create an agent, skill or guardrail: 'instance' for a conversation
     // started under Studio's scope "Instance", else null. Set at insert only, never updated.
     creationTarget: text("creation_target").$type<ConversationCreationTarget>(),
@@ -67,6 +69,10 @@ export const conversations = pgTable(
     projectId: text("project_id").references(() => configAssets.id, { onDelete: "restrict" })
   },
   (table) => [
+    check(
+      "conversations_record_private_check",
+      sql`${table.recordRef} is null or (${table.kind} = 'chat' and ${table.visibility} = 'private' and ${table.projectId} is null)`
+    ),
     check("conversations_kind_check", sql`${table.kind} in ('chat', 'run_thread')`),
     check(
       "conversations_project_chat_check",

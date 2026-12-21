@@ -44,6 +44,9 @@ import {
   type AccessResource,
   type Authorizer,
   type Conversation,
+  type ConversationRecordRef,
+  type AuthenticatedUser,
+  type CollaborationWorkspaceId,
   type ConversationOfferSource,
   CONNECTION_ACTIONS,
   type ModuleSnapshot,
@@ -161,6 +164,11 @@ function appToolNames(hasTool: (toolName: string) => boolean): string[] {
 }
 
 interface ConversationOfferInput {
+  readRecordText?: (
+    user: AuthenticatedUser,
+    workspaceId: CollaborationWorkspaceId,
+    ref: ConversationRecordRef
+  ) => Promise<string | undefined>;
   stores: {
     conversations: Pick<PlatformStores["conversations"], "getConversation"> &
       Partial<Pick<PlatformStores["conversations"], "listConversationDataStores">>;
@@ -597,7 +605,7 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         conversationId
       );
       if (!conversation) return undefined;
-      const { subject } = conversation;
+      const { subject, recordRef } = conversation;
       const holds = holdsPlatformTools(agentToolNames);
       // A skill nobody can read is not listed: it would promise what no tool answers.
       const readsSkills = input.hasTool(READ_SKILL_TOOL);
@@ -759,6 +767,25 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         ))
       ];
       return {
+        ...(recordRef
+          ? {
+              readRecordText: async () => {
+                if (
+                  !user ||
+                  !actsAsThemselfInChat(user, conversation) ||
+                  conversation.createdByUserId !== getSubjectUserId(user) ||
+                  conversation.visibility !== "private" ||
+                  conversation.people.length
+                )
+                  return undefined;
+                return input.readRecordText?.(
+                  user,
+                  conversation.collaborationWorkspaceId,
+                  recordRef
+                );
+              }
+            }
+          : {}),
         ...(subject ? { subject } : {}),
         ...(withheld.length > 0 ? { withheldToolNames: withheld } : {}),
         ...(refused.length > 0 ? { refusedToolNames: refused } : {}),
@@ -1087,6 +1114,7 @@ export function createPlatformTools(
     ConversationOfferInput,
     | "stores"
     | "modules"
+    | "readRecordText"
     | "dataTools"
     | "dataToolDescribeTimeoutMs"
     | "policy"
@@ -1141,6 +1169,7 @@ export function createPlatformTools(
       : undefined;
   const platformAssets: PlatformAssetBinding = createPlatformAssetBinding();
   const offerInput: ConversationOfferInput = {
+    readRecordText: input.readRecordText,
     stores: input.stores,
     ...(input.connections?.ownServerTools
       ? { ownServerTools: input.connections.ownServerTools }

@@ -1,4 +1,5 @@
 import { CONTRACT_REVISION, RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
+export { recordReader } from "./conversations/record-reader";
 export { skillSecretWarnings } from "./asset-kinds/skill-secret-warnings";
 import { registerWorkflowUnpublishRoute } from "./workflows/workflow-unpublish";
 import { registerScheduledStartRoutes } from "./routes/scheduled-start-routes";

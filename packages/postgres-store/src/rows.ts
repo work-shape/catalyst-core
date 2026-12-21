@@ -156,6 +156,7 @@ export function mapConversation(row: ConversationWithPeopleRow | undefined): Con
     retainedUntil: row.retainedUntil.toISOString(),
     deletedAt: row.deletedAt?.toISOString(),
     personalDataAt: row.personalDataAt?.toISOString(),
+    ...(row.recordRef ? { recordRef: row.recordRef } : {}),
     ...(row.subjectKind === null || row.subjectName === null
       ? {}
       : { subject: { kind: row.subjectKind, name: row.subjectName } }),

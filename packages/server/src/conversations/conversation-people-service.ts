@@ -14,6 +14,7 @@ import {
   isAppError,
   isPersonInOwnSession,
   personalConversationPrivateError,
+  recordConversationPrivateError,
   shareFirstPartyOnlyError,
   type AuditActor,
   type AuditRecorder,
@@ -221,6 +222,7 @@ export class ConversationPeopleWorkflow {
 
   /** The share guard as far as the chat itself decides it; the store asks it again. */
   private async requireShareable(conversation: Conversation): Promise<CollaborationWorkspace> {
+    if (conversation.recordRef) throw recordConversationPrivateError();
     if (conversation.personalDataAt) throw personalConversationPrivateError();
     if (conversation.projectId !== undefined) {
       throw conversationShareRefusal(

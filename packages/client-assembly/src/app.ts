@@ -32,6 +32,7 @@ import {
 import {
   createSkillChangeApprovalHandler,
   createChatServer,
+  recordReader,
   createChatServerJobs,
   subagentChoices,
   ProjectFileService,
@@ -296,6 +297,7 @@ export async function createClientInstanceApp(
     ...withExecutionProfiles(executionProfileReleaseOf(config, execution.modules)),
     auditRecorder,
     authorizer: execution.authorizer,
+    recordResolvers: execution.recordResolvers,
     // The routes register their operations where the agents of this process have their tools.
     operationCalls: execution.operationCalls,
     operations: input.operations,
@@ -553,7 +555,7 @@ export async function createClientInstanceExecutionAssembly(
   });
   try {
     assertGuardrailsCheck(modules, capabilities, capabilityContributions);
-    assertModuleRoutes(capabilities, capabilityContributions);
+    assertModuleContributions(capabilities, capabilityContributions);
   } catch (error) {
     await closeCapabilityContributions(capabilityContributions);
     await store.close?.();
@@ -739,7 +741,16 @@ export async function createClientInstanceExecutionAssembly(
     modules,
     configAssets
   });
+  const recordResolvers = capabilityContributions.flatMap((part) => part.recordResolvers ?? []);
   const platformTools = createPlatformTools({
+    readRecordText: async (user, workspaceId, ref) => {
+      const read = recordReader(
+        { clientInstanceId, stores: store, modules, authorizer, recordResolvers },
+        user,
+        workspaceId
+      );
+      return (await read(ref))?.text;
+    },
     stores: store,
     catalogueStores: store,
     workspaceObjects: workspaceObjectStore,
@@ -1165,6 +1176,7 @@ export async function createClientInstanceExecutionAssembly(
     modulesStarted,
     noticeMail,
     capabilityContributions,
+    recordResolvers,
     async close() {
       await modulesStarted.close();
       await closeCapabilityContributions(capabilityContributions);
@@ -1198,12 +1210,26 @@ function assertGuardrailsCheck(
   }
 }
 
-function assertModuleRoutes(
+function assertModuleContributions(
   capabilities: readonly ClientInstanceCapability[],
   contributions: readonly ClientInstanceCapabilityContribution[]
 ): void {
   const paths = new Set<string>();
+  const recordTypes = new Set<string>();
   for (const [index, capability] of capabilities.entries()) {
+    for (const resolver of contributions[index]?.recordResolvers ?? []) {
+      if (!capability.modules?.some(({ name }) => name === resolver.module)) {
+        throw new AppError(
+          "VALIDATION_FAILED",
+          `Capability '${capability.name}' does not own module '${resolver.module}'`
+        );
+      }
+      const key = `${resolver.module}/${resolver.type}`;
+      if (recordTypes.has(key)) {
+        throw new AppError("VALIDATION_FAILED", `Duplicate record resolver '${key}'`);
+      }
+      recordTypes.add(key);
+    }
     for (const route of contributions[index]?.routes ?? []) {
       const path = moduleRoutePath(route);
       if (!capability.modules?.some(({ name }) => name === route.module)) {
