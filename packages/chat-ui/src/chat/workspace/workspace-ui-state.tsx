@@ -33,20 +33,27 @@ import type { ResourcesPanelPreference } from "../../shared/workspace-utils";
 import {
   collaborationWorkspaceHomeRoute,
   defaultWorkspaceRoute,
+  routeCollaborationWorkspaceId,
   routeConversationId,
   workspaceRouteView,
   type WorkspaceRoute,
   type WorkspaceRouteChangeOptions,
   type WorkspaceRouteView
 } from "../../shared/workspace-route";
+import type { DockConversation } from "./dock-last";
 import { useWorkspaceDock, type WorkspaceDock } from "./use-workspace-dock";
+import { useStayIn, WorkspaceStayContext } from "./workspace-stay";
 import type { AreaRegistry } from "@work-shape/catalyst-frame";
 import { routeWithOpenAreas } from "../../shared/business-areas";
 
-/** The open workspace, and which of the business areas the client is assembled with are open. */
+/** What the address does not say of the chat's surroundings. */
 interface DockSurroundings {
+  /** The open workspace, for a page whose address names none. */
   activeWorkspaceId: string | undefined;
+  /** Which of the business areas the client is assembled with are open. */
   openAreas: AreaRegistry | undefined;
+  /** The conversation on screen and the workspace its thread says it belongs to. */
+  loaded: DockConversation | undefined;
 }
 
 interface WorkspaceRouteContextValue {
@@ -140,13 +147,18 @@ export function WorkspaceUiStateProvider({
   onRouteChange(route: WorkspaceRoute, options?: WorkspaceRouteChangeOptions): void;
   children: ReactNode;
 }) {
-  const [{ activeWorkspaceId, openAreas }, setSurroundings] = useState<DockSurroundings>({
+  const [{ activeWorkspaceId, openAreas, loaded }, setSurroundings] = useState<DockSurroundings>({
     activeWorkspaceId: undefined,
-    openAreas: undefined
+    openAreas: undefined,
+    loaded: undefined
   });
+  const stay = useStayIn(routeCollaborationWorkspaceId(route) ?? activeWorkspaceId);
   const tellDock = useCallback((known: DockSurroundings) => {
     setSurroundings((current) =>
-      current.activeWorkspaceId === known.activeWorkspaceId && current.openAreas === known.openAreas
+      current.activeWorkspaceId === known.activeWorkspaceId &&
+      current.openAreas === known.openAreas &&
+      current.loaded?.conversationId === known.loaded?.conversationId &&
+      current.loaded?.workspaceId === known.loaded?.workspaceId
         ? current
         : known
     );
@@ -161,7 +173,8 @@ export function WorkspaceUiStateProvider({
   const { dock, showRoute: onRouteChange } = useWorkspaceDock({
     route: dockRoute,
     chat,
-    activeWorkspaceId,
+    stay,
+    loaded,
     onRouteChange: changeRoute
   });
   const selectedConversationId = routeConversationId(route) ?? dock.conversationId;
@@ -228,15 +241,18 @@ export function WorkspaceUiStateProvider({
     [onRouteChange]
   );
 
-  const showConversation = useCallback(
-    (
-      collaborationWorkspaceId: string,
-      conversationId: string,
-      options?: WorkspaceRouteChangeOptions
-    ) => {
-      onRouteChange({ kind: "conversation", collaborationWorkspaceId, conversationId }, options);
-    },
-    [onRouteChange]
+  // A conversation made or answered for a workspace the person left does not open.
+  const showConversation = useMemo(
+    () =>
+      stay.during(
+        (
+          collaborationWorkspaceId: string,
+          conversationId: string,
+          options?: WorkspaceRouteChangeOptions
+        ) =>
+          onRouteChange({ kind: "conversation", collaborationWorkspaceId, conversationId }, options)
+      ),
+    [onRouteChange, stay]
   );
 
   const showSettings = useCallback(
@@ -460,15 +476,17 @@ export function WorkspaceUiStateProvider({
   );
 
   return (
-    <WorkspaceRouteContext.Provider value={routeValue}>
-      <WorkspaceChromeContext.Provider value={chromeValue}>
-        <WorkspacePreferencesContext.Provider value={preferencesValue}>
-          <WorkspaceConversationActivityContext.Provider value={conversationActivityValue}>
-            {children}
-          </WorkspaceConversationActivityContext.Provider>
-        </WorkspacePreferencesContext.Provider>
-      </WorkspaceChromeContext.Provider>
-    </WorkspaceRouteContext.Provider>
+    <WorkspaceStayContext.Provider value={stay}>
+      <WorkspaceRouteContext.Provider value={routeValue}>
+        <WorkspaceChromeContext.Provider value={chromeValue}>
+          <WorkspacePreferencesContext.Provider value={preferencesValue}>
+            <WorkspaceConversationActivityContext.Provider value={conversationActivityValue}>
+              {children}
+            </WorkspaceConversationActivityContext.Provider>
+          </WorkspacePreferencesContext.Provider>
+        </WorkspaceChromeContext.Provider>
+      </WorkspaceRouteContext.Provider>
+    </WorkspaceStayContext.Provider>
   );
 }
 

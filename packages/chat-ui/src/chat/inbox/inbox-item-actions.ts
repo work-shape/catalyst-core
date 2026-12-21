@@ -47,11 +47,9 @@ export function useInboxItemActions(
   const sendMessage = useToolDisplayActions()?.sendMessage;
   const revisionHost = useApprovalRevisionHost();
   const queryClient = useQueryClient();
-  const draftController = useWorkspaceDraftController();
-  const composerDraftText =
-    openConversationId === undefined
-      ? ""
-      : draftController.draftFor({ conversationId: openConversationId });
+  const composerDraftText = useWorkspaceDraftController().draftFor({
+    conversationId: openConversationId
+  });
   const revisionPlan = item
     ? approvalRevisionPlan({
         originConversationId,

@@ -17,6 +17,7 @@ import { dockBuildKind } from "../dock/subject-starters";
 import type { WorkspaceDock } from "./use-workspace-dock";
 import type { createWorkspaceConversationActions } from "./workspace-conversation-actions";
 import type { useWorkspaceDraftController } from "./workspace-drafts";
+import { useWorkspaceStay } from "./workspace-stay";
 import type { useWorkspaceChromeState } from "./workspace-ui-state";
 
 // The chat beside a page: the one way into the dock from a page's "Chat" and the dock's "New
@@ -77,7 +78,8 @@ export function useChatDock({
       ? undefined
       : buildingAgentNameFor(config?.agents ?? [], activeAgentName);
   // The list page a New button opened the dock on, until the dock's first message is sent.
-  const newStartedFrom = useRef<string | undefined>(undefined);
+  const stay = useWorkspaceStay();
+  const newStartedFrom = useRef<{ stayKey: string; from: string } | undefined>(undefined);
   // Where the page on screen builds, as Studio offers it: the owner it is set to.
   const [creationScope, offerCreationScope] = useState<DockCreationScope | undefined>();
   const buildWorkspace = creationScope?.owner === "workspace" ? creationScope : undefined;
@@ -86,9 +88,9 @@ export function useChatDock({
    * Building with the agent: the dock opens on the page with a new conversation with an agent
    * that builds assets and this text in its composer, from a kind's brief, the empty list's offer
    * or "Chat" on a new asset's page. Nothing is created: the agent's first save creates the asset
-   * and takes the person to its page.
+   * and takes the person to its page. Without a text the composer keeps what was typed.
    */
-  function startBuilding(prompt: string) {
+  function startBuilding(prompt: string | undefined) {
     if (buildingAgentName === undefined) {
       return;
     }
@@ -106,7 +108,7 @@ export function useChatDock({
     const forInstance = creationScope?.owner === "instance";
     if (!ownConversations || elsewhere !== undefined || forInstance) {
       // The members would read a new conversation here: the build starts in a private one.
-      startPrivateConversationWith(prompt, true, {
+      startPrivateConversationWith(prompt ?? "", true, {
         ...(elsewhere === undefined ? {} : { workspaceId: elsewhere }),
         ...(forInstance ? { creationTarget: "instance" as const } : {})
       })
@@ -116,11 +118,8 @@ export function useChatDock({
         );
       return;
     }
-    draftController.setDraft(
-      { conversationId: undefined, newIn: collaborationWorkspaceId },
-      prompt
-    );
-    newStartedFrom.current = from;
+    if (prompt !== undefined) draftController.setDraft({ conversationId: undefined }, prompt);
+    newStartedFrom.current = { stayKey: stay.key, from };
     dock.show(undefined);
     setNotice(undefined);
     chrome.requestComposerFocus();
@@ -163,9 +162,9 @@ export function useChatDock({
   // a new one. The page head's "Chat" and the dock's "New chat" ask it first.
   const [pageChat, offerPageChat] = useState<DockPageChat | undefined>();
   /** An empty dock with the agent that builds, where one is offered, else the chosen agent. */
-  function openFreshDock() {
+  function openFreshDock({ keepTyped }: { keepTyped: boolean }) {
     if (buildingAgentName !== undefined) {
-      startBuilding("");
+      startBuilding(keepTyped ? undefined : "");
       return;
     }
     dock.show(undefined);
@@ -195,7 +194,7 @@ export function useChatDock({
     if (dock.last !== undefined) {
       dock.reopen();
     } else {
-      openFreshDock();
+      openFreshDock({ keepTyped: true });
     }
   }
   /** The dock's "New chat": a new conversation for the page, never the one it holds. */
@@ -203,7 +202,7 @@ export function useChatDock({
     if (pageChat !== undefined) {
       pageChat.start({ fresh: true }).catch(() => undefined);
     } else {
-      openFreshDock();
+      openFreshDock({ keepTyped: false });
     }
   }
 
@@ -218,9 +217,9 @@ export function useChatDock({
      * so the list stays where the opens of that run move on.
      */
     takeNewStartedFrom: () => {
-      const from = newStartedFrom.current;
+      const started = newStartedFrom.current;
       newStartedFrom.current = undefined;
-      return from;
+      return started?.stayKey === stay.key ? started.from : undefined;
     },
     dockChat: {
       open: openChat,

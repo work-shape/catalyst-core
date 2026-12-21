@@ -7,6 +7,10 @@ export {
   storeLastDockConversation
 } from "../../../packages/chat-ui/src/chat/workspace/dock-last";
 
+export {
+  useStayIn,
+  WorkspaceStayContext
+} from "../../../packages/chat-ui/src/chat/workspace/workspace-stay";
 export { WorkspaceDraftsProvider } from "../../../packages/chat-ui/src/chat/workspace/workspace-drafts";
 export {
   chosenLocale,
