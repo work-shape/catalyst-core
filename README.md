@@ -9,10 +9,23 @@ live in other repositories and consume these packages.
 - `clients/demo/`: the reference client. Tests, the browser suite and the docs use it; it is never
   deployed.
 - `clients/chat-standalone/`: the standalone chat client.
+- [`clients/frame-starter/`](clients/frame-starter/README.md): the local page development client.
 - `tests/`: the Vitest suite. `e2e/`: the Playwright suite.
 - `scripts/`: checks, the browser test runner, migrations and release tooling.
 - `docker/`: the client image and the instance's Postgres image.
 - `changes/unreleased/`: change files for the next release.
+
+## Find the right guide
+
+| Task | Start here |
+| --- | --- |
+| Add a trusted React page to a client | [Frame starter](packages/docs/src/content/docs/extend/frame-starter.md) · [Register pages](clients/frame-starter/src/app.tsx) · [Page contract](packages/frame/src/index.ts) |
+| Build an App in a conversation | [Sandboxed Apps](packages/docs/src/content/docs/apps/build.md) · [App bridge](packages/docs/src/content/docs/reference/app-bridge.md) |
+| Assemble an instance | [Client assembly](packages/docs/src/content/docs/configure/client-assembly.md) · [Modules](packages/docs/src/content/docs/configure/modules.md) |
+| Add a tool for agents | [Custom tools](packages/docs/src/content/docs/extend/custom-tools.md) |
+
+Agents can browse [the docs source](packages/docs/src/content/docs/) offline. The docs build
+generates a task map and a complete page index at `/catalyst/llms.txt` from the same source.
 
 ## Run it
 
@@ -27,7 +40,15 @@ sh scripts/local.sh start catalyst  # http://127.0.0.1:5274
 A deployment repository starts its own local instance against this checkout.
 `sh scripts/local.sh check <instance>` says whether one is ready, `stop` stops it and keeps its data.
 
-`pnpm docs:dev` serves the docs site. The reference client on its own is described in
+To serve the docs and the [local agent index](http://127.0.0.1:4321/catalyst/llms.txt),
+run these commands from the platform repository after installation (Node 24.18.0 works).
+
+```sh
+pnpm --filter '@work-shape/catalyst-api-contract...' build
+pnpm docs:dev
+```
+
+The reference client on its own is described in
 [Run the reference client locally](packages/docs/src/content/docs/getting-started/local-demo.md).
 
 ## Test it
