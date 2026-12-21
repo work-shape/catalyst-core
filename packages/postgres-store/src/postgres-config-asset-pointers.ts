@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appAudienceWidens, asCollaborationWorkspaceId } from "@work-shape/catalyst-core";
-import { and, eq, inArray, max } from "drizzle-orm";
+import { and, eq, inArray, max, sql } from "drizzle-orm";
 import {
   AppError,
   asClientInstanceId,
@@ -94,6 +94,12 @@ export async function publishConfigAssetRevision(
   input: Parameters<ConfigAssetStore["publishConfigAssetRevision"]>[0]
 ): ReturnType<ConfigAssetStore["publishConfigAssetRevision"]> {
   return db.transaction(async (tx) => {
+    if (input.oneAtATime) {
+      // The outer transaction keeps this lock through the kind's onPublish check.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["config-asset-publish", input.clientInstanceId, input.kind])}, 0))`
+      );
+    }
     const asset = await lockAuthorizedAsset(tx, input);
     let publishWidens: boolean | undefined;
     if (input.appPublishReview && input.audience) {
@@ -223,7 +229,7 @@ export async function publishConfigAssetRevision(
       .update(configAssets)
       .set({ publishedRevisionId: target.id, updatedAt: now })
       .where(eq(configAssets.id, asset.id));
-    // Numbered under the lock of the asset's row, which every publish of it takes first.
+    // Numbered under the lock of the asset's row, which every publish of it takes.
     const [last] = await tx
       .select({ number: max(configAssetPublications.number) })
       .from(configAssetPublications)
