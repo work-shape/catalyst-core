@@ -62,6 +62,8 @@ const OVERRIDES = {
   // Ships src/ for the same Tailwind scanning and for its `./styles.css` export. Its
   // JavaScript imports no CSS and has no side effects.
   ui: { files: ["dist", "src"] },
+  // Ships the one stylesheet that names its classes to Tailwind, which scans dist/.
+  "workflow-ui": { files: ["dist", "src/styles.css"] },
   // The entry runs the CLI when executed as `catalyst`. `catalyst setup` writes the skill it
   // ships, read at runtime from ../skills relative to dist/.
   "config-cli": { files: ["dist", "skills"], sideEffects: undefined },

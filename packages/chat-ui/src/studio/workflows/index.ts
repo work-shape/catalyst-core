@@ -2,11 +2,10 @@
 // area route table and the workspace shell.
 export { CancelRunDialog, WorkflowRunPage, WorkflowRunPageView } from "./run-page";
 export { fixWithAgentPrompt } from "./fix-with-agent";
-export { LoopEntriesView, defaultEntryFilter, loopEntries } from "./loop-entries";
 export { createInstanceSource } from "./instance-source";
 export { cronSchedule, scheduleCron } from "./schedule-cron";
-export { scheduleInWords } from "./schedule-words";
-export { StepPanel, StepTranscriptView } from "./step-panel";
+export { StepTranscriptView, stepExtras } from "./step-extras";
+export { WorkflowUi } from "./workflow-ui";
 export { StepFiles } from "./step-files";
 export { StepSettings, StepSettingsBar } from "./step-settings";
 export { DeleteStepDialog, StepMenu } from "./step-actions";
@@ -30,24 +29,8 @@ export { fieldListProblems, fieldsSchema, schemaFields, withKeys } from "./schem
 export { draftChanges, withRemovedSteps } from "./draft-changes";
 export { draftValueOf, earlierFields, mappingOf, pickedSchema, rowsOf } from "./mapping-rows";
 export { editIssues, issuePlace, moveRefusal, useWorkflowEditing } from "./workflow-editing";
-export { stepOutputRows } from "./step-output";
-export {
-  conditionChain,
-  countsLine,
-  placedSteps,
-  workflowGraph,
-  type CanvasRun
-} from "./workflow-canvas-model";
-export { replayMoments, stepRunsAt, timelineRows } from "./run-replay-model";
 export { formatDuration } from "../../shared/locale-format";
-export {
-  workflowSteps,
-  toWorkflow,
-  toAssetWorkflowListItem,
-  toWorkflowListItem,
-  toWorkflowRun,
-  toWorkflowStepRun
-} from "./workflow-mapping";
+export { toWorkflow, toAssetWorkflowListItem, toWorkflowListItem } from "./workflow-mapping";
 export { WorkflowRunsPage, WorkflowRunsPageView } from "./runs-page";
 export {
   runListRefreshMs,
@@ -97,17 +80,33 @@ export { WorkflowsPage, WorkflowsPageView } from "./workflows-page";
 // The address of the area and its row in the rail, which the same tests hold.
 export { areaOfRoute, workspaceRouteFromPath, workspaceRoutePath } from "../../shared/routes";
 export { railSections, shownRailSections } from "../../chat/workspace/rail-sections";
+export { addressOutside, sampleMarkdown, sampleText } from "./mail-sample";
+export { recipientsInput, sampleOf, textInput, textParts } from "./step-settings-mail";
+// What moved into the package that draws a run, which the same tests hold.
 export {
-  addressOutside,
+  LoopEntriesView,
+  StepPanel,
+  conditionChain,
+  countsLine,
+  defaultEntryFilter,
+  loopEntries,
   mailAnswerOf,
+  mailFooter,
   mailRunOf,
   mailSentence,
   mailSummary,
   mailViewOf,
+  placedSteps,
   readCutJson,
-  sampleMarkdown,
-  sampleText
-} from "./mail-step";
-export { mailFooter } from "./workflow-canvas-model";
-export { recipientsInput, sampleOf, textInput, textParts } from "./step-settings-mail";
-export { templateOf } from "./step-mail";
+  replayMoments,
+  scheduleInWords,
+  stepOutputRows,
+  stepRunsAt,
+  templateOf,
+  timelineRows,
+  toWorkflowRun,
+  toWorkflowStepRun,
+  workflowGraph,
+  workflowSteps,
+  type CanvasRun
+} from "@work-shape/catalyst-workflow-ui/internal";

@@ -8,24 +8,20 @@ import type {
   FlowStatus
 } from "@work-shape/catalyst-ui";
 import type { WorkflowConditionOutput } from "@work-shape/catalyst-core";
-import { formatDuration, formatMoment } from "../../shared/locale-format";
-import type { TranslationContextValue } from "../../shared/i18n";
-import { NO_RECIPIENT_NAMES, recipientsLine, type RecipientNames } from "./recipient-names";
+import { formatDuration, formatMoment } from "./format";
+import { recipientsLine } from "./recipient-names";
 import { MAIL_ICON_FALLBACK, mailAnswerOf, mailSummary } from "./mail-step";
 import { triggerInWords } from "./schedule-words";
-import {
-  failureHappened,
-  stepConnection,
-  stepFallbackSentence,
-  type InstanceTimeZone
-} from "./workflow-model";
+import { happenedText, personName, stepConnection, stepFallbackSentence } from "./workflow-model";
 import type {
+  InstanceTimeZone,
+  RecipientNames,
   WorkflowLoopCounts,
   WorkflowRunView,
   WorkflowStepRunView,
   WorkflowStepView
 } from "./workflow-views";
-import { personName } from "../../shared/person-name";
+import { NO_RECIPIENT_NAMES, type WorkflowText } from "./workflow-text";
 
 // The drawing of a Workflow: its step list with nested blocks, turned into the nodes, groups
 // and edges the canvas lays out. The file has no edges and no positions, so every edge here
@@ -33,9 +29,7 @@ import { personName } from "../../shared/person-name";
 // says how far it is. Nothing here reads a step run of one item of a loop: a loop over
 // thousands of items is its counts.
 
-/** The words and the formats of the reader's language. */
-export type CanvasText = Pick<TranslationContextValue, "locale" | "t">;
-type Translate = CanvasText["t"];
+type Translate = WorkflowText["t"];
 
 /** What the canvas draws of one run. */
 export interface CanvasRun {
@@ -132,7 +126,7 @@ function statusOfCounts(counts: WorkflowLoopCounts, ended: boolean): FlowStatus 
  */
 export function countsLine(
   counts: WorkflowLoopCounts,
-  { t, locale }: CanvasText,
+  { t, locale }: WorkflowText,
   ended = false,
   /** Leaves the failed out, where they stand beside the line in a colour of their own. */
   withFailed = true
@@ -188,7 +182,7 @@ function stepEyebrow(step: Pick<WorkflowStepView, "kind" | "effect" | "mail">, t
 /** The title of a step on the canvas and in its panel. */
 function stepTitle(
   step: WorkflowStepView,
-  { t, locale }: CanvasText,
+  { t, locale }: WorkflowText,
   instanceTimeZone: InstanceTimeZone | undefined
 ): string {
   if (step.kind === "trigger" && step.starts !== undefined) {
@@ -249,7 +243,7 @@ function stepIcon(step: WorkflowStepView): Pick<FlowGraphNode, "icon" | "iconFal
 
 function stepSummary(
   step: WorkflowStepView,
-  { t, locale }: CanvasText,
+  { t, locale }: WorkflowText,
   recipients: RecipientNames
 ): string | undefined {
   if (step.kind === "notify") {
@@ -289,7 +283,7 @@ function stepSummary(
  */
 export function mailFooter(
   stepRun: Pick<WorkflowStepRunView, "output" | "target" | "finishedAt">,
-  { t, locale }: CanvasText
+  { t, locale }: WorkflowText
 ): string | undefined {
   if (stepRun.target === "dry_run") return t("workflows.mail.simulated");
   const answer = mailAnswerOf(stepRun.output);
@@ -420,7 +414,7 @@ export interface CanvasMark {
  */
 export function workflowGraph(
   steps: readonly WorkflowStepView[],
-  text: CanvasText,
+  text: WorkflowText,
   run?: CanvasRun,
   /** The names of who a Notify step reaches, as far as the reader may read them. */
   recipients: RecipientNames = NO_RECIPIENT_NAMES,
@@ -534,7 +528,7 @@ export function workflowGraph(
             ? {}
             : { footer: mailed }
         : {
-            footer: failureHappened(stepRun.failure, t, {
+            footer: happenedText(stepRun.failure, text, {
               account: run.run.runsAs,
               connection: stepConnection(step, stepRun)
             })

@@ -1,10 +1,11 @@
 import { Badge, KeyValue, KeyValueList } from "@work-shape/catalyst-ui";
-import { formatDataStoreSize } from "../build-area/data-store-model";
-import { useTranslation, type TranslationKey } from "../../shared/i18n";
+import { formatSize } from "./format";
+import type { WorkflowMessageKey } from "./messages";
+import { useWorkflowUi } from "./workflow-text";
 import type { StepDataset } from "./step-output";
 import type { WorkflowDatasetColumnKind, WorkflowDatasetView } from "./workflow-views";
 
-const COLUMN_KINDS: Readonly<Record<WorkflowDatasetColumnKind, TranslationKey>> = {
+const COLUMN_KINDS: Readonly<Record<WorkflowDatasetColumnKind, WorkflowMessageKey>> = {
   text: "workflows.dataset.kind.text",
   number: "workflows.dataset.kind.number",
   wholeNumber: "workflows.dataset.kind.wholeNumber",
@@ -15,7 +16,7 @@ const COLUMN_KINDS: Readonly<Record<WorkflowDatasetColumnKind, TranslationKey>> 
 };
 
 /** A dataset that is not complete says so; a complete one says nothing. */
-const STATES: Readonly<Partial<Record<WorkflowDatasetView["state"], TranslationKey>>> = {
+const STATES: Readonly<Partial<Record<WorkflowDatasetView["state"], WorkflowMessageKey>>> = {
   writing: "workflows.dataset.writing",
   deleted: "workflows.dataset.deleted"
 };
@@ -25,7 +26,7 @@ const STATES: Readonly<Partial<Record<WorkflowDatasetView["state"], TranslationK
  * columns are. Its rows stay with the run; the panel shows none of them.
  */
 export function StepDatasets({ datasets }: { datasets: readonly StepDataset[] }) {
-  const { t } = useTranslation();
+  const { t } = useWorkflowUi();
   return (
     <section data-step-datasets="" className="grid min-w-0 gap-3">
       <h3 className="text-caption font-medium text-muted-foreground">
@@ -39,7 +40,7 @@ export function StepDatasets({ datasets }: { datasets: readonly StepDataset[] })
 }
 
 function StepDatasetEntry({ dataset }: { dataset: StepDataset }) {
-  const { locale, t } = useTranslation();
+  const { locale, t } = useWorkflowUi();
   const state = dataset.record === undefined ? undefined : STATES[dataset.record.state];
   const columns = dataset.record?.columns ?? [];
   return (
@@ -57,7 +58,7 @@ function StepDatasetEntry({ dataset }: { dataset: StepDataset }) {
       <p className="text-body text-muted-foreground">
         {t("workflows.dataset.size", {
           rows: dataset.rowCount.toLocaleString(locale),
-          size: formatDataStoreSize(dataset.bytes, locale)
+          size: formatSize(dataset.bytes, locale)
         })}
       </p>
       {columns.length === 0 ? null : (

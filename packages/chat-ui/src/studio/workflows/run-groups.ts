@@ -1,5 +1,7 @@
-import { doneWithFailedRuns } from "./workflow-model";
-import type { WorkflowRunView } from "./workflow-views";
+import {
+  doneWithFailedRuns,
+  type WorkflowRunView
+} from "@work-shape/catalyst-workflow-ui/internal";
 
 // A run that continued as new (EW-CAN) is one Lauf of several parts. The list shows the parts
 // it holds as one row, wherever the parts stand in the list and however many of them loaded.

@@ -1,14 +1,16 @@
 import type {
+  WorkflowRunView,
+  WorkflowStepRunView
+} from "@work-shape/catalyst-workflow-ui/internal";
+import type {
   CallableOperationOption,
   ChildWorkflowOption,
   LiveOnceSwitchView,
   WorkflowDefinitionView,
   WorkflowListItem,
   WorkflowRerunStepView,
-  WorkflowRunView,
   WorkflowStepPinView,
   WorkflowWebhookView,
-  WorkflowStepRunView,
   WorkflowStepTranscriptView,
   WorkflowView
 } from "./workflow-views";

@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
 import type { FlowChange } from "@work-shape/catalyst-ui";
+import {
+  workflowSteps,
+  type WorkflowStepFacts,
+  type WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { instanceSentence, readRefusalDetails } from "../build-area/build-refusals";
 import { useTranslation } from "../../shared/i18n";
 import { useLeaveGuard } from "../../shared/leave-guard";
@@ -24,13 +29,7 @@ import {
   workflowFiles
 } from "./step-edits";
 import { useWorkflowEditWrites, useWorkflowRevision } from "./workflow-data";
-import { workflowSteps } from "./workflow-mapping";
-import type {
-  WorkflowDefinitionView,
-  WorkflowStepFacts,
-  WorkflowStepView,
-  WorkflowView
-} from "./workflow-views";
+import type { WorkflowDefinitionView, WorkflowView } from "./workflow-views";
 
 // Editing a Workflow by hand on its page (workflow-canvas 9.4 and 9.5): the operations a person
 // made and has not saved, what the canvas draws of them, the save with the rebase after a

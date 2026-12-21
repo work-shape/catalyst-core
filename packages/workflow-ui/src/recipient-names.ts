@@ -1,20 +1,10 @@
-import type { TranslationContextValue } from "../../shared/i18n";
-import type { WorkflowStepView } from "./workflow-views";
+import type { WorkflowText } from "./workflow-text";
+import type { RecipientNames, WorkflowStepView } from "./workflow-views";
 
 // Who a Notify step reaches, in names (workflow-canvas.md, Notify: "Who receives it"). The
 // definition names people and workspaces by id. The names come only from what the reader may
 // read already: who they are, their own workspaces, and the instance's people for a reader who
 // manages them. Whoever stays unnamed is counted, never shown by id.
-
-/** The names the reader may read, by id. */
-export interface RecipientNames {
-  people: ReadonlyMap<string, string>;
-  workspaces: ReadonlyMap<string, string>;
-}
-
-export const NO_RECIPIENT_NAMES: RecipientNames = { people: new Map(), workspaces: new Map() };
-
-type Text = Pick<TranslationContextValue, "locale" | "t">;
 
 /**
  * "Mara Lindqvist and Team Finanzen", "Mara Lindqvist and 2 other people", "3 people". Nothing
@@ -23,7 +13,7 @@ type Text = Pick<TranslationContextValue, "locale" | "t">;
 export function recipientsLine(
   to: WorkflowStepView["to"],
   names: RecipientNames,
-  { t, locale }: Text
+  { t, locale }: WorkflowText
 ): string | undefined {
   if (to === undefined) return undefined;
   const count = (value: number) => value.toLocaleString(locale);

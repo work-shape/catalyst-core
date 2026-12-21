@@ -12,8 +12,6 @@ import {
   type PickerOption,
   type TemplatePart
 } from "@work-shape/catalyst-ui";
-import { MarkdownArtifact } from "../../chat/markdown/markdown-text";
-import { useTranslation } from "../../shared/i18n";
 import {
   MAIL_ICON_FALLBACK,
   MAIL_OPERATION,
@@ -24,16 +22,15 @@ import {
   recipientWords,
   type MailRunRecipient
 } from "./mail-step";
-import { fieldKey } from "./mapping-rows";
-import type { RecipientNames } from "./recipient-names";
-import { mailFooter } from "./workflow-canvas-model";
+import { mailFooter } from "./workflow-graph";
 import type {
+  RecipientNames,
   WorkflowMailRecipientView,
   WorkflowMailView,
   WorkflowStepRunView,
   WorkflowTextPartView
 } from "./workflow-views";
-import { useRecipientNames, useWorkflowsHost } from "./workflows-host";
+import { useWorkflowUi, type WorkflowSurroundings, type WorkflowText } from "./workflow-text";
 
 // A Send email step in the step's panel (workflow-canvas 9.2, 9.3; MAIL-3a): "What it does"
 // shows the mail the definition writes in the instance's frame, "This run" the mail as the run
@@ -43,7 +40,8 @@ import { useRecipientNames, useWorkflowsHost } from "./workflows-host";
 /** How many lines of the body "What it does" shows before "Show all". */
 const BODY_FOLD_LINES = 12;
 
-type Translation = ReturnType<typeof useTranslation>;
+/** The one key of a field of an earlier result, for a picker and a text that names it. */
+export const fieldKey = (field: { step: string; path: string }) => `${field.step}#${field.path}`;
 
 /** A text of the definition as the library's parts, and the fields it names as options. */
 export function templateOf(parts: readonly WorkflowTextPartView[] | undefined): {
@@ -69,7 +67,7 @@ function TextOf({ parts }: { parts: readonly WorkflowTextPartView[] | undefined 
 function previewRecipients(
   list: readonly WorkflowMailRecipientView[] | undefined,
   names: RecipientNames,
-  translation: Translation
+  translation: WorkflowText
 ): MailPreviewRecipient[] {
   return (list ?? []).map((recipient) =>
     recipient.kind === "picked"
@@ -79,8 +77,9 @@ function previewRecipients(
 }
 
 /** The instance's name and logo, which frame the mail as the template frames it. */
-export function useMailBrand(): { name: string; mark?: ReactNode } | undefined {
-  const brand = useWorkflowsHost()?.brand;
+export function mailBrand(
+  brand: WorkflowSurroundings["brand"]
+): { name: string; mark?: ReactNode } | undefined {
   if (brand === undefined) return undefined;
   const logo = brand.logoUrl;
   return {
@@ -105,7 +104,7 @@ export function useMailBrand(): { name: string; mark?: ReactNode } | undefined {
 }
 
 /** Who the mail is from, with the sender's icon. */
-export function mailFrom(mail: WorkflowMailView, translation: Translation) {
+export function mailFrom(mail: WorkflowMailView, translation: WorkflowText) {
   return {
     name: mail.senderName ?? mail.senderTitle ?? translation.t("workflows.mail.systemSenderLabel"),
     ...(mail.senderAddress === undefined ? {} : { address: mail.senderAddress }),
@@ -114,7 +113,7 @@ export function mailFrom(mail: WorkflowMailView, translation: Translation) {
 }
 
 /** Where the mail may go: the instance's `recipientDomains` in words. */
-function outsideWords(domains: readonly string[] | undefined, { t, locale }: Translation) {
+function outsideWords(domains: readonly string[] | undefined, { t, locale }: WorkflowText) {
   if (domains === undefined) return undefined;
   if (domains.length === 0) return t("workflows.mail.onlyInstance");
   if (domains.includes("*")) return t("workflows.mail.maySendAnywhere");
@@ -134,10 +133,10 @@ export function MailStepDescription({
   /** The panel is of a draft: its mail is simulated in a test run. */
   draft: boolean;
 }) {
-  const translation = useTranslation();
+  const translation = useWorkflowUi();
   const { t, locale } = translation;
-  const names = useRecipientNames();
-  const brand = useMailBrand();
+  const names = translation.recipients;
+  const brand = mailBrand(translation.brand);
   const replyTo =
     mail.replyTo ??
     (mail.replyToUser === undefined
@@ -215,7 +214,7 @@ export function MailStepDescription({
 function runRecipientWords(
   list: readonly MailRunRecipient[],
   names: RecipientNames,
-  translation: Translation
+  translation: WorkflowText
 ): MailPreviewRecipient[] {
   return list.map((recipient) => ({ label: recipientWords(recipient, names, translation) }));
 }
@@ -231,10 +230,10 @@ export function MailStepRun({
   mail: WorkflowMailView;
   stepRun: WorkflowStepRunView;
 }) {
-  const translation = useTranslation();
+  const translation = useWorkflowUi();
   const { t } = translation;
-  const names = useRecipientNames();
-  const brand = useMailBrand();
+  const names = translation.recipients;
+  const brand = mailBrand(translation.brand);
   const answer = mailAnswerOf(stepRun.output);
   const run = mailRunOf(stepRun.input);
   const outcome =
@@ -283,7 +282,11 @@ export function MailStepRun({
         {...(preview?.html === undefined ? {} : { html: preview.html })}
         {...(brand === undefined || preview?.html !== undefined ? {} : { brand })}
       >
-        {run.body === undefined ? null : <MarkdownArtifact>{run.body}</MarkdownArtifact>}
+        {run.body === undefined
+          ? null
+          : (translation.renderMarkdown?.(run.body) ?? (
+              <p className="text-body whitespace-pre-wrap">{run.body}</p>
+            ))}
       </MailPreview>
       {run.shortened ? (
         <p className="text-caption text-muted-foreground" data-mail-shortened="">

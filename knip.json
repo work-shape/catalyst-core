@@ -74,6 +74,11 @@
       "project": ["src/**/*.{ts,tsx}"],
       "vite": false
     },
+    "packages/workflow-ui": {
+      "entry": ["src/index.ts", "src/internal.ts"],
+      "project": ["src/**/*.{ts,tsx}"],
+      "vite": false
+    },
     "packages/quality-config": {
       "entry": ["check.mjs", "eslint.config.mjs", "baseline.mjs"],
       "project": ["*.mjs"],

@@ -13,9 +13,10 @@ import {
   Switch,
   type ScheduleValue
 } from "@work-shape/catalyst-ui";
+import { scheduleInWords } from "@work-shape/catalyst-workflow-ui/internal";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import { cronSchedule, scheduleCron } from "../workflows/schedule-cron";
-import { scheduleInWords, scheduleValueWords } from "../workflows/schedule-words";
+import { scheduleValueWords } from "../workflows/schedule-words";
 import type { KnowledgeChoice, KnowledgeSourceStatus } from "./knowledge-base-source";
 import {
   FULL_SYNC_DEFAULT,

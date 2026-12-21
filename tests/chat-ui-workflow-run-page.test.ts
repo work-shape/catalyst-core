@@ -7,8 +7,6 @@ import { describe, expect, it } from "vitest";
 import { createTranslationContext } from "./support/chat-ui/shared";
 import { UiRoot, uiLabelsEn } from "@work-shape/catalyst-ui";
 import {
-  LoopEntriesView,
-  StepPanel,
   StepTranscriptView,
   WorkflowPageView,
   WorkflowRunPageView,
@@ -25,6 +23,7 @@ import {
   toWorkflowRun,
   toWorkflowStepRun,
   workflowGraph,
+  type LiveOnceControl,
   type StepRerunControl,
   type WorkflowRunList,
   type WorkflowRunRead
@@ -32,7 +31,11 @@ import {
 import { definitionOf, workflowOf } from "./support/workflow-run-page-fixtures";
 import { workflowsContext } from "./chat-ui-build-fixtures";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
-import { failureAdvice } from "./support/chat-ui/studio-workflows";
+import {
+  InterfaceLoopEntries,
+  InterfaceStepPanel,
+  failureAdvice
+} from "./support/chat-ui/studio-workflows";
 
 // The run page, a step's panel, a loop's entries and the runs list of a Workflow: what a run
 // says about how it ended and what to do, who may act on it, and what of the instance's data
@@ -48,7 +51,7 @@ const noop = () => undefined;
 
 type RunResource = Parameters<typeof toWorkflowRun>[0];
 type StepRunResource = Parameters<typeof toWorkflowStepRun>[0];
-type PanelRun = NonNullable<Parameters<typeof StepPanel>[0]["run"]>;
+type PanelRun = NonNullable<Parameters<typeof InterfaceStepPanel>[0]["run"]>;
 type Workflow = ReturnType<typeof toWorkflow>;
 
 function run(input: Partial<RunResource> = {}): RunResource {
@@ -110,6 +113,7 @@ function panel(
     transcript?: ReactNode;
     runExtra?: Partial<PanelRun>;
     rerun?: StepRerunControl;
+    liveOnce?: LiveOnceControl;
   } = {}
 ): string {
   const workflow = options.workflow ?? workflowOf();
@@ -125,7 +129,7 @@ function panel(
   if (step === undefined || part === undefined) {
     throw new Error(`The Workflow has no step ${stepId}.`);
   }
-  const stepPanel = createElement(StepPanel, {
+  const stepPanel = createElement(InterfaceStepPanel, {
     step,
     ...(options.account === undefined ? {} : { account: options.account }),
     part,
@@ -140,7 +144,8 @@ function panel(
     onTabChange: noop,
     entries: null,
     ...(options.transcript === undefined ? {} : { transcript: options.transcript }),
-    ...(options.rerun === undefined ? {} : { rerun: options.rerun }),
+    rerun: options.rerun,
+    liveOnce: options.liveOnce,
     onClose: noop
   });
   const actions = options.instanceActions;
@@ -193,7 +198,7 @@ const loopEntriesOf = (
   const loop = placedSteps(workflow.steps).get("each_client")?.step;
   if (loop === undefined) throw new Error("The Workflow has no loop.");
   return render(
-    createElement(LoopEntriesView, {
+    createElement(InterfaceLoopEntries, {
       loop,
       counts: options.counts ?? { total: 600, done: 600, failed: 0, running: 0 },
       filter: options.filter ?? "all",
@@ -406,7 +411,7 @@ describe("why a run or a step failed", () => {
     // The action no grant carries is never kept as a right to name.
     expect(failure?.action).toBeUndefined();
     if (failure === undefined) throw new Error("no failure");
-    const admin = { administers: true, place: "Settings › API access" };
+    const admin = { administers: true };
     // An administrator of accounts is told the same: no account's right opens it.
     expect(failureAdvice(failure, t, admin)).toContain("under “Callable by”");
     const markup = render(
@@ -1200,8 +1205,8 @@ describe("a test run of a Workflow's draft (EW-5t)", () => {
       }
     })
   ];
-  const testPanel = (stepId: string, runExtra?: Partial<PanelRun>) =>
-    panel(stepId, testRun(), steps, { workflow: draft, ...(runExtra ? { runExtra } : {}) });
+  const testPanel = (stepId: string, extra: { liveOnce?: LiveOnceControl } = {}) =>
+    panel(stepId, testRun(), steps, { workflow: draft, ...extra });
 
   it("offers Test run in the draft bar only to a reader who may write, with the draft's form", () => {
     const page = (bar: { onTest?: () => void }) =>

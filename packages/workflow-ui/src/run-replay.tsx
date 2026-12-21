@@ -1,10 +1,10 @@
 import { ChevronDown, ChevronLeft, ChevronRight, Pause, Play, SkipBack } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button, IconButton, Timeline, cn } from "@work-shape/catalyst-ui";
-import { useTranslation } from "../../shared/i18n";
-import { formatDuration, formatTime } from "../../shared/locale-format";
+import { useWorkflowUi } from "./workflow-text";
+import { formatDuration, formatTime } from "./format";
 import { timelineRows, type ReplayMoment } from "./run-replay-model";
-import { placedSteps } from "./workflow-canvas-model";
+import { placedSteps } from "./workflow-graph";
 import type { WorkflowStepRunView, WorkflowStepView } from "./workflow-views";
 
 /** How long one moment of a replay stands before the next. */
@@ -31,7 +31,7 @@ export function RunReplay({
   at: number | undefined;
   onAt(at: number | undefined): void;
 }) {
-  const translation = useTranslation();
+  const translation = useWorkflowUi();
   const { t, locale } = translation;
   const [open, setOpen] = useState(false);
   const [playing, setPlaying] = useState(false);

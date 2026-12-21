@@ -6,8 +6,8 @@ import {
   type SCHEDULED_START_STATES
 } from "@work-shape/catalyst-core";
 import type { BadgeTone } from "@work-shape/catalyst-ui";
+import { scheduleInWords, withZone } from "@work-shape/catalyst-workflow-ui/internal";
 import type { TranslationContextValue, TranslationKey } from "../../shared/i18n";
-import { scheduleInWords, withZone } from "../../studio/workflows/schedule-words";
 
 // The Scheduled page's own words for what the instance keeps: a saved prompt that an agent is
 // asked at the times of a cron expression, and the runs it made. The screens read these types;

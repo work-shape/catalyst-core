@@ -1,3 +1,4 @@
+import { nameFromId } from "@work-shape/catalyst-workflow-ui/internal";
 import type { TranslationKey } from "../../shared/i18n";
 
 // The start form of a Workflow, made from the JSON Schema of its published `inputs`: one field
@@ -71,12 +72,6 @@ function text(value: unknown): string | undefined {
 
 function finite(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-/** An id as words: `client_id` is "Client id". */
-export function nameFromId(id: string): string {
-  const words = id.replace(/[_-]+/gu, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** The one type a property names. A nullable type is that type; a choice of two is none. */

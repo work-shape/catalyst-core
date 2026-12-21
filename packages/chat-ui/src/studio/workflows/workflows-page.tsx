@@ -22,6 +22,8 @@ import {
   SegmentedControlItem,
   SkeletonList
 } from "@work-shape/catalyst-ui";
+import { doneWithFailedRuns } from "@work-shape/catalyst-workflow-ui/internal";
+import { RunStateBadge } from "./workflow-ui";
 import { formatUpdated } from "../build-area/build-model";
 import { formatDateTime } from "../../shared/locale-format";
 import { useTranslation } from "../../shared/i18n";
@@ -32,9 +34,9 @@ import { RouteLink } from "../route-link";
 import { useStartRun } from "./start-run";
 import { WorkflowAppCallers } from "./workflow-app-callers";
 import { useRunsAvailable, useWorkflowList, type WorkflowList } from "./workflow-data";
-import { doneWithFailedRuns, listedToReader, runsReadable, startOffered } from "./workflow-model";
+import { listedToReader, runsReadable, startOffered } from "./workflow-model";
 import type { WorkflowListItem } from "./workflow-views";
-import { RunStateBadge, WorkflowsFrame, type OpenRoute } from "./workflows-frame";
+import { WorkflowsFrame, type OpenRoute } from "./workflows-frame";
 import { useWorkflowsHost } from "./workflows-host";
 
 /** Two Workflows a business builds: one on a schedule, one that acts on what it finds. */

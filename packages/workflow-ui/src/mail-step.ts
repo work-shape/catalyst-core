@@ -1,18 +1,13 @@
-import {
-  MAIL_SEND_OPERATION,
-  MAIL_SENDER_SYSTEM,
-  mailDomainAllowed,
-  mailDomainOf
-} from "@work-shape/catalyst-core";
-import type { TranslationContextValue } from "../../shared/i18n";
-import type { RecipientNames } from "./recipient-names";
+import { MAIL_SEND_OPERATION, MAIL_SENDER_SYSTEM } from "@work-shape/catalyst-core";
 import type {
+  RecipientNames,
   WorkflowMailRecipientView,
   WorkflowMailView,
   WorkflowOutputPreview,
   WorkflowStepSource,
   WorkflowTextPartView
 } from "./workflow-views";
+import type { WorkflowText } from "./workflow-text";
 
 // A step that sends an e-mail (workflow-canvas 3, 9.2, 9.3; MAIL-3a): an `operation` step on
 // `mail.send`. What it sends is read from the step's input as the definition holds it; whom it
@@ -27,7 +22,7 @@ export const MAIL_SYSTEM_SENDER = MAIL_SENDER_SYSTEM;
 /** The icon of the system sender where the assembly registers none under `system-mail`. */
 export const MAIL_ICON_FALLBACK = "mail";
 
-type Text = Pick<TranslationContextValue, "locale" | "t">;
+type Text = WorkflowText;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -156,12 +151,6 @@ export function mailViewOf(
     ...(replyUser === undefined ? {} : { replyToUser: replyUser }),
     ...(locale === undefined ? {} : { locale })
   };
-}
-
-/** Whether an address lies outside the domains the instance may send to. */
-export function addressOutside(address: string, domains: readonly string[] | undefined): boolean {
-  if (domains === undefined || !address.includes("@")) return false;
-  return !mailDomainAllowed(mailDomainOf(address), domains);
 }
 
 /** A field of an earlier result in words: "Client addresses from Load the clients". */
@@ -452,61 +441,4 @@ export function mailAnswerOf(output: WorkflowOutputPreview | undefined): MailRun
     test: value.test === true,
     skipped: number(value.skipped)
   };
-}
-
-/** The most rows and columns a sample list shows, as EW-TEXT joins a list in Markdown. */
-const SAMPLE_MAX_ROWS = 100;
-const SAMPLE_MAX_COLUMNS = 8;
-
-function sampleCell(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  const shown = typeof value === "object" ? JSON.stringify(value) : String(value);
-  return shown.replace(/\|/gu, "\\|").replace(/\s*[\r\n]+\s*/gu, " ");
-}
-
-/**
- * A value of an earlier result as a Markdown field joins it (EW-TEXT), for a preview: a list of
- * texts as a bulleted list, a list of flat records as a table, anything else as its text.
- */
-export function sampleMarkdown(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  if (Array.isArray(value)) {
-    const rows = value.slice(0, SAMPLE_MAX_ROWS);
-    if (rows.length > 0 && rows.every(isRecord)) {
-      const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))].slice(
-        0,
-        SAMPLE_MAX_COLUMNS
-      );
-      const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
-      return [
-        "",
-        line(columns.map(sampleCell)),
-        line(columns.map(() => "---")),
-        ...rows.map((row) => line(columns.map((column) => sampleCell(row[column])))),
-        ""
-      ].join("\n");
-    }
-    return ["", ...rows.map((row) => `- ${sampleCell(row)}`), ""].join("\n");
-  }
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
-}
-
-/**
- * A text of parts with the values a run gave its fields, for a preview. A field without a
- * value stands as its name in brackets.
- */
-export function sampleText(
-  parts: readonly (string | { option: string })[],
-  sample: (option: string) => unknown,
-  label: (option: string) => string,
-  markdown: boolean
-): string {
-  return parts
-    .map((part) => {
-      if (typeof part === "string") return part;
-      const value = sample(part.option);
-      if (value === undefined) return `[${label(part.option)}]`;
-      return markdown ? sampleMarkdown(value) : sampleCell(value);
-    })
-    .join("");
 }

@@ -6,10 +6,10 @@ import {
   KeyValueList,
   Skeleton
 } from "@work-shape/catalyst-ui";
+import { RunStateBadge } from "../workflows/workflow-ui";
 import { useTranslation } from "../../shared/i18n";
 import { tellRefusal } from "../../shared/i18n/refusals";
 import { RefusalNotice } from "../refusal-notice";
-import { RunStateBadge } from "../workflows/workflows-frame";
 import type {
   AppPublishNamed,
   AppPublishTogetherRead,
