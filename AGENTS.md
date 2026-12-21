@@ -9,6 +9,7 @@ This is `work-shape/catalyst-core`, the public, open-source platform of Workshap
 - This repo is public (ADR-0032). No customer or prospect names in its code, tests, examples, docs, commit messages, branch names or PR text; use neutral names and ticket IDs. The Names check enforces it.
 - Packages are generic. Customer- or demo-specific labels, prompts, tool names, examples, copy, widgets and `domainUi` renderers stay out of `packages/*`. Packages define only generic widget interfaces, registries, fallback frames and layout; concrete widgets live in `clients/*/widgets` or a deployment repo. Customer assemblies never go under `clients/`.
 - Client entrypoints stay thin wiring that imports the packages.
+- A business module (ADR-0036) lives in its own or a deployment repo, never in `packages/*`. Its Module switch is off by default, and an instance without one behaves exactly as before.
 - A general assembly, config or tool-name change that is not demo-only also lands in the deployment repos.
 - Interface is built only from `@work-shape/catalyst-ui` (`packages/ui`) and its tokens. A missing component or variant is added to the library first.
 - Third-party framework types stay inside adapters; public boundaries use product-owned types.
