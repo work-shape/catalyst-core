@@ -274,9 +274,23 @@ export function useWorkflowEditing(input: {
     setSaid((before) => (before.has(entry) ? before : new Set([...before, entry])));
   const asked = useRef(0);
 
-  // A draft another writer saved becomes the base; what is not saved is carried over to it.
+  // The draft as last read. A newer read whose revision is lower than the base is a discard:
+  // the draft went back to the published revision. The read a save left behind is not newer,
+  // so it never takes back the revision that save made the base.
+  const [seen, setSeen] = useState(definition);
   const latest = definition;
-  if (latest !== undefined && (base === undefined || latest.revision > base.revision)) {
+  const discarded =
+    latest !== seen &&
+    latest !== undefined &&
+    base !== undefined &&
+    latest.revision < base.revision;
+  if (latest !== seen) setSeen(latest);
+  // A draft another writer saved or discarded becomes the base; what is not saved is carried
+  // over to it.
+  if (
+    latest !== undefined &&
+    (base === undefined || latest.revision > base.revision || discarded)
+  ) {
     if (base !== undefined && edits.length > 0) {
       const rebased = rebaseStepEdits({
         base: base.manifest,
