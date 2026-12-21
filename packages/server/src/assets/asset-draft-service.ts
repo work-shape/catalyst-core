@@ -675,9 +675,9 @@ export class AssetDraftWorkflow {
         clientInstanceId: this.options.clientInstanceId,
         kind: kind.kind,
         name,
-        ...(kind.publishOneAtATime
-          ? { oneAtATime: true as const, expectedScope: asset.scope }
-          : {}),
+        ...(kind.publishOneAtATime ? { oneAtATime: true as const } : {}),
+        // The owner the right was checked at: a move before the pointer lock refuses the publish.
+        expectedScope: asset.scope,
         actor: auditActorFromIdentity(call.actor),
         // The asset the right was checked on, and the revision that was checked above.
         assetId: asset.id,

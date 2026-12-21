@@ -174,38 +174,45 @@ describe("a kind that checks other published assets", () => {
     ).resolves.toMatchObject({ scope: { kind: "workspace", workspaceId } });
   });
 
-  it("refuses a publish if the asset moved after its owner was checked", async () => {
-    const params = { kind: kind.kind, name: "first" };
-    const banners = workflowAssetKindOf({
-      ...kind,
-      publishOneAtATime: true,
-      // Move the draft after publish reads the owner but before it takes the kind lock.
-      async checkOutsideBeforePublish() {
-        await t.expectOk(t.admin.id, "assets.move", {
-          params,
-          payload: { workspaceId, to: { kind: "instance" } }
-        });
-      }
-    });
-    const t = await setupAccessInstance({ furtherKinds: [banners] });
-    const workspaceId = await t.sharedWorkspace("Team");
-    await t.expectOk(t.admin.id, "assets.put", {
-      params,
-      payload: { workspaceId, config: { name: params.name, default: true }, expectedRevision: null }
-    });
-    const published = await t.call(t.admin.id, "assets.publish", {
-      params,
-      payload: { workspaceId, revision: 1 }
-    });
-    expect(published.statusCode, published.body).toBe(409);
-    expect(errorSchema.parse(published.json()).error).toMatchObject({
-      code: "CONFLICT",
-      details: { reason: "asset_owner_changed" }
-    });
-    const moved = await t.stores.configAssets.getConfigAsset({ clientInstanceId, ...params });
-    expect(moved?.scope).toEqual({ kind: "instance" });
-    expect(moved?.publishedRevision).toBeUndefined();
-  });
+  it.each([true, false])(
+    "refuses a publish if the asset moved after its owner was checked (one at a time: %s)",
+    async (serialize) => {
+      const params = { kind: kind.kind, name: "first" };
+      const banners = workflowAssetKindOf({
+        ...kind,
+        ...(serialize ? { publishOneAtATime: true as const } : {}),
+        // Move the draft after publish checks the right at its owner and before the pointer moves.
+        async checkOutsideBeforePublish() {
+          await t.expectOk(t.admin.id, "assets.move", {
+            params,
+            payload: { workspaceId, to: { kind: "instance" } }
+          });
+        }
+      });
+      const t = await setupAccessInstance({ furtherKinds: [banners] });
+      const workspaceId = await t.sharedWorkspace("Team");
+      await t.expectOk(t.admin.id, "assets.put", {
+        params,
+        payload: {
+          workspaceId,
+          config: { name: params.name, default: true },
+          expectedRevision: null
+        }
+      });
+      const published = await t.call(t.admin.id, "assets.publish", {
+        params,
+        payload: { workspaceId, revision: 1 }
+      });
+      expect(published.statusCode, published.body).toBe(409);
+      expect(errorSchema.parse(published.json()).error).toMatchObject({
+        code: "CONFLICT",
+        details: { reason: "asset_owner_changed" }
+      });
+      const moved = await t.stores.configAssets.getConfigAsset({ clientInstanceId, ...params });
+      expect(moved?.scope).toEqual({ kind: "instance" });
+      expect(moved?.publishedRevision).toBeUndefined();
+    }
+  );
 
   it("commits only one of two concurrent defaults when publishing one at a time", async () => {
     const { publish, published } = await setup({ serialize: true, meet: barrier(2) });

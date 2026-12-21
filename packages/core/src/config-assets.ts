@@ -857,7 +857,10 @@ export interface ConfigAssetStore {
     name: string;
     /** Lock publishes of this kind in this instance until the outer transaction ends. */
     oneAtATime?: true;
-    /** Refuse a publish if the owner changed while waiting for the kind's lock. */
+    /**
+     * The owner the caller checked the right at. A move to another owner before the asset is
+     * locked is refused with `CONFLICT` and the reason `asset_owner_changed`.
+     */
     expectedScope?: AssetScope;
     /** Who published, as the publication names them; absent for a release's own publish. */
     actor?: AuditActor;
