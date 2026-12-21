@@ -232,7 +232,14 @@ export function appReachCheck(
     if (!(await stores.workflowNotices.publishedByCredential({ clientInstanceId, revisionId })))
       return;
     const kind = options.configAssets?.kinds.get(APP_ASSET_KIND);
-    if (!kind || !isAppAssetKind(kind)) throw new Error("Missing App reach check");
+    if (!kind || !isAppAssetKind(kind)) {
+      throw new AppError(
+        "CONFLICT",
+        "This instance cannot verify the reach of the published App.",
+        { reason: "reach_person_only" },
+        { exposeMessage: true }
+      );
+    }
     await kind.checkUseReach({
       clientInstanceId,
       configAssets: stores.configAssets,

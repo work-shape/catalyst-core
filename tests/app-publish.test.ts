@@ -9,7 +9,7 @@ import {
   storeTestServicePrincipal
 } from "./support/access-instance";
 import { agentPublishes } from "./support/agent-publish-confirmation";
-import { getTestJobs } from "./support/test-instance";
+import { getTestJobs, testServerOptions } from "./support/test-instance";
 import { appSource, resultSchema } from "./support/app-actions";
 import {
   appFiles,
@@ -772,6 +772,31 @@ describe("who may publish an App with actions closed to outside clients", () => 
       expect(after).toEqual(before);
     }
   );
+
+  it("refuses a credential publication when the host lacks the App reach check", async () => {
+    const name = "reach-no-kind";
+    await publishOpen(name);
+    const kinds = testServerOptions(t.instance)?.configAssets.kinds;
+    if (!kinds) throw new Error("Missing kinds");
+    const get = kinds.get;
+    const missing = vi
+      .spyOn(kinds, "get")
+      .mockImplementation((kind) => (kind === "app" ? undefined : get(kind)));
+    try {
+      const result = await t.invoke(t.admin, "app.reach-no-kind.list_findings", {
+        limit: 1,
+        offset: 0
+      });
+      expect(result.result).toMatchObject({
+        status: "failed",
+        error: { code: "CONFLICT", details: { reason: "reach_person_only" } }
+      });
+      expect(JSON.stringify(result.result)).not.toContain(name);
+      expect(result.run.error?.reason).toBe("reach_person_only");
+    } finally {
+      missing.mockRestore();
+    }
+  });
 
   it("refuses a registry call of a different action when the read closes", async () => {
     const name = "reach-registry";

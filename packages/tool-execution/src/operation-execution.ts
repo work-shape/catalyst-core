@@ -915,7 +915,10 @@ async function endToolFailure(
 }
 
 // Keep only the fixed reason when a published App is refused, including after an approval.
-const appReachRefusal = z.object({ app: z.string(), reason: z.literal("reach_person_only") });
+const appReachRefusal = z.strictObject({
+  app: z.string().optional(),
+  reason: z.literal("reach_person_only")
+});
 
 export function appReachReasonOf(error: unknown) {
   return isAppError(error) ? appReachRefusal.safeParse(error.details).data?.reason : undefined;
