@@ -59,7 +59,9 @@ export interface CapabilityAssetKindChecks {
   /**
    * Publish one asset of this kind at a time within an instance. The transaction holds the
    * kind's lock until it commits, so `onPublish` sees every earlier publish as committed.
-   * Use when `onPublish` can refuse based on what other assets of the kind have published.
+   * Use when `onPublish` can refuse based on what other assets of the kind have published; it
+   * changes nothing for a kind without `onPublish`. Moving an asset to another owner is not a
+   * publish and runs no `onPublish`.
    */
   publishOneAtATime?: true;
   /**
