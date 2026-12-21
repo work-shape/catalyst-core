@@ -1,3 +1,4 @@
+import type { CompiledAppAction } from "@work-shape/catalyst-app-build";
 import type { DataHandover, JobRetry, PlatformStores } from "@work-shape/catalyst-core";
 import type {
   AccessResource,
@@ -83,6 +84,12 @@ export interface ExecutionWorkspaceCleanupJobOptions {
  */
 export interface OperationCalls {
   registry: OperationRegistry;
+  /** Check the last publisher and the reach of the whole revision before using an App. */
+  checkAppReach(
+    name: string,
+    revisionId: string,
+    actions: () => readonly CompiledAppAction[]
+  ): Promise<void>;
   deps: RunOperationDeps;
   /** The approval kinds the caller gave, with `operation_call` added. */
   approvalRequestHandlers: ApprovalRequestHandlerRegistry;

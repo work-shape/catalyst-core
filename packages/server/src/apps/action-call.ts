@@ -543,7 +543,7 @@ export class AppActionCalls {
     return stored && stores.workflowRuns.readRunOutput({ clientInstanceId, id: stored.id });
   }
 
-  /** The limit of one page session and the size of one input, before anything is read. */
+  /** Both named actions and reads of Workflow results pass here, before even a replay. */
   private async admit(session: FrameSession, input: unknown): Promise<void> {
     const { config, rateLimiter } = this.options;
     if (config.rateLimits.enabled) {
@@ -568,6 +568,14 @@ export class AppActionCalls {
         "VALIDATION_FAILED",
         "input_invalid",
         `The input has ${bytes} bytes. It has at most ${APP_ACTION_INPUT_MAX_BYTES} (APP_ACTION_INPUT_MAX_BYTES).`
+      );
+    }
+    if (session.mode === "published") {
+      if (!session.appName) throw sessionInvalid();
+      await this.options.operationCalls.checkAppReach(
+        session.appName,
+        session.revisionId,
+        () => session.actions
       );
     }
   }

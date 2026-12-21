@@ -218,6 +218,7 @@ describe("the discovery of an MCP Connection", () => {
       };
       const action = required(
         await createAppActionOperationSource({
+          checkAppReach: calls.checkAppReach,
           ...calls.deps,
           modules: { isEnabled: () => true },
           clientInstanceId,

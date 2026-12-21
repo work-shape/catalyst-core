@@ -441,7 +441,11 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
 
   // WF-OUT: a key publishes only Workflows whose reach is open to outside clients, so a key
   // cannot build a Workflow that copies a Connection kept from outside clients into a store.
-  async function putClosedWorkflow(id: string, workspaceId?: string) {
+  async function putClosedWorkflow(
+    id: string,
+    workspaceId?: string,
+    expectedRevision: number | null = null
+  ) {
     await t.seed(id, {
       operations: [operationOf("echo", { exposure: ["workflow"] })]
     });
@@ -465,11 +469,68 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
       payload: {
         config: { name: id, manifest: { ...manifest, steps } },
         workspaceId,
-        expectedRevision: null
+        expectedRevision
       }
     });
     return z.object({ revision: z.number() }).parse(written.json()).revision;
   }
+
+  async function publishOpenAppByKey(app: string, workflow: string) {
+    const open = await putWorkflow(workflow);
+    await publishWorkflow(workflow, open);
+    expectStatus(await t.putApp(t.admin.id, app, pagesApp(app, workflow)), 200);
+    expectStatus(
+      await t.call(t.admin.id, "assets.publish", {
+        params: { kind: "app", name: app },
+        payload: { revision: 1, workspaceId: t.workspaceId, audience: "workspace" },
+        headers: { "x-test-key": "personal" }
+      }),
+      200
+    );
+    return open;
+  }
+
+  it("rechecks a key's App when a person republishes its Workflow with a closed Connection", async () => {
+    const app = "reach-pages";
+    const workflow = "page-reader";
+    const open = await publishOpenAppByKey(app, workflow);
+    expectStatus(await click(app, "reach-open"), 200);
+
+    const closed = await putClosedWorkflow(workflow, undefined, open);
+    expectStatus(await click(app, "reach-before-publish"), 200);
+    await publishWorkflow(workflow, closed);
+    const refused = await click(app, "reach-closed");
+    expectStatus(await t.publish(t.admin.id, app, 1), 200);
+    expectStatus(await click(app, "reach-person"), 200);
+
+    expectStatus(refused, 409);
+    expect(t.refusal(refused)).toMatchObject({
+      code: "CONFLICT",
+      details: { reason: "reach_person_only", app },
+      message: expect.stringContaining(app)
+    });
+    expect(refused.body).not.toContain(workflow);
+  });
+
+  it("refuses the frame's read of an earlier run once the key's App reaches closed data", async () => {
+    const app = "reach-follow";
+    const workflow = "follow-reader";
+    const open = await publishOpenAppByKey(app, workflow);
+    const started = await click(app, "follow-open");
+    expectStatus(started, 200);
+    const { result } = z.object({ result: z.object({ id: z.string() }) }).parse(started.json());
+    const frame = await t.openApp(t.root.id, "published", app);
+    const follow = () =>
+      t.call(t.root.id, "apps.sessions.get_workflow_run", {
+        params: { pageSessionId: frame.pageSessionId, runId: result.id },
+        payload: frame.proof
+      });
+    expectStatus(await follow(), 200);
+    await publishWorkflow(workflow, await putClosedWorkflow(workflow, undefined, open));
+    const refused = await follow();
+    expectStatus(refused, 409);
+    expect(t.refusal(refused).details).toMatchObject({ reason: "reach_person_only", app });
+  });
 
   it("gives a key the same App refusal for a missing Workflow and a closed one in another workspace", async () => {
     const app = "pages-probe";

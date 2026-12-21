@@ -9,7 +9,8 @@ import {
   storeTestServicePrincipal
 } from "./support/access-instance";
 import { agentPublishes } from "./support/agent-publish-confirmation";
-import { appSource } from "./support/app-actions";
+import { getTestJobs } from "./support/test-instance";
+import { appSource, resultSchema } from "./support/app-actions";
 import {
   appFiles,
   expectStatus,
@@ -719,6 +720,162 @@ describe("who may publish an App with actions closed to outside clients", () => 
     const name = "open-findings";
     expectStatus(await t.putApp(t.admin.id, name, findingsApp({ id: name, marker: name })), 200);
     expectStatus(await byKey(name, 1), 200);
+  });
+
+  const exposeRead = (outside: boolean) =>
+    t.seed("crm", {
+      operations: [operationOf("echo", { exposure: outside ? ["bridge", "outside"] : ["bridge"] })]
+    });
+  async function publishOpen(name: string) {
+    await exposeRead(true);
+    expectStatus(await t.putApp(t.admin.id, name, findingsApp({ id: name, marker: name })), 200);
+    expectStatus(await byKey(name, 1), 200);
+  }
+  const insertInput = (run: string) => ({
+    run,
+    client: "sample",
+    rule: "rate",
+    revision: 1,
+    severity: "error"
+  });
+
+  it.each(["load", "add_finding"])(
+    "rechecks the whole App before %s when a Connection closes",
+    async (action) => {
+      const name = action === "load" ? "reach-read" : "reach-insert";
+      await publishOpen(name);
+      const frame = await t.openApp(t.admin.id, "published", name);
+      const call = (key: string) =>
+        action === "load"
+          ? t.callAction(t.admin.id, frame, action, { text: key })
+          : t.callAction(t.admin.id, frame, action, insertInput(key), { "idempotency-key": key });
+      expectStatus(await call(name + "-open"), 200);
+
+      await exposeRead(false);
+      const before = { reads: t.handed.length, rows: (await t.findingRows()).length };
+      const refused = await call(name + "-closed");
+      const after = { reads: t.handed.length, rows: (await t.findingRows()).length };
+      // The newest publication of the very same revision now belongs to a person.
+      expectStatus(await t.publish(t.admin.id, name, 1), 200);
+      expectStatus(await call(name + "-person"), 200);
+
+      expectStatus(refused, 409);
+      expect(t.refusal(refused)).toMatchObject({
+        code: "CONFLICT",
+        details: { reason: "reach_person_only", app: name },
+        message: expect.stringContaining(name)
+      });
+      expect(refused.body).not.toContain("crm");
+      expect(after).toEqual(before);
+    }
+  );
+
+  it("refuses a registry call of a different action when the read closes", async () => {
+    const name = "reach-registry";
+    await publishOpen(name);
+    const query = () =>
+      t.invoke(t.admin, "app.reach-registry.list_findings", { limit: 1, offset: 0 });
+    expect((await query()).result.status).toBe("done");
+    await exposeRead(false);
+    expect((await query()).result).toMatchObject({
+      status: "failed",
+      error: { code: "CONFLICT", details: { reason: "reach_person_only", app: name } }
+    });
+    await exposeRead(true);
+    expect((await query()).result.status).toBe("done");
+  });
+
+  it("checks a Connection call with a published App origin", async () => {
+    const name = "reach-origin";
+    await publishOpen(name);
+    const asset = await t.stores.configAssets.getConfigAsset({
+      clientInstanceId,
+      kind: "app",
+      name
+    });
+    if (!asset?.publishedRevisionId) throw new Error("Missing published revision");
+    const appRevisionId = asset.publishedRevisionId;
+    const call = () =>
+      t.invoke(
+        t.admin,
+        "connection.crm.echo",
+        { text: "read" },
+        {
+          origin: {
+            kind: "app",
+            appName: name,
+            appRevisionId,
+            pageSessionId: "frame",
+            actionName: "load"
+          }
+        }
+      );
+    expect((await call()).result.status).toBe("done");
+    await exposeRead(false);
+    expect((await call()).result).toMatchObject({
+      status: "failed",
+      error: { code: "CONFLICT", details: { reason: "reach_person_only", app: name } }
+    });
+  });
+
+  it("uses one lookup and skips the reach scan for a person's App", async () => {
+    const frame = await t.openApp(t.admin.id, "published", "findings");
+    const lookup = vi.spyOn(t.stores.workflowNotices, "publishedByCredential");
+    const reads = vi.mocked(t.stores.configAssets.getConfigAsset);
+    const before = reads.mock.calls.length;
+    try {
+      expectStatus(
+        await t.callAction(t.admin.id, frame, "list_findings", { limit: 1, offset: 0 }),
+        200
+      );
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(reads.mock.calls.slice(before).some(([input]) => input.kind === "connection")).toBe(
+        false
+      );
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it("rechecks a key's App when an approved insert resumes through the registry", async () => {
+    const name = "reach-held";
+    await publishOpen(name);
+    const frame = await t.openApp(t.kai.id, "published", name);
+    t.state.centralSettings = [{ operation: "app.reach-held.add_finding", value: "approval" }];
+    try {
+      const held = await t.callAction(t.kai.id, frame, "add_finding", insertInput(name), {
+        "idempotency-key": name
+      });
+      expectStatus(held, 200);
+      const { runId } = resultSchema.parse(held.json());
+      const { approvalRequestId } = await t.runOf(runId);
+      if (!approvalRequestId) throw new Error("Missing approval request");
+      await exposeRead(false);
+      const before = await t.findingRows();
+      expectStatus(
+        await t.call(t.admin.id, "approval_requests.decide", {
+          params: { requestId: approvalRequestId },
+          payload: { decision: "approve" }
+        }),
+        200
+      );
+      await getTestJobs(t.instance).runDue();
+      expect(await t.runOf(runId)).toMatchObject({
+        status: "failed",
+        error: { code: "CONFLICT", reason: "reach_person_only" }
+      });
+      expect(await t.findingRows()).toEqual(before);
+    } finally {
+      t.state.centralSettings = [];
+    }
+  });
+
+  it("still serves a draft sharing the key's published file set after a Connection closes", async () => {
+    const name = "reach-draft";
+    await publishOpen(name);
+    await exposeRead(false);
+    const draft = await t.openApp(t.admin.id, "draft", name);
+    expectStatus(await t.callAction(t.admin.id, draft, "load", { text: "draft" }), 200);
   });
 
   it("lets a key publish SQL alone even with a closed Connection listed", async () => {

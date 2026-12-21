@@ -1,3 +1,5 @@
+import { compiledActionsOf } from "@work-shape/catalyst-app-build";
+import type { OperationCalls } from "../types";
 import {
   APP_ASSET_KIND,
   APP_BRIDGE_CONNECTION_CALL_REMOVED
@@ -33,6 +35,7 @@ import { APP_ACTIONS } from "./app-kind";
 const REMOVED_CONNECTION_CALL_ACTION_NAME = "connections.call";
 
 export interface AppOriginGuardDeps {
+  checkAppReach: OperationCalls["checkAppReach"];
   clientInstanceId: ClientInstanceId;
   store: Pick<ConfigAssetStore, "getConfigAsset">;
   modules: Pick<ModuleSnapshot, "isEnabled" | "offModuleOf">;
@@ -84,7 +87,14 @@ async function authorizeAppOfOrigin(
     workspaceId: asset.scope.workspaceId
   });
   if (origin.appRevisionId === asset.publishedRevisionId) {
-    return authorizePublishedApp(context, resource);
+    const right = authorizePublishedApp(context, resource);
+    if (right.allowed) {
+      await deps.checkAppReach(asset.name, origin.appRevisionId, () => {
+        if (!asset.publishedConfig) throw new AppError("NOT_FOUND", "Missing published App");
+        return compiledActionsOf(asset.publishedConfig.manifest);
+      });
+    }
+    return right;
   }
   // Any other revision is a draft, which only who writes the App is shown and which runs
   // reads only. A changing call of another revision was made while that one was published.
