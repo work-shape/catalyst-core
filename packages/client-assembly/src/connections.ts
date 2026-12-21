@@ -76,7 +76,8 @@ import {
   combineDataToolSources,
   createAppActionToolSource,
   requestConnectionDiscovery,
-  type ChatServerOptions
+  type ChatServerOptions,
+  type OperationCalls
 } from "@work-shape/catalyst-server";
 import { youtubeCaptionDocument } from "@work-shape/catalyst-data-stores";
 import { createImapConnectorType } from "@work-shape/catalyst-imap-connector";
@@ -177,7 +178,9 @@ export interface InstanceConnections {
  */
 export function withConnections(
   connections: InstanceConnections | undefined,
-  operationCalls: { registry: Pick<OperationRegistry, "addSource"> },
+  operationCalls: Pick<OperationCalls, "checkAppReach"> & {
+    registry: Pick<OperationRegistry, "addSource">;
+  },
   parts: Pick<
     InstanceConnectionParts,
     "clientInstanceId" | "logger" | "config" | "stores" | "modules"
@@ -206,6 +209,7 @@ export function withConnections(
     dataTools: combineDataToolSources(
       connections.toolSource,
       createAppActionToolSource({
+        checkAppReach: operationCalls.checkAppReach,
         clientInstanceId: parts.clientInstanceId,
         store: parts.stores.configAssets,
         modules: parts.modules,

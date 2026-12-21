@@ -224,20 +224,25 @@ export class AppActionList {
       const resource = appResourceOf(scoped(asset));
       const host = appRevisionHost(asset.name, resource, revision.view, revision.dataStores);
       const targetOf = await this.draftTargets(caller.actor, revision, connections);
-      const can = await appActionPermissions(environment, {
-        viewer: caller.actor,
-        access: caller.access,
-        // The reader has no frame open. Nothing of the decision reads the page session.
-        pageSessionId: "",
-        // The policy's word, for a changing action of a draft too: where a call of the draft
-        // goes instead is its target, which the answer names beside it.
-        mode: "published",
-        host,
-        revisionId: revision.revisionId,
-        appName: asset.name,
-        workspaceId: resource.workspaceId,
-        actions: revision.actions
-      });
+      const { can, reason } = await appActionPermissions(
+        environment,
+        {
+          viewer: caller.actor,
+          access: caller.access,
+          // The reader has no frame open. Nothing of the decision reads the page session.
+          pageSessionId: "",
+          // The policy's word, for a changing action of a draft too: where a call of the draft
+          // goes instead is its target, which the answer names beside it.
+          mode: "published",
+          host,
+          revisionId: revision.revisionId,
+          appName: asset.name,
+          workspaceId: resource.workspaceId,
+          actions: revision.actions
+        },
+        this.options.operationCalls.checkAppReach
+      );
+      const offersTools = revision.view === "published" && !reason;
       apps.push({
         name: asset.name,
         title: revision.title,
@@ -265,7 +270,7 @@ export class AppActionList {
                 kind: action.kind,
                 dataStore: { name: action.dataStore, ...(title === undefined ? {} : { title }) },
                 ...(callable ? {} : { unavailable: "data_store_missing" as const }),
-                agentTool: revision.view === "published" && callable
+                agentTool: offersTools && callable
               };
             }
             if (action.kind === "workflow") {
@@ -298,7 +303,7 @@ export class AppActionList {
               // The rule of the tool source: an action that says it reads and stands for a
               // changing operation is no tool.
               agentTool:
-                revision.view === "published" &&
+                offersTools &&
                 target !== undefined &&
                 !(target === "changing" && action.effect === "reading")
             };

@@ -352,6 +352,7 @@ describe("a call a frame makes through the interface", () => {
 
   it("lets an agent that lists the action call the published one as a tool, as the person in its chat", async () => {
     const tools = createAppActionToolSource({
+      checkAppReach: t.operationCalls.checkAppReach,
       clientInstanceId,
       store: t.stores.configAssets,
       modules: { isEnabled: () => true },
