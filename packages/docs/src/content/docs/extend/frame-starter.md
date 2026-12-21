@@ -1,89 +1,104 @@
 ---
-title: Add a page to the frame starter
-description: Add a React page to the local frame starter, register it and choose the start page.
+title: Add a business area
+description: Bring a module's own React pages into the Catalyst shell and try them without a server.
 ---
 
-The frame starter in `clients/frame-starter` is a local preview of a Catalyst client. It runs on a Vite loopback address with a simulated user (`local-preview`) and three static work items. You need no account and no server other than Vite.
+A business area is what a module adds to the interface: one row in the sidebar and the React pages behind it. The pages open under `/w/<workspace>/m/<area>/...`, inside the same shell as the chat, with its sign-in, theme, workspace and chat dock. An area exists only while its Module is on.
 
-The host imports trusted components at build time. They run in the same JavaScript context as the host. This starter has no real sign-in, permissions, conversation or data service. Keep authorization checks in your backend. A record ID alone grants no access.
+The pages are trusted code, built into the client. They run in the same JavaScript context as the shell. A page that hides something protects nothing: keep authorization checks in your backend. A record ID alone grants no access.
 
-## Run it
+For a tool that people build in a chat, use an [App](/automate/apps/) instead.
 
-Tested with pnpm 10.29.3 and Node 24.18.0. Run every command from the root of the `work-shape/catalyst-core` checkout, which is `platform/` in the larger workspace.
+## Run the starter
+
+The frame starter in `clients/frame-starter` runs the real shell with a sample area. In the dev server `src/sample-instance.ts` answers the few requests the shell needs, so there is no account and no Catalyst server. Agents and chats are missing in it.
+
+Run every command from the root of the `work-shape/catalyst-core` checkout, which is `platform/` in the larger workspace. You need pnpm 10.29.3 and Node 24.18.0.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter '@work-shape/catalyst-frame-starter...' build
-pnpm --filter @work-shape/catalyst-frame-starter typecheck
 pnpm --filter @work-shape/catalyst-frame-starter dev
 ```
 
-The build writes `dist` in `clients/frame-starter`. Open the local URL that Vite prints, then try these addresses relative to it.
+Open the address that Vite prints and choose **Worklist**. Open an item, type a note and go back: the shell asks before it discards the note. For German, set `locale` in `sample-instance.ts` to `de` and start again.
 
-| Address | What you can check |
+## Define the area
+
+`clients/frame-starter/src/area.tsx` is a complete example.
+
+```tsx
+import { defineArea } from "@work-shape/catalyst-frame";
+
+export const worklistArea = defineArea({
+  id: "worklist",
+  labels: { de: "Arbeitsliste", en: "Worklist" },
+  icon: ListChecks,
+  module: "worklist",
+  pages: [
+    { path: "/", component: Worklist },
+    { path: "/items/:id", component: WorkItem }
+  ]
+});
+```
+
+- `id` is part of every address. Use lowercase letters and digits with single hyphens between words.
+- `module` names the Module that switches the area.
+- `pages` needs a page at `/`, which the sidebar row opens. Paths use the same characters as `id`. A segment such as `:id` reads a parameter. A fixed segment wins over a parameter, so `/items/new` is never the item `new`.
+
+## Write a page
+
+A page is a component with `AreaPageProps`.
+
+| Prop | What it is |
 | --- | --- |
-| `#/worklist` | Select a record, type a note and open the context panel. |
-| `#/chat` and `#/knowledge` | Switch work areas using the app icons. Both pages use examples. |
-| `#/guide` | Find the files to edit. |
-| `?chat=off#/worklist` | Use the same page without chat. |
-| `?lang=en#/worklist` | Preview English labels. The default language is German. |
+| `params` | What the parameters of the path read, decoded. |
+| `linkTo(path)` | `href` and `onClick` for a link to a page of the same area. |
+| `openPage(path)` | Opens a page of the same area. |
+| `setUnsaved(true)` | The shell asks before the person leaves the page. Set it to `false` once the page has saved. |
+| `locale` | `de` or `en`. |
+| `user`, `workspace` | Who looks, and the workspace they look from. |
 
-In the worklist, changing the item closes the chat and toggling the chat keeps a typed note. Notes are lost on navigation or reload. The preview panel displays only the record type and ID. It sends nothing to a server.
+Start each page with `Page` and `PageHeader` from `@work-shape/catalyst-ui` and take every other control from there too. The shell puts its chat button in that head. Encode a parameter that may hold a slash with `encodeURIComponent`. Each record is a page of its own, so state from one never shows on the next. Load data in the page and keep the shown record in the path, not in a query string.
 
-## Add a page
+## Put it into a client
 
-Create `clients/frame-starter/src/reports-page.tsx`.
+Register the Module name in the assembly every process of the instance starts from. The [release config](/configure/modules/) refuses a name no one registered.
 
-```tsx
-import type { CatalystPageProps } from "@work-shape/catalyst-frame";
+```ts
+import { defineCapability } from "@work-shape/catalyst-capability-sdk";
+import { defineModule, ownModuleName } from "@work-shape/catalyst-core";
 
-export function ReportsPage({ user }: CatalystPageProps) {
-  return (
-    <p>{user.displayName}</p>
-  );
-}
+export const worklistCapability = defineCapability({
+  name: "worklist",
+  modules: [defineModule({ name: ownModuleName("worklist") })],
+  create: () => ({})
+});
 ```
 
-The host supplies `user` and, when chat is available, `openChat` and `closeChat`. Use `openChat?.({ type: "report", id: "42" })` for the current record and `closeChat?.()` before switching records. Hide chat actions when unavailable. See `Worklist.tsx` for the complete example. For buttons, fields and other product controls, use `@work-shape/catalyst-ui` instead of custom markup.
-
-In `clients/frame-starter/src/app.tsx`, import the page and add an entry to `pages`. App components are supplied as `ComponentType<CatalystPageProps>`.
+Add the area to the web client:
 
 ```tsx
-import { ReportsPage } from "./reports-page";
-
-// inside defineCatalystApp({ ... })
-pages: [
-  // existing worklist and guide entries
-  { path: "/reports", label: "Berichte", component: ReportsPage }
-]
+renderStandaloneChatApp({ apiBaseUrl, administration, areas: [worklistArea] });
 ```
 
-Every app has a unique ID, a name and at least one page. `defineCatalystApp` stamps version 1. Use lowercase letters and digits with single hyphens between words for IDs and path segments. Start paths with `/`, for example `/reports/month-1`. Every path must be unique across all registered apps. Open `#/reports` to see the page.
+If the pages use Tailwind classes of their own, add their folder to the client's stylesheet with `@source`. Then switch the Module on in the release config:
 
-## Change the start page
+```yaml
+modules:
+  worklist:
+    enabled: true
+```
 
-In `clients/frame-starter/src/main.tsx`, replace `"/worklist"` in `createPageRegistry([app], "/worklist")` with another registered path such as `"/reports"`.
+Without that switch the row is missing and the address shows the usual message that there is no page. A session that another application embeds with a token never shows an area.
 
-Without an explicit start path the first registered page opens. An explicit URL hash takes precedence. Remove the hash before testing a new default. To undo the change, restore the previous start path and remove the new entry and import.
+## When it fails
 
-## Hand a page to another team
+The client checks all areas before it shows anything. Look in the browser console for these errors.
 
-Keep business components and their data access in your own module. Export a manifest from `defineCatalystApp<ComponentType<CatalystPageProps>>` as in `app.tsx`. Share the module, its version, the paths it contributes and a page that runs with fixtures. The integrator imports it and calls `createPageRegistry([app, yourApp], "/worklist")` in the host. A new module requires a rebuild. The registry supplies navigation order and lookup. The host chooses icons and handles routing.
+- `Duplicate area id`: two areas share an id.
+- `Invalid page path`: the path lacks the leading `/`, has other characters than allowed or names a parameter twice.
+- `Conflicting page paths`: two pages of an area would answer the same address, such as `/items/:id` and `/items/:number`.
+- `Area … has no page at …`: `linkTo` or `openPage` got a path that no page of the area reads.
 
-The local starter is separate from the standalone Catalyst chat. It does not embed a conversation or change any existing client.
-
-## Quick failure checks
-
-The registry checks every page before mounting any, so one bad entry stops the whole preview. Look in the browser console for these errors.
-
-- `Invalid static path` means the path lacks a leading `/` or has uppercase letters, spaces or empty segments.
-- `Duplicate page path` means another page already uses that path.
-- `Missing label or component` means the entry has a blank label or no component.
-- `Missing start page` means the path in `main.tsx` matches no registered page.
-- Typecheck errors on the page usually mean its props are not `CatalystPageProps`.
-
-## Other ways to extend Catalyst
-
-- [Apps](/automate/apps/) for tools generated in a chat
-- [App bridge reference](/reference/app-bridge/) for messages between a sandboxed App and its host
-- [Client assembly](/configure/client-assembly/) for instance configuration and wiring
+A page that throws shows a message in its place. The sidebar and the chat keep working.
