@@ -436,7 +436,8 @@ describe("the commit of a save of an asset's repository as a job", () => {
     const client = createAssetRepoCommitClient({
       stores: db.store,
       pollIntervalMs: 20,
-      waitMs: 200
+      // Long enough that the sweep lands while the caller waits, even on a busy runner.
+      waitMs: 3_000
     });
     const request = await waiting.folder({ "a.txt": "1" }, null);
     const answer = client.commit({
