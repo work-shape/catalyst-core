@@ -12,7 +12,8 @@ import {
 } from "./support/access-instance";
 import { agentPublishes } from "./support/agent-publish-confirmation";
 import { getTestJobs, testServerOptions } from "./support/test-instance";
-import { appSource, resultSchema } from "./support/app-actions";
+import { action, appSource, resultSchema } from "./support/app-actions";
+import { required } from "./support/assertions";
 import {
   appFiles,
   expectStatus,
@@ -658,6 +659,48 @@ describe("who may publish an App with actions closed to outside clients", () => 
       headers: { "x-test-key": "personal" }
     });
 
+  it("hides a workspace-owned Connection like a missing operation when publishing an older App revision", async () => {
+    const app = "connection-probe";
+    const name = "private-source";
+    await t.seed(name, { operations: [operationOf("echo", { exposure: ["bridge", "outside"] })] });
+    const files = [
+      ...appFiles(app, { id: app, kit: "1.1.0", connections: [name] }),
+      {
+        path: "actions/load.action.yaml",
+        text: action([
+          `connection: ${name}`,
+          "operation: echo",
+          "effect: reading",
+          "input:",
+          "  schema: { type: object, properties: {} }",
+          "  mapping: {}"
+        ])
+      }
+    ];
+    expectStatus(await t.putApp(t.admin.id, app, files), 200);
+    expectStatus(await t.putApp(t.admin.id, app, appFiles(app, { id: app })), 200);
+
+    // Connections are instance-only today. Seed a foreign owner directly to cover the
+    // publish guard even if a stored row has a scope the public move API cannot set.
+    const other = await t.sharedWorkspace("Private team");
+    const stores = t.stores.configAssets;
+    const { id, scope, activeRevisionId } = required(
+      await stores.getConfigAsset({ clientInstanceId, kind: "connection", name })
+    );
+    await stores.moveConfigAssets({
+      clientInstanceId,
+      to: { kind: "workspace", workspaceId: other },
+      assets: [{ id, from: scope, activeRevisionId }]
+    });
+    const hidden = await byKey(app, 1);
+
+    expectStatus(hidden, 404);
+    expect(t.refusal(hidden).details).toEqual({ reason: "operation_unknown" });
+    expect(hidden.body).not.toContain(other);
+    expect(hidden.body).not.toContain("Private team");
+    expect((await t.listed(app)).publishedRevision).toBeUndefined();
+  });
+
   it("refuses a Service Principal credential even with App publish rights", async () => {
     const service = "svc_publisher";
     await storeTestServicePrincipal(service);
@@ -731,6 +774,17 @@ describe("who may publish an App with actions closed to outside clients", () => 
         operationOf("write", { effect: "changing", exposure: ["bridge", "outside"] })
       ]
     });
+
+  it("publishes an older App revision with a same-workspace Data Store and an instance Connection", async () => {
+    const app = "reachable-findings";
+    await exposeRead(true);
+    expectStatus(await t.putApp(t.admin.id, app, findingsApp({ id: app, marker: app })), 200);
+    expectStatus(await t.putApp(t.admin.id, app, appFiles(app, { id: app })), 200);
+
+    expectStatus(await byKey(app, 1), 200);
+    expect(await t.listed(app)).toMatchObject({ publishedRevision: 1, draftRevision: 2 });
+  });
+
   async function publishOpen(name: string, files = findingsApp({ id: name, marker: name })) {
     await exposeRead(true);
     expectStatus(await t.putApp(t.admin.id, name, files), 200);
