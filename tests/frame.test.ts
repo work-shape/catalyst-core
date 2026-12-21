@@ -28,9 +28,10 @@ describe("frame page registry", () => {
     expect(() => createPageRegistry([tasks, { ...reports, pages: [page] }])).toThrow(
       "Duplicate page path"
     );
-    expect(() => createPageRegistry([{ ...tasks, version: 2 as 1 }])).toThrow(
-      "Unsupported contract version"
-    );
+    // Simulate a JavaScript client built against a newer contract.
+    const newerApp = { ...tasks };
+    Reflect.set(newerApp, "version", 2);
+    expect(() => createPageRegistry([newerApp])).toThrow("Unsupported contract version");
     expect(() => createPageRegistry([tasks], "/unknown")).toThrow("Missing start page");
   });
 
