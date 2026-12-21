@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Banner,
   Button,
@@ -140,6 +140,12 @@ export function WorkflowCanvas({
     sentence: string;
     on: WorkflowManifest;
   }>();
+  // A move starts from the step's menu, which closes with the panel it stood in: the focus
+  // goes to the move's Cancel, from where Tab reaches the places and Escape ends it.
+  const cancelMove = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (moving !== undefined) cancelMove.current?.focus({ preventScroll: true });
+  }, [moving]);
   const steps = editing?.steps;
   const drawn = useMemo(
     () => (workflow === undefined || steps === undefined ? workflow : { ...workflow, steps }),
@@ -245,6 +251,7 @@ export function WorkflowCanvas({
             title={t("workflows.move.hint", { name: nameOf(moving) })}
             action={
               <Button
+                ref={cancelMove}
                 type="button"
                 size="sm"
                 variant="outline"

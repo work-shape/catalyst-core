@@ -198,12 +198,14 @@ function Engine({
 
   const moving = insertPoints?.mode === "move";
   // Escape ends a move wherever the focus is: the menu that started it has closed by then, so
-  // the focus is mostly outside the canvas. A dialog keeps its own Escape.
+  // the focus may be outside the canvas. A dialog keeps its own Escape, also a modal one whose
+  // focus fell to the page.
   const cancelMove = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-    if (event.target instanceof Element && event.target.closest("dialog[open], [role='dialog']")) {
-      return;
-    }
+    const inDialog =
+      event.target instanceof Element &&
+      event.target.closest("dialog[open], [role='dialog']") !== null;
+    if (inDialog || document.querySelector("dialog:modal") !== null) return;
     event.preventDefault();
     insertPoints?.onCancel?.();
   });
