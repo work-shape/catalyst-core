@@ -583,18 +583,17 @@ export async function workflowRunOfOrigin(
   return undefined;
 }
 
-/**
- * The run that started this one: the Workflow run whose operation step or agent's tool made
- * the call that started it (such a run is one of its own, with no parent, and every later
- * history keeps it), or its parent. A run opened before the starter was kept reads it, as
- * before, from the Operation Run of its first history's start while that call is kept.
- */
-export async function workflowRunStarter(
+/** The parent, the run whose step or agent started this run, or the App that started it. */
+async function resolveRunStarter(
   run: Pick<WorkflowRun, "id" | "starterRunId" | "parentRunId" | "operationRunId" | "continuation">,
   deps: StartReachDeps
-): Promise<WorkflowRunId | undefined> {
-  if (run.starterRunId !== undefined) return run.starterRunId;
-  if (run.parentRunId !== undefined) return run.parentRunId;
+): Promise<
+  { kind: "run"; runId: WorkflowRunId } | Extract<WorkflowStarter, { kind: "app" }> | undefined
+> {
+  const runId = run.starterRunId ?? run.parentRunId;
+  if (runId !== undefined) return { kind: "run", runId };
+  // Only the first history keeps the Operation Run of the start. It also tells us the
+  // starting run for histories opened before starterRunId was recorded.
   let operationRunId = run.operationRunId;
   const first = run.continuation?.rootRunId;
   if (operationRunId === undefined && first !== undefined && first !== run.id) {
@@ -602,7 +601,7 @@ export async function workflowRunStarter(
       clientInstanceId: deps.clientInstanceId,
       id: first
     });
-    if (history?.starterRunId !== undefined) return history.starterRunId;
+    if (history?.starterRunId !== undefined) return { kind: "run", runId: history.starterRunId };
     operationRunId = history?.operationRunId;
   }
   if (operationRunId === undefined) return undefined;
@@ -610,7 +609,23 @@ export async function workflowRunStarter(
     clientInstanceId: deps.clientInstanceId,
     id: operationRunId
   });
-  return call ? workflowRunOfOrigin(call.origin, deps) : undefined;
+  // Once the Operation Run is pruned, the walk ends here as before. A person could
+  // have started this run, so a missing call alone cannot close its reach.
+  if (!call) return undefined;
+  const { origin } = call;
+  if (origin.kind === "app")
+    return { kind: "app", app: origin.appName, revisionId: origin.appRevisionId };
+  const starter = await workflowRunOfOrigin(origin, deps);
+  return starter === undefined ? undefined : { kind: "run", runId: starter };
+}
+
+/** The starting run id to carry forward when continuing as a new history. */
+export async function workflowRunStarter(
+  run: Parameters<typeof resolveRunStarter>[0],
+  deps: StartReachDeps
+): Promise<WorkflowRunId | undefined> {
+  const starter = await resolveRunStarter(run, deps);
+  return starter?.kind === "run" ? starter.runId : undefined;
 }
 
 const manifestOfConfigSchema = z.object({ manifest: z.unknown() });
@@ -697,8 +712,8 @@ export type WorkflowStarter =
  *    reach, and that of every run above them, is open to outside clients: such a run may hand
  *    it what it read from a Connection kept from outside clients, for it to copy into a Data
  *    Store an outside Workflow reads. An App action can hand it data the same way, so the
- *    calling App revision must also be open. The started revision's own reach must be open
- *    except in a test.
+ *    App revision that started it or any run above it must also be open. The started
+ *    Workflow's own reach must be open except in a test.
  *
  * A run or a definition that cannot be read counts as closed: the rule never guesses open. A
  * refusal names no Connection: the starter may not be one who may read them.
@@ -722,17 +737,17 @@ export async function admitWorkflowStart(
   const answersOutside = (run: Pick<WorkflowRun, "id" | "rootRunId" | "mode" | "trigger">) =>
     answersOutsideClient(deps.stores.workflowRuns, clientInstanceId, run);
 
-  // Whether the started run answers an outside client, and the run that hands it its data.
+  // Whether the started run answers an outside client, and who hands it its data.
   let outside = false;
-  let startingRunId: string | undefined;
+  let caller: Extract<WorkflowStarter, { kind: "run" | "app" }> | undefined;
   switch (starter.kind) {
     case "outside":
       if (!startsFromOutside(manifest)) return workflowNotOutsideRefusal(manifest.id);
       outside = true;
-      startingRunId = starter.runId;
+      if (starter.runId !== undefined) caller = { kind: "run", runId: starter.runId };
       break;
     case "run": {
-      startingRunId = starter.runId;
+      caller = starter;
       if (starter.child !== true) break;
       const parent = await deps.stores.workflowRuns.readRun({
         clientInstanceId,
@@ -746,10 +761,11 @@ export async function admitWorkflowStart(
       outside = await answersOutside(run);
       if (outside && run.rootRunId === run.id && !startsFromOutside(manifest))
         return workflowNotOutsideRefusal(manifest.id);
-      startingRunId = await workflowRunStarter(run, deps);
+      caller = await resolveRunStarter(run, deps);
       break;
     }
     case "app":
+      caller = starter;
       outside = starter.outside === true;
       if (outside && !startsFromOutside(manifest)) return workflowNotOutsideRefusal(manifest.id);
       break;
@@ -760,22 +776,9 @@ export async function admitWorkflowStart(
   if (outside && (await ownReachClosed())) return workflowOutsideRefusal(manifest.id);
 
   if (!(await publishedByCredential(deps, revision))) return undefined;
-  if (starter.kind === "app") {
-    if (!starter.app || !starter.revisionId) return credentialReachRefusal(manifest.id, "app");
-    const reach = await deps.appReach?.({
-      clientInstanceId,
-      configAssets,
-      name: starter.app,
-      revisionId: starter.revisionId
-    });
-    if (!reach) return credentialReachRefusal(manifest.id, "app");
-    // The started Workflow's own reach is checked separately and waived in a test.
-    const children = [...reach.children].filter((child) => child !== manifest.id);
-    if (await appReachClosed({ ...reach, children }, reader))
-      return credentialReachRefusal(manifest.id, "app");
-  }
   const seen = new Set<string>();
-  for (let runId = startingRunId; runId !== undefined && !seen.has(runId);) {
+  while (caller?.kind === "run" && !seen.has(caller.runId)) {
+    const { runId } = caller;
     seen.add(runId);
     const run = await deps.stores.workflowRuns.readRun({ clientInstanceId, id: runId });
     const definition = run && (await runDefinition(run, deps));
@@ -783,7 +786,25 @@ export async function admitWorkflowStart(
     // open it either.
     if (!run || !definition || (await closedReach(definition)))
       return credentialReachRefusal(manifest.id, "starter");
-    runId = await workflowRunStarter(run, deps);
+    caller = await resolveRunStarter(run, deps);
+  }
+  if (caller?.kind === "app") {
+    const direct = starter.kind === "app";
+    const closed = direct ? "app" : "starter";
+    if (!caller.app || !caller.revisionId) return credentialReachRefusal(manifest.id, closed);
+    const reach = await deps.appReach?.({
+      clientInstanceId,
+      configAssets,
+      name: caller.app,
+      revisionId: caller.revisionId
+    });
+    if (!reach) return credentialReachRefusal(manifest.id, closed);
+    // For a direct start, leave this child to the own-reach check below, waived in a test.
+    const children = direct
+      ? [...reach.children].filter((child) => child !== manifest.id)
+      : reach.children;
+    if (await appReachClosed({ ...reach, children }, reader))
+      return credentialReachRefusal(manifest.id, closed);
   }
   const test = "test" in starter && starter.test === true;
   if (!test && (await ownReachClosed())) return credentialReachRefusal(manifest.id, "own");
