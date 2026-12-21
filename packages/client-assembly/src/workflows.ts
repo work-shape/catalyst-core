@@ -1,5 +1,6 @@
 import { loadSecretKeyring } from "@work-shape/catalyst-connections";
 import type { StorePage } from "@work-shape/catalyst-core";
+import { appRevisionReach } from "./instance-asset-kinds";
 import { outboundMailOf } from "./mail";
 import { commitsAssetRepos } from "./pages";
 import { runnerPackageManifest } from "./runner-packages";
@@ -206,6 +207,7 @@ export function createInstanceWorkflows(parts: InstanceWorkflowsParts): Instance
       : {}),
     ...(parts.releaseRunThread ? { releaseRunThread: parts.releaseRunThread } : {}),
     definitions: given ?? assets,
+    appReach: appRevisionReach,
     operationCalls,
     ...(parts.limits ? { limits: parts.limits } : {}),
     ...(parts.now ? { now: parts.now } : {}),

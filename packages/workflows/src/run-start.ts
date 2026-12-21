@@ -15,11 +15,12 @@ import type { WorkflowDefinitionRevision } from "./definition-source";
 import { jsonBytes, jsonObjectSchema, unstorableTextPaths } from "./json";
 import type { WorkflowRunLimits } from "./limits";
 import { secretOperationSteps, type WorkflowOperationCalls } from "./operation-step";
-import { admitWorkflowStart, type WorkflowStarter } from "./outside-reach";
+import { admitWorkflowStart, type AppReachReader, type WorkflowStarter } from "./outside-reach";
 import { workflowRunPrincipal } from "./run-identity";
 
 /** What a start is checked against: the instance, its operations and the bounds of a run. */
 interface StartCheckOptions {
+  appReach?: AppReachReader;
   clientInstanceId: ClientInstanceId;
   stores: PlatformStores;
   operationCalls: WorkflowOperationCalls;
@@ -61,13 +62,12 @@ export function createStartCheck(options: StartCheckOptions): PrepareStart {
     const admitted = await admitWorkflowStart(published, starter, {
       clientInstanceId,
       stores: readers,
-      definitions: options.definitions
+      definitions: options.definitions,
+      appReach: options.appReach
     });
     if (admitted) throw admitted;
     const mode: WorkflowRunMode | undefined =
-      (starter.kind === "person" || starter.kind === "run") && starter.test === true
-        ? "test"
-        : undefined;
+      "test" in starter && starter.test === true ? "test" : undefined;
     await checkDatasetContracts(manifest, options.definitions, operationCalls.registry);
     const [trigger] = manifest.steps;
     if (trigger?.type !== "trigger") {

@@ -350,13 +350,33 @@ function appRoot(reach: PublishReach): PublishReach {
   return { ...reach, id: `app:${reach.id}` };
 }
 
+/** An unreadable child closes the App without disclosing the child's diagnostics. */
+async function appReachClosed(
+  reach: PublishReach,
+  deps: Parameters<typeof workflowOutsideBlockers>[1]
+): Promise<boolean> {
+  const { blockers } = await scanOutsideBlockers(appRoot(reach), {
+    ...deps,
+    definitions: {
+      async read(id, assets) {
+        try {
+          return await deps.definitions.read(id, assets);
+        } catch (error) {
+          if (error instanceof AppError) return undefined;
+          throw error;
+        }
+      }
+    }
+  });
+  return blockers.length > 0;
+}
+
 /** A caller may use the App without being allowed to see any of its dependencies. */
 export async function credentialAppUseRefusal(
   reach: PublishReach,
   deps: Parameters<typeof workflowOutsideBlockers>[1]
 ): Promise<AppError | undefined> {
-  const { blockers } = await scanOutsideBlockers(appRoot(reach), deps);
-  if (!blockers.length) return undefined;
+  if (!(await appReachClosed(reach, deps))) return undefined;
   return new AppError(
     "CONFLICT",
     `The App '${reach.id}' was published with an API key or a technical account and now reads data that is not exposed to outside clients. To use it with this data, have a person signed in to Catalyst publish it again.`,
@@ -507,8 +527,17 @@ async function workflowCallerReachRefusal(
   );
 }
 
-/** What a start asks of the revision it starts, and of the runs that start it. */
+/** The actions of the exact App revision that made a call, including a draft frame. */
+export type AppReachReader = (input: {
+  clientInstanceId: ClientInstanceId;
+  configAssets: Pick<ConfigAssetStore, "getConfigAsset" | "getConfigAssetRevisionById">;
+  name: string;
+  revisionId: string;
+}) => Promise<PublishReach | undefined>;
+
+/** What a start asks of the revision it starts and its caller. */
 interface StartReachDeps {
+  appReach?: AppReachReader;
   clientInstanceId: ClientInstanceId;
   stores: Pick<
     PlatformStores,
@@ -618,18 +647,6 @@ const publishedByCredential = (
     revisionId: revision.revisionId
   });
 
-const closedReach = async (
-  manifest: Pick<WorkflowManifest, "id" | "steps" | "tools">,
-  deps: StartReachDeps
-) =>
-  (
-    await workflowOutsideBlockers(manifest, {
-      clientInstanceId: deps.clientInstanceId,
-      configAssets: deps.stores.configAssets,
-      definitions: deps.definitions
-    })
-  ).length > 0;
-
 /**
  * Who starts a run, as the start gate asks it:
  * - `outside`: an outside client (an API key, a Service Principal's credential, the CLI or the
@@ -639,10 +656,11 @@ const closedReach = async (
  *   back to the run), or by its operation step or an agent's tool (a run of its own whose
  *   result does not come back, and answers no key).
  * - `continuation`: the run that goes on as a new history (continue-as-new).
- * - `person`: a person by hand, an agent in their chat or an App's action.
+ * - `app`: the revision whose action made the call. A conversation Page names no App.
+ * - `person`: a person by hand or an agent in their chat.
  * - `schedule`: nobody present: a schedule's due time, an event or a webhook.
  *
- * `test` marks a test run by a person or a run: the person's act, whose own reach is not asked.
+ * `test` waives only the started revision's own reach, never its caller's.
  */
 export type WorkflowStarter =
   | { kind: "outside"; runId?: string }
@@ -661,6 +679,7 @@ export type WorkflowStarter =
         | "continuation"
       >;
     }
+  | { kind: "app"; app?: string; revisionId: string; test?: boolean; outside?: boolean }
   | { kind: "person"; test?: boolean }
   | { kind: "schedule" };
 
@@ -677,7 +696,9 @@ export type WorkflowStarter =
  *    confirmation, a Service Principal's credential or a run). It starts only from runs whose
  *    reach, and that of every run above them, is open to outside clients: such a run may hand
  *    it what it read from a Connection kept from outside clients, for it to copy into a Data
- *    Store an outside Workflow reads. And only while its own reach is open, except in a test.
+ *    Store an outside Workflow reads. An App action can hand it data the same way, so the
+ *    calling App revision must also be open. The started revision's own reach must be open
+ *    except in a test.
  *
  * A run or a definition that cannot be read counts as closed: the rule never guesses open. A
  * refusal names no Connection: the starter may not be one who may read them.
@@ -688,9 +709,16 @@ export async function admitWorkflowStart(
   deps: StartReachDeps
 ): Promise<AppError | undefined> {
   const { manifest } = revision;
-  const { clientInstanceId } = deps;
+  const {
+    clientInstanceId,
+    definitions,
+    stores: { configAssets }
+  } = deps;
+  const reader = { clientInstanceId, configAssets, definitions };
+  const closedReach = async (definition: WorkflowManifest) =>
+    (await workflowOutsideBlockers(definition, reader)).length > 0;
   let ownReach: Promise<boolean> | undefined;
-  const ownReachClosed = () => (ownReach ??= closedReach(manifest, deps));
+  const ownReachClosed = () => (ownReach ??= closedReach(manifest));
   const answersOutside = (run: Pick<WorkflowRun, "id" | "rootRunId" | "mode" | "trigger">) =>
     answersOutsideClient(deps.stores.workflowRuns, clientInstanceId, run);
 
@@ -721,6 +749,10 @@ export async function admitWorkflowStart(
       startingRunId = await workflowRunStarter(run, deps);
       break;
     }
+    case "app":
+      outside = starter.outside === true;
+      if (outside && !startsFromOutside(manifest)) return workflowNotOutsideRefusal(manifest.id);
+      break;
     case "person":
     case "schedule":
       break;
@@ -728,6 +760,17 @@ export async function admitWorkflowStart(
   if (outside && (await ownReachClosed())) return workflowOutsideRefusal(manifest.id);
 
   if (!(await publishedByCredential(deps, revision))) return undefined;
+  if (starter.kind === "app") {
+    if (!starter.app || !starter.revisionId) return credentialReachRefusal(manifest.id, "app");
+    const reach = await deps.appReach?.({
+      clientInstanceId,
+      configAssets,
+      name: starter.app,
+      revisionId: starter.revisionId
+    });
+    if (!reach || (await appReachClosed(reach, reader)))
+      return credentialReachRefusal(manifest.id, "app");
+  }
   const seen = new Set<string>();
   for (let runId = startingRunId; runId !== undefined && !seen.has(runId);) {
     seen.add(runId);
@@ -735,22 +778,22 @@ export async function admitWorkflowStart(
     const definition = run && (await runDefinition(run, deps));
     // Asked of the runs' own definitions now, so a parent a person publishes later does not
     // open it either.
-    if (!run || !definition || (await closedReach(definition, deps)))
+    if (!run || !definition || (await closedReach(definition)))
       return credentialReachRefusal(manifest.id, "starter");
     runId = await workflowRunStarter(run, deps);
   }
-  const test = (starter.kind === "person" || starter.kind === "run") && starter.test === true;
+  const test = "test" in starter && starter.test === true;
   if (!test && (await ownReachClosed())) return credentialReachRefusal(manifest.id, "own");
   return undefined;
 }
 
 /** The refusal of a start of a credential's revision: by its own reach or its starter's. */
-function credentialReachRefusal(workflow: string, closed: "own" | "starter"): AppError {
+function credentialReachRefusal(workflow: string, closed: "own" | "starter" | "app"): AppError {
   return new AppError(
     "CONFLICT",
     closed === "own"
       ? `The Workflow '${workflow}' was published with an API key or a technical account, and it now reads data that is not exposed to outside clients, so it is not started: a person signed in to Catalyst publishes it again in Catalyst`
-      : `The Workflow '${workflow}' was published with an API key or a technical account, and the Workflow that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
+      : `The Workflow '${workflow}' was published with an API key or a technical account, and the ${closed === "app" ? "App" : "Workflow"} that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
     { reason: WORKFLOW_REACH_PERSON_ONLY, workflow },
     { exposeMessage: true }
   );

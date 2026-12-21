@@ -5,17 +5,19 @@ import {
   createSkillAssetKind,
   type WorkflowAssetKind
 } from "@work-shape/catalyst-server";
-import type { CompiledAppAction } from "@work-shape/catalyst-app-build";
+import { APP_ASSET_KIND } from "@work-shape/catalyst-api-contract";
+import { compiledActionsOf, type CompiledAppAction } from "@work-shape/catalyst-app-build";
 import {
   credentialAppUseRefusal,
-  credentialPublishReachRefusal
+  credentialPublishReachRefusal,
+  type WorkflowEngineOptions
 } from "@work-shape/catalyst-workflows";
 import { createWorkflowAssetDefinitions, publishReachReader } from "./workflow-assets";
 import {
-  AppError,
   connectionOperationName,
   createAssetKindRegistry,
   dataStoreOperationName,
+  isJsonObject,
   type ModuleSnapshot
 } from "@work-shape/catalyst-core";
 import type { InstanceConnections } from "./connections";
@@ -33,6 +35,25 @@ function appReach(name: string, actions: readonly CompiledAppAction[]) {
   }
   return { id: name, operations, children };
 }
+
+/** Read the calling revision even if a different one has since been published. */
+export const appRevisionReach: NonNullable<WorkflowEngineOptions["appReach"]> = async ({
+  clientInstanceId,
+  configAssets,
+  name,
+  revisionId
+}) => {
+  const address = { clientInstanceId, kind: APP_ASSET_KIND, name };
+  const asset = await configAssets.getConfigAsset(address);
+  if (asset?.status !== "active" || asset.scope.kind !== "workspace") return undefined;
+  const revision = await configAssets.getConfigAssetRevisionById({ ...address, revisionId });
+  const manifest = revision?.config?.manifest;
+  if (!isJsonObject(manifest) || !Array.isArray(manifest.actions)) return undefined;
+  const actions = compiledActionsOf(manifest);
+  // A malformed action omitted by the reader could hide a closed operation.
+  if (actions.length !== manifest.actions.length) return undefined;
+  return appReach(name, actions);
+};
 
 export function createInstanceAppAssetKind() {
   return createAppAssetKind({
@@ -53,17 +74,7 @@ export function createInstanceAppAssetKind() {
       const refusal = await credentialAppUseRefusal(appReach(name, actions), {
         clientInstanceId,
         configAssets,
-        definitions: {
-          async read(id, assets) {
-            try {
-              return await definitions.read(id, assets);
-            } catch (error) {
-              // An invalid published definition is closed. Its diagnostics name the Workflow.
-              if (error instanceof AppError) return undefined;
-              throw error;
-            }
-          }
-        }
+        definitions
       });
       if (refusal) throw refusal;
     }
