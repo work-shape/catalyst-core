@@ -68,6 +68,7 @@ export { LOG_REDACTION } from "./logger";
 export type { Logger } from "./logger";
 export * from "./mail-send";
 export * from "./model-fallback";
+export * from "./module-route";
 export * from "./modules";
 export * from "./object-storage";
 export * from "./operation-denial";

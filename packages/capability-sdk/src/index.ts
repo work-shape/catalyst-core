@@ -34,6 +34,9 @@ import {
   type ManagedObjectDeletionResult,
   type ModelSystemPurpose,
   type ModuleDefinition,
+  type ModuleRoute,
+  type ModuleRouteContext,
+  type ModuleRouteContract,
   type ModuleSnapshot,
   type ObjectStorage,
   type OperationDefinition,
@@ -75,6 +78,15 @@ import { createHash } from "node:crypto";
 
 export { defineConfiguredTool, defineTool, toolFailed, toolSuccess };
 export type { CapabilityAssetKind };
+export type { ModuleRoute, ModuleRouteContext, ModuleRouteContract };
+
+/** Bind the page's contract to its server implementation, with both schemas checked by the host. */
+export function defineModuleRoute<Input, Output>(
+  contract: ModuleRouteContract<Input, Output> & Pick<ModuleRoute, "module">,
+  handle: ModuleRoute<NoInfer<Input>, NoInfer<Output>>["handle"]
+): ModuleRoute<Input, Output> {
+  return { ...contract, handle };
+}
 export type {
   DataSourceDescribeInput,
   DataSourceDescribeResult,
@@ -450,6 +462,8 @@ export interface ClientInstanceCapabilityContribution {
    * `stores.operationRuns.finish`. A module that lists them in `operations` turns them off.
    */
   operations?: readonly OperationDefinition[];
+  /** Signed-in page calls, mounted only for enabled modules this capability declares. */
+  routes?: readonly ModuleRoute[];
   /**
    * Work that runs in the API process alone while it serves, such as a poll of the
    * capability's records. Started after the server listens and stopped before it closes.

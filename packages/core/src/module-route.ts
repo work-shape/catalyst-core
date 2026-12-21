@@ -1,0 +1,32 @@
+import type { ModuleRouteContract } from "@work-shape/catalyst-api-contract";
+import type { CollaborationWorkspaceId, UserId } from "./ids";
+import type { ModuleName } from "./modules";
+import type { OperationResult } from "./operations";
+import type { ActorAccess } from "./permissions";
+
+export type { ModuleRouteContract };
+
+/** The person and workspace admitted by the server, separate from the page's input. */
+export interface ModuleRouteContext {
+  readonly userId: UserId;
+  readonly workspaceId: CollaborationWorkspaceId;
+  readonly access: Pick<ActorAccess, "authorize" | "require">;
+  /** A refusal or failure throws. A call waiting for approval or completion returns its status. */
+  runOperation(
+    name: string,
+    input: unknown
+  ): Promise<
+    Extract<
+      OperationResult,
+      { status: "done" | "pending_approval" | "pending_confirmation" | "running" }
+    >
+  >;
+}
+
+export interface ModuleRoute<Input = unknown, Output = unknown> extends ModuleRouteContract<
+  Input,
+  Output
+> {
+  readonly module: ModuleName;
+  handle(input: Input, context: ModuleRouteContext): Output | Promise<Output>;
+}

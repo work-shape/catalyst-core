@@ -1,6 +1,8 @@
 import {
   apiOperations,
+  moduleRouteOperation,
   type ApiOperationName,
+  type ModuleRouteContract,
   type Operation,
   type OperationPathParamName,
   type OperationRequestHeader
@@ -179,8 +181,20 @@ type OperationMethods<Operations extends OperationCatalog> = MethodTree<
   keyof Operations & string
 >;
 
+interface ModuleRouteRequest<Input> {
+  workspaceId: string;
+  input: Input;
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
 /** The client of the given operations: one method each, and what every client has. */
 export type ApiClientFor<Operations extends OperationCatalog> = OperationMethods<Operations> & {
+  /** Call an instance module with this client's session, locale and cancellation signal. */
+  callModuleRoute<Input, Output>(
+    contract: ModuleRouteContract<Input, Output>,
+    request: ModuleRouteRequest<NoInfer<Input>>
+  ): Promise<Output>;
   /** Whether the browser itself may fetch a file by URL, which only a session cookie allows. */
   browserManagedDownloads: boolean;
   /** The absolute URL of an operation, for a link or an element that loads it itself. */
@@ -216,6 +230,17 @@ export function createApiClientFor<const Operations extends OperationCatalog>(
     throw new Error("The client's methods do not cover the operation catalog");
   }
   return Object.assign(methods, {
+    async callModuleRoute<Input, Output>(
+      contract: ModuleRouteContract<Input, Output>,
+      { workspaceId, input, idempotencyKey, signal }: ModuleRouteRequest<Input>
+    ) {
+      const { output } = await callOperation(transport, moduleRouteOperation(contract), {
+        body: { workspaceId, input },
+        idempotencyKey,
+        signal
+      });
+      return output;
+    },
     browserManagedDownloads: transport.browserManagedDownloads,
     urlFor: (name: keyof Operations & string, input: Pick<OperationRequest, "params" | "query">) =>
       transport.urlFor(operationOf(operations, name), input)
@@ -293,6 +318,16 @@ function hasEveryOperation<Operations extends OperationCatalog>(
   });
 }
 
+function callOperation<Output>(
+  transport: ApiTransport,
+  operation: ReturnType<typeof moduleRouteOperation<Output>>,
+  request: OperationRequest
+): Promise<{ output: Output }>;
+function callOperation(
+  transport: ApiTransport,
+  operation: Operation,
+  request: OperationRequest
+): AsyncIterable<unknown> | Promise<unknown>;
 function callOperation(
   transport: ApiTransport,
   operation: Operation,
