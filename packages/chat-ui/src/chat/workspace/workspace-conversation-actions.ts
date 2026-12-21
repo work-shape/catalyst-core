@@ -202,10 +202,10 @@ export function createWorkspaceConversationActions({
     id: string;
     collaborationWorkspaceId: string;
   }) {
-    draftController.moveDraft({
-      fromConversationId: undefined,
-      toConversationId: conversation.id
-    });
+    draftController.moveDraft(
+      { conversationId: undefined, newIn: activeCollaborationWorkspaceId },
+      { conversationId: conversation.id }
+    );
     showCreatedConversation(conversation, {
       replace: route.kind === "new-conversation"
     });
@@ -324,10 +324,10 @@ export function createWorkspaceConversationActions({
     ) {
       return;
     }
-    draftController.moveDraft({
-      fromConversationId: conversationId,
-      toConversationId: undefined
-    });
+    draftController.moveDraft(
+      { conversationId },
+      { conversationId: undefined, newIn: activeCollaborationWorkspaceId }
+    );
     if (docked) {
       dock.show(undefined, { replace: true });
       return;
@@ -346,7 +346,10 @@ export function createWorkspaceConversationActions({
       throw new Error("A private conversation belongs to a workspace");
     }
     if (prompt !== undefined) {
-      draftController.setDraft({ conversationId: undefined }, prompt);
+      draftController.setDraft(
+        { conversationId: undefined, newIn: activeCollaborationWorkspaceId },
+        prompt
+      );
     }
     goToActiveCollaborationWorkspaceChat();
     setPrivateStartIn(activeCollaborationWorkspaceId);
@@ -363,7 +366,10 @@ export function createWorkspaceConversationActions({
 
   /** The dock beside the open page, with a new conversation and this text in its composer. */
   function startDockedChat(prompt: string) {
-    draftController.setDraft({ conversationId: undefined }, prompt);
+    draftController.setDraft(
+      { conversationId: undefined, newIn: activeCollaborationWorkspaceId },
+      prompt
+    );
     dock.show(undefined);
     chrome.requestComposerFocus();
   }
@@ -402,13 +408,13 @@ export function createWorkspaceConversationActions({
     text: string,
     failureNotice: string
   ) {
-    const target = { conversationId };
-    if (!draftController.draftFor(target)) {
-      draftController.setDraft(target, text);
-    }
     const collaborationWorkspaceId = conversationId
       ? (activeCollaborationWorkspaceId ?? personalCollaborationWorkspaceId)
       : (personalCollaborationWorkspaceId ?? activeCollaborationWorkspaceId);
+    const target = { conversationId, newIn: collaborationWorkspaceId };
+    if (!draftController.draftFor(target)) {
+      draftController.setDraft(target, text);
+    }
     if (conversationId && collaborationWorkspaceId) {
       // A conversation in another workspace is redirected to its canonical URL.
       routeState.showConversation(collaborationWorkspaceId, conversationId);

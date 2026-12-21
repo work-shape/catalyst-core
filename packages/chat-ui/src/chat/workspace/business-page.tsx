@@ -16,6 +16,8 @@ interface BusinessPageProps {
   user: AreaPageProps["user"];
   /** The open workspace; absent until the person's workspaces are known. */
   workspace: AreaPageProps["workspace"] | undefined;
+  /** Asks for the person's workspaces again, where that failed. */
+  onRetryWorkspace: (() => void) | undefined;
   onOpenRoute(route: WorkspaceRoute): void;
 }
 
@@ -23,27 +25,37 @@ interface BusinessPageProps {
  * A page of a business area in the shell. Each record is a page of its own, so nothing typed or
  * loaded for one shows on the next; another workspace keeps the page as it stands.
  */
-export function BusinessPage({ route, workspace, ...props }: BusinessPageProps) {
+export function BusinessPage({ route, workspace, onRetryWorkspace, ...props }: BusinessPageProps) {
   const { locale } = useTranslation();
   const area = useOpenBusinessAreas().area(route.area);
-  if (!area || !workspace) return null;
+  if (!area) return null;
+  if (!workspace) {
+    return onRetryWorkspace ? (
+      <PageFailed label={area.labels[locale]} onRetry={onRetryWorkspace} />
+    ) : (
+      <PageLoading />
+    );
+  }
   const key = JSON.stringify([route.area, route.page, route.params]);
   return (
     <PageErrorBoundary key={key} label={area.labels[locale]}>
-      <Suspense
-        fallback={
-          <div
-            role="status"
-            aria-label={uiLabelsFor(locale).loading}
-            className="grid h-full place-items-center bg-background text-muted-foreground"
-          >
-            <Spinner size="lg" />
-          </div>
-        }
-      >
+      <Suspense fallback={<PageLoading />}>
         <PageHost area={area} route={route} workspace={workspace} {...props} />
       </Suspense>
     </PageErrorBoundary>
+  );
+}
+
+function PageLoading() {
+  const { locale } = useTranslation();
+  return (
+    <div
+      role="status"
+      aria-label={uiLabelsFor(locale).loading}
+      className="grid h-full place-items-center bg-background text-muted-foreground"
+    >
+      <Spinner size="lg" />
+    </div>
   );
 }
 
@@ -53,7 +65,7 @@ function PageHost({
   user,
   workspace,
   onOpenRoute
-}: BusinessPageProps & {
+}: Omit<BusinessPageProps, "onRetryWorkspace"> & {
   area: BusinessArea;
   workspace: AreaPageProps["workspace"];
 }) {
@@ -74,7 +86,8 @@ function PageHost({
         `/w/${encodeURIComponent(workspaceId)}/m/${area.id}${path === "/" ? "" : path}`,
         areas
       );
-      if (target.kind !== "business-page") {
+      // Without its slash a path would run on in the area's own name, into another area.
+      if (!path.startsWith("/") || target.kind !== "business-page" || target.area !== area.id) {
         throw new Error(`Area ${area.id} has no page at ${path}`);
       }
       return target;

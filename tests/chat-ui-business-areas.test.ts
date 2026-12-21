@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, createElement, useState } from "react";
+import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiOperations, safeConfigSchema } from "@work-shape/catalyst-api-contract";
@@ -14,13 +14,20 @@ import { PageHeader } from "@work-shape/catalyst-ui";
 import { platformContext } from "./chat-ui-build-fixtures";
 import { personalWorkspace, settingsUser, sharedWorkspace } from "./chat-ui-settings-fixtures";
 import { CONDITION_WAIT_MS, required } from "./support/assertions";
-import { pageLinkPath, workspaceRouteFromPath, workspaceRoutePath } from "./support/chat-ui";
+import {
+  pageLinkPath,
+  storeLastDockConversation,
+  useWorkspaceDock,
+  workspaceRouteFromPath,
+  workspaceRoutePath
+} from "./support/chat-ui";
 import { createTestConfig } from "./support/fixtures";
 
 // ADR-0036: a client assembled with business areas shows them only while the instance has their
 // Module on. Off, in an embedded session, or without areas, the shell is the one of before.
 
 const home = `/w/${personalWorkspace().id}`;
+const team = `/w/${sharedWorkspace({}).id}`;
 
 function Orders({ linkTo }: AreaPageProps) {
   return createElement(
@@ -49,6 +56,14 @@ const areas = createAreaRegistry([
   })
 ]);
 
+const assistant = {
+  name: "assistant",
+  displayName: "Assistant",
+  selectableModels: [],
+  initialPrompts: [],
+  starters: []
+};
+
 function safeConfig(orders: boolean | undefined) {
   const config = createTestConfig();
   if (orders !== undefined) config.modules = { ...config.modules, orders: { enabled: orders } };
@@ -72,6 +87,7 @@ afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   root = undefined;
   document.body.replaceChildren();
+  storeLastDockConversation(undefined);
   window.localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -86,7 +102,7 @@ async function mountShell(
   const requested: string[] = [];
   const answers = new Map<string, unknown>([
     [apiOperations["me.get"].path, settingsUser(embedded ? { embedded } : {})],
-    [apiOperations["config.get"].path, safeConfig(orders)],
+    [apiOperations["config.get"].path, { ...safeConfig(orders), agents: [assistant] }],
     [
       apiOperations["workspaces.list"].path,
       { items: [personalWorkspace(), sharedWorkspace({ name: "Team" })] }
@@ -102,6 +118,7 @@ async function mountShell(
       : Response.json({ error: { code: "NOT_FOUND", message: "none" } }, { status: 404 });
   });
   const visited: string[] = [];
+  let goTo: (path: string) => void = () => undefined;
   // Stands in for the router: the address is the one source of the route, as in the browser.
   function Host() {
     const [path = "", chat] = start.split("?chat=");
@@ -109,6 +126,7 @@ async function mountShell(
       path,
       ...(chat === undefined ? {} : { chat })
     });
+    goTo = (next) => setAddress({ path: next });
     return createElement(ChatShell, {
       apiBaseUrl: "http://127.0.0.1:4210",
       route: workspaceRouteFromPath(address.path, props.areas),
@@ -128,7 +146,7 @@ async function mountShell(
   await vi.waitFor(() => required(rail()), { timeout: CONDITION_WAIT_MS });
   // What the shell asks for once it stands.
   await act(async () => new Promise((settled) => setTimeout(settled, 100)));
-  return { host, requested, visited };
+  return { host, requested, visited, goTo: (path: string) => act(async () => goTo(path)) };
 }
 
 const rail = () => document.querySelector('nav[aria-label="Main navigation"]');
@@ -180,6 +198,91 @@ describe("a client without an open area", () => {
     expect(railRow("Orders")).toBeUndefined();
     expect(text()).toContain("There is no page at this address.");
     expect(text()).not.toContain("All orders");
+  });
+});
+
+describe("a chat of one workspace", () => {
+  it.each([
+    ["dock", "/m/sales"],
+    ["start page", ""]
+  ])("leaves what was typed for it out of another's empty %s", async (_place, page) => {
+    const { goTo } = await mountShell(`${home}${page}`, { areas, orders: true });
+    const openChat = async () => {
+      if (page) await click(document.querySelector('button[aria-label="Chat"]'));
+    };
+    const composer = () =>
+      required(document.querySelector<HTMLTextAreaElement>('textarea[placeholder="Message"]'));
+    await openChat();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        composer(),
+        "For my own workspace"
+      );
+      composer().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await goTo(`${team}${page}`);
+    await openChat();
+    expect(composer().value).toBe("");
+    await goTo(`${home}${page}`);
+    await openChat();
+    expect(composer().value).toBe("For my own workspace");
+  });
+
+  /** The shell's dock at an address, as the router keeps it. */
+  function mountDock(start: string, chat?: string) {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    let current: ReturnType<typeof useWorkspaceDock> | undefined;
+    let shown: { path: string; chat?: string } = { path: start };
+    function Shell(): ReactNode {
+      const [address, setAddress] = useState<{ path: string; chat?: string }>({
+        path: start,
+        chat
+      });
+      shown = address;
+      current = useWorkspaceDock({
+        route: workspaceRouteFromPath(address.path, areas),
+        chat: address.chat,
+        onRouteChange: (route, options) =>
+          setAddress({ path: workspaceRoutePath(route), chat: options?.chat })
+      });
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    act(() => root?.render(createElement(Shell)));
+    return {
+      shell: () => required(current),
+      address: () => (shown.chat ? `${shown.path}?chat=${shown.chat}` : shown.path)
+    };
+  }
+  const route = (path: string) => workspaceRouteFromPath(path, areas);
+
+  it("is not brought back beside a page of another, also after a reload", () => {
+    const { shell, address } = mountDock(`${home}/m/sales`, "conv_home");
+    act(() => shell().showRoute(route(`${team}/m/sales/orders/7`)));
+    expect(address()).toBe(`${team}/m/sales/orders/7`);
+    expect(shell().dock.last).toBeUndefined();
+    act(() => shell().showRoute(route(`${home}/agents`)));
+    expect(shell().dock.last).toBe("conv_home");
+
+    act(() => root?.unmount());
+    expect(mountDock(`${team}/m/sales`).shell().dock.last).toBeUndefined();
+    act(() => root?.unmount());
+    expect(mountDock(`${home}/m/sales`).shell().dock.last).toBe("conv_home");
+  });
+
+  it("stays behind when its link opens a record of another", () => {
+    const { shell, address } = mountDock(`${home}/c/conv_home`);
+    act(() => shell().dock.openPage(route(`${team}/m/sales/orders/7`), "conv_home"));
+    expect(address()).toBe(`${team}/m/sales/orders/7`);
+    // Beside another page of that workspace it stands as before, and goes no further from there.
+    act(() => shell().showRoute(route(`${home}/c/conv_home`)));
+    act(() => shell().dock.openPage(route(`${team}/agents`), "conv_home"));
+    expect(address()).toBe(`${team}/agents?chat=conv_home`);
+    act(() => shell().showRoute(route(`${team}/m/sales`)));
+    expect(address()).toBe(`${team}/m/sales`);
+    act(() => shell().showRoute(route(`${home}/c/conv_home`)));
+    act(() => shell().dock.openPage(route(`${home}/m/sales/orders/7`), "conv_home"));
+    expect(address()).toBe(`${home}/m/sales/orders/7?chat=conv_home`);
   });
 });
 

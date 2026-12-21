@@ -1432,6 +1432,11 @@ function ChatWorkspaceContent({
                                                       }
                                                     : undefined
                                                 }
+                                                onRetryWorkspace={
+                                                  model.collaborationWorkspace.loadFailed
+                                                    ? model.collaborationWorkspace.retryLoad
+                                                    : undefined
+                                                }
                                                 onOpenRoute={model.route.showRoute}
                                               />
                                             ) : null}

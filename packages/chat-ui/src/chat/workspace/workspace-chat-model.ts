@@ -28,6 +28,7 @@ import {
 import { useCollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
 import { routeWithOpenAreas, useOpenBusinessAreasOf } from "../../shared/business-areas";
 import { createTranslationContext } from "../../shared/i18n";
+import { askBeforeLeavingAgain, mayLeave } from "../../shared/leave-guard";
 import { isChatWorkspaceRoute, workspaceRouteView } from "../../shared/workspace-route";
 import { useProjectStart } from "../projects/project-start";
 import { apiErrorReason, apiErrorStatus } from "../../shared/workspace-utils";
@@ -123,9 +124,6 @@ export function useWorkspaceChatModel({
   // Off the chat route the conversation is the dock's: a conversation shown or dropped there
   // stays in the dock of the page. A project's page is the start page of a chat in it.
   const docked = !isChatWorkspaceRoute(routeState.route);
-  const activeDraft = useWorkspaceDraft({
-    conversationId: selectedConversationId
-  });
 
   const {
     meQuery,
@@ -152,14 +150,13 @@ export function useWorkspaceChatModel({
     [openAreas, routeState.route]
   );
   const view = workspaceRouteView(route);
-  const { goToDefaultChat, showRoute } = routeState;
-  // A record of a business area stays open in another workspace, without the chat beside it,
-  // which belongs to the workspace before.
+  const { goToDefaultChat, showRoute, tellDock } = routeState;
+  // A record of a business area stays open in another workspace.
   const businessRoute = route.kind === "business-page" ? route : undefined;
   const goToCollaborationWorkspace = useCallback(
     (collaborationWorkspaceId: string, options?: { replace?: true }) => {
       if (businessRoute) {
-        showRoute({ ...businessRoute, collaborationWorkspaceId }, { ...options, closeDock: true });
+        showRoute({ ...businessRoute, collaborationWorkspaceId }, options);
       } else {
         goToDefaultChat(collaborationWorkspaceId, options);
       }
@@ -169,21 +166,6 @@ export function useWorkspaceChatModel({
   const threadQuery = useWorkspaceThreadQuery({
     conversationId: selectedConversationId,
     enabled: isAuthenticated && Boolean(selectedConversationId)
-  });
-  const { moveDraft } = draftController;
-  const keepUnreadableDraft = useCallback(
-    (conversationId: string) =>
-      moveDraft({
-        fromConversationId: conversationId,
-        toConversationId: undefined
-      }),
-    [moveDraft]
-  );
-  useUnreadableDockConversation({
-    dock,
-    docked,
-    error: threadQuery.error,
-    keepDraft: keepUnreadableDraft
   });
   // Only a settled thread for the conversation actually on screen may decide
   // the canonical URL. A snapshot left over from another conversation, or one
@@ -222,6 +204,27 @@ export function useWorkspaceChatModel({
     showSettings: routeState.showSettings
   });
   const activeCollaborationWorkspaceId = collaborationWorkspace.activeCollaborationWorkspaceId;
+  const areasKnown = assembledAreas && configQuery.data ? openAreas : undefined;
+  useLayoutEffect(
+    () => tellDock({ activeWorkspaceId: activeCollaborationWorkspaceId, openAreas: areasKnown }),
+    [activeCollaborationWorkspaceId, areasKnown, tellDock]
+  );
+  const activeDraft = useWorkspaceDraft(selectedConversationId, activeCollaborationWorkspaceId);
+  const { moveDraft } = draftController;
+  const keepUnreadableDraft = useCallback(
+    (conversationId: string) =>
+      moveDraft(
+        { conversationId },
+        { conversationId: undefined, newIn: activeCollaborationWorkspaceId }
+      ),
+    [activeCollaborationWorkspaceId, moveDraft]
+  );
+  useUnreadableDockConversation({
+    dock,
+    docked,
+    error: routeState.dockPageKnown ? threadQuery.error : undefined,
+    keepDraft: keepUnreadableDraft
+  });
   // A chat read from outside its workspace offers the agents its offer names (CHAT-SHARE-6).
   const outsideChat =
     collaborationWorkspace.outsideChat?.conversationId === selectedConversationId
@@ -590,6 +593,13 @@ export function useWorkspaceChatModel({
     onSignedOut: leaveSignedOutSession
   });
 
+  // Signing out ends the session at once: what is unsaved on the page is asked about before.
+  async function signOut() {
+    if (await mayLeave()) {
+      signOutMutation.mutate(undefined, { onError: askBeforeLeavingAgain });
+    }
+  }
+
   const send = createChatSend({
     client,
     locale: activeLocale,
@@ -631,7 +641,7 @@ export function useWorkspaceChatModel({
       usageNotice,
       sessionRetrying: meQuery.isFetching,
       signingOut: signOutMutation.isPending,
-      signOut: () => signOutMutation.mutate(),
+      signOut: () => void signOut(),
       openSettings: (page) => routeState.showSettings("you", page),
       invalidateCurrentUser: workspaceCache.invalidateCurrentUser,
       retryCurrentUser: () => void meQuery.refetch()
