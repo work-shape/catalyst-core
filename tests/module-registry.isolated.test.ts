@@ -20,7 +20,12 @@ import {
   resolveModuleSwitches,
   type ClientInstanceConfig
 } from "@work-shape/catalyst-config-schema";
-import { createModuleRegistry, defineModule, type ModuleSnapshot } from "@work-shape/catalyst-core";
+import {
+  createModuleRegistry,
+  defineModule,
+  ownModuleName,
+  type ModuleSnapshot
+} from "@work-shape/catalyst-core";
 import { createTestConfig } from "./support/fixtures";
 import { createTestInstance, getTestOperationCalls } from "./support/test-instance";
 
@@ -67,6 +72,32 @@ describe("the module registry", () => {
     expect(() => registry.snapshot({ resourcs: { enabled: false } })).toThrow(
       /Unknown module 'resourcs' under 'modules'\. Known modules: documents, resources/u
     );
+  });
+
+  it("takes a module the assembly names itself, off until release config turns it on", () => {
+    const orders = ownModuleName("orders");
+    const capability = defineCapability({
+      name: "orders",
+      modules: [defineModule({ name: orders })],
+      create: () => ({})
+    });
+    const modules = (switches: Record<string, { enabled: boolean }>, capabilities = [capability]) =>
+      resolveInstanceModules(
+        parseClientInstanceConfig(baseConfig({ modules: switches })),
+        capabilities
+      ).snapshot;
+    const shown = (snapshot: ModuleSnapshot, config = createTestConfig()) =>
+      createSafeConfigView(config, emptyAssets, snapshot).modules;
+
+    expect(shown(modules({})).orders).toEqual({ enabled: false });
+    expect(shown(modules({ orders: { enabled: true } })).orders).toEqual({ enabled: true });
+    // An assembly without the module answers as before, and refuses the name.
+    expect(shown(modules({}, []))).not.toHaveProperty("orders");
+    expect(() => modules({ orders: { enabled: true } }, [])).toThrow(/Unknown module 'orders'/u);
+    expect(() => modules({ order: { enabled: true } })).toThrow(
+      /Unknown module 'order' .*agentWorkspaces, orders/u
+    );
+    expect(() => ownModuleName("workflows")).toThrow(/cannot name a module of an assembly/u);
   });
 
   it("fails on an enabled module this build ships no code for, naming it", () => {

@@ -27,7 +27,6 @@ import {
 import {
   AppError,
   createModuleRegistry,
-  isModuleName,
   type KnowledgeHitDocuments,
   moduleConfigKey,
   type ModuleRegistry,
@@ -139,8 +138,8 @@ export function resolveInstanceModules(
     snapshot: registry.snapshot(
       options.shippedOnly
         ? Object.fromEntries(
-            Object.entries(switches).filter(
-              ([name]) => isModuleName(name) && registry.get(name) !== undefined
+            Object.entries(switches).filter(([name]) =>
+              registry.modules.some((module) => module.name === name)
             )
           )
         : switches
