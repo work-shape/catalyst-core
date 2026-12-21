@@ -400,6 +400,7 @@ export {
   APP_NAME_MAX_LENGTH,
   APP_NAME_PATTERN,
   APP_TITLE_MAX_CHARS,
+  type AppAssetKind,
   appConfigOf,
   createAppAssetKind
 } from "./apps/app-kind";

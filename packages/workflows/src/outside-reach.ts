@@ -341,9 +341,12 @@ export type WorkflowPublishReader = OutsideReader & {
   definitions: Pick<WorkflowDefinitionSource, "read" | "list">;
 };
 
+/** The kinds whose publish by a credential is held to their reach, by the word a refusal uses. */
+const CREDENTIAL_PUBLISH_SUBJECTS = { workflow: "Workflow", app: "App" } as const;
+
 /** A credential may publish only revisions whose entire reach is open to outside clients. */
 export async function credentialPublishReachRefusal(
-  subject: { kind: "workflow" | "app"; name: string },
+  subject: { kind: keyof typeof CREDENTIAL_PUBLISH_SUBJECTS; name: string },
   reach: PublishReach,
   actor: AuthenticatedIdentity,
   deps: OutsideReader
@@ -354,7 +357,7 @@ export async function credentialPublishReachRefusal(
   const root = subject.kind === "app" ? { ...reach, id: `app:${reach.id}` } : reach;
   const parts = await outsideBlockerParts(root, deps);
   if (!parts.length) return undefined;
-  const label = subject.kind === "app" ? "App" : "Workflow";
+  const label = CREDENTIAL_PUBLISH_SUBJECTS[subject.kind];
   return new AppError(
     "FORBIDDEN",
     `The ${label} '${subject.name}' reads data that is not exposed to outside clients (${parts.join("; ")}), so only a person signed in to Catalyst publishes it: publish it in Catalyst, or have the operations it calls exposed to outside clients on the Connection's page`,

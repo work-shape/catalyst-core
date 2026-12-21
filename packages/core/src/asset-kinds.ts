@@ -128,6 +128,9 @@ export interface AssetKindActions {
  */
 export type AssetLifecycle = (typeof ASSET_LIFECYCLES)[number];
 
+/** A write creates a revision and a publish makes a revision live. */
+export type AssetRevisionAction = "write" | "publish";
+
 /** What a revision holds: its config alone, or a config with an immutable file set. */
 export type AssetRepresentation = (typeof ASSET_REPRESENTATIONS)[number];
 /**

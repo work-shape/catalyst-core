@@ -9,6 +9,7 @@ import {
   type AppAudience,
   type AssetOwnerReach,
   type AssetOwnerRung,
+  type AssetRevisionAction,
   type AssetScope,
   type ClientInstanceId,
   type CollaborationWorkspace,
@@ -238,7 +239,7 @@ export async function assertReferencesWithinOwners(
   assets: readonly ConfigAssetRecord[],
   locale: LocaleCode,
   options: OwnerReachOptions,
-  phase: "write" | "publish" = "write"
+  phase: AssetRevisionAction = "write"
 ): Promise<void> {
   const key = (kind: string, name: string) => `${kind}:${name}`;
   const owned = new Map<string, Owned>(
