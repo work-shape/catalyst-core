@@ -53,7 +53,8 @@ export {
   runFailed,
   type WorkflowReadProblem
 } from "./workflow-model";
-export { readProblem } from "./workflow-run-data";
+export { findWorkflowSummary, readProblem } from "./workflow-run-data";
+export { pagedRead } from "./paged-read";
 export { NO_RECIPIENT_NAMES, type WorkflowSurroundings, WorkflowUiProvider } from "./workflow-text";
 export {
   type FailureFacts,

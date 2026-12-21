@@ -17,6 +17,7 @@ import {
   type FailedEntries,
   type WorkflowReadProblem
 } from "./workflow-model";
+import { placedSteps } from "./workflow-graph";
 import { useWorkflowUi } from "./workflow-text";
 import type { DrawnWorkflow, WorkflowRunView, WorkflowStepRunView } from "./workflow-views";
 
@@ -136,6 +137,14 @@ export function RunView({
     );
   }
   const { stepRuns } = read;
+  const failedEntries =
+    run === undefined
+      ? undefined
+      : failedEntriesOf(run, [...(stepRuns ?? []), ...(read.entryLoops ?? [])], workflow?.steps);
+  // The way to the failed entries leads through their loop, so the canvas has to draw it.
+  const failedLoop = failedEntries?.opens?.loopStepId;
+  const loopDrawn =
+    !stepsHidden && failedLoop !== undefined && placedSteps(workflow?.steps ?? []).has(failedLoop);
   const rerunOf = run?.rerunOf;
   // A step that failed says why itself. Until the page holds that step, the run says it.
   const failedStepHeld =
@@ -168,12 +177,8 @@ export function RunView({
             run.revisionId !== workflow.revisionId
           }
           stopping={stopping}
-          failedEntries={failedEntriesOf(
-            run,
-            [...(stepRuns ?? []), ...(read.entryLoops ?? [])],
-            workflow?.steps
-          )}
-          onShowFailed={(stepId) => setFocus({ stepId })}
+          failedEntries={failedEntries}
+          onShowFailed={loopDrawn ? () => setFocus({ stepId: failedLoop }) : undefined}
           {...(rerunOf === undefined
             ? {}
             : {
@@ -254,12 +259,11 @@ function RunNotices({
   /** Entries of the run's loops that failed while the run ended `done`. */
   failedEntries: FailedEntries | undefined;
   /** Opens the failed entries of the loop with the given step id. */
-  onShowFailed(stepId: string): void;
+  onShowFailed: (() => void) | undefined;
   /** On a re-run from a chosen step: that step, by name, and the way to the run it re-runs. */
   rerunOf?: { step: string; open?: (() => void) | undefined };
 }) {
   const { locale, t } = useWorkflowUi();
-  const failedLoop = failedEntries?.opens?.loopStepId;
   const testLine =
     run.test && run.startedBy !== undefined
       ? t("workflows.run.testLine", { person: personName(run.startedBy.name, t) })
@@ -332,10 +336,7 @@ function RunNotices({
         <FailureBanner failure={run.failure} account={run.runsAs} />
       ) : null}
       {failedEntries === undefined ? null : (
-        <FailedEntriesBanner
-          failedEntries={failedEntries}
-          onShow={failedLoop === undefined ? undefined : () => onShowFailed(failedLoop)}
-        />
+        <FailedEntriesBanner failedEntries={failedEntries} onShow={onShowFailed} />
       )}
     </div>
   );
