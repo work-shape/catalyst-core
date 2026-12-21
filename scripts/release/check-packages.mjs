@@ -194,9 +194,11 @@ function checkConsumer(tarballs, workDir) {
         type: "module",
         dependencies: {
           ...Object.fromEntries(
-            [...names, kitName, tarballs.get("chat-ui").name, tarballs.get("ui").name].map(
-              (name) => [name, fileSpecifiers[name]]
-            )
+            [
+              ...names,
+              kitName,
+              ...["chat-ui", "ui", "workflow-ui"].map((name) => tarballs.get(name).name)
+            ].map((name) => [name, fileSpecifiers[name]])
           ),
           react: "19.2.7",
           "react-dom": "19.2.7"
