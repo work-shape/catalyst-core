@@ -191,6 +191,52 @@ describe("the reach of an App that starts a Workflow", () => {
     expect(await runs(workflow)).toHaveLength(1);
   });
 
+  async function startThroughRelay(
+    workflow: string,
+    publisher: "key" | "person",
+    reach: "open" | "closed"
+  ) {
+    const relay = `relay-${workflow}`;
+    await publishWorkflow(workflow, publisher);
+    await publishWorkflow(relay, "person", workflow);
+    const { app } = await publishReader(relay, reach);
+    expectStatus(await click(relay, app), 200);
+    const [run] = await runs(relay);
+    if (!run?.operationRunId) throw new Error("Missing App start Operation Run");
+    const { result } = await t.invoke(
+      t.root,
+      "workflows.start",
+      { workflow, input: { text: "one row" } },
+      {
+        effect: "changing",
+        idempotencyKey: workflow,
+        origin: { kind: "workflow", workflowRunId: run.id, stepRunId: "child" }
+      }
+    );
+    return result;
+  }
+
+  it("refuses a key-published Workflow through a person-published relay from a closed App", async () => {
+    const workflow = "keep-chain-closed";
+    expect(await startThroughRelay(workflow, "key", "closed")).toMatchObject({
+      status: "failed",
+      error: { code: "CONFLICT", details: { reason: "reach_person_only", workflow } }
+    });
+    expect(await runs(workflow)).toEqual([]);
+  });
+
+  it("starts a key-published Workflow through a person-published relay from an open App", async () => {
+    const workflow = "keep-chain-open";
+    expect(await startThroughRelay(workflow, "key", "open")).toMatchObject({ status: "done" });
+    expect(await runs(workflow)).toHaveLength(1);
+  });
+
+  it("starts a person-published Workflow through a person-published relay from a closed App", async () => {
+    const workflow = "keep-chain-person";
+    expect(await startThroughRelay(workflow, "person", "closed")).toMatchObject({ status: "done" });
+    expect(await runs(workflow)).toHaveLength(1);
+  });
+
   it("refuses an unknown App, a missing revision and a Page without an App name", async () => {
     const workflow = "keep-missing";
     await publishWorkflow(workflow, "key");
