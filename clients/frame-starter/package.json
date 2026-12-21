@@ -10,6 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@work-shape/catalyst-api-contract": "workspace:*",
+    "@work-shape/catalyst-chat-ui": "workspace:*",
     "@work-shape/catalyst-frame": "workspace:*",
     "@work-shape/catalyst-ui": "workspace:*",
     "lucide-react": "^1.17.0",

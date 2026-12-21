@@ -228,6 +228,12 @@ importers:
 
   clients/frame-starter:
     dependencies:
+      '@work-shape/catalyst-api-contract':
+        specifier: workspace:*
+        version: link:../../packages/api-contract
+      '@work-shape/catalyst-chat-ui':
+        specifier: workspace:*
+        version: link:../../packages/chat-ui
       '@work-shape/catalyst-frame':
         specifier: workspace:*
         version: link:../../packages/frame
