@@ -63,8 +63,10 @@ export interface CapabilityAssetKindChecks {
    */
   publishOneAtATime?: true;
   /**
-   * Checks each member after all owners change, inside the direct move or approval transaction.
-   * Throw to roll back the whole move. A draft without a publication has no published config.
+   * Read-only check for each member. Planning reads committed stores without a lock, so use
+   * `to` for the proposed owner. The deciding check runs after all owners change inside the
+   * direct move or approval transaction, under the kind lock only with `publishOneAtATime`.
+   * Throw to refuse the plan or roll back the move. An unpublished draft has no published config.
    */
   onMove?(input: {
     clientInstanceId: ClientInstanceId;

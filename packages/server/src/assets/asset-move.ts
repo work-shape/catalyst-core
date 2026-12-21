@@ -125,10 +125,9 @@ export function moveTargetResource(
 }
 
 /**
- * Plans the move of one asset and refuses, with a plain sentence, what cannot move: not a step
- * up, a kind the target cannot own, a team the person is not a member of, an open approval, a
- * reference owner reach refuses at the target, or a build limit of the team. The plan is read
- * again when the move is made, and the store refuses it if a member changed in between.
+ * Plans a move and checks the caller, owners, open approvals, build limits, references and
+ * each kind's move rules. The store verifies that the members still match the plan before
+ * the transaction checks the kinds again.
  */
 export async function planAssetMove(
   options: AssetMoveOptions,
@@ -326,6 +325,7 @@ export async function planAssetMove(
   }
 
   const planned = { root, from, to, members };
+  await checkMoveKinds(stores, clientInstanceId, planned);
   const leaving = await grantsLeavingWith(stores, clientInstanceId, planned);
   return {
     ...planned,
@@ -618,6 +618,25 @@ export interface AssetMoveWriteCall {
   handover?: readonly JsonObject[];
 }
 
+/** Ask the same question of committed stores during planning and of the moved assets at commit. */
+async function checkMoveKinds(
+  stores: Pick<AssetMoveWriteStores, "configAssets">,
+  clientInstanceId: ClientInstanceId,
+  plan: Pick<AssetMovePlan, "members" | "from" | "to">
+): Promise<void> {
+  for (const { kind, record } of plan.members) {
+    await kind.onMove?.({
+      stores,
+      clientInstanceId,
+      assetId: record.id,
+      name: record.name,
+      from: plan.from,
+      to: plan.to,
+      publishedConfig: record.publishedConfig
+    });
+  }
+}
+
 /**
  * The writes of a move, through stores bound to the transaction it is part of: a request's
  * decision commits or rolls back with them.
@@ -642,17 +661,7 @@ export async function writeAssetMove(
     }))
   });
   // The store checked both revision ids under lock, so the planned publication still matches.
-  for (const { kind, record } of plan.members) {
-    await kind.onMove?.({
-      stores,
-      clientInstanceId,
-      assetId: record.id,
-      name: record.name,
-      from: plan.from,
-      to: plan.to,
-      publishedConfig: record.publishedConfig
-    });
-  }
+  await checkMoveKinds(stores, clientInstanceId, plan);
   // Read again inside the transaction: a grant given since the plan goes as well.
   const leaving = await grantsLeavingWith(stores, clientInstanceId, plan);
   const dropped = [...leaving.onAssets, ...leaving.runAccounts];

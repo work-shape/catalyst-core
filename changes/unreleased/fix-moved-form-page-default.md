@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-- Asset kinds can now refuse a move to a new owner. Kinds that publish one asset at a time also serialize moves with publishes so both checks see the latest owner.
+- Kinds that publish one asset at a time now serialize moves with publishes. If the asset changed owner after the publish checked its scope, the publish fails with `CONFLICT` (`asset_owner_changed`).
