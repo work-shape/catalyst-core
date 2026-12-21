@@ -201,8 +201,13 @@ describe("the reach of an App that starts a Workflow", () => {
     await publishWorkflow(relay, "person", workflow);
     const { app } = await publishReader(relay, reach);
     expectStatus(await click(relay, app), 200);
+
     const [run] = await runs(relay);
     if (!run?.operationRunId) throw new Error("Missing App start Operation Run");
+    return startFromRelay(workflow, run.id);
+  }
+
+  async function startFromRelay(workflow: string, workflowRunId: string) {
     const { result } = await t.invoke(
       t.root,
       "workflows.start",
@@ -210,7 +215,7 @@ describe("the reach of an App that starts a Workflow", () => {
       {
         effect: "changing",
         idempotencyKey: workflow,
-        origin: { kind: "workflow", workflowRunId: run.id, stepRunId: "child" }
+        origin: { kind: "workflow", workflowRunId, stepRunId: "child" }
       }
     );
     return result;
@@ -224,6 +229,63 @@ describe("the reach of an App that starts a Workflow", () => {
     });
     expect(await runs(workflow)).toEqual([]);
   });
+
+  it.each(["age", "conversation"] as const)(
+    "still refuses a closed App through a relay after %s cleanup deletes the start",
+    async (cleanup) => {
+      const workflow = `keep-chain-${cleanup}`;
+      const relay = `relay-${workflow}`;
+      await publishWorkflow(workflow, "key");
+      await publishWorkflow(relay, "person", workflow);
+      const page =
+        cleanup === "conversation"
+          ? await t.openPage(t.root.id, reader("page-reader", "crm", relay))
+          : undefined;
+      if (page) {
+        // A Page simulates writes. Invoke the start with the origin of its real read.
+        const read = await t.callAction(t.root.id, page, "load", { text: "one row" });
+        expectStatus(read, 200);
+        const { runId, result } = resultSchema.parse(read.json());
+        const { origin } = await t.runOf(runId);
+        if (origin.kind !== "app") throw new Error("Missing Page origin");
+        const started = await t.invoke(
+          t.root,
+          "workflows.start",
+          { workflow: relay, input: result },
+          {
+            effect: "changing",
+            idempotencyKey: relay,
+            origin: { ...origin, actionName: "keep", target: { workflow: relay } }
+          }
+        );
+        expect(started.result.status).toBe("done");
+      } else {
+        const { app } = await publishReader(relay, "closed");
+        expectStatus(await click(relay, app), 200);
+      }
+      const [run] = await runs(relay);
+      if (!run?.operationRunId) throw new Error("Missing App start Operation Run");
+      const ref = { clientInstanceId, id: run.operationRunId };
+      expect(await t.stores.operationRuns.get(ref)).toMatchObject({ origin: { kind: "app" } });
+      if (page) {
+        await t.expectOk(t.root.id, "conversations.delete", {
+          params: { conversationId: page.conversationId }
+        });
+      } else {
+        await t.stores.operationRuns.deleteWithoutConversationOlderThan({
+          clientInstanceId,
+          days: 0,
+          limit: 1000
+        });
+      }
+      expect(await t.stores.operationRuns.get(ref)).toBeUndefined();
+      expect(await startFromRelay(workflow, run.id)).toMatchObject({
+        status: "failed",
+        error: { code: "CONFLICT", details: { reason: "reach_person_only", workflow } }
+      });
+      expect(await runs(workflow)).toEqual([]);
+    }
+  );
 
   it("starts a key-published Workflow through a person-published relay from an open App", async () => {
     const workflow = "keep-chain-open";
