@@ -761,7 +761,8 @@ function CollapsibleUserContent({ children }: { children: ReactNode }) {
     <div className="grid min-w-0 gap-1.5">
       <div
         ref={contentRef}
-        className="min-w-0 overflow-hidden"
+        // It reaches into the bubble's padding, where a long list number hangs.
+        className="-mx-4 min-w-0 overflow-hidden px-4"
         style={
           collapsed
             ? {

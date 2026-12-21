@@ -1,6 +1,6 @@
 import { VIEW_SHELL_MESSAGES } from "@work-shape/catalyst-api-client";
 import { TOOL_DISPLAY_MODES } from "@work-shape/catalyst-core";
-import { Banner, LoadError, Spinner, useUiMode } from "@work-shape/catalyst-ui";
+import { Banner, LoadError, Spinner, cn, useUiMode } from "@work-shape/catalyst-ui";
 import { THEME_TOKEN_NAMES } from "@work-shape/catalyst-ui/theme";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "../../shared/i18n";
@@ -186,7 +186,10 @@ export function RenderedHtmlDisplay({
   }, [runsScripts, title]);
 
   return (
-    <div ref={hostRef} className="relative bg-background">
+    <div
+      ref={hostRef}
+      className={cn("relative bg-background", mode === "inline" && "chat-inline-view")}
+    >
       {scriptBlocked ? <Banner tone="warning">{t("displayScriptBlocked")}</Banner> : null}
       {failure ? (
         <div

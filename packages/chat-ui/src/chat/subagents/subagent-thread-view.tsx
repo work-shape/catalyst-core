@@ -83,9 +83,7 @@ export function SubagentThreadView({ route }: { route: SubagentThreadRoute }) {
     >
       <ReadOnlyThread
         controller={controller}
-        head={
-          <p className="px-1 pb-4 text-caption text-muted-foreground">{t("subagents.readOnly")}</p>
-        }
+        head={<p className="pb-4 text-caption text-muted-foreground">{t("subagents.readOnly")}</p>}
         loading={controller.snapshotStatus !== "ready"}
         loadingLabel={t("subagents.loading")}
       />

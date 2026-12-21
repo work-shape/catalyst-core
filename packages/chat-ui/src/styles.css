@@ -11,6 +11,7 @@
 /* The interface's own typeface, served with it, so every machine shows the same text. The
    browser loads only the character sets a page uses. */
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/inter/wght-italic.css";
 
 @source "./**/*.{ts,tsx}";
 /* Published packages carry the compiled components instead of a second copy of their source.
@@ -81,8 +82,18 @@
      The room is taken and given back in one step, so the text wraps once; the
      column travels to its new place with the panel (surface/panel-move.ts). */
   .chat-thread-inset {
+    container: chat-thread / inline-size;
     padding-right: var(--resources-inset, 0px);
     scrollbar-gutter: stable both-edges;
+  }
+
+  /* A generated view is laid out for 49rem, wider than the text, and its own breakpoints
+     count that width. Where the thread has the room it stands out evenly on both sides. In a
+     fold or a frame it keeps to the box around it. */
+  @container chat-thread (min-width: 52rem) {
+    .chat-inline-view:not(.chat-tool-work *, [data-testid="private-part-frame"] *) {
+      margin-inline: calc((49rem - 42.5rem) / -2);
+    }
   }
 
   /* The activity row is a sibling of the messages. Keep the dynamic reserve
@@ -306,6 +317,18 @@
 
 .chat-markdown [data-streamdown="ordered-list"] {
   padding-left: calc(var(--spacing) * 7);
+}
+
+.chat-user-message-bubble .chat-markdown [data-streamdown="ordered-list"] {
+  padding-left: calc(var(--spacing) * 8);
+}
+
+.chat-markdown [data-streamdown="list-item"] > p {
+  display: block;
+}
+
+.chat-markdown [data-streamdown="list-item"] > p + p {
+  margin-top: var(--spacing);
 }
 
 /* A message reads as conversation, not as a document: a heading is barely larger than the text
