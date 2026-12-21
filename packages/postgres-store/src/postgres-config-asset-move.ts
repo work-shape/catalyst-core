@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { AppError, assetScopesEqual, type ConfigAssetStore } from "@work-shape/catalyst-core";
+import { lockConfigAssetKind } from "./postgres-config-asset-pointers";
 import type { PostgresConnection } from "./postgres-database";
 import { mapAssetScope } from "./rows";
 import { configAssets, configAssetState } from "./schema";
@@ -17,6 +18,9 @@ export async function moveConfigAssets(
     throw new AppError("VALIDATION_FAILED", "A move names at least one asset");
   }
   return db.transaction(async (tx) => {
+    // Overlapping moves must take the kinds' publish locks in the same order.
+    for (const kind of [...new Set(input.oneAtATimeKinds)].sort())
+      await lockConfigAssetKind(tx, input.clientInstanceId, kind);
     const now = new Date();
     await tx
       .insert(configAssetState)

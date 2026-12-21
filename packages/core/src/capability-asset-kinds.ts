@@ -1,4 +1,5 @@
 import type { AssetScope, RegisteredAssetKind } from "./asset-kinds";
+import type { ConfigAssetStore } from "./config-assets";
 import type { AuthenticatedIdentity } from "./identity";
 import type { ClientInstanceId } from "./ids";
 import type { JsonObject } from "./json";
@@ -57,13 +58,25 @@ export interface CapabilityAssetKindChecks {
     actor: AuthenticatedIdentity;
   }): Promise<void>;
   /**
-   * Publish one asset of this kind at a time within an instance. The transaction holds the
-   * kind's lock until it commits, so `onPublish` sees every earlier publish as committed.
-   * Use when `onPublish` can refuse based on what other assets of the kind have published; it
-   * changes nothing for a kind without `onPublish`. Moving an asset to another owner is not a
-   * publish and runs no `onPublish`.
+   * Serialize publishes and owner moves of this kind within an instance. Both hold the same
+   * lock until commit so `onPublish` and `onMove` see earlier changes to other published assets.
    */
   publishOneAtATime?: true;
+  /**
+   * Checks each member after all owners change, inside the direct move or approval transaction.
+   * Throw to roll back the whole move. A draft without a publication has no published config.
+   */
+  onMove?(input: {
+    clientInstanceId: ClientInstanceId;
+    assetId: string;
+    name: string;
+    from: AssetScope;
+    to: AssetScope;
+    publishedConfig?: JsonObject;
+    stores: {
+      configAssets: Pick<ConfigAssetStore, "getConfigAsset" | "listPublishedConfigAssets">;
+    };
+  }): Promise<void>;
   /**
    * What a publish does beside moving the published pointer, with `stores` bound to the
    * transaction that moves it. A throw refuses the publish and leaves the pointer where it was.

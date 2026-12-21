@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { appAudienceWidens, asCollaborationWorkspaceId } from "@work-shape/catalyst-core";
+import {
+  appAudienceWidens,
+  asCollaborationWorkspaceId,
+  assetScopesEqual
+} from "@work-shape/catalyst-core";
 import { and, eq, inArray, max, sql } from "drizzle-orm";
 import {
   AppError,
@@ -11,7 +15,7 @@ import {
 import { appAvailabilityColumn } from "./app-availability";
 import { sweepAssetRepoBundlesOf } from "./postgres-asset-repo-operations";
 import type { PostgresConnection, PostgresTransaction } from "./postgres-database";
-import type { ConfigAssetRow } from "./rows";
+import { mapAssetScope, type ConfigAssetRow } from "./rows";
 import {
   collaborationWorkspaces,
   configAssetPublications,
@@ -89,18 +93,34 @@ function assetNotFound(input: { kind: string; name: string }): AppError {
   return new AppError("NOT_FOUND", `Config ${input.kind} '${input.name}' was not found`);
 }
 
+/** Shared by publishes and moves through the outer transaction's kind checks. */
+export async function lockConfigAssetKind(
+  tx: PostgresTransaction,
+  clientInstanceId: ClientInstanceId,
+  kind: string
+): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["config-asset-publish", clientInstanceId, kind])}, 0))`
+  );
+}
+
 export async function publishConfigAssetRevision(
   db: PostgresConnection,
   input: Parameters<ConfigAssetStore["publishConfigAssetRevision"]>[0]
 ): ReturnType<ConfigAssetStore["publishConfigAssetRevision"]> {
   return db.transaction(async (tx) => {
-    if (input.oneAtATime) {
-      // The outer transaction keeps this lock through the kind's onPublish check.
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["config-asset-publish", input.clientInstanceId, input.kind])}, 0))`
+    if (input.oneAtATime) await lockConfigAssetKind(tx, input.clientInstanceId, input.kind);
+    const asset = await lockAuthorizedAsset(tx, input);
+    if (input.expectedScope && !assetScopesEqual(mapAssetScope(asset), input.expectedScope)) {
+      throw new AppError(
+        "CONFLICT",
+        "The asset moved. Review it at its new owner before publishing.",
+        {
+          reason: "asset_moved_meanwhile",
+          assetId: asset.id
+        }
       );
     }
-    const asset = await lockAuthorizedAsset(tx, input);
     let publishWidens: boolean | undefined;
     if (input.appPublishReview && input.audience) {
       const [live] = await tx
