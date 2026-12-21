@@ -116,7 +116,7 @@ export async function publishConfigAssetRevision(
         "CONFLICT",
         "The asset moved. Review it at its new owner before publishing.",
         {
-          reason: "asset_moved_meanwhile",
+          reason: "asset_owner_changed",
           assetId: asset.id
         }
       );
