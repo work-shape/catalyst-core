@@ -65,14 +65,14 @@ const outputOf = (output: OperationRunRow["output"] | undefined) =>
         else ${jsonb(output)} end`;
 
 /** The error of an ended call as written: a denial's comment is a decider's comment. */
-function errorOf(error: OperationRunRow["error"]): OperationRunRow["error"] | SQL {
+export function errorOf(error: OperationRunRow["error"]): OperationRunRow["error"] | SQL {
   if (typeof error?.denial !== "object" || !("comment" in error.denial)) return error;
   return sql`case when ${callOfPrunedRun} then ${jsonb(error)} #- '{denial,comment}'
     else ${jsonb(error)} end`;
 }
 
 /** A decision as written. */
-function decisionOf(decision: OperationRunDecision): OperationRunDecision | SQL {
+export function decisionOf(decision: OperationRunDecision): OperationRunDecision | SQL {
   if (decision.comment === undefined) return decision;
   const { comment: _comment, ...kept } = decision;
   return sql`case when ${callOfPrunedRun} then ${jsonb(kept)} else ${jsonb(decision)} end`;
@@ -652,6 +652,14 @@ function identity(input: Pick<Input<"get">, "clientInstanceId" | "id">) {
   );
 }
 
+/** Take the Workflow run's share lock before locking any rows the prune also updates. */
+export async function lockRunOfCall(
+  tx: PostgresConnection,
+  ref: Pick<Input<"get">, "clientInstanceId" | "id">
+): Promise<void> {
+  await tx.select({ pruned: callOfPrunedRun }).from(operationRuns).where(identity(ref));
+}
+
 export function mapOperationRun(row: OperationRunRow): OperationRun {
   return {
     id: row.id,
@@ -707,11 +715,9 @@ export function operationRunOperations(enqueued: () => void = () => undefined) {
     let woke = false;
     const settled = await db.transaction(async (tx) => {
       const seen = await getOperationRun(tx, input);
-      // Queue changes, decisions and Stop all take conversation -> run -> call.
+      // Lock in order: Workflow run -> conversation -> agent run -> operation run.
       if (seen?.approvalRequestId && seen.origin.kind === "agent") {
-        // The prune also updates agent runs. Lock the Workflow run before either agent lock.
-        if (seen.conversationId)
-          await tx.select({ pruned: callOfPrunedRun }).from(operationRuns).where(identity(input));
+        if (seen.conversationId) await lockRunOfCall(tx, input);
         await lockAgentRunConversations(tx, input.clientInstanceId, [seen.origin.agentRunId]);
         await tx
           .select({ id: agentRuns.id })

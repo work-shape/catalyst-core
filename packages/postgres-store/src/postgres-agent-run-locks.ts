@@ -4,7 +4,7 @@ import type { PostgresConnection } from "./postgres-database";
 import { agentRuns, conversations } from "./schema";
 
 /**
- * Every transaction that touches both rows locks conversation -> agent run -> operation run.
+ * Lock the rows involved in this order: Workflow run -> conversation -> agent run -> operation run.
  * Observation foreign keys also lock the conversation, even without an explicit update.
  * Lock only conversations here, in ID order for batches; callers recheck the run after waiting.
  * Inactive conversations still admit terminal observations so deletion can end a run.

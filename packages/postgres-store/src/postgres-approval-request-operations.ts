@@ -351,12 +351,12 @@ async function transition(
       eq(approvalRequests.clientInstanceId, input.clientInstanceId),
       eq(approvalRequests.id, input.requestId)
     );
-    // Take the Workflow run first, as the prune does, before even the conversation lock.
+    // Wait for the Workflow run before taking any decision locks. An engine step can
+    // hold it for update even when nobody else is deciding this request.
     const [seen] = await tx
       .select({ origin: approvalRequests.origin, pruned: requestOfPrunedRun })
       .from(approvalRequests)
-      .where(identity)
-      .catch(refuseBusyRequest);
+      .where(identity);
     if (seen?.origin) {
       // Refuse competing decisions immediately even while the first waits for Stop's
       // conversation lock. Do not hold the request row while waiting for that conversation.
