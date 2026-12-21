@@ -162,7 +162,11 @@ function matchPage(pattern: string, path: string): Record<string, string> | unde
     const segment = segments[index];
     if (!segment) return undefined;
     if (part.startsWith(":")) {
-      params[part.slice(1)] = decodeSegment(segment);
+      const value = decodeSegment(segment);
+      // A browser reads these two as steps in the address, also encoded: the link would lead
+      // out of the area.
+      if (value === "." || value === "..") return undefined;
+      params[part.slice(1)] = value;
     } else if (part !== segment) {
       return undefined;
     }
