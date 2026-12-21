@@ -168,7 +168,10 @@ describe("GOLIVE-1: an App's Publish carries the Data Stores it binds", () => {
     expectStatus(hidden, 404);
     expectStatus(missing, 404);
     expect(t.refusal(hidden)).toEqual(t.refusal(missing));
-    expect(t.refusal(hidden).details).toEqual({ reason: "data_store_unavailable", dataStore: name });
+    expect(t.refusal(hidden).details).toEqual({
+      reason: "data_store_unavailable",
+      dataStore: name
+    });
     expect(hidden.body).not.toContain(other);
     expect(hidden.body).not.toContain("Private team");
     expect((await asset("app", app))?.publishedRevision).toBeUndefined();
