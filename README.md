@@ -1,8 +1,17 @@
-# Workshape Catalyst platform
+# Workshape Catalyst
 
-The platform of Workshape Catalyst: the open-source packages every Catalyst instance is built
-from, and the reference clients that assemble them. Customer assemblies and premium capabilities
-live in other repositories and consume these packages.
+Workshape Catalyst is a company OS. Your people and their AI agents work in one place.
+
+You work with agents in a chat, keep what they build as Apps for your team and let routine work run by itself. The systems you already use stay where they are, and Catalyst connects to them.
+
+[What it does today](packages/docs/src/content/docs/reference/current-status.md) ·
+[Documentation](https://docs.workshape.ai/catalyst/)
+
+## What is in this repository
+
+The core: the packages every Catalyst instance is built from, and the reference clients that
+assemble them. The source is available under the [PolyForm Strict License](#licence). Customer
+assemblies and paid capabilities live in other repositories and consume these packages.
 
 - `packages/`: the platform packages (`@work-shape/catalyst-*`), including the docs site in
   `packages/docs/`.

@@ -1,9 +1,9 @@
 ---
 title: What the platform provides
-description: How Workshape Catalyst is meant to be used by teams configuring their own agent chat.
+description: What the platform brings, what each company adds, and what to decide before the first instance.
 ---
 
-Workshape Catalyst gives an organization a dedicated agent chat instance without asking that organization to fork the platform.
+Workshape Catalyst is a company OS: one place where a company's people and its AI agents work, with its Apps, Workflows, knowledge and connected systems. Each company gets a dedicated instance and builds on the platform without forking it.
 
 The platform provides the reusable pieces:
 
@@ -30,7 +30,7 @@ What people build on a running instance is not part of that layer. Agents, skill
 
 ## Who This Is For
 
-These docs are for instance operators and technical teams who want a chat agent for their company, internal process, product, community, or other endeavor.
+This part of the docs is for instance operators and technical teams who set Catalyst up for a company and extend it.
 
 Some teams will run the infrastructure themselves. Others will only provide the instance brief, config, tools, and integration details while someone else operates the dedicated instance. Both paths use the same product model.
 

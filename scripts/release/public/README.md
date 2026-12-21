@@ -2,7 +2,7 @@
 
 # Workshape Catalyst
 
-Workshape Catalyst is the platform a company runs its AI on: agents, apps, workflows and the company knowledge they work with, on-premise or in a dedicated instance.
+Workshape Catalyst is a company OS. Your people and their AI agents work in one place, with the apps, workflows and knowledge your company needs. It runs on-premise or in a dedicated instance.
 
 ![A chat with an agent that read the CRM and answers with a table of clients](docs/images/chat.jpg)
 
@@ -20,7 +20,7 @@ The screens show a sample company.
 
 ## What is Workshape Catalyst
 
-People work with AI agents in a chat. When an agent builds something useful, such as a form or an overview, the team keeps it as an App. Workflows do routine work on a schedule or when someone starts them. Connections let agents work in the systems a company already uses, such as its CRM or ticket tool.
+People work with AI agents in a chat. When an agent builds something useful, such as a form or an overview, the team keeps it as an App. Workflows do routine work on a schedule or when someone starts them. Connections let agents work in the systems a company already uses, such as its CRM or ticket tool. Those systems stay where they are.
 
 The company sets the rules. Admins decide who may use which agent and what it may touch. A person approves before a Workflow runs on its own, an App goes live or an agent acts in another system.
 
