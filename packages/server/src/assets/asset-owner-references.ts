@@ -1,5 +1,6 @@
 import {
   AppError,
+  appWorkflowRefusalError,
   asCollaborationWorkspaceId,
   assetScopesEqual,
   INSTANCE_ASSET_SCOPE,
@@ -236,7 +237,8 @@ export async function assertReferencesWithinOwners(
   mutations: readonly OwnedWrite[],
   assets: readonly ConfigAssetRecord[],
   locale: LocaleCode,
-  options: OwnerReachOptions
+  options: OwnerReachOptions,
+  phase: "write" | "publish" = "write"
 ): Promise<void> {
   const key = (kind: string, name: string) => `${kind}:${name}`;
   const owned = new Map<string, Owned>(
@@ -276,6 +278,11 @@ export async function assertReferencesWithinOwners(
       if (!named || (!touched.has(at) && !created.has(key(named.kind, named.name)))) continue;
       // The same owner, or the instance: nothing to read.
       if (named.scope.kind === "instance" || assetScopesEqual(asset.scope, named.scope)) continue;
+      // An older App revision may predate the Workflow. Match requireWorkflows before
+      // the owner diagnostic can disclose the other workspace to the publisher.
+      if (phase === "publish" && asset.kind === "app" && named.kind === "workflow") {
+        throw appWorkflowRefusalError("workflow_unavailable", named.name);
+      }
       await assertOwnerReach(
         options,
         asset,

@@ -10,6 +10,7 @@ import { publishReachReader } from "./workflow-assets";
 import {
   connectionOperationName,
   createAssetKindRegistry,
+  dataStoreOperationName,
   type ModuleSnapshot
 } from "@work-shape/catalyst-core";
 import type { InstanceConnections } from "./connections";
@@ -24,9 +25,11 @@ export function createInstanceAppAssetKind() {
       const operations = new Set<string>();
       const children = new Set<string>();
       for (const action of actions) {
-        if (action.kind === "sql") continue; // Data Stores are open to outside clients.
         if (action.kind === "workflow") children.add(action.workflow);
-        else operations.add(connectionOperationName(action.connection, action.operation));
+        else if (action.kind === "sql") {
+          const verb = action.effect === "reading" ? "query" : "insert";
+          operations.add(dataStoreOperationName(action.dataStore, verb));
+        } else operations.add(connectionOperationName(action.connection, action.operation));
       }
       const refusal = await credentialPublishReachRefusal(
         { kind: "app", name },

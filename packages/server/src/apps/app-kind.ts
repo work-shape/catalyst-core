@@ -353,9 +353,10 @@ export function createAppAssetKind(options: {
 }): InstanceAssetKind {
   async function requireAppPublish(input: AppPublishCheck): Promise<void> {
     const actions = compiledActionsOf(input.config.manifest);
-    await options.checkPublishReach(input, actions);
     await requireDataStores(input, actions);
     await requireWorkflows(input, actions);
+    // Even a count of blockers can disclose a Workflow the publisher cannot use.
+    await options.checkPublishReach(input, actions);
   }
 
   return {

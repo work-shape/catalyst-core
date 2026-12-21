@@ -165,11 +165,11 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
     });
     return z.object({ revision: z.number() }).parse(response.json()).revision;
   }
-  const publishWorkflow = async (id: string, revision: number) => {
+  const publishWorkflow = async (id: string, revision: number, workspaceId?: string) => {
     expectStatus(
       await t.call(t.root.id, "assets.publish", {
         params: { kind: WORKFLOW_ASSET_KIND, name: id },
-        payload: { revision }
+        payload: { revision, workspaceId }
       }),
       200
     );
@@ -441,7 +441,7 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
 
   // WF-OUT: a key publishes only Workflows whose reach is open to outside clients, so a key
   // cannot build a Workflow that copies a Connection kept from outside clients into a store.
-  async function putClosedWorkflow(id: string) {
+  async function putClosedWorkflow(id: string, workspaceId?: string) {
     await t.seed(id, {
       operations: [operationOf("echo", { exposure: ["workflow"] })]
     });
@@ -464,11 +464,61 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
       params: { kind: WORKFLOW_ASSET_KIND, name: id },
       payload: {
         config: { name: id, manifest: { ...manifest, steps } },
+        workspaceId,
         expectedRevision: null
       }
     });
     return z.object({ revision: z.number() }).parse(written.json()).revision;
   }
+
+  it("gives a key the same App refusal for a missing Workflow and a closed one in another workspace", async () => {
+    const app = "pages-probe";
+    const workflow = "private-pages";
+    const other = await t.sharedWorkspace("Other");
+    expectStatus(await t.putApp(t.admin.id, app, pagesApp(app, workflow)), 200);
+    // Only the current draft references constrain where a new Workflow can be created.
+    // A publisher can still select the earlier revision by number.
+    expectStatus(await t.putApp(t.admin.id, app, pagesApp(app, "other-pages")), 200);
+    const publish = () =>
+      t.call(t.kai.id, "assets.publish", {
+        params: { kind: "app", name: app },
+        payload: { revision: 1, workspaceId: t.workspaceId, audience: "workspace" },
+        headers: { "x-test-key": "personal" }
+      });
+
+    await t.withRight(t.kai.id, "app.publish", { workspaceId: t.workspaceId }, async () => {
+      const missing = await publish();
+      await publishWorkflow(workflow, await putClosedWorkflow(workflow, other), other);
+      const hidden = await publish();
+
+      expectStatus(missing, 404);
+      expectStatus(hidden, 404);
+      expect(t.refusal(hidden)).toEqual(t.refusal(missing));
+      expect(t.refusal(hidden).details).toEqual({
+        reason: "workflow_unavailable",
+        workflow
+      });
+      expect(await publishedRevisionOf("app", app)).toBeUndefined();
+    });
+  });
+
+  it("checks a key's workflow.use before disclosing a closed Workflow's reach", async () => {
+    const name = "gated-closed-pages";
+    await publishWorkflow(name, await putClosedWorkflow(name));
+    expectStatus(await t.putApp(t.admin.id, name, pagesApp(name, name)), 200);
+    await t.withRight(t.kai.id, "app.publish", { workspaceId: t.workspaceId }, async () => {
+      const refused = await t.call(t.kai.id, "assets.publish", {
+        params: { kind: "app", name },
+        payload: { revision: 1, workspaceId: t.workspaceId, audience: "workspace" },
+        headers: { "x-test-key": "personal" }
+      });
+      expectStatus(refused, 403);
+      expect(t.refusal(refused).details).toMatchObject({
+        action: "workflow.use",
+        reason: "no_grant"
+      });
+    });
+  });
 
   it("refuses a key's App starting a live closed Workflow and lets the person publish", async () => {
     const name = "closed-pages";

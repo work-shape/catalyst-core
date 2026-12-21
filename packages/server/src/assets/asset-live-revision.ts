@@ -50,7 +50,8 @@ export async function liveRevision(
     ],
     assets,
     call.runtime?.locale ?? options.config.localization.defaultLocale,
-    options
+    options,
+    "publish"
   );
   await kind.authorizeLive?.({
     actor: call.actor,
