@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { apiOperations } from "@work-shape/catalyst-api-contract";
 import { createAppActionToolSource } from "@work-shape/catalyst-server";
 import { createConnectionToolSource } from "@work-shape/catalyst-connections";
@@ -402,6 +402,23 @@ describe("a call a frame makes through the interface", () => {
       status: "denied",
       reason: { kind: "forbidden", action: "connection.use" }
     });
+  });
+
+  it("leaves out only the App whose reach check fails for another reason, never the whole tool list", async () => {
+    const warn = vi.fn();
+    const tools = createAppActionToolSource({
+      checkAppReach: () => Promise.reject(new Error("store unavailable")),
+      clientInstanceId,
+      store: t.stores.configAssets,
+      modules: { isEnabled: () => true },
+      logger: { warn },
+      targetTools: createConnectionToolSource(t.sourceDeps)
+    });
+    await expect(tools.describe(["app.orders.load"], {})).resolves.toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "app_action.tools_reach_check_failed", app: "orders" }),
+      expect.any(String)
+    );
   });
 
   it("refuses to store an App whose action says it reads where the Connection's operation changes", async () => {

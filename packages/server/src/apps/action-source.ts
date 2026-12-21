@@ -618,13 +618,28 @@ export function createAppActionToolSource(deps: AppActionToolSourceDeps): DataTo
         names: appNames,
         limit: appNames.length
       });
-      const apps = new Map<string, PublishedApp>();
-      for (const asset of assets) {
-        const app = publishedApp(asset);
-        if (app && !(await appReachDenial(deps.checkAppReach, asset.name, app))) {
-          apps.set(asset.name, app);
-        }
-      }
+      // One App whose check fails for another reason is left out, never the whole list: an
+      // agent keeps every other tool, and the App's own calls are checked again when made.
+      const checked = await Promise.all(
+        assets.map(async (asset) => {
+          const app = publishedApp(asset);
+          if (!app) return undefined;
+          try {
+            return (await appReachDenial(deps.checkAppReach, asset.name, app))
+              ? undefined
+              : ([asset.name, app] as const);
+          } catch (error) {
+            deps.logger?.warn(
+              { type: "app_action.tools_reach_check_failed", app: asset.name, err: error },
+              "The reach check of an App failed; its actions are left out of this tool list"
+            );
+            return undefined;
+          }
+        })
+      );
+      const apps = new Map<string, PublishedApp>(
+        checked.filter((entry): entry is readonly [string, PublishedApp] => entry !== undefined)
+      );
       const found = wanted.flatMap((entry) => {
         const app = apps.get(entry.app);
         const action = app?.actions.find((candidate) => candidate.name === entry.action);
