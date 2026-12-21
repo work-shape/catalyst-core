@@ -186,6 +186,8 @@ export interface ClientInstanceCapabilityRunFiles {
    */
   create(input: {
     operationRunId: OperationRunId;
+    /** The same key for the same Workflow run, bytes and type answers the same file, kept once. */
+    key?: string;
     filename: string;
     mimeType: string;
     content: Uint8Array;

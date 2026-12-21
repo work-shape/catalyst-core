@@ -169,7 +169,7 @@ export function capabilityStoresOf(input: {
     files: () => WorkflowRunFiles | undefined
   ): ClientInstanceCapabilityRunFiles {
     return {
-      async create({ operationRunId, filename, mimeType, content }) {
+      async create({ operationRunId, key, filename, mimeType, content }) {
         const run = await ownRun(operationRunId);
         if (!run) {
           throw new AppError("NOT_FOUND", "No run of this capability's operations has this id");
@@ -192,7 +192,13 @@ export function capabilityStoresOf(input: {
             reason: "files_unavailable"
           });
         }
-        return keeper.create({ run: workflowRun, filename, mimeType, content });
+        return keeper.create({
+          run: workflowRun,
+          ...(key === undefined ? {} : { key: `${capability}:${key}` }),
+          filename,
+          mimeType,
+          content
+        });
       }
     };
   }

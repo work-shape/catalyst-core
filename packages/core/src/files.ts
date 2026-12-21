@@ -360,9 +360,13 @@ export interface AttachmentManifest {
 }
 
 export interface CreateManagedFileInput {
+  /** With an id, a second create answers the file already kept under that id. */
+  id?: string;
   clientInstanceId: ClientInstanceId;
   ownerUserId: string;
   owner?: ManagedFileOwner;
+  /** Requires an owner. The owner's files together, including this one, may hold this many bytes. */
+  ownedBytesMax?: number;
   filename: string;
   mimeType?: string;
   byteSize: number;
@@ -548,10 +552,15 @@ export interface OrphanedManagedFile {
 }
 
 export interface ManagedFileStore {
-  createManagedFile(input: CreateManagedFileInput): Promise<ManagedFileRecord>;
+  /** `reused` is true when another call already kept the file. */
+  createManagedFile(
+    input: CreateManagedFileInput
+  ): Promise<ManagedFileRecord & { reused?: boolean }>;
   getManagedFile(input: {
     clientInstanceId: ClientInstanceId;
     fileId: ManagedFileId;
+    /** A retry must know even of an id whose file was deleted. */
+    includeDeleted?: boolean;
     /** Holds the row until the surrounding transaction ends, for extraction versus deletion. */
     lock?: boolean;
   }): Promise<ManagedFileRecord | undefined>;
