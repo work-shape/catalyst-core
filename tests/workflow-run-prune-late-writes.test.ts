@@ -37,7 +37,7 @@ async function runThread(f: Fixture, status: "done" | "running" = "done") {
   });
   return {
     threadId,
-    whileRunLocked: <T>(work: () => Promise<T>) =>
+    whileRunLocked: <T>(work: () => Promise<T>, onWait?: (pid: number) => Promise<void>) =>
       withTestSql((sql) =>
         sql.begin(async (tx) => {
           if (status === "running") {
@@ -46,7 +46,8 @@ async function runThread(f: Fixture, status: "done" | "running" = "done") {
             await tx`update workflow_runs set data_pruned_at = now() where id = ${runId}`;
           }
           const write = work();
-          const waited = await waitForLock(write);
+          const pid = await waitForLock(write, "write");
+          if (pid !== undefined) await onWait?.(pid);
           if (status === "done") {
             // The prune must still be free to update the agent and then its call.
             // Keep the wait intact here so a racing confirmation can still be decided.
@@ -55,7 +56,7 @@ async function runThread(f: Fixture, status: "done" | "running" = "done") {
             await tx`update operation_runs set decision = decision - 'comment'
               where conversation_id = ${threadId}`;
           }
-          return { write, waited };
+          return { write, waited: pid !== undefined };
         })
       ),
     /** A call linked to the run by its thread alone. */
@@ -103,7 +104,10 @@ async function agentCall(f: Fixture, threadId: ConversationId, kind: "approval" 
         'deployer', 'running', now(), now(), 'corr')`;
     await sql`update operation_runs set conversation_id = ${threadId}, origin_kind = 'agent',
       origin = ${sql.json(origin)} where id = ${held.runId}`;
-    if (kind === "confirmation") {
+    if (kind === "approval") {
+      await sql`update approval_requests set origin = ${sql.json(origin)}::jsonb - 'kind' - 'toolName'
+        where id = ${held.requestId}`;
+    } else {
       await sql`update operation_runs set status = 'pending_confirmation', approval_request_id = null
         where id = ${held.runId}`;
       await sql`update agent_runs set status = 'waiting_for_decision',
@@ -120,29 +124,32 @@ const rowsOf = (runId: string, requestId: string) =>
     request: (await sql`select * from approval_requests where id = ${requestId}`)[0]
   }));
 
-// The file has its own database. Let the holder commit once Postgres reports the wait,
-// or the competing write has already slipped through.
-async function waitForLock(write: Promise<unknown>) {
+// Match the Workflow run query in this file's database. A second writer must not
+// mistake the first writer's wait for its own.
+async function waitForLock(write: Promise<unknown>, writer: "write" | "prune", excludePid = 0) {
+  const query =
+    writer === "prune" ? 'update "workflow_runs" %' : '%"data_pruned_at" from "workflow_runs"%';
   let finished = false;
   const finish = () => {
     finished = true;
   };
   write.then(finish, finish);
   return withTestSql(async (sql) => {
-    let blocked = false;
+    let blockedPid: number | undefined;
     await expect
       .poll(
         async () => {
-          const [row] = await sql`select exists (select 1 from pg_stat_activity
+          const [row] = await sql<{ pid: number }[]>`select pid from pg_stat_activity
             where datname = current_database() and wait_event_type = 'Lock'
-              and cardinality(pg_blocking_pids(pid)) > 0) as blocked`;
-          blocked = row?.blocked === true;
-          return blocked || finished;
+              and query like ${query} and pid <> ${excludePid}
+              and cardinality(pg_blocking_pids(pid)) > 0`;
+          blockedPid = row?.pid;
+          return blockedPid !== undefined || finished;
         },
         { timeout: 5000 }
       )
       .toBe(true);
-    return blocked;
+    return blockedPid;
   });
 }
 
@@ -151,15 +158,22 @@ describe("a held call racing the prune of its Workflow run", () => {
     { status: "running", holder: "an engine step" },
     { status: "done", holder: "the prune" }
   ] as const)(
-    "waits for $holder before deciding and drops the comment only after pruning",
+    "waits for $holder, refuses competing decisions immediately and drops comments only after pruning",
     async ({ status }) => {
       const f = await fixture();
       const thread = await runThread(f, status);
-      const held = await f.hold();
-      await thread.holds(held.runId);
+      const held =
+        status === "running" ? await agentCall(f, thread.threadId, "approval") : await f.hold();
+      if (status === "done") await thread.holds(held.runId);
       const decide = () => f.decide("approver", held.requestId, "approve", "Confirmed by phone");
 
-      const { write, waited } = await thread.whileRunLocked(decide);
+      const { write, waited } = await thread.whileRunLocked(decide, async (pid) => {
+        const competing = f.decide("second", held.requestId, "reject");
+        expect(await waitForLock(competing, "write", pid)).toBeUndefined();
+        const response = await competing;
+        expect(response.statusCode).toBe(409);
+        expect(response.body).toContain("being decided right now");
+      });
       expect((await write).statusCode).toBe(200);
       expect(waited).toBe(true);
       const request = await f.stored(held.requestId);
@@ -167,6 +181,50 @@ describe("a held call racing the prune of its Workflow run", () => {
       else expect(request.decision).not.toHaveProperty("comment");
     }
   );
+
+  it("steers a waiting confirmation without waiting for the Workflow run", async () => {
+    const f = await fixture();
+    const thread = await runThread(f, "running");
+    const held = await agentCall(f, thread.threadId, "confirmation");
+    const authorUserId = await f.userId("Requester");
+    const followUpId = createPlatformId("followup");
+    await withTestSql(async (sql) => {
+      await sql`update agent_runs set authorization_context = '{}'::jsonb where id = ${held.agentRunId}`;
+      await sql`insert into conversation_follow_ups (id, client_instance_id, conversation_id,
+        author_user_id, text, mode, status, position, agent_name, authorization_context, created_at, updated_at)
+        values (${followUpId}, ${f.clientInstanceId}, ${thread.threadId}, ${authorUserId},
+          'Leave it', 'queue', 'pending', 1, 'deployer', '{}'::jsonb, now(), now())`;
+    });
+
+    const { write, waited } = await thread.whileRunLocked(() =>
+      f.app.stores.followUps.steer({
+        clientInstanceId: f.clientInstanceId,
+        conversationId: thread.threadId,
+        followUpId,
+        authorUserId
+      })
+    );
+    expect(await write).toMatchObject({ mode: "steer", dispatchedRunId: held.agentRunId });
+    expect(waited).toBe(false);
+    const call = await f.run(held.runId);
+    expect(call).toMatchObject({ status: "denied", denial: { reason: "steered" } });
+    expect(call.decision?.comment).toBeUndefined();
+  });
+
+  it("declines without waiting for the Workflow run when there is no comment", async () => {
+    const f = await fixture();
+    const thread = await runThread(f, "running");
+    const held = await agentCall(f, thread.threadId, "confirmation");
+    const { write, waited } = await thread.whileRunLocked(() =>
+      f.app.call("operations.decide", {
+        headers: f.as("requester"),
+        params: { runId: held.runId },
+        payload: { decision: "decline" }
+      })
+    );
+    expect((await write).statusCode).toBe(200);
+    expect(waited).toBe(false);
+  });
 
   it.each(["after", "during"])(
     "keeps no reason for a tool call declined %s pruning",
@@ -249,7 +307,7 @@ describe("a held call racing the prune of its Workflow run", () => {
         requestId: held.requestId,
         resolve: async () => {
           prune = run.prune();
-          expect(await waitForLock(prune)).toBe(true);
+          expect(await waitForLock(prune, "prune")).toBeDefined();
           return {
             status: "approved",
             decision: {

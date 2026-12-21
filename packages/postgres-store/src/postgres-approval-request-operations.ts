@@ -351,27 +351,30 @@ async function transition(
       eq(approvalRequests.clientInstanceId, input.clientInstanceId),
       eq(approvalRequests.id, input.requestId)
     );
-    // Wait for the Workflow run before taking any decision locks. An engine step can
-    // hold it for update even when nobody else is deciding this request.
-    const [seen] = await tx
-      .select({ origin: approvalRequests.origin, pruned: requestOfPrunedRun })
+    const [initial] = await tx
+      .select({ origin: approvalRequests.origin })
       .from(approvalRequests)
       .where(identity);
-    if (seen?.origin) {
-      // Refuse competing decisions immediately even while the first waits for Stop's
-      // conversation lock. Do not hold the request row while waiting for that conversation.
-      const [lock] = await tx.execute(sql`
-        select pg_try_advisory_xact_lock(hashtextextended(
-          ${`approval_decision:${input.clientInstanceId}:${input.requestId}`}, 0
-        )) as locked
-      `);
-      if (lock?.locked !== true) throw approvalRequestBusyError();
-      // Stop owns the conversation before it withdraws the request. Take it before the
-      // request too, then let the handler take run -> operation run as in #200.
-      await lockAgentRunConversations(tx, input.clientInstanceId, [seen.origin.agentRunId]);
+    if (!initial) throw new AppError("NOT_FOUND", "Approval request was not found");
+    // Refuse competing decisions even while the first waits for a Workflow run or
+    // conversation. A held call can link a request to a run even without an origin.
+    const [lock] = await tx.execute(sql`
+      select pg_try_advisory_xact_lock(hashtextextended(
+        ${`approval_decision:${input.clientInstanceId}:${input.requestId}`}, 0
+      )) as locked
+    `);
+    if (lock?.locked !== true) throw approvalRequestBusyError();
+    // Wait for the Workflow step or prune before taking any other row locks.
+    const [seen] = await tx
+      .select({ pruned: requestOfPrunedRun })
+      .from(approvalRequests)
+      .where(identity);
+    if (initial.origin) {
+      // Stop owns the conversation before withdrawing the request. Follow that order
+      // here, then let the handler take the agent run and operation run as in #200.
+      await lockAgentRunConversations(tx, input.clientInstanceId, [initial.origin.agentRunId]);
     }
-    // The lock is not waited for. A decision that waited would hold its connection for as long
-    // as the one before it takes, and a pool of waiting decisions serves nobody else.
+    // Refuse a busy request row without tying up a pool connection.
     const [row] = await tx
       .select()
       .from(approvalRequests)

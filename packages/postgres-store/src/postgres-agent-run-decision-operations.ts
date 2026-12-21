@@ -54,10 +54,12 @@ export async function decideWaitingToolCall(
       throw new AppError("NOT_FOUND", "This call is not available");
     }
     const { origin } = seen;
-    // A steer already holds the conversation lock and writes no comment.
-    const denial = input.declined?.denial;
-    const steered = denial?.kind === "declined" && denial.reason === "steered";
-    if (seen.conversationId && !steered) await lockRunOfCall(tx, seen);
+    // Take the Workflow run before the conversation whenever decisionOf or errorOf
+    // will check the prune marker. A steer already holds the conversation and writes no comment.
+    const declined = input.decision.mode === "declined" ? input.declined : undefined;
+    if (input.decision.comment !== undefined || (declined && "comment" in declined.denial)) {
+      await lockRunOfCall(tx, seen);
+    }
     await lockAgentRunConversations(tx, input.clientInstanceId, [origin.agentRunId]);
     const [runRow] = await tx
       .select()
@@ -122,7 +124,6 @@ export async function decideWaitingToolCall(
       }
       waitedOn.frozenInput = { ...waitedOn.frozenInput, audience: input.audience };
     }
-    const declined = input.decision.mode === "declined" ? input.declined : undefined;
     if (input.decision.mode === "declined" && !declined) {
       throw new AppError("VALIDATION_FAILED", "A declined call needs how its run ends");
     }
