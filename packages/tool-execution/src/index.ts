@@ -141,6 +141,7 @@ export * from "./propose-skill-change-tool";
 export { askBeforeEvents, guardrailDenial } from "./before-events";
 export * from "./skill-source-version";
 export * from "./registration";
+export { appReachReasonOf } from "./operation-execution";
 export { OPERATION_INPUT_MAX_DEPTH, runOperation } from "./run-operation";
 export type {
   OperationApprovalRequests,

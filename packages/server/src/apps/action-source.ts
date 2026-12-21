@@ -36,7 +36,7 @@ import {
   type PolicyValue
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
-import type { RunOperationDeps } from "@work-shape/catalyst-tool-execution";
+import { appReachReasonOf, type RunOperationDeps } from "@work-shape/catalyst-tool-execution";
 import type { OperationCalls } from "../types";
 import { decide } from "../assets/asset-access";
 import { appActionBinding, type AppActionOwner } from "./action-kinds";
@@ -548,7 +548,24 @@ export function createAppActionOperationSource(deps: AppActionSourceDeps): Opera
   };
 }
 
+/** Previews deny the whole revision on a reach refusal. Other failures still propagate. */
+export async function appReachDenial(
+  checkAppReach: OperationCalls["checkAppReach"],
+  name: string,
+  revision: Pick<PublishedApp, "revisionId" | "actions">
+) {
+  try {
+    await checkAppReach(name, revision.revisionId, () => revision.actions);
+    return undefined;
+  } catch (error) {
+    const reason = appReachReasonOf(error);
+    if (!reason) throw error;
+    return reason;
+  }
+}
+
 export interface AppActionToolSourceDeps {
+  checkAppReach: OperationCalls["checkAppReach"];
   clientInstanceId: ClientInstanceId;
   store: Pick<ConfigAssetStore, "listPublishedConfigAssets">;
   modules: Pick<ModuleSnapshot, "isEnabled">;
@@ -567,7 +584,8 @@ export interface AppActionToolSourceDeps {
  * The named actions an agent lists, as tools. An action is described where its App is
  * published and the operation it stands for is callable now, which that operation's own tool
  * source says: for a Connection's, that agents are exposed to it too. One query for the Apps
- * the list names, at most `APP_ACTION_TOOL_MAX_APPS` of them, and one read of their targets.
+ * the list names, at most `APP_ACTION_TOOL_MAX_APPS` of them, one reach check per published
+ * App and one read of the targets of the Apps still in reach.
  */
 export function createAppActionToolSource(deps: AppActionToolSourceDeps): DataToolSource {
   const { clientInstanceId, store } = deps;
@@ -594,19 +612,19 @@ export function createAppActionToolSource(deps: AppActionToolSourceDeps): DataTo
           "A tool list names actions of more Apps than one read takes; the actions of the Apps after the limit are left out"
         );
       }
-      const apps = new Map(
-        (
-          await store.listPublishedConfigAssets({
-            clientInstanceId,
-            kind: APP_ASSET_KIND,
-            names: appNames,
-            limit: appNames.length
-          })
-        ).flatMap((asset) => {
-          const app = publishedApp(asset);
-          return app ? [[asset.name, app] as const] : [];
-        })
-      );
+      const assets = await store.listPublishedConfigAssets({
+        clientInstanceId,
+        kind: APP_ASSET_KIND,
+        names: appNames,
+        limit: appNames.length
+      });
+      const apps = new Map<string, PublishedApp>();
+      for (const asset of assets) {
+        const app = publishedApp(asset);
+        if (app && !(await appReachDenial(deps.checkAppReach, asset.name, app))) {
+          apps.set(asset.name, app);
+        }
+      }
       const found = wanted.flatMap((entry) => {
         const app = apps.get(entry.app);
         const action = app?.actions.find((candidate) => candidate.name === entry.action);

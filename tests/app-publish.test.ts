@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi, afterEach } from "vitest";
 import { z } from "zod";
+import { appActionsSchema } from "@work-shape/catalyst-api-contract";
+import { createAppActionToolSource } from "@work-shape/catalyst-server";
 import { isFileSetId } from "@work-shape/catalyst-core";
 import {
   clientInstanceId,
@@ -773,6 +775,31 @@ describe("who may publish an App with actions closed to outside clients", () => 
     }
   );
 
+  it("denies every action in the published frame context when reach closes", async () => {
+    const name = "reach-context";
+    await publishOpen(name);
+    const frame = await t.openApp(t.admin.id, "published", name);
+    expect(await t.can(t.admin.id, frame)).toMatchObject({ list_findings: "allow" });
+    await exposeRead(false);
+    const response = await t.call(t.admin.id, "apps.sessions.context", {
+      params: { pageSessionId: frame.pageSessionId },
+      payload: frame.proof
+    });
+    expectStatus(response, 200);
+    expect(response.json()).toEqual({
+      can: { load: "deny", list_findings: "deny", add_finding: "deny" },
+      reason: "reach_person_only"
+    });
+    expectStatus(await t.publish(t.admin.id, name, 1), 200);
+    const lookup = vi.spyOn(t.stores.workflowNotices, "publishedByCredential");
+    try {
+      expect(await t.can(t.admin.id, frame)).toMatchObject({ list_findings: "allow" });
+      expect(lookup).toHaveBeenCalledTimes(1);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
   it("refuses a credential publication when the host lacks the App reach check", async () => {
     const name = "reach-no-kind";
     await publishOpen(name);
@@ -795,6 +822,49 @@ describe("who may publish an App with actions closed to outside clients", () => 
       expect(result.run.error?.reason).toBe("reach_person_only");
     } finally {
       missing.mockRestore();
+    }
+  });
+
+  it("denies closed published actions in the catalog with one lookup per App", async () => {
+    const name = "reach-catalog";
+    await publishOpen(name);
+    await exposeRead(false);
+    const lookup = vi.spyOn(t.stores.workflowNotices, "publishedByCredential");
+    try {
+      const response = await t.call(t.admin.id, "apps.actions.list", { query: { limit: 200 } });
+      expectStatus(response, 200);
+      const { apps } = appActionsSchema.parse(response.json());
+      const actions = apps.find((app) => app.name === name)?.actions ?? [];
+      expect(actions).toHaveLength(3);
+      for (const action of actions) {
+        expect(action).toMatchObject({ policy: "deny", agentTool: false });
+      }
+      expect(lookup).toHaveBeenCalledTimes(apps.length);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it("omits a closed App's agent tools with one lookup for both actions", async () => {
+    const name = "reach-tools";
+    await publishOpen(name);
+    const tools = createAppActionToolSource({
+      checkAppReach: t.operationCalls.checkAppReach,
+      clientInstanceId,
+      store: t.stores.configAssets,
+      modules: { isEnabled: () => true },
+      targetTools: t.dataStores.toolSource
+    });
+    const describeTools = () =>
+      tools.describe(["app.reach-tools.list_findings", "app.reach-tools.add_finding"], {});
+    expect(await describeTools()).toHaveLength(2);
+    await exposeRead(false);
+    const lookup = vi.spyOn(t.stores.workflowNotices, "publishedByCredential");
+    try {
+      expect(await describeTools()).toEqual([]);
+      expect(lookup).toHaveBeenCalledTimes(1);
+    } finally {
+      lookup.mockRestore();
     }
   });
 
@@ -947,6 +1017,7 @@ describe("who may publish an App with actions closed to outside clients", () => 
     await publishOpen(name);
     await exposeRead(false);
     const draft = await t.openApp(t.admin.id, "draft", name);
+    expect(await t.can(t.admin.id, draft)).toMatchObject({ load: "allow" });
     expectStatus(await t.callAction(t.admin.id, draft, "load", { text: "draft" }), 200);
   });
 

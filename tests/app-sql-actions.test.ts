@@ -823,6 +823,7 @@ describe("a statement of an App on a Data Store", () => {
 
   it("describes the published statement to an agent as a tool and runs the agent's call as the person in its chat", async () => {
     const tools = createAppActionToolSource({
+      checkAppReach: t.operationCalls.checkAppReach,
       clientInstanceId,
       store: t.stores.configAssets,
       modules: { isEnabled: () => true },

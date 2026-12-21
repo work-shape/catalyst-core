@@ -256,6 +256,7 @@ describe("a frame's call when the App changes around it", () => {
     expectStatus(await t.publish(t.admin.id, "agent-pinned", 1), 200);
     const toolName = "app.agent-pinned.save";
     const tools = createAppActionToolSource({
+      checkAppReach: t.operationCalls.checkAppReach,
       clientInstanceId,
       store: t.stores.configAssets,
       modules: { isEnabled: () => true },
@@ -445,6 +446,7 @@ describe("a frame's call when the App changes around it", () => {
     await publishApp("aaa-first");
     const warn = vi.fn();
     const tools = createAppActionToolSource({
+      checkAppReach: t.operationCalls.checkAppReach,
       clientInstanceId,
       store: t.stores.configAssets,
       modules: { isEnabled: () => true },

@@ -6,6 +6,7 @@ import {
   workflowRunSchema,
   type AppActionCallResult,
   type AppActionPermission,
+  type AppSessionContextResponse,
   type AppWorkflowRun
 } from "@work-shape/catalyst-api-contract";
 import {
@@ -49,10 +50,11 @@ import { appContentView, checkAppContentToken, type AppContentClaims } from "../
 import { kindPreviewOf } from "../pages/asset-preview";
 import { mayOpenAssetFileSet } from "../assets/asset-access";
 import { ConversationWorkflow } from "../conversations/conversation-service";
-import type { ResolvedChatServerOptions } from "../types";
+import type { OperationCalls, ResolvedChatServerOptions } from "../types";
 import {
   appActionDefinition,
   appActionPermission,
+  appReachDenial,
   appResourceOf,
   appRevisionHost,
   preloadedEnvironment,
@@ -344,15 +346,14 @@ export class AppActionCalls {
   }
 
   /**
-   * What each action of the shown manifest would come to for the viewer. Each Connection and
-   * each Data Store the actions name is read once, in two point reads, and the central settings
-   * once: a manifest of 100 actions on one Connection costs three reads, not 200. No outside
-   * system and no store's database is called.
+   * A published frame checks the last publication once and scans reach only for a credential.
+   * The policy preview shares the target reads and central settings across all actions.
    */
-  async can(session: FrameSession): Promise<Record<string, AppActionPermission>> {
+  async can(session: FrameSession): Promise<AppSessionContextResponse> {
     return appActionPermissions(
       await preloadedEnvironment(this.environment, session.actions),
-      session
+      session,
+      this.options.operationCalls.checkAppReach
     );
   }
 
@@ -842,8 +843,20 @@ function appWorkflowRunOf(
  */
 export async function appActionPermissions(
   environment: AppActionEnvironment,
-  shown: ShownRevision
-): Promise<Record<string, AppActionPermission>> {
+  shown: ShownRevision,
+  checkAppReach: OperationCalls["checkAppReach"]
+): Promise<AppSessionContextResponse> {
+  // The catalog previews live policy even for drafts. The host identifies the actual view.
+  if (shown.host.published) {
+    if (!shown.appName) throw sessionInvalid();
+    const reason = await appReachDenial(checkAppReach, shown.appName, shown);
+    if (reason) {
+      return {
+        can: Object.fromEntries(shown.actions.map(({ name }) => [name, "deny" as const])),
+        reason
+      };
+    }
+  }
   const can: Record<string, AppActionPermission> = {};
   for (const action of shown.actions) {
     const binding = appActionBinding(action);
@@ -865,7 +878,7 @@ export async function appActionPermissions(
           );
     Object.defineProperty(can, action.name, { value: permission, enumerable: true });
   }
-  return can;
+  return { can };
 }
 
 function detailsOf(details: unknown): Record<string, unknown> {

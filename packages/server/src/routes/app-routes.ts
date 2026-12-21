@@ -156,7 +156,7 @@ export function registerAppRoutes(route: Route, options: ResolvedChatServerOptio
       { user, access },
       { pageSessionId: params.pageSessionId, fileSetId: body.fileSetId, token: body.token }
     );
-    return { can: await actions.can(session) };
+    return actions.can(session);
   });
 
   // What the preview reported of itself (PREVIEW-STATUS-1). Diagnostics for the agent of the
