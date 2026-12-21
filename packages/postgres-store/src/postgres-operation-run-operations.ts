@@ -709,6 +709,9 @@ export function operationRunOperations(enqueued: () => void = () => undefined) {
       const seen = await getOperationRun(tx, input);
       // Queue changes, decisions and Stop all take conversation -> run -> call.
       if (seen?.approvalRequestId && seen.origin.kind === "agent") {
+        // The prune also updates agent runs. Lock the Workflow run before either agent lock.
+        if (seen.conversationId)
+          await tx.select({ pruned: callOfPrunedRun }).from(operationRuns).where(identity(input));
         await lockAgentRunConversations(tx, input.clientInstanceId, [seen.origin.agentRunId]);
         await tx
           .select({ id: agentRuns.id })
