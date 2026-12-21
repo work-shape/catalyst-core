@@ -327,15 +327,45 @@ describe("insert points on the canvas", () => {
     dialog.setAttribute("role", "dialog");
     const field = document.createElement("input");
     dialog.append(field);
-    document.body.append(dialog);
+    const native = document.createElement("dialog");
+    native.setAttribute("open", "");
+    const nativeField = document.createElement("input");
+    native.append(nativeField);
+    document.body.append(dialog, native);
     try {
       escape(field);
+      escape(nativeField);
+      expect(cancelled).toBe(0);
+      // A key another handler took, such as a menu closing, is left to it.
+      const taken = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true
+      });
+      taken.preventDefault();
+      act(() => {
+        document.body.dispatchEvent(taken);
+      });
       expect(cancelled).toBe(0);
       escape(document.body);
       expect(cancelled).toBe(1);
     } finally {
       dialog.remove();
+      native.remove();
     }
+
+    // Once the move ends, Escape is the page's again.
+    await act(async () =>
+      root?.render(
+        createElement(
+          UiRoot,
+          { mode: "light", labels: uiLabelsEn },
+          createElement(FlowCanvas, { graph: draftGraph, label: "Draft", emptyLabel: "Nothing" })
+        )
+      )
+    );
+    escape(document.body);
+    expect(cancelled).toBe(1);
   });
 });
 
