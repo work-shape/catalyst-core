@@ -372,6 +372,27 @@ describe("GOLIVE-1: an App's Publish carries the Data Stores it binds", () => {
     expect((await asset("app", app))?.publishedRevision).toBeUndefined();
   });
 
+  it("refuses a key's closed App before publishing the Data Store it inserts into", async () => {
+    const name = "golive-closed";
+    const app = "golive-closed-app";
+    const named = await storeWithPendingMigration(name, app);
+    const refused = await t.call(t.admin.id, "assets.publish", {
+      params: { kind: "app", name: app },
+      payload: {
+        revision: named.app,
+        workspaceId: t.workspaceId,
+        audience: "workspace",
+        dataStores: [{ name, revision: named.store }]
+      },
+      headers: { "x-test-key": "personal" }
+    });
+    expectStatus(refused, 403);
+    expect(t.refusal(refused).details).toEqual({ reason: "reach_person_only", app });
+    expect((await asset(DATA_STORE_ASSET_KIND, name))?.publishedRevision).toBe(1);
+    expect(await record(name)).toMatchObject({ level: 1 });
+    expect((await asset("app", app))?.publishedRevision).toBeUndefined();
+  });
+
   it("checks the publisher's sql action right data_store.read before publishing a store", async () => {
     const name = "golive-sql-read";
     const app = `${name}-app`;

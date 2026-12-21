@@ -24,7 +24,7 @@ import type { AssetAddress } from "../assets/asset-target";
 import { publishEvents } from "../guardrails/asset-guardrail-events";
 import type { AssetWorkflowOptions } from "../types";
 import type { AppAudience } from "@work-shape/catalyst-core";
-import { APP_ASSET_KIND, requireAppPublish } from "./app-kind";
+import { APP_ASSET_KIND } from "./app-kind";
 import {
   assetTitle,
   dataStoresPublishedWith,
@@ -221,8 +221,9 @@ export class AppPublishTogether {
         stores: this.options.stores
       });
     } else if (carries) {
-      const { asset, revision } = await this.assets.drafts.checkPublish(call, input);
-      const workflowConfigs = new Map<string, JsonObject>();
+      const { target, asset, revision } = await this.assets.drafts.checkPublish(call, input);
+      if (!target.kind.requireAppPublish) throw new Error("Missing App publish checks");
+      const workflowConfigs = new Map<string, { revisionId: string; config: JsonObject }>();
       for (const member of members.workflows) {
         const stored = await this.options.configAssets.store.getConfigAssetRevision({
           clientInstanceId: this.options.clientInstanceId,
@@ -237,9 +238,10 @@ export class AppPublishTogether {
             { reason: "revision_unknown", revision: member.revision }
           );
         }
-        workflowConfigs.set(member.name, stored.config);
+        workflowConfigs.set(member.name, { revisionId: stored.id, config: stored.config });
       }
-      await requireAppPublish({
+      await target.kind.requireAppPublish({
+        actor: call.actor,
         clientInstanceId: this.options.clientInstanceId,
         access: call.access,
         scope: asset.scope,

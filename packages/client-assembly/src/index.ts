@@ -88,6 +88,7 @@ export {
 } from "./workflows";
 // What a client that brings a Workflow as a file reads it with, as the engine does.
 export { readWorkflowManifest } from "@work-shape/catalyst-workflows";
+export { createInstanceAppAssetKind } from "./instance-asset-kinds";
 export {
   WORKFLOW_LIST_DESCRIPTION_MAX,
   WORKFLOW_LIST_NAME_MAX,

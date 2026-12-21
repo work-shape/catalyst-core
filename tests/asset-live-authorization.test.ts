@@ -1,7 +1,7 @@
+import { createInstanceAppAssetKind } from "@work-shape/catalyst-client-assembly";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  createAppAssetKind,
   createWorkflowLiveCheck,
   requireWorkflowRunAs,
   type PageBuildRunner
@@ -85,7 +85,7 @@ describe("making a revision live that names a service principal", () => {
     t = await setupAppInstance({
       build,
       appKind: {
-        ...createAppAssetKind(),
+        ...createInstanceAppAssetKind(),
         authorizeLive: createWorkflowLiveCheck(runAs, runAsOf)
       }
     });

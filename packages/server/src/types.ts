@@ -1,3 +1,4 @@
+import type { AppPublishCheck } from "./apps/app-kind";
 import type { DataHandover, JobRetry, PlatformStores } from "@work-shape/catalyst-core";
 import type {
   AccessResource,
@@ -311,6 +312,8 @@ export type AssetWorkflowOptions = Pick<
  */
 export interface InstanceAssetKind extends WorkflowAssetKind {
   readonly reads?: AssetKindReads;
+  /** The App's onPublish checks, also asked before a joint publish moves any Data Store. */
+  requireAppPublish?(input: AppPublishCheck): Promise<void>;
 }
 
 /** The query of a read of one asset beside its address. */

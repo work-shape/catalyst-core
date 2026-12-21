@@ -12,6 +12,8 @@ import {
   withScopes,
   type AppInstance
 } from "./support/app-instance";
+import { operationOf } from "./support/connection-operations";
+import { findingsApp, setupFindingsApp, type FindingsWorld } from "./support/findings-app";
 import type { TestCallInput, TestOperationName } from "./support/operations";
 
 afterEach(() => vi.useRealTimers());
@@ -629,5 +631,52 @@ describe("an App with a draft and a published revision", () => {
     // key or a service principal's credential is the CLI.
     expect([bySession.origin, byToken.origin]).toEqual([["user"], ["user"]]);
     expect(byToken.shape).toEqual(bySession.shape);
+  });
+});
+
+describe("a credential publishing an App with SQL actions", () => {
+  let t: FindingsWorld;
+  beforeAll(async () => {
+    t = await setupFindingsApp({ explicitCredentials: true });
+  });
+  afterAll(() => t.closeAll());
+
+  const byKey = (name: string, revision: number) =>
+    t.call(t.admin.id, "assets.publish", {
+      params: { kind: "app", name },
+      payload: { revision, workspaceId: t.workspaceId, audience: "workspace" },
+      headers: { "x-test-key": "personal" }
+    });
+
+  it("refuses a key's unchanged bridge-only read beside an insert and lets the person publish", async () => {
+    await t.seed("crm", { operations: [operationOf("echo", { exposure: ["bridge"] })] });
+    // Both revisions read crm and insert into findings. Only the HTML changed.
+    const response = await byKey("findings", 2);
+    expectStatus(response, 403);
+    expect(errorSchema.parse(response.json()).error).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason: "reach_person_only", app: "findings" },
+      message: expect.stringContaining("the Connection 'crm'")
+    });
+    expect(await t.listed("findings")).toMatchObject({ publishedRevision: 1, draftRevision: 2 });
+    expectStatus(await t.publish(t.admin.id, "findings", 2), 200);
+    expect((await t.listed("findings")).publishedRevision).toBe(2);
+  });
+
+  it("lets a key publish the read and insert when the operation is also exposed to outside", async () => {
+    await t.seed("crm", { operations: [operationOf("echo", { exposure: ["bridge", "outside"] })] });
+    const name = "open-findings";
+    expectStatus(await t.putApp(t.admin.id, name, findingsApp({ id: name, marker: name })), 200);
+    expectStatus(await byKey(name, 1), 200);
+  });
+
+  it("lets a key publish SQL alone even with a closed Connection listed", async () => {
+    await t.seed("crm", { operations: [operationOf("echo", { exposure: ["bridge"] })] });
+    const name = "sql-findings";
+    const files = findingsApp({ id: name, marker: name }).filter(
+      (file) => file.path !== "actions/load.action.yaml"
+    );
+    expectStatus(await t.putApp(t.admin.id, name, files), 200);
+    expectStatus(await byKey(name, 1), 200);
   });
 });

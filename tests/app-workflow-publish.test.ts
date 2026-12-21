@@ -441,33 +441,55 @@ describe("an App and the Workflows it starts, at the App's publish", () => {
 
   // WF-OUT: a key publishes only Workflows whose reach is open to outside clients, so a key
   // cannot build a Workflow that copies a Connection kept from outside clients into a store.
-  it("refuses a key's App publish that carries a Workflow reading a Connection kept from outside clients", async () => {
-    await t.seed("clients", {
+  async function putClosedWorkflow(id: string) {
+    await t.seed(id, {
       operations: [operationOf("echo", { exposure: ["workflow"] })]
     });
     await t.grant(t.admin.id, "connection.use", {
-      assetId: await t.assetId("connection", "clients")
+      assetId: await t.assetId("connection", id)
     });
-    const manifest = pageWorkflow("client-pages", PAGE_INPUTS);
+    const manifest = pageWorkflow(id, PAGE_INPUTS);
     const steps = [
       manifest.steps[0],
       {
         id: "clients",
         name: "Read the clients",
         type: "operation",
-        operation: "connection.clients.echo",
+        operation: `connection.${id}.echo`,
         input: { text: { ref: { step: "start", path: "input.page" } } }
       },
       manifest.steps[1]
     ];
     const written = await t.expectOk(t.root.id, "assets.put", {
-      params: { kind: WORKFLOW_ASSET_KIND, name: "client-pages" },
+      params: { kind: WORKFLOW_ASSET_KIND, name: id },
       payload: {
-        config: { name: "client-pages", manifest: { ...manifest, steps } },
+        config: { name: id, manifest: { ...manifest, steps } },
         expectedRevision: null
       }
     });
-    const revision = z.object({ revision: z.number() }).parse(written.json()).revision;
+    return z.object({ revision: z.number() }).parse(written.json()).revision;
+  }
+
+  it("refuses a key's App starting a live closed Workflow and lets the person publish", async () => {
+    const name = "closed-pages";
+    await publishWorkflow(name, await putClosedWorkflow(name));
+    expectStatus(await t.putApp(t.admin.id, name, pagesApp(name, name)), 200);
+    const byKey = await t.call(t.admin.id, "assets.publish", {
+      params: { kind: "app", name },
+      payload: { revision: 1, workspaceId: t.workspaceId, audience: "workspace" },
+      headers: { "x-test-key": "personal" }
+    });
+    expectStatus(byKey, 403);
+    expect(refusalSchema.parse(byKey.json()).error.details).toEqual({
+      reason: "reach_person_only",
+      app: name
+    });
+    expect(await publishedRevisionOf("app", name)).toBeUndefined();
+    expectStatus(await t.publish(t.admin.id, name, 1), 200);
+  });
+
+  it("refuses a key's App publish that carries a Workflow reading a Connection kept from outside clients", async () => {
+    const revision = await putClosedWorkflow("client-pages");
     expectStatus(await t.putApp(t.admin.id, "pages-k", pagesApp("pages-k", "client-pages")), 200);
     const named = [{ name: "client-pages", revision }];
 

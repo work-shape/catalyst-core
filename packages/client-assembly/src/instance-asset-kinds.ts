@@ -5,8 +5,39 @@ import {
   createSkillAssetKind,
   type WorkflowAssetKind
 } from "@work-shape/catalyst-server";
-import { createAssetKindRegistry, type ModuleSnapshot } from "@work-shape/catalyst-core";
+import { credentialPublishReachRefusal } from "@work-shape/catalyst-workflows";
+import { publishReachReader } from "./workflow-assets";
+import {
+  connectionOperationName,
+  createAssetKindRegistry,
+  type ModuleSnapshot
+} from "@work-shape/catalyst-core";
 import type { InstanceConnections } from "./connections";
+
+/** The whole revision counts, including actions unchanged since the previous publish. */
+export function createInstanceAppAssetKind() {
+  return createAppAssetKind({
+    async checkPublishReach(input, actions) {
+      const { clientInstanceId, stores, access, actor, config, workflowConfigs } = input;
+      const name = config.name;
+      if (typeof name !== "string") throw new Error("Missing App name");
+      const operations = new Set<string>();
+      const children = new Set<string>();
+      for (const action of actions) {
+        if (action.kind === "sql") continue; // Data Stores are open to outside clients.
+        if (action.kind === "workflow") children.add(action.workflow);
+        else operations.add(connectionOperationName(action.connection, action.operation));
+      }
+      const refusal = await credentialPublishReachRefusal(
+        { kind: "app", name },
+        { id: name, operations, children },
+        actor,
+        publishReachReader(clientInstanceId, stores, access, workflowConfigs)
+      );
+      if (refusal) throw refusal;
+    }
+  });
+}
 
 /**
  * Every asset kind of this build. A later kind is one more registration in this list; a
@@ -26,7 +57,7 @@ export function createInstanceAssetKinds(input: {
     createSkillAssetKind(input.skill),
     ...(input.connections ? [createConnectionAssetKind(input.connections)] : []),
     ...input.capabilityKinds,
-    ...(input.modules.isEnabled("apps") ? [createAppAssetKind()] : []),
+    ...(input.modules.isEnabled("apps") ? [createInstanceAppAssetKind()] : []),
     ...input.moduleKinds
   ]);
 }

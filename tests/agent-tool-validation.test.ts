@@ -1,5 +1,6 @@
+import { createInstanceAppAssetKind } from "@work-shape/catalyst-client-assembly";
 import { describe, expect, it } from "vitest";
-import { createAppAssetKind, createConnectionAssetKind } from "@work-shape/catalyst-server";
+import { createConnectionAssetKind } from "@work-shape/catalyst-server";
 import { createEgressChecker } from "@work-shape/catalyst-connections";
 import type { DataToolSource } from "@work-shape/catalyst-core";
 import { connection, fixtureConnectorTypes } from "./support/connections";
@@ -159,7 +160,7 @@ describe("agent tool references on the target instance", () => {
 
   it("accepts an unpublished stored App action with a warning but refuses a nonexistent action", async () => {
     const t = await setupRelease({
-      furtherKinds: [createAppAssetKind()],
+      furtherKinds: [createInstanceAppAssetKind()],
       modules: { apps: { enabled: true } }
     });
     const workspaceId = await t.sharedWorkspace("App tools");

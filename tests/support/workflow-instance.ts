@@ -2,7 +2,6 @@ import { createPostgresStores, type PostgresStores } from "@work-shape/catalyst-
 import { fileTestDatabaseUrl } from "./test-database";
 import { createWorkflowAssetStepFiles } from "@work-shape/catalyst-client-assembly";
 import {
-  createAppAssetKind,
   createAssetRepoCommitClient,
   createNotices,
   registerMailSendOperation
@@ -20,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
   createInstanceWorkflows,
+  createInstanceAppAssetKind,
   createWorkflowAssetKind,
   resolveInstanceModules,
   workflowLimitCeilingsOf,
@@ -411,7 +411,7 @@ export async function workflowFixture(
         furtherKinds: [
           ...(connectionOptions.furtherKinds ?? []),
           ...(fromAssets ? [kind] : []),
-          ...(options.apps ? [createAppAssetKind()] : [])
+          ...(options.apps ? [createInstanceAppAssetKind()] : [])
         ],
         modules: {
           ...connectionOptions.modules,

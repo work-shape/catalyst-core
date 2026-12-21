@@ -1,3 +1,4 @@
+import { createInstanceAppAssetKind } from "@work-shape/catalyst-client-assembly";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { WORKFLOW_NAME_PATTERN, WORKFLOW_NAME_RULE } from "@work-shape/catalyst-asset-schemas";
@@ -17,7 +18,6 @@ import {
 } from "@work-shape/catalyst-core";
 import {
   createAgentAssetKind,
-  createAppAssetKind,
   createGuardrailAssetKind,
   createSkillAssetKind
 } from "@work-shape/catalyst-server";
@@ -275,7 +275,7 @@ describe("the address a create dialog makes", () => {
   const rules: { kind: string; rule: Pick<RegisteredAssetKind, "nameRule"> }[] = [
     { kind: "agent", rule: agentKind },
     { kind: "skill", rule: skillKind },
-    { kind: "app", rule: createAppAssetKind() },
+    { kind: "app", rule: createInstanceAppAssetKind() },
     { kind: "guardrail", rule: createGuardrailAssetKind() },
     {
       kind: "workflow",

@@ -123,17 +123,25 @@ function startedWorkflow(name: string): string | undefined {
   return name.startsWith(WORKFLOW_OPERATION_PREFIX) ? match?.[1] : undefined;
 }
 
-/** The Workflows a run of the definition starts: by a `workflow` step or an agent's tool. */
-function childWorkflowsOf(definition: Pick<WorkflowManifest, "id" | "steps" | "tools">) {
+interface PublishReach {
+  id: string;
+  operations: Iterable<string>;
+  children: Iterable<string>;
+}
+
+/** Starts by Workflow steps and by operations, including agent tools. */
+function workflowReach(definition: Pick<WorkflowManifest, "id" | "steps" | "tools">): PublishReach {
   const children = new Set<string>();
   for (const { step } of indexWorkflowSteps(definition).values()) {
     if (step.type === "workflow") children.add(step.workflow);
   }
+  const operations = [];
   for (const name of workflowOperationNames(definition)) {
     const child = startedWorkflow(name);
     if (child !== undefined) children.add(child);
+    else operations.push(name);
   }
-  return children;
+  return { id: definition.id, operations, children };
 }
 
 /** `knowledge.<id>.<operation>`: the Knowledge Base any of its operations names. */
@@ -156,12 +164,12 @@ async function workflowOutsideBlockers(
     definitions: Pick<WorkflowDefinitionSource, "read">;
   }
 ): Promise<WorkflowOutsideBlocker[]> {
-  return (await scanOutsideBlockers(manifest, deps)).blockers;
+  return (await scanOutsideBlockers(workflowReach(manifest), deps)).blockers;
 }
 
 /** Keeps operation provenance internal: enforcement needs blockers, disclosure needs readers. */
 async function scanOutsideBlockers(
-  manifest: Pick<WorkflowManifest, "id" | "steps" | "tools">,
+  root: PublishReach,
   deps: Parameters<typeof workflowOutsideBlockers>[1]
 ) {
   const operationWorkflows = new Map<string, Set<string>>();
@@ -191,12 +199,10 @@ async function scanOutsideBlockers(
     return pending;
   };
 
-  async function visit(definition: Pick<WorkflowManifest, "id" | "steps" | "tools">) {
+  async function visit(definition: PublishReach) {
     if (seen.has(definition.id)) return;
     seen.add(definition.id);
-    const children = childWorkflowsOf(definition);
-    for (const name of workflowOperationNames(definition)) {
-      if (startedWorkflow(name) !== undefined) continue;
+    for (const name of definition.operations) {
       const operation = parseConnectionOperationName(name);
       if (operation) {
         // An operation that is gone or unreadable counts as closed: the rule never guesses open.
@@ -225,17 +231,17 @@ async function scanOutsideBlockers(
       sources.add(definition.id);
       operationWorkflows.set(name, sources);
     }
-    for (const child of children) {
+    for (const child of definition.children) {
       const revision = await deps.definitions.read(child, deps.configAssets);
       if (!revision) {
         block("workflow", child);
         continue;
       }
-      await visit(revision.manifest);
+      await visit(workflowReach(revision.manifest));
     }
   }
 
-  await visit(manifest);
+  await visit(root);
   return { blockers: [...found.values()], operationWorkflows };
 }
 
@@ -286,17 +292,14 @@ type OutsideReader = Parameters<typeof workflowOutsideBlockers>[1] & {
  * the publisher may read a definition that names them. All others are counted. Empty where
  * nothing blocks it.
  */
-async function outsideBlockerParts(
-  manifest: Pick<WorkflowManifest, "id" | "steps" | "tools">,
-  deps: OutsideReader
-): Promise<string[]> {
-  const { blockers, operationWorkflows } = await scanOutsideBlockers(manifest, deps);
+async function outsideBlockerParts(root: PublishReach, deps: OutsideReader): Promise<string[]> {
+  const { blockers, operationWorkflows } = await scanOutsideBlockers(root, deps);
   if (blockers.length === 0) return [];
   const visible = await Promise.all(
     blockers.map(async (blocker) => {
       if (blocker.kind !== "operation") return deps.readable(blocker.kind, blocker.name);
       const sources = operationWorkflows.get(blocker.name) ?? new Set<string>();
-      if (sources.has(manifest.id)) return true;
+      if (sources.has(root.id)) return true;
       return (await Promise.all([...sources].map((name) => deps.readable("workflow", name)))).some(
         Boolean
       );
@@ -338,6 +341,28 @@ export type WorkflowPublishReader = OutsideReader & {
   definitions: Pick<WorkflowDefinitionSource, "read" | "list">;
 };
 
+/** A credential may publish only revisions whose entire reach is open to outside clients. */
+export async function credentialPublishReachRefusal(
+  subject: { kind: "workflow" | "app"; name: string },
+  reach: PublishReach,
+  actor: AuthenticatedIdentity,
+  deps: OutsideReader
+): Promise<AppError | undefined> {
+  if (publishesAsPerson(actor)) return undefined;
+  // Workflow ids key both cycle detection and operation disclosure. An App can have the
+  // same name as a Workflow it starts and must never stand in for that Workflow.
+  const root = subject.kind === "app" ? { ...reach, id: `app:${reach.id}` } : reach;
+  const parts = await outsideBlockerParts(root, deps);
+  if (!parts.length) return undefined;
+  const label = subject.kind === "app" ? "App" : "Workflow";
+  return new AppError(
+    "FORBIDDEN",
+    `The ${label} '${subject.name}' reads data that is not exposed to outside clients (${parts.join("; ")}), so only a person signed in to Catalyst publishes it: publish it in Catalyst, or have the operations it calls exposed to outside clients on the Connection's page`,
+    { reason: WORKFLOW_REACH_PERSON_ONLY, [subject.kind]: subject.name },
+    { exposeMessage: true }
+  );
+}
+
 /**
  * What a publish of the revision is refused for by its reach, an early warning ahead of the
  * start gate, which asks again since a Connection or a child changes later. Assets and callers
@@ -361,8 +386,10 @@ export async function workflowPublishReachRefusal(
   const outside = startsFromOutside(manifest);
   const person = publishesAsPerson(actor);
   if (!outside && person) return undefined;
-  const parts = await outsideBlockerParts(manifest, deps);
-  if (outside && parts.length > 0) {
+  const reach = workflowReach(manifest);
+  if (outside) {
+    const parts = await outsideBlockerParts(reach, deps);
+    if (!parts.length) return person ? undefined : workflowCallerReachRefusal(manifest, deps);
     const [trigger] = manifest.steps;
     return workflowDefinitionRefusal(manifest.id, [
       {
@@ -372,14 +399,13 @@ export async function workflowPublishReachRefusal(
       }
     ]);
   }
-  if (person) return undefined;
-  if (parts.length === 0) return workflowCallerReachRefusal(manifest, deps);
-  return new AppError(
-    "FORBIDDEN",
-    `The Workflow '${manifest.id}' reads data that is not exposed to outside clients (${parts.join("; ")}), so only a person signed in to Catalyst publishes it: publish it in Catalyst, or have the operations it calls exposed to outside clients on the Connection's page`,
-    { reason: WORKFLOW_REACH_PERSON_ONLY, workflow: manifest.id },
-    { exposeMessage: true }
+  const refusal = await credentialPublishReachRefusal(
+    { kind: "workflow", name: manifest.id },
+    reach,
+    actor,
+    deps
   );
+  return refusal ?? workflowCallerReachRefusal(manifest, deps);
 }
 
 /**
@@ -404,7 +430,7 @@ async function liveCallersOf(
         throw error;
       }
       if (!revision) continue;
-      for (const child of childWorkflowsOf(revision.manifest)) {
+      for (const child of workflowReach(revision.manifest).children) {
         startedBy.set(child, [...(startedBy.get(child) ?? []), revision]);
       }
     }

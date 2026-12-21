@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WORKSPACE_OWNED_RIGHT_KINDS } from "@work-shape/catalyst-asset-schemas";
-import { createWorkflowAssetKind } from "@work-shape/catalyst-client-assembly";
+import {
+  createInstanceAppAssetKind,
+  createWorkflowAssetKind
+} from "@work-shape/catalyst-client-assembly";
 import { parseClientInstanceConfig } from "@work-shape/catalyst-config-schema";
 import { asClientInstanceId, type RegisteredAssetKind } from "@work-shape/catalyst-core";
 import {
   createAgentAssetKind,
-  createAppAssetKind,
   createGuardrailAssetKind,
   createSkillAssetKind
 } from "@work-shape/catalyst-server";
@@ -54,7 +56,7 @@ describe("the kinds a workspace bundle reaches", () => {
         }
       }),
       createSkillAssetKind({ config, shippedSkillNames: [] }),
-      createAppAssetKind(),
+      createInstanceAppAssetKind(),
       createGuardrailAssetKind(),
       fixtureConnectionKind(),
       createWorkflowAssetKind({
