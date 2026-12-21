@@ -290,16 +290,17 @@ describe("reporting a platform problem", () => {
       serverTime: "2026-10-27T09:16:00.000Z"
     });
     const state = createControllerStateFromSnapshot(snapshot);
+    const { t } = createTranslationContext("en");
     const notice = runNoticeOf({
       notice: undefined,
       answeredRunId: undefined,
       error: state.error,
       run: state.activeRun?.run,
-      t: createTranslationContext("en").t,
+      t,
       viewer: undefined,
       conversationOwnerId: "user_1"
     });
-    expect(notice.notice).toBeDefined();
+    expect(notice.notice).toBe(t("runCommandNotTaken"));
     expect(notice.report).toEqual({
       runId: "run_1",
       failure: { errorCode: AGENT_RUN_COMMAND_NOT_TAKEN_CODE }
