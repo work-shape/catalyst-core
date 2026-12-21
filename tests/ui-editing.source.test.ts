@@ -354,13 +354,23 @@ describe("insert points on the canvas", () => {
       native.remove();
     }
 
-    // Once the move ends, Escape is the page's again.
+    // Once the move ends, Escape is the page's again, though the same cancel is still given.
     await act(async () =>
       root?.render(
         createElement(
           UiRoot,
           { mode: "light", labels: uiLabelsEn },
-          createElement(FlowCanvas, { graph: draftGraph, label: "Draft", emptyLabel: "Nothing" })
+          createElement(FlowCanvas, {
+            graph: draftGraph,
+            label: "Draft",
+            emptyLabel: "Nothing",
+            insertPoints: {
+              mode: "add",
+              label: (place) => place.kind,
+              onPress: () => {},
+              onCancel: () => cancelled++
+            }
+          })
         )
       )
     );
