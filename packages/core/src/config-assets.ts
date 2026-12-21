@@ -855,6 +855,8 @@ export interface ConfigAssetStore {
     clientInstanceId: ClientInstanceId;
     kind: ConfigAssetKind;
     name: string;
+    /** Lock publishes of this kind in this instance until the outer transaction ends. */
+    oneAtATime?: true;
     /** Who published, as the publication names them; absent for a release's own publish. */
     actor?: AuditActor;
     /**

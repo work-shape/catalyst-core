@@ -57,6 +57,12 @@ export interface CapabilityAssetKindChecks {
     actor: AuthenticatedIdentity;
   }): Promise<void>;
   /**
+   * Publish one asset of this kind at a time within an instance. The transaction holds the
+   * kind's lock until it commits, so `onPublish` sees every earlier publish as committed.
+   * Use when `onPublish` can refuse based on what other assets of the kind have published.
+   */
+  publishOneAtATime?: true;
+  /**
    * What a publish does beside moving the published pointer, with `stores` bound to the
    * transaction that moves it. A throw refuses the publish and leaves the pointer where it was.
    */

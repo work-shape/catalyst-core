@@ -675,6 +675,7 @@ export class AssetDraftWorkflow {
         clientInstanceId: this.options.clientInstanceId,
         kind: kind.kind,
         name,
+        ...(kind.publishOneAtATime ? { oneAtATime: true as const } : {}),
         actor: auditActorFromIdentity(call.actor),
         // The asset the right was checked on, and the revision that was checked above.
         assetId: asset.id,
