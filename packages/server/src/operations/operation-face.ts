@@ -10,10 +10,13 @@ import {
   isAppError,
   isAppErrorCode,
   operationDenialError,
+  requireAuthScope,
   type AuthenticatedIdentity,
   type LocaleCode,
+  type ModuleRouteContext,
   type OperationAuthorization,
   type OperationAuthorizeContext,
+  type OperationCall,
   type OperationChangeClass,
   type OperationDefinition,
   type OperationDraftContext,
@@ -22,6 +25,7 @@ import {
   type OperationOrigin,
   type OperationRegistry,
   type OperationResource,
+  type OperationResult,
   type OperationUpload,
   type PolicyTarget,
   type PolicyValue,
@@ -106,6 +110,13 @@ export interface AssembledOperationBinding {
 export interface OperationFace {
   readonly registry: OperationRegistry;
   register(operation: Operation, binding: AssembledOperationBinding): void;
+  callFromModule(
+    call: Pick<
+      OperationCall,
+      "operation" | "input" | "actor" | "workspaceId" | "correlationId" | "idempotencyKey"
+    >,
+    locale: LocaleCode
+  ): ReturnType<ModuleRouteContext["runOperation"]>;
   /** Runs one call and answers as the outcome's class says. Returns the body to send. */
   answer(
     operation: Operation,
@@ -251,6 +262,21 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
   return {
     registry,
     register: createOperationRegistration(registry),
+    async callFromModule(call, locale) {
+      const definition = await registry.resolve(call.operation);
+      if (!definition) throw new AppError("NOT_FOUND", "Operation is not available");
+      if (definition.scope) requireAuthScope(call.actor, definition.scope);
+      const { result, replayed, run } = await runOperation(
+        { ...call, effect: definition.effect, origin: { kind: "user" } },
+        deps,
+        { locale }
+      );
+      // The workspace of a module call is separate from the input the run compares on retry.
+      if (replayed && run.workspaceId !== call.workspaceId) {
+        throw new AppError("IDEMPOTENCY_KEY_REUSED", "This key was used for another call");
+      }
+      return directResult(result);
+    },
     async answer(operation, call, reply) {
       const name = call.runs ?? operation.id;
       const absent = call.absent && absentOperation(operation, name, call.absent);
@@ -321,27 +347,37 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
         case "pending_confirmation":
           void reply.status(202).header("location", operationRunHref(run));
           return toOperationRunResource(run);
-        case "denied":
-          throw operationDenialError(result.reason);
-        case "failed":
-          // The run recorded what the error envelope lets out, so this tells nothing more:
-          // the message it kept is one that may be said, whatever the status of its code.
-          throw isAppErrorCode(result.error.code)
-            ? new AppError(result.error.code, result.error.message, result.error.details, {
-                exposeMessage: true
-              })
-            : new AppError("INTERNAL", "The operation failed");
-        case "expired":
-          throw new AppError(
-            "OPERATION_EXPIRED",
-            "The call expired before it was approved. Call again with a new Idempotency-Key.",
-            { operationRunId: run.id }
-          );
-        case "dry_run":
-          throw new AppError("INTERNAL", "A direct call is no call of a draft");
+        default:
+          return directResult(result);
       }
     }
   };
+}
+
+/** Direct calls share the same refusal and failure mapping, including calls from a module. */
+function directResult(result: OperationResult) {
+  switch (result.status) {
+    case "denied":
+      throw operationDenialError(result.reason);
+    case "failed":
+      // The run recorded what the error envelope lets out, so this tells nothing more:
+      // the message it kept is one that may be said, whatever the status of its code.
+      throw isAppErrorCode(result.error.code)
+        ? new AppError(result.error.code, result.error.message, result.error.details, {
+            exposeMessage: true
+          })
+        : new AppError("INTERNAL", "The operation failed");
+    case "expired":
+      throw new AppError(
+        "OPERATION_EXPIRED",
+        "The call expired before it was approved. Call again with a new Idempotency-Key.",
+        { operationRunId: result.runId }
+      );
+    case "dry_run":
+      throw new AppError("INTERNAL", "A direct call is no call of a draft");
+    default:
+      return result;
+  }
 }
 
 /**
