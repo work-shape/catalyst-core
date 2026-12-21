@@ -1,3 +1,8 @@
+-- The App revision that started a Workflow run (WF-OUT start gate), kept on the run so the
+-- check survives the deletion of the start's Operation Run. Two nullable columns without a
+-- default; the backfill rewrites only runs an App started whose Operation Run still exists.
+-- Workers read workflow_runs constantly: a busy table fails the migration instead of holding them up.
+SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 ALTER TABLE "workflow_runs" ADD COLUMN "starter_app_name" text;--> statement-breakpoint
 ALTER TABLE "workflow_runs" ADD COLUMN "starter_app_revision_id" text;--> statement-breakpoint
 UPDATE workflow_runs AS w
