@@ -5,8 +5,9 @@ import { appPublishReviewSchema } from "@work-shape/catalyst-api-contract";
 import { DATA_STORE_ASSET_KIND, asUserId } from "@work-shape/catalyst-core";
 import { clientInstanceId } from "./support/access-instance";
 import { agentPublishes } from "./support/agent-publish-confirmation";
-import { expectStatus } from "./support/app-instance";
+import { appFiles, expectStatus } from "./support/app-instance";
 import { eventually, required } from "./support/assertions";
+import { operationOf } from "./support/connection-operations";
 import { init, type StoreFile } from "./support/data-store-world";
 import { guardedEvents } from "./support/guardrails";
 import { findingsApp, setupFindingsApp, type FindingsWorld } from "./support/findings-app";
@@ -442,6 +443,72 @@ describe("GOLIVE-1: an App's Publish carries the Data Stores it binds", () => {
     });
     expect((await asset(DATA_STORE_ASSET_KIND, name))?.publishedRevision).toBe(1);
     expect(await record(name)).toMatchObject({ level: 1 });
+    expect((await asset("app", app))?.publishedRevision).toBeUndefined();
+  });
+
+  it("refuses a key's App against the pending closed Workflow before moving the Data Store", async () => {
+    const name = "golive-pending";
+    const app = `${name}-app`;
+    const workflow = `${name}-flow`;
+    await t.publishStore(name, [storeManifest(name), init], t.workspaceId);
+    const store = await t.draftStore(name, [storeManifest(name), init, addNote], t.workspaceId);
+    await t.seed(name, { operations: [operationOf("echo", { exposure: ["workflow"] })] });
+    const params = { kind: "workflow", name: workflow };
+    const read = {
+      id: "read",
+      name: "Read",
+      type: "operation",
+      operation: `connection.${name}.echo`,
+      input: { text: { value: "page" } }
+    };
+    // Revision 1 is open. Only revision 2 reads the closed Connection.
+    const put = (expectedRevision: number | null, steps: (typeof read)[]) => {
+      const manifest = {
+        id: workflow,
+        name: "Review",
+        inputs: { type: "object" },
+        outputs: { type: "object" },
+        steps: [
+          { id: "start", name: "Start", type: "trigger", triggers: [{ kind: "manual" }] },
+          ...steps,
+          { id: "result", name: "Result", type: "output", input: {} }
+        ]
+      };
+      return t.expectOk(t.root.id, "assets.put", {
+        params,
+        payload: { config: { name: workflow, manifest }, expectedRevision }
+      });
+    };
+    await put(null, []);
+    await t.expectOk(t.root.id, "assets.publish", { params, payload: { revision: 1 } });
+    await put(1, [read]);
+    expectStatus(
+      await t.putApp(t.admin.id, app, [
+        ...appFiles(app, { id: app, kit: "1.3.0", dataStores: [{ name, minSchema: 2 }] }),
+        {
+          path: "actions/review.action.yaml",
+          text: `workflow: ${workflow}\ninput:\n  schema: { type: object, properties: {} }\n  mapping: {}\n`
+        }
+      ]),
+      200
+    );
+
+    const refused = await t.call(t.admin.id, "assets.publish", {
+      params: { kind: "app", name: app },
+      payload: {
+        revision: 1,
+        workspaceId: t.workspaceId,
+        audience: "workspace",
+        workflows: [{ name: workflow, revision: 2 }],
+        dataStores: [{ name, revision: store }]
+      },
+      headers: { "x-test-key": "personal" }
+    });
+    expectStatus(refused, 403);
+    expect(t.refusal(refused).details).toEqual({ reason: "reach_person_only", app });
+    expect((await asset(DATA_STORE_ASSET_KIND, name))?.publishedRevision).toBe(1);
+    expect(await record(name)).toMatchObject({ status: "ready", level: 1 });
+    expect((await asset("workflow", workflow))?.publishedRevision).toBe(1);
     expect((await asset("app", app))?.publishedRevision).toBeUndefined();
   });
 

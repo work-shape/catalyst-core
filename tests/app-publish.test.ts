@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi, afterEach } from "vitest";
 import { z } from "zod";
 import { isFileSetId } from "@work-shape/catalyst-core";
-import { clientInstanceId, errorSchema } from "./support/access-instance";
+import {
+  clientInstanceId,
+  errorSchema,
+  SERVICE_HEADER,
+  storeTestServicePrincipal
+} from "./support/access-instance";
+import { agentPublishes } from "./support/agent-publish-confirmation";
+import { appSource } from "./support/app-actions";
 import {
   appFiles,
   expectStatus,
@@ -634,7 +641,7 @@ describe("an App with a draft and a published revision", () => {
   });
 });
 
-describe("a credential publishing an App with SQL actions", () => {
+describe("who may publish an App with actions closed to outside clients", () => {
   let t: FindingsWorld;
   beforeAll(async () => {
     t = await setupFindingsApp({ explicitCredentials: true });
@@ -647,6 +654,50 @@ describe("a credential publishing an App with SQL actions", () => {
       payload: { revision, workspaceId: t.workspaceId, audience: "workspace" },
       headers: { "x-test-key": "personal" }
     });
+
+  it("refuses a Service Principal credential even with App publish rights", async () => {
+    const service = "svc_publisher";
+    await storeTestServicePrincipal(service);
+    await t.stores.access.createGrant({
+      clientInstanceId,
+      holderKind: "service_principal",
+      holderId: service,
+      action: "app.publish",
+      effect: "allow",
+      scopeKind: "workspace",
+      scopeId: t.workspaceId,
+      grantedBy: t.root.id
+    });
+    const refused = await t.call(t.admin.id, "assets.publish", {
+      params: { kind: "app", name: "orders" },
+      payload: { revision: 2, workspaceId: t.workspaceId, audience: "workspace" },
+      headers: { [SERVICE_HEADER]: service }
+    });
+    expectStatus(refused, 403);
+    expect(t.refusal(refused).details).toEqual({ reason: "reach_person_only", app: "orders" });
+    expect((await t.listed("orders")).publishedRevision).toBe(1);
+  });
+
+  it("lets a person confirm their chat agent's publish of a closed App", async () => {
+    const name = "agent-orders";
+    expectStatus(await t.putApp(t.admin.id, name, appSource("draft", name)), 200);
+    await t.withRight(t.kai.id, "app.publish", { workspaceId: t.workspaceId }, async () => {
+      const call = await agentPublishes(
+        t,
+        t.workspaceId,
+        {
+          kind: "app",
+          name,
+          revision: 1,
+          workspaceId: t.workspaceId,
+          audience: "workspace"
+        },
+        "closed-app"
+      );
+      expect(await call.confirm()).toMatchObject({ execution: "done" });
+    });
+    expect((await t.listed(name)).publishedRevision).toBe(1);
+  });
 
   it("refuses a key's unchanged bridge-only read beside an insert and lets the person publish", async () => {
     await t.seed("crm", { operations: [operationOf("echo", { exposure: ["bridge"] })] });
