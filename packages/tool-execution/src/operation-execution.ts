@@ -914,6 +914,13 @@ async function endToolFailure(
   return { result: { status: "failed", runId: run.id, error }, run: failed, toolResult: result };
 }
 
+// Keep only the fixed reason when a published App is refused, including after an approval.
+const appReachRefusal = z.object({ app: z.string(), reason: z.literal("reach_person_only") });
+
+export function appReachReasonOf(error: unknown) {
+  return isAppError(error) ? appReachRefusal.safeParse(error.details).data?.reason : undefined;
+}
+
 export async function failRun(
   context: RunContext,
   error: unknown,
@@ -926,7 +933,10 @@ export async function failRun(
   const { statusCode, error: safe } = toErrorEnvelope(error, call.correlationId);
   // The reason is one of a fixed list, so it is kept where the envelope drops the details.
   const reason =
-    connectionCallReasonOf(error) ?? dataStoreRefusalOf(error) ?? mailSendReasonOf(error);
+    connectionCallReasonOf(error) ??
+    dataStoreRefusalOf(error) ??
+    mailSendReasonOf(error) ??
+    appReachReasonOf(error);
   if (statusCode >= 500) {
     deps.logger.error(
       {
