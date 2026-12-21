@@ -25,6 +25,9 @@ describe("the areas of a client", () => {
     expect(registry.areas.map(({ id }) => id)).toEqual(["sales", "audit"]);
     expect(find("/")).toEqual(["/", {}]);
     expect(find("/orders/A%2F7%20b")).toEqual(["/orders/:id", { id: "A/7 b" }]);
+    // A browser would read these as a step out of the area.
+    for (const step of ["..", ".", "%2e%2E", "%2e"])
+      expect(find(`/orders/${step}`)).toBeUndefined();
     expect(find("/orders/new")).toEqual(["/orders/new", {}]);
     expect(find("/orders/7/lines/2")).toEqual(["/orders/:id/lines/:line", { id: "7", line: "2" }]);
     expect(find("/orders")).toBeUndefined();
