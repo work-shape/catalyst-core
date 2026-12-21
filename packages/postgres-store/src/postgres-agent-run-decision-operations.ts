@@ -18,7 +18,12 @@ import {
 } from "@work-shape/catalyst-core";
 import { enqueueJob } from "./jobs/store";
 import type { PostgresConnection } from "./postgres-database";
-import { mapOperationRun } from "./postgres-operation-run-operations";
+import {
+  decisionOf,
+  errorOf,
+  lockRunOfCall,
+  mapOperationRun
+} from "./postgres-operation-run-operations";
 import { mapAgentRun } from "./rows";
 import { agentRunObservations, agentRuns, operationRuns } from "./schema";
 import { privatePartOfEvent } from "./postgres-private-parts";
@@ -45,11 +50,14 @@ export async function decideWaitingToolCall(
       eq(operationRuns.id, sql`${input.operationRunId}`)
     );
     const [seen] = await tx.select().from(operationRuns).where(ofOperationRun).limit(1);
-    const origin = seen?.origin;
-    if (origin?.kind !== "agent") {
+    if (seen?.origin.kind !== "agent") {
       throw new AppError("NOT_FOUND", "This call is not available");
     }
-    // Match queue changes, then lock the run before its call.
+    const { origin } = seen;
+    // A steer already holds the conversation lock and writes no comment.
+    const denial = input.declined?.denial;
+    const steered = denial?.kind === "declined" && denial.reason === "steered";
+    if (seen.conversationId && !steered) await lockRunOfCall(tx, seen);
     await lockAgentRunConversations(tx, input.clientInstanceId, [origin.agentRunId]);
     const [runRow] = await tx
       .select()
@@ -123,19 +131,19 @@ export async function decideWaitingToolCall(
     const [updated] = await tx
       .update(operationRuns)
       .set({
-        decision: {
+        decision: decisionOf({
           ...input.decision,
           ...(input.audience
             ? { edited: true, inputHashes: [callRow.inputHash, hashInput(waitedOn.frozenInput)] }
             : {})
-        },
+        }),
         ...(input.audience ? { inputHash: hashInput(waitedOn.frozenInput) } : {}),
         updatedAt: decidedAt,
         ...(declined
           ? {
               status: "denied",
               finishedAt: decidedAt,
-              error: { ...declined.error, denial: declined.denial }
+              error: errorOf({ ...declined.error, denial: declined.denial })
             }
           : {})
       })
@@ -173,7 +181,7 @@ export async function decideWaitingToolCall(
       operationRunId: updated.id,
       outcome: input.decision.mode,
       decidedBy: input.deciderUserId,
-      ...(input.decision.comment ? { reason: input.decision.comment } : {})
+      ...(updated.decision?.comment ? { reason: updated.decision.comment } : {})
     };
     const [run] = await tx
       .update(agentRuns)

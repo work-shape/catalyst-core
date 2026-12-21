@@ -29,6 +29,7 @@ const callRunId = sql`coalesce(
   ${threadRunId(operationRuns.clientInstanceId, operationRuns.conversationId)},
   case when ${operationRuns.originKind} = 'workflow' then ${operationRuns.origin}->>'workflowRunId' end)`;
 
+/** Whether the call belongs to a pruned Workflow run. Takes the run's share lock. */
 export const callOfPrunedRun = prunedRun(operationRuns.clientInstanceId, callRunId, sql`for share`);
 
 const heldCall = sql`${operationRuns.clientInstanceId} = ${approvalRequests.clientInstanceId}
@@ -40,7 +41,7 @@ export const requestOfPrunedRun = prunedRun(
   sql`coalesce(
     ${threadRunId(approvalRequests.clientInstanceId, sql`${approvalRequests.origin}->>'conversationId'`)},
     (select ${callRunId} from ${operationRuns} where ${heldCall}))`,
-  sql`for share nowait`
+  sql`for share`
 );
 
 /** The request of the row at hand held a call: its payload names an Operation Run. */

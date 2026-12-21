@@ -105,6 +105,19 @@ export async function eraseStoredPersonCopies(
       throw error;
     });
 
+  // After the nonblocking request check, update Workflow runs before their agents and calls.
+  await tx
+    .update(workflowRuns)
+    .set({ startedBy: sql`jsonb_set(${workflowRuns.startedBy}, '{label}', '""')` })
+    .where(
+      and(
+        eq(workflowRuns.clientInstanceId, clientInstanceId),
+        sql`${workflowRuns.startedBy}->>'kind' = 'user'`,
+        sql`${workflowRuns.startedBy}->>'id' = ${userId}`,
+        sql`${workflowRuns.startedBy}->>'label' <> ''`
+      )
+    );
+
   await tx
     .update(approvalRequests)
     .set({
@@ -242,18 +255,6 @@ export async function eraseStoredPersonCopies(
         eq(operationRuns.clientInstanceId, clientInstanceId),
         sql`${operationRuns.decision}->>'by' = ${userId}`,
         sql`${operationRuns.decision}->>'byLabel' <> ''`
-      )
-    );
-
-  await tx
-    .update(workflowRuns)
-    .set({ startedBy: sql`jsonb_set(${workflowRuns.startedBy}, '{label}', '""')` })
-    .where(
-      and(
-        eq(workflowRuns.clientInstanceId, clientInstanceId),
-        sql`${workflowRuns.startedBy}->>'kind' = 'user'`,
-        sql`${workflowRuns.startedBy}->>'id' = ${userId}`,
-        sql`${workflowRuns.startedBy}->>'label' <> ''`
       )
     );
 
