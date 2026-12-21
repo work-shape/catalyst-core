@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "@work-shape/catalyst-core/sha256";
 import {
   AppError,
   ObjectNotFound,
@@ -35,10 +36,26 @@ export const runFilesOwner = (runId: string): ManagedFileOwner => ({
 
 const runFilesPrefix = (runId: string) => `workflow-runs/${runId}/files/`;
 
+function referenceOf(run: WorkflowRun, file: ManagedFileRecord): WorkflowFileReference {
+  if (
+    file.status !== "available" ||
+    file.owner?.kind !== "workflow_run" ||
+    file.owner.id !== run.id ||
+    file.mimeType === undefined
+  ) {
+    throw new AppError("CONFLICT", "The file is unavailable to this Workflow run", {
+      reason: "run_file_unavailable"
+    });
+  }
+  return { $file: file.id, name: file.filename, mimeType: file.mimeType, bytes: file.byteSize };
+}
+
 export interface WorkflowRunFiles {
   /** Keeps a file in a run that has not ended and answers its reference. */
   create(input: {
     run: WorkflowRun;
+    /** The same key for the same run, bytes and type answers the file already kept. */
+    key?: string;
     filename: string;
     mimeType: string;
     content: Uint8Array;
@@ -106,7 +123,7 @@ export function createWorkflowRunFiles(options: {
   }
 
   return {
-    async create({ run, filename, mimeType, content }) {
+    async create({ run, key, filename, mimeType, content }) {
       if (isWorkflowRunEnded(run.status)) {
         throw new AppError("CONFLICT", "The Workflow run has ended, so it keeps no new file", {
           reason: "run_ended"
@@ -120,20 +137,33 @@ export function createWorkflowRunFiles(options: {
         );
       }
       const owner = runFilesOwner(run.id);
+      const sha256 = sha256Hex(content);
+      const hash =
+        key === undefined
+          ? undefined
+          : sha256Hex(JSON.stringify([run.id, key, sha256, mimeType])).slice(0, 32);
+      const id = hash && asManagedFileId(`file_${hash}`);
+      const kept = () =>
+        id && stores.files.getManagedFile({ clientInstanceId, fileId: id, includeDeleted: true });
+      const existing = await kept();
+      if (existing) return referenceOf(run, existing);
       const held = await stores.files.ownedManagedFileBytes({ clientInstanceId, owner });
       if (held + content.byteLength > WORKFLOW_RUN_FILES_MAX_BYTES) {
+        // Another call may have kept this file between the lookup and the count.
+        const concurrent = await kept();
+        if (concurrent) return referenceOf(run, concurrent);
         throw new AppError(
           "CONFLICT",
           `The files of one run hold at most ${WORKFLOW_RUN_FILES_MAX_BYTES} bytes`,
           { reason: "run_files_full" }
         );
       }
-      const objectKey = `${runFilesPrefix(run.id)}${randomUUID()}`;
+      const objectKey = `${runFilesPrefix(run.id)}${hash ?? randomUUID()}`;
       // The bytes first: a row never names an object that is not there. An object whose row
       // was never written lies below the run's prefix and goes with the run's files.
       await objects.put(objectKey, content, { contentType: mimeType });
-      const sha256 = createHash("sha256").update(content).digest("hex");
       const file = await stores.files.createManagedFile({
+        ...(id ? { id } : {}),
         clientInstanceId,
         // A test run's files are its tester's, as its agent acts for the tester.
         ownerUserId:
@@ -141,12 +171,15 @@ export function createWorkflowRunFiles(options: {
             ? run.startedBy.id
             : run.principal.id,
         owner,
+        ownedBytesMax: WORKFLOW_RUN_FILES_MAX_BYTES,
         filename,
         mimeType,
         byteSize: content.byteLength,
         checksum: sha256,
         objectKey
       });
+      const reference = referenceOf(run, file);
+      if (file.reused) return reference;
       // Size, digest and type only: a file's name never goes into the audit.
       await stores.audit
         .recorder({
@@ -158,7 +191,7 @@ export function createWorkflowRunFiles(options: {
           subject: run.id,
           payload: { runId: run.id, fileId: file.id, bytes: content.byteLength, sha256, mimeType }
         });
-      return { $file: file.id, name: filename, mimeType, bytes: content.byteLength };
+      return reference;
     },
 
     async check(run, references) {

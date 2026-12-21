@@ -1,12 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   WORKFLOW_RUN_FILE_MAX_BYTES,
+  WORKFLOW_RUN_FILES_MAX_BYTES,
   asConversationId,
+  asManagedFileId,
   createPlatformId,
   type ConversationId,
   type WorkflowRun
 } from "@work-shape/catalyst-core";
 import { createManagedObjectAccess } from "@work-shape/catalyst-capability-sdk";
+import { capabilityStoresOf } from "@work-shape/catalyst-client-assembly";
 import { createWorkflowRunFiles, runFilesOwner } from "@work-shape/catalyst-workflows";
 import { clientInstanceId } from "./support/access-instance";
 import { MemoryObjectStorage } from "./support/memory-object-storage";
@@ -25,6 +28,22 @@ afterEach(async () => {
 });
 
 const pdf = new TextEncoder().encode("%PDF-1.7 a signed contract");
+const upload = { filename: "contract.pdf", mimeType: "application/pdf", content: pdf };
+
+// Let both calls get past the first count of the run's bytes before either writes a row.
+function waitForBothPuts(objects: MemoryObjectStorage) {
+  const put = objects.put.bind(objects);
+  let release!: () => void;
+  const both = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let count = 0;
+  vi.spyOn(objects, "put").mockImplementation(async (...args) => {
+    await put(...args);
+    if (++count === 2) release();
+    await both;
+  });
+}
 
 async function prepared() {
   const objects = new MemoryObjectStorage();
@@ -65,7 +84,30 @@ async function prepared() {
     },
     now: () => new Date()
   });
-  return { t, objects, handler, files, run: await readRun(), readRun };
+  const run = await readRun();
+  // Leave room for just one upload without allocating the rest of the run's bytes.
+  const fill = () =>
+    t.stores.files.createManagedFile({
+      clientInstanceId,
+      ownerUserId: run.principal.id,
+      owner: runFilesOwner(run.id),
+      filename: "earlier.pdf",
+      byteSize: WORKFLOW_RUN_FILES_MAX_BYTES - pdf.byteLength,
+      checksum: "0".repeat(64),
+      objectKey: `workflow-runs/${run.id}/files/earlier`
+    });
+  async function expectOneUpload(fileId: string) {
+    const rows = await withTestSql(
+      (sql) =>
+        sql`select id from managed_files where owner_id = ${run.id} and filename = ${upload.filename}`
+    );
+    expect(rows).toEqual([{ id: fileId }]);
+    expect(objects.size).toBe(1);
+    expect(
+      await t.stores.audit.listAuditEvents({ clientInstanceId, type: "workflow_run.file_kept" })
+    ).toHaveLength(1);
+  }
+  return { t, objects, handler, files, run, readRun, fill, expectOneUpload };
 }
 
 describe("the files of a Workflow run", () => {
@@ -101,6 +143,94 @@ describe("the files of a Workflow run", () => {
     expect(JSON.stringify(kept)).not.toContain("contract.pdf");
     const read = await files.read(reference.$file);
     expect(read && new TextDecoder().decode(read.bytes)).toBe("%PDF-1.7 a signed contract");
+  });
+
+  it("answers the same file on retry even when it filled the run", async () => {
+    const { objects, files, run, fill, expectOneUpload } = await prepared();
+    await fill();
+    const put = vi.spyOn(objects, "put");
+    const input = { run, ...upload, key: "upload-1" };
+    const first = await files.create(input);
+    expect(await files.create(input)).toEqual(first);
+    await expectOneUpload(first.$file);
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])(
+    "keeps one file when two calls use the same key at once (last space: %s)",
+    async (lastSpace) => {
+      const { objects, files, run, fill, expectOneUpload } = await prepared();
+      if (lastSpace) await fill();
+      waitForBothPuts(objects);
+      const input = { run, ...upload, key: "upload-1" };
+      const [first, second] = await Promise.all([files.create(input), files.create(input)]);
+      expect(second).toEqual(first);
+      await expectOneUpload(first.$file);
+    }
+  );
+
+  it("refuses a retry of a deleted file before writing its bytes", async () => {
+    const { t, objects, files, run } = await prepared();
+    const input = { run, ...upload, key: "upload-1" };
+    const first = await files.create(input);
+    await t.stores.files.markOwnedManagedFilesDeleted({
+      clientInstanceId,
+      owner: runFilesOwner(run.id),
+      fileIds: [asManagedFileId(first.$file)],
+      deletedAt: new Date().toISOString()
+    });
+    const put = vi.spyOn(objects, "put");
+    await expect(files.create(input)).rejects.toMatchObject({
+      code: "CONFLICT",
+      details: { reason: "run_file_unavailable" }
+    });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("refuses one of two concurrent files when only one fits", async () => {
+    const { objects, files, run, fill } = await prepared();
+    await fill();
+    waitForBothPuts(objects);
+    const results = await Promise.allSettled([
+      files.create({ run, ...upload }),
+      files.create({
+        run,
+        ...upload,
+        filename: "other.pdf",
+        content: new Uint8Array(pdf.byteLength)
+      })
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { code: "CONFLICT", details: { reason: "run_files_full" } }
+    });
+  });
+
+  it("scopes a run file key to the capability", async () => {
+    const { t, files, run } = await prepared();
+    const operationRunId = createPlatformId<"OperationRunId">("oprun");
+    await t.stores.operationRuns.create({
+      id: operationRunId,
+      clientInstanceId,
+      operation: "intake.request",
+      effect: "changing",
+      target: "live",
+      actor: { kind: "user", id: t.root.id, label: "Author" },
+      origin: { kind: "workflow", workflowRunId: run.id, stepRunId: "step-1" },
+      inputHash: "a".repeat(64),
+      correlationId: run.correlationId,
+      startedAt: new Date().toISOString()
+    });
+    const { runFiles } = capabilityStoresOf({
+      clientInstanceId,
+      capability: "intake",
+      operations: () => new Set(["intake.request"]),
+      store: t.stores,
+      runFiles: () => files
+    });
+    const keep = vi.spyOn(files, "create");
+    await runFiles?.create({ operationRunId, ...upload, key: "upload-1" });
+    expect(keep).toHaveBeenCalledWith(expect.objectContaining({ key: "intake:upload-1" }));
   });
 
   it("refuses a step a file of another run, or one named otherwise than it is stored", async () => {

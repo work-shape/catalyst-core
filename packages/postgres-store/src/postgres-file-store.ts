@@ -53,6 +53,7 @@ import {
   ne,
   notExists,
   notInArray,
+  sql,
   sum
 } from "drizzle-orm";
 import { enqueueJob } from "./jobs/store";
@@ -118,30 +119,68 @@ class PostgresPlatformFileStore implements PlatformFileStore {
     private readonly callbacks: PostgresPlatformFileStoreCallbacks
   ) {}
 
-  async createManagedFile(input: CreateManagedFileInput): Promise<ManagedFileRecord> {
-    const [row] = await this.db
-      .insert(managedFiles)
-      .values({
-        id: createPlatformId<"ManagedFileId">("file"),
-        clientInstanceId: input.clientInstanceId,
-        ownerUserId: input.ownerUserId,
-        ownerKind: input.owner?.kind ?? null,
-        ownerId: input.owner?.id ?? null,
-        filename: input.filename,
-        mimeType: input.mimeType ?? null,
-        byteSize: input.byteSize,
-        checksum: input.checksum,
-        objectKey: input.objectKey,
-        status: "available",
-        createdAt: new Date()
-      })
-      .returning();
-    return mapManagedFile(row);
+  async createManagedFile(input: CreateManagedFileInput) {
+    const { clientInstanceId, owner, ownedBytesMax } = input;
+    if (ownedBytesMax === undefined) return this.insertManagedFile(input);
+    if (!owner) {
+      throw new AppError("VALIDATION_FAILED", "A limit on owned file bytes requires an owner");
+    }
+    return this.db.transaction(async (tx) => {
+      // The count and the insert take turns for one owner, even for its first file.
+      const lock = JSON.stringify(["managed-files", clientInstanceId, owner.kind, owner.id]);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lock}, 0))`);
+      const files = new PostgresPlatformFileStore(tx, this.callbacks);
+      const held = await files.ownedManagedFileBytes({ clientInstanceId, owner });
+      if (held + input.byteSize > ownedBytesMax) {
+        // The call we waited for may have kept this very file.
+        const existing = await files.existingManagedFile(input);
+        if (existing) return existing;
+        throw new AppError("CONFLICT", `The files of one run hold at most ${ownedBytesMax} bytes`, {
+          reason: "run_files_full"
+        });
+      }
+      return files.insertManagedFile(input);
+    });
+  }
+
+  private async insertManagedFile(input: CreateManagedFileInput) {
+    const insert = this.db.insert(managedFiles).values({
+      id: input.id ?? createPlatformId<"ManagedFileId">("file"),
+      clientInstanceId: input.clientInstanceId,
+      ownerUserId: input.ownerUserId,
+      ownerKind: input.owner?.kind ?? null,
+      ownerId: input.owner?.id ?? null,
+      filename: input.filename,
+      mimeType: input.mimeType ?? null,
+      byteSize: input.byteSize,
+      checksum: input.checksum,
+      objectKey: input.objectKey,
+      status: "available",
+      createdAt: new Date()
+    });
+    const [row] = await (
+      input.id === undefined ? insert : insert.onConflictDoNothing({ target: managedFiles.id })
+    ).returning();
+    if (row || input.id === undefined) return mapManagedFile(row);
+    const existing = await this.existingManagedFile(input);
+    if (!existing) throw new AppError("CONFLICT", "Managed file id is unavailable");
+    return existing;
+  }
+
+  private async existingManagedFile(input: CreateManagedFileInput) {
+    if (input.id === undefined) return undefined;
+    const existing = await this.getManagedFile({
+      clientInstanceId: input.clientInstanceId,
+      fileId: asManagedFileId(input.id),
+      includeDeleted: true
+    });
+    return existing && { ...existing, reused: true };
   }
 
   async getManagedFile(input: {
     clientInstanceId: ClientInstanceId;
     fileId: ManagedFileId;
+    includeDeleted?: boolean;
     lock?: boolean;
   }): Promise<ManagedFileRecord | undefined> {
     const query = this.db
@@ -151,7 +190,7 @@ class PostgresPlatformFileStore implements PlatformFileStore {
         and(
           eq(managedFiles.clientInstanceId, input.clientInstanceId),
           eq(managedFiles.id, input.fileId),
-          ne(managedFiles.status, "deleted")
+          input.includeDeleted ? undefined : ne(managedFiles.status, "deleted")
         )
       )
       .limit(1);
@@ -230,7 +269,7 @@ class PostgresPlatformFileStore implements PlatformFileStore {
     ]);
     const objectKeysInUse = new Set([...otherFiles, ...artifacts].map((row) => row.objectKey));
     return rows.map((row) => ({
-      id: row.id as ManagedFileId,
+      id: asManagedFileId(row.id),
       objectKey: row.objectKey,
       objectKeyInUse: objectKeysInUse.has(row.objectKey)
     }));
