@@ -29,6 +29,7 @@ import {
   useOfferAgentTry,
   useUnreadableDockConversation,
   useWorkspaceCacheActions,
+  useStayIn,
   useWorkspaceDock,
   createQueryKeys,
   type AgentTryTarget,
@@ -195,6 +196,7 @@ function mountShell(input: {
     const { dock } = useWorkspaceDock({
       route,
       chat,
+      stay: useStayIn("cw_1"),
       onRouteChange: (next, options) => routeChanges.push({ route: next, chat: options?.chat })
     });
     seen.openPage = dock.openPage;
@@ -413,6 +415,7 @@ describe("Try's conversation outside the lists", () => {
         const { dock } = useWorkspaceDock({
           route,
           chat: "conv_build",
+          stay: useStayIn("cw_1"),
           onRouteChange: (next, options) => routeChanges.push({ route: next, chat: options?.chat })
         });
         seen.dock = dock;
@@ -504,6 +507,7 @@ describe("Try's conversation outside the lists", () => {
       const { dock } = useWorkspaceDock({
         route: AGENT_PAGE,
         chat: "conv_build",
+        stay: useStayIn("cw_1"),
         onRouteChange: noop
       });
       seen.dock = dock;

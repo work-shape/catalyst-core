@@ -2,6 +2,7 @@
 section: Fixed
 ---
 
-- "Chat" beside a page no longer brings back a conversation of another workspace: the dock's last conversation belongs to the workspace it was open in.
-- Text typed for a new chat stays in the workspace it was typed in, instead of standing in the empty chat of the next one.
+- A message, an upload or a new conversation that is still on its way when the person goes to another workspace stays in its own workspace: its late answer no longer opens there or changes what is typed there.
+- Text typed for a new chat stays in its workspace and is there again when the person comes back. "Chat" beside a page keeps it as well where an agent that builds answers.
+- "Chat" beside a page no longer brings back a conversation of another workspace. The last conversation this browser remembered before the update is forgotten once.
 - Signing out with unsaved changes on the page asks about them before the session ends, not after.

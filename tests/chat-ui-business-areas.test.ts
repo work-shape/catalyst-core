@@ -3,6 +3,7 @@
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { StartConversationRunResponse } from "@work-shape/catalyst-api-client";
 import { apiOperations, safeConfigSchema } from "@work-shape/catalyst-api-contract";
 import { defineCapability } from "@work-shape/catalyst-capability-sdk";
 import { ChatShell, type ChatShellProps } from "@work-shape/catalyst-chat-ui/shell";
@@ -17,6 +18,7 @@ import { CONDITION_WAIT_MS, required } from "./support/assertions";
 import {
   pageLinkPath,
   storeLastDockConversation,
+  useStayIn,
   useWorkspaceDock,
   workspaceRouteFromPath,
   workspaceRoutePath
@@ -81,6 +83,8 @@ function safeConfig(orders: boolean | undefined) {
   );
 }
 
+type Loaded = Parameters<typeof useWorkspaceDock>[0]["loaded"];
+
 let root: Root | undefined;
 
 afterEach(async () => {
@@ -95,17 +99,31 @@ afterEach(async () => {
 /** The shell at an address, with every request and every address it goes to. */
 async function mountShell(
   start: string,
-  input: { orders?: boolean; embedded?: boolean } & Partial<ChatShellProps>
+  input: {
+    orders?: boolean;
+    embedded?: boolean;
+    builds?: boolean;
+    /** Answers the requests with a body the shell makes. */
+    post?: (pathname: string) => Promise<unknown>;
+  } & Partial<ChatShellProps>
 ) {
-  const { orders, embedded, ...props } = input;
+  const { orders, embedded, builds, post, ...props } = input;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const requested: string[] = [];
   const answers = new Map<string, unknown>([
     [apiOperations["me.get"].path, settingsUser(embedded ? { embedded } : {})],
-    [apiOperations["config.get"].path, { ...safeConfig(orders), agents: [assistant] }],
+    [
+      apiOperations["config.get"].path,
+      { ...safeConfig(orders), agents: [{ ...assistant, buildsAssets: builds === true }] }
+    ],
     [
       apiOperations["workspaces.list"].path,
-      { items: [personalWorkspace(), sharedWorkspace({ name: "Team" })] }
+      {
+        items: [
+          personalWorkspace(),
+          sharedWorkspace({ name: "Team", defaultConversationVisibility: "private" })
+        ]
+      }
     ],
     [apiOperations["platform.context.get"].path, platformContext()]
   ]);
@@ -113,6 +131,7 @@ async function mountShell(
     const { method, url } = new Request(request, init);
     const { pathname, search } = new URL(url);
     requested.push(`${method} ${pathname}${search}`);
+    if (post && method === "POST") return Response.json(await post(pathname));
     return answers.has(pathname)
       ? Response.json(answers.get(pathname))
       : Response.json({ error: { code: "NOT_FOUND", message: "none" } }, { status: 404 });
@@ -202,24 +221,28 @@ describe("a client without an open area", () => {
 });
 
 describe("a chat of one workspace", () => {
-  it.each([
-    ["dock", "/m/sales"],
-    ["start page", ""]
-  ])("leaves what was typed for it out of another's empty %s", async (_place, page) => {
-    const { goTo } = await mountShell(`${home}${page}`, { areas, orders: true });
-    const openChat = async () => {
-      if (page) await click(document.querySelector('button[aria-label="Chat"]'));
-    };
-    const composer = () =>
-      required(document.querySelector<HTMLTextAreaElement>('textarea[placeholder="Message"]'));
-    await openChat();
-    await act(async () => {
+  const composer = () =>
+    required(document.querySelector<HTMLTextAreaElement>('textarea[placeholder="Message"]'));
+  const type = (value: string) =>
+    act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
         composer(),
-        "For my own workspace"
+        value
       );
       composer().dispatchEvent(new Event("input", { bubbles: true }));
     });
+
+  it.each([
+    ["dock", "/m/sales", false],
+    ["dock of an agent that builds", "/m/sales", true],
+    ["start page", "", false]
+  ])("leaves what was typed for it out of another's empty %s", async (_place, page, builds) => {
+    const { goTo } = await mountShell(`${home}${page}`, { areas, orders: true, builds });
+    const openChat = async () => {
+      if (page) await click(document.querySelector('button[aria-label="Chat"]'));
+    };
+    await openChat();
+    await type("For my own workspace");
     await goTo(`${team}${page}`);
     await openChat();
     expect(composer().value).toBe("");
@@ -228,22 +251,103 @@ describe("a chat of one workspace", () => {
     expect(composer().value).toBe("For my own workspace");
   });
 
+  it("takes an answer that arrives late, and the next one shows nothing of it", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { goTo, requested, visited } = await mountShell(home, {
+      areas,
+      orders: true,
+      post: () => new Promise((resolve) => (answer = resolve))
+    });
+    await type("Sent from my own workspace");
+    await click(document.querySelector('button[aria-label="Send message"]'));
+    expect(requested.filter((request) => request.startsWith("POST"))).toHaveLength(1);
+    await goTo(team);
+    await type("For the team");
+    const opened = visited.length;
+    await act(async () => {
+      answer(startedRun());
+      await new Promise((settled) => setTimeout(settled, 50));
+    });
+    expect(visited).toHaveLength(opened);
+    expect(composer().value).toBe("For the team");
+    // What was sent is no draft any more where it was typed.
+    await goTo(home);
+    expect(composer().value).toBe("");
+  });
+
+  /** The instance took the first message of a new conversation of the person's own workspace. */
+  function startedRun(): StartConversationRunResponse {
+    const at = "2026-10-19T10:00:00.000Z";
+    const inConversation = { clientInstanceId: "client", conversationId: "conv_home" };
+    const conversation = {
+      id: "conv_home",
+      clientInstanceId: "client",
+      collaborationWorkspaceId: personalWorkspace().id,
+      createdByUserId: "user_1",
+      createdByExternalUserId: "user_1",
+      visibility: "private" as const,
+      title: "Sent",
+      status: "active",
+      createdAt: at,
+      updatedAt: at,
+      retainedUntil: at,
+      people: []
+    };
+    const userMessage = {
+      ...inConversation,
+      id: "msg_1",
+      role: "user" as const,
+      text: "Sent from my own workspace",
+      createdAt: at
+    };
+    return {
+      conversation,
+      userMessage,
+      run: {
+        ...inConversation,
+        id: "run_1",
+        ownerUserId: "user_1",
+        inputMessageId: userMessage.id,
+        agentName: "assistant",
+        status: "running",
+        startedAt: at,
+        updatedAt: at,
+        lastSequence: 0,
+        correlationId: "corr_1"
+      },
+      thread: {
+        conversation,
+        messages: [userMessage],
+        userState: { ...inConversation, userId: "user_1", updatedAt: at },
+        serverTime: at
+      },
+      eventsUrl: "/events"
+    };
+  }
+
   /** The shell's dock at an address, as the router keeps it. */
-  function mountDock(start: string, chat?: string) {
+  function mountDock(start: string, chat?: string, loaded?: Loaded) {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     let current: ReturnType<typeof useWorkspaceDock> | undefined;
     let shown: { path: string; chat?: string } = { path: start };
+    let calledOff = false;
     function Shell(): ReactNode {
       const [address, setAddress] = useState<{ path: string; chat?: string }>({
         path: start,
         chat
       });
       shown = address;
+      const shownRoute = workspaceRouteFromPath(address.path, areas);
       current = useWorkspaceDock({
-        route: workspaceRouteFromPath(address.path, areas),
+        route: shownRoute,
         chat: address.chat,
-        onRouteChange: (route, options) =>
-          setAddress({ path: workspaceRoutePath(route), chat: options?.chat })
+        stay: useStayIn(
+          "collaborationWorkspaceId" in shownRoute ? shownRoute.collaborationWorkspaceId : undefined
+        ),
+        loaded,
+        onRouteChange: (next, options) => {
+          if (!calledOff) setAddress({ path: workspaceRoutePath(next), chat: options?.chat });
+        }
       });
       return null;
     }
@@ -251,6 +355,10 @@ describe("a chat of one workspace", () => {
     act(() => root?.render(createElement(Shell)));
     return {
       shell: () => required(current),
+      /** The person stays on the page when asked about unsaved changes. */
+      callOffMoves: () => {
+        calledOff = true;
+      },
       address: () => (shown.chat ? `${shown.path}?chat=${shown.chat}` : shown.path)
     };
   }
@@ -270,8 +378,42 @@ describe("a chat of one workspace", () => {
     expect(mountDock(`${home}/m/sales`).shell().dock.last).toBe("conv_home");
   });
 
+  it("is remembered with its own workspace, or not at all", () => {
+    // Its link stands beside a page of another workspace; its thread says where it belongs.
+    mountDock(`${team}/agents`, "conv_home", {
+      conversationId: "conv_home",
+      workspaceId: personalWorkspace().id
+    });
+    act(() => root?.unmount());
+    expect(mountDock(`${team}/m/sales`).shell().dock.last).toBeUndefined();
+    act(() => root?.unmount());
+    expect(mountDock(`${home}/m/sales`).shell().dock.last).toBe("conv_home");
+    act(() => root?.unmount());
+
+    // Earlier versions kept the id alone.
+    window.localStorage.setItem("vivd-catalyst:dock-last", "conv_unplaced");
+    expect(mountDock(`${home}/m/sales`).shell().dock.last).toBeUndefined();
+  });
+
+  it("stays as it was when the person calls the move off", () => {
+    const { shell, address, callOffMoves } = mountDock(`${home}/m/sales`, "conv_home");
+    callOffMoves();
+    const before = shell().dock;
+    act(() => shell().showRoute(route(`${team}/m/sales`)));
+    expect(address()).toBe(`${home}/m/sales?chat=conv_home`);
+    expect(shell().dock).toMatchObject({
+      open: before.open,
+      inFront: before.inFront,
+      conversationId: "conv_home",
+      last: before.last
+    });
+  });
+
   it("stays behind when its link opens a record of another", () => {
-    const { shell, address } = mountDock(`${home}/c/conv_home`);
+    const { shell, address } = mountDock(`${home}/c/conv_home`, undefined, {
+      conversationId: "conv_home",
+      workspaceId: personalWorkspace().id
+    });
     act(() => shell().dock.openPage(route(`${team}/m/sales/orders/7`), "conv_home"));
     expect(address()).toBe(`${team}/m/sales/orders/7`);
     // Beside another page of that workspace it stands as before, and goes no further from there.

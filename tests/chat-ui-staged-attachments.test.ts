@@ -7,7 +7,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "@work-shape/catalyst-api-client";
 import { TranslationProvider } from "./chat-ui-render-harness";
 import { CONDITION_WAIT_MS } from "./support/assertions";
-import { useDraftAttachmentController, InstanceProvider } from "./support/chat-ui";
+import {
+  InstanceProvider,
+  useDraftAttachmentController,
+  useStayIn,
+  WorkspaceStayContext
+} from "./support/chat-ui";
 
 // ACCEPT-FIX-10 C14: attaching a file on the start page made a conversation named after the
 // file before anything was sent. The file now waits in the composer; the conversation is made
@@ -138,6 +143,15 @@ async function startPage(
     });
     return null;
   }
+  /** The files wait in the open workspace, as the shell says it. */
+  function Shell(props: { workspace: string; selected?: string }) {
+    const stay = useStayIn(props.workspace);
+    return createElement(
+      WorkspaceStayContext.Provider,
+      { value: stay },
+      createElement(Probe, props)
+    );
+  }
   const root = createRoot(document.createElement("div"));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const render = (workspace: string, selected?: string) =>
@@ -151,7 +165,7 @@ async function startPage(
             { apiBaseUrl: "https://chat.example.com", client },
             createElement(TranslationProvider, {
               locale: "de",
-              children: createElement(Probe, { workspace, ...(selected ? { selected } : {}) })
+              children: createElement(Shell, { workspace, ...(selected ? { selected } : {}) })
             })
           )
         )
@@ -541,6 +555,33 @@ describe("files attached before the first message", () => {
       }
     }
   );
+
+  it("and their send stay out of the next workspace, also while it is on its way", async () => {
+    let answerCreate = () => {};
+    const createHeld = new Promise<void>((resolve) => {
+      answerCreate = resolve;
+    });
+    const page = await startPage({ createHeld });
+    try {
+      await act(async () => page.controller()?.onFilesSelected([pdf()]));
+      const sent = page.controller()?.sendStagedFiles();
+      await vi.waitFor(() => expect(page.calls).toContain("create conversation"), {
+        timeout: CONDITION_WAIT_MS
+      });
+      await page.openWorkspace("cw_nordlicht");
+      // The message of the next workspace waits for no file and goes to no conversation of these.
+      expect(await page.send()).toBeUndefined();
+      await act(async () => page.controller()?.onFilesSelected([pdf()]));
+      await act(async () => {
+        answerCreate();
+        await sent;
+      });
+      expect(await sent).toBe("conv_files");
+      expect(page.controller()?.visibleUploadingAttachments).toMatchObject([{ status: "staged" }]);
+    } finally {
+      await page.unmount();
+    }
+  });
 
   it("are let go with a failed send's conversation when the person opens another workspace", async () => {
     // Sending again after the switch would put the files in the old workspace's conversation

@@ -1,74 +1,84 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode
-} from "react";
-import { createDraftKey, UNPLACED_DRAFT_KEY, type DraftTarget } from "../../shared/workspace-utils";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { useWorkspaceStay } from "./workspace-stay";
+
+interface WorkspaceDraftTarget {
+  /** Without one, the new chat of the open workspace. */
+  conversationId: string | undefined;
+  /** The workspace of that new chat, where it is another than the open one. */
+  newIn?: string | undefined;
+}
+
+interface MoveWorkspaceDraftInput {
+  fromConversationId: string | undefined;
+  toConversationId: string | undefined;
+}
 
 interface WorkspaceDraftsContextValue {
-  draftFor(target: DraftTarget): string;
-  setDraft(target: DraftTarget, value: string): void;
-  clearDraft(target: DraftTarget): void;
-  moveDraft(from: DraftTarget, to: DraftTarget): void;
+  draftFor(target: WorkspaceDraftTarget): string;
+  setDraft(target: WorkspaceDraftTarget, value: string): void;
+  clearDraft(target: WorkspaceDraftTarget): void;
+  moveDraft(input: MoveWorkspaceDraftInput): void;
 }
 
 const WorkspaceDraftsContext = createContext<WorkspaceDraftsContextValue | undefined>(undefined);
 
-/**
- * The key `target`'s text stands under. Text typed before the open workspace was known belongs
- * to the first one that opens, until `moveDraft` puts it there.
- */
-function heldKey(drafts: Readonly<Record<string, string>>, target: DraftTarget): string {
-  const key = createDraftKey(target);
-  return target.conversationId === undefined && drafts[key] === undefined
-    ? UNPLACED_DRAFT_KEY
-    : key;
-}
-
 export function WorkspaceDraftsProvider({ children }: { children: ReactNode }) {
   const [draftsByTarget, setDraftsByTarget] = useState<Record<string, string>>({});
+  // The text of a new chat stays with its workspace, whenever and from wherever it is written.
+  const { newDraftKey } = useWorkspaceStay();
 
   const draftFor = useCallback(
-    (target: DraftTarget) => draftsByTarget[heldKey(draftsByTarget, target)] ?? "",
-    [draftsByTarget]
+    ({ conversationId, newIn }: WorkspaceDraftTarget) =>
+      draftsByTarget[conversationId ?? newDraftKey(newIn)] ?? "",
+    [draftsByTarget, newDraftKey]
   );
 
-  const setDraft = useCallback((target: DraftTarget, value: string) => {
-    setDraftsByTarget((currentDrafts) => {
-      const nextDrafts = { ...currentDrafts };
-      delete nextDrafts[heldKey(currentDrafts, target)];
-      if (value.length > 0) {
-        nextDrafts[createDraftKey(target)] = value;
-      }
-      return nextDrafts;
-    });
-  }, []);
+  const setDraft = useCallback(
+    ({ conversationId, newIn }: WorkspaceDraftTarget, value: string) => {
+      const draftKey = conversationId ?? newDraftKey(newIn);
+      setDraftsByTarget((currentDrafts) => {
+        if (value.length === 0) {
+          const remainingDrafts = { ...currentDrafts };
+          delete remainingDrafts[draftKey];
+          return remainingDrafts;
+        }
+        return {
+          ...currentDrafts,
+          [draftKey]: value
+        };
+      });
+    },
+    [newDraftKey]
+  );
 
   const clearDraft = useCallback(
-    (target: DraftTarget) => {
+    (target: WorkspaceDraftTarget) => {
       setDraft(target, "");
     },
     [setDraft]
   );
 
-  const moveDraft = useCallback((from: DraftTarget, to: DraftTarget) => {
-    setDraftsByTarget((currentDrafts) => {
-      const fromKey = heldKey(currentDrafts, from);
-      const toKey = createDraftKey(to);
-      const draft = currentDrafts[fromKey];
-      if (!draft || fromKey === toKey) {
-        return currentDrafts;
+  const moveDraft = useCallback(
+    ({ fromConversationId, toConversationId }: MoveWorkspaceDraftInput) => {
+      const fromKey = fromConversationId ?? newDraftKey();
+      const toKey = toConversationId ?? newDraftKey();
+      if (fromKey === toKey) {
+        return;
       }
-      const nextDrafts = { ...currentDrafts };
-      delete nextDrafts[fromKey];
-      nextDrafts[toKey] = draft;
-      return nextDrafts;
-    });
-  }, []);
+
+      setDraftsByTarget((currentDrafts) => {
+        const draft = currentDrafts[fromKey];
+        if (!draft) {
+          return currentDrafts;
+        }
+        const nextDrafts = { ...currentDrafts };
+        delete nextDrafts[fromKey];
+        nextDrafts[toKey] = draft;
+        return nextDrafts;
+      });
+    },
+    [newDraftKey]
+  );
 
   const value = useMemo<WorkspaceDraftsContextValue>(
     () => ({
@@ -93,30 +103,25 @@ export function useWorkspaceDraftController(): WorkspaceDraftsContextValue {
   return value;
 }
 
-/** The draft of the open conversation, or of the new one of `newIn`. */
-export function useWorkspaceDraft(conversationId: string | undefined, newIn: string | undefined) {
+export function useWorkspaceDraft(target: WorkspaceDraftTarget) {
   const controller = useWorkspaceDraftController();
-  const target = useMemo<DraftTarget>(() => ({ conversationId, newIn }), [conversationId, newIn]);
   const draft = controller.draftFor(target);
-  const { moveDraft } = controller;
-  useEffect(() => {
-    // What was typed before the workspace was known is this workspace's from now on.
-    if (newIn !== undefined) {
-      moveDraft(
-        { conversationId: undefined, newIn: undefined },
-        { conversationId: undefined, newIn }
-      );
-    }
-  }, [moveDraft, newIn]);
   const setDraft = useCallback(
     (value: string) => {
       controller.setDraft(target, value);
     },
-    [controller, target]
+    [controller, target.conversationId]
   );
   const clearDraft = useCallback(() => {
     controller.clearDraft(target);
-  }, [controller, target]);
+  }, [controller, target.conversationId]);
 
-  return useMemo(() => ({ draft, setDraft, clearDraft }), [clearDraft, draft, setDraft]);
+  return useMemo(
+    () => ({
+      draft,
+      setDraft,
+      clearDraft
+    }),
+    [clearDraft, draft, setDraft]
+  );
 }

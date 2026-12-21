@@ -36,8 +36,9 @@ import {
 } from "../conversation/conversation-subject";
 import { refusedRequest } from "../conversation/subject-run";
 import { readCompatibleMessageRunId } from "./assistant-message-compat";
+import { useWorkspaceStay } from "../workspace/workspace-stay";
 import { useTranslation } from "../../shared/i18n";
-import { apiErrorMessage, createDraftKey } from "../../shared/workspace-utils";
+import { apiErrorMessage } from "../../shared/workspace-utils";
 import { useAutoOpenPageSurface } from "../../studio/pages/page-card";
 import { useOpenConversationFile } from "../files/conversation-file-presentation";
 import {
@@ -58,6 +59,7 @@ import {
 import { QueuedSendBridge } from "./queued-send-bridge";
 
 export function AssistantRuntimePanel({ chat }: { chat: SelectedChatModel }) {
+  const stay = useWorkspaceStay();
   const { activeRun, completedRunProjections, messages, selectedConversationId } = chat;
   const viewerId = chat.followUpSource.currentUserId;
   const runOwner = activeRun?.run.ownerUserId;
@@ -91,7 +93,7 @@ export function AssistantRuntimePanel({ chat }: { chat: SelectedChatModel }) {
       createMessageSnapshotKey(messages ?? [], activeRun, completedRunProjections, privateParts),
     [activeRun, completedRunProjections, messages, privateParts]
   );
-  const runtimeKey = selectedConversationId ?? "new";
+  const runtimeKey = selectedConversationId ?? stay.key;
   // Outlives the keyed pane so the composer can settle from its start page position.
   const startComposerRef = useRef<StartComposerPosition | undefined>(undefined);
 
@@ -200,6 +202,7 @@ function AssistantRuntimePane({
     () => agentChangeLines(chat.messages ?? [], chat.runAgents),
     [chat.messages, chat.runAgents]
   );
+  const stay = useWorkspaceStay();
   const activeRef = useRef(true);
   const rootSubmitPendingRef = useRef(false);
   const [optimisticPending, setOptimisticPending] = useState(false);
@@ -340,6 +343,8 @@ function AssistantRuntimePane({
         .then((response) => {
           newConversationKeys.answered(idempotencyKey);
           if (!activeRef.current) {
+            // The person went to another workspace: the text sent is no draft of this one now.
+            if (stay.isOver()) onMessageSubmitted(response.conversation.id);
             return;
           }
           // The conversation this start page began is the one whose composer settles from it.
@@ -389,7 +394,8 @@ function AssistantRuntimePane({
       setRootSubmitPendingIfActive,
       startComposerRef,
       startProjectId,
-      startsPrivate
+      startsPrivate,
+      stay
     ]
   );
 
@@ -606,10 +612,7 @@ function AssistantRuntimePane({
           <FollowUpQueueProvider value={followUpQueue}>
             <AgentOpensProvider value={agentOpens}>
               <DraftBridge
-                draftKey={createDraftKey({
-                  conversationId: selectedConversationId,
-                  newIn: collaborationWorkspaceId
-                })}
+                draftKey={selectedConversationId ?? "new"}
                 draft={draft}
                 onDraftChange={onDraftChange}
               />
@@ -862,14 +865,18 @@ function DraftBridge({
   const restoredDraftKeyRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (restoredDraftKeyRef.current !== draftKey) {
-      // The composer still holds the text of the draft before: it is replaced, not kept as this one.
-      restoredDraftKeyRef.current = draftKey;
-      composer.setText(draft);
-    } else if (currentText !== draft) {
+    if (restoredDraftKeyRef.current === draftKey) {
+      return;
+    }
+    restoredDraftKeyRef.current = draftKey;
+    composer.setText(draft);
+  }, [composer, draft, draftKey]);
+
+  useEffect(() => {
+    if (currentText !== draft) {
       onDraftChange(currentText);
     }
-  }, [composer, currentText, draft, draftKey, onDraftChange]);
+  }, [currentText, draft, onDraftChange]);
 
   return null;
 }

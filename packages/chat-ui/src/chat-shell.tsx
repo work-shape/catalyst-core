@@ -61,6 +61,10 @@ export interface ChatShellProps {
    * in its `motion`. Without it the shell plays the movement itself.
    */
   viewTransitions?: boolean;
+  /**
+   * Told every move to another page. The host owns its navigation, also without a router: the
+   * shell does not ask about unsaved changes on the page before it. `renderStandaloneChatApp` does.
+   */
   onRouteChange?: (route: WorkspaceRoute, options?: WorkspaceRouteChangeOptions) => void;
 }
 

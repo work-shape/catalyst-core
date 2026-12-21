@@ -19,25 +19,6 @@ const SURFACE_WIDTH_STORAGE_PREFIX = "vivd-catalyst:surface-width";
 
 export type ResourcesPanelPreference = "open" | "closed";
 
-/** The key of a new conversation's draft while the open workspace is not known. */
-export const UNPLACED_DRAFT_KEY = "new";
-
-/** What a draft belongs to: a conversation, or the new one of a workspace. */
-export type DraftTarget =
-  | { conversationId: string }
-  | {
-      conversationId: string | undefined;
-      /** The workspace a new conversation starts in; absent while it is not known. */
-      newIn: string | undefined;
-    };
-
-export function createDraftKey(target: DraftTarget): string {
-  if (target.conversationId !== undefined) return target.conversationId;
-  return "newIn" in target && target.newIn !== undefined
-    ? `${UNPLACED_DRAFT_KEY}:${target.newIn}`
-    : UNPLACED_DRAFT_KEY;
-}
-
 export function apiErrorStatus(error: unknown): number | undefined {
   if (!error || typeof error !== "object" || Array.isArray(error) || !("status" in error)) {
     return undefined;

@@ -2,53 +2,54 @@ import { forgetWhenSessionEnds } from "../../shared/shell-session";
 
 /**
  * The conversation the dock held last, kept in this browser: the page head's "Chat" brings it
- * back after a reload, as it does after a close. Only its id and the workspace it was beside
- * are kept, never what was said.
+ * back after a reload, as it does after a close. Only its id and its workspace are kept, as one
+ * value, never what was said.
  */
 const DOCK_LAST_STORAGE_KEY = "vivd-catalyst:dock-last";
-const DOCK_LAST_WORKSPACE_STORAGE_KEY = "vivd-catalyst:dock-last-workspace";
+
+/** A conversation and the workspace it belongs to. */
+export interface DockConversation {
+  conversationId: string;
+  workspaceId: string;
+}
 
 /** What this tab kept, for a browser that refuses storage. */
-let lastInTab: { conversationId?: string; workspaceId?: string } | undefined;
+let lastInTab: DockConversation | undefined;
 
 /** The conversation the dock held last in this browser, or nothing. */
-export function readLastDockConversation(): string | undefined {
-  return lastInTab ? lastInTab.conversationId : readStored(DOCK_LAST_STORAGE_KEY);
-}
-
-/** The workspace that conversation was beside, or nothing where that is not known. */
-export function readLastDockWorkspace(): string | undefined {
-  return lastInTab ? lastInTab.workspaceId : readStored(DOCK_LAST_WORKSPACE_STORAGE_KEY);
-}
-
-/** Keeps the conversation the dock holds, or forgets it with `undefined`. */
-export function storeLastDockConversation(
-  conversationId: string | undefined,
-  workspaceId?: string
-): void {
-  lastInTab = { conversationId, workspaceId };
-  writeStored(DOCK_LAST_STORAGE_KEY, conversationId);
-  writeStored(DOCK_LAST_WORKSPACE_STORAGE_KEY, workspaceId);
-}
-
-function readStored(key: string): string | undefined {
+export function readLastDockConversation(): DockConversation | undefined {
+  if (lastInTab) return lastInTab;
   try {
-    return window.localStorage.getItem(key) || undefined;
+    return parsed(window.localStorage.getItem(DOCK_LAST_STORAGE_KEY));
   } catch {
     return undefined;
   }
 }
 
-function writeStored(key: string, value: string | undefined): void {
+/** Keeps the conversation the dock holds, or forgets it with `undefined`. */
+export function storeLastDockConversation(last: DockConversation | undefined): void {
+  lastInTab = undefined;
   try {
-    if (value === undefined) {
-      window.localStorage.removeItem(key);
+    if (last === undefined) {
+      window.localStorage.removeItem(DOCK_LAST_STORAGE_KEY);
     } else {
-      window.localStorage.setItem(key, value);
+      window.localStorage.setItem(DOCK_LAST_STORAGE_KEY, JSON.stringify(last));
     }
   } catch {
     // A browser that refuses storage keeps it for this tab alone.
+    lastInTab = last;
   }
+}
+
+/** An entry that names no workspace, as earlier versions stored it, is no entry. */
+function parsed(stored: string | null): DockConversation | undefined {
+  const value: unknown = JSON.parse(stored ?? "null");
+  if (typeof value !== "object" || value === null) return undefined;
+  if (!("conversationId" in value) || !("workspaceId" in value)) return undefined;
+  const { conversationId, workspaceId } = value;
+  return typeof conversationId === "string" && typeof workspaceId === "string"
+    ? { conversationId, workspaceId }
+    : undefined;
 }
 
 // The conversation is the person's: the next person signed in starts without it.

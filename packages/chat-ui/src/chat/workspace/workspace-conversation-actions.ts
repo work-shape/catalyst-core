@@ -15,6 +15,7 @@ import type { useConversationListRefresh } from "./use-conversation-list-refresh
 import type { WorkspaceDock } from "./use-workspace-dock";
 import { isAbandonedDraftConversation } from "./workspace-chat-state";
 import type { useWorkspaceDraftController } from "./workspace-drafts";
+import type { WorkspaceStay } from "./workspace-stay";
 import type { useWorkspaceChromeState, useWorkspaceRouteState } from "./workspace-ui-state";
 
 /**
@@ -89,6 +90,8 @@ export type NewConversationPrivacy = "continued" | "workspace";
 interface WorkspaceConversationActionsInput {
   client: ApiClient;
   activeLocale: LocaleCode;
+  /** The stay these actions belong to: once it is over, none opens anything any more. */
+  stay: Pick<WorkspaceStay, "isOver">;
   routeState: ReturnType<typeof useWorkspaceRouteState>;
   dock: WorkspaceDock;
   docked: boolean;
@@ -117,6 +120,7 @@ interface WorkspaceConversationActionsInput {
 export function createWorkspaceConversationActions({
   client,
   activeLocale,
+  stay,
   routeState,
   dock,
   docked,
@@ -202,10 +206,10 @@ export function createWorkspaceConversationActions({
     id: string;
     collaborationWorkspaceId: string;
   }) {
-    draftController.moveDraft(
-      { conversationId: undefined, newIn: activeCollaborationWorkspaceId },
-      { conversationId: conversation.id }
-    );
+    draftController.moveDraft({
+      fromConversationId: undefined,
+      toConversationId: conversation.id
+    });
     showCreatedConversation(conversation, {
       replace: route.kind === "new-conversation"
     });
@@ -324,10 +328,10 @@ export function createWorkspaceConversationActions({
     ) {
       return;
     }
-    draftController.moveDraft(
-      { conversationId },
-      { conversationId: undefined, newIn: activeCollaborationWorkspaceId }
-    );
+    draftController.moveDraft({
+      fromConversationId: conversationId,
+      toConversationId: undefined
+    });
     if (docked) {
       dock.show(undefined, { replace: true });
       return;
@@ -346,10 +350,7 @@ export function createWorkspaceConversationActions({
       throw new Error("A private conversation belongs to a workspace");
     }
     if (prompt !== undefined) {
-      draftController.setDraft(
-        { conversationId: undefined, newIn: activeCollaborationWorkspaceId },
-        prompt
-      );
+      draftController.setDraft({ conversationId: undefined }, prompt);
     }
     goToActiveCollaborationWorkspaceChat();
     setPrivateStartIn(activeCollaborationWorkspaceId);
@@ -366,10 +367,7 @@ export function createWorkspaceConversationActions({
 
   /** The dock beside the open page, with a new conversation and this text in its composer. */
   function startDockedChat(prompt: string) {
-    draftController.setDraft(
-      { conversationId: undefined, newIn: activeCollaborationWorkspaceId },
-      prompt
-    );
+    draftController.setDraft({ conversationId: undefined }, prompt);
     dock.show(undefined);
     chrome.requestComposerFocus();
   }
@@ -415,6 +413,7 @@ export function createWorkspaceConversationActions({
     if (!draftController.draftFor(target)) {
       draftController.setDraft(target, text);
     }
+    if (stay.isOver()) return;
     if (conversationId && collaborationWorkspaceId) {
       // A conversation in another workspace is redirected to its canonical URL.
       routeState.showConversation(collaborationWorkspaceId, conversationId);

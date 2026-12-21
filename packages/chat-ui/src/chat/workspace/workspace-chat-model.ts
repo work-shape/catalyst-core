@@ -66,6 +66,7 @@ import {
   newConversationPrivacy
 } from "./workspace-conversation-actions";
 import { useWorkspaceDraft, useWorkspaceDraftController } from "./workspace-drafts";
+import { useWorkspaceStay } from "./workspace-stay";
 import { workspaceSendBlock } from "./workspace-send-block";
 import {
   useWorkspaceChromeState,
@@ -110,12 +111,22 @@ export function useWorkspaceChatModel({
   collaborationWorkspacesAvailable,
   areas: assembledAreas
 }: WorkspaceChatModelInput): WorkspaceChatModel {
-  const [notice, setNotice] = useState<string | undefined>();
+  const [notice, showNotice] = useState<string | undefined>();
+  // What the person began in a workspace they left says nothing in the next one.
+  const stay = useWorkspaceStay();
+  const setNotice = useMemo(() => stay.during(showNotice), [stay]);
   // The run whose notice the person answered by picking another model.
   const [answeredRunId, setAnsweredRunId] = useState<string | undefined>();
   const { apiBaseUrl, client, interfaceOutdated } = useWorkspaceApiClient();
   const routeState = useWorkspaceRouteState();
-  const chrome = useWorkspaceChromeState();
+  const chromeState = useWorkspaceChromeState();
+  const chrome = useMemo(
+    () => ({
+      ...chromeState,
+      requestComposerFocus: stay.during(chromeState.requestComposerFocus)
+    }),
+    [chromeState, stay]
+  );
   const preferences = useWorkspacePreferences();
   const conversationActivity = useWorkspaceConversationActivityState();
   const draftController = useWorkspaceDraftController();
@@ -137,7 +148,7 @@ export function useWorkspaceChatModel({
     configFailure,
     retryConfig,
     modelPreferenceQuery
-  } = useChatSession({ preferences, interfaceOutdated, onErrorMessage: setNotice });
+  } = useChatSession({ preferences, interfaceOutdated, onErrorMessage: showNotice });
   // The instance says which business areas exist: the page of any other is not found.
   const openAreas = useOpenBusinessAreasOf({
     areas: assembledAreas,
@@ -205,19 +216,26 @@ export function useWorkspaceChatModel({
   });
   const activeCollaborationWorkspaceId = collaborationWorkspace.activeCollaborationWorkspaceId;
   const areasKnown = assembledAreas && configQuery.data ? openAreas : undefined;
+  const loadedId = threadQuery.data?.conversation.id;
+  const loadedWorkspaceId = threadQuery.data?.conversation.collaborationWorkspaceId;
   useLayoutEffect(
-    () => tellDock({ activeWorkspaceId: activeCollaborationWorkspaceId, openAreas: areasKnown }),
-    [activeCollaborationWorkspaceId, areasKnown, tellDock]
+    () =>
+      tellDock({
+        activeWorkspaceId: activeCollaborationWorkspaceId,
+        openAreas: areasKnown,
+        loaded:
+          loadedId !== undefined && loadedWorkspaceId !== undefined
+            ? { conversationId: loadedId, workspaceId: loadedWorkspaceId }
+            : undefined
+      }),
+    [activeCollaborationWorkspaceId, areasKnown, loadedId, loadedWorkspaceId, tellDock]
   );
-  const activeDraft = useWorkspaceDraft(selectedConversationId, activeCollaborationWorkspaceId);
+  const activeDraft = useWorkspaceDraft({ conversationId: selectedConversationId });
   const { moveDraft } = draftController;
   const keepUnreadableDraft = useCallback(
     (conversationId: string) =>
-      moveDraft(
-        { conversationId },
-        { conversationId: undefined, newIn: activeCollaborationWorkspaceId }
-      ),
-    [activeCollaborationWorkspaceId, moveDraft]
+      moveDraft({ fromConversationId: conversationId, toConversationId: undefined }),
+    [moveDraft]
   );
   useUnreadableDockConversation({
     dock,
@@ -376,6 +394,7 @@ export function useWorkspaceChatModel({
   } = createWorkspaceConversationActions({
     client,
     activeLocale,
+    stay,
     routeState,
     dock,
     docked,
@@ -641,7 +660,9 @@ export function useWorkspaceChatModel({
       usageNotice,
       sessionRetrying: meQuery.isFetching,
       signingOut: signOutMutation.isPending,
-      signOut: () => void signOut(),
+      signOut: () => {
+        signOut().catch(() => undefined);
+      },
       openSettings: (page) => routeState.showSettings("you", page),
       invalidateCurrentUser: workspaceCache.invalidateCurrentUser,
       retryCurrentUser: () => void meQuery.refetch()
