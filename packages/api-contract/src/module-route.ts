@@ -1,3 +1,4 @@
+import type { OperationEffect } from "@work-shape/catalyst-asset-schemas";
 import { z } from "zod";
 import { API_VERSION_PREFIX, defineOperation, json } from "./operations/define-operation";
 
@@ -5,6 +6,7 @@ import { API_VERSION_PREFIX, defineOperation, json } from "./operations/define-o
 export interface ModuleRouteContract<Input = unknown, Output = unknown> {
   readonly module: string;
   readonly path: string;
+  readonly effect: OperationEffect;
   readonly input: z.ZodType<Input>;
   readonly output: z.ZodType<Output>;
 }
@@ -29,9 +31,9 @@ export function moduleRouteOperation<Output>(contract: ModuleRouteContract<unkno
     auth: "user",
     scope: "collaboration_workspace:read",
     requires: [],
-    effect: "changing",
-    rateClass: "write",
-    headers: { request: ["Idempotency-Key"] },
+    effect: contract.effect,
+    rateClass: contract.effect === "reading" ? "read" : "write",
+    headers: { request: contract.effect === "changing" ? ["Idempotency-Key"] : [] },
     body: z.object({ workspaceId: z.string().min(1), input: contract.input }),
     response: json(z.object({ output: contract.output })),
     errors: []

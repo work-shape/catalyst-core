@@ -4,19 +4,20 @@ import type { z } from "zod";
 import type { ResolvedChatServerOptions } from "../types";
 
 /**
- * A response outside its contract is always logged. Only a development instance refuses it:
- * the handler has already committed its work by now, and one stored value outside an enum
- * would otherwise fail a whole list for the people using an operated instance.
+ * A response outside its contract is always logged. Ordinary routes refuse it only in
+ * development, so one bad stored value cannot break a whole list in production. Module
+ * routes always return only the fields accepted by their schema.
  */
 export function checkResponse(
   options: Pick<ResolvedChatServerOptions, "config" | "logger">,
   operation: Operation,
   schema: z.ZodType,
-  result: unknown
-): void {
+  result: unknown,
+  mode: "default" | "strict" = "default"
+): unknown {
   const validated = schema.safeParse(result);
   if (validated.success) {
-    return;
+    return validated.data;
   }
   // Paths and codes only: the values are the payload the schema refused.
   options.logger.error(
@@ -29,7 +30,8 @@ export function checkResponse(
     },
     "Operation response does not match its schema"
   );
-  if (options.config.clientInstance.environment === "development") {
+  if (mode === "strict" || options.config.clientInstance.environment === "development") {
     throw new AppError("INTERNAL", `Operation '${operation.id}' returned an invalid response`);
   }
+  return result;
 }

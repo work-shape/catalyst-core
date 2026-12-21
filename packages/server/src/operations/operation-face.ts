@@ -115,6 +115,7 @@ export interface OperationFace {
       OperationCall,
       "operation" | "input" | "actor" | "workspaceId" | "correlationId" | "idempotencyKey"
     >,
+    routeEffect: OperationEffect,
     locale: LocaleCode
   ): ReturnType<ModuleRouteContext["runOperation"]>;
   /** Runs one call and answers as the outcome's class says. Returns the body to send. */
@@ -262,19 +263,18 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
   return {
     registry,
     register: createOperationRegistration(registry),
-    async callFromModule(call, locale) {
+    async callFromModule({ workspaceId, ...call }, routeEffect, locale) {
       const definition = await registry.resolve(call.operation);
       if (!definition) throw new AppError("NOT_FOUND", "Operation is not available");
+      if (routeEffect !== "changing" && definition.effect === "changing") {
+        throw new AppError("FORBIDDEN", "A reading module route cannot call a changing Operation");
+      }
       if (definition.scope) requireAuthScope(call.actor, definition.scope);
-      const { result, replayed, run } = await runOperation(
+      const { result } = await runOperation(
         { ...call, effect: definition.effect, origin: { kind: "user" } },
         deps,
-        { locale }
+        { locale, fallbackWorkspaceId: workspaceId }
       );
-      // The workspace of a module call is separate from the input the run compares on retry.
-      if (replayed && run.workspaceId !== call.workspaceId) {
-        throw new AppError("IDEMPOTENCY_KEY_REUSED", "This key was used for another call");
-      }
       return directResult(result);
     },
     async answer(operation, call, reply) {

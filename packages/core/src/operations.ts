@@ -159,6 +159,8 @@ export type OperationCallRuntime = Pick<
   | "firstPartyRun"
   | "historyCut"
 > & {
+  /** A module page supplies a workspace only for an Operation whose resource has none. */
+  fallbackWorkspaceId?: CollaborationWorkspaceId;
   /**
    * Set where the surface could not read the caller's input at all. The call then ends as an
    * invalid input with this text, after the surface's own check and before anything runs.

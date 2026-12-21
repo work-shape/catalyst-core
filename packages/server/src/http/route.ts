@@ -7,7 +7,7 @@ import {
 import { checkResponse } from "./check-response";
 import { answerRedirect } from "./redirect-answer";
 import { paginate, pageScope, storePage } from "./paging";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import {
   isRegisteredOperation,
@@ -19,6 +19,7 @@ import {
 import { hasExplicitCredentials } from "@work-shape/catalyst-auth";
 import {
   AppError,
+  IDEMPOTENCY_KEY_MAX_LENGTH,
   authContextFromUser,
   createPlatformId,
   hasAuthScope,
@@ -404,7 +405,8 @@ export function createRoute(
         const { caller, query, body, params, takesCredential } = await admit(
           operation,
           request,
-          reply
+          reply,
+          routeOptions
         );
         // One load per request: a grant revoked now refuses the next call.
         const access = caller.identity
@@ -455,9 +457,7 @@ export function createRoute(
         if (operation.response.kind === "json") {
           const { schema, unavailable } = operation.response;
           if (routeOptions.moduleRoute) {
-            const parsed = schema.safeParse(result);
-            if (!parsed.success) throw new AppError("INTERNAL", "Invalid module response");
-            return parsed.data;
+            return checkResponse(options, operation, schema, result, "strict");
           }
           if (unavailable && !schema.safeParse(result).success) {
             void reply.status(UNAVAILABLE_STATUS);
@@ -477,7 +477,12 @@ export function createRoute(
    * against the rate class, its credential's scope is checked, and its query and body are
    * parsed.
    */
-  async function admit(operation: Operation, request: FastifyRequest, reply: FastifyReply) {
+  async function admit(
+    operation: Operation,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    routeOptions?: PlainRouteOptions
+  ) {
     const correlationId = createCorrelationId(request);
     void reply.header("x-correlation-id", correlationId);
     // A public call is counted by its address before anything else runs, a call with a
@@ -491,6 +496,9 @@ export function createRoute(
     requireOperationModuleOn(options.modules, operation.id);
     if (caller.identity) {
       await requireWithinLimit(options, operation, { identity: caller.identity }, reply);
+    }
+    if (routeOptions?.moduleRoute && (!caller.user || !isPersonInOwnSession(caller.user))) {
+      throw new AppError("FORBIDDEN", "Module pages require a personal session");
     }
     if (caller.identity && operation.scope) {
       await requireOperationScope(options, caller.identity, operation);
@@ -513,14 +521,13 @@ export function createRoute(
   const face = createOperationFace(options);
   for (const binding of moduleRoutes) {
     if (!options.modules.isEnabled(binding.module)) continue;
+    const descriptor = moduleRouteOperation(binding);
     route(
-      moduleRouteOperation(binding),
+      descriptor,
       async ({ user, access, context, body, request }) => {
-        if (!isPersonInOwnSession(user)) {
-          throw new AppError("FORBIDDEN", "Module pages require a personal session");
-        }
         const workspaceId = asCollaborationWorkspaceId(body.workspaceId);
         const { userId } = await requireWorkspaceAccess(options, user, workspaceId);
+        const nextKey = moduleOperationKeys(descriptor, workspaceId, request);
         const output = await binding.handle(body.input, {
           userId,
           workspaceId,
@@ -533,8 +540,9 @@ export function createRoute(
                 actor: user,
                 workspaceId,
                 correlationId: context.correlationId,
-                idempotencyKey: readIdempotencyKey(request)
+                idempotencyKey: nextKey()
               },
+              descriptor.effect,
               resolveRequestLocale(options, request)
             )
         });
@@ -849,6 +857,23 @@ function readIdempotencyKey(request: FastifyRequest): string | undefined {
     throw new AppError("VALIDATION_FAILED", "A call takes one Idempotency-Key");
   }
   return key;
+}
+
+/** Every call gets the same position on retry, even when two writes have identical input. */
+function moduleOperationKeys(route: Operation, workspaceId: string, request: FastifyRequest) {
+  const key = route.effect === "changing" ? readIdempotencyKey(request) : undefined;
+  if (key === undefined) return () => undefined;
+  if (key.length === 0 || key.length > IDEMPOTENCY_KEY_MAX_LENGTH) {
+    throw new AppError(
+      "VALIDATION_FAILED",
+      `An Idempotency-Key has 1 to ${IDEMPOTENCY_KEY_MAX_LENGTH} characters`
+    );
+  }
+  const prefix = createHash("sha256")
+    .update(JSON.stringify([route.id, workspaceId, key]))
+    .digest("hex");
+  let ordinal = 0;
+  return () => `module:${prefix}:${ordinal++}`;
 }
 
 /** An operation that names rights authenticates a caller, so a missing answer is a wiring fault. */

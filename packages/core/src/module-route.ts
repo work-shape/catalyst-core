@@ -11,7 +11,10 @@ export interface ModuleRouteContext {
   readonly userId: UserId;
   readonly workspaceId: CollaborationWorkspaceId;
   readonly access: Pick<ActorAccess, "authorize" | "require">;
-  /** A refusal or failure throws. A call waiting for approval or completion returns its status. */
+  /**
+   * Choose names in server code, never from page input. Call in stable order across retries.
+   * A refusal or failure throws. A call waiting for approval or completion returns its status.
+   */
   runOperation(
     name: string,
     input: unknown
