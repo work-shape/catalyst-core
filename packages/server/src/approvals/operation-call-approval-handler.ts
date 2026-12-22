@@ -670,6 +670,7 @@ async function runFrozenCall(
       operation: run.operation,
       effect: run.effect,
       input: payload.input,
+      ...(payload.moduleCallBinding ? { moduleCallBinding: payload.moduleCallBinding } : {}),
       actor: await currentActor(options, run, payload),
       origin: run.origin,
       workspaceId: run.workspaceId,
@@ -828,17 +829,20 @@ async function currentActor(
   }
   // A call made for a personal key and approved by somebody acts as that key, as it is now:
   // narrowed to its scopes, and not at all once it is revoked or expired. One its person
-  // confirmed in their Inbox is asked again as their own click in the app (OP-4b).
+  // confirmed in their Inbox is normally asked as their own click (OP-4b). A direct module
+  // call remains bound to its key and workspace even when the owner confirms it.
   const delegated = run.actor.delegatedActor;
-  const key =
-    delegated?.kind === "api_key" && payload.mode !== "confirmation"
-      ? await usablePersonalApiKey(options.personalApiKeys, {
-          clientInstanceId,
-          keyId: delegated.id,
-          ownerUserId: user.id
-        })
-      : undefined;
-  if (delegated?.kind === "api_key" && payload.mode !== "confirmation" && !key) return undefined;
+  const keepKey =
+    delegated?.kind === "api_key" &&
+    (payload.moduleCallBinding !== undefined || payload.mode !== "confirmation");
+  const key = keepKey
+    ? await usablePersonalApiKey(options.personalApiKeys, {
+        clientInstanceId,
+        keyId: delegated.id,
+        ownerUserId: user.id
+      })
+    : undefined;
+  if (keepKey && !key) return undefined;
   return {
     id: user.id,
     externalUserId,

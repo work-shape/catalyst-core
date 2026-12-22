@@ -3,6 +3,17 @@ title: Catalog operations and Connections
 description: Call API catalog operations and manage Connections from the CLI.
 ---
 
+## Business module functions
+
+Select **Business module functions** when you create a personal key or confirm `catalyst login`. Existing keys need to be replaced to use this option. The key can only call functions you can use.
+
+```sh
+catalyst operation list --module orders --workspace team --json
+catalyst operation call orders.save --workspace team --from change.json
+```
+
+List first to see the names and JSON schemas. Omit `--workspace` for instance functions. Pass the function input directly with `--from`, use `-` for stdin, or omit it for `{}`. If a call is waiting, follow it with `catalyst operation show <run-id>`.
+
 ## Catalog operations and Connections
 
 `call` sends any operation in the CLI's API catalog through the same client and server checks. Input is a JSON object with the API client's `params`, `query` and `body` fields. Use `--from <file>` or `--from -` for stdin; without `--from`, it reads piped stdin or uses `{}` at a terminal. Output is JSON, with the exit codes above. A held call prints `status: pending_approval` and its run, and exits 3.

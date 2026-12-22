@@ -2,6 +2,7 @@ import {
   KNOWLEDGE_ADD_FILES_TOOL_NAME,
   isKnowledgeAddFilesOperation
 } from "./knowledge-add-files-tool";
+import { moduleOutput } from "./module-calls";
 import { recordedResult } from "./operation-recorded-result";
 import { retainedOutput } from "./operation-run-recording";
 import {
@@ -12,6 +13,7 @@ import {
   INTERRUPTED_RUN_ERROR,
   OPERATION_DENIAL_REASONS,
   PLATFORM_EVENT_ALLOW,
+  PERSONAL_API_KEY_MODULE_OPERATION_ACTION,
   connectionCallReasonOf,
   dataStoreRefusalOf,
   mailSendReasonOf,
@@ -122,6 +124,12 @@ export function isUseRightAction(action: string | undefined): action is UseRight
 export interface RunOperationDeps {
   clientInstanceId: ClientInstanceId;
   registry: OperationRegistry;
+  /** Only operations explicitly listed by the contributing capability's enabled module. */
+  moduleOperations?: ReadonlySet<string>;
+  requireModuleWorkspace?(
+    actor: AuthenticatedUser,
+    workspaceId: CollaborationWorkspaceId
+  ): Promise<void>;
   /** One active administrator the person can ask after a refused call. */
   instanceAdminName?(): Promise<string | undefined>;
   /** Resolves a declared resource to its retained asset identity and owner before authorization. */
@@ -512,8 +520,25 @@ export async function authorizeActor(
   context: Pick<RunContext, "definition" | "call" | "resource" | "resourceNotFound" | "runtime">,
   access: ActorAccess
 ): Promise<OperationAuthorization> {
-  const decision = await askActorsRight(context, access);
   const { definition, call, resource } = context;
+  if (call.moduleCallBinding) {
+    const exposure = definition.moduleCall;
+    const owner =
+      exposure?.scope === "workspace" && call.workspaceId
+        ? await exposure.workspaceOf(call.input, call.workspaceId)
+        : undefined;
+    if (
+      !exposure ||
+      context.resourceNotFound ||
+      (exposure.scope === "workspace" && !owner) ||
+      owner !== call.workspaceId ||
+      resource?.workspaceId !== owner ||
+      personalApiKeyLacksAction(call.actor, PERSONAL_API_KEY_MODULE_OPERATION_ACTION, resource)
+    ) {
+      return { allowed: false, reason: "no_grant" };
+    }
+  }
+  const decision = await askActorsRight(context, access);
   // A personal key names the action itself as well, narrowed to the resource it calls, where
   // the operation says so: a scope of the key that is wider than that action opens nothing.
   if (
@@ -733,7 +758,11 @@ export async function executeAdmitted(
           clientInstanceId: run.clientInstanceId,
           id: joinedRunId
         });
-        if (!joined || joined.operation !== definition.name)
+        if (
+          !joined ||
+          joined.operation !== definition.name ||
+          (call.moduleCallBinding && joined.inputHash !== run.inputHash)
+        )
           throw new AppError("INTERNAL", "The joined operation run is unavailable");
         const ended = await endRun(context, {
           status: "done",
@@ -744,7 +773,13 @@ export async function executeAdmitted(
         await context.emit("operation.completed", "after", { status: "success" });
         const result: OperationResult =
           joined.status === "done"
-            ? { status: "done", runId: joined.id, output: joined.output?.value }
+            ? {
+                status: "done",
+                runId: joined.id,
+                output: call.moduleCallBinding
+                  ? await moduleOutput(definition, joined.output?.value)
+                  : joined.output?.value
+              }
             : joined.status === "failed"
               ? {
                   status: "failed",
@@ -761,13 +796,21 @@ export async function executeAdmitted(
       // which an operation that finished its work at once has done already: the answer shows
       // the run as it stands.
       const current = await deps.runs.get({ clientInstanceId: run.clientInstanceId, id: run.id });
+      if (call.moduleCallBinding && current && current.status !== "running") {
+        const result = recordedResult(current, definition, false);
+        if (result.status === "done") result.output = await moduleOutput(definition, result.output);
+        return { result, run: current };
+      }
       return { result: { status: "running", runId: run.id }, run: current ?? run };
     }
     if (isToolOperationAnswer(answer) && answer.result.status !== "success") {
       return await endToolFailure(context, answer.result);
     }
     const tool = isToolOperationAnswer(answer) ? answer : undefined;
-    const answered: unknown = tool ? toolOutput(tool.result) : answer;
+    const raw = tool ? toolOutput(tool.result) : answer;
+    const answered = call.moduleCallBinding
+      ? await executing.wait(moduleOutput(definition, raw))
+      : raw;
     const output = context.runtime.captureOutput
       ? await executing.wait(context.runtime.captureOutput(answered))
       : answered;

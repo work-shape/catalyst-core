@@ -52,6 +52,9 @@ export const personalApiKeys = defineTranslations({
     "personalApiKeys.conversationStart": "Start chats and agent runs and read back their answers",
     "personalApiKeys.conversationStartCopies":
       "The agent's answers and files are copied to the computer that holds the key.",
+    "personalApiKeys.moduleOperationCall": "Business module functions",
+    "personalApiKeys.moduleOperationCallHint":
+      "Lets the key list business module functions and call them with the rights you hold, including functions that change data.",
     "personalApiKeys.workspace": "Limit to a workspace",
     "personalApiKeys.workspaceHint":
       "The key then reaches only what this workspace owns. Everywhere: wherever you hold the chosen rights.",
@@ -141,6 +144,9 @@ export const personalApiKeys = defineTranslations({
     "personalApiKeys.conversationStart": "Chats und Agentenläufe starten und ihre Antworten lesen",
     "personalApiKeys.conversationStartCopies":
       "Die Antworten und Dateien des Agenten werden auf den Computer kopiert, auf dem der Schlüssel liegt.",
+    "personalApiKeys.moduleOperationCall": "Funktionen von Fachmodulen",
+    "personalApiKeys.moduleOperationCallHint":
+      "Erlaubt dem Schlüssel, Funktionen von Fachmodulen aufzulisten und mit deinen Rechten aufzurufen, auch Funktionen, die Daten ändern.",
     "personalApiKeys.workspace": "Auf einen Arbeitsbereich begrenzen",
     "personalApiKeys.workspaceHint":
       "Der Schlüssel erreicht dann nur, was diesem Arbeitsbereich gehört. Überall: überall, wo du die gewählten Berechtigungen hast.",

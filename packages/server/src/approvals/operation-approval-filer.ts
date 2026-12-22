@@ -134,6 +134,7 @@ export function createOperationApprovalFiler(
         operation: run.operation,
         effect: run.effect,
         input,
+        ...(call.moduleCallBinding ? { moduleCallBinding: call.moduleCallBinding } : {}),
         ...(heldInput ? { heldInput } : {}),
         ...(runtime.modelRoutes
           ? { modelRoutes: runtime.modelRoutes.map(({ id, region }) => ({ id, region })) }

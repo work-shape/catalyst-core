@@ -277,9 +277,14 @@ export type PersonalApiKeyAccountLevelAction =
  */
 export const PERSONAL_API_KEY_CONVERSATION_ACTION = "conversation.start" as const;
 
-/** What a key's scope may name: a right of the platform, the account level or conversations. */
+/** Only functions explicitly offered by a business module, optionally in one workspace. */
+export const PERSONAL_API_KEY_MODULE_OPERATION_ACTION = "module_operation.call" as const;
+
 export type PersonalApiKeyAction =
-  PlatformAction | PersonalApiKeyAccountLevelAction | typeof PERSONAL_API_KEY_CONVERSATION_ACTION;
+  | PlatformAction
+  | PersonalApiKeyAccountLevelAction
+  | typeof PERSONAL_API_KEY_CONVERSATION_ACTION
+  | typeof PERSONAL_API_KEY_MODULE_OPERATION_ACTION;
 
 /** Whether an action is of the account and workspaces level, which no grant gives. */
 export function isPersonalApiKeyAccountLevelAction(
@@ -290,11 +295,13 @@ export function isPersonalApiKeyAccountLevelAction(
 
 /**
  * Whether a key's action is one no grant gives, which a person may put on a key without
- * holding it as a right: the account and workspaces level and the conversations of a key.
+ * holding it as a right. Each call still checks the owner’s current rights.
  */
 export function isPersonalApiKeyGrantlessAction(action: string): boolean {
   return (
-    isPersonalApiKeyAccountLevelAction(action) || action === PERSONAL_API_KEY_CONVERSATION_ACTION
+    isPersonalApiKeyAccountLevelAction(action) ||
+    action === PERSONAL_API_KEY_CONVERSATION_ACTION ||
+    action === PERSONAL_API_KEY_MODULE_OPERATION_ACTION
   );
 }
 
@@ -314,7 +321,8 @@ export const PERSONAL_API_KEY_ACTIONS: readonly PersonalApiKeyAction[] = [
         PERSONAL_API_KEY_USE_ACTIONS.some((use) => use === action))
   ),
   ...PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS,
-  PERSONAL_API_KEY_CONVERSATION_ACTION
+  PERSONAL_API_KEY_CONVERSATION_ACTION,
+  PERSONAL_API_KEY_MODULE_OPERATION_ACTION
 ];
 
 /** What a key's workspace and asset are compared with: the resource of a check. */
@@ -365,8 +373,12 @@ export function parsePersonalApiKeyScope(scope: string): PersonalApiKeyScope | u
   const assetName = slash === -1 ? undefined : resource.slice(slash + 1);
   if (!SCOPE_WORKSPACE_PATTERN.test(workspaceId)) return undefined;
   if (assetName === undefined) return { action: known, workspaceId };
-  // A workspace is the narrowest the workspaces level goes: it names no asset.
-  if (known === PERSONAL_API_KEY_WORKSPACES_ACTION) return undefined;
+  // Workspace management and module functions cannot be limited to a single asset.
+  if (
+    known === PERSONAL_API_KEY_WORKSPACES_ACTION ||
+    known === PERSONAL_API_KEY_MODULE_OPERATION_ACTION
+  )
+    return undefined;
   return SCOPE_ASSET_PATTERN.test(assetName)
     ? { action: known, workspaceId, assetName }
     : undefined;
@@ -508,6 +520,7 @@ export function operationScopesOfPersonalApiKey(
     if (action === PERSONAL_API_KEY_WORKFLOW_USE_ACTION) granted.add("workflow_runs:use");
     if (action === PERSONAL_API_KEY_ACCOUNT_ACTION) granted.add("account:manage");
     if (action === PERSONAL_API_KEY_WORKSPACES_ACTION) granted.add("workspaces:manage");
+    if (action === PERSONAL_API_KEY_MODULE_OPERATION_ACTION) granted.add("module_operations:call");
     if (action === PERSONAL_API_KEY_CONVERSATION_ACTION) granted.add("conversation_runs:start");
   }
   return [...granted];

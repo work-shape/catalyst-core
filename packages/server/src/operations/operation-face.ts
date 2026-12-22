@@ -31,7 +31,7 @@ import {
   type PolicyValue,
   type StorePage
 } from "@work-shape/catalyst-core";
-import { runOperation } from "@work-shape/catalyst-tool-execution";
+import { hiddenModuleOperation, runOperation } from "@work-shape/catalyst-tool-execution";
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
 import { checkResponse } from "../http/check-response";
@@ -134,6 +134,7 @@ export interface OperationFace {
        * a family of operations that exist per resource. Without it the descriptor's own.
        */
       runs?: string;
+      moduleCall?: Pick<OperationCall, "moduleCallBinding" | "workspaceId">;
       /** The effect of that operation, where it is not the descriptor's own. */
       effect?: OperationEffect;
       /**
@@ -283,6 +284,7 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
       const outcome = await runOperation(
         {
           operation: name,
+          ...call.moduleCall,
           effect: call.effect ?? operation.effect,
           input: call.input,
           actor: call.identity,
@@ -299,12 +301,27 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
           ...(call.upload ? { upload: call.upload } : {})
         }
       ).catch((error: unknown) => {
+        if (
+          call.moduleCall &&
+          isAppError(error) &&
+          (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+        )
+          throw hiddenModuleOperation();
         // A repeated call that cannot be answered still names the run that holds its key.
         const run = isAppError(error) ? runReferenceSchema.safeParse(error.details) : undefined;
         if (run?.success) void reply.header("operation-run-id", run.data.operationRunId);
         throw error;
       });
       const { result, run } = outcome;
+      // Hide record denials before exposing any run or replay headers. Policy and
+      // guardrail decisions after admission retain the ordinary response.
+      if (
+        call.moduleCall &&
+        ((result.status === "denied" && result.reason.kind === "forbidden") ||
+          (result.status === "failed" &&
+            (result.error.code === "NOT_FOUND" || result.error.code === "FORBIDDEN")))
+      )
+        throw hiddenModuleOperation();
       if (!outcome.unrecorded) void reply.header("operation-run-id", run.id);
       if (outcome.replayed) void reply.header("idempotent-replayed", "true");
       // A draft's call answers where it went beside what it answered.
@@ -339,6 +356,10 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
           ) {
             checkResponse(options, operation, operation.response.schema, result.output);
           }
+          // A string sent directly by Fastify is plain text. The module contract is JSON
+          // for every output, including strings and null.
+          if (call.moduleCall)
+            return reply.type("application/json").send(JSON.stringify(result.output));
           return result.output;
         case "pending_approval":
         // The operation's work goes on after the call: the run says when it ended.

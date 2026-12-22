@@ -5,6 +5,7 @@ import {
   PERSONAL_API_KEY_ACCOUNT_LEVEL_ACTIONS,
   PERSONAL_API_KEY_CONVERSATION_ACTION,
   PERSONAL_API_KEY_INSPECT_ACTIONS,
+  PERSONAL_API_KEY_MODULE_OPERATION_ACTION,
   PERSONAL_API_KEY_WORKSPACES_ACTION
 } from "@work-shape/catalyst-core";
 
@@ -123,6 +124,16 @@ export function personalKeyConversationOffer(context: PlatformContext | undefine
   return context === undefined ? [] : [PERSONAL_API_KEY_CONVERSATION_ACTION];
 }
 
+/**
+ * The functions of business modules a new key may carry: `module_operation.call`, listing a
+ * module's functions and calling them, writes included, with the rights the person holds. No
+ * grant gives it, so every person is offered it; it is never ticked in advance, also not for a
+ * connect code's key. A workspace narrows it, an asset does not.
+ */
+export function personalKeyModuleOperationOffer(context: PlatformContext | undefined): string[] {
+  return context === undefined ? [] : [PERSONAL_API_KEY_MODULE_OPERATION_ACTION];
+}
+
 /** A workspace a key can be limited to, with what the person holds there. */
 export interface PersonalKeyWorkspace {
   id: string;
@@ -182,6 +193,7 @@ export function personalKeyActionsKeptIn(
     instanceActions: readonly string[];
     accountActions: readonly string[];
     conversationActions?: readonly string[];
+    moduleOperationActions?: readonly string[];
   },
   workspaceId: string
 ): string[] {
@@ -191,6 +203,7 @@ export function personalKeyActionsKeptIn(
     ...place.useActions,
     ...(workspaceId ? [] : offer.instanceActions),
     ...(workspaceId ? [] : (offer.conversationActions ?? [])),
+    ...(offer.moduleOperationActions ?? []),
     ...offer.accountActions.filter(
       (action) => !workspaceId || action !== PERSONAL_API_KEY_ACCOUNT_ACTION
     )
@@ -233,8 +246,8 @@ export interface PersonalKeyLimit {
 /**
  * The actions a key limited this way carries: a key limited to a workspace leaves out the
  * instance level and the person's account, so narrowing a key never hands it a right of the
- * whole instance or the account; one limited to an asset leaves out the workspaces level too,
- * whose narrowest limit is a workspace.
+ * whole instance or the account; one limited to an asset leaves out the workspaces level and
+ * the functions of business modules too, whose narrowest limit is a workspace.
  */
 function actionsWithin(actions: readonly string[], limit: PersonalKeyLimit): string[] {
   if (!limit.workspaceId.trim()) return [...actions];
@@ -243,7 +256,15 @@ function actionsWithin(actions: readonly string[], limit: PersonalKeyLimit): str
       !isPersonalKeyInstanceAction(action) &&
       action !== PERSONAL_API_KEY_ACCOUNT_ACTION &&
       action !== PERSONAL_API_KEY_CONVERSATION_ACTION &&
-      (action !== PERSONAL_API_KEY_WORKSPACES_ACTION || !limit.assetName.trim())
+      !(isPersonalKeyWorkspaceOnlyAction(action) && limit.assetName.trim())
+  );
+}
+
+/** Whether an action is limited at most to a workspace, never to one asset of it. */
+export function isPersonalKeyWorkspaceOnlyAction(action: string): boolean {
+  return (
+    action === PERSONAL_API_KEY_WORKSPACES_ACTION ||
+    action === PERSONAL_API_KEY_MODULE_OPERATION_ACTION
   );
 }
 

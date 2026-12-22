@@ -88,6 +88,59 @@ const operationRun = {
   createdAt: at,
   href: apiOperations["operations.get_run"].buildPath({ params: { runId: "run-1" } })
 };
+it("sends raw module input, follows the actual waiting state and gives a way back from a hidden target", async () => {
+  const operation = "orders.save";
+  const list = await run(
+    ["operation", "list", "--module", "orders", "--workspace", "team", "--json"],
+    {
+      fetchImpl: apiFetch(async (request) => {
+        const url = new URL(request.url);
+        expect(url.pathname).toBe(apiOperations["operations.list_module"].path);
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+          module: "orders",
+          workspaceId: "team"
+        });
+        return Response.json({ operations: [] });
+      })
+    }
+  );
+  expect(list.code, list.err).toBe(0);
+  expect(JSON.parse(list.out)).toEqual({ operations: [] });
+  const args = ["operation", "call", operation, "--workspace", "team"];
+  const waiting = await run([...args, "--from", "-", "--json"], {
+    stdin: Readable.from(['{"id":"one"}']),
+    fetchImpl: apiFetch(async (request) => {
+      expect(new URL(request.url).pathname).toBe(apiOperations["operations.call_module"].path);
+      expect(request.headers.get("idempotency-key")).toBeTruthy();
+      expect(await request.json()).toEqual({
+        name: operation,
+        workspaceId: "team",
+        input: { id: "one" }
+      });
+      return Response.json(
+        { ...operationRun, operation, status: "pending_confirmation" },
+        { status: 202 }
+      );
+    })
+  });
+  expect(waiting.code, waiting.err).toBe(3);
+  expect(JSON.parse(waiting.out)).toMatchObject({
+    status: "pending_confirmation",
+    follow: "catalyst operation show run-1"
+  });
+  const hidden = await run(args, {
+    fetchImpl: apiFetch(async (request) => {
+      expect(await request.json()).toMatchObject({ input: {} });
+      return Response.json(
+        { error: { code: "NOT_FOUND", message: "Not available", correlationId: "one" } },
+        { status: 404 }
+      );
+    })
+  });
+  expect(hidden.code).toBe(1);
+  expect(hidden.err).toContain("catalyst operation list");
+});
+
 const job = {
   id: "job-1",
   kind: "knowledge.sync",
