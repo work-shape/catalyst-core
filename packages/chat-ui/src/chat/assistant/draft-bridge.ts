@@ -32,5 +32,7 @@ export function draftBridgeStep(
   if (seen.ends !== ends && text === seen.draft) return showing("");
   if (draft !== seen.draft && text === seen.draft && draft !== seen.kept) return showing(draft);
   if (text !== draft) return { step: { keep: text }, seen: { draftKey, draft, ends, kept: text } };
-  return { step: undefined, seen: { draftKey, draft, ends, kept: seen.kept } };
+  // Once the draft holds it, the write has arrived: a text equal to it later is from elsewhere.
+  const kept = draft === seen.kept ? undefined : seen.kept;
+  return { step: undefined, seen: { draftKey, draft, ends, kept } };
 }

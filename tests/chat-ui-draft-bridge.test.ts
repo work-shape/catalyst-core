@@ -81,6 +81,18 @@ describe("the composer and its draft", () => {
     ).toEqual([{ keep: "Frage" }, undefined, { keep: "" }, undefined, { show: "Frage" }]);
   });
 
+  it("show a text from elsewhere equal to one the draft took long before", () => {
+    expect(
+      walk(
+        { draft: "", text: "" },
+        { draft: "", text: "Frage" },
+        { draft: "Frage", text: "Frage" },
+        { draft: "", text: "" },
+        { draft: "Frage", text: "" }
+      ).slice(1)
+    ).toEqual([{ keep: "Frage" }, undefined, undefined, { show: "Frage" }]);
+  });
+
   it("show the draft of another conversation as it opens", () => {
     expect(
       walk({ draft: "", text: "" }, { draftKey: "conv_2", draft: "Entwurf", text: "" }).at(-1)
