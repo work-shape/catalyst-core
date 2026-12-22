@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState
+} from "react";
 import type { Read } from "./read-view";
 
 type ReadKey = readonly (string | number | boolean | null | undefined)[];
@@ -9,6 +17,11 @@ const sameKey = (one: ReadKey, other: ReadKey) =>
 /** What was answered last, and for which key. */
 type Answer<T> = { key: ReadKey } & ({ failed: true } | { failed: false; data: T });
 
+const ReadAgainContext = createContext(0);
+
+/** Every `useRead` below it reads again when `value` changes. The shell sets it for a page. */
+export const ReadAgainProvider = ReadAgainContext.Provider;
+
 /**
  * Reads what a screen shows, for `ReadView`, where the screen has no data library of its own.
  * It reads when it first shows and again whenever `key` changes, so `key` names everything `load`
@@ -16,7 +29,8 @@ type Answer<T> = { key: ReadKey } & ({ failed: true } | { failed: false; data: T
  * shows under another, however late it arrives. The signal ends a read nobody waits for any more.
  *
  * The second value reads again, such as after a change. What was read stays in sight meanwhile,
- * and a failure takes its place.
+ * and a failure takes its place. On a page of a business area it also reads again by itself
+ * after an agent in the chat beside it called a changing function of the area's Module.
  */
 export function useRead<T>(
   key: ReadKey,
@@ -26,6 +40,7 @@ export function useRead<T>(
   const [current, setCurrent] = useState(key);
   if (!sameKey(current, key)) setCurrent(key);
   const [attempt, setAttempt] = useState(0);
+  const again = useContext(ReadAgainContext);
   const [answer, setAnswer] = useState<Answer<T>>();
   const start = useEffectEvent(load);
   useEffect(() => {
@@ -39,7 +54,7 @@ export function useRead<T>(
       () => settle({ key: current, failed: true })
     );
     return () => stop.abort();
-  }, [current, attempt]);
+  }, [current, attempt, again]);
   const reload = useCallback(() => {
     setAnswer((last) => (last?.failed ? undefined : last));
     setAttempt((count) => count + 1);

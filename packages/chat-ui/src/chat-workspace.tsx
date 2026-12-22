@@ -1476,6 +1476,10 @@ function ChatWorkspaceContent({
                                                       : undefined
                                                   }
                                                   onOpenRoute={model.route.showRoute}
+                                                  modules={model.config.config.modules}
+                                                  runParts={
+                                                    model.selectedChat.activeRun?.projection.parts
+                                                  }
                                                 />
                                               ) : null}
                                             </ControlPlaneRoutes>

@@ -124,6 +124,7 @@ export function WorkItem({ client, params, workspace }: AreaPageProps) {
 
 - The first argument is the key. Name everything the read depends on, such as the workspace, the record and the filters. The page stays open when the person changes the workspace, so `workspace.id` belongs in it. A new key reads again, and what was read for the old one never shows under it.
 - `reload` reads again, for example after a change. The old data stays in sight until the answer arrives.
+- The page also reads again by itself after an agent in the chat beside it called a changing function of your Module. This works for every `useRead` on the page and needs no code. It does not cover a change by a subagent, by another person or in another window.
 - `close` leaves out what a real page shows when a call fails or waits. Catch the error, and check `status` where your instance asks for an approval.
 
 Both are optional. If your team has a data library of its own, call `client` from there.
