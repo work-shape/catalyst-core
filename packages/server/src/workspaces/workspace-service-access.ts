@@ -3,7 +3,7 @@ import { type WorkspaceAccess } from "./workspace-access";
 import { type WorkspaceRoleNeeded } from "./workspace-service-types";
 
 export const CANNOT_ADD_MEMBER_MESSAGE =
-  "This user cannot be added. Invitations for people without an eligible account are not available yet.";
+  "This person can't be added. Check the email address and make sure the person has an active account. Ask them to sign in once, then try again.";
 
 /**
  * The one place a role is held against what an operation asks: the sentence a caller whose
