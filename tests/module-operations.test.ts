@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { apiOperations } from "@work-shape/catalyst-api-contract";
-import { createApiClient } from "@work-shape/catalyst-api-client";
+import { completedOutput, createApiClient } from "@work-shape/catalyst-api-client";
 import { runCli } from "@work-shape/catalyst-cli";
 import {
   AppError,
@@ -646,6 +646,29 @@ it("runs the same write once per page or CLI call and checks access again on rep
     expect(await post("key", name, input, workspaceId, retry)).toEqual(hidden);
     expect(await post("key")).toEqual(hidden);
     expect(execute).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("gives a page the typed output of its Operation, or the call that waits", async () => {
+  const { client, deps, runtime } = await fixture();
+  const save = {
+    name,
+    input: z.object({ id: z.string() }),
+    output: z.object({ saved: z.boolean() })
+  };
+  try {
+    const saved = await client.callModuleOperation(save, { workspaceId, input });
+    expect(completedOutput(saved).saved).toBe(true);
+    await expect(
+      client.callModuleOperation({ ...save, output: z.string() }, { workspaceId, input })
+    ).rejects.toThrow("does not match the contract");
+
+    deps.policy.centralSettings = () => [{ operation: name, value: "approval" }];
+    const held = await client.callModuleOperation(save, { workspaceId, input });
+    expect(held).toMatchObject({ status: "pending_approval", run: { operation: name } });
+    expect(() => completedOutput(held)).toThrow("waits for an approval");
   } finally {
     await runtime.close();
   }

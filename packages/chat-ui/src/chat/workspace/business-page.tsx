@@ -1,6 +1,7 @@
 import { Button, EmptyState, Spinner } from "@work-shape/catalyst-ui";
 import type { AreaPageProps, BusinessArea } from "@work-shape/catalyst-frame";
 import { Component, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
+import { useInstance } from "../../shared/api/instance";
 import { AreaFrame, useAreaTitleFocus } from "../../shared/area-frame";
 import { useOpenBusinessAreas } from "../../shared/business-areas";
 import { useTranslation } from "../../shared/i18n";
@@ -70,6 +71,7 @@ function PageHost({
   workspace: AreaPageProps["workspace"];
 }) {
   const { locale } = useTranslation();
+  const { client } = useInstance();
   const areas = useOpenBusinessAreas();
   const areaRef = useAreaTitleFocus(true);
   const [unsaved, setUnsavedState] = useState(false);
@@ -105,6 +107,7 @@ function PageHost({
         user={user}
         workspace={workspace}
         locale={locale}
+        client={client}
         params={route.params}
         openPage={openPage}
         linkTo={linkTo}

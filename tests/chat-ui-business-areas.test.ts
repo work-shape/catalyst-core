@@ -3,18 +3,23 @@
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type {
   ConversationThreadSnapshot,
   StartConversationRunResponse
 } from "@work-shape/catalyst-api-client";
-import { apiOperations, safeConfigSchema } from "@work-shape/catalyst-api-contract";
+import {
+  apiOperations,
+  moduleRoutePath,
+  safeConfigSchema
+} from "@work-shape/catalyst-api-contract";
 import { defineCapability } from "@work-shape/catalyst-capability-sdk";
 import { ChatShell, type ChatShellProps } from "@work-shape/catalyst-chat-ui/shell";
 import { resolveInstanceModules } from "@work-shape/catalyst-client-assembly";
 import { createSafeConfigView } from "@work-shape/catalyst-config-schema";
 import { defineModule, ownModuleName } from "@work-shape/catalyst-core";
 import { createAreaRegistry, defineArea, type AreaPageProps } from "@work-shape/catalyst-frame";
-import { PageHeader } from "@work-shape/catalyst-ui";
+import { PageHeader, useRead } from "@work-shape/catalyst-ui";
 import { platformContext } from "./chat-ui-build-fixtures";
 import { personalWorkspace, settingsUser, sharedWorkspace } from "./chat-ui-settings-fixtures";
 import { CONDITION_WAIT_MS, required } from "./support/assertions";
@@ -35,6 +40,14 @@ import { createTestConfig } from "./support/fixtures";
 const home = `/w/${personalWorkspace().id}`;
 const team = `/w/${sharedWorkspace({}).id}`;
 
+const orderState = {
+  module: "orders",
+  path: "state",
+  effect: "reading",
+  input: z.object({ id: z.string() }),
+  output: z.object({ state: z.string() })
+} as const;
+
 function Orders({ linkTo }: AreaPageProps) {
   return createElement(
     "div",
@@ -44,9 +57,13 @@ function Orders({ linkTo }: AreaPageProps) {
   );
 }
 
-function Order({ params, workspace }: AreaPageProps) {
-  if (params.id === "broken") throw new Error("This order breaks its page");
-  return createElement(PageHeader, { title: `Order ${params.id} in ${workspace.name}` });
+function Order({ params, workspace, client }: AreaPageProps) {
+  const { id = "" } = params;
+  if (id === "broken") throw new Error("This order breaks its page");
+  useRead([workspace.id, id], (signal) =>
+    client.callModuleRoute(orderState, { workspaceId: workspace.id, input: { id }, signal })
+  );
+  return createElement(PageHeader, { title: `Order ${id} in ${workspace.name}` });
 }
 
 const areas = createAreaRegistry([
@@ -671,6 +688,11 @@ describe("a client with an open area", () => {
     await click(railRow("Collapse sidebar"));
     await click(railRow("New chat"));
     expect(stripShown()).toBe(false);
+  });
+
+  it("gives a page the client of the session, to read from its Module", async () => {
+    const { requested } = await mountShell(`${home}/m/sales/orders/7`, { areas, orders: true });
+    expect(requested).toContain(`POST ${moduleRoutePath(orderState)}`);
   });
 
   it("keeps the record in another workspace and closes the dock", async () => {

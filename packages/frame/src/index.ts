@@ -1,3 +1,4 @@
+import type { ApiClient } from "@work-shape/catalyst-api-client";
 import type { ComponentType, MouseEvent } from "react";
 
 /** An area's name in every language of the interface. */
@@ -20,6 +21,11 @@ export interface AreaPageProps {
   /** The workspace the person looks from. A record of the instance is the same in each. */
   readonly workspace: { readonly id: string; readonly name: string };
   readonly locale: AreaLocale;
+  /**
+   * The shell's own client of the instance: the session of the person who looks, answers in their
+   * language, and requests that end when they sign out. A page may use its own data library.
+   */
+  readonly client: ApiClient;
   /** What the parameters of the page's path read, by name and decoded. */
   readonly params: Readonly<Record<string, string>>;
   /**
