@@ -425,6 +425,7 @@ export function useWorkspaceChatModel({
         ? {
             subject: threadQuery.data.conversation.subject,
             record: loadedRecord,
+            projectId: threadQuery.data.conversation.projectId,
             collaborationWorkspaceId: threadQuery.data.conversation.collaborationWorkspaceId
           }
         : undefined,
@@ -924,6 +925,7 @@ export function useWorkspaceChatModel({
         loading: collaborationWorkspace.loading,
         loadFailed: collaborationWorkspace.loadFailed,
         workspacesListed: collaborationWorkspace.collaborationWorkspaces.length > 0,
+        projectUnread: projectStart.unread,
         locale: activeLocale,
         usageLimitReason,
         noModelForPersonalData: picks.noModelAllowed

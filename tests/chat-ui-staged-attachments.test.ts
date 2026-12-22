@@ -233,6 +233,9 @@ describe("files attached before the first message", () => {
         "upload files of conv_files",
         "list files of conv_files"
       ]);
+      // They are the draft's until the instance took its message.
+      expect(page.controller()?.visibleUploadingAttachments).toHaveLength(1);
+      await page.submitted("conv_files");
       expect(page.controller()?.visibleUploadingAttachments).toEqual([]);
       expect(page.shown).not.toHaveBeenCalled();
     } finally {
@@ -303,6 +306,7 @@ describe("files attached before the first message", () => {
         "upload files of conv_files",
         "list files of conv_files"
       ]);
+      await page.submitted("conv_files");
       expect(page.controller()?.visibleUploadingAttachments).toEqual([]);
     } finally {
       await page.unmount();
@@ -459,8 +463,8 @@ describe("files attached before the first message", () => {
     try {
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       expect(await page.send()).toBe("conv_files");
-      // The message's start failed; the files are in the conversation, the composer is empty.
-      expect(page.controller()?.visibleUploadingAttachments).toEqual([]);
+      // The message's start failed: its file still shows, and is not uploaded again.
+      expect(page.controller()?.visibleUploadingAttachments).toMatchObject([{ status: "staged" }]);
       // Another conversation's message says nothing about this one.
       await page.submitted("conv_other");
       expect(await page.send()).toBe("conv_files");
@@ -501,7 +505,6 @@ describe("files attached before the first message", () => {
       // the server answers the conversation the first send made, under the draft's key.
       await page.openWorkspace("cw_personal", "conv_elsewhere");
       await page.openWorkspace("cw_personal");
-      await act(async () => page.controller()?.onFilesSelected([pdf()]));
       let again: string | undefined;
       await act(async () => {
         again = await page.controller()?.sendStagedFiles("idem-draft");
@@ -513,15 +516,17 @@ describe("files attached before the first message", () => {
     }
   });
 
-  it("let their conversation go once the start page is left for a conversation", async () => {
-    // A message that started after its page was gone is never acknowledged on the start page.
+  it("go to a conversation of their own once the start page was left for the one made", async () => {
+    // What the person did there is not known here: another message does not follow into it.
     const page = await startPage();
     try {
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       expect(await page.send()).toBe("conv_files");
       await page.openWorkspace("cw_personal", "conv_files");
       await page.openWorkspace("cw_personal");
-      expect(await page.send()).toBeUndefined();
+      await page.send();
+      expect(page.calls.filter((call) => call === "create conversation")).toHaveLength(2);
+      expect(page.calls.filter((call) => call === "upload files of conv_files")).toHaveLength(2);
     } finally {
       await page.unmount();
     }
@@ -549,6 +554,7 @@ describe("files attached before the first message", () => {
           answerCreate();
           await sent;
         });
+        await page.submitted("conv_files");
         await page.openWorkspace(workspace);
         expect(await page.send()).toBeUndefined();
       } finally {
