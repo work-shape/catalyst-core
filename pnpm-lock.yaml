@@ -905,6 +905,10 @@ importers:
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1)
 
   packages/frame:
+    dependencies:
+      '@work-shape/catalyst-api-client':
+        specifier: workspace:*
+        version: link:../api-client
     devDependencies:
       '@types/react':
         specifier: ^19.2.17

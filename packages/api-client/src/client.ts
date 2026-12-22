@@ -6,7 +6,8 @@ import {
   type OpenOperationRunStatus,
   type Operation,
   type OperationPathParamName,
-  type OperationRequestHeader
+  type OperationRequestHeader,
+  type OperationRunResource
 } from "@work-shape/catalyst-api-contract";
 import type { z } from "zod";
 import {
@@ -200,6 +201,22 @@ interface ModuleRouteRequest<Input> {
   signal?: AbortSignal;
 }
 
+/** The part of a module's Operation the page shares with the capability. */
+export interface ModuleOperationContract<Input = unknown, Output = unknown> {
+  /** The full name, such as `orders.save`. */
+  readonly name: string;
+  readonly input: z.ZodType<unknown, Input>;
+  readonly output: z.ZodType<Output>;
+}
+
+interface ModuleOperationRequest<Input> {
+  /** Absent for an Operation of the whole instance. */
+  workspaceId?: string;
+  input: Input;
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
 /** The client of the given operations: one method each, and what every client has. */
 export type ApiClientFor<Operations extends OperationCatalog> = OperationMethods<Operations> & {
   /** Call an instance module with this client's session, locale and cancellation signal. */
@@ -207,6 +224,15 @@ export type ApiClientFor<Operations extends OperationCatalog> = OperationMethods
     contract: ModuleRouteContract<Input, Output>,
     request: ModuleRouteRequest<NoInfer<Input>>
   ): Promise<Output>;
+  /**
+   * Call an Operation of an instance module, and get its output typed. A refusal and a failure
+   * throw. A call that has not ended, such as one that waits for an approval, answers its
+   * status and no output. `completedOutput` is for a caller that shows no such call.
+   */
+  callModuleOperation<Input, Output>(
+    contract: ModuleOperationContract<Input, Output>,
+    request: ModuleOperationRequest<NoInfer<Input>>
+  ): Promise<OperationOutcome<Output, OperationRunResource, OpenOperationRunStatus>>;
   /** Whether the browser itself may fetch a file by URL, which only a session cookie allows. */
   browserManagedDownloads: boolean;
   /** The absolute URL of an operation, for a link or an element that loads it itself. */
@@ -252,6 +278,16 @@ export function createApiClientFor<const Operations extends OperationCatalog>(
         signal
       });
       return output;
+    },
+    callModuleOperation<Input, Output>(
+      { name, output }: ModuleOperationContract<Input, Output>,
+      { workspaceId, input, idempotencyKey, signal }: ModuleOperationRequest<Input>
+    ) {
+      return callOperation(
+        transport,
+        { ...apiOperations["operations.call_module"], response: { kind: "json", schema: output } },
+        { body: { name, workspaceId, input }, idempotencyKey, signal }
+      );
     },
     browserManagedDownloads: transport.browserManagedDownloads,
     urlFor: (name: keyof Operations & string, input: Pick<OperationRequest, "params" | "query">) =>
@@ -335,6 +371,13 @@ function callOperation<Output>(
   operation: ReturnType<typeof moduleRouteOperation<Output>>,
   request: OperationRequest
 ): Promise<{ output: Output }>;
+function callOperation<Output>(
+  transport: ApiTransport,
+  operation: Omit<Catalog["operations.call_module"], "response"> & {
+    response: { kind: "json"; schema: z.ZodType<Output> };
+  },
+  request: OperationRequest
+): Promise<OperationOutcome<Output, OperationRunResource, OpenOperationRunStatus>>;
 function callOperation(
   transport: ApiTransport,
   operation: Operation,
