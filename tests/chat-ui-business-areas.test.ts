@@ -196,7 +196,7 @@ async function mountShell(
     const { pathname, search, searchParams } = new URL(url);
     requested.push(`${method} ${pathname}${search}`);
     // What a page asks its own Module is no send of the chat.
-    const chats = !pathname.startsWith("/api/v1/m/");
+    const chats = pathname !== moduleRoutePath(orderState);
     const answered = chats && (await answer?.(sent.clone()));
     if (answered) return answered;
     const recordId = searchParams.get("recordId");
@@ -839,7 +839,9 @@ describe("a chat of one workspace", () => {
       );
     });
   const posts = (requested: string[]) =>
-    requested.filter((made) => made.startsWith("POST") && !made.startsWith("POST /api/v1/m/"));
+    requested.filter(
+      (made) => made.startsWith("POST") && made !== `POST ${moduleRoutePath(orderState)}`
+    );
 
   it("takes no file and no message beside a record until it says what it is about", async () => {
     let arrive: () => void = () => undefined;
