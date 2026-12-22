@@ -112,10 +112,12 @@ describe("a copy fence in chat Markdown", () => {
   });
 
   it("keeps the blank line a code block or a text to copy begins with", async () => {
-    // The HTML parser drops a line break right after `<pre>`; in Markdown it is the text's.
+    // hast-util-raw 9.2 drops a line break right after `<pre>`; in Markdown it is the text's.
     await renderFile("```copy\n\nHello\n```");
     expect(body()).toBe("\nHello");
     expect(await copy()).toBe("\nHello");
+    await renderFile("```copy\n\n\nHello\n```");
+    expect(body()).toBe("\n\nHello");
 
     await renderFile("> ```text\n>\n> first line\n> ```");
     const codeBlock = container.querySelector('[data-streamdown="code-block"]');
@@ -125,6 +127,14 @@ describe("a copy fence in chat Markdown", () => {
     });
     // The code block's own copy ends with a line break, as it does for every block.
     expect(copied.at(-1)).toBe("\nfirst line\n");
+
+    await renderFile("```text\n\n\nfirst line\n```");
+    expect(container.querySelector('[data-streamdown="code-block"] pre')?.textContent).toBe(
+      "\n\nfirst line"
+    );
+    // A `<pre>` the reply wrote as HTML reads as in a browser, with nothing added.
+    await renderFile("<pre><code>\n\nraw</code></pre>");
+    expect(container.querySelector("pre code")?.textContent).toBe("\n\nraw");
   });
 
   it("leaves every other fence a code block", async () => {
