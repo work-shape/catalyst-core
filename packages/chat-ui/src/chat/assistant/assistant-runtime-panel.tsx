@@ -57,7 +57,7 @@ import {
   type QueuedSend,
   type SendRefusal
 } from "./send-block";
-import { draftBridgeStep, type DraftBridgeState } from "./draft-bridge";
+import { draftBridgeStep, type DraftBridgeSeen } from "./draft-bridge";
 import { QueuedSendBridge } from "./queued-send-bridge";
 import { promisedConversation } from "./send-promise";
 
@@ -880,12 +880,16 @@ function DraftBridge({
 }) {
   const composer = useComposerRuntime();
   const currentText = useComposer((state) => state.text);
-  const seenRef = useRef<DraftBridgeState | undefined>(undefined);
+  const seenRef = useRef<DraftBridgeSeen | undefined>(undefined);
 
   useEffect(() => {
-    const seen = seenRef.current;
-    seenRef.current = { draftKey, draft, ends };
-    const step = draftBridgeStep(seen, { draftKey, draft, ends, text: currentText });
+    const { step, seen } = draftBridgeStep(seenRef.current, {
+      draftKey,
+      draft,
+      ends,
+      text: currentText
+    });
+    seenRef.current = seen;
     if (step && "show" in step) composer.setText(step.show);
     else if (step) onDraftChange(step.keep);
   }, [composer, currentText, draft, draftKey, ends, onDraftChange]);
