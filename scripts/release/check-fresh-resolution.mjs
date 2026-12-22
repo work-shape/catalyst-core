@@ -110,6 +110,16 @@ export async function checkFreshResolution(
       "\nfresh-resolution: builds, sign-in, authenticated /api/v1/me and composer typing passed"
     );
 
+    await step("Build and start the own-repository guide from the same tarballs", () =>
+      run(
+        process.execPath,
+        [join(repoRoot, "scripts/release/own-repository/check.mjs"), "--tarballs", tarballsDir],
+        {
+          cwd: consumer
+        }
+      )
+    );
+
     if (proveAuthDrift) {
       // Reproduce the rc.1 deployment resolution through the same tarballs and HTTP probe.
       // A build failure is not proof: only the runtime's sign-in 500 satisfies the mutation.
