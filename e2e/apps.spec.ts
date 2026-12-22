@@ -27,6 +27,27 @@ const DRAFT_HEADING = "Revenue forecast";
 /** The outside host the draft adds and the published revision does not list. */
 const HELD_HOST = "rates.example.com";
 const idSchema = z.object({ id: z.string() });
+/** What the broken draft of the preview test throws once it has drawn its heading. */
+const BROKEN_MESSAGE = "The rows of this board are missing";
+const SCREENS = [
+  { name: "desktop", width: 1440, height: 900 },
+  { name: "phone", width: 390, height: 844 }
+] as const;
+const reportTitle = (screen: (typeof SCREENS)[number]) =>
+  `the draft of an App reports what went wrong to the chat about it, on a ${screen.name}`;
+test.use({
+  allowedPageErrors: {
+    errors: [
+      {
+        name: "broken-app-draft",
+        reason:
+          "The draft throws on purpose, so its preview has an error to report; the report is asserted below.",
+        matches: new RegExp(BROKEN_MESSAGE, "u"),
+        tests: SCREENS.map(reportTitle)
+      }
+    ]
+  }
+});
 async function signIn(page: Page, person: { email: string; password: string }): Promise<void> {
   const signedIn = await page.request.post(`${apiOrigin}/api/auth/sign-in/email`, {
     headers: { Origin: uiOrigin },
@@ -219,3 +240,115 @@ test("a Page is saved as an App, published, opened by a second member and deep l
   await expect(edit.locator('[data-asset-status="draft"]')).toHaveCount(0);
   await expect(edit).not.toContainText(HELD_HOST);
 });
+
+/** A draft that draws its heading and then throws, as a page whose data is missing does. */
+const brokenAppFiles = (appId: string) => ({
+  "app.yaml": `id: ${appId}\nname: Broken board\nkit: 1.0.0\n`,
+  "src/routes/__root.tsx": `import { createRootRoute, Outlet } from "@tanstack/react-router";
+
+export const Route = createRootRoute({ component: () => <Outlet /> });
+`,
+  "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { useEffect } from "react";
+
+function Overview() {
+  useEffect(() => {
+    setTimeout(() => {
+      throw new Error("${BROKEN_MESSAGE}");
+    }, 0);
+  }, []);
+  return <h1>Broken board</h1>;
+}
+
+export const Route = createFileRoute("/")({ component: Overview });
+`
+});
+
+const reportBodySchema = z.object({
+  conversationId: z.string().optional(),
+  report: z.object({ entries: z.array(z.object({ message: z.string() })) })
+});
+const reportAnswerSchema = z.object({ stored: z.boolean() });
+const isReportPath = (url: string) =>
+  /^\/api\/v1\/app-content-sessions\/[^/]+\/report$/u.test(new URL(url).pathname);
+
+// PREVIEW-STATUS-1 for the draft of an App: what its preview reports counts for the chat about
+// that App in the dock beside it, also when the chat opens after the draft has drawn, and for no
+// other conversation.
+for (const screen of SCREENS) {
+  test(reportTitle(screen), async ({ page, accessState: _accessState }, testInfo) => {
+    const attempt = testInfo.repeatEachIndex * 10 + testInfo.retry;
+    const appId = `broken-board-${screen.name}${attempt === 0 ? "" : `-${attempt}`}`;
+    test.setTimeout(180000);
+    await page.setViewportSize({ width: screen.width, height: screen.height });
+    page.setDefaultTimeout(30000);
+    await signIn(page, admin);
+    const created = await requestWithOrigin(page, "post", `${apiOrigin}/api/v1/workspaces`, {
+      data: { name: `Preview team ${screen.name}` }
+    });
+    expect(created.ok()).toBe(true);
+    const workspaceId = idSchema.parse(await created.json()).id;
+    const written = await requestWithOrigin(
+      page,
+      "put",
+      `${apiOrigin}/api/v1/assets/app/${appId}`,
+      {
+        data: {
+          workspaceId,
+          expectedRevision: null,
+          files: Object.entries(brokenAppFiles(appId)).map(([path, text]) => ({ path, text }))
+        },
+        timeout: 90000
+      }
+    );
+    expect(written.ok(), await written.text()).toBe(true);
+
+    const reports: { url: string; body: z.infer<typeof reportBodySchema> }[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && isReportPath(request.url())) {
+        reports.push({ url: request.url(), body: reportBodySchema.parse(request.postDataJSON()) });
+      }
+    });
+    const tellsBroken = (body: z.infer<typeof reportBodySchema>) =>
+      body.report.entries.some((entry) => entry.message.includes(BROKEN_MESSAGE));
+
+    // The draft draws and throws while no chat is open: its report counts for no conversation.
+    await page.goto(`/w/${workspaceId}/app-drafts/${appId}`);
+    await expect(
+      appIn(page, "app-edit").getByRole("heading", { name: "Broken board" })
+    ).toBeVisible();
+    await expect.poll(() => reports.some((sent) => tellsBroken(sent.body))).toBe(true);
+    expect(reports.every((sent) => sent.body.conversationId === undefined)).toBe(true);
+
+    // The chat about the App opens in the dock beside the draft, which stays where it is.
+    const conversationMade = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/v1/conversations"
+    );
+    const storedForChat = page.waitForResponse(
+      (response) =>
+        isReportPath(response.url()) &&
+        reportBodySchema.parse(response.request().postDataJSON()).conversationId !== undefined
+    );
+    await page.getByRole("button", { name: "Chat", exact: true }).click();
+    const conversationId = idSchema.parse(await (await conversationMade).json()).id;
+    const answered = await storedForChat;
+    const sent = reportBodySchema.parse(answered.request().postDataJSON());
+    expect(sent.conversationId).toBe(conversationId);
+    expect(tellsBroken(sent)).toBe(true);
+    expect(reportAnswerSchema.parse(await answered.json())).toEqual({ stored: true });
+
+    // The same report named for a second chat, which is about nothing, is kept for none.
+    const other = await requestWithOrigin(page, "post", `${apiOrigin}/api/v1/conversations`, {
+      data: { locale: "en", collaborationWorkspaceId: workspaceId }
+    });
+    expect(other.ok(), await other.text()).toBe(true);
+    const otherId = idSchema.parse(await other.json()).id;
+    const elsewhere = await requestWithOrigin(page, "post", answered.url(), {
+      data: { ...answered.request().postDataJSON(), conversationId: otherId }
+    });
+    expect(elsewhere.ok(), await elsewhere.text()).toBe(true);
+    expect(reportAnswerSchema.parse(await elsewhere.json())).toEqual({ stored: false });
+  });
+}
