@@ -92,6 +92,9 @@ restrictions, add `action: null`, `authorize` and `moduleCall.visible` together.
 The server derives visibility from the declared right when no extra check is needed.
 Set `direct: false` inside `moduleCall` to withhold direct page and key calls.
 
+To hide a button from a person without the right, read
+[`rights`](/extend/frame-starter/#show-what-the-person-may-do) in the page's props.
+
 Listing without a workspace shows instance functions. Use `--workspace <id>` in
 the CLI or pass `workspaceId` to list workspace functions.
 

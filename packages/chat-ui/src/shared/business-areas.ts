@@ -1,6 +1,14 @@
 import { createContext, useContext, useMemo } from "react";
-import type { ApiUser, SafeConfig } from "@work-shape/catalyst-api-client";
-import { createAreaRegistry, type AreaRegistry } from "@work-shape/catalyst-frame";
+import type {
+  ApiUser,
+  CollaborationWorkspaceWithRole,
+  SafeConfig
+} from "@work-shape/catalyst-api-client";
+import {
+  createAreaRegistry,
+  type AreaRegistry,
+  type BusinessArea
+} from "@work-shape/catalyst-frame";
 import { isEmbeddedSession } from "./embedded-session";
 import type { WorkspaceRoute } from "./routes";
 
@@ -35,6 +43,20 @@ export function useOpenBusinessAreasOf(
     () => openBusinessAreas({ areas, config, user, collaborationWorkspacesAvailable }),
     [areas, collaborationWorkspacesAvailable, config, user]
   );
+}
+
+const NO_RIGHTS: readonly string[] = [];
+
+/**
+ * The rights of an area's Module the person holds in a workspace; undefined where the area is
+ * not theirs to open there. An API from before the rights says nothing of them, so the area is
+ * offered and the server decides, as it does in any case.
+ */
+export function areaRightsIn(
+  area: Pick<BusinessArea, "module">,
+  workspace: Pick<CollaborationWorkspaceWithRole, "moduleRights">
+): readonly string[] | undefined {
+  return workspace.moduleRights ? workspace.moduleRights[area.module] : NO_RIGHTS;
 }
 
 /** A page of an area that is not open does not exist: its address is one nobody knows. */

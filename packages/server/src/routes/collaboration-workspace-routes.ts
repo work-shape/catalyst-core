@@ -8,6 +8,7 @@ import {
   asUserId,
   getSubjectUserId,
   hasAuthScope,
+  heldModuleRights,
   isAuthenticatedServicePrincipal,
   isAppError,
   type ActorAccess,
@@ -166,8 +167,12 @@ export function registerCollaborationWorkspaceRoutes(
     return workspaces.getWorkspace(user, workspace.id);
   });
 
-  route(apiOperations["workspaces.list"], async ({ user }) => {
-    return workspaces.listWorkspaces(user);
+  route(apiOperations["workspaces.list"], async ({ user, access }) => {
+    const items = await workspaces.listWorkspaces(user);
+    return items.map((workspace) => {
+      const moduleRights = heldModuleRights(options.modules, access, user, workspace.id);
+      return moduleRights ? { ...workspace, moduleRights } : workspace;
+    });
   });
 
   route.operation(create, {

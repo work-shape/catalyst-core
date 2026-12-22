@@ -44,7 +44,13 @@ export const collaborationWorkspaceWithRoleSchema = collaborationWorkspaceSchema
   role: workspaceMembershipRoleSchema,
   /** The caller's own Workspace Membership role; null when only the superadmin role gives access. */
   membershipRole: workspaceMembershipRoleSchema.nullable(),
-  pendingAccessRequestCount: z.number().int().nonnegative()
+  pendingAccessRequestCount: z.number().int().nonnegative(),
+  /**
+   * In the caller's list of workspaces: the business modules open to them here, each with the
+   * named rights they hold. A module that is missing is not open to them. Absent where the
+   * instance has no business module.
+   */
+  moduleRights: z.record(z.string(), z.array(z.string())).optional()
 });
 
 export const collaborationWorkspaceDirectoryItemSchema = z.object({

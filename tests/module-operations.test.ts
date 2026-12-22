@@ -307,6 +307,22 @@ async function fixture({
       if (key === "approvals") return approval.store;
       if (key === "workspaces")
         return {
+          listWorkspacesForUser: async () =>
+            [workspaceId, other].map((id) => ({
+              id,
+              clientInstanceId,
+              kind: "shared",
+              name: id,
+              description: null,
+              visibility: "discoverable",
+              defaultConversationVisibility: "private",
+              emoji: null,
+              accentColor: null,
+              personalUserId: null,
+              role: "member",
+              createdAt: now,
+              updatedAt: now
+            })),
           getMembership: async () => ({ role: "member" }),
           getWorkspace: async () => ({ kind: "shared" }),
           listSharedWorkspaces: async () => [
@@ -507,6 +523,33 @@ it("lists enabled right labels and lets an administrator delegate only registere
     });
     expect((await create("change", "denied")).status).toBe(403);
     expect(saveRole).toHaveBeenCalledOnce();
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("lists with each workspace the module rights the person holds there now", async () => {
+  const { runtime, persisted, client } = await fixture();
+  try {
+    const rights = async () =>
+      Object.fromEntries(
+        (await client.workspaces.list()).items.map(({ id, moduleRights }) => [id, moduleRights])
+      );
+    expect(await rights()).toEqual({
+      team: { orders: ["change", "info"] },
+      other: { orders: ["change", "info"] }
+    });
+    const [team, elsewhere] = persisted.grants;
+    persisted.grants = [required(elsewhere)];
+    expect(await rights()).toEqual({ team: {}, other: { orders: ["change"] } });
+    persisted.grants.push(required(team));
+    persisted.memberWorkspaceIds = [other];
+    expect(await rights()).toEqual({ team: {}, other: { orders: ["change"] } });
+    persisted.memberWorkspaceIds = [workspaceId, other];
+    expect(await rights()).toEqual({
+      team: { orders: ["change"] },
+      other: { orders: ["change"] }
+    });
   } finally {
     await runtime.close();
   }

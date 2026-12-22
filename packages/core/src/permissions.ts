@@ -20,11 +20,12 @@ import { isAuthenticatedServicePrincipal, type AuthenticatedIdentity } from "./i
 import {
   MODULE_USE,
   moduleGrantAsset,
+  moduleRightCatalog,
   moduleRightId,
   parseModuleRightId,
   type ModuleRule
 } from "./module-rights";
-import type { ModuleSnapshot } from "./modules";
+import { isModuleName, type ModuleSnapshot } from "./modules";
 import type { CollaborationWorkspaceId, ClientInstanceId, UserId } from "./ids";
 import type { JsonObject } from "./json";
 import { operationDenialError } from "./operation-denial";
@@ -1077,4 +1078,30 @@ export function allowsModuleRight(
     assetId: moduleRightId(rule.module, rule.right, workspaceId),
     workspaceId
   }).allowed;
+}
+
+/**
+ * The business modules open to the actor in one workspace, each with the named rights they hold
+ * there, instance rights included. A module without named rights is open with none to name; one
+ * with named rights of which the actor holds none is left out. Undefined where no business
+ * module is on. It only says what to show: each call asks for its right again.
+ */
+export function heldModuleRights(
+  modules: ModuleSnapshot,
+  access: ActorAccess,
+  actor: AuthenticatedIdentity,
+  workspaceId: CollaborationWorkspaceId
+): Record<string, string[]> | undefined {
+  const own = modules.modules.filter(({ name, enabled }) => enabled && !isModuleName(name));
+  if (own.length === 0) return undefined;
+  const catalog = moduleRightCatalog(modules);
+  return Object.fromEntries(
+    own.flatMap(({ name }): [string, string[]][] => {
+      const named = catalog.filter(({ module }) => module === name);
+      const held = named.filter((rule) =>
+        allowsModuleRight(rule, access, actor, rule.scope === "workspace" ? workspaceId : undefined)
+      );
+      return named.length > 0 && held.length === 0 ? [] : [[name, held.map(({ right }) => right)]];
+    })
+  );
 }
