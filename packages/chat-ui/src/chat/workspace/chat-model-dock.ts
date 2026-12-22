@@ -167,7 +167,7 @@ export function useChatDock({
   const [pageChat, offerPageChat] = useState<DockPageChat | undefined>();
   /** An empty dock with the agent that builds, where one is offered, else the chosen agent. */
   function openFreshDock({ keepTyped }: { keepTyped: boolean }) {
-    if (buildingAgentName !== undefined) {
+    if (buildingAgentName !== undefined && stay.record === undefined) {
       startBuilding(keepTyped ? undefined : "");
       return;
     }
@@ -178,7 +178,8 @@ export function useChatDock({
   }
   /**
    * The page head's "Chat": a conversation whose answer still runs comes back first; then the
-   * page's own conversation, about its asset; then the dock's last one; else an empty dock.
+   * page's own conversation, about its asset or its record; then the dock's last one; else an
+   * empty dock.
    */
   function openChat() {
     if (dock.open) return;
@@ -196,7 +197,12 @@ export function useChatDock({
     }
   }
   function openLastDock() {
-    if (dock.last !== undefined) {
+    if (stay.record !== undefined) {
+      // The dock looks for the last chat about the record, and starts one where there is none.
+      dock.reopen();
+      setNotice(undefined);
+      chrome.requestComposerFocus();
+    } else if (dock.last !== undefined) {
       dock.reopen();
     } else {
       openFreshDock({ keepTyped: true });

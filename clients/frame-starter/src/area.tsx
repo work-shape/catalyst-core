@@ -11,6 +11,7 @@ export const worklistArea = defineArea({
   module: "worklist",
   pages: [
     { path: "/", component: Worklist },
-    { path: "/items/:id", component: WorkItem }
+    // "Chat" beside an item is about that item.
+    { path: "/items/:id", component: WorkItem, record: { type: "item", id: ":id" } }
   ]
 });

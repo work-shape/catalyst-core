@@ -45,6 +45,7 @@ import { useWorkspaceDock, type WorkspaceDock } from "./use-workspace-dock";
 import { useStayIn, WorkspaceStayContext } from "./workspace-stay";
 import type { AreaRegistry } from "@work-shape/catalyst-frame";
 import { routeWithOpenAreas } from "../../shared/business-areas";
+import { routeRecord } from "../../shared/record-chat";
 
 /** What the address does not say of the chat's surroundings. */
 interface DockSurroundings {
@@ -152,13 +153,13 @@ export function WorkspaceUiStateProvider({
     openAreas: undefined,
     loaded: undefined
   });
-  const stay = useStayIn(routeCollaborationWorkspaceId(route) ?? activeWorkspaceId);
   const tellDock = useCallback((known: DockSurroundings) => {
     setSurroundings((current) =>
       current.activeWorkspaceId === known.activeWorkspaceId &&
       current.openAreas === known.openAreas &&
       current.loaded?.conversationId === known.loaded?.conversationId &&
-      current.loaded?.workspaceId === known.loaded?.workspaceId
+      current.loaded?.workspaceId === known.loaded?.workspaceId &&
+      current.loaded?.record === known.loaded?.record
         ? current
         : known
     );
@@ -167,6 +168,10 @@ export function WorkspaceUiStateProvider({
   const dockRoute = useMemo(
     () => (openAreas ? routeWithOpenAreas(route, openAreas) : route),
     [openAreas, route]
+  );
+  const stay = useStayIn(
+    routeCollaborationWorkspaceId(route) ?? activeWorkspaceId,
+    routeRecord(dockRoute)
   );
   // Every change of route goes through the dock, which carries its conversation along.
   const dockPageKnown = route.kind !== "business-page" || openAreas !== undefined;

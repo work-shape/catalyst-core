@@ -116,6 +116,7 @@ import { useWorkspaceChatModel } from "./chat/workspace/workspace-chat-model";
 import { ChatShareProvider } from "./chat/share/chat-share";
 import { ChatPeopleHead } from "./chat/share/chat-people";
 import { callRunOwner } from "./chat/conversation/subject-run";
+import { RecordChatsMenu, RecordOriginText } from "./chat/conversation/record-origin";
 import { WorkspaceProviders } from "./chat/workspace/workspace-providers";
 import { useRequestLocale } from "./shared/api/workspace-api-client";
 import {
@@ -710,6 +711,7 @@ function ChatWorkspaceContent({
   const dockTitle =
     chat.selectedConversationTitle ||
     rail.conversations.find(({ id }) => id === dockConversationId)?.title;
+  const otherRecordChats = model.dockChat.recordChats.filter(({ id }) => id !== dockConversationId);
   const dockAgent = model.config.config.agents.find(
     ({ name }) => name === model.config.activeAgentName
   )?.displayName;
@@ -928,8 +930,10 @@ function ChatWorkspaceContent({
               rail.projects
                 ? {
                     // Only its author moves a conversation into a project (PRJ-1).
+                    // A chat about a record stays its author's alone.
                     canMoveIn: (conversation) =>
-                      conversation.createdByUserId === model.auth.user?.id,
+                      conversation.createdByUserId === model.auth.user?.id &&
+                      conversation.recordRef === undefined,
                     moveIn: (conversation) => setProjectChange({ kind: "move", conversation }),
                     remove: (conversation) => setProjectChange({ kind: "remove", conversation })
                   }
@@ -1147,6 +1151,22 @@ function ChatWorkspaceContent({
                                         : () => openConversation(dockConversationId)
                                     }
                                     onNewChat={model.dockChat.newChat}
+                                    origin={
+                                      chat.recordOrigin && (
+                                        <RecordOriginText
+                                          origin={chat.recordOrigin}
+                                          onOpenRoute={chat.openRoute}
+                                        />
+                                      )
+                                    }
+                                    others={
+                                      otherRecordChats.length === 0 ? undefined : (
+                                        <RecordChatsMenu
+                                          chats={otherRecordChats}
+                                          onOpen={dock.show}
+                                        />
+                                      )
+                                    }
                                     onAgentWork={setDockAgentWork}
                                   >
                                     <section className="relative h-full min-h-0 min-w-0">
@@ -1194,6 +1214,7 @@ function ChatWorkspaceContent({
                                                     chat={chat}
                                                     agentTry={agentTry.pane}
                                                     buildUnoffered={buildUnoffered}
+                                                    opening={!onChatRoute && dock.seeksRecordChat}
                                                   />
                                                   {chatDrop?.draggingFiles ? (
                                                     <ChatDropOverlay />

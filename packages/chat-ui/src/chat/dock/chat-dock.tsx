@@ -118,11 +118,12 @@ export function DockHead({
   onShowPage,
   onOpenFullChat,
   onNewChat,
+  others,
   onClose
 }: {
   title: string;
   mark?: ReactNode;
-  subtitle?: string;
+  subtitle?: ReactNode;
   /** The kind of the asset the conversation is about, where the head names it. */
   subjectKind?: string;
   /** The conversation is Try's: its head marks it "Preview". */
@@ -135,6 +136,8 @@ export function DockHead({
   onOpenFullChat?: () => void;
   /** Starts a new conversation for the page; absent on Try, whose conversation is its own. */
   onNewChat?: () => void;
+  /** The way to other conversations of the page, such as those about its record. */
+  others?: ReactNode;
   onClose(): void;
 }) {
   const { t } = useTranslation();
@@ -166,13 +169,17 @@ export function DockHead({
       data-testid="dock-head"
       data-subject-kind={subjectKind}
       actions={
-        preview || onOpenFullChat !== undefined || onNewChat !== undefined ? (
+        preview ||
+        onOpenFullChat !== undefined ||
+        onNewChat !== undefined ||
+        others !== undefined ? (
           <>
             {preview ? (
               <Badge tone="info" data-testid="dock-preview">
                 {t("dock.preview")}
               </Badge>
             ) : null}
+            {others}
             {onNewChat === undefined ? null : (
               <IconButton label={t("dock.newChat")} onClick={onNewChat}>
                 <SquarePen aria-hidden="true" />

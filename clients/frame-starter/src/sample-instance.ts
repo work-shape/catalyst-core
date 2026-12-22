@@ -87,18 +87,75 @@ const config = safeConfigSchema.parse({
   }
 });
 
+/** A chat about an item, as a server with a resolver for the type `item` answers it. */
+function sampleChat(id: string, recordId: string, recordTitle: string | undefined, day: string) {
+  const at = `2026-01-${day}T09:00:00.000Z`;
+  const inConversation = { clientInstanceId: instanceId, conversationId: id };
+  const conversation = {
+    id,
+    clientInstanceId: instanceId,
+    collaborationWorkspaceId: workspace.id,
+    createdByUserId: userId,
+    createdByExternalUserId: userId,
+    visibility: "private",
+    title: `Sample chat of ${day} January`,
+    status: "active",
+    createdAt: at,
+    updatedAt: at,
+    retainedUntil: "2099-01-01T00:00:00.000Z",
+    people: [],
+    recordRef: { module: "worklist", type: "item", id: recordId },
+    // The server leaves both out where the person may not read the record or it is gone.
+    ...(recordTitle ? { recordTitle, recordPage: `/items/${recordId}` } : {})
+  };
+  return {
+    conversation,
+    messages: [
+      { ...inConversation, id: `${id}-1`, role: "user", text: "What is open here?", createdAt: at }
+    ],
+    userState: { ...inConversation, userId, updatedAt: at },
+    serverTime: at
+  };
+}
+
+const chats = [
+  sampleChat("chat-3", "PR-1042", "Inspection report hall 3", "12"),
+  sampleChat("chat-2", "PR-1042", "Inspection report hall 3", "08"),
+  sampleChat("chat-1", "PR-0900", undefined, "05")
+];
+
 const answers = new Map<string, unknown>([
   [apiOperations["me.get"].path, user],
   [apiOperations["config.get"].path, config],
   [apiOperations["workspaces.list"].path, { items: [workspace] }],
   [apiOperations["platform.context.get"].path, context],
-  [apiOperations["conversations.list"].path, { items: [] }]
+  ...chats.map(
+    (chat) =>
+      [
+        apiOperations["conversations.thread.get"].path.replace(
+          ":conversationId",
+          chat.conversation.id
+        ),
+        chat
+      ] as const
+  )
 ]);
 
+/** The person's chats, or those about one record. */
+function listChats(recordId: string | null) {
+  const listed = chats.map(({ conversation }) => conversation);
+  return {
+    items: recordId ? listed.filter(({ recordRef }) => recordRef.id === recordId) : listed
+  };
+}
+
 const answer: Connect.NextHandleFunction = (request, response, next) => {
-  const { pathname } = new URL(request.url ?? "/", "http://localhost");
+  const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
   if (!pathname.startsWith("/api/")) return next();
-  const found = answers.get(pathname);
+  const found =
+    pathname === apiOperations["conversations.list"].path
+      ? listChats(searchParams.get("recordId"))
+      : answers.get(pathname);
   response.statusCode = found ? 200 : 404;
   response.setHeader("content-type", "application/json");
   response.end(
@@ -108,8 +165,8 @@ const answer: Connect.NextHandleFunction = (request, response, next) => {
 
 /**
  * Stands in for the server of an instance, so the real shell runs without one: a signed-in
- * person, their workspace and the Module of the sample area on. Every other request finds
- * nothing, so no chat is sent and no real data is read.
+ * person, their workspace, the Module of the sample area on and three chats about its items.
+ * Every other request finds nothing, so no chat is sent and no real data is read.
  */
 export function sampleInstance(): Plugin {
   return {

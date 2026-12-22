@@ -46,6 +46,24 @@ export interface AreaPage {
    */
   readonly path: string;
   readonly component: ComponentType<AreaPageProps>;
+  /**
+   * The record the page shows, for the chat beside it: its type, as the module resolves it, and
+   * the parameter of the path that reads its id, as in `{ type: "order", id: ":id" }`. The chat
+   * is then about that record. Its module is the area's.
+   */
+  readonly record?: AreaPageRecord;
+}
+
+export interface AreaPageRecord {
+  readonly type: string;
+  readonly id: `:${string}`;
+}
+
+/** The record an address of an area shows. */
+export interface AreaRecord {
+  readonly module: string;
+  readonly type: string;
+  readonly id: string;
 }
 
 /** What one business module adds to the shell: a row in the sidebar and the pages behind it. */
@@ -71,6 +89,8 @@ export function defineArea(area: Omit<BusinessArea, "version">): BusinessArea {
 export interface AreaPageMatch {
   readonly page: AreaPage;
   readonly params: Readonly<Record<string, string>>;
+  /** Only where the page names one. */
+  readonly record?: AreaRecord;
 }
 
 export interface AreaRegistry {
@@ -84,6 +104,9 @@ export interface AreaRegistry {
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const PARAMETER = /^:[a-z][a-zA-Z0-9]*$/u;
 const MODULE_NAME = /^[a-z][a-zA-Z0-9]*$/u;
+/** What the server takes of a record's type and id, in characters. */
+const RECORD_TYPE_MAX = 64;
+const RECORD_ID_MAX = 256;
 
 /**
  * Assembles the areas of one client. Everything that cannot work fails here, before anything is
@@ -102,7 +125,13 @@ export function createAreaRegistry(areas: readonly BusinessArea[]): AreaRegistry
       throw new Error(`Invalid Module name of area ${area.id}: ${area.module}`);
     }
     // The assembler may reuse or edit its input after mounting.
-    const pages = area.pages.map(({ path, component }) => Object.freeze({ path, component }));
+    const pages = area.pages.map(({ path, component, record }) =>
+      Object.freeze({
+        path,
+        component,
+        ...(record ? { record: Object.freeze({ type: record.type, id: record.id }) } : {})
+      })
+    );
     checkPages(area.id, pages);
     // A fixed segment wins over a parameter, so `/orders/new` is never the record `new`.
     pages.sort((a, b) => compareBySpecificity(a.path, b.path));
@@ -115,9 +144,14 @@ export function createAreaRegistry(areas: readonly BusinessArea[]): AreaRegistry
     areas: Object.freeze([...byId.values()]),
     area: (id: string) => byId.get(id),
     findPage(areaId: string, path: string) {
-      for (const page of byId.get(areaId)?.pages ?? []) {
+      const area = byId.get(areaId);
+      for (const page of area?.pages ?? []) {
         const params = matchPage(page.path, path);
-        if (params) return { page, params };
+        if (!area || !params) continue;
+        const id = page.record && params[page.record.id.slice(1)];
+        return page.record && id !== undefined && id.length <= RECORD_ID_MAX
+          ? { page, params, record: { module: area.module, type: page.record.type, id } }
+          : { page, params };
       }
       return undefined;
     }
@@ -126,7 +160,7 @@ export function createAreaRegistry(areas: readonly BusinessArea[]): AreaRegistry
 
 function checkPages(areaId: string, pages: readonly AreaPage[]): void {
   const byShape = new Map<string, string>();
-  for (const { path } of pages) {
+  for (const { path, record } of pages) {
     const segments = segmentsOf(path);
     const names = segments.filter((part) => part.startsWith(":"));
     if (
@@ -135,6 +169,12 @@ function checkPages(areaId: string, pages: readonly AreaPage[]): void {
       new Set(names).size !== names.length
     ) {
       throw new Error(`Invalid page path in area ${areaId}: ${path}`);
+    }
+    if (
+      record &&
+      (!names.includes(record.id) || !record.type || record.type.length > RECORD_TYPE_MAX)
+    ) {
+      throw new Error(`Invalid record of page ${path} in area ${areaId}`);
     }
     // Two parameters at the same place read the same addresses, whatever they are called.
     const shape = segments.map((part) => (part.startsWith(":") ? ":" : part)).join("/");

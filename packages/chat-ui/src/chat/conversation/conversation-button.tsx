@@ -359,6 +359,15 @@ export function ConversationButton({
                   startEditing();
                 }}
               />
+              {conversation.recordTitle === undefined ? null : (
+                <span
+                  className="max-w-1/3 shrink-0 truncate text-caption text-muted-foreground"
+                  title={conversation.recordTitle}
+                  data-testid="conversation-record"
+                >
+                  {conversation.recordTitle}
+                </span>
+              )}
               {waitsForDecision ? (
                 <Badge tone="warning" size="sm" dot data-testid="conversation-waits-for-you">
                   {t("conversationWaitsForYou")}

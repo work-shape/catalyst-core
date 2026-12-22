@@ -325,7 +325,9 @@ function useChatShareValue({
     ];
   }, [conversation, isCreator, runSenders, t, viewerId, viewerLabel]);
 
-  const shareable = isCreator && conversation.visibility === "private";
+  // A chat about a record stays its creator's alone.
+  const shareable =
+    isCreator && conversation.visibility === "private" && conversation.recordRef === undefined;
   // The person's own skills and Connections leave the chat with its first named person.
   const asksOwn = shareable && conversation.people.length === 0 && chips.length > 0;
   const ownSkills = useOwnChatSkillsQuery({ enabled: asksOwn });

@@ -17,13 +17,28 @@ import { TryRunLinesProvider } from "./try-run-lines";
 export function DockConversationPane({
   chat,
   agentTry,
-  buildUnoffered = false
+  buildUnoffered = false,
+  opening = false
 }: {
   chat: SelectedChatModel;
   agentTry: AgentTryPaneState | undefined;
   /** Build on an agent's page, empty, with no agent that builds offered to the person. */
   buildUnoffered?: boolean;
+  /** The dock looks for the last chat about the page's record: nothing can be typed yet. */
+  opening?: boolean;
 }) {
+  const { t } = useTranslation();
+  if (opening) {
+    return (
+      <div
+        className="grid h-full place-items-center"
+        role="status"
+        aria-label={t("loadingConversation")}
+      >
+        <Spinner />
+      </div>
+    );
+  }
   if (agentTry === undefined) {
     return buildUnoffered ? <BuildUnoffered /> : <ConversationPane chat={chat} />;
   }

@@ -1,5 +1,5 @@
 import { appInterfacePath, type AppMode } from "@work-shape/catalyst-api-client";
-import type { AreaRegistry } from "@work-shape/catalyst-frame";
+import type { AreaRecord, AreaRegistry } from "@work-shape/catalyst-frame";
 
 /** The areas of the interface: what a route shows. */
 export type WorkspaceRouteView =
@@ -96,6 +96,8 @@ export type WorkspaceRoute =
       area: string;
       page: string;
       params: Readonly<Record<string, string>>;
+      /** The record the page shows, where its area names one: the chat beside it is about it. */
+      record?: AreaRecord;
     }
   /** An address no row resolves. It stays in the address bar and says so. */
   | { kind: "not-found" };
@@ -266,7 +268,8 @@ function businessPageRoute(
       collaborationWorkspaceId: decodePathSegment(workspace),
       area,
       page: match.page.path,
-      params: match.params
+      params: match.params,
+      ...(match.record ? { record: match.record } : {})
     }
   );
 }
