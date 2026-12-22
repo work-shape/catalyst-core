@@ -230,7 +230,7 @@ export function useWorkspaceChatModel({
       }),
     [activeCollaborationWorkspaceId, areasKnown, loadedId, loadedWorkspaceId, tellDock]
   );
-  const activeDraft = useWorkspaceDraft({ conversationId: selectedConversationId });
+  const activeDraft = useWorkspaceDraft(selectedConversationId);
   const { moveDraft } = draftController;
   const keepUnreadableDraft = useCallback(
     (conversationId: string) =>
@@ -252,10 +252,8 @@ export function useWorkspaceChatModel({
     () => (outsideChat === undefined ? undefined : readerOfferAgents(outsideChat.offer)),
     [outsideChat]
   );
-  // The workspace whose next new conversation starts private, after "Continue privately".
-  const [privateStartIn, setPrivateStartIn] = useState<string | undefined>();
-  const startsPrivate =
-    privateStartIn !== undefined && privateStartIn === activeCollaborationWorkspaceId;
+  // "Continue privately" belongs to the draft of the new chat, until that draft is sent.
+  const startsPrivate = draftController.startsPrivate({ conversationId: undefined });
   const workspaceCache = useWorkspaceCacheActions({
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     collaborationWorkspacesAvailable
@@ -417,8 +415,7 @@ export function useWorkspaceChatModel({
     selectedConversationRunning,
     setNotice,
     startsPrivate,
-    startProjectId,
-    setPrivateStartIn
+    startProjectId
   });
 
   // Try on an agent's page sends to the agent under construction, whatever was picked elsewhere.
@@ -624,8 +621,7 @@ export function useWorkspaceChatModel({
     locale: activeLocale,
     onNewConversationRoute: route.kind === "new-conversation",
     selectedConversationId,
-    clearActiveDraft: activeDraft.clearDraft,
-    clearDraft: (conversationId) => draftController.clearDraft({ conversationId }),
+    draftSent: activeDraft.sent,
     clearConversationUploads: attachments.clearConversationUploads,
     workspaceCache,
     conversationListRefresh,
@@ -633,10 +629,7 @@ export function useWorkspaceChatModel({
     takeNewStartedFrom: dockChat.takeNewStartedFrom,
     showConversation: showConversationInActiveCollaborationWorkspace,
     showCreatedConversation,
-    onSent: () => {
-      setNotice(undefined);
-      setPrivateStartIn(undefined);
-    }
+    onSent: () => setNotice(undefined)
   });
   // Declared as a function: the control plane takes it before the send is made.
   function tellConversation(
@@ -829,7 +822,6 @@ export function useWorkspaceChatModel({
       newConversationPrivate: newConversationPrivacy({
         conversationOpen: selectedConversationId !== undefined,
         projectStart: startProjectId !== undefined,
-        docked,
         startsPrivate,
         workspace: collaborationWorkspace.activeCollaborationWorkspace
       }),
@@ -866,6 +858,9 @@ export function useWorkspaceChatModel({
       ...(runNotice.continueOffer ? { noticeContinue: runNotice.continueOffer } : {}),
       ...(runNotice.retryOffer ? { noticeRetry: runNotice.retryOffer } : {}),
       draft: activeDraft.draft,
+      draftSends: activeDraft.draftSends,
+      firstMessageKey: activeDraft.firstMessageKey,
+      firstMessageAnswered: activeDraft.firstMessageAnswered,
       composerFocusRequestId: chrome.composerFocusRequestId,
       locale: activeLocale,
       selectedAgentName: tryAgentName ?? activeAgentName,

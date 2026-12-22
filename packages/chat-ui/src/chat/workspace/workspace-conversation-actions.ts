@@ -67,17 +67,16 @@ export async function createPrivateConversationWith(input: {
  * What the start page says of who reads the conversation its first send makes: the person
  * alone because they went on privately after a refused build (E3), the person alone because
  * the shared workspace starts conversations private, or nothing. A chat started in a project
- * takes the project's audience, and one in the dock its workspace's.
+ * takes the project's audience.
  */
 export function newConversationPrivacy(input: {
   conversationOpen: boolean;
   projectStart: boolean;
-  docked: boolean;
   startsPrivate: boolean;
   workspace: { kind: string; defaultConversationVisibility?: string | null } | undefined;
 }): NewConversationPrivacy | undefined {
   if (input.conversationOpen || input.projectStart) return undefined;
-  if (input.startsPrivate && !input.docked) return "continued";
+  if (input.startsPrivate) return "continued";
   return input.workspace?.kind === "shared" &&
     input.workspace.defaultConversationVisibility === "private"
     ? "workspace"
@@ -112,8 +111,6 @@ interface WorkspaceConversationActionsInput {
   startsPrivate: boolean;
   /** On a project's page: the project the start page's first message starts its chat in. */
   startProjectId: string | undefined;
-  /** Names the workspace whose next new conversation starts private, or none. */
-  setPrivateStartIn(collaborationWorkspaceId: string | undefined): void;
 }
 
 /** Conversation navigation, creation and approval revisions share one render's workspace. */
@@ -137,8 +134,7 @@ export function createWorkspaceConversationActions({
   selectedConversationRunning,
   setNotice,
   startsPrivate,
-  startProjectId,
-  setPrivateStartIn
+  startProjectId
 }: WorkspaceConversationActionsInput) {
   const { route } = routeState;
 
@@ -194,7 +190,7 @@ export function createWorkspaceConversationActions({
         // A chat started on a project's page belongs to the project and takes its audience.
         ...(startProjectId
           ? { projectId: startProjectId }
-          : startsPrivate && !docked
+          : startsPrivate
             ? { visibility: "private" as const }
             : {})
       }
@@ -353,13 +349,13 @@ export function createWorkspaceConversationActions({
       draftController.setDraft({ conversationId: undefined }, prompt);
     }
     goToActiveCollaborationWorkspaceChat();
-    setPrivateStartIn(activeCollaborationWorkspaceId);
+    draftController.setStartsPrivate({ conversationId: undefined }, true);
     setNotice(undefined);
     chrome.requestComposerFocus();
   }
 
   function startNewConversation() {
-    setPrivateStartIn(undefined);
+    draftController.setStartsPrivate({ conversationId: undefined }, false);
     goToActiveCollaborationWorkspaceChat();
     setNotice(undefined);
     chrome.requestComposerFocus();
@@ -410,9 +406,7 @@ export function createWorkspaceConversationActions({
       ? (activeCollaborationWorkspaceId ?? personalCollaborationWorkspaceId)
       : (personalCollaborationWorkspaceId ?? activeCollaborationWorkspaceId);
     const target = { conversationId, newIn: collaborationWorkspaceId };
-    if (!draftController.draftFor(target)) {
-      draftController.setDraft(target, text);
-    }
+    draftController.fillDraft(target, text);
     if (stay.isOver()) return;
     if (conversationId && collaborationWorkspaceId) {
       // A conversation in another workspace is redirected to its canonical URL.

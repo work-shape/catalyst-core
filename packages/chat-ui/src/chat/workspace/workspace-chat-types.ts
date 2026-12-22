@@ -24,6 +24,7 @@ import { type AgentListStatus } from "../../studio/agents/agents-model";
 import type { BuildWorkspace } from "../../shared/build-rights";
 import { type AppRights } from "../../studio/apps/app-model";
 import { type WorkflowRights, type WorkflowsAccess } from "../../studio/workflows/workflow-model";
+import type { NewConversationDraft } from "../assistant/product-run-transport";
 import { type ApprovalRevisionHost } from "../approvals/approval-revision-host";
 import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
 import type { SendBlock } from "../assistant/send-block";
@@ -343,6 +344,12 @@ export interface SelectedChatModel {
   /** Where the notice is of the person's own failed run that can be tried again: the run. */
   noticeRetry?: RunRetryOffer;
   draft: string;
+  /** How often the draft was sent: its composer lets go of a text that is sent. */
+  draftSends: number;
+  /** The draft goes out as a first message: its idempotency key, the same for a repeat. */
+  firstMessageKey(message: NewConversationDraft): string;
+  /** The server took it: the draft ends as it was sent, and what was typed since stays. */
+  firstMessageAnswered(key: string): void;
   composerFocusRequestId: number;
   locale: LocaleCode;
   selectedAgentName: string | undefined;

@@ -265,51 +265,45 @@ export interface NewConversationDraft {
 /** How long a send that was answered still answers a repeat of the same draft. */
 const ANSWERED_DRAFT_REUSE_MS = 60_000;
 
-/**
- * The idempotency key of the first message of a new conversation, one per draft, not one per
- * send. A repeated send of the same draft carries the same key, so the server answers it with
- * the conversation the first send created instead of creating a second one with the same
- * title. Repeats include an Enter after a click, a send again after an answer that never
- * arrived, and a send from a pane mounted again while the first was on its way. Another draft
- * takes a new key. An answered send still holds its key for a short while, until the page
- * has moved on to its conversation.
- */
-export function createNewConversationKeys({
-  createKey = createRunIdempotencyKey,
-  now = Date.now
-}: { createKey?: () => string; now?: () => number } = {}) {
-  let held: { draft: string; files: string; key: string; answeredAt?: number } | undefined;
-  return {
-    keyFor(draft: NewConversationDraft): string {
-      const identity = JSON.stringify([
-        draft.collaborationWorkspaceId ?? null,
-        draft.projectId ?? null,
-        draft.visibility ?? null,
-        draft.text.trim()
-      ]);
-      const files = draft.attachmentsKey ?? "";
-      // The files of a draft leave the composer once its send has taken them into the
-      // conversation: a repeat without them is still the same draft.
-      const sameFiles = files === held?.files || files === "";
-      const reusable =
-        held?.draft === identity &&
-        sameFiles &&
-        (held.answeredAt === undefined || now() - held.answeredAt < ANSWERED_DRAFT_REUSE_MS);
-      if (!reusable || !held) held = { draft: identity, files, key: createKey() };
-      return held.key;
-    },
-    /** The server answered the send under this key with its conversation. */
-    answered(key: string): void {
-      if (held?.key === key && held.answeredAt === undefined) held.answeredAt = now();
-    }
-  };
+/** The first message last sent from a draft, and the key it went under. */
+export interface SentFirstMessage {
+  message: string;
+  files: string;
+  key: string;
+  answeredAt?: number;
 }
 
 /**
- * The start page's keys. They live outside the pane, which a new chat mounts again, so a send
- * repeated after the remount still finds the first send's key.
+ * The first message of a new conversation as it is sent now, with its idempotency key: one per
+ * draft, not one per send. A repeated send of the same draft carries the same key, so the
+ * server answers it with the conversation the first send created instead of creating a second
+ * one with the same title. Repeats include an Enter after a click, a send again after an answer
+ * that never arrived, and a send from a pane mounted again while the first was on its way.
+ * Another message takes a new key. An answered send still holds its key for a short while,
+ * until the page has moved on to its conversation. `sent` is what the draft holds of the send
+ * before.
  */
-export const newConversationKeys = createNewConversationKeys();
+export function firstMessageToSend(
+  sent: SentFirstMessage | undefined,
+  draft: NewConversationDraft,
+  { createKey = createRunIdempotencyKey, now = Date.now } = {}
+): SentFirstMessage {
+  const message = JSON.stringify([
+    draft.collaborationWorkspaceId ?? null,
+    draft.projectId ?? null,
+    draft.visibility ?? null,
+    draft.text.trim()
+  ]);
+  const files = draft.attachmentsKey ?? "";
+  // The files of a draft leave the composer once its send has taken them into the
+  // conversation: a repeat without them is still the same draft.
+  const sameFiles = files === sent?.files || files === "";
+  const reusable =
+    sent?.message === message &&
+    sameFiles &&
+    (sent.answeredAt === undefined || now() - sent.answeredAt < ANSWERED_DRAFT_REUSE_MS);
+  return reusable ? sent : { message, files, key: createKey() };
+}
 
 export function createRunIdempotencyKey(): string {
   const cryptoApi = globalThis.crypto;
