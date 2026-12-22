@@ -674,6 +674,18 @@ describe("api client for operations of the registry", () => {
     );
   });
 
+  // Fails without the words of each status: a running call was said to have changed nothing, which
+  // invites a second one.
+  it("says of a running call that it may have changed something, whatever the caller's words", () => {
+    const open = { operationRunId: run.id, replayed: false, run, location: run.href };
+    expect(() => completedOutput({ ...open, status: "running" }, "Waits")).toThrow(
+      "may have changed something already"
+    );
+    expect(() => completedOutput({ ...open, status: "pending_confirmation" })).toThrow(
+      "waits for a confirmation and has changed nothing yet"
+    );
+  });
+
   it("throws a refusal as an ApiError with its code, as for every operation", async () => {
     const { client } = registryClient(() =>
       Response.json(
