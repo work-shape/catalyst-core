@@ -44,20 +44,19 @@ const button = (name: string) =>
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 describe("useRead", () => {
-  /** One read of the screen: what it asked for, whether it was given up, and its answer. */
+  /** One read of the screen: whether it was given up, and its answer. */
   const reads: {
-    key: string;
     signal: AbortSignal;
     answer(data: string): void;
     fail(): void;
   }[] = [];
   let reload: () => void = () => undefined;
-  function Screen({ filter }: { filter: string }) {
+  function Screen({ filter }: { filter: string | number | null | undefined }) {
     const [read, again] = useRead(
       [filter],
       (signal) =>
         new Promise<string>((answer, fail) => {
-          reads.push({ key: filter, signal, answer, fail: () => fail(new Error("Offline")) });
+          reads.push({ signal, answer, fail: () => fail(new Error("Offline")) });
         })
     );
     reload = again;
@@ -68,7 +67,8 @@ describe("useRead", () => {
       children: (data) => data
     });
   }
-  const show = (filter: string) => render(createElement(Screen, { filter }));
+  const show = (filter: string | number | null | undefined) =>
+    render(createElement(Screen, { filter }));
   const last = () => required(reads.at(-1));
 
   it("shows nothing of an older key, also when its answer arrives last", async () => {
@@ -85,6 +85,18 @@ describe("useRead", () => {
     await act(async () => last().answer("late orders"));
     await act(async () => done.answer("done orders"));
     expect(container.textContent).toBe("late orders");
+  });
+
+  it("tells keys apart that JSON writes alike, and reads once for the same key", async () => {
+    const before = reads.length;
+    for (const filter of [undefined, null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      show(filter);
+      expect(container.textContent).toBe("Loading");
+      await act(async () => last().answer(String(filter)));
+      show(filter);
+      expect(container.textContent).toBe(String(filter));
+    }
+    expect(reads).toHaveLength(before + 4);
   });
 
   it("keeps what was read while it reads again, and a failure takes its place", async () => {

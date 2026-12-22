@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import type { Read } from "./read-view";
 
+type ReadKey = readonly (string | number | boolean | null | undefined)[];
+
+const sameKey = (one: ReadKey, other: ReadKey) =>
+  one.length === other.length && one.every((part, index) => Object.is(part, other[index]));
+
 /** What was answered last, and for which key. */
-type Answer<T> = { key: string } & ({ failed: true } | { failed: false; data: T });
+type Answer<T> = { key: ReadKey } & ({ failed: true } | { failed: false; data: T });
 
 /**
  * Reads what a screen shows, for `ReadView`, where the screen has no data library of its own.
@@ -14,10 +19,12 @@ type Answer<T> = { key: string } & ({ failed: true } | { failed: false; data: T 
  * and a failure takes its place.
  */
 export function useRead<T>(
-  key: readonly (string | number | boolean | null | undefined)[],
+  key: ReadKey,
   load: (signal: AbortSignal) => Promise<T>
 ): [read: Read<T>, reload: () => void] {
-  const id = JSON.stringify(key);
+  // The caller writes a new array each time. This one stays while its parts do.
+  const [current, setCurrent] = useState(key);
+  if (!sameKey(current, key)) setCurrent(key);
   const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState<Answer<T>>();
   const start = useEffectEvent(load);
@@ -28,20 +35,20 @@ export function useRead<T>(
     };
     const read = async () => start(stop.signal);
     read().then(
-      (data) => settle({ key: id, failed: false, data }),
-      () => settle({ key: id, failed: true })
+      (data) => settle({ key: current, failed: false, data }),
+      () => settle({ key: current, failed: true })
     );
     return () => stop.abort();
-  }, [id, attempt]);
+  }, [current, attempt]);
   const reload = useCallback(() => {
-    setAnswer((current) => (current?.failed ? undefined : current));
+    setAnswer((last) => (last?.failed ? undefined : last));
     setAttempt((count) => count + 1);
   }, []);
   const read = useMemo((): Read<T> => {
-    if (answer?.key !== id) return { status: "loading" };
+    if (!answer || !sameKey(answer.key, current)) return { status: "loading" };
     return answer.failed
       ? { status: "error", retry: reload }
       : { status: "ready", data: answer.data };
-  }, [answer, id, reload]);
+  }, [answer, current, reload]);
   return [read, reload];
 }
