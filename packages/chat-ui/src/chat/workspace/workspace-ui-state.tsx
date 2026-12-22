@@ -171,7 +171,8 @@ export function WorkspaceUiStateProvider({
   );
   const stay = useStayIn(
     routeCollaborationWorkspaceId(route) ?? activeWorkspaceId,
-    routeRecord(dockRoute)
+    routeRecord(dockRoute),
+    dockRoute.kind === "project" ? dockRoute.project : undefined
   );
   // Every change of route goes through the dock, which carries its conversation along.
   const dockPageKnown = route.kind !== "business-page" || openAreas !== undefined;

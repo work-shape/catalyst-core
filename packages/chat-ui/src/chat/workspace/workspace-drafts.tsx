@@ -16,9 +16,9 @@ import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
 import { useWorkspaceStay } from "./workspace-stay";
 
 interface WorkspaceDraftTarget {
-  /** Without one, the new chat of the open workspace. */
+  /** Without one, the new chat of the page on screen: a record's, a project's or the workspace's. */
   conversationId: string | undefined;
-  /** The workspace of that new chat, where it is another than the open one. */
+  /** The workspace whose ordinary new chat it is instead. */
   newIn?: string | undefined;
 }
 
@@ -27,7 +27,7 @@ interface MoveWorkspaceDraftInput {
   toConversationId: string | undefined;
 }
 
-/** `uploadedAs` names the draft attachment a file became on a send that failed for another. */
+/** `uploadedAs` names the draft attachment a file became in the conversation of the upload. */
 export type StagedFile = LocalUploadingAttachment & { file: File; uploadedAs?: string };
 
 export interface CreatedConversation {
@@ -44,6 +44,8 @@ export interface FirstMessageUpload {
   conversation?: CreatedConversation | undefined;
   /** The key the conversation was made under, which is the one of the message. */
   key?: string | undefined;
+  /** It was made for the person alone, as the draft chose then: no other choice goes to it. */
+  startsPrivate?: boolean;
   /**
    * The start page was left for a conversation, or its workspace became known since: only the
    * same message, sent again under its key, still goes to the conversation.
@@ -64,7 +66,7 @@ interface WorkspaceDraft {
   ends: number;
   /** The first message sent from it, whose key a repeated send takes again, and as of when. */
   sentFirstMessage?: (SentFirstMessage & { revision: number }) | undefined;
-  /** The files waiting in the composer of a new chat for its first message. */
+  /** The files of a new chat's first message, until the server took that message. */
   files: readonly StagedFile[];
   upload: FirstMessageUpload;
 }
@@ -112,10 +114,10 @@ interface WorkspaceDraftsContextValue {
   /** The server took the draft as it was at `revision`: a later edit of it stays. */
   draftSent(target: WorkspaceDraftTarget, revision: number): void;
   moveDraft(input: MoveWorkspaceDraftInput): void;
-  /** Changes the files of the open workspace's new chat, wherever the person is by now. */
+  /** Changes the files of the new chat of this destination, wherever the person is by now. */
   changeFiles(change: (files: readonly StagedFile[]) => readonly StagedFile[]): void;
   /** Its files and their upload as they are now, also between two renders. */
-  filesNow(): Pick<WorkspaceDraft, "files" | "upload">;
+  filesNow(): Pick<WorkspaceDraft, "files" | "upload" | "startsPrivate">;
   changeUpload(change: Partial<FirstMessageUpload>): void;
   whole(target: WorkspaceDraftTarget): WorkspaceDraft;
 }
@@ -126,7 +128,7 @@ export function WorkspaceDraftsProvider({ children }: { children: ReactNode }) {
   const [drafts, setDrafts] = useState<Readonly<Record<string, WorkspaceDraft>>>({});
   // The drafts as they are now: a send and an answer can come before the render of an edit.
   const latest = useRef(drafts);
-  // The draft of a new chat stays with its workspace, whenever and from wherever it is written.
+  // The draft of a new chat stays with its destination, whenever and from wherever it is written.
   const { newDraftKey } = useWorkspaceStay();
 
   const whole = useCallback(

@@ -101,7 +101,9 @@ interface WorkspaceConversationActionsInput {
   conversationListRefresh: ReturnType<typeof useConversationListRefresh>;
   selectedConversationId: string | undefined;
   /** What the open conversation is about and where, once its thread has loaded. */
-  selectedConversationAbout: (ThreadAbout & { record?: string | undefined }) | undefined;
+  selectedConversationAbout:
+    | (ThreadAbout & { record?: string | undefined; projectId?: string | null | undefined })
+    | undefined;
   activeCollaborationWorkspaceId: string | undefined;
   personalCollaborationWorkspaceId: string | undefined;
   messagesLoaded: boolean;
@@ -326,7 +328,9 @@ export function createWorkspaceConversationActions({
     ) {
       return;
     }
-    // A text typed for a record becomes no message about another one, nor an ordinary one.
+    // A text typed for a record becomes no message about another one, nor an ordinary one, and
+    // one typed for a project does not leave it.
+    if (selectedConversationAbout?.projectId) return;
     if (selectedConversationAbout?.record !== (stay.record && recordKey(stay.record))) return;
     draftController.moveDraft({
       fromConversationId: conversationId,

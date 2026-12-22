@@ -133,6 +133,8 @@ async function mountShell(
     builds?: boolean;
     /** Messages can carry files. */
     files?: boolean;
+    /** Chats can be started in a project. */
+    projects?: boolean;
     /** Answers the requests with a body the shell makes. */
     post?: (body: Sent) => Promise<unknown>;
     /** The one conversation the instance has. */
@@ -143,7 +145,9 @@ async function mountShell(
     chatsAbout?: (recordId: string) => ConversationThreadSnapshot["conversation"][];
   } & Partial<ChatShellProps>
 ) {
-  const { orders, embedded, builds, files, post, thread, chatsAbout, answer, ...props } = input;
+  const { orders, embedded, builds, files, projects, post, thread, chatsAbout, answer, ...props } =
+    input;
+  const config = safeConfig(orders);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const requested: string[] = [];
   const answers = new Map<string, unknown>([
@@ -151,15 +155,11 @@ async function mountShell(
     [
       apiOperations["config.get"].path,
       {
-        ...safeConfig(orders),
+        ...config,
         ...(files
-          ? {
-              features: {
-                ...safeConfig(orders).features,
-                attachments: { enabled: true, accept: "" }
-              }
-            }
+          ? { features: { ...config.features, attachments: { enabled: true, accept: "" } } }
           : {}),
+        ...(projects ? { modules: { ...config.modules, projects: { enabled: true } } } : {}),
         agents: [{ ...assistant, buildsAssets: builds === true }]
       }
     ],
@@ -818,7 +818,7 @@ describe("a chat of one workspace", () => {
     expect(dockHead().querySelector('[aria-label="Other chats about this record"]')).toBeNull();
   });
 
-  const pdf = () => new File(["content"], "Note.pdf", { type: "application/pdf" });
+  const pdf = (name = "Note.pdf") => new File(["content"], name, { type: "application/pdf" });
   const dropFile = () =>
     act(async () => {
       const dataTransfer = { types: ["Files"], files: [pdf()] };
@@ -919,6 +919,148 @@ describe("a chat of one workspace", () => {
     expect(runs[1]).toEqual(runs[0]);
     expect(runs[0]?.path).toContain("/conv_7/");
     expect(posts(requested).filter((made) => made.includes("draft-attachments"))).toHaveLength(1);
+  });
+
+  /**
+   * A shell with a project the team reads. The instance makes conversations and takes files, but
+   * starts no run; `made` says which conversation each request made or used.
+   */
+  async function mountWithProject(start: string) {
+    const made: string[] = [];
+    const project = {
+      id: "project_1",
+      name: "launch-1",
+      collaborationWorkspaceId: sharedWorkspace({}).id,
+      title: "Launch",
+      audience: "workspace",
+      createdByUserId: "user_1",
+      createdAt: startedRun().conversation.createdAt,
+      updatedAt: startedRun().conversation.createdAt
+    };
+    const held = new Map<string, unknown[]>();
+    let conversations = 0;
+    const shell = await mountShell(start, {
+      files: true,
+      projects: true,
+      answer: async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname.endsWith("/projects/launch-1")) return Response.json(project);
+        if (pathname.endsWith("/project-settings/project_1/setup")) {
+          return Response.json({
+            skills: [],
+            agents: [{ name: assistant.name, displayName: assistant.displayName, own: false }],
+            skillChoices: [],
+            knowledgeBases: []
+          });
+        }
+        const id = pathname.split("/")[4] ?? "";
+        if (pathname.endsWith("/draft-attachments")) {
+          const files = held.get(id) ?? [];
+          if (request.method !== "POST") return Response.json({ items: files });
+          const file = (await request.formData()).get("file");
+          const filename = file instanceof File ? file.name : "";
+          made.push(`${filename} to ${id}`);
+          const attachment = {
+            id: `att_${id}_${filename}`,
+            conversationId: id,
+            filename,
+            fileId: `file_${filename}`,
+            mimeType: "application/pdf",
+            byteSize: 7,
+            status: "ready",
+            artifactRefs: {},
+            processingMetadata: {},
+            warnings: [],
+            createdAt: project.createdAt,
+            updatedAt: project.createdAt
+          };
+          held.set(id, [...files, attachment]);
+          return Response.json({
+            attachment,
+            attachments: held.get(id),
+            outcome: "created"
+          });
+        }
+        if (request.method !== "POST") return undefined;
+        if (pathname.endsWith("/conversations")) {
+          const { projectId }: { projectId?: string } = await request.json();
+          conversations += 1;
+          const conversation = {
+            ...startedRun().conversation,
+            id: `${projectId ? "project" : "ordinary"}_${conversations}`,
+            collaborationWorkspaceId: project.collaborationWorkspaceId,
+            ...(projectId ? { projectId, visibility: "workspace" } : {})
+          };
+          return Response.json(conversation);
+        }
+        made.push(`message to ${id === "runs" ? "a new one" : id}`);
+        return Response.json({ error: { code: "INTERNAL", message: "No run" } }, { status: 500 });
+      }
+    });
+    return { ...shell, made };
+  }
+  const launch = `${team}/p/launch-1`;
+  /** On a project's page a drop goes into the project; the composer's own control does not. */
+  const pickFile = (name: string) =>
+    act(async () => {
+      const input = required(document.querySelector<HTMLInputElement>('input[type="file"]'));
+      Object.defineProperty(input, "files", { configurable: true, value: [pdf(name)] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  /** Goes to another place, straight or over another workspace, and waits for its composer. */
+  const goOver = async (goTo: (path: string) => Promise<void>, over: string[], path: string) => {
+    for (const next of [...over, path]) await goTo(next);
+    await composerHolds("");
+  };
+
+  it.each([
+    ["over another workspace", [home]],
+    ["straight", []]
+  ])("leaves a failed send of a project in the project, going %s", async (_way, over) => {
+    const { goTo, made } = await mountWithProject(launch);
+    await composerHolds("");
+    await type("For the project");
+    await pickFile("Shared.pdf");
+    await send();
+    await until(() => expect(made).toEqual(["Shared.pdf to project_1", "message to project_1"]));
+
+    if (over.length > 0) await goOver(goTo, over, team);
+    await click(railRow("New chat"));
+    await composerHolds("");
+    expect(text()).not.toContain("Shared.pdf");
+    await type("For me");
+    await pickFile("Private.pdf");
+    await send();
+    await until(() => expect(made).toHaveLength(4));
+    expect(made.slice(2)).toEqual(["Private.pdf to ordinary_2", "message to ordinary_2"]);
+
+    // Back in the project its message waits, with its file, for the conversation it made.
+    await goTo(launch);
+    await composerHolds("For the project");
+    expect(text()).toContain("Shared.pdf");
+    await send();
+    await until(() => expect(made).toHaveLength(5));
+    expect(made[4]).toBe("message to project_1");
+  });
+
+  it.each([
+    ["over another workspace", [home]],
+    ["straight", []]
+  ])("keeps what waits on the start page out of a project, going %s", async (_way, over) => {
+    const { goTo, made } = await mountWithProject(team);
+    await type("For me");
+    await pickFile("Private.pdf");
+    expect(text()).toContain("Private.pdf");
+
+    await goOver(goTo, over, launch);
+    expect(text()).not.toContain("Private.pdf");
+    await type("For the project");
+    await send();
+    await until(() => expect(made).toEqual(["message to a new one"]));
+
+    await goTo(team);
+    await composerHolds("For me");
+    expect(text()).toContain("Private.pdf");
   });
 
   it("no longer names its record once an answer leaves it out", async () => {
