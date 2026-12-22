@@ -36,7 +36,7 @@ export interface ModuleRecord {
   title: string;
   /** A short, untrusted description for the chat model. */
   text: string;
-  /** An instance-relative path to the page. */
+  /** The path of its page within the area of the module, such as `/orders/142`. */
   page: string;
 }
 

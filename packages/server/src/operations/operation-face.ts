@@ -97,6 +97,14 @@ export interface AssembledOperationBinding {
   policyFloorOf?: OperationDefinition["policyFloorOf"];
   execute(input: unknown, context: OperationBindingContext): unknown;
   /**
+   * What an HTTP call reads in place of the output: the output with what only this reader may
+   * see now. It is resolved for every answer and is never part of the Operation Run.
+   */
+  respond?(
+    output: unknown,
+    context: { actor: AuthenticatedIdentity; reply: FastifyReply }
+  ): unknown;
+  /**
    * For an operation that answers a redirect: where a refused or failed call sends the
    * browser instead of an error body. Nothing answers the error as for any operation.
    */
@@ -151,6 +159,8 @@ export interface OperationFace {
        * included.
        */
       draft?: OperationDraftContext;
+      /** See `respond` of the binding. */
+      respond?: AssembledOperationBinding["respond"];
     },
     reply: FastifyReply
   ): Promise<unknown>;
@@ -336,7 +346,7 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
         return answer;
       }
       switch (result.status) {
-        case "done":
+        case "done": {
           if (operation.response.kind === "blob") {
             const download = downloadAnswerSchema.parse(result.output);
             return reply
@@ -349,18 +359,22 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
               .header("x-content-type-options", "nosniff")
               .send(Readable.from(download.body));
           }
+          const body = call.respond
+            ? await call.respond(result.output, { actor: call.identity, reply })
+            : result.output;
           if (
             operation.response.kind === "json" ||
             operation.response.kind === "page" ||
             operation.response.kind === "redirect"
           ) {
-            checkResponse(options, operation, operation.response.schema, result.output);
+            checkResponse(options, operation, operation.response.schema, body);
           }
           // A string sent directly by Fastify is plain text. The module contract is JSON
           // for every output, including strings and null.
           if (call.moduleCall)
-            return reply.type("application/json").send(JSON.stringify(result.output));
-          return result.output;
+            return reply.type("application/json").send(JSON.stringify(body));
+          return body;
+        }
         case "pending_approval":
         // The operation's work goes on after the call: the run says when it ended.
         case "running":

@@ -23,7 +23,7 @@ import {
   withoutAgentPreviewConfig
 } from "@work-shape/catalyst-core";
 import { ConversationWorkflow } from "../conversations/conversation-service";
-import { withRecordOrigin } from "../conversations/record-reader";
+import { RECORD_ORIGIN_TIMEOUT_MS, withRecordOrigin } from "../conversations/record-reader";
 import { RunObservationWorkflow } from "../conversations/run-observation-service";
 import { awaitRunLifecycleAudit } from "../conversations/run-lifecycle-monitor";
 import { FollowUpWorkflow } from "../conversations/follow-up-service";
@@ -244,7 +244,7 @@ export function registerAgentRunRoutes(route: Route, options: ChatServerOptions)
             recordTitle: conversation.recordTitle,
             recordPage: conversation.recordPage
           }
-        : await withRecordOrigin(options, user, thread.conversation);
+        : await withRecordOrigin(options, user, thread.conversation, RECORD_ORIGIN_TIMEOUT_MS);
     }
     return startConversationRunResponseSchema.parse({
       conversation: thread.conversation.recordRef ? thread.conversation : conversation,

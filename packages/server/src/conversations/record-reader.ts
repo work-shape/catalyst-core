@@ -1,11 +1,12 @@
 import {
   AppError,
+  asCollaborationWorkspaceId,
   createAuthorizer,
+  isAppError,
   isPersonInOwnSession,
   type AccessStore,
   type AuthenticatedUser,
   type CollaborationWorkspaceId,
-  type Conversation,
   type ConversationListItem,
   type ConversationRecordRef,
   type Logger,
@@ -17,7 +18,8 @@ import type { ChatServerOptions } from "../types";
 import { requireWorkspaceAccess } from "../workspaces/workspace-access";
 
 const READ_TIMEOUT_MS = 2_000;
-const LIST_TIMEOUT_MS = 500;
+/** What a list page and the answer to a sent message wait for their origins. */
+export const RECORD_ORIGIN_TIMEOUT_MS = 500;
 const LIST_CONCURRENCY = 8;
 
 type Failure = "threw" | "timeout" | "invalid_result";
@@ -34,6 +36,11 @@ function warn(logger: Pick<Logger, "warn">, resolver: ModuleRecordResolver, reas
     { module: resolver.module, recordType: resolver.type, reason },
     "Module record lookup failed"
   );
+}
+
+/** The module answering that this reader has no such record is no failure of the lookup. */
+function isRefusal(error: unknown): boolean {
+  return isAppError(error) && (error.code === "FORBIDDEN" || error.code === "NOT_FOUND");
 }
 
 const resolvedRecord = z.object({
@@ -114,8 +121,8 @@ export function recordReader(
       const parsed = resolvedRecord.safeParse(result);
       if (!parsed.success) warn(options.logger, resolver, "invalid_result");
       return parsed.data;
-    } catch {
-      warn(options.logger, resolver, "threw");
+    } catch (error) {
+      if (!isRefusal(error)) warn(options.logger, resolver, "threw");
       return undefined;
     } finally {
       clearTimeout(timer);
@@ -128,14 +135,19 @@ export function recordOrigin(record: ModuleRecord) {
 }
 
 /** Project a stored conversation only after its access check and outside the read transaction. */
-export async function withRecordOrigin(
+export async function withRecordOrigin<
+  Shown extends { recordRef?: ConversationRecordRef; collaborationWorkspaceId: string }
+>(
   options: ChatServerOptions,
   user: AuthenticatedUser,
-  conversation: Conversation
-): Promise<Conversation> {
+  conversation: Shown,
+  timeoutMs = READ_TIMEOUT_MS
+): Promise<Shown & Partial<ReturnType<typeof recordOrigin>>> {
   if (!conversation.recordRef) return conversation;
-  const read = recordReader(options, user, conversation.collaborationWorkspaceId);
-  const record = await read(conversation.recordRef);
+  const deadline = performance.now() + timeoutMs;
+  const workspaceId = asCollaborationWorkspaceId(conversation.collaborationWorkspaceId);
+  const read = recordReader(options, user, workspaceId);
+  const record = await read(conversation.recordRef, deadline);
   return record ? { ...conversation, ...recordOrigin(record) } : conversation;
 }
 
@@ -144,7 +156,7 @@ export async function withRecordOrigins(
   items: ConversationListItem[],
   read: ReturnType<typeof recordReader>
 ): Promise<ConversationListItem[]> {
-  const deadline = performance.now() + LIST_TIMEOUT_MS;
+  const deadline = performance.now() + RECORD_ORIGIN_TIMEOUT_MS;
   const refs = new Map<string, ConversationRecordRef>();
   const keyOf = ({ module, type, id }: ConversationRecordRef) => JSON.stringify([module, type, id]);
   for (const { recordRef } of items) {
