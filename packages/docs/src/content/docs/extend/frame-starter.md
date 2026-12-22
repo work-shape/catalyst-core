@@ -66,9 +66,22 @@ A page is a component with `AreaPageProps`.
 | `setUnsaved(true)` | The shell asks before the person leaves the page. Set it to `false` once the page has saved. |
 | `locale` | `de` or `en`. |
 | `user`, `workspace` | Who looks, and the workspace they look from. |
+| `rights` | The rights of your Module the person holds in this workspace, by their keys. |
 | `client` | Calls the API with the session of the person who signed in. |
 
 Start each page with `Page` and `PageHeader` from `@work-shape/catalyst-ui` and take every other control from there too. The shell puts its chat button in that head. Encode a parameter that may hold a slash with `encodeURIComponent`. Each record is a page of its own, so state from one never shows on the next. Load data in the page and keep the shown record in the path, not in a query string.
+
+### Show what the person may do
+
+`rights` holds the keys your Module declares in `defineModule`, such as `["read", "change"]`. Rights for the whole instance are among them. With `rights: "members"` it is empty.
+
+```tsx
+{rights.includes("change") ? <Button onClick={close}>Close</Button> : null}
+```
+
+This only tidies the page. The server checks the right on every call, so set `right` on each route and function too.
+
+A person who holds no right of your Module in a workspace does not see the area in the sidebar there. Its address says that they have no access. Once an administrator gives them a right, the area appears when they reload or come back to the window. An area whose Module has `rights: "members"` is there for everybody.
 
 ## Read and write
 

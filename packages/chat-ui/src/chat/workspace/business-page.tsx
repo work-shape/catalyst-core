@@ -3,7 +3,7 @@ import type { AreaPageProps, BusinessArea } from "@work-shape/catalyst-frame";
 import { Component, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 import { useInstance } from "../../shared/api/instance";
 import { AreaFrame, useAreaTitleFocus } from "../../shared/area-frame";
-import { useOpenBusinessAreas } from "../../shared/business-areas";
+import { areaRightsIn, useOpenBusinessAreas } from "../../shared/business-areas";
 import { useTranslation } from "../../shared/i18n";
 import { leaveUnasked, useLeaveGuard } from "../../shared/leave-guard";
 import { workspaceRouteFromPath, type WorkspaceRoute } from "../../shared/routes";
@@ -16,7 +16,7 @@ interface BusinessPageProps {
   route: BusinessPageRoute;
   user: AreaPageProps["user"];
   /** The open workspace; absent until the person's workspaces are known. */
-  workspace: AreaPageProps["workspace"] | undefined;
+  workspace: (AreaPageProps["workspace"] & Parameters<typeof areaRightsIn>[1]) | undefined;
   /** Asks for the person's workspaces again, where that failed. */
   onRetryWorkspace: (() => void) | undefined;
   onOpenRoute(route: WorkspaceRoute): void;
@@ -37,11 +37,19 @@ export function BusinessPage({ route, workspace, onRetryWorkspace, ...props }: B
       <PageLoading />
     );
   }
+  const rights = areaRightsIn(area, workspace);
+  if (!rights) return <NoAccess label={area.labels[locale]} />;
   const key = JSON.stringify([route.area, route.page, route.params]);
   return (
     <PageErrorBoundary key={key} label={area.labels[locale]}>
       <Suspense fallback={<PageLoading />}>
-        <PageHost area={area} route={route} workspace={workspace} {...props} />
+        <PageHost
+          area={area}
+          route={route}
+          workspace={{ id: workspace.id, name: workspace.name }}
+          rights={rights}
+          {...props}
+        />
       </Suspense>
     </PageErrorBoundary>
   );
@@ -65,10 +73,12 @@ function PageHost({
   route,
   user,
   workspace,
+  rights,
   onOpenRoute
 }: Omit<BusinessPageProps, "onRetryWorkspace"> & {
   area: BusinessArea;
   workspace: AreaPageProps["workspace"];
+  rights: AreaPageProps["rights"];
 }) {
   const { locale } = useTranslation();
   const { client } = useInstance();
@@ -106,6 +116,7 @@ function PageHost({
       <Page
         user={user}
         workspace={workspace}
+        rights={rights}
         locale={locale}
         client={client}
         params={route.params}
@@ -132,6 +143,17 @@ class PageErrorBoundary extends Component<
     if (!this.state.failed) return this.props.children;
     return <PageFailed label={this.props.label} onRetry={() => this.setState({ failed: false })} />;
   }
+}
+
+/** Trying again would not help here: somebody has to give the person a right first. */
+function NoAccess({ label }: { label: string }) {
+  const { t } = useTranslation();
+  const areaRef = useAreaTitleFocus(true);
+  return (
+    <AreaFrame ref={areaRef} label={label}>
+      <EmptyState>{t("nav.areaNoAccess", { area: label })}</EmptyState>
+    </AreaFrame>
+  );
 }
 
 function PageFailed({ label, onRetry }: { label: string; onRetry(): void }) {

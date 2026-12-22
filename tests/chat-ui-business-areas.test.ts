@@ -48,11 +48,12 @@ const orderState = {
   output: z.object({ state: z.string() })
 } as const;
 
-function Orders({ linkTo }: AreaPageProps) {
+function Orders({ linkTo, rights }: AreaPageProps) {
   return createElement(
     "div",
     null,
     createElement(PageHeader, { title: "All orders" }),
+    rights.includes("change") ? "New order" : null,
     createElement("a", linkTo("/orders/A%2F7"), "Order A/7")
   );
 }
@@ -1379,6 +1380,39 @@ describe("a client with an open area", () => {
     await click(railRow("Collapse sidebar"));
     await click(railRow("New chat"));
     expect(stripShown()).toBe(false);
+  });
+
+  /** The instance answers with the person's rights in the team; elsewhere they hold none. */
+  const withRights = (held: { orders?: string[] }) => ({
+    areas,
+    orders: true,
+    answer: async (request: Request) =>
+      new URL(request.url).pathname === apiOperations["workspaces.list"].path
+        ? Response.json({
+            items: [
+              { ...personalWorkspace(), moduleRights: {} },
+              { ...sharedWorkspace({ name: "Team" }), moduleRights: held }
+            ]
+          })
+        : undefined
+  });
+
+  it("is offered only where the person holds a right, and its address says so elsewhere", async () => {
+    const { goTo } = await mountShell(`${home}/m/sales`, withRights({ orders: ["read"] }));
+    expect(railRow("Orders")).toBeUndefined();
+    expect(text()).toContain("You have no access to Orders in this workspace.");
+    expect(text()).not.toContain("Try again");
+    expect(text()).not.toContain("All orders");
+
+    await goTo(`${team}/m/sales`);
+    expect(railRow("Orders")).toBeDefined();
+    expect(text()).toContain("All orders");
+    expect(text()).not.toContain("New order");
+  });
+
+  it("tells its pages the rights the person holds", async () => {
+    await mountShell(`${team}/m/sales`, withRights({ orders: ["read", "change"] }));
+    expect(text()).toContain("New order");
   });
 
   it("gives a page the client of the session, to read from its Module", async () => {

@@ -1,0 +1,5 @@
+---
+section: Added
+---
+
+- A page of a business area gets `rights` in its props: the rights of its module the person holds in the workspace. A person without any right of the module no longer sees the area in the sidebar, and its address says that they have no access. `workspaces.list` carries the rights as `moduleRights`.

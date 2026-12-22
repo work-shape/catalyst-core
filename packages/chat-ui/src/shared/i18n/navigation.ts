@@ -8,6 +8,8 @@ export const navigation = defineTranslations({
     "nav.apps": "Apps",
     "nav.appsHide": "Hide apps",
     "nav.appsShow": "Show apps",
+    "nav.areaNoAccess":
+      "You have no access to {area} in this workspace. An admin can give you the right.",
     "nav.collapse": "Collapse sidebar",
     "nav.expand": "Expand sidebar",
     "nav.inbox": "Inbox",
@@ -41,6 +43,8 @@ export const navigation = defineTranslations({
     "nav.apps": "Apps",
     "nav.appsHide": "Apps ausblenden",
     "nav.appsShow": "Apps anzeigen",
+    "nav.areaNoAccess":
+      "Du hast in diesem Arbeitsbereich keinen Zugriff auf „{area}“. Ein Admin kann dir das Recht geben.",
     "nav.collapse": "Seitenleiste einklappen",
     "nav.expand": "Seitenleiste ausklappen",
     "nav.inbox": "Eingang",

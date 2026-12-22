@@ -93,7 +93,7 @@ import { uiLabelsFor } from "./shared/ui-labels";
 import { MarkdownLinkPolicyProvider } from "./chat/markdown/markdown-text";
 import { ViewPolicyProvider } from "./chat/views/view-policy";
 import { agentChipDisplayFor, OwnAgentsElsewhereContext } from "./chat/workspace/agent-selector";
-import { OpenBusinessAreasProvider } from "./shared/business-areas";
+import { areaRightsIn, OpenBusinessAreasProvider } from "./shared/business-areas";
 import { EmbeddedSessionProvider, isEmbeddedSession } from "./shared/embedded-session";
 import { ClientBrandingHeader, mailBrandFrom } from "./chat/workspace/client-branding";
 import { ConversationPalette } from "./chat/workspace/conversation-palette";
@@ -613,6 +613,12 @@ function ChatWorkspaceContent({
   ) : undefined;
 
   const activeWorkspace = collaborationWorkspace.activeCollaborationWorkspace;
+  // The areas the person may open in this workspace, once it is known what they may do there.
+  const offeredAreas = model.openAreas.areas.filter((area) =>
+    activeWorkspace
+      ? areaRightsIn(area, activeWorkspace) !== undefined
+      : collaborationWorkspace.loadFailed
+  );
   // The Personal Workspace is named after its owner, here and wherever a surface names it.
   const activeWorkspaceName = activeWorkspace
     ? collaborationWorkspaceDisplayName(activeWorkspace, userLabel, t)
@@ -907,7 +913,7 @@ function ChatWorkspaceContent({
             conversationsStatus={rail.conversationsStatus}
             selectedConversationId={rail.selectedConversationId}
             canViewBuild={model.controlPlane.canViewBuild}
-            areas={model.openAreas.areas.map(({ id, labels, icon }) => ({
+            areas={offeredAreas.map(({ id, labels, icon }) => ({
               id,
               label: labels[model.config.activeLocale],
               icon
@@ -1459,7 +1465,8 @@ function ChatWorkspaceContent({
                                                     activeWorkspaceName !== undefined
                                                       ? {
                                                           id: activeWorkspace.id,
-                                                          name: activeWorkspaceName
+                                                          name: activeWorkspaceName,
+                                                          moduleRights: activeWorkspace.moduleRights
                                                         }
                                                       : undefined
                                                   }

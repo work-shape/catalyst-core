@@ -20,6 +20,12 @@ export interface AreaPageProps {
   readonly user: { readonly id: string; readonly displayName: string };
   /** The workspace the person looks from. A record of the instance is the same in each. */
   readonly workspace: { readonly id: string; readonly name: string };
+  /**
+   * The rights of the area's Module the person holds in this workspace, by the keys the Module
+   * declares, such as `["read", "change"]`. Empty for a Module with `rights: "members"`. They only
+   * say what to show or hide: the server checks the right of every call.
+   */
+  readonly rights: readonly string[];
   readonly locale: AreaLocale;
   /**
    * The shell's own client of the instance: the session of the person who looks, answers in their
