@@ -30,16 +30,38 @@ const createOrder: OperationDefinition["moduleCall"] = { scope: "workspace", cre
 
 With a custom `authorize` rule, check access to each record there, including references on creation. Supply `moduleCall.visible({ actor, access, workspaceId })` to control who sees the name before input is parsed. For a named `action`, both the person and their key need that action.
 
-For a single write, call the Operation directly with the page session.
+For a single write, call the Operation directly with the page session. `client` is a [prop of the page](/extend/frame-starter/#write-a-page). Share the name and the two schemas with the page, as with a route:
 
 ```ts
-const { operations } = await client.operations.list_module({ query: { module: "orders", workspaceId } });
-const result = await client.operations.call_module({
-  body: { name: "orders.save", workspaceId, input: { id } },
-  idempotencyKey
-});
-if (result.status !== "done") showRun(result.run);
+// Shared contract
+export const saveOrder = {
+  name: "orders.save",
+  input: z.object({ id: z.string() }),
+  output: z.object({ saved: z.boolean() })
+};
+
+// Page
+const result = await client.callModuleOperation(saveOrder, { workspaceId, input: { id }, idempotencyKey });
+if (result.status === "done") showSaved(result.output.saved);
+else showRun(result.run);
 ```
+
+`client.operations.list_module({ query: { module: "orders", workspaceId } })` lists the functions the person may call in that workspace.
+
+### The two forms of an answer
+
+A module route answers with the object itself. An Operation answers with its status around the output, because a call may have to wait.
+
+| You call | You get |
+| --- | --- |
+| `client.callModuleRoute(contract, …)` | The output. |
+| `client.callModuleOperation(contract, …)` | `{ status: "done", output }`, or the status and the `run` of a call that has not ended. |
+
+A call has not ended when its `status` is `pending_approval`, `pending_confirmation` or `running`. A call that waits for an approval or a confirmation has changed nothing yet. Tell the person that it waits, and do not show the change as saved.
+
+Where a page has nothing to show for such a call, `completedOutput(result)` from `@work-shape/catalyst-api-client` returns the output and throws in every other case. Both kinds of call throw when the server refuses or fails.
+
+The platform's own functions under `client.operations` have the same two forms. The type of each says which one it has.
 
 Keep ordinary reads and handlers that combine several calls on authenticated module routes.
 
@@ -58,14 +80,15 @@ before writing.
 ## Authenticated module routes
 
 Share a contract with the page. Keep the handler in the capability. For example, a capability
-that declares the `documents` module can return `routes: [lookup]` from `create`.
+that declares the `orders` module can return `routes: [lookup]` from `create`.
 
 ```ts
 // Shared contract
+import { ownModuleName } from "@work-shape/catalyst-core";
 import { z } from "zod";
 
-export const record = {
-  module: "documents",
+export const lookupOrder = {
+  module: ownModuleName("orders"),
   path: "records/lookup",
   effect: "reading",
   input: z.object({ id: z.string() }),
@@ -75,17 +98,18 @@ export const record = {
 // Server
 import { defineModuleRoute } from "@work-shape/catalyst-capability-sdk";
 
-const lookup = defineModuleRoute(record, ({ id }, { userId, workspaceId, access }) => {
+const lookup = defineModuleRoute(lookupOrder, ({ id }, { userId, workspaceId, access }) => {
   access.require("project.read", { workspaceId });
-  return readVisibleProjectDocument({ id, userId, workspaceId });
+  return readVisibleOrder({ id, userId, workspaceId });
 });
 
 // Page
-const { title } = await client.callModuleRoute(record, { workspaceId, input: { id } });
+const { title } = await client.callModuleRoute(lookupOrder, { workspaceId, input: { id } });
 ```
 
-The client uses its current session. Catalyst serves JSON POST requests at
-`/api/v1/m/documents/records/lookup` only while the module is on. Paths use literal segments.
+`ownModuleName` marks the name as one of a module of your own. It refuses a name the product uses,
+such as `documents`. The client uses its current session. Catalyst serves JSON POST requests at
+`/api/v1/m/orders/records/lookup` only while the module is on. Paths use literal segments.
 The server checks the person's own session before validating input and checks workspace access
 before calling the handler. Use the verified context for record checks. Module contracts stay
 out of public OpenAPI.

@@ -7,6 +7,12 @@ description: Put a workflow run with its steps, states, timeline and results on 
 
 The instance decides what the signed-in person may read. The page shows what it answers and nothing more: without access to the workflow, a sentence stands where the steps would be.
 
+:::caution[A person who may read a Workflow sees its runs of all workspaces]
+Workflows and their runs belong to the instance, not to a workspace. Whoever holds **View workflows** for a Workflow can open every run of it, also one that was started for a workspace they are not in. They see the run key, who started it, the output of each step and the result.
+
+So do not put names or other details of a record into the run key or into what the steps return, unless everyone who may read the Workflow may see them. Give the right only to people who may see all its runs. A page that hides a run protects nothing.
+:::
+
 ## A complete page
 
 The page needs React 19 and Tailwind CSS 4. Import both stylesheets once, in this order.
@@ -41,6 +47,8 @@ export function RunPage({ runId }: { runId: string }) {
   );
 }
 ```
+
+On a page of a [business area](/extend/frame-starter/), use the `client` prop of the page instead of a client of your own.
 
 `locale` is `"en"` or `"de"`. `mode` is `"light"` or `"dark"` and brings the default theme and the labels with it.
 
