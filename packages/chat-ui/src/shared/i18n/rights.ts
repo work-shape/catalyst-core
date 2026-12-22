@@ -51,6 +51,7 @@ export const rights = defineTranslations({
     "rights.actionAssetsRelease": "Push configuration releases",
     "rights.actionBuilder": "Builder",
     "rights.actionPublisher": "Publisher",
+    "rights.actionModuleUse": "Use business modules",
     "rights.actionUnknown": "A right this version does not know"
   },
   de: {
@@ -96,6 +97,7 @@ export const rights = defineTranslations({
     "rights.actionAssetsRelease": "Konfiguration per Release einspielen",
     "rights.actionBuilder": "Builder",
     "rights.actionPublisher": "Publisher",
+    "rights.actionModuleUse": "Fachmodule verwenden",
     "rights.actionUnknown": "Ein Recht, das diese Version nicht kennt"
   }
 });

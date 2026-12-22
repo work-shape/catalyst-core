@@ -17,6 +17,7 @@ import {
 } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
 import type { ScopeNames } from "./grant-sentences";
+import type { ModuleRight } from "./module-rights-model";
 import { canEditRole, copiedGrants, editorHolds, type RoleEditor } from "./role-model";
 import { RolePage, type RoleGrantSource } from "./role-page";
 import type { RolePeopleSource } from "./role-people";
@@ -45,6 +46,8 @@ export interface RolesTabProps extends RoleWrites {
   people?: RolePeopleSource;
   /** What a role's right in one workspace or on one asset is picked from. */
   grantSource?: RoleGrantSource;
+  /** The rights the business modules that are on name; absent where none does. */
+  moduleRights?: readonly ModuleRight[];
 }
 
 /**
@@ -76,6 +79,7 @@ export function RolesTab(props: RolesTabProps) {
         onDecide={props.onDecide}
         people={props.people}
         grantSource={props.grantSource}
+        moduleRights={props.moduleRights}
         dialogs={
           <RoleDialogs
             {...props}
