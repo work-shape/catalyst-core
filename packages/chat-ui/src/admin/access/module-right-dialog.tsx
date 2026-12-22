@@ -14,8 +14,10 @@ import {
   moduleRightChoices,
   moduleRightGrants,
   sharedModuleWorkspaces,
-  type ModuleRight
+  type ModuleRight,
+  type ModuleRightChoice
 } from "./module-rights-model";
+import { rightsLostText } from "./right-words";
 import type { RoleGrant } from "./role-model";
 
 export interface ModuleRightDialogProps {
@@ -43,12 +45,19 @@ export function ModuleRightDialog({
   onClose
 }: ModuleRightDialogProps) {
   const { t, locale } = useTranslation();
-  const [ticked, setTicked] = useState<readonly string[]>([]);
+  const [ticked, setTicked] = useState<readonly ModuleRightChoice[]>([]);
   const [everywhere, setEverywhere] = useState(false);
   const [workspaceId, setWorkspaceId] = useState<string | undefined>();
   const [effect, setEffect] = useState<RoleGrant["effect"]>("allow");
-  const choices = moduleRightChoices(rights);
-  const chosen = choices.filter(({ key, right }) => ticked.includes(key) && right.mayGive);
+  const isTicked = (key: string) => ticked.some((choice) => choice.key === key);
+  const named = moduleRightChoices(rights);
+  // A ticked right no module names any more stays in sight, so it can be unticked.
+  const gone = ticked.filter(({ key }) => !named.some((choice) => choice.key === key));
+  const choices = [
+    ...named,
+    ...gone.map((choice) => ({ ...choice, right: { ...choice.right, mayGive: false } }))
+  ];
+  const chosen = choices.filter(({ key, right }) => isTicked(key) && right.mayGive);
   const asksWorkspace = chosen.some(({ right }) => right.scope === "workspace");
   const offered = sharedModuleWorkspaces(chosen);
   const workspace = offered.find(({ id }) => id === workspaceId);
@@ -61,16 +70,15 @@ export function ModuleRightDialog({
       return t("access.rolesLoadFailed");
     }
     const now = moduleRightChoices(current).filter(
-      ({ key, right }) => ticked.includes(key) && right.mayGive
+      ({ key, right }) => isTicked(key) && right.mayGive
     );
-    const lost = ticked.filter((key) => !now.some((choice) => choice.key === key));
+    const lost = ticked.filter(({ key }) => !now.some((choice) => choice.key === key));
     if (lost.length > 0) {
-      const labels = lost.map((key) => choices.find((choice) => choice.key === key)?.label ?? key);
-      return t("access.moduleRightsLost", {
-        rights: new Intl.ListFormat(locale).format(
-          labels.map((right) => t("access.moduleRightQuoted", { right }))
-        )
-      });
+      return rightsLostText(
+        lost.map(({ label }) => label),
+        t,
+        locale
+      );
     }
     const grants = moduleRightGrants(now, everywhere ? "all" : { workspaceId }, effect);
     return grants === undefined ? t("access.moduleGrantIncomplete") : onGrant(grants);
@@ -87,28 +95,31 @@ export function ModuleRightDialog({
     >
       <fieldset className="grid gap-3" data-testid="module-rights">
         <legend className="mb-3 text-label">{t("access.moduleRights")}</legend>
-        {choices.map(({ key, label, right }) => (
-          <Checkbox
-            key={key}
-            data-right={key}
-            label={label}
-            description={
-              !right.mayGive
-                ? t("access.rightNotHeld")
-                : right.scope === "instance"
-                  ? t("access.moduleRightInstance")
-                  : undefined
-            }
-            checked={ticked.includes(key)}
-            // What was ticked before it was held back can still be unticked.
-            disabled={!right.mayGive && !ticked.includes(key)}
-            onCheckedChange={(checked) =>
-              setTicked((current) =>
-                checked ? [...current, key] : current.filter((other) => other !== key)
-              )
-            }
-          />
-        ))}
+        {choices.map((choice) => {
+          const { key, label, right } = choice;
+          return (
+            <Checkbox
+              key={key}
+              data-right={key}
+              label={label}
+              description={
+                !right.mayGive
+                  ? t("access.rightNotHeld")
+                  : right.scope === "instance"
+                    ? t("access.moduleRightInstance")
+                    : undefined
+              }
+              checked={isTicked(key)}
+              // What was ticked before it was held back can still be unticked.
+              disabled={!right.mayGive && !isTicked(key)}
+              onCheckedChange={(checked) =>
+                setTicked((current) =>
+                  checked ? [...current, choice] : current.filter((other) => other.key !== key)
+                )
+              }
+            />
+          );
+        })}
       </fieldset>
       {asksWorkspace ? (
         <RadioGroup

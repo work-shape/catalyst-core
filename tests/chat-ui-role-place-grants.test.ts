@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement, useState, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import type { EffectivePermissions, Role } from "@work-shape/catalyst-api-client";
@@ -147,6 +147,61 @@ describe("a role's right in one place", () => {
         ],
         baseGrants: [allow("usage.view")]
       });
+    });
+  });
+
+  it("names a chosen right the editor lost before saving, and saves nothing", async () => {
+    const onUpdate = vi.fn(async () => undefined);
+    const holding = (...actions: string[]): RoleEditor => ({
+      superadmin: false,
+      rights: {
+        holderActive: true,
+        items: ["users.manage", ...actions].map((action) => ({
+          ...allow(action),
+          source: "grant" as const
+        }))
+      }
+    });
+    const orders = {
+      id: "ds-orders",
+      name: "Orders",
+      resource: { kind: "data_store", name: "orders", assetId: "ds-orders" }
+    };
+    let lose = () => undefined as void;
+    const Page = () => {
+      const [editor, setEditor] = useState(holding("data_store.read", "data_store.insert"));
+      lose = () => setEditor(holding("data_store.read"));
+      return createElement(RolePage, {
+        ...page(editorial, editor, onUpdate).props,
+        grantSource: {
+          assets: [],
+          assetsFailure: undefined,
+          kindAssets: { data_store: { failed: false, items: [orders] } }
+        }
+      });
+    };
+    const insert = () => {
+      const [box] = [
+        ...document.querySelectorAll<HTMLElement>('dialog[open] fieldset [role="checkbox"]')
+      ];
+      return required(box);
+    };
+    await mounted(createElement(Page), async () => {
+      await act(async () => required(buttonNamed("Add a right for")).click());
+      await act(async () => radioNamed("View").click());
+      await act(async () => insert().click());
+      await act(async () => required(buttonNamed("Data Store:")).click());
+      await act(async () => optionNamed("Orders").click());
+      await act(async () => vi.runOnlyPendingTimersAsync());
+      await act(async () => lose());
+      await act(async () => required(buttonNamed("Create right")).click());
+      expect(onUpdate).not.toHaveBeenCalled();
+      expect(document.querySelector("dialog[open]")?.textContent).toContain(
+        "you may not give “Add rows to data stores”"
+      );
+      await act(async () => insert().click());
+      await act(async () => required(buttonNamed("Create right")).click());
+      expect(onUpdate).toHaveBeenCalledOnce();
     });
   });
 

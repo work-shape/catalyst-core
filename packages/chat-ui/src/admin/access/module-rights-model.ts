@@ -53,10 +53,13 @@ export function roleGrantLabel(
     : moduleRightName(named, rights);
 }
 
-/** Every named right by its key and its label. */
+/**
+ * Every named right by its key and its label. The scope is part of the key: a right chosen for
+ * a workspace is not the one a module now declares for the whole instance.
+ */
 export function moduleRightChoices(rights: readonly ModuleRight[]): ModuleRightChoice[] {
   return rights.map((right) => ({
-    key: moduleRightId(right.module, right.right),
+    key: `${right.scope}:${moduleRightId(right.module, right.right)}`,
     label: moduleRightName(right, rights),
     right
   }));

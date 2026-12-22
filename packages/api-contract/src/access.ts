@@ -291,7 +291,8 @@ export const updateRoleRequestSchema = z.object({
   name: roleNameSchema.optional(),
   description: roleDescriptionSchema.nullable().optional(),
   grants: roleGrantsSchema.optional(),
-  baseGrants: roleGrantsSchema.optional()
+  // No maximum: a pending action applied to a full role takes it above `ROLE_GRANTS_MAX`.
+  baseGrants: z.array(roleGrantSchema).optional()
 });
 
 /**

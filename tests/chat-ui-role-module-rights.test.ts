@@ -38,7 +38,10 @@ const moduleGrant = (right: string, workspaceId: string) => ({
 const sales = { id: SALES, name: "Sales" };
 const legal = { id: LEGAL, name: "Legal" };
 /** The two rights as `roles.list` answers them to an editor who may give them there. */
-const rightsIn = (read: (typeof sales)[], change: (typeof sales)[] = []) => [
+const rightsIn = (
+  read: (typeof sales)[],
+  change: (typeof sales)[] = []
+): NonNullable<Instance["moduleRights"]> => [
   {
     module: "orders",
     right: "read",
@@ -81,7 +84,7 @@ const area = (id: string) =>
 const box = (right: string) =>
   required(
     document.querySelector<HTMLButtonElement>(
-      `[data-testid="module-rights"] [data-right="module:orders:${right}"]`
+      `[data-testid="module-rights"] [data-right$="module:orders:${right}"]`
     )
   );
 
@@ -106,7 +109,14 @@ const sameGrants = (a: unknown[], b: unknown[]) =>
 
 interface Instance {
   role: Role;
-  moduleRights?: typeof named;
+  moduleRights?: {
+    module: string;
+    right: string;
+    name: string;
+    scope: "workspace" | "instance";
+    mayGive: boolean;
+    workspaces?: (typeof sales)[];
+  }[];
   /** The workspaces the platform context names to the editor; both, unless a test narrows it. */
   context?: (typeof sales)[];
   /** Holds the answer to the platform context back. */
@@ -246,6 +256,21 @@ describe("the rights of business modules in a role", () => {
       await click(box("change"));
       await click(button("Create right"));
       expect(saved).toEqual([[moduleGrant("read", SALES), moduleGrant("read", LEGAL)]]);
+    });
+  });
+
+  it("are never given for the whole instance where they were chosen for one workspace", async () => {
+    const input: Instance = { role: clerks([]), moduleRights: named };
+    await openRole(input, async ({ saved }) => {
+      await click(button("Add a right for business modules"));
+      await click(box("read"));
+      await everywhere();
+      input.moduleRights = [
+        { module: "orders", right: "read", name: "Read orders", scope: "instance", mayGive: true }
+      ];
+      await click(button("Create right"));
+      expect(saved).toEqual([]);
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain("“Read orders”");
     });
   });
 
