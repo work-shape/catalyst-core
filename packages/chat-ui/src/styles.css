@@ -496,6 +496,16 @@ html:active-view-transition-type(dock-in, dock-out) {
     inline-size: auto;
     block-size: auto;
   }
+
+  /* The page stands before a dock on the right, so the widening conversation would hide it. */
+  &::view-transition-group(dock-page) {
+    z-index: 1;
+  }
+
+  /* The moving edge of a dock on the right is its left one. */
+  &:has([data-dock-side="right"]) {
+    --dock-page-inset: 0 100% 0 0;
+  }
 }
 
 html:active-view-transition-type(dock-in) {
