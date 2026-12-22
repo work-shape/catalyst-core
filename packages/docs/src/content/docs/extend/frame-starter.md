@@ -45,6 +45,7 @@ export const worklistArea = defineArea({
 - `id` is part of every address. Use lowercase letters and digits with single hyphens between words.
 - `module` names the Module that switches the area.
 - `pages` needs a page at `/`, which the sidebar row opens. Paths use the same characters as `id`. A segment such as `:id` reads a parameter. A fixed segment wins over a parameter, so `/items/new` is never the item `new`.
+- `chatSide` is optional: `"right"`, the default, or `"left"`. It sets the side of the area's pages the chat opens on. In a narrow window the chat covers the page either way.
 - `record` names the record a page shows, for the chat beside it. `type` is the type the module's record resolver answers for, and `id` the parameter of the path that reads the record's ID. The module is always the area's.
 
 ## Chat about a record

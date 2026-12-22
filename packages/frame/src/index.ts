@@ -78,8 +78,12 @@ export interface BusinessArea {
    * config. The area exists only while the server says that Module is on.
    */
   readonly module: string;
+  /** The side of the area's pages the chat opens on. Without it that is the right. */
+  readonly chatSide?: AreaChatSide;
   readonly pages: readonly AreaPage[];
 }
+
+export type AreaChatSide = "left" | "right";
 
 export function defineArea(area: Omit<BusinessArea, "version">): BusinessArea {
   return { ...area, version: 1 };

@@ -77,6 +77,14 @@ const areas = createAreaRegistry([
       { path: "/orders/:id", component: Order },
       { path: "/deliveries/:id", component: Order, record: { type: "delivery", id: ":id" } }
     ]
+  }),
+  defineArea({
+    id: "stock",
+    labels: { de: "Lager", en: "Stock" },
+    icon: () => createElement("svg"),
+    module: "orders",
+    chatSide: "left",
+    pages: [{ path: "/", component: Orders }]
   })
 ]);
 
@@ -210,12 +218,12 @@ async function mountShell(
   let goTo: (path: string) => void = () => undefined;
   // Stands in for the router: the address is the one source of the route, as in the browser.
   function Host() {
-    const [path = "", chat] = start.split("?chat=");
-    const [address, setAddress] = useState<{ path: string; chat?: string }>({
-      path,
-      ...(chat === undefined ? {} : { chat })
-    });
-    goTo = (next) => setAddress({ path: next });
+    const read = (link: string): { path: string; chat?: string } => {
+      const [path = "", chat] = link.split("?chat=");
+      return { path, ...(chat === undefined ? {} : { chat }) };
+    };
+    const [address, setAddress] = useState(() => read(start));
+    goTo = (next) => setAddress(read(next));
     return createElement(ChatShell, {
       apiBaseUrl: "http://127.0.0.1:4210",
       route: workspaceRouteFromPath(address.path, props.areas),
@@ -321,6 +329,36 @@ describe("a chat of one workspace", () => {
     await goTo(`${home}${page}`);
     await openChat();
     expect(composer().value).toBe("For my own workspace");
+  });
+
+  it("stands on the side of the page, and is the same chat when the side changes", async () => {
+    const { goTo } = await mountShell(`${home}/m/sales?chat=conv_home`, {
+      areas,
+      orders: true,
+      thread: startedRun().thread
+    });
+    await until(() => expect(text()).toContain("Sent from my own workspace"));
+    await type("Half a thought");
+    const typedInto = composer();
+    /** Whether the chat comes before the page, as it is seen and as the tab key goes. */
+    const chatFirst = () =>
+      Boolean(
+        required(document.querySelector("[data-dock-chat]")).compareDocumentPosition(
+          required(document.querySelector("[data-dock-page]"))
+        ) & Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    expect(chatFirst()).toBe(false);
+    for (const [page, left] of [
+      ["agents", true],
+      ["m/sales", false],
+      ["m/stock", true],
+      ["m/sales", false]
+    ] as const) {
+      await goTo(`${home}/${page}?chat=conv_home`);
+      expect(chatFirst(), page).toBe(left);
+      expect(composer(), page).toBe(typedInto);
+      expect(composer().value, page).toBe("Half a thought");
+    }
   });
 
   it("takes an answer that arrives late, and the next one shows nothing of it", async () => {

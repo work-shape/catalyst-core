@@ -27,7 +27,7 @@ import { CollaborationWorkspacePanel } from "./shared/collaboration-workspace/co
 import { CollaborationWorkspaceSelector } from "./shared/collaboration-workspace/collaboration-workspace-selector";
 import { canManageUsers } from "./shared/governance";
 import { ControlPlaneRoutes } from "./admin/control-plane/control-plane-routes";
-import { DockedChat, DockedPage, useChatDockView } from "./chat/dock/docked-chat";
+import { DockedChat, DockedPage, DockSides, useChatDockView } from "./chat/dock/docked-chat";
 import { DockAgentWorkContext, type DockAgentWork } from "./chat/dock/dock-subject";
 import {
   createTranslationContext,
@@ -239,6 +239,7 @@ function ChatWorkspaceContent({
   const dockView = useChatDockView({
     dock,
     route: model.route.route,
+    areaSide: businessRoute && (model.openAreas.area(businessRoute.area)?.chatSide ?? "right"),
     onChatRoute,
     viewTransitions
   });
@@ -1140,333 +1141,342 @@ function ChatWorkspaceContent({
                           <QuestionHostProvider value={questionHost}>
                             <DataStoreUseHostProvider value={dataStoreUseHost}>
                               <AgentTryHostProvider value={agentTry.host}>
-                                {dockView.mode === undefined ? null : (
-                                  <DockedChat
-                                    view={{ ...dockView, mode: dockView.mode }}
-                                    dock={dock}
-                                    title={dockTitle}
-                                    agent={dockAgent}
-                                    {...(agentTry.view === undefined
-                                      ? {}
-                                      : { agentTry: agentTry.view })}
-                                    onOpenFullChat={
-                                      dockConversationId === undefined
-                                        ? undefined
-                                        : () => openConversation(dockConversationId)
-                                    }
-                                    onNewChat={model.dockChat.newChat}
-                                    origin={
-                                      chat.recordOrigin && (
-                                        <RecordOriginText
-                                          origin={chat.recordOrigin}
-                                          onOpenRoute={chat.openRoute}
-                                        />
-                                      )
-                                    }
-                                    others={
-                                      otherRecordChats.length === 0 ? undefined : (
-                                        <RecordChatsMenu
-                                          chats={otherRecordChats}
-                                          ofThisRecord={dockOnRecord}
-                                          onOpen={dock.show}
-                                        />
-                                      )
-                                    }
-                                    onAgentWork={setDockAgentWork}
-                                  >
-                                    <section className="relative h-full min-h-0 min-w-0">
-                                      <AddFromProjectProvider
-                                        target={
-                                          model.projects.enabled && chat.selectedConversationId
-                                            ? {
-                                                conversationId: chat.selectedConversationId,
-                                                projectId: model.projects.selectedProjectId,
-                                                agentName: model.config.activeAgentName
-                                              }
-                                            : undefined
-                                        }
-                                      >
-                                        <AttachmentContentProvider
-                                          client={chat.client}
-                                          selectedConversationId={chat.selectedConversationId}
+                                <DockSides side={dockView.side}>
+                                  {dockView.mode === undefined ? null : (
+                                    <DockedChat
+                                      view={{ ...dockView, mode: dockView.mode }}
+                                      dock={dock}
+                                      title={dockTitle}
+                                      agent={dockAgent}
+                                      {...(agentTry.view === undefined
+                                        ? {}
+                                        : { agentTry: agentTry.view })}
+                                      onOpenFullChat={
+                                        dockConversationId === undefined
+                                          ? undefined
+                                          : () => openConversation(dockConversationId)
+                                      }
+                                      onNewChat={model.dockChat.newChat}
+                                      origin={
+                                        chat.recordOrigin && (
+                                          <RecordOriginText
+                                            origin={chat.recordOrigin}
+                                            onOpenRoute={chat.openRoute}
+                                          />
+                                        )
+                                      }
+                                      others={
+                                        otherRecordChats.length === 0 ? undefined : (
+                                          <RecordChatsMenu
+                                            chats={otherRecordChats}
+                                            ofThisRecord={dockOnRecord}
+                                            onOpen={dock.show}
+                                          />
+                                        )
+                                      }
+                                      onAgentWork={setDockAgentWork}
+                                    >
+                                      <section className="relative h-full min-h-0 min-w-0">
+                                        <AddFromProjectProvider
+                                          target={
+                                            model.projects.enabled && chat.selectedConversationId
+                                              ? {
+                                                  conversationId: chat.selectedConversationId,
+                                                  projectId: model.projects.selectedProjectId,
+                                                  agentName: model.config.activeAgentName
+                                                }
+                                              : undefined
+                                          }
                                         >
-                                          <PageHostProvider
-                                            conversationId={chat.selectedConversationId}
-                                            {...pageHost}
+                                          <AttachmentContentProvider
+                                            client={chat.client}
+                                            selectedConversationId={chat.selectedConversationId}
                                           >
-                                            {wrapProjectStart(
-                                              <div
-                                                ref={setSplitAreaElement}
-                                                className="flex h-full min-h-0 min-w-0"
-                                              >
+                                            <PageHostProvider
+                                              conversationId={chat.selectedConversationId}
+                                              {...pageHost}
+                                            >
+                                              {wrapProjectStart(
                                                 <div
-                                                  className={cn(
-                                                    "relative h-full min-h-0 min-w-0 flex-1",
-                                                    // The card's width of 22rem and its gap of 1.5rem to the edge,
-                                                    // so the thread centres with equal gaps to the sidebar and to
-                                                    // the card. It is less than the split minimum: a card that has
-                                                    // room beside the conversation leaves it its minimum too.
-                                                    resourcesInset && "[--resources-inset:23.5rem]"
-                                                  )}
-                                                  // Under a surface that covers it the chat leaves the tab order.
-                                                  inert={chatCovered}
-                                                  onDragEnter={chatDrop?.onChatDragEnter}
-                                                  onDragOver={chatDrop?.onChatDragOver}
-                                                  onDragLeave={chatDrop?.onChatDragLeave}
-                                                  onDrop={chatDrop?.onChatDrop}
+                                                  ref={setSplitAreaElement}
+                                                  className="flex h-full min-h-0 min-w-0"
                                                 >
-                                                  <DockConversationPane
-                                                    chat={chat}
-                                                    agentTry={agentTry.pane}
-                                                    buildUnoffered={buildUnoffered}
-                                                    opening={!onChatRoute && dock.seeksRecordChat}
-                                                    onRetryOpening={model.dockChat.retryRecordChats}
-                                                  />
-                                                  {chatDrop?.draggingFiles ? (
-                                                    <ChatDropOverlay />
-                                                  ) : null}
-                                                  {resourcesToggleShown ? (
-                                                    <ResourcesPanelToggle
-                                                      expanded={resourcesShown}
-                                                      onCard={resourcesShown && roomBeside}
-                                                      onToggle={() => {
-                                                        if (resourcesShown) {
-                                                          resourcesPanel.close();
-                                                          return;
-                                                        }
-                                                        displayPanel.close();
-                                                        resourcesPanel.openExplicitly();
-                                                      }}
+                                                  <div
+                                                    className={cn(
+                                                      "relative h-full min-h-0 min-w-0 flex-1",
+                                                      // The card's width of 22rem and its gap of 1.5rem to the edge,
+                                                      // so the thread centres with equal gaps to the sidebar and to
+                                                      // the card. It is less than the split minimum: a card that has
+                                                      // room beside the conversation leaves it its minimum too.
+                                                      resourcesInset &&
+                                                        "[--resources-inset:23.5rem]"
+                                                    )}
+                                                    // Under a surface that covers it the chat leaves the tab order.
+                                                    inert={chatCovered}
+                                                    onDragEnter={chatDrop?.onChatDragEnter}
+                                                    onDragOver={chatDrop?.onChatDragOver}
+                                                    onDragLeave={chatDrop?.onChatDragLeave}
+                                                    onDrop={chatDrop?.onChatDrop}
+                                                  >
+                                                    <DockConversationPane
+                                                      chat={chat}
+                                                      agentTry={agentTry.pane}
+                                                      buildUnoffered={buildUnoffered}
+                                                      opening={!onChatRoute && dock.seeksRecordChat}
+                                                      onRetryOpening={
+                                                        model.dockChat.retryRecordChats
+                                                      }
+                                                    />
+                                                    {chatDrop?.draggingFiles ? (
+                                                      <ChatDropOverlay />
+                                                    ) : null}
+                                                    {resourcesToggleShown ? (
+                                                      <ResourcesPanelToggle
+                                                        expanded={resourcesShown}
+                                                        onCard={resourcesShown && roomBeside}
+                                                        onToggle={() => {
+                                                          if (resourcesShown) {
+                                                            resourcesPanel.close();
+                                                            return;
+                                                          }
+                                                          displayPanel.close();
+                                                          resourcesPanel.openExplicitly();
+                                                        }}
+                                                      />
+                                                    ) : null}
+                                                  </div>
+                                                  {/* Beside a page the dock's surfaces cover the page instead. */}
+                                                  {onChatRoute ? (
+                                                    <SurfaceSlot
+                                                      onBesideWidthChange={
+                                                        chatSurface.reportBesideWidth
+                                                      }
+                                                      onCoveringChange={chatSurface.reportCovering}
                                                     />
                                                   ) : null}
                                                 </div>
-                                                {/* Beside a page the dock's surfaces cover the page instead. */}
-                                                {onChatRoute ? (
-                                                  <SurfaceSlot
-                                                    onBesideWidthChange={
-                                                      chatSurface.reportBesideWidth
-                                                    }
-                                                    onCoveringChange={chatSurface.reportCovering}
-                                                  />
-                                                ) : null}
-                                              </div>
-                                            )}
-                                            {/* Placed in the main area, not in the conversation: it keeps its
+                                              )}
+                                              {/* Placed in the main area, not in the conversation: it keeps its
                                 place when a surface takes room from the conversation. */}
-                                            {resourcesExit.held ? (
-                                              <ResourcesPanel
-                                                client={resourcesPanel.client}
-                                                conversationId={resourcesExit.held}
-                                                {...resourcesPanel.contents}
-                                                onClose={resourcesPanel.close}
-                                                open
-                                                leaving={resourcesExit.leaving}
-                                                covered={displayPanel.open}
-                                                beside={roomBeside}
-                                                onAnimationEnd={resourcesExit.onAnimationEnd}
-                                              />
-                                            ) : null}
-                                          </PageHostProvider>
-                                        </AttachmentContentProvider>
-                                      </AddFromProjectProvider>
-                                    </section>
-                                  </DockedChat>
-                                )}
-                                {onChatRoute ? null : (
-                                  // What the dock's conversation opens covers the page beside it, an App
-                                  // or a Page among it: that surface is told who looks at it, as it is
-                                  // beside the conversation, or the App waits for an answer to `ready`.
-                                  <PageHostProvider
-                                    conversationId={chat.selectedConversationId}
-                                    {...pageHost}
-                                  >
-                                    <DockedPage
-                                      view={dockView}
-                                      dock={dock}
-                                      running={chat.conversationRunning}
-                                      shortcut={workspaceShortcutLabel("chat")}
-                                      onChat={openDockChat}
+                                              {resourcesExit.held ? (
+                                                <ResourcesPanel
+                                                  client={resourcesPanel.client}
+                                                  conversationId={resourcesExit.held}
+                                                  {...resourcesPanel.contents}
+                                                  onClose={resourcesPanel.close}
+                                                  open
+                                                  leaving={resourcesExit.leaving}
+                                                  covered={displayPanel.open}
+                                                  beside={roomBeside}
+                                                  onAnimationEnd={resourcesExit.onAnimationEnd}
+                                                />
+                                              ) : null}
+                                            </PageHostProvider>
+                                          </AttachmentContentProvider>
+                                        </AddFromProjectProvider>
+                                      </section>
+                                    </DockedChat>
+                                  )}
+                                  {onChatRoute ? null : (
+                                    // What the dock's conversation opens covers the page beside it, an App
+                                    // or a Page among it: that surface is told who looks at it, as it is
+                                    // beside the conversation, or the App waits for an answer to `ready`.
+                                    <PageHostProvider
+                                      conversationId={chat.selectedConversationId}
+                                      {...pageHost}
                                     >
-                                      <DockPageChatProvider value={model.dockChat.offerPageChat}>
-                                        <DockCreationScopeProvider
-                                          value={model.dockChat.offerCreationScope}
-                                        >
-                                          <ControlPlaneRoutes
-                                            controlPlane={model.controlPlane}
-                                            agentsArea={
-                                              agentsRoute ? (
-                                                <AgentsPage
-                                                  agents={model.config.config.agents}
-                                                  defaultAgentName={
-                                                    model.config.config.defaultAgentName
-                                                  }
-                                                  status={model.agents.status}
-                                                  onRetry={model.agents.retry}
-                                                  onStartChat={model.agents.startChat}
-                                                  onOpenStudio={
-                                                    model.controlPlane.canOpenAgentsInBuild
-                                                      ? model.route.showRoute
-                                                      : undefined
-                                                  }
-                                                  newAgent={
-                                                    model.controlPlane.agentCreation
-                                                      ? {
-                                                          ...model.controlPlane.agentCreation,
-                                                          startsIn: {
-                                                            workspace:
-                                                              model.controlPlane.agentCreation
-                                                                .ownWorkspaceId !== undefined
-                                                                ? {
-                                                                    id: model.controlPlane
-                                                                      .agentCreation.ownWorkspaceId,
-                                                                    name: t("build.placeMine")
-                                                                  }
-                                                                : activeWorkspace?.kind === "shared"
-                                                                  ? {
-                                                                      id: activeWorkspace.id,
-                                                                      name: activeWorkspace.name
-                                                                    }
-                                                                  : undefined,
-                                                            mayChooseAll:
-                                                              model.controlPlane.agentCreation
-                                                                .mayChooseAll
-                                                          },
-                                                          onStart: (start) =>
-                                                            startNewAgent(
-                                                              model.route.showRoute,
-                                                              start,
-                                                              model.controlPlane.agentCreation
-                                                                ?.ownWorkspaceId
-                                                            )
-                                                        }
-                                                      : undefined
-                                                  }
-                                                />
-                                              ) : undefined
-                                            }
-                                            appsArea={
-                                              // An App is told who looks at it and how the interface looks, as a Page
-                                              // is, and the draft of an App reports to the dock's conversation about it.
-                                              appsRoute ? <AppsArea route={appsRoute} /> : undefined
-                                            }
-                                            workflowsArea={
-                                              workflowsRoute ? (
-                                                model.workflows.access === "open" ? (
-                                                  <WorkflowsArea route={workflowsRoute} />
-                                                ) : (
-                                                  <div className="h-full bg-background" />
-                                                )
-                                              ) : undefined
-                                            }
-                                            projectsArea={
-                                              projectsRoute &&
-                                              activeWorkspace &&
-                                              activeWorkspaceName ? (
-                                                <ProjectsArea
-                                                  route={projectsRoute}
-                                                  workspace={{
-                                                    id: activeWorkspace.id,
-                                                    name: activeWorkspaceName,
-                                                    kind: activeWorkspace.kind,
-                                                    emoji: activeWorkspace.emoji,
-                                                    defaultConversationVisibility:
-                                                      activeWorkspace.defaultConversationVisibility
-                                                  }}
-                                                  workspaces={projectWorkspaces}
-                                                  onOpenRoute={model.route.showRoute}
-                                                />
-                                              ) : undefined
-                                            }
-                                            scheduledArea={
-                                              scheduledRoute ? (
-                                                <ScheduledPage
-                                                  key={scheduledRoute.collaborationWorkspaceId}
-                                                  workspaceId={
-                                                    scheduledRoute.collaborationWorkspaceId
-                                                  }
-                                                  // A scheduled chat is read by its owner alone, so
-                                                  // it may run one of the person's own agents
-                                                  // wherever the open chat stands.
-                                                  agents={[
-                                                    ...model.config.config.agents,
-                                                    ...model.config.ownAgentsElsewhere
-                                                  ]}
-                                                  defaultAgentName={
-                                                    model.config.config.defaultAgentName
-                                                  }
-                                                  {...(model.controlPlane.canViewBuild
-                                                    ? {
-                                                        connectionsRoute: {
-                                                          kind: "build-kind",
-                                                          assetKind: CONNECTIONS_BUILD_PATH
-                                                        }
-                                                      }
-                                                    : {})}
-                                                  onOpenRoute={model.route.showRoute}
-                                                />
-                                              ) : undefined
-                                            }
-                                            inboxArea={
-                                              inboxRoute ? (
-                                                <InboxArea
-                                                  itemId={
-                                                    inboxRoute.kind === "inbox-item"
-                                                      ? inboxRoute.itemId
-                                                      : undefined
-                                                  }
-                                                  {...(inboxRoute.kind === "inbox-agent"
-                                                    ? { agentName: inboxRoute.agentName }
-                                                    : {})}
-                                                  onOpenItem={(itemId) =>
-                                                    model.route.showRoute({
-                                                      kind: "inbox-item",
-                                                      itemId
-                                                    })
-                                                  }
-                                                  onCloseItem={() =>
-                                                    model.route.showRoute({ kind: "inbox" })
-                                                  }
-                                                  onBesideWidthChange={
-                                                    inboxSurface.reportBesideWidth
-                                                  }
-                                                  onCoveringChange={inboxSurface.reportCovering}
-                                                />
-                                              ) : undefined
-                                            }
+                                      <DockedPage
+                                        view={dockView}
+                                        dock={dock}
+                                        running={chat.conversationRunning}
+                                        shortcut={workspaceShortcutLabel("chat")}
+                                        onChat={openDockChat}
+                                      >
+                                        <DockPageChatProvider value={model.dockChat.offerPageChat}>
+                                          <DockCreationScopeProvider
+                                            value={model.dockChat.offerCreationScope}
                                           >
-                                            {model.route.view === "not-found" ? (
-                                              <RouteNotFound onOpenChat={startNewChat} />
-                                            ) : null}
-                                            {businessRoute ? (
-                                              <BusinessPage
-                                                route={businessRoute}
-                                                user={{
-                                                  id: model.auth.user.id,
-                                                  displayName: userLabel
-                                                }}
-                                                workspace={
-                                                  activeWorkspace &&
-                                                  activeWorkspaceName !== undefined
-                                                    ? {
-                                                        id: activeWorkspace.id,
-                                                        name: activeWorkspaceName
-                                                      }
-                                                    : undefined
-                                                }
-                                                onRetryWorkspace={
-                                                  model.collaborationWorkspace.loadFailed
-                                                    ? model.collaborationWorkspace.retryLoad
-                                                    : undefined
-                                                }
-                                                onOpenRoute={model.route.showRoute}
-                                              />
-                                            ) : null}
-                                          </ControlPlaneRoutes>
-                                        </DockCreationScopeProvider>
-                                      </DockPageChatProvider>
-                                    </DockedPage>
-                                  </PageHostProvider>
-                                )}
+                                            <ControlPlaneRoutes
+                                              controlPlane={model.controlPlane}
+                                              agentsArea={
+                                                agentsRoute ? (
+                                                  <AgentsPage
+                                                    agents={model.config.config.agents}
+                                                    defaultAgentName={
+                                                      model.config.config.defaultAgentName
+                                                    }
+                                                    status={model.agents.status}
+                                                    onRetry={model.agents.retry}
+                                                    onStartChat={model.agents.startChat}
+                                                    onOpenStudio={
+                                                      model.controlPlane.canOpenAgentsInBuild
+                                                        ? model.route.showRoute
+                                                        : undefined
+                                                    }
+                                                    newAgent={
+                                                      model.controlPlane.agentCreation
+                                                        ? {
+                                                            ...model.controlPlane.agentCreation,
+                                                            startsIn: {
+                                                              workspace:
+                                                                model.controlPlane.agentCreation
+                                                                  .ownWorkspaceId !== undefined
+                                                                  ? {
+                                                                      id: model.controlPlane
+                                                                        .agentCreation
+                                                                        .ownWorkspaceId,
+                                                                      name: t("build.placeMine")
+                                                                    }
+                                                                  : activeWorkspace?.kind ===
+                                                                      "shared"
+                                                                    ? {
+                                                                        id: activeWorkspace.id,
+                                                                        name: activeWorkspace.name
+                                                                      }
+                                                                    : undefined,
+                                                              mayChooseAll:
+                                                                model.controlPlane.agentCreation
+                                                                  .mayChooseAll
+                                                            },
+                                                            onStart: (start) =>
+                                                              startNewAgent(
+                                                                model.route.showRoute,
+                                                                start,
+                                                                model.controlPlane.agentCreation
+                                                                  ?.ownWorkspaceId
+                                                              )
+                                                          }
+                                                        : undefined
+                                                    }
+                                                  />
+                                                ) : undefined
+                                              }
+                                              appsArea={
+                                                // An App is told who looks at it and how the interface looks, as a Page
+                                                // is, and the draft of an App reports to the dock's conversation about it.
+                                                appsRoute ? (
+                                                  <AppsArea route={appsRoute} />
+                                                ) : undefined
+                                              }
+                                              workflowsArea={
+                                                workflowsRoute ? (
+                                                  model.workflows.access === "open" ? (
+                                                    <WorkflowsArea route={workflowsRoute} />
+                                                  ) : (
+                                                    <div className="h-full bg-background" />
+                                                  )
+                                                ) : undefined
+                                              }
+                                              projectsArea={
+                                                projectsRoute &&
+                                                activeWorkspace &&
+                                                activeWorkspaceName ? (
+                                                  <ProjectsArea
+                                                    route={projectsRoute}
+                                                    workspace={{
+                                                      id: activeWorkspace.id,
+                                                      name: activeWorkspaceName,
+                                                      kind: activeWorkspace.kind,
+                                                      emoji: activeWorkspace.emoji,
+                                                      defaultConversationVisibility:
+                                                        activeWorkspace.defaultConversationVisibility
+                                                    }}
+                                                    workspaces={projectWorkspaces}
+                                                    onOpenRoute={model.route.showRoute}
+                                                  />
+                                                ) : undefined
+                                              }
+                                              scheduledArea={
+                                                scheduledRoute ? (
+                                                  <ScheduledPage
+                                                    key={scheduledRoute.collaborationWorkspaceId}
+                                                    workspaceId={
+                                                      scheduledRoute.collaborationWorkspaceId
+                                                    }
+                                                    // A scheduled chat is read by its owner alone, so
+                                                    // it may run one of the person's own agents
+                                                    // wherever the open chat stands.
+                                                    agents={[
+                                                      ...model.config.config.agents,
+                                                      ...model.config.ownAgentsElsewhere
+                                                    ]}
+                                                    defaultAgentName={
+                                                      model.config.config.defaultAgentName
+                                                    }
+                                                    {...(model.controlPlane.canViewBuild
+                                                      ? {
+                                                          connectionsRoute: {
+                                                            kind: "build-kind",
+                                                            assetKind: CONNECTIONS_BUILD_PATH
+                                                          }
+                                                        }
+                                                      : {})}
+                                                    onOpenRoute={model.route.showRoute}
+                                                  />
+                                                ) : undefined
+                                              }
+                                              inboxArea={
+                                                inboxRoute ? (
+                                                  <InboxArea
+                                                    itemId={
+                                                      inboxRoute.kind === "inbox-item"
+                                                        ? inboxRoute.itemId
+                                                        : undefined
+                                                    }
+                                                    {...(inboxRoute.kind === "inbox-agent"
+                                                      ? { agentName: inboxRoute.agentName }
+                                                      : {})}
+                                                    onOpenItem={(itemId) =>
+                                                      model.route.showRoute({
+                                                        kind: "inbox-item",
+                                                        itemId
+                                                      })
+                                                    }
+                                                    onCloseItem={() =>
+                                                      model.route.showRoute({ kind: "inbox" })
+                                                    }
+                                                    onBesideWidthChange={
+                                                      inboxSurface.reportBesideWidth
+                                                    }
+                                                    onCoveringChange={inboxSurface.reportCovering}
+                                                  />
+                                                ) : undefined
+                                              }
+                                            >
+                                              {model.route.view === "not-found" ? (
+                                                <RouteNotFound onOpenChat={startNewChat} />
+                                              ) : null}
+                                              {businessRoute ? (
+                                                <BusinessPage
+                                                  route={businessRoute}
+                                                  user={{
+                                                    id: model.auth.user.id,
+                                                    displayName: userLabel
+                                                  }}
+                                                  workspace={
+                                                    activeWorkspace &&
+                                                    activeWorkspaceName !== undefined
+                                                      ? {
+                                                          id: activeWorkspace.id,
+                                                          name: activeWorkspaceName
+                                                        }
+                                                      : undefined
+                                                  }
+                                                  onRetryWorkspace={
+                                                    model.collaborationWorkspace.loadFailed
+                                                      ? model.collaborationWorkspace.retryLoad
+                                                      : undefined
+                                                  }
+                                                  onOpenRoute={model.route.showRoute}
+                                                />
+                                              ) : null}
+                                            </ControlPlaneRoutes>
+                                          </DockCreationScopeProvider>
+                                        </DockPageChatProvider>
+                                      </DockedPage>
+                                    </PageHostProvider>
+                                  )}
+                                </DockSides>
                               </AgentTryHostProvider>
                             </DataStoreUseHostProvider>
                           </QuestionHostProvider>

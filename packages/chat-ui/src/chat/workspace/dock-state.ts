@@ -6,8 +6,8 @@ import {
 } from "../../shared/workspace-route";
 
 /**
- * The chat dock: one conversation panel of the shell that stands at the left of every page
- * except the chat route, and survives every change of route. Its conversation rides in the
+ * The chat dock: one conversation panel of the shell that stands beside every page
+ * except the chat route, at the left or on the side an area names, and survives every change of route. Its conversation rides in the
  * address as `?chat=<conversation>`; the chat route names its conversation in its path, so it
  * has no dock.
  */
