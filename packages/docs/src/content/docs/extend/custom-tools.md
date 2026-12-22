@@ -35,6 +35,12 @@ also serves instance functions can declare a separate right such as
 `info: { scope: "instance", name: "Read catalog" }` and use
 `moduleCall: { scope: "instance" }`. Those functions receive no workspace.
 
+:::caution[Shared chats]
+`right` controls who can call the function. Anyone who can open a shared chat can
+read what an agent writes in its reply, even without that right. A
+[chat started from a record](#private-chat-about-a-record) is private to its creator.
+:::
+
 Administrators give these rights under Settings > Access > Roles, in the group Business
 modules, for one shared workspace or all they may give them for. Through the API, read the
 enabled rights and their labels from
@@ -205,6 +211,8 @@ Retry a change with the same `idempotencyKey` and call Operations in a stable or
 key depends on the route, page workspace, page key and position in the handler.
 
 ## Private chat about a record
+
+The chat belongs to its record. It stays there when you [open another page](/extend/frame-starter/#chat-about-a-record).
 
 A capability can return `recordResolvers` beside `routes`. Register one resolver per
 declared module and type. Use the same read policy as the page, including any
