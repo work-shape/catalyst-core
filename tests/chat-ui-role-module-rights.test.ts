@@ -2,8 +2,9 @@
 
 import { act, createElement } from "react";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { createApiClient, type Role } from "@work-shape/catalyst-api-client";
-import { apiOperations } from "@work-shape/catalyst-api-contract";
+import { apiOperations, roleGrantSchema } from "@work-shape/catalyst-api-contract";
 import { administration } from "@work-shape/catalyst-chat-ui/admin";
 import { MODULE_USE, ROLE_DEFAULT_ACTIONS, moduleRightId } from "@work-shape/catalyst-core";
 import { platformContext } from "./chat-ui-build-fixtures";
@@ -34,10 +35,28 @@ const moduleGrant = (right: string, workspaceId: string) => ({
   scopeKind: "asset" as const,
   scopeId: moduleRightId("orders", right, workspaceId)
 });
-const named = [
-  { module: "orders", right: "read", name: "Read orders", scope: "workspace" },
-  { module: "orders", right: "change", name: "Change orders", scope: "workspace" }
+const sales = { id: SALES, name: "Sales" };
+const legal = { id: LEGAL, name: "Legal" };
+/** The two rights as `roles.list` answers them to an editor who may give them there. */
+const rightsIn = (read: (typeof sales)[], change: (typeof sales)[] = []) => [
+  {
+    module: "orders",
+    right: "read",
+    name: "Read orders",
+    scope: "workspace",
+    mayGive: read.length > 0,
+    workspaces: read
+  },
+  {
+    module: "orders",
+    right: "change",
+    name: "Change orders",
+    scope: "workspace",
+    mayGive: change.length > 0,
+    workspaces: change
+  }
 ];
+const named = rightsIn([sales, legal]);
 const clerks = (grants: Role["grants"]): Role => ({
   id: "role_clerks",
   name: "Clerks",
@@ -66,17 +85,48 @@ const box = (right: string) =>
     )
   );
 
-/** The Access page on the role's page, against an instance whose modules name `moduleRights`. */
+const everywhere = () =>
+  click(find('[role="radio"]', (node) => !!label(node)?.startsWith("In all shared workspaces")));
+const revoke = async (areaName: string, words: string) => {
+  await act(async () =>
+    button(`Remove a right for ${areaName}`).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    )
+  );
+  await click(find('[role="menuitem"]', (node) => !!node.textContent?.includes(words)));
+  await click(button("Revoke"));
+};
+const saves = z.object({
+  grants: z.array(roleGrantSchema),
+  baseGrants: z.array(roleGrantSchema).optional()
+});
+const sameGrants = (a: unknown[], b: unknown[]) =>
+  JSON.stringify(a.map((grant) => JSON.stringify(grant)).sort()) ===
+  JSON.stringify(b.map((grant) => JSON.stringify(grant)).sort());
+
+interface Instance {
+  role: Role;
+  moduleRights?: typeof named;
+  /** The workspaces the platform context names to the editor; both, unless a test narrows it. */
+  context?: (typeof sales)[];
+  /** Holds the answer to the platform context back. */
+  contextAfter?: Promise<unknown>;
+  /** Holds the answer to `roles.list` back. */
+  rolesAfter?: Promise<unknown>;
+}
+
+/**
+ * The Access page on the role's page, against an instance whose modules name `moduleRights`. The
+ * instance keeps what is saved and refuses a change made from other grants than it holds; a test
+ * changes `input` to change it behind the page.
+ */
 async function openRole(
-  input: { role: Role; moduleRights?: typeof named; held?: Role["grants"] },
-  check: (seen: { requests: string[]; saved: unknown[] }) => Promise<void>
+  input: Instance,
+  check: (seen: { requests: string[]; saved: Role["grants"][] }) => Promise<void>
 ) {
   const requests: string[] = [];
-  const saved: unknown[] = [];
-  const shared = [
-    { id: SALES, name: "Sales" },
-    { id: LEGAL, name: "Legal" }
-  ].map((workspace) => ({
+  const saved: Role["grants"][] = [];
+  const shared = (input.context ?? [sales, legal]).map((workspace) => ({
     ...workspace,
     kind: "shared" as const,
     member: true,
@@ -84,14 +134,14 @@ async function openRole(
     useActions: []
   }));
   const answers: Record<string, unknown> = {
-    [apiOperations["roles.list"].path]: {
-      items: [input.role],
-      ...(input.moduleRights ? { moduleRights: input.moduleRights } : {})
-    },
     [apiOperations["platform.context.get"].path]: platformContext(shared),
     [apiOperations["permissions.effective"].path]: {
       holderActive: true,
-      items: [...ROLE_DEFAULT_ACTIONS.admin.map(allow), ...(input.held ?? [])].map((grant) => ({
+      items: [
+        ...ROLE_DEFAULT_ACTIONS.admin.map(allow),
+        moduleGrant("read", SALES),
+        moduleGrant("read", LEGAL)
+      ].map((grant) => ({
         ...grant,
         source: "role",
         roleId: "admin"
@@ -102,10 +152,27 @@ async function openRole(
     const request = new Request(target, init);
     const { pathname, search } = new URL(request.url);
     if (request.method !== "GET") {
-      saved.push(await request.json());
+      const { grants, baseGrants } = saves.parse(await request.json());
+      if (baseGrants && !sameGrants(baseGrants, input.role.grants)) {
+        const error = {
+          code: "CONFLICT",
+          message: "The role changed",
+          correlationId: "test",
+          details: { reason: "role_changed" }
+        };
+        return Response.json({ error }, { status: 409 });
+      }
+      saved.push(grants);
+      input.role = { ...input.role, grants };
       return Response.json(input.role);
     }
     requests.push(pathname + search);
+    if (pathname === apiOperations["platform.context.get"].path) await input.contextAfter;
+    if (pathname === apiOperations["roles.list"].path) {
+      await input.rolesAfter;
+      const { role, moduleRights } = input;
+      return Response.json({ items: [role], ...(moduleRights ? { moduleRights } : {}) });
+    }
     return Response.json(answers[pathname] ?? { items: [] });
   };
   window.history.replaceState(null, "", `/?role=${input.role.id}`);
@@ -129,9 +196,9 @@ async function openRole(
 
 describe("the rights of business modules in a role", () => {
   it("are given by name for one workspace or all, and held back where the editor lacks them", async () => {
-    const held = [moduleGrant("read", SALES), moduleGrant("read", LEGAL)];
     const role = clerks([allow("usage.view")]);
-    await openRole({ role, moduleRights: named, held }, async ({ saved }) => {
+    // The editor may give the right in Legal too, where they can use nothing else.
+    await openRole({ role, moduleRights: named, context: [sales] }, async ({ saved }) => {
       const add = async () => {
         await click(button("Add a right for business modules"));
         expect(box("change").disabled).toBe(true);
@@ -139,19 +206,46 @@ describe("the rights of business modules in a role", () => {
       };
       await add();
       await click(
-        find("button", (node) => !!node.getAttribute("aria-label")?.startsWith("Workspace"))
+        find("button", (node) => !!node.getAttribute("aria-label")?.startsWith("Workspace:"))
       );
       await click(find('[role="option"]', (node) => node.textContent === "Legal"));
       await click(button("Create right"));
+      expect(area("module_rights")?.textContent).toContain("Read orders (Workspace Legal)");
       await add();
-      await click(
-        find('[role="radio"]', (node) => !!label(node)?.startsWith("In all shared workspaces"))
-      );
+      await everywhere();
+      await click(button("Refuse instead"));
+      await click(find('[role="checkbox"]', (node) => node.dataset.right === undefined));
       await click(button("Create right"));
+      const denied = [SALES, LEGAL].map((id) => ({
+        ...moduleGrant("read", id),
+        effect: "deny" as const
+      }));
       expect(saved).toEqual([
-        { grants: [allow("usage.view"), moduleGrant("read", LEGAL)] },
-        { grants: [allow("usage.view"), ...held] }
+        [allow("usage.view"), moduleGrant("read", LEGAL)],
+        [allow("usage.view"), ...denied]
       ]);
+    });
+  });
+
+  it("say a ticked right that cannot be saved, and save nothing", async () => {
+    // The answer that names the editor's workspaces never comes: the dialog waits for none.
+    const input: Instance = {
+      role: clerks([]),
+      moduleRights: rightsIn([sales, legal], [sales]),
+      contextAfter: new Promise(() => undefined)
+    };
+    await openRole(input, async ({ saved }) => {
+      await click(button("Add a right for business modules"));
+      await click(box("read"));
+      await click(box("change"));
+      await everywhere();
+      input.moduleRights = named;
+      await click(button("Create right"));
+      expect(saved).toEqual([]);
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain("“Change orders”");
+      await click(box("change"));
+      await click(button("Create right"));
+      expect(saved).toEqual([[moduleGrant("read", SALES), moduleGrant("read", LEGAL)]]);
     });
   });
 
@@ -173,14 +267,34 @@ describe("the rights of business modules in a role", () => {
     await openRole({ role }, async ({ saved }) => {
       const words = "Right “change” of “orders”, not available at the moment (Workspace Sales)";
       expect(area("administration")?.textContent).toContain(words);
-      await act(async () =>
-        button("Remove a right for Administration").dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
-        )
-      );
-      await click(find('[role="menuitem"]', (node) => !!node.textContent?.includes(words)));
+      await revoke("Administration", words);
+      expect(saved).toEqual([[allow("usage.view")]]);
+    });
+  });
+});
+
+describe("a change of a role", () => {
+  it("never brings back a right that was refused meanwhile, and waits for the role as saved", async () => {
+    const read = moduleGrant("read", SALES);
+    const denied = { ...read, effect: "deny" as const };
+    const input: Instance = {
+      role: clerks([allow("usage.view"), read]),
+      moduleRights: named
+    };
+    await openRole(input, async ({ saved }) => {
+      input.role = { ...input.role, grants: [allow("usage.view"), denied] };
+      await revoke("Usage", "usage");
+      expect(saved).toEqual([]);
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain("changed meanwhile");
+
+      let answer: (value?: unknown) => void = () => undefined;
+      input.rolesAfter = new Promise((resolve) => (answer = resolve));
       await click(button("Revoke"));
-      expect(saved).toEqual([{ grants: [allow("usage.view")] }]);
+      expect(saved).toEqual([[denied]]);
+      expect(document.querySelector("dialog[open]")).not.toBeNull();
+      await act(async () => answer());
+      await waitForText(document.body, "No right in this area.");
+      expect(document.querySelector("dialog[open]")).toBeNull();
     });
   });
 });

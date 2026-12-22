@@ -283,12 +283,15 @@ export const createRoleRequestSchema = z.object({
 
 /**
  * What is left out stays as it is; `grants` replaces every grant of the role. A built-in role
- * takes `grants` only, and its first edit stores it.
+ * takes `grants` only, and its first edit stores it. `baseGrants` are the grants the change was
+ * made from, in any order: a role that holds others by now is not changed (`CONFLICT`, reason
+ * `role_changed`). Without them the change is written over whatever the role holds.
  */
 export const updateRoleRequestSchema = z.object({
   name: roleNameSchema.optional(),
   description: roleDescriptionSchema.nullable().optional(),
-  grants: roleGrantsSchema.optional()
+  grants: roleGrantsSchema.optional(),
+  baseGrants: roleGrantsSchema.optional()
 });
 
 /**

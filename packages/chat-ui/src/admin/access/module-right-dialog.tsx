@@ -10,20 +10,19 @@ import {
 } from "@work-shape/catalyst-ui";
 import { useTranslation } from "../../shared/i18n";
 import { DenyChoice, PICKER_SEARCH_FROM_COUNT } from "./grant-dialog";
-import type { GrantChoices } from "./grant-options";
 import {
   moduleRightChoices,
   moduleRightGrants,
   sharedModuleWorkspaces,
   type ModuleRight
 } from "./module-rights-model";
-import type { RoleEditor, RoleGrant } from "./role-model";
+import type { RoleGrant } from "./role-model";
 
 export interface ModuleRightDialogProps {
   roleLabel: string;
   rights: readonly ModuleRight[];
-  workspaces: GrantChoices | undefined;
-  editor: RoleEditor;
+  /** Reads the rights again, with where the editor may give them now. */
+  onReadRights(): Promise<readonly ModuleRight[]>;
   /** Writes the grants; answers the sentence of a refusal, or nothing once they are saved. */
   onGrant(grants: readonly RoleGrant[]): Promise<string | undefined>;
   onClose(): void;
@@ -32,26 +31,50 @@ export interface ModuleRightDialogProps {
 /**
  * New rights of business modules in a role: the rights by the names their modules give them, then
  * one Shared Workspace or every one the editor may give them for. A right the editor may give
- * nowhere is shown held back, as in the dialog of an area.
+ * nowhere is shown held back, as in the dialog of an area. What is saved is decided on the rights
+ * read again on submit: "all" leaves no workspace out, and a ticked right the editor may no
+ * longer give is said and nothing saved.
  */
 export function ModuleRightDialog({
   roleLabel,
   rights,
-  workspaces,
-  editor,
+  onReadRights,
   onGrant,
   onClose
 }: ModuleRightDialogProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [ticked, setTicked] = useState<readonly string[]>([]);
   const [everywhere, setEverywhere] = useState(false);
   const [workspaceId, setWorkspaceId] = useState<string | undefined>();
   const [effect, setEffect] = useState<RoleGrant["effect"]>("allow");
-  const choices = moduleRightChoices(rights, workspaces?.items ?? [], editor);
-  const chosen = choices.filter(({ key, lock }) => ticked.includes(key) && lock === undefined);
+  const choices = moduleRightChoices(rights);
+  const chosen = choices.filter(({ key, right }) => ticked.includes(key) && right.mayGive);
   const asksWorkspace = chosen.some(({ right }) => right.scope === "workspace");
   const offered = sharedModuleWorkspaces(chosen);
   const workspace = offered.find(({ id }) => id === workspaceId);
+
+  const submit = async () => {
+    let current: readonly ModuleRight[];
+    try {
+      current = await onReadRights();
+    } catch {
+      return t("access.rolesLoadFailed");
+    }
+    const now = moduleRightChoices(current).filter(
+      ({ key, right }) => ticked.includes(key) && right.mayGive
+    );
+    const lost = ticked.filter((key) => !now.some((choice) => choice.key === key));
+    if (lost.length > 0) {
+      const labels = lost.map((key) => choices.find((choice) => choice.key === key)?.label ?? key);
+      return t("access.moduleRightsLost", {
+        rights: new Intl.ListFormat(locale).format(
+          labels.map((right) => t("access.moduleRightQuoted", { right }))
+        )
+      });
+    }
+    const grants = moduleRightGrants(now, everywhere ? "all" : { workspaceId }, effect);
+    return grants === undefined ? t("access.moduleGrantIncomplete") : onGrant(grants);
+  };
 
   return (
     <FormDialog
@@ -59,34 +82,26 @@ export function ModuleRightDialog({
       title={t("access.roleGrantDialogTitle", { role: roleLabel })}
       description={t("access.moduleGrantDescription")}
       submitLabel={t("access.submitGrant")}
-      onSubmit={() => {
-        const grants = moduleRightGrants(
-          chosen,
-          everywhere ? "all" : { workspaceId: workspace?.id },
-          effect
-        );
-        return grants === undefined
-          ? Promise.resolve(t("access.moduleGrantIncomplete"))
-          : onGrant(grants);
-      }}
+      onSubmit={submit}
       onClose={onClose}
     >
       <fieldset className="grid gap-3" data-testid="module-rights">
         <legend className="mb-3 text-label">{t("access.moduleRights")}</legend>
-        {choices.map(({ key, label, right, lock }) => (
+        {choices.map(({ key, label, right }) => (
           <Checkbox
             key={key}
             data-right={key}
             label={label}
             description={
-              lock !== undefined
+              !right.mayGive
                 ? t("access.rightNotHeld")
                 : right.scope === "instance"
                   ? t("access.moduleRightInstance")
                   : undefined
             }
             checked={ticked.includes(key)}
-            disabled={lock !== undefined}
+            // What was ticked before it was held back can still be unticked.
+            disabled={!right.mayGive && !ticked.includes(key)}
             onCheckedChange={(checked) =>
               setTicked((current) =>
                 checked ? [...current, key] : current.filter((other) => other !== key)
@@ -114,13 +129,14 @@ export function ModuleRightDialog({
         <Field
           label={t("access.grantWorkspace")}
           required
-          error={workspaces?.failed ? t("access.workspacesLoadFailed") : undefined}
           hint={
-            workspaces?.items?.length === 0
-              ? t("access.noWorkspaces")
-              : offered.length === 0
-                ? t("access.moduleNoCommonWorkspace")
-                : undefined
+            offered.length > 0
+              ? undefined
+              : t(
+                  chosen.some(({ right }) => right.workspaces?.length === 0)
+                    ? "access.noWorkspaces"
+                    : "access.moduleNoCommonWorkspace"
+                )
           }
         >
           <Picker

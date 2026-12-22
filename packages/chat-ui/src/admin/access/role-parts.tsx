@@ -16,7 +16,8 @@ import {
   roleAssignmentFailure,
   roleDescriptionKey,
   roleLabelKey,
-  roleWriteFailure
+  roleWriteFailure,
+  type RoleUpdate
 } from "./role-model";
 
 // The words and the menu the role list and a role's page share.
@@ -62,6 +63,8 @@ export function roleRefusalText(
       return t("access.roleNameTaken");
     case "inUse":
       return t("access.roleInUse");
+    case "changed":
+      return t("access.roleChangedMeanwhile");
     case "needsRight":
       return refusalAskingInstanceAdmin(
         t("access.roleNeedsRight", { right: actionLabel(failure.action, t) }),
@@ -103,10 +106,7 @@ export function roleAssignmentFailureText(
 /** What the tab writes; each one rejects with the server's refusal. */
 export interface RoleWrites {
   onCreate(body: { name: string; description?: string; grants: RoleGrantInput[] }): Promise<Role>;
-  onUpdate(
-    roleId: string,
-    body: { name?: string; description?: string | null; grants?: RoleGrantInput[] }
-  ): Promise<unknown>;
+  onUpdate(roleId: string, body: RoleUpdate): Promise<unknown>;
   onDelete(roleId: string): Promise<unknown>;
   onReset(roleId: string): Promise<unknown>;
   onDecide(roleId: string, action: string, decision: RolePendingDecision): Promise<unknown>;

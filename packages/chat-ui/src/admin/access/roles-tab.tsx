@@ -48,6 +48,8 @@ export interface RolesTabProps extends RoleWrites {
   grantSource?: RoleGrantSource;
   /** The rights the business modules that are on name; absent where none does. */
   moduleRights?: readonly ModuleRight[];
+  /** Reads those rights again, with where the editor may give them now. */
+  onReadModuleRights?(): Promise<readonly ModuleRight[]>;
 }
 
 /**
@@ -80,6 +82,7 @@ export function RolesTab(props: RolesTabProps) {
         people={props.people}
         grantSource={props.grantSource}
         moduleRights={props.moduleRights}
+        onReadModuleRights={props.onReadModuleRights}
         dialogs={
           <RoleDialogs
             {...props}

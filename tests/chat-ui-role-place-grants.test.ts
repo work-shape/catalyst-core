@@ -144,7 +144,8 @@ describe("a role's right in one place", () => {
             scopeKind: "asset",
             scopeId: "agent-news"
           }))
-        ]
+        ],
+        baseGrants: [allow("usage.view")]
       });
     });
   });
