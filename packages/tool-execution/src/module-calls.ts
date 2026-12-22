@@ -6,23 +6,31 @@ import {
   isAppError,
   isAuthenticatedServicePrincipal,
   personalApiKeyLacksAction,
-  unknownToJsonValue,
   type AuthenticatedIdentity,
   type CollaborationWorkspaceId,
   type OperationCall,
-  type OperationDefinition,
-  type OperationRunId
+  type OperationDefinition
 } from "@work-shape/catalyst-core";
-import { z } from "zod";
 import type { RunOperationDeps } from "./operation-execution";
 
-export function hiddenModuleOperation() {
-  return new AppError("NOT_FOUND", "Business module function is not available");
+type ModuleVisibilityDeps = Pick<
+  RunOperationDeps,
+  "moduleOperations" | "requireModuleWorkspace" | "authorizer" | "registry"
+>;
+
+export class HiddenModuleOperation extends AppError {
+  constructor() {
+    super("NOT_FOUND", "Business module function is not available");
+  }
+}
+
+export function hiddenModuleOperation(): AppError {
+  return new HiddenModuleOperation();
 }
 
 /** Only an indexed release name can reach resolution. This test never needs a record id. */
 export async function visibleModuleOperations(
-  deps: RunOperationDeps,
+  deps: ModuleVisibilityDeps,
   actor: AuthenticatedIdentity,
   {
     name,
@@ -92,40 +100,12 @@ export async function visibleModuleOperations(
   return visible;
 }
 
-/** A write returned, but its answer cannot be trusted. Never expose the invalid output. */
-export class UnverifiedModuleWrite extends AppError {
-  static readonly reason = "invalid_module_output";
-
-  constructor(runId: OperationRunId) {
-    super(
-      "OPERATION_IN_PROGRESS",
-      "The function ran but its result could not be verified. Check what changed before trying again.",
-      { operationRunId: runId, interrupted: true }
-    );
-  }
-}
-
-/** Validate both immediate answers and results supplied by an asynchronous worker. */
-export async function moduleOutput(
-  definition: OperationDefinition,
-  output: unknown,
-  runId: OperationRunId
-) {
-  try {
-    const parsed = await definition.outputSchema.parseAsync(output);
-    return z.json().parse(unknownToJsonValue(parsed));
-  } catch {
-    if (definition.effect === "changing") throw new UnverifiedModuleWrite(runId);
-    throw new AppError("INTERNAL", "Invalid module operation output");
-  }
-}
-
 /** Resolve the stored owner before giving a custom record a workspace for the rights check.
  * A platform asset keeps its own scope, including an instance owner. */
 export async function moduleResource(
   definition: OperationDefinition,
   call: OperationCall,
-  deps: RunOperationDeps
+  deps: Pick<RunOperationDeps, "resolveResource">
 ) {
   try {
     const target = definition.moduleCall;

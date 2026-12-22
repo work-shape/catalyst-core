@@ -31,7 +31,7 @@ import {
   type RunOperationDeps
 } from "./operation-execution";
 import { approvedByCaller, resolveGuardedPolicy } from "./operation-policy-call";
-import { moduleResource, visibleModuleOperations } from "./module-calls";
+import { HiddenModuleOperation, moduleResource, visibleModuleOperations } from "./module-calls";
 import { hashInput } from "./input-hash";
 import { OperationNotBegunError } from "./operation-call";
 
@@ -451,14 +451,21 @@ async function admitAgain(
   }
   const found = await waitingContext(run, waiting, deps, runtime).catch((error: unknown) => {
     if (error instanceof AppError && error.code === "NOT_FOUND") {
-      return { gone: { code: error.code, message: error.message } };
+      return {
+        gone: { code: error.code, message: error.message },
+        hidden: error instanceof HiddenModuleOperation
+      };
     }
     throw error;
   });
   if ("gone" in found) {
     const { gone } = found;
+    // A module hides lost access behind NOT_FOUND. Persist the refusal so a worker
+    // recovering the request from the run cannot mistake it for a failed execution.
     const ended = await endWaiting({
-      status: "failed",
+      ...(found.hidden
+        ? { status: "denied", denial: { kind: "forbidden", reason: "no_grant" } }
+        : { status: "failed" }),
       finishedAt: now().toISOString(),
       error: { ...gone, unexecuted: true }
     });

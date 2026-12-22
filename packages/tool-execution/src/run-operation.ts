@@ -54,7 +54,8 @@ import {
   operationWorkspace
 } from "./operation-policy-call";
 import { interruptedRunError, recordedResult } from "./operation-recorded-result";
-import { hiddenModuleOperation, moduleOutput, moduleResource } from "./module-calls";
+import { hiddenModuleOperation, moduleResource } from "./module-calls";
+import { moduleOutput } from "./module-output";
 import { hashInput } from "./input-hash";
 import { z } from "zod";
 

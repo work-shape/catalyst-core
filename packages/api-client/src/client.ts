@@ -3,6 +3,7 @@ import {
   moduleRouteOperation,
   type ApiOperationName,
   type ModuleRouteContract,
+  type OpenOperationRunStatus,
   type Operation,
   type OperationPathParamName,
   type OperationRequestHeader
@@ -99,8 +100,6 @@ type InputOf<Op extends Operation> = ParamsPart<Op["path"]> &
   UnattendedPart<Op> &
   ControlPart<Op>;
 
-type ModuleCallStatus = "pending_approval" | "pending_confirmation" | "running";
-
 /**
  * How a call of an operation that may wait for an approval came out. A refusal and a failure
  * are thrown as `ApiError`, as for every operation.
@@ -108,7 +107,7 @@ type ModuleCallStatus = "pending_approval" | "pending_confirmation" | "running";
 export type OperationOutcome<
   Output,
   Run = unknown,
-  Pending extends ModuleCallStatus = "pending_approval"
+  Pending extends OpenOperationRunStatus = "pending_approval"
 > = {
   /** The Operation Run that records the call. */
   operationRunId: string | undefined;
@@ -128,7 +127,7 @@ export type OperationOutcome<
  * that waits.
  */
 export function completedOutput<Output>(
-  outcome: OperationOutcome<Output, unknown, ModuleCallStatus>,
+  outcome: OperationOutcome<Output, unknown, OpenOperationRunStatus>,
   heldMessage = "The call waits for an approval and has changed nothing yet"
 ): Output {
   if (outcome.status === "done") return outcome.output;
@@ -149,7 +148,9 @@ type OutputOf<Op extends Operation> = Op["response"] extends {
             OperationOutcome<
               z.output<Schema>,
               z.output<Accepted>,
-              Op["id"] extends "operations.call_module" ? ModuleCallStatus : "pending_approval"
+              Op["id"] extends "operations.call_module"
+                ? OpenOperationRunStatus
+                : "pending_approval"
             >
           >
         : Op extends { deferred: true }

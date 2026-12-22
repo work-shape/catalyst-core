@@ -7,32 +7,43 @@ import { runCli } from "@work-shape/catalyst-cli";
 import {
   AppError,
   INTERRUPTED_RUN_ERROR,
+  NO_BEFORE_ACTION_CHECK,
   NoopAuditRecorder,
   asApiCredentialId,
   asClientInstanceId,
   asCollaborationWorkspaceId,
   asServicePrincipalId,
+  asUserId,
   createAssetKindRegistry,
   createAuthorizer,
   createModuleRegistry,
-  createOperationRegistry,
   defineModule,
   operationScopesOfPersonalApiKey,
   ownModuleName,
   requirePersonalApiKeyScopes,
+  type ApprovalRequest,
+  type ApprovalRequestStore,
   type AuthenticatedIdentity,
   type CollaborationWorkspaceId,
-  type OperationDefinition
+  type OperationDefinition,
+  type OperationRunStore,
+  type PersonalApiKeyStore,
+  type UserStore
 } from "@work-shape/catalyst-core";
-import { createChatServer } from "@work-shape/catalyst-server";
-import type { RunOperationDeps } from "@work-shape/catalyst-tool-execution";
+import { createChatServer, createOperationCalls } from "@work-shape/catalyst-server";
+import { readDecidedOperationEnd } from "@work-shape/catalyst-tool-execution";
 import { ModelUsageGovernance } from "@work-shape/catalyst-usage-governance";
+import { required } from "./support/assertions";
 import { createMissingRuntime, createUnusedModelProvider } from "./support/chat-server-run-harness";
 import { createScriptedInstanceModelGateway } from "./support/model-gateway";
 import { createStaticConfigAssetSource } from "./support/static-config-asset-source";
 import { createFailingTestLogger, createTestConfig, createTestUser } from "./support/fixtures";
 import { createMemoryOperationRunStore } from "./support/memory-operation-runs";
-import { unusedConfigAssetStore, unusedPlatformStores } from "./support/workflow-memory-ports";
+import {
+  unusedConfigAssetStore,
+  unusedJobsStore,
+  unusedPlatformStores
+} from "./support/workflow-memory-ports";
 
 const workspaceId = asCollaborationWorkspaceId("team");
 const other = asCollaborationWorkspaceId("other");
@@ -40,6 +51,47 @@ const name = "orders.save";
 const input = { id: "one" };
 const baseUrl = "https://instance.test";
 const level = "module_operation.call";
+
+// Keep a single request in memory. Decisions and worker outcomes use the same
+// transaction callbacks as the Postgres store.
+function approvalStore(operationRuns: OperationRunStore) {
+  let request: ApprovalRequest;
+  const jobs = { ...unusedJobsStore, enqueue: vi.fn() };
+  const transition: ApprovalRequestStore["transitionPendingApprovalRequest"] = async ({
+    resolve
+  }) => {
+    const end = await resolve(request, {
+      operationRuns,
+      jobs,
+      configAssets: unusedConfigAssetStore
+    });
+    request = { ...request, ...end };
+    return request;
+  };
+  const store: ApprovalRequestStore = {
+    async createApprovalRequest(input) {
+      const now = new Date().toISOString();
+      request = {
+        checks: [],
+        ...input,
+        id: "request",
+        status: "pending",
+        createdAt: now,
+        updatedAt: now
+      };
+      return request;
+    },
+    getApprovalRequest: async () => request,
+    transitionPendingApprovalRequest: transition,
+    transitionApprovedApprovalRequest: vi.fn(transition),
+    listApprovalRequests: vi.fn(),
+    countApprovalRequests: vi.fn(),
+    countPendingApprovalRequests: vi.fn(),
+    countOwnApprovalRequests: vi.fn(),
+    replaceEndedApprovalRequestPayload: vi.fn()
+  };
+  return { store, jobs, request: () => request };
+}
 
 // The actual HTTP face, registry and CLI. Only authentication, membership and storage are local.
 async function fixture({
@@ -62,6 +114,7 @@ async function fixture({
   });
   const identities: Record<string, AuthenticatedIdentity> = {
     page: person,
+    approver: createTestUser("approver", clientInstanceId),
     key: key(level),
     second: key(level, "second"),
     old: key("agent.read"),
@@ -80,7 +133,6 @@ async function fixture({
       scopes: ["*"]
     }
   };
-  const registry = createOperationRegistry();
   const runs = createMemoryOperationRunStore();
   const execute = vi.fn(async (): Promise<unknown> => ({ saved: true, privateField: "hidden" }));
   const visible = vi.fn(() => true);
@@ -132,29 +184,69 @@ async function fixture({
     defineModule({ name: ownModuleName("orders") }),
     defineModule({ name: ownModuleName("archive") })
   ]).snapshot({ orders: { enabled: true } });
-  for (const op of operations) registry.register(op);
   const logger = createFailingTestLogger("Unexpected module error");
   const authorizer = createAuthorizer();
   const audit = new NoopAuditRecorder();
-  const deps: RunOperationDeps = {
-    clientInstanceId,
-    registry,
-    modules,
-    logger,
-    authorizer,
-    audit,
-    runs,
-    moduleOperations: new Set([name, "orders.denied", "orders.disabled", "orders.instance"]),
-    async requireModuleWorkspace(_actor, id) {
-      if (id !== workspaceId && id !== other) throw new AppError("NOT_FOUND", "No membership");
-    },
-    resolveResource: async (resource) => ({ resource }),
-    events: { emit: async () => ({ outcome: "allow", guardrails: [] }) },
-    approvals: { request: async () => ({ approvalRequestId: "request" }) },
-    policy: {
-      instanceDefaults: { reading: "allow", changing: "confirm" },
-      centralSettings: () => []
+  const approval = approvalStore(runs);
+  const now = new Date().toISOString();
+  const users: Pick<UserStore, "getUser"> = {
+    getUser: async ({ userId }) => ({
+      ...createTestUser(userId, clientInstanceId),
+      id: userId,
+      permissions: [],
+      status: "active",
+      identities: [],
+      createdAt: now,
+      updatedAt: now
+    })
+  };
+  const personalApiKeys: Pick<PersonalApiKeyStore, "resolvePersonalApiKey"> = {
+    resolvePersonalApiKey: async ({ keyId }) => ({
+      key: {
+        id: keyId,
+        clientInstanceId,
+        ownerUserId: asUserId(person.id),
+        name: "Key",
+        keyPrefix: "test",
+        scopes: [level],
+        createdAt: now
+      },
+      secretHash: "unused"
+    })
+  };
+  const stores = new Proxy(unusedPlatformStores, {
+    get(target, key) {
+      if (key === "operationRuns") return runs;
+      if (key === "configAssets") return unusedConfigAssetStore;
+      if (key === "users") return users;
+      if (key === "personalApiKeys") return personalApiKeys;
+      if (key === "approvals") return approval.store;
+      if (key === "agentProposals" || key === "pages" || key === "workspaces") return {};
+      if (key === "liveOnceSwitches") return undefined;
+      return Reflect.get(target, key);
     }
+  });
+  const approvalRequests = { store: approval.store, handlers: new Map() };
+  const operationCalls = createOperationCalls({
+    clientInstanceId,
+    stores,
+    auditRecorder: audit,
+    authorizer,
+    config,
+    logger,
+    modules,
+    approvalRequests,
+    checks: NO_BEFORE_ACTION_CHECK
+  });
+  const { registry, deps } = operationCalls;
+  for (const op of operations) registry.register(op);
+  deps.moduleOperations = new Set([name, "orders.denied", "orders.disabled", "orders.instance"]);
+  deps.requireModuleWorkspace = async (_actor, id) => {
+    if (id !== workspaceId && id !== other) throw new AppError("NOT_FOUND", "No membership");
+  };
+  deps.policy = {
+    instanceDefaults: { reading: "allow", changing: "confirm" },
+    centralSettings: () => []
   };
   const usageGovernance = new ModelUsageGovernance({
     ...config.usage,
@@ -187,19 +279,9 @@ async function fixture({
     logger,
     authorizer,
     auditRecorder: audit,
-    stores: new Proxy(unusedPlatformStores, {
-      get(target, key) {
-        if (key === "operationRuns") return runs;
-        if (key === "configAssets") return unusedConfigAssetStore;
-        return Reflect.get(target, key);
-      }
-    }),
-    operationCalls: {
-      registry,
-      deps,
-      approvalRequestHandlers: new Map(),
-      checkAppReach: async () => {}
-    },
+    stores,
+    approvalRequests,
+    operationCalls,
     authAdapter: {
       id: "test",
       credentialMode: "explicit",
@@ -247,6 +329,7 @@ async function fixture({
   };
   return {
     runtime,
+    approval,
     fetchImpl,
     post,
     execute,
@@ -497,6 +580,75 @@ it("runs the same write once per page or CLI call and checks access again on rep
     expect(await post("key", name, input, workspaceId, retry)).toEqual(hidden);
     expect(await post("key")).toEqual(hidden);
     expect(execute).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it.each([
+  { mode: "approved", change: "moved" },
+  { mode: "confirmed", change: "deleted" },
+  { mode: "confirmed", change: "inaccessible" }
+])("refuses the $mode module call once if the record is $change", async ({ mode, change }) => {
+  const { deps, runs, workspaceOf, execute, runtime, client, fetchImpl, approval } =
+    await fixture();
+  try {
+    const inbox = mode === "confirmed";
+    if (!inbox) deps.policy.centralSettings = () => [{ operation: name, value: "approval" }];
+    const caller = inbox ? createApiClient({ baseUrl, fetchImpl, getToken: () => "key" }) : client;
+    const held = await caller.operations.call_module({
+      body: { name, workspaceId, input },
+      unattended: inbox
+    });
+    expect(held.status).toBe(inbox ? "pending_confirmation" : "pending_approval");
+    const runId = required(held.operationRunId);
+
+    workspaceOf.mockClear().mockImplementation(() => {
+      if (change === "inaccessible") throw new AppError("FORBIDDEN", "Private record");
+      return change === "moved" ? other : undefined;
+    });
+    const by = inbox ? "user-1" : "approver";
+    const end = vi.spyOn(deps.runs, "endWaiting");
+    const resume = vi.spyOn(deps.runs, "resume");
+    const decider = inbox
+      ? client
+      : createApiClient({ baseUrl, fetchImpl, getToken: () => "approver" });
+    const decision = await decider.approval_requests.decide({
+      params: { requestId: approval.request().id },
+      body: { decision: "approve" }
+    });
+    expect(decision).toMatchObject({ status: "approved", applyResult: { execution: "queued" } });
+    expect(approval.jobs.enqueue).toHaveBeenCalledTimes(1);
+    const work = () => required(deps.approvedToolCall)(required(runs[0]), {});
+    const error = { code: "NOT_FOUND", message: "Business module function is not available" };
+    expect(await work()).toMatchObject({ execution: "refused", error });
+    expect(await work()).toBeUndefined();
+    expect(workspaceOf).toHaveBeenCalledExactlyOnceWith(input);
+    expect(resume).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(approval.store.transitionApprovedApprovalRequest).toHaveBeenCalledTimes(1);
+    const request = approval.request();
+    expect(request).toMatchObject({
+      status: "superseded",
+      applyResult: { runId, execution: "refused", error },
+      payload: { inputRemoved: true }
+    });
+    expect(request.payload).not.toHaveProperty("input");
+    expect(runs).toMatchObject([
+      {
+        id: runId,
+        status: "denied",
+        decision: { mode, by },
+        error: { ...error, unexecuted: true },
+        finishedAt: expect.any(String)
+      }
+    ]);
+    // The upkeep job reads the run if the worker stopped before settling the request.
+    expect(await readDecidedOperationEnd(runId, request.id, deps)).toMatchObject({
+      execution: "refused",
+      error
+    });
   } finally {
     await runtime.close();
   }

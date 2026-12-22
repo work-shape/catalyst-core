@@ -1,5 +1,6 @@
 import {
   INTERRUPTED_RUN_ERROR,
+  WAITING_OPERATION_RUN_STATUSES,
   type OperationRun,
   type OperationRunStore
 } from "@work-shape/catalyst-core";
@@ -184,7 +185,8 @@ export function createMemoryOperationRunStore(): OperationRunStore & { runs: Ope
     },
     endWaiting({ clientInstanceId, id, end, decision }) {
       const run = find(clientInstanceId, id);
-      if (run?.status !== "pending_approval") return Promise.resolve(undefined);
+      if (!run || !WAITING_OPERATION_RUN_STATUSES.some((status) => status === run.status))
+        return Promise.resolve(undefined);
       const { finishedAt, ...outcome } = end;
       return Promise.resolve(
         replace(run, { ...outcome, ...(decision ? { decision } : {}), finishedAt })

@@ -5,7 +5,7 @@ import {
   type OperationResult,
   type OperationRun
 } from "@work-shape/catalyst-core";
-import { UnverifiedModuleWrite } from "./module-calls";
+import { UnverifiedModuleWrite } from "./module-output";
 
 /** The first response and every replay must both warn against repeating a possible write. */
 export function interruptedRunError(run: OperationRun) {
