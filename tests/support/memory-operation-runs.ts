@@ -149,7 +149,12 @@ export function createMemoryOperationRunStore(): OperationRunStore & { runs: Ope
     },
     resume({ clientInstanceId, id, decision, startedAt }) {
       const run = find(clientInstanceId, id);
-      if (run?.status !== "pending_approval") return Promise.resolve(undefined);
+      if (
+        !run ||
+        (run.status !== "pending_approval" &&
+          !(run.status === "pending_confirmation" && run.decision?.mode === "confirmed"))
+      )
+        return Promise.resolve(undefined);
       return Promise.resolve(replace(run, { status: "running", decision, startedAt }));
     },
     approveWaiting({ clientInstanceId, id, decision }) {

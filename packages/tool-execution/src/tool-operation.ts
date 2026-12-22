@@ -45,6 +45,7 @@ import type { AnyToolDefinition } from "@work-shape/catalyst-tool-sdk";
 import { ZodError, z } from "zod";
 import { createKnowledgeRefCounter } from "./knowledge-search-tool";
 import { isUseRightAction, type RunOperationDeps } from "./operation-execution";
+import { hiddenModuleToolResult } from "./module-calls";
 import { runOperation } from "./run-operation";
 import { toolFailureLogRecord } from "./tool-failure-log";
 import type { ToolRegistry } from "./tool-registry";
@@ -210,6 +211,32 @@ export function toolOperation(
       }
     }
   };
+}
+
+/** Describe only registered Operations, using the same normalized schema the page sees. */
+export async function moduleOperationTools(
+  registry: OperationRegistry,
+  exposed: ReadonlySet<string>
+): Promise<AnyToolDefinition[]> {
+  const tools: AnyToolDefinition[] = [];
+  for (const name of exposed) {
+    const operation = await registry.resolve(name);
+    if (!operation?.agentTool || operation.available === false) continue;
+    const { title, description, inputSchema, inputJsonSchema, effect } = operation;
+    if (!title || !description || !inputJsonSchema)
+      throw new AppError("VALIDATION_FAILED", `Incomplete module tool '${name}'`);
+    tools.push({
+      name,
+      title: { en: title, de: title },
+      description,
+      effect,
+      inputSchema,
+      inputJsonSchema,
+      // Like mail.send this descriptor can only be called through its Operation.
+      execute: () => failed("handler_failed", "Call this tool through the operation runner")
+    });
+  }
+  return tools;
 }
 
 /** Registers every tool of the instance as an operation. An operation's name is taken once. */
@@ -520,6 +547,10 @@ export function createToolOperationRunner(
         }
       );
       const { result } = outcome;
+      if (deps.moduleAgentTools?.has(tool.name)) {
+        const hidden = hiddenModuleToolResult(outcome.run);
+        if (hidden) return hidden;
+      }
       if (
         context.workflowAgent &&
         result.status === "denied" &&
@@ -565,6 +596,10 @@ export function createToolOperationRunner(
         toolResultFromOperationResult(outcome, names)
       );
     } catch (error) {
+      if (deps.moduleAgentTools?.has(tool.name) && isAppError(error)) {
+        const hidden = hiddenModuleToolResult({ error });
+        if (hidden) return hidden;
+      }
       if (isAppError(error) && error.code === "FORBIDDEN")
         names.adminName = await deps.instanceAdminName?.();
       const refused = refusalBeforeRun(error, names);

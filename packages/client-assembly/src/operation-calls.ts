@@ -202,7 +202,11 @@ export function createInstanceAgentTools(
   // outstanding and the ceiling on them.
   const dataTools = options.dataTools && createBoundedDataToolSource(options.dataTools);
   const describeTimeoutMs = runtime.dataToolDescribeTimeoutMs;
-  registerToolOperations(operationCalls.registry, tools.list(), {
+  // A module tool already has its Operation, including the module's own rights check.
+  const standalone = tools
+    .list()
+    .filter((tool) => !operationCalls.deps.moduleAgentTools?.has(tool.name));
+  registerToolOperations(operationCalls.registry, standalone, {
     clientInstanceId: toolOptions.clientInstanceId,
     personalConversation: operationCalls.deps.policy.personalConversation,
     logger: toolOptions.logger

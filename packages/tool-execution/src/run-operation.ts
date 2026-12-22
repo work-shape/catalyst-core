@@ -54,7 +54,12 @@ import {
   operationWorkspace
 } from "./operation-policy-call";
 import { interruptedRunError, recordedResult } from "./operation-recorded-result";
-import { HiddenModuleOperation, hiddenModuleOperation, moduleResource } from "./module-calls";
+import {
+  bindModuleTool,
+  HiddenModuleOperation,
+  hiddenModuleOperation,
+  moduleResource
+} from "./module-calls";
 import { moduleOutput } from "./module-output";
 import { hashInput } from "./input-hash";
 import { z } from "zod";
@@ -85,7 +90,7 @@ export async function runOperation(
   deps: RunOperationDeps,
   runtime: OperationCallRuntime = {}
 ): Promise<OperationOutcome> {
-  const call = draftCallOf(made, runtime.workflowAgent);
+  let call = draftCallOf(made, runtime.workflowAgent);
   requireModuleOn(call, deps.modules);
   const registered = await deps.registry.resolve(call.operation);
   if (!registered) {
@@ -103,6 +108,10 @@ export async function runOperation(
   // The surface is asked before the input is read: a caller it does not admit learns nothing
   // of the operation's input from a refused input.
   const surface = await authorizeOrigin(call, definition, deps);
+  if (call.origin.kind === "agent" && definition.agentTool) {
+    if (!surface.allowed) throw hiddenModuleOperation();
+    call = await bindModuleTool(call, definition, deps);
+  }
   const input = await parseInput(call, definition, runtime, surface);
   const readPages = runtime.readPages;
   if (readPages) {
@@ -299,7 +308,11 @@ export async function runOperation(
         runtime
       });
       const ending = await admitAndExecute(context, surface);
-      if (call.moduleCallBinding && ending.run.error?.code === INTERRUPTED_RUN_ERROR.code)
+      if (
+        call.moduleCallBinding &&
+        call.origin.kind !== "agent" &&
+        ending.run.error?.code === INTERRUPTED_RUN_ERROR.code
+      )
         throw interruptedRunError(ending.run);
       return {
         ...ending,

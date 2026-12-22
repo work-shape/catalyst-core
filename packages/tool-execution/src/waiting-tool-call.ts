@@ -6,6 +6,7 @@ import {
   type ToolExecutionResult
 } from "@work-shape/catalyst-core";
 import { previewToolDeps } from "./agent-preview";
+import { hiddenModuleToolResult } from "./module-calls";
 import { isUseRightAction, type RunOperationDeps } from "./operation-execution";
 import { toolResultFromOperationResult } from "./tool-operation";
 import { failed } from "./tool-results";
@@ -60,6 +61,14 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
           : "The user declined this call. Nothing ran."
       );
     }
+    // A replacement worker may find a confirmed background job still in progress.
+    // Its module owns completion, so this is not an interrupted synchronous call.
+    if (
+      run.status === "running" &&
+      callDeps.moduleAgentTools?.has(run.operation) &&
+      (await callDeps.registry.resolve(run.operation))?.completion
+    )
+      return { status: "success", output: { status: "running", operationRunId: run.id } };
     // The call is carried out as the run kept it: a tool that stands for an operation, such as
     // `run_agent` for `agents.run`, was projected before it paused, and the run's origin holds
     // the projected name the agent's rights are asked for.
@@ -98,6 +107,10 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
             }
           });
     if (!end) return failed("handler_failed", "The approved call is not available. Nothing ran.");
+    if (callDeps.moduleAgentTools?.has(run.operation) && end.run) {
+      const hidden = hiddenModuleToolResult(end.run);
+      if (hidden) return hidden;
+    }
     const denial =
       end.outcome?.result.status === "denied" ? end.outcome.result.reason : end.run?.denial;
     if (denial?.kind === "forbidden" && isUseRightAction(denial.action)) {

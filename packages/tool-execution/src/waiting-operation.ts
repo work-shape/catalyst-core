@@ -31,7 +31,12 @@ import {
   type RunOperationDeps
 } from "./operation-execution";
 import { approvedByCaller, resolveGuardedPolicy } from "./operation-policy-call";
-import { HiddenModuleOperation, moduleResource, visibleModuleOperations } from "./module-calls";
+import {
+  bindModuleTool,
+  HiddenModuleOperation,
+  moduleResource,
+  visibleModuleOperations
+} from "./module-calls";
 import { hashInput } from "./input-hash";
 import { OperationNotBegunError } from "./operation-call";
 
@@ -526,6 +531,7 @@ async function admitAgain(
   // operation whose right is a named action.
   if (
     call.moduleCallBinding &&
+    call.origin.kind !== "agent" &&
     !(
       await visibleModuleOperations(deps, call.actor, {
         name: call.operation,
@@ -535,7 +541,7 @@ async function admitAgain(
   )
     return refuse({ kind: "forbidden", reason: "no_grant" });
   const membershipIsTheRule =
-    !call.moduleCallBinding && (definition.action !== null || call.origin.kind === "agent");
+    call.origin.kind === "agent" || (!call.moduleCallBinding && definition.action !== null);
   if (
     membershipIsTheRule &&
     call.workspaceId !== undefined &&
@@ -669,7 +675,7 @@ async function waitingContext(
       return value === undefined ? [] : [[key, value] as const];
     })
   );
-  const call: OperationCall = {
+  let call: OperationCall = {
     ...waiting.call,
     actor,
     ...(Object.keys(held).length > 0 && isRecord(waiting.call.input)
@@ -677,6 +683,14 @@ async function waitingContext(
       : {})
   };
   requireModuleOn(call, deps.modules);
+  if (call.origin.kind === "agent" && (definition.agentTool || call.moduleCallBinding)) {
+    if (
+      !definition.agentTool ||
+      (await deps.conversationWorkspace?.(call.origin.conversationId)) !== call.workspaceId
+    )
+      throw new HiddenModuleOperation();
+    call = await bindModuleTool(call, definition, deps);
+  }
   return createRunContext({
     run,
     definition,
@@ -740,6 +754,10 @@ async function executeWaitingCall(
   try {
     const first = await executeAdmitted(context, access, undefined, begin);
     const { result, run } = first;
+    // The confirmed call started the module's background work. Return its running
+    // outcome to chat and leave the Operation Run for the module to finish.
+    if (result.status === "running" && call.origin.kind === "agent" && call.moduleCallBinding)
+      return { execution: "done", run, outcome: first };
     switch (result.status) {
       case "done":
         return { execution: "done", run, outcome: first };

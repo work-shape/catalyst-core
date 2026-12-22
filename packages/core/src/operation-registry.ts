@@ -239,6 +239,24 @@ export function recordsAllowedCalls(
   return definition.effect === "changing" || definition.recordsEveryCall === true;
 }
 
+type ModuleTarget<Input> = {
+  visible?(
+    context: Pick<OperationAuthorizeContext, "actor" | "access" | "workspaceId">
+  ): boolean | Promise<boolean>;
+} & (
+  | { scope: "instance"; creates?: never; workspaceOf?: never }
+  | { scope: "workspace"; creates: true; workspaceOf?: never }
+  | {
+      scope: "workspace";
+      creates?: never;
+      /** Return the stored owner shared by every named record, or undefined if any
+       * record is missing or belongs elsewhere. Only creation targets the call's workspace. */
+      workspaceOf(
+        input: Input
+      ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
+    }
+);
+
 interface OperationDefinitionBase<Input, Output> {
   /** `<resource>.<verb>`. Over HTTP it is the operation id of the API contract. */
   name: string;
@@ -383,23 +401,10 @@ interface OperationDefinitionBase<Input, Output> {
   workflowStep?: true;
   /** Direct calls from first-party pages and personal keys. A custom right must also
    * say who can discover the name before there is any record input to authorize. */
-  moduleCall?: {
-    visible?(
-      context: Pick<OperationAuthorizeContext, "actor" | "access" | "workspaceId">
-    ): boolean | Promise<boolean>;
-  } & (
-    | { scope: "instance"; creates?: never; workspaceOf?: never }
-    | { scope: "workspace"; creates: true; workspaceOf?: never }
-    | {
-        scope: "workspace";
-        creates?: never;
-        /** Return the stored owner shared by every named record, or undefined if any
-         * record is missing or belongs elsewhere. Only creation targets the call's workspace. */
-        workspaceOf(
-          input: Input
-        ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
-      }
-  );
+  moduleCall?: ModuleTarget<Input>;
+  /** Offer the Operation for explicit assignment to agents. Use true to share moduleCall's
+   * target, or supply the target here for a tool without page or personal key exposure. */
+  agentTool?: true | ModuleTarget<Input>;
   /** The release's own policy value. Without one the instance default of the effect applies. */
   defaultPolicy?: PolicyValue;
   /**
@@ -742,14 +747,17 @@ export function createOperationRegistry(): OperationRegistry {
       assertOperationChecksRights(definition);
       assertOperationRecordingMark(definition);
       assertSecretOperationIsNotHeld(definition);
-      if (definition.moduleCall) {
-        const { moduleCall } = definition;
+      const { moduleCall, agentTool } = definition;
+      if (moduleCall || agentTool !== undefined) {
+        const target = agentTool === true ? moduleCall : (agentTool ?? moduleCall);
         if (
           !definition.module ||
           !definition.title?.trim() ||
           !definition.description?.trim() ||
-          (definition.action === null && !moduleCall.visible) ||
-          !validModuleTarget(moduleCall)
+          !target ||
+          (moduleCall && agentTool !== undefined && agentTool !== true) ||
+          (definition.action === null && !target.visible) ||
+          !validModuleTarget(target)
         ) {
           throw new AppError(
             "VALIDATION_FAILED",

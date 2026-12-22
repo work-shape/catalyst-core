@@ -13,7 +13,7 @@ export function moduleOperationNames(
   const exposed = new Set<string>();
   for (const [index, contribution] of contributions.entries()) {
     for (const operation of contribution.operations ?? []) {
-      if (!operation.moduleCall) continue;
+      if (!operation.moduleCall && !operation.agentTool) continue;
       const owners = modules.modules.filter(
         ({ definition }) =>
           definition?.operations?.includes(operation.name) ||
