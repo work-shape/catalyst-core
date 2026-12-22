@@ -115,7 +115,9 @@ function AgentAssetEditor(frame: BuildAssetEditorProps) {
   const connectionTools = useConnectionToolChoice();
   // The reader's own MCP servers are theirs alone and follow `ownServers`: the setting
   // "Persönliche Verbindungen" offers the instance's personal Connections without them.
-  const mine = usePersonalConnectionsQuery({});
+  const mine = usePersonalConnectionsQuery({
+    enabled: config.modules.connections?.enabled === true
+  });
   const personalConnections = offeredPersonalConnections(
     connectionTools.read,
     new Set(splitOwnServers(mine.data?.connections ?? []).own.map((row) => row.name))
