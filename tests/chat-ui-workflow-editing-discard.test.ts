@@ -55,6 +55,9 @@ function instance() {
     revision: 3
   };
   let failing = false;
+  // The store never gives a revision number twice.
+  let highest = 3;
+  let failAfterRetry = false;
   let latency = 0;
   const saves: number[] = [];
   const view = () => {
@@ -100,8 +103,11 @@ function instance() {
         if (expected !== draft.revision) {
           return Promise.reject(new ApiError(412, "revision conflict", {}));
         }
-        draft = { config, revision: expected + 1 };
-        return Promise.resolve({ revision: expected + 1 });
+        highest += 1;
+        draft = { config, revision: highest };
+        // The read after a retried save fails, where asked: the page keeps what it read.
+        if (failAfterRetry && saves.length > 1) failing = true;
+        return Promise.resolve({ revision: highest });
       }
     }
   };
@@ -116,6 +122,10 @@ function instance() {
     /** Every read from now on takes this long, as over a network. */
     slowReads: (ms: number) => {
       latency = ms;
+    },
+    /** The read after a save that was made again fails. */
+    failReadAfterRetry: () => {
+      failAfterRetry = true;
     },
     /** Every read from now on fails: the page keeps what it read last. */
     failReads: () => {
@@ -231,6 +241,25 @@ describe("the editor of a Workflow's draft, after a discard", () => {
     expect(editing?.conflicts).toEqual([]);
     await settled(() => expect(stepName(editing, "start")).toBe("Start now"));
     expect(resultName(editing)).toBe("Result");
+    expect(editing?.unsaved.size).toBe(0);
+  });
+
+  it("never takes the discard again once a retried save made a newer revision", async () => {
+    const held = instance();
+    await mount(held.source);
+    await settled(() => expect(resultName(editing)).toBe("Changed"));
+
+    held.discard();
+    held.slowReads(30);
+    held.failReadAfterRetry();
+    await act(async () => required(editing).set("start", { name: "Start now" }));
+    await act(async () => required(editing).save());
+
+    await settled(() => expect(editing?.saving).toBe(false));
+    expect(held.saves).toEqual([3, 2]);
+    // The page still holds the read that showed the discard; the saved revision stays.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(stepName(editing, "start")).toBe("Start now");
     expect(editing?.unsaved.size).toBe(0);
   });
 
