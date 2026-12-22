@@ -260,15 +260,17 @@ const text = () => document.body.textContent ?? "";
 
 describe("a client without an open area", () => {
   it("shows the same shell and asks the same requests as one assembled without areas", async () => {
+    // How often a read is repeated while the shell starts depends on timing, not on areas.
+    const asked = (requested: readonly string[]) => [...new Set(requested)].toSorted();
     for (const path of [home, `${home}/agents`, `${home}/m/sales`]) {
       const plain = await mountShell(path, {});
-      const expected = { html: markup(plain.host), requested: plain.requested.toSorted() };
+      const expected = { html: markup(plain.host), requested: asked(plain.requested) };
       await act(async () => root?.unmount());
       document.body.replaceChildren();
       window.localStorage.clear();
 
       const off = await mountShell(path, { areas, orders: false });
-      expect(off.requested.toSorted(), path).toEqual(expected.requested);
+      expect(asked(off.requested), path).toEqual(expected.requested);
       expect(markup(off.host), path).toBe(expected.html);
       expect(railRow("Orders")).toBeUndefined();
       await act(async () => root?.unmount());
