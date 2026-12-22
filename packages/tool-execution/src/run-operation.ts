@@ -53,7 +53,7 @@ import {
   resolveGuardedPolicy,
   operationWorkspace
 } from "./operation-policy-call";
-import { recordedResult } from "./operation-recorded-result";
+import { interruptedRunError, recordedResult } from "./operation-recorded-result";
 import { hiddenModuleOperation, moduleOutput, moduleResource } from "./module-calls";
 import { hashInput } from "./input-hash";
 import { z } from "zod";
@@ -161,13 +161,12 @@ export async function runOperation(
     };
   }
   const idempotencyKey = readIdempotencyKey(call, definition);
-  const declared = definition.resource(input);
   // A self-checked write may create the asset: its declared scope governs creation guardrails.
   const resolved = call.moduleCallBinding
-    ? await moduleResource(call, declared, deps)
+    ? await moduleResource(definition, { ...call, input }, deps)
     : definition.action === null && definition.effect === "changing"
-      ? { resource: declared }
-      : await deps.resolveResource(declared);
+      ? { resource: definition.resource(input) }
+      : await deps.resolveResource(definition.resource(input));
   const { resource } = resolved;
   const now = deps.now ?? (() => new Date());
   const actor = runActor(call);
@@ -190,6 +189,9 @@ export async function runOperation(
     definition = { ...definition, secret: true };
   }
   const secretInput = withoutSecrets !== undefined;
+  // A module write with an unverifiable answer also holds an interrupted run. Even a
+  // handler that normally retries interruptions must not be called again for that key.
+  const takesInterrupted = definition.repeatsUnderKey === true && !call.moduleCallBinding;
   if (call.draft && definition.effect !== "reading" && idempotencyKey !== undefined) {
     // A changing call of a draft sent again under the key of a call that went live or to a
     // test target is answered by that call's run. It never carries that run out again: a
@@ -201,7 +203,7 @@ export async function runOperation(
         idempotencyKey: key
       });
     const held = (await find(idempotencyKey)) ?? (await find(testTargetKey(idempotencyKey)));
-    if (held && !runsAgain(held, definition)) {
+    if (held && !runsAgain(held, takesInterrupted)) {
       return replay(held, definition, actor, inputHash, secretInput, deps);
     }
   }
@@ -242,9 +244,7 @@ export async function runOperation(
       correlationId: call.correlationId,
       startedAt: now().toISOString(),
       // What carries the call out is handed its key and carries out one call per key.
-      ...(definition.repeatsUnderKey && heldKey !== undefined
-        ? { takesInterrupted: true as const }
-        : {})
+      ...(takesInterrupted && heldKey !== undefined ? { takesInterrupted: true as const } : {})
     };
     // Every agent call leaves a trace, including tools that project native API operations.
     // Other allowed reads leave none unless the definition records every call; refusals and
@@ -294,6 +294,8 @@ export async function runOperation(
         runtime
       });
       const ending = await admitAndExecute(context, surface);
+      if (call.moduleCallBinding && ending.run.error?.code === INTERRUPTED_RUN_ERROR.code)
+        throw interruptedRunError(ending.run);
       return {
         ...ending,
         replayed: false,
@@ -314,7 +316,7 @@ export async function runOperation(
     // key. Every other run answers again what it answered, to the actor that holds its key and
     // without asking for the right again: the actor had it when the call ran, and a refusal
     // now would hide an outcome that happened and invite the same change under a new key.
-    if (held && !runsAgain(held, definition)) {
+    if (held && !runsAgain(held, takesInterrupted)) {
       return replay(held, definition, actor, inputHash, secretInput, deps, call.moduleCallBinding);
     }
     if (held && !sameCall(held, definition, actor, inputHash)) {
@@ -467,10 +469,10 @@ function sameCall(
  * the same where its operation says so (`repeatsUnderKey`): what carries it out is handed
  * the key and carries out one call per key.
  */
-function runsAgain(run: OperationRun, definition: OperationDefinition): boolean {
+function runsAgain(run: OperationRun, takesInterrupted: boolean): boolean {
   if (run.status !== "failed") return false;
   if (run.effect === "reading" || run.error?.unexecuted === true) return true;
-  return definition.repeatsUnderKey === true && run.error?.code === INTERRUPTED_RUN_ERROR.code;
+  return takesInterrupted && run.error?.code === INTERRUPTED_RUN_ERROR.code;
 }
 
 function keyReused(): AppError {
@@ -509,7 +511,7 @@ async function replay(
   const result = recordedResult(run, definition, secretInput);
   // Only an async worker stores a result outside executeAdmitted's output validation.
   if (moduleCallBinding && definition.completion && result.status === "done")
-    result.output = await moduleOutput(definition, result.output);
+    result.output = await moduleOutput(definition, result.output, run.id);
   return { result, run, replayed: true };
 }
 

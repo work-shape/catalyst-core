@@ -675,7 +675,7 @@ async function waitingContext(
     definition,
     call,
     ...(call.moduleCallBinding
-      ? await moduleResource(call, definition.resource(call.input), deps)
+      ? await moduleResource(definition, call, deps)
       : definition.action === null
         ? { resource: definition.resource(call.input) }
         : await deps.resolveResource(definition.resource(call.input))),
