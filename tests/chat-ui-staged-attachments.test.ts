@@ -481,6 +481,24 @@ describe("files attached before the first message", () => {
     }
   });
 
+  it("go to the same conversation when sent again after a visit to another workspace", async () => {
+    // A message whose start failed after its files went up, sent again once the person was in
+    // another workspace and came back, would otherwise run in a new conversation as well.
+    const page = await startPage();
+    try {
+      await act(async () => page.controller()?.onFilesSelected([pdf()]));
+      expect(await page.send()).toBe("conv_files");
+
+      await page.openWorkspace("cw_nordlicht");
+      await page.openWorkspace("cw_personal");
+      expect(await page.send()).toBe("conv_files");
+      expect(page.calls.filter((call) => call === "create conversation")).toHaveLength(1);
+      expect([...page.createdByKey.values()]).toEqual(["conv_files"]);
+    } finally {
+      await page.unmount();
+    }
+  });
+
   it("make one conversation for a draft sent again, and upload its files once", async () => {
     let answerCreate = () => {};
     const createHeld = new Promise<void>((resolve) => {

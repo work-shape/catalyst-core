@@ -247,6 +247,11 @@ export function useWorkspaceChatModel({
   );
   const recordChats = useRecordChats({ dock, areas: openAreas, enabled: isAuthenticated });
   const activeDraft = useWorkspaceDraft(selectedConversationId);
+  const { fillDraft } = draftController;
+  const keepUnsentDraft = useCallback(
+    (conversationId: string, text: string) => fillDraft({ conversationId }, text),
+    [fillDraft]
+  );
   useUnreadableDockConversation({
     dock,
     docked,
@@ -900,6 +905,7 @@ export function useWorkspaceChatModel({
       draftEnds: activeDraft.draftEnds,
       firstMessageKey: activeDraft.firstMessageKey,
       firstMessageAnswered: activeDraft.firstMessageAnswered,
+      keepUnsent: keepUnsentDraft,
       composerFocusRequestId: chrome.composerFocusRequestId,
       locale: activeLocale,
       selectedAgentName: tryAgentName ?? activeAgentName,

@@ -358,6 +358,8 @@ export interface SelectedChatModel {
   firstMessageKey(message: NewConversationDraft): string;
   /** The server took it: the draft ends as it was sent, and what was typed since stays. */
   firstMessageAnswered(key: string): void;
+  /** A message that did not go out goes back to its conversation's draft, if nothing was typed. */
+  keepUnsent(conversationId: string, text: string): void;
   composerFocusRequestId: number;
   locale: LocaleCode;
   selectedAgentName: string | undefined;

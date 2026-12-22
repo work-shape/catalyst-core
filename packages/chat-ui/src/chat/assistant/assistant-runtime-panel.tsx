@@ -57,6 +57,7 @@ import {
   type QueuedSend,
   type SendRefusal
 } from "./send-block";
+import { draftBridgeStep, type DraftBridgeState } from "./draft-bridge";
 import { QueuedSendBridge } from "./queued-send-bridge";
 import { promisedConversation } from "./send-promise";
 
@@ -163,6 +164,7 @@ function AssistantRuntimePane({
     draftEnds,
     firstMessageKey,
     firstMessageAnswered,
+    keepUnsent,
     composerFocusRequestId,
     locale,
     selectedAgentName,
@@ -464,6 +466,7 @@ function AssistantRuntimePane({
           refusedTextRef.current = text;
           return true;
         },
+        keepUnsent,
         // A run this page did not know of was going: the thread names it and the queue.
         onFollowUpQueued: (followUp) => {
           refreshThread(followUp.conversationId).catch(() => undefined);
@@ -474,6 +477,7 @@ function AssistantRuntimePane({
       chatInputRefused,
       client,
       collaborationWorkspaceId,
+      keepUnsent,
       locale,
       onMessageSubmitted,
       runStartedWithChatInput,
@@ -876,20 +880,14 @@ function DraftBridge({
 }) {
   const composer = useComposerRuntime();
   const currentText = useComposer((state) => state.text);
-  const seenRef = useRef<{ draftKey: string; draft: string; ends: number } | undefined>(undefined);
+  const seenRef = useRef<DraftBridgeState | undefined>(undefined);
 
   useEffect(() => {
     const seen = seenRef.current;
     seenRef.current = { draftKey, draft, ends };
-    if (seen?.draftKey !== draftKey) {
-      composer.setText(draft);
-    } else if (seen.ends !== ends && currentText === seen.draft) {
-      // Its message arrived, sent from here or before the person came back, or "New chat"
-      // dropped it: kept in the composer, it would be a new draft and could be sent again.
-      composer.setText("");
-    } else if (currentText !== draft) {
-      onDraftChange(currentText);
-    }
+    const step = draftBridgeStep(seen, { draftKey, draft, ends, text: currentText });
+    if (step && "show" in step) composer.setText(step.show);
+    else if (step) onDraftChange(step.keep);
   }, [composer, currentText, draft, draftKey, ends, onDraftChange]);
 
   return null;
