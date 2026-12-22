@@ -29,7 +29,7 @@ import type {
 } from "./operations";
 import type { OperationRunUsage, OperationTarget } from "./operation-runs";
 import type { AccessResource, ActorAccess } from "./permissions";
-import type { ToolHandlerResult } from "./tool-execution";
+import type { ToolHandlerResult, ToolText } from "./tool-execution";
 import { WORKFLOW_OPERATION_PREFIX } from "./workflows";
 
 const jsonSchema = z.record(z.string(), z.json());
@@ -274,8 +274,11 @@ type ModuleTarget<Input> = {
 interface OperationDefinitionBase<Input, Output> {
   /** `<resource>.<verb>`. Over HTTP it is the operation id of the API contract. */
   name: string;
-  /** Human wording from the accepted operation descriptor, where available. */
-  title?: string;
+  /**
+   * Human wording from the accepted operation descriptor, where available. One text stands for
+   * both languages of the interface; a list that carries one text only takes the English one.
+   */
+  title?: string | ToolText;
   description?: string;
   /** A sourced operation may exist so calls can explain why it is currently unavailable. */
   available?: boolean;
@@ -777,6 +780,11 @@ function validModuleTarget({
   );
 }
 
+/** The title of an operation in each language of the interface. */
+export function operationTitles(title: string | ToolText): ToolText {
+  return typeof title === "string" ? { en: title, de: title } : title;
+}
+
 export function createOperationRegistry(modules?: ModuleSnapshot): OperationRegistry {
   const registered = new Map<string, OperationDefinition>();
   const sources: OperationSource[] = [];
@@ -793,7 +801,9 @@ export function createOperationRegistry(modules?: ModuleSnapshot): OperationRegi
       if (input.moduleCall || input.agentTool !== undefined || owner || input.right !== undefined) {
         if (!input.module) invalid("module");
         if (!owner?.definition) invalid("a registered business module");
-        if (!input.title?.trim()) invalid("title");
+        const { title } = input;
+        if (!title || Object.values(operationTitles(title)).some((text) => !text.trim()))
+          invalid("title");
         if (!input.description?.trim()) invalid("description");
         if (input.moduleCall && input.agentTool !== undefined && input.agentTool !== true)
           invalid("agentTool: true to share moduleCall");

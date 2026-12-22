@@ -5,6 +5,7 @@ import {
   isFirstPartyPerson as isSignedInFirstParty,
   isPersonInOwnSession,
   mayAlwaysAllow,
+  operationTitles,
   resolvePolicy,
   type CallAudit,
   type AuthenticatedIdentity,
@@ -168,7 +169,7 @@ async function viewOf(
     definition.effect === "changing" ? await alwaysAllowRefusal(deps, definition) : undefined;
   return {
     operation,
-    ...(definition.title ? { title: definition.title } : {}),
+    ...(definition.title ? { title: operationTitles(definition.title).en } : {}),
     effect: definition.effect,
     ...(definition.effect === "changing" && definition.changeClass
       ? { changeClass: definition.changeClass }

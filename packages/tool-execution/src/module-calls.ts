@@ -6,6 +6,7 @@ import {
   callerPresence,
   isAppError,
   isAuthenticatedServicePrincipal,
+  operationTitles,
   personalApiKeyIdOf,
   personalApiKeyLacksAction,
   type AuthenticatedIdentity,
@@ -95,7 +96,7 @@ export async function visibleModuleOperations(
     visible.push({
       name: id,
       module: definition.module,
-      title: definition.title,
+      title: operationTitles(definition.title).en,
       description: definition.description,
       scope,
       effect: definition.effect,

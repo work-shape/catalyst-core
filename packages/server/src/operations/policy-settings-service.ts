@@ -19,6 +19,7 @@ import {
   mayAlwaysAllow,
   namesKnownOperations,
   namesOperation,
+  operationTitles,
   resolvePolicy,
   type CallAudit,
   type CentralPolicySetting,
@@ -105,7 +106,7 @@ function operationRow(
       : undefined;
   return {
     operation: definition.name,
-    ...(definition.title ? { title: definition.title } : {}),
+    ...(definition.title ? { title: operationTitles(definition.title).en } : {}),
     kind: input.kind,
     effect: definition.effect,
     ...(definition.effect === "changing" && definition.changeClass

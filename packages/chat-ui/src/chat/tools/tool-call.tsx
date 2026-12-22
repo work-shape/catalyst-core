@@ -53,7 +53,7 @@ import {
 } from "../../studio/pages/preview-capture-picture";
 import { ApprovalRequestCard } from "../approvals/approval-request-card";
 import { readApprovalRequestDisplay } from "../approvals/approval-request-model";
-import { useConnectionToolSubject } from "../assistant/tool-subjects";
+import { useConnectionToolSubject, useModuleFunctionTitle } from "../assistant/tool-subjects";
 import { connectionOperationWords } from "./connection-operation-words";
 import { AssetOpenedLine } from "../conversation/conversation-subject";
 import { ProjectFileChangeLine, readProjectFileChange } from "../projects/project-file-change-line";
@@ -165,7 +165,14 @@ export function ToolCallPart({
   // An earlier save of an App or preview of a folder: the newest one is the card, and this one
   // is a line in the run's work that says what it did (APPCARD-1).
   const folded = useFoldedCard(toolCallId);
-  const projected = readToolDisplayProjection({ args, result, toolName, locale });
+  const functionTitle = useModuleFunctionTitle(toolName);
+  const projected = readToolDisplayProjection({
+    args,
+    result,
+    toolName,
+    locale,
+    functionTitle
+  });
   const toolDisplay = folded
     ? {
         ...projected,
@@ -177,7 +184,9 @@ export function ToolCallPart({
   const detailSections = [
     // The line of the call says what was touched in words. The name the agent called stays
     // here for whoever builds the agent.
-    ...(subject ? [{ label: t("toolTechnicalName"), value: toolName, kind: "name" as const }] : []),
+    ...(subject || functionTitle
+      ? [{ label: t("toolTechnicalName"), value: toolName, kind: "name" as const }]
+      : []),
     ...(workspaceProjection?.sections ??
       toolDetailSections({
         args,

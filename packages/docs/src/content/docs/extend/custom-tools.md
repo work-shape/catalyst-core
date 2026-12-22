@@ -92,6 +92,11 @@ restrictions, add `action: null`, `authorize` and `moduleCall.visible` together.
 The server derives visibility from the declared right when no extra check is needed.
 Set `direct: false` inside `moduleCall` to withhold direct page and key calls.
 
+`title` is what people read: in Studio, on the card that asks before a call and in the chat. For
+both languages of the interface write `title: { en: "Save order", de: "Auftrag speichern" }`.
+Lists that carry one text, such as `list_module`, use the English one. The technical name stays
+in the technical details.
+
 To hide a button from a person without the right, read
 [`rights`](/extend/frame-starter/#show-what-the-person-may-do) in the page's props.
 

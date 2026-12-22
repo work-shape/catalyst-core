@@ -111,6 +111,8 @@ export function readToolDisplayProjection(input: {
   result: unknown;
   toolName: string;
   locale: LocaleCode;
+  /** The title a business module gives its function. */
+  functionTitle?: string | undefined;
 }): {
   actionLabel?: string;
   technicalName: string;
@@ -125,6 +127,7 @@ export function readToolDisplayProjection(input: {
       projectWorkspaceToolDisplay(input)?.title ??
       readTranslatedToolTitle(input.toolName, input.locale) ??
       readOperationToolTitle(input.toolName, input.locale) ??
+      input.functionTitle ??
       humanizeToolName(input.toolName)
   };
 }

@@ -5,6 +5,7 @@ import {
   asUserId,
   DEFAULT_FOLLOW_UP_MODE,
   getSubjectUserId,
+  isModuleName,
   isPersonInOwnSession,
   moduleConfigKey,
   readDatabaseReadiness
@@ -62,7 +63,7 @@ export function registerConfigRoutes(route: Route, options: ChatServerOptions): 
   route(apiOperations["config.get"], async ({ request, user, access }) => {
     // The instance-wide agent list is what the caller sees in their Personal Workspace.
     const assets = await getWorkspaceAssetSnapshot(options, { kind: "personal" }, access);
-    const config = createSafeConfigView(options.config, assets, options.modules, {
+    const { modules, ...config } = createSafeConfigView(options.config, assets, options.modules, {
       requestedLocale: resolveRequestLocale(options, request),
       reasoningEffortsOfBinding: (bindingId) =>
         options.modelGateway.capabilities({ bindingId }).reasoningEfforts,
@@ -72,6 +73,7 @@ export function registerConfigRoutes(route: Route, options: ChatServerOptions): 
     });
     return {
       ...config,
+      modules: { ...modules, ...businessModuleFunctions(options) },
       // "Problem an Workshape melden" needs both the operator's address and platform mail.
       platformReport: { available: platformReportAvailable(options) },
       features: {
@@ -99,4 +101,17 @@ export function registerConfigRoutes(route: Route, options: ChatServerOptions): 
       toolCount: definition?.tools?.length ?? 0
     }))
   }));
+}
+
+/** What the interface calls the functions agents have of each business module that is on. */
+function businessModuleFunctions({ configAssets, modules }: ChatServerOptions) {
+  return Object.fromEntries(
+    modules.modules.flatMap(({ name, enabled, definition }) => {
+      if (!enabled || isModuleName(name)) return [];
+      const functions = (configAssets.tools?.() ?? [])
+        .filter((tool) => definition?.tools?.includes(tool.name))
+        .map(({ name, title, effect }) => ({ name, title, effect }));
+      return functions.length > 0 ? [[name, { enabled, functions }]] : [];
+    })
+  );
 }
