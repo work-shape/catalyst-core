@@ -344,8 +344,8 @@ export interface SelectedChatModel {
   /** Where the notice is of the person's own failed run that can be tried again: the run. */
   noticeRetry?: RunRetryOffer;
   draft: string;
-  /** How often the draft was sent: its composer lets go of a text that is sent. */
-  draftSends: number;
+  /** How often the draft was sent or dropped: its composer lets go of that text. */
+  draftEnds: number;
   /** The draft goes out as a first message: its idempotency key, the same for a repeat. */
   firstMessageKey(message: NewConversationDraft): string;
   /** The server took it: the draft ends as it was sent, and what was typed since stays. */
