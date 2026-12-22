@@ -11,6 +11,7 @@ import {
   InstanceProvider,
   useDraftAttachmentController,
   useStayIn,
+  WorkspaceDraftsProvider,
   WorkspaceStayContext
 } from "./support/chat-ui";
 
@@ -149,7 +150,7 @@ async function startPage(
     return createElement(
       WorkspaceStayContext.Provider,
       { value: stay },
-      createElement(Probe, props)
+      createElement(WorkspaceDraftsProvider, { children: createElement(Probe, props) })
     );
   }
   const root = createRoot(document.createElement("div"));

@@ -38,6 +38,7 @@ import {
   useCatalystChatRuntime,
   useComposerFocusRequest,
   useDraftAttachmentController,
+  WorkspaceDraftsProvider,
   visibleSendRefusal,
   type ConversationStart,
   type QueuedSendState,
@@ -1077,7 +1078,10 @@ describe("a .zip in the composer", () => {
           createElement(
             InstanceProvider,
             { apiBaseUrl: "https://chat.example.com", client },
-            createElement(TranslationProvider, { locale: "de", children: createElement(Probe) })
+            createElement(TranslationProvider, {
+              locale: "de",
+              children: createElement(WorkspaceDraftsProvider, { children: createElement(Probe) })
+            })
           )
         )
       );

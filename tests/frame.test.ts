@@ -67,6 +67,9 @@ describe("the areas of a client", () => {
       id: "A/7"
     });
     expect(registry.findPage("sales", "/")).not.toHaveProperty("record");
+    // An id no server takes is no record's: there is no such page, instead of one without it.
+    expect(registry.findPage("sales", `/orders/${"7".repeat(256)}`)?.record?.id).toHaveLength(256);
+    expect(registry.findPage("sales", `/orders/${"7".repeat(257)}`)).toBeUndefined();
     expect(() => withRecord(":id")).toThrow("Invalid record of page /orders/:number");
   });
 

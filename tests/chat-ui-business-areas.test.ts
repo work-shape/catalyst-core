@@ -131,22 +131,37 @@ async function mountShell(
     orders?: boolean;
     embedded?: boolean;
     builds?: boolean;
+    /** Messages can carry files. */
+    files?: boolean;
     /** Answers the requests with a body the shell makes. */
     post?: (body: Sent) => Promise<unknown>;
     /** The one conversation the instance has. */
     thread?: ConversationThreadSnapshot;
+    /** Answers a request before anything else here does, or leaves it. */
+    answer?: (request: Request) => Promise<Response | undefined>;
     /** The person's chats about a record, the newest first. */
     chatsAbout?: (recordId: string) => ConversationThreadSnapshot["conversation"][];
   } & Partial<ChatShellProps>
 ) {
-  const { orders, embedded, builds, post, thread, chatsAbout, ...props } = input;
+  const { orders, embedded, builds, files, post, thread, chatsAbout, answer, ...props } = input;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const requested: string[] = [];
   const answers = new Map<string, unknown>([
     [apiOperations["me.get"].path, settingsUser(embedded ? { embedded } : {})],
     [
       apiOperations["config.get"].path,
-      { ...safeConfig(orders), agents: [{ ...assistant, buildsAssets: builds === true }] }
+      {
+        ...safeConfig(orders),
+        ...(files
+          ? {
+              features: {
+                ...safeConfig(orders).features,
+                attachments: { enabled: true, accept: "" }
+              }
+            }
+          : {}),
+        agents: [{ ...assistant, buildsAssets: builds === true }]
+      }
     ],
     [
       apiOperations["workspaces.list"].path,
@@ -175,6 +190,8 @@ async function mountShell(
     const { method, url } = sent;
     const { pathname, search, searchParams } = new URL(url);
     requested.push(`${method} ${pathname}${search}`);
+    const answered = await answer?.(sent.clone());
+    if (answered) return answered;
     const recordId = searchParams.get("recordId");
     if (chatsAbout && recordId) return Response.json({ items: chatsAbout(recordId) });
     if (post && method === "POST") return Response.json(await post(await sent.json()));
@@ -695,6 +712,9 @@ describe("a chat of one workspace", () => {
     ...seen
   });
   const openChat = () => click(document.querySelector('button[aria-label="Chat"]'));
+  /** Waits until the page shows what the shell asked for. */
+  const until = (holds: () => void) => vi.waitFor(holds, { timeout: CONDITION_WAIT_MS });
+  const composerHolds = (value: string) => until(() => expect(composer().value).toBe(value));
   const dockHead = () => required(document.querySelector('[data-testid="dock-head"]'));
 
   it("starts about the record of the page, private, and names it", async () => {
@@ -717,10 +737,10 @@ describe("a chat of one workspace", () => {
       }
     });
     await openChat();
-    await later();
+    await composerHolds("");
     await type("Where is it?");
     await send();
-    await later();
+    await until(() => expect(dockHead().textContent).toContain("Delivery 7"));
     expect(sent[0]?.conversation).toMatchObject({
       visibility: "private",
       recordRef: delivery("7")
@@ -729,7 +749,6 @@ describe("a chat of one workspace", () => {
     expect(dockHead().querySelector("a")?.getAttribute("href")).toBe(
       `${home}/m/sales/deliveries/7`
     );
-    expect(dockHead().textContent).toContain("Delivery 7");
   });
 
   it("turns to the next record with the dock open, and keeps what was typed for each", async () => {
@@ -745,27 +764,25 @@ describe("a chat of one workspace", () => {
       }
     });
     await openChat();
-    await later();
+    await composerHolds("");
     await type("For seven");
     await goTo(`${home}/m/sales/deliveries/8`);
-    await later();
-    expect(composer().value).toBe("");
+    await composerHolds("");
     await type("For eight");
     await goTo(`${home}/m/sales/deliveries/7`);
-    expect(composer().value).toBe("For seven");
+    await composerHolds("For seven");
     // The newest chat about a record opens, and the others are in the dock's head.
     await goTo(`${home}/m/sales/deliveries/9`);
-    await later();
-    expect(visited.at(-1)).toBe(`${home}/m/sales/deliveries/9?chat=conv_9`);
+    await until(() => expect(visited.at(-1)).toBe(`${home}/m/sales/deliveries/9?chat=conv_9`));
     expect(dockHead().querySelector('[aria-label="Other chats about this record"]')).toBeTruthy();
     // A page without a record has the ordinary chat, which is about none.
     await goTo(`${home}/m/sales`);
-    expect(composer().value).toBe("");
+    await composerHolds("");
     await type("In general");
     await send();
     expect(sent.map(({ conversation }) => conversation.recordRef)).toEqual([undefined]);
     await goTo(`${home}/m/sales/deliveries/8`);
-    expect(composer().value).toBe("For eight");
+    await composerHolds("For eight");
   });
 
   it("about a record stands beside no other, and an ordinary one is not lost to it", () => {
@@ -787,6 +804,174 @@ describe("a chat of one workspace", () => {
     expect(address()).toBe(`${home}/m/sales/deliveries/7?chat=conv_7`);
   });
 
+  it("of the workspace beside a record is not said to be about it", async () => {
+    const { thread } = startedRun();
+    await mountShell(`${home}/m/sales/deliveries/7?chat=conv_home`, {
+      areas,
+      orders: true,
+      thread,
+      chatsAbout: () => [aboutDelivery("7", { recordTitle: "Delivery 7" })]
+    });
+    await until(() => expect(text()).toContain("Sent from my own workspace"));
+    expect(dockHead().textContent).not.toContain("About");
+    expect(dockHead().querySelector('[aria-label="Chats about this record"]')).toBeTruthy();
+    expect(dockHead().querySelector('[aria-label="Other chats about this record"]')).toBeNull();
+  });
+
+  const pdf = () => new File(["content"], "Note.pdf", { type: "application/pdf" });
+  const dropFile = () =>
+    act(async () => {
+      const dataTransfer = { types: ["Files"], files: [pdf()] };
+      composer().dispatchEvent(
+        Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer })
+      );
+    });
+  const posts = (requested: string[]) => requested.filter((made) => made.startsWith("POST"));
+
+  it("takes no file and no message beside a record until it says what it is about", async () => {
+    let arrive: () => void = () => undefined;
+    const arrival = new Promise<void>((resolve) => (arrive = resolve));
+    const { goTo, requested } = await mountShell(`${home}/m/sales/deliveries/7?chat=conv_8`, {
+      areas,
+      orders: true,
+      files: true,
+      chatsAbout: () => [],
+      answer: async (request) => {
+        if (!request.url.endsWith("/conv_8/thread")) return undefined;
+        await arrival;
+        return Response.json({ ...startedRun().thread, conversation: aboutDelivery("8") });
+      }
+    });
+    await type("For eight");
+    await dropFile();
+    await send();
+    await later();
+    expect(posts(requested)).toEqual([]);
+    await act(async () => arrive());
+    // The dock turned to the record of the page. The text is still with the chat it was typed for.
+    await composerHolds("");
+    await goTo(`${home}/c/conv_8`);
+    await composerHolds("For eight");
+    expect(posts(requested)).toEqual([]);
+  });
+
+  it("starts none at an address whose record no server would take", async () => {
+    await mountShell(`${home}/m/sales/deliveries/${"7".repeat(257)}`, { areas, orders: true });
+    expect(text()).toContain("There is no page at this address.");
+    expect(document.querySelector('button[aria-label="Chat"]')).toBeNull();
+  });
+
+  it("sends a first message with a file again as the same attempt", async () => {
+    const runs: { path: string; key: string }[] = [];
+    const uploaded = { id: "att_1", conversationId: "conv_7", filename: "Note.pdf" };
+    const attachment = {
+      ...uploaded,
+      fileId: "file_1",
+      mimeType: "application/pdf",
+      byteSize: 7,
+      status: "ready",
+      artifactRefs: {},
+      processingMetadata: {},
+      warnings: [],
+      createdAt: startedRun().conversation.createdAt,
+      updatedAt: startedRun().conversation.createdAt
+    };
+    const { goTo, requested } = await mountShell(`${home}/m/sales/deliveries/7`, {
+      areas,
+      orders: true,
+      files: true,
+      chatsAbout: () => [],
+      answer: async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname.endsWith("/draft-attachments")) {
+          return Response.json(
+            request.method === "POST"
+              ? { attachment, attachments: [attachment], outcome: "created" }
+              : { items: [attachment] }
+          );
+        }
+        if (request.method !== "POST") return undefined;
+        const { idempotencyKey }: Sent = await request.json();
+        if (pathname.endsWith("/conversations")) return Response.json(aboutDelivery("7"));
+        runs.push({ path: pathname, key: idempotencyKey });
+        return new Promise(() => undefined);
+      }
+    });
+    const elsewhereAndBack = async () => {
+      await goTo(`${home}/m/sales/deliveries/8`);
+      await composerHolds("");
+      expect(text()).not.toContain("Note.pdf");
+      await goTo(`${home}/m/sales/deliveries/7`);
+      await composerHolds("Read this");
+    };
+    await openChat();
+    await composerHolds("");
+    await type("Read this");
+    await dropFile();
+    await elsewhereAndBack();
+    // The file waits with the text it goes with.
+    expect(text()).toContain("Note.pdf");
+    await send();
+    await until(() => expect(runs).toHaveLength(1));
+    await elsewhereAndBack();
+    await send();
+    await until(() => expect(runs).toHaveLength(2));
+    expect(runs[1]).toEqual(runs[0]);
+    expect(runs[0]?.path).toContain("/conv_7/");
+    expect(posts(requested).filter((made) => made.includes("draft-attachments"))).toHaveLength(1);
+  });
+
+  it("no longer names its record once an answer leaves it out", async () => {
+    const conversation = aboutDelivery("7");
+    const named = { ...conversation, recordTitle: "Delivery 7", recordPage: "/deliveries/7" };
+    const run = startedRun();
+    let sent = false;
+    await mountShell(`${home}/m/sales/deliveries/7?chat=conv_7`, {
+      areas,
+      orders: true,
+      answer: async (request) => {
+        if (request.method === "POST" && request.url.endsWith("/runs")) {
+          sent = true;
+          return Response.json({ ...run, conversation, thread: { ...run.thread, conversation } });
+        }
+        if (!request.url.endsWith("/conv_7/thread")) return undefined;
+        // The next read of the thread is still on its way.
+        return sent
+          ? new Promise(() => undefined)
+          : Response.json({ ...run.thread, conversation: named });
+      }
+    });
+    await until(() => expect(dockHead().textContent).toContain("Delivery 7"));
+    await type("And now?");
+    await send();
+    await until(() => expect(dockHead().textContent).toContain("The record is not available."));
+    expect(dockHead().textContent).not.toContain("Delivery 7");
+  });
+
+  it("asks again for the chats about a record when that failed", async () => {
+    let fails = true;
+    const { goTo, visited } = await mountShell(`${home}/m/sales/deliveries/7`, {
+      areas,
+      orders: true,
+      chatsAbout: (id) => (id === "7" ? [aboutDelivery("7")] : []),
+      thread: { ...startedRun().thread, conversation: aboutDelivery("7") },
+      answer: async (request) =>
+        fails && request.url.includes("recordId=7")
+          ? Response.json({ error: { code: "INTERNAL", message: "no" } }, { status: 500 })
+          : undefined
+    });
+    await openChat();
+    await until(() =>
+      expect(text()).toContain("Your chats about this record could not be loaded.")
+    );
+    expect(dockHead().textContent).not.toContain("New chat");
+    fails = false;
+    await goTo(`${home}/m/sales/deliveries/8`);
+    await composerHolds("");
+    await goTo(`${home}/m/sales/deliveries/7`);
+    await until(() => expect(visited.at(-1)).toBe(`${home}/m/sales/deliveries/7?chat=conv_7`));
+  });
+
   it("stays readable when its record is not available, and says so", async () => {
     const { thread } = startedRun();
     await mountShell(`${home}/c/conv_7`, {
@@ -794,7 +979,7 @@ describe("a chat of one workspace", () => {
       orders: true,
       thread: { ...thread, conversation: aboutDelivery("7") }
     });
-    await vi.waitFor(() => expect(text()).toContain("The record is not available."));
+    await until(() => expect(text()).toContain("The record is not available."));
     expect(text()).toContain("Sent from my own workspace");
     expect(composer().disabled).toBe(false);
   });

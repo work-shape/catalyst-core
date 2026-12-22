@@ -52,19 +52,22 @@ export function RecordOriginLine(props: Parameters<typeof RecordOriginText>[0]) 
   );
 }
 
-/** The person's other chats about the record beside the dock. */
+/** The person's chats about the record beside the dock, but for the one it holds. */
 export function RecordChatsMenu({
   chats,
+  ofThisRecord,
   onOpen
 }: {
   chats: readonly ConversationListItem[];
+  /** The dock's own chat is about the record too. An ordinary one is not said to be. */
+  ofThisRecord: boolean;
   onOpen(conversationId: string): void;
 }) {
   const { t } = useTranslation();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label={t("recordChat.others")}>
+        <IconButton label={t(ofThisRecord ? "recordChat.others" : "recordChat.all")}>
           <History aria-hidden="true" />
         </IconButton>
       </DropdownMenuTrigger>

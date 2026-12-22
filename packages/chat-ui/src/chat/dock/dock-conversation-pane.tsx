@@ -18,7 +18,8 @@ export function DockConversationPane({
   chat,
   agentTry,
   buildUnoffered = false,
-  opening = false
+  opening = false,
+  onRetryOpening
 }: {
   chat: SelectedChatModel;
   agentTry: AgentTryPaneState | undefined;
@@ -26,10 +27,16 @@ export function DockConversationPane({
   buildUnoffered?: boolean;
   /** The dock looks for the last chat about the page's record: nothing can be typed yet. */
   opening?: boolean;
+  /** Looks again, where that failed. */
+  onRetryOpening?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   if (opening) {
-    return (
+    return onRetryOpening ? (
+      <div className="grid h-full place-items-center px-5" data-testid="record-chats-failed">
+        <LoadError onRetry={onRetryOpening}>{t("recordChat.lookupFailed")}</LoadError>
+      </div>
+    ) : (
       <div
         className="grid h-full place-items-center"
         role="status"

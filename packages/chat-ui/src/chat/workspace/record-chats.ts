@@ -75,6 +75,8 @@ export function useRecordChats({
   chats: readonly ConversationListItem[];
   /** What a new chat beside this page is about. */
   origin: RecordOrigin | undefined;
+  /** Asks again, where the look-up the dock waits for failed. */
+  retry: (() => void) | undefined;
 } {
   const { client, keys } = useInstance();
   const { record, workspaceId } = useWorkspaceStay();
@@ -94,13 +96,15 @@ export function useRecordChats({
       return items;
     },
     enabled: enabled && record !== undefined && workspaceId !== undefined && dock.open,
-    // The dock waits for the answer. Without one it starts a new chat.
+    // The dock waits for the answer, and says at once where there is none.
     retry: false
   });
   const chats = (record && query.data) ?? NO_CHATS;
   const { seeksRecordChat, settle } = dock;
-  const answered = !query.isFetching && !query.isPending;
-  const newest = query.isError ? undefined : chats[0]?.id;
+  // A failed look-up says nothing about earlier chats, so it is no new chat: the dock goes on
+  // looking, and each time it opens it asks again.
+  const answered = !query.isFetching && query.isSuccess;
+  const newest = chats[0]?.id;
   useEffect(() => {
     if (seeksRecordChat && answered) settle(newest);
   }, [answered, newest, seeksRecordChat, settle]);
@@ -109,5 +113,12 @@ export function useRecordChats({
     const named = chats.find(({ recordTitle }) => recordTitle !== undefined);
     return named ? recordOriginOf(named, areas) : { unavailable: false };
   }, [areas, chats, record]);
-  return { record, chats, origin };
+  const { refetch } = query;
+  const retry =
+    seeksRecordChat && query.isError && !query.isFetching
+      ? () => {
+          refetch().catch(() => undefined);
+        }
+      : undefined;
+  return { record, chats, origin, retry };
 }

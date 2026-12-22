@@ -143,7 +143,7 @@ export function DockedChat({
             tabs={tabs}
             title={
               subjectAgent ??
-              (dock.conversationId === undefined
+              (dock.conversationId === undefined && !dock.seeksRecordChat
                 ? t("nav.newChat")
                 : title
                   ? conversationTitle(title, t)

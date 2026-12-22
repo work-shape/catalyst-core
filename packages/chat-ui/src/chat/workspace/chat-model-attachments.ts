@@ -17,6 +17,7 @@ export function useChatAttachments({
   translation,
   collaborationWorkspaceId,
   isAuthenticated,
+  waits,
   createConversationForFiles,
   showConversationForFiles,
   onDraftAttachmentsEmptied,
@@ -30,12 +31,15 @@ export function useChatAttachments({
   translation: TranslationContextValue;
   collaborationWorkspaceId: string | undefined;
   isAuthenticated: boolean;
+  /** Nobody knows yet whether the open conversation stays here: until then it takes no file. */
+  waits: boolean;
   createConversationForFiles: DraftAttachmentInput["createConversationForFiles"];
   showConversationForFiles: DraftAttachmentInput["showConversationForFiles"];
   onDraftAttachmentsEmptied: DraftAttachmentInput["onDraftAttachmentsEmptied"];
   onError: (message: string | undefined) => void;
 }) {
-  const enabled = config?.features.attachments.enabled ?? false;
+  const offered = config?.features.attachments.enabled ?? false;
+  const enabled = offered && !waits;
   const accept = config?.features.attachments.accept ?? "";
   const controller = useDraftAttachmentController({
     agentName,
@@ -51,7 +55,8 @@ export function useChatAttachments({
     onError
   });
   const fileDropzone = useChatFileDropzone({
-    enabled,
+    enabled: offered,
+    waits,
     onFilesSelected: controller.onFilesSelected
   });
   return {

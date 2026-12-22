@@ -148,10 +148,12 @@ export function createAreaRegistry(areas: readonly BusinessArea[]): AreaRegistry
       for (const page of area?.pages ?? []) {
         const params = matchPage(page.path, path);
         if (!area || !params) continue;
-        const id = page.record && params[page.record.id.slice(1)];
-        return page.record && id !== undefined && id.length <= RECORD_ID_MAX
-          ? { page, params, record: { module: area.module, type: page.record.type, id } }
-          : { page, params };
+        if (!page.record) return { page, params };
+        const id = params[page.record.id.slice(1)];
+        // No server knows a record by such an id. The page is not found, instead of shown
+        // without its record, where a chat beside it would be an ordinary one.
+        if (id === undefined || id.length > RECORD_ID_MAX) return undefined;
+        return { page, params, record: { module: area.module, type: page.record.type, id } };
       }
       return undefined;
     }

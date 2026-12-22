@@ -91,6 +91,8 @@ interface DockChatModel {
   offerPageChat(chat: DockPageChat | undefined): void;
   /** The person's chats about the record on screen, the newest first. */
   recordChats: readonly ConversationListItem[];
+  /** Looks for them again, where that failed while the dock waits for it. */
+  retryRecordChats: (() => void) | undefined;
   /** Where the page on screen builds: the owner Studio is set to. */
   offerCreationScope(scope: DockCreationScope | undefined): void;
 }

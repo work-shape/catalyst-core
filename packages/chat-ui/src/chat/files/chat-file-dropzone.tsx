@@ -4,6 +4,8 @@ import { useTranslation } from "../../shared/i18n";
 
 export interface ChatFileDropzoneInput {
   enabled: boolean;
+  /** No file can be taken for the moment: one dragged over the chat is not, and opens nothing. */
+  waits?: boolean;
   onFilesSelected(files: File[]): void;
 }
 
@@ -26,7 +28,7 @@ export function useChatFileDropzone(input: ChatFileDropzoneInput): ChatFileDropz
       return;
     }
     event.preventDefault();
-    setDraggingFiles(true);
+    setDraggingFiles(!input.waits);
   }
 
   function onChatDragOver(event: DragEvent<HTMLElement>) {
@@ -37,8 +39,8 @@ export function useChatFileDropzone(input: ChatFileDropzoneInput): ChatFileDropz
       return;
     }
     event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setDraggingFiles(true);
+    event.dataTransfer.dropEffect = input.waits ? "none" : "copy";
+    setDraggingFiles(!input.waits);
   }
 
   function onChatDragLeave(event: DragEvent<HTMLElement>) {
@@ -57,6 +59,7 @@ export function useChatFileDropzone(input: ChatFileDropzoneInput): ChatFileDropz
     }
     event.preventDefault();
     setDraggingFiles(false);
+    if (input.waits) return;
     input.onFilesSelected([...event.dataTransfer.files]);
   }
 

@@ -11,6 +11,11 @@ import { useTranslation, type TranslationContextValue } from "../../shared/i18n"
 import { projectUploadRefusalText, unpackZipIntoProject } from "../projects/project-zip-upload";
 import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
 import { useInstance } from "../../shared/api/instance";
+import {
+  useWorkspaceDraftController,
+  type CreatedConversation,
+  type StagedFile
+} from "../workspace/workspace-drafts";
 import { useWorkspaceStay } from "../workspace/workspace-stay";
 
 export interface DraftAttachmentControllerInput {
@@ -39,11 +44,6 @@ export interface DraftAttachmentControllerInput {
   onError(message: string): void;
 }
 
-interface CreatedConversation {
-  id: string;
-  collaborationWorkspaceId: string;
-}
-
 export interface DraftAttachmentController {
   draftAttachments: DraftAttachment[];
   visibleUploadingAttachments: LocalUploadingAttachment[];
@@ -68,20 +68,6 @@ type LocalUploadingConversationAttachment = LocalUploadingAttachment & {
   conversationId: string;
   file?: File;
 };
-/** `uploadedAs` names the draft attachment a file became on a send that failed for another. */
-type StagedFile = LocalUploadingAttachment & { file: File; uploadedAs?: string };
-/** What a first message on its way holds; each stay in a workspace has its own. */
-interface FirstMessage {
-  stayKey: string;
-  /**
-   * The conversation a first send made, until its message was submitted: a send that failed,
-   * in its files or in its message, goes on in it.
-   */
-  conversation?: CreatedConversation | undefined;
-  /** The send of the staged files on its way, which a second send joins. */
-  send?: Promise<string | undefined> | undefined;
-}
-const NO_STAGED_FILES: readonly StagedFile[] = [];
 const MAX_CONCURRENT_UPLOADS = 2;
 // The line about an unpacked .zip stays this long where its upload was.
 const UNPACKED_NOTE_MS = 6000;
@@ -106,22 +92,16 @@ export function useDraftAttachmentController(
     LocalUploadingConversationAttachment[]
   >([]);
   // Files picked before the first message wait here: a conversation is made only when it is sent.
-  // They stay in the workspace they were picked in: the next one starts with an empty composer.
+  // They and their upload belong to the draft of that new chat: the next workspace or record
+  // starts with an empty composer, and the person finds them again with its text.
   const stay = useWorkspaceStay();
-  const firstMessageRef = useRef<FirstMessage>({ stayKey: stay.key });
-  if (firstMessageRef.current.stayKey !== stay.key) {
-    firstMessageRef.current = { stayKey: stay.key };
-  }
-  const firstMessage = firstMessageRef.current;
-  const [filesOfStay, setFilesOfStay] = useState({ stayKey: stay.key, files: NO_STAGED_FILES });
-  const stagedFiles = filesOfStay.stayKey === stay.key ? filesOfStay.files : NO_STAGED_FILES;
-  const setStagedFiles = (change: (files: readonly StagedFile[]) => readonly StagedFile[]) =>
-    stay.during(() =>
-      setFilesOfStay((current) => ({
-        stayKey: stay.key,
-        files: change(current.stayKey === stay.key ? current.files : NO_STAGED_FILES)
-      }))
-    )();
+  const {
+    whole,
+    filesNow,
+    changeFiles: setStagedFiles,
+    changeUpload
+  } = useWorkspaceDraftController();
+  const stagedFiles = whole({ conversationId: undefined }).files;
   const ended = useRef(false);
   useEffect(() => {
     ended.current = false;
@@ -132,11 +112,12 @@ export function useDraftAttachmentController(
   // The start page is left for a conversation: a later start page makes its own, even where
   // the message's submission was never acknowledged here.
   useEffect(() => {
-    if (input.selectedConversationId) firstMessage.conversation = undefined;
-  }, [firstMessage, input.selectedConversationId]);
+    const { conversation, left } = filesNow().upload;
+    if (input.selectedConversationId && conversation && !left) changeUpload({ left: true });
+  }, [changeUpload, filesNow, input.selectedConversationId]);
   // Removal settles after later renders, so it reads the uploads and callback of that moment.
-  const latest = useRef({ input, localUploadingAttachments, stagedFiles });
-  latest.current = { input, localUploadingAttachments, stagedFiles };
+  const latest = useRef({ input, localUploadingAttachments });
+  latest.current = { input, localUploadingAttachments };
   const draftAttachmentsQuery = useQuery({
     queryKey: keys.draftAttachments(input.selectedConversationId),
     queryFn: () =>
@@ -286,19 +267,19 @@ export function useDraftAttachmentController(
 
   function sendStagedFiles(idempotencyKey?: string): Promise<string | undefined> {
     const sending =
-      firstMessage.send ??
-      uploadStagedFiles(idempotencyKey).finally(() => {
-        firstMessage.send = undefined;
-      });
-    firstMessage.send = sending;
+      filesNow().upload.send ??
+      uploadStagedFiles(idempotencyKey).finally(() => changeUpload({ send: undefined }));
+    changeUpload({ send: sending });
     return sending;
   }
 
   async function uploadStagedFiles(idempotencyKey?: string): Promise<string | undefined> {
-    const staged = latest.current.stagedFiles;
+    const { files: staged, upload } = filesNow();
+    const sameMessage = idempotencyKey !== undefined && upload.key === idempotencyKey;
+    const made = upload.left && !sameMessage ? undefined : upload.conversation;
     if (staged.length === 0) {
       // A failed send's conversation takes the message, also once its files were all taken out.
-      return firstMessage.conversation?.id;
+      return made?.id;
     }
     // A refused file stays in the composer as failed, saying why where the API said.
     const restage = (
@@ -313,13 +294,13 @@ export function useDraftAttachmentController(
             ...file,
             status: failed ? "failed" : "staged",
             ...(reason === undefined ? {} : { error: reason }),
-            uploadedAs: file.uploadedAs ?? uploaded.get(file.id)
+            uploadedAs: uploaded.get(file.id) ?? file.uploadedAs
           };
         })
       );
     setStagedFiles((current) => current.map((file) => ({ ...file, status: "uploading" })));
     const conversation =
-      firstMessage.conversation ??
+      made ??
       (await input
         .createConversationForFiles(
           staged.map((stagedFile) => stagedFile.file),
@@ -330,16 +311,20 @@ export function useDraftAttachmentController(
           throw error;
         }));
     // Read again after the wait: a conversation made before the open workspace was known, or
-    // while the person opened a conversation, is not held for the next start page.
+    // while the person opened a conversation, takes only this message sent again.
+    // What the person opens after this stay is beside another draft.
     const now = latest.current.input;
-    if (
-      now.collaborationWorkspaceId === input.collaborationWorkspaceId &&
-      now.selectedConversationId === undefined
-    ) {
-      firstMessage.conversation = conversation;
-    }
+    changeUpload({
+      conversation,
+      key: idempotencyKey,
+      left:
+        !stay.isOver() &&
+        (now.collaborationWorkspaceId !== input.collaborationWorkspaceId ||
+          now.selectedConversationId !== undefined)
+    });
     const queryKey = keys.draftAttachments(conversation.id);
-    const waiting = staged.filter((stagedFile) => stagedFile.uploadedAs === undefined);
+    // What an earlier send uploaded is in its conversation, not in one made now.
+    const waiting = staged.filter((stagedFile) => !made || stagedFile.uploadedAs === undefined);
     const uploads = await Promise.allSettled(
       waiting.map(({ file }) =>
         uploadLimiter.current(() =>
@@ -385,16 +370,30 @@ export function useDraftAttachmentController(
         throw error;
       }
     );
-    setStagedFiles(() => NO_STAGED_FILES);
     queryClient.setQueryData(queryKey, attachments);
     const blocked = getSendBlockedReason(attachments, []);
+    if (blocked && stay.isOver()) {
+      // Its conversation opens over nothing the person does elsewhere: the files wait here, in
+      // the draft, and the next send from it opens the conversation.
+      restage(uploaded);
+      throw new Error(blocked);
+    }
+    // What was picked since waits for the next message.
+    setStagedFiles((current) => current.filter(({ id }) => !staged.some((sent) => sent.id === id)));
     if (blocked) {
       // The files are in the conversation now: it opens, and they are retried or removed there.
       queryClient.invalidateQueries({ queryKey }).catch(() => undefined);
-      if (!stay.isOver()) latest.current.input.showConversationForFiles(conversation);
+      latest.current.input.showConversationForFiles(conversation);
       throw new Error(blocked);
     }
     return conversation.id;
+  }
+
+  /** The draft's next message makes a conversation of its own. */
+  function letGoOf(conversationId: string) {
+    if (filesNow().upload.conversation?.id === conversationId) {
+      changeUpload({ conversation: undefined, key: undefined, left: false });
+    }
   }
 
   /**
@@ -402,7 +401,7 @@ export function useDraftAttachmentController(
    * while it holds no message and no file of the person's, and keeps it otherwise.
    */
   async function discardEmptyConversation(conversationId: string): Promise<void> {
-    if (firstMessage.conversation?.id === conversationId) firstMessage.conversation = undefined;
+    letGoOf(conversationId);
     await client.conversations
       .delete({ params: { conversationId }, query: { discardEmpty: "true" } })
       .then(
@@ -490,7 +489,7 @@ export function useDraftAttachmentController(
     }
     if (!conversationId) {
       const uploadedAs = stagedFiles.find((file) => file.id === attachmentId)?.uploadedAs;
-      const madeFor = firstMessage.conversation;
+      const madeFor = filesNow().upload.conversation;
       setStagedFiles((current) => withoutDraftAttachment(current, attachmentId));
       // A file a failed send already uploaded leaves the conversation made for it as well.
       if (uploadedAs && madeFor) {
@@ -560,7 +559,7 @@ export function useDraftAttachmentController(
 
   function clearConversationUploads(conversationId: string) {
     // Called once the conversation's message was submitted: the start page lets it go.
-    if (firstMessage.conversation?.id === conversationId) firstMessage.conversation = undefined;
+    letGoOf(conversationId);
     setLocalUploadingAttachments((currentAttachments) =>
       currentAttachments.filter((attachment) => attachment.conversationId !== conversationId)
     );

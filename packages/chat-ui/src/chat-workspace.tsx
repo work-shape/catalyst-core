@@ -711,7 +711,11 @@ function ChatWorkspaceContent({
   const dockTitle =
     chat.selectedConversationTitle ||
     rail.conversations.find(({ id }) => id === dockConversationId)?.title;
-  const otherRecordChats = model.dockChat.recordChats.filter(({ id }) => id !== dockConversationId);
+  const { recordChats } = model.dockChat;
+  const otherRecordChats = recordChats.filter(({ id }) => id !== dockConversationId);
+  // The list of them knows the dock's own before its thread has loaded.
+  const dockOnRecord =
+    chat.recordOrigin !== undefined || otherRecordChats.length < recordChats.length;
   const dockAgent = model.config.config.agents.find(
     ({ name }) => name === model.config.activeAgentName
   )?.displayName;
@@ -1163,6 +1167,7 @@ function ChatWorkspaceContent({
                                       otherRecordChats.length === 0 ? undefined : (
                                         <RecordChatsMenu
                                           chats={otherRecordChats}
+                                          ofThisRecord={dockOnRecord}
                                           onOpen={dock.show}
                                         />
                                       )
@@ -1215,6 +1220,7 @@ function ChatWorkspaceContent({
                                                     agentTry={agentTry.pane}
                                                     buildUnoffered={buildUnoffered}
                                                     opening={!onChatRoute && dock.seeksRecordChat}
+                                                    onRetryOpening={model.dockChat.retryRecordChats}
                                                   />
                                                   {chatDrop?.draggingFiles ? (
                                                     <ChatDropOverlay />

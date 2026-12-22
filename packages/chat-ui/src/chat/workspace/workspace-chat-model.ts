@@ -463,6 +463,7 @@ export function useWorkspaceChatModel({
     translation: createTranslationContext(activeLocale),
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     isAuthenticated,
+    waits: docked && dock.placeUnknown,
     createConversationForFiles,
     showConversationForFiles,
     onDraftAttachmentsEmptied: returnToStartPageAfterDraftEmptied,
@@ -661,7 +662,11 @@ export function useWorkspaceChatModel({
 
   return {
     openAreas,
-    dockChat: { ...dockChat.dockChat, recordChats: recordChats.chats },
+    dockChat: {
+      ...dockChat.dockChat,
+      recordChats: recordChats.chats,
+      retryRecordChats: recordChats.retry
+    },
     auth: {
       apiBaseUrl,
       user: meQuery.data,
