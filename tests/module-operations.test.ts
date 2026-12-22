@@ -295,7 +295,7 @@ async function fixture({
     id,
     clientInstanceId,
     kind: "shared",
-    name: id,
+    name: id === other ? "Other" : "Team",
     description: null,
     visibility: "discoverable",
     defaultConversationVisibility: "private",
@@ -329,11 +329,7 @@ async function fixture({
               .map((workspace) => ({ ...workspace, role: "member" })),
           listSharedWorkspaces: async () => sharedWorkspaces,
           getMembership: async () => ({ role: "member" }),
-          getWorkspace: async () => ({ kind: "shared" }),
-          listSharedWorkspaces: async () => [
-            { id: workspaceId, name: "Team", kind: "shared" },
-            { id: other, name: "Other", kind: "shared" }
-          ]
+          getWorkspace: async () => ({ kind: "shared" })
         };
       if (key === "agentProposals" || key === "pages") return {};
       if (key === "liveOnceSwitches") return undefined;
