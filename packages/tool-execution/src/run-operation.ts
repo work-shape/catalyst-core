@@ -40,7 +40,9 @@ import {
   endRun,
   executeAdmitted,
   failRun,
+  recordAuthorization,
   requireModuleOn,
+  waitingRestriction,
   type DirectDecision,
   unrecordedRun,
   type OperationEnding,
@@ -55,8 +57,8 @@ import {
 } from "./operation-policy-call";
 import { interruptedRunError, recordedResult } from "./operation-recorded-result";
 import {
-  bindModuleTool,
-  HiddenModuleOperation,
+  moduleToolBinding,
+  moduleToolVisible,
   hiddenModuleOperation,
   moduleResource
 } from "./module-calls";
@@ -109,8 +111,9 @@ export async function runOperation(
   // of the operation's input from a refused input.
   const surface = await authorizeOrigin(call, definition, deps);
   if (call.origin.kind === "agent" && definition.agentTool) {
-    if (!surface.allowed) throw hiddenModuleOperation();
-    call = await bindModuleTool(call, definition, deps);
+    if (!surface.allowed || !(await moduleToolVisible(call, definition, deps)))
+      throw hiddenModuleOperation();
+    call = { ...call, moduleCallBinding: moduleToolBinding(call) };
   }
   const input = await parseInput(call, definition, runtime, surface);
   const readPages = runtime.readPages;
@@ -148,7 +151,7 @@ export async function runOperation(
             current.action === null ? { resource: declared } : await deps.resolveResource(declared);
           const right = await authorizeRights(
             { definition: current, call: pageCall, ...resolved, runtime },
-            await rightsOf(pageCall, deps)
+            await rightsOf(pageCall, current, deps)
           );
           if (!right.allowed) throw operationDenialError({ kind: "forbidden", ...right });
           return current.execute(parsed.data, {
@@ -173,11 +176,7 @@ export async function runOperation(
   const idempotencyKey = readIdempotencyKey(call, definition);
   // A self-checked write may create the asset: its declared scope governs creation guardrails.
   const resolved = call.moduleCallBinding
-    ? await moduleResource(definition, { ...call, input }, deps).catch((error: unknown) => {
-        if (!(error instanceof HiddenModuleOperation)) throw error;
-        // Admission must hold the key just as it does when the record's own check refuses.
-        return { resource: undefined, resourceNotFound: error.message };
-      })
+    ? await moduleResource(definition, { ...call, input }, deps)
     : definition.action === null && definition.effect === "changing"
       ? { resource: definition.resource(input) }
       : await deps.resolveResource(definition.resource(input));
@@ -226,7 +225,7 @@ export async function runOperation(
     (
       await authorizeRights(
         { definition, call: frozen, ...resolved, runtime },
-        await rightsOf(frozen, deps)
+        await rightsOf(frozen, definition, deps)
       )
     ).allowed;
   const target = await decideTarget({ call, definition, deps, admitted });
@@ -285,7 +284,7 @@ export async function runOperation(
       if (held.status === "done") {
         const right = await authorizeRights(
           { definition, call: frozen, ...resolved, runtime },
-          await rightsOf(frozen, deps)
+          await rightsOf(frozen, definition, deps)
         );
         if (!surface.allowed || !right.allowed)
           throw new AppError("FORBIDDEN", "The paged call is no longer allowed");
@@ -500,6 +499,39 @@ function keyReused(): AppError {
   );
 }
 
+/** Recheck a stored module answer without starting another run. Other tools and
+ * interrupted synchronous calls keep their ordinary recovery path. */
+export async function replayModuleTool(
+  run: OperationRun,
+  call: OperationCall,
+  deps: RunOperationDeps,
+  runtime: OperationCallRuntime
+): Promise<OperationOutcome | undefined> {
+  // A withdrawn tool is no longer listed. Only ordinary tools have an unbound input hash.
+  if (!deps.moduleAgentTools?.has(run.operation) && hashInput(call.input) === run.inputHash)
+    return undefined;
+  requireModuleOn(call, deps.modules);
+  const definition = await deps.registry.resolve(run.operation);
+  const binding = moduleToolBinding(call);
+  const inputHash = hashInput(call.input, binding);
+  if (!definition?.agentTool || !binding || inputHash !== run.inputHash)
+    throw hiddenModuleOperation();
+  if (run.status === "running" && !definition.completion) return undefined;
+  call = { ...call, moduleCallBinding: binding };
+  if (
+    (await waitingRestriction(call, definition, deps)) ||
+    !(await authorizeOrigin(call, definition, deps)).allowed
+  )
+    throw hiddenModuleOperation();
+  const resolved = await moduleResource(definition, call, deps, true);
+  const right = await authorizeRights(
+    { call, definition, runtime, ...resolved },
+    await rightsOf(call, definition, deps)
+  );
+  if (!right.allowed) throw hiddenModuleOperation();
+  return replay(run, definition, runActor(call), inputHash, false, deps, binding);
+}
+
 /** What the same call answers again, read from the run that holds its key. */
 async function replay(
   held: OperationRun,
@@ -554,20 +586,13 @@ type Admission = { ending: OperationEnding } | { access: ActorAccess; decision?:
 
 async function admit(context: RunContext, surface: OperationAuthorization): Promise<Admission> {
   const { run, definition, call, deps, now } = context;
-  const rights = await rightsOf(call, deps);
+  const rights = await rightsOf(call, definition, deps);
   // The surface and the right are asked here for every operation, so nobody without them
   // learns what the policy says or receives an approval.
-  let right = surface.allowed ? await authorizeRights(context, rights) : surface;
-  if (call.moduleCallBinding && !right.allowed) {
-    // Neither the record as audit subject nor a custom denial may disclose its existence.
-    context.resource = undefined;
-    right = { allowed: false, reason: "no_grant" };
-  }
-  await context.emit("operation.authorization_checked", "after", {
-    ...(definition.action === null ? {} : { action: definition.action }),
-    status: right.allowed ? "success" : "denied",
-    ...(right.allowed ? {} : { action: right.action, reason: right.reason })
-  });
+  const right = await recordAuthorization(
+    context,
+    surface.allowed ? await authorizeRights(context, rights) : surface
+  );
   if (!right.allowed) {
     return {
       ending: await denyRun(context, {

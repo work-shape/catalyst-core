@@ -27,14 +27,10 @@ type ModuleVisibilityDeps = Pick<
   "moduleOperations" | "requireModuleWorkspace" | "authorizer" | "registry"
 >;
 
-export class HiddenModuleOperation extends AppError {
-  constructor() {
-    super("NOT_FOUND", "Business module function is not available");
-  }
-}
+const unavailable = "Business module function is not available";
 
 export function hiddenModuleOperation(): AppError {
-  return new HiddenModuleOperation();
+  return new AppError("NOT_FOUND", unavailable);
 }
 
 /** The model gets the same answer for a missing record, a foreign owner and a refusal.
@@ -124,23 +120,11 @@ export async function visibleModuleOperations(
   return visible;
 }
 
-/** Rebuild the same binding on confirmation from the immutable agent call. A held call
- * loses access if the release withdraws the tool or the conversation changes workspace. */
-export async function bindModuleTool(
-  call: OperationCall,
-  definition: OperationDefinition,
-  deps: RunOperationDeps
-): Promise<OperationCall> {
-  const { actor, origin, operation: name } = call;
-  if (origin.kind !== "agent" || !definition.agentTool) return call;
-  const workspaceId = moduleWorkspace(definition, call);
-  if (
-    !deps.moduleAgentTools?.has(name) ||
-    (!definition.moduleCall && callerPresence(actor) === "personal_key") ||
-    !(await visibleModuleOperations(deps, actor, { name, workspaceId }, "agent")).length
-  )
-    throw hiddenModuleOperation();
-  const moduleCallBinding = createHash("sha256")
+/** Bind the frozen input to this chat call, even when the tool is later withdrawn. */
+export function moduleToolBinding(call: OperationCall) {
+  const { actor, origin } = call;
+  if (origin.kind !== "agent") return undefined;
+  return createHash("sha256")
     .update(
       JSON.stringify([
         actor.id,
@@ -152,7 +136,21 @@ export async function bindModuleTool(
       ])
     )
     .digest("hex");
-  return { ...call, moduleCallBinding };
+}
+
+export async function moduleToolVisible(
+  call: OperationCall,
+  definition: OperationDefinition,
+  deps: RunOperationDeps
+) {
+  const { actor, operation: name } = call;
+  const workspaceId = moduleWorkspace(definition, call);
+  return (
+    definition.agentTool !== undefined &&
+    deps.moduleAgentTools?.has(name) === true &&
+    (definition.moduleCall !== undefined || callerPresence(actor) !== "personal_key") &&
+    (await visibleModuleOperations(deps, actor, { name, workspaceId }, "agent")).length > 0
+  );
 }
 
 /** Resolve the stored owner before giving a custom record a workspace for the rights check.
@@ -160,20 +158,36 @@ export async function bindModuleTool(
 export async function moduleResource(
   definition: OperationDefinition,
   call: OperationCall,
-  deps: Pick<RunOperationDeps, "resolveResource">
+  deps: RunOperationDeps,
+  repeated = false
 ) {
+  // Keep the run and its key. Authorization treats every hidden target alike.
+  const hidden = { resource: undefined, resourceNotFound: unavailable };
   try {
+    if (repeated) {
+      const visible =
+        call.origin.kind === "agent"
+          ? (await deps.conversationWorkspace?.(call.origin.conversationId)) === call.workspaceId &&
+            (await moduleToolVisible(call, definition, deps))
+          : (
+              await visibleModuleOperations(deps, call.actor, {
+                name: call.operation,
+                workspaceId: call.workspaceId
+              })
+            ).length > 0;
+      if (!visible) return hidden;
+    }
     const target = moduleTarget(definition, call.origin.kind === "agent" ? "agent" : "direct");
     if (
       !target ||
       (target.scope === "workspace") !== (moduleWorkspace(definition, call) !== undefined)
     )
-      throw hiddenModuleOperation();
+      return hidden;
     const resolved = await deps.resolveResource(definition.resource(call.input));
     const { resource } = resolved;
     if (target.scope === "instance" || resolved.resourceNotFound) return resolved;
     const owner = target.creates === true ? call.workspaceId : await target.workspaceOf(call.input);
-    if (!owner || owner !== call.workspaceId) throw hiddenModuleOperation();
+    if (!owner || owner !== call.workspaceId) return hidden;
     if (resource?.workspaceId !== undefined || resource?.assetId) return resolved;
     return {
       resource: {
@@ -182,7 +196,7 @@ export async function moduleResource(
       }
     };
   } catch (error) {
-    if (isAppError(error)) throw hiddenModuleOperation();
-    throw error;
+    if (!isAppError(error)) throw error;
+    return hidden;
   }
 }

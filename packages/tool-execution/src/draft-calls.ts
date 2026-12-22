@@ -16,6 +16,7 @@ import {
   type PolicyResolution
 } from "@work-shape/catalyst-core";
 import {
+  actorAccessForCall,
   authorizeActor,
   endRun,
   failRun,
@@ -147,8 +148,12 @@ export interface CallRights {
   bound?: { principal: ActingServicePrincipal; access: ActorAccess };
 }
 
-export async function rightsOf(call: OperationCall, deps: RunOperationDeps): Promise<CallRights> {
-  const own = await deps.authorizer.forActor(call.actor, { workspaceId: call.workspaceId ?? null });
+export async function rightsOf(
+  call: OperationCall,
+  definition: OperationDefinition,
+  deps: RunOperationDeps
+): Promise<CallRights> {
+  const own = await actorAccessForCall(call, definition, deps);
   const principal = call.draft?.boundBy;
   if (!principal) return { own };
   const derived = call.draft?.boundRights;
