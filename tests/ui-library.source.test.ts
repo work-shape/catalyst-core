@@ -210,8 +210,8 @@ describe("SurfaceFrame", () => {
 
 describe("UI gallery", () => {
   // The root is what the gallery's panels are, and `ChartFieldError` is an error class, so
-  // neither has an entry of its own.
-  const withoutEntry = new Set(["UiRoot", "ChartFieldError"]);
+  // neither has an entry of its own. `ReadAgainProvider` draws nothing.
+  const withoutEntry = new Set(["UiRoot", "ChartFieldError", "ReadAgainProvider"]);
   const exportedComponents = Object.entries(library)
     .filter(([name, value]) => /^[A-Z]/u.test(name) && isComponent(value))
     .map(([name]) => name)
