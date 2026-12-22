@@ -6,7 +6,7 @@ description: The files and environment variables of a small instance that runs y
 Your module and the instance it runs in can live in one repository of yours. The instance is about ten small files that name your module and start Catalyst. This page shows all of them, with a module called `orders`.
 
 :::note[The packages are not on a public registry yet]
-Only the CLI is, as `@work-shape/catalyst-cli`. Workshape gives you the other packages as files of one release. Take all of them from the same release, because they name each other by exact version. `pnpm install` cannot find them by name, so point every `@work-shape/catalyst-*` package to its file, also the ones that other Catalyst packages need.
+Only the CLI is, as `@work-shape/catalyst-cli`. Until the others are, this page is for teams that already have the package files of a release. Take all of them from the same release, because they name each other by exact version. `pnpm install` cannot find them by name, so point every `@work-shape/catalyst-*` package to its file, also the ones that other Catalyst packages need.
 :::
 
 You need Node 22.18 or later, which runs TypeScript files as they are, and PostgreSQL 17.
