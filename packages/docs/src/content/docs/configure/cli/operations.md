@@ -5,14 +5,15 @@ description: Call API catalog operations and manage Connections from the CLI.
 
 ## Business module functions
 
-Select **Business module functions** when you create a personal key or confirm `catalyst login`. Existing keys need to be replaced to use this option. The key can only call functions you can use.
+Select **Business module functions** when you create a personal key or confirm `catalyst login`. Replace an existing key to add this permission. If the function names an `action`, you and the key also need that action. Every record in the input must belong to the selected workspace and pass the function’s access checks.
 
 ```sh
 catalyst operation list --module orders --workspace team --json
-catalyst operation call orders.save --workspace team --from change.json
+echo '{"id":"one","note":"Updated"}' | catalyst operation call orders.save --workspace team --from -
+echo '{"note":"New order"}' | catalyst operation call orders.create --workspace team --from -
 ```
 
-List first to see the names and JSON schemas. Omit `--workspace` for instance functions. Pass the function input directly with `--from`, use `-` for stdin, or omit it for `{}`. If a call is waiting, follow it with `catalyst operation show <run-id>`.
+List first to see the names and JSON schemas. Omit `--workspace` for instance functions. Use `--from file.json` for a file, `--from -` for stdin, or omit it for `{}`. Follow a waiting call with `catalyst operation show <run-id>`. If the outcome is unknown, check the records before trying again.
 
 ## Catalog operations and Connections
 

@@ -5,6 +5,17 @@ import {
   type OperationResult,
   type OperationRun
 } from "@work-shape/catalyst-core";
+import { UnverifiedModuleWrite } from "./module-calls";
+
+/** The first response and every replay must both warn against repeating a possible write. */
+export function interruptedRunError(run: OperationRun) {
+  if (run.error?.reason === UnverifiedModuleWrite.reason) return new UnverifiedModuleWrite(run.id);
+  return new AppError(
+    "OPERATION_IN_PROGRESS",
+    "The first call with this key was interrupted and its outcome is not known. Check what it changed, then call again with a new Idempotency-Key.",
+    { operationRunId: run.id, interrupted: true }
+  );
+}
 
 /** The result a run that has an outcome answers with, whoever asks again. */
 export function recordedResult(
@@ -64,14 +75,7 @@ export function recordedResult(
       });
     case "failed":
       if (!held.error) break;
-      if (held.error.code === INTERRUPTED_RUN_ERROR.code) {
-        // Nobody knows how far the first call got, so the key never runs it a second time.
-        throw new AppError(
-          "OPERATION_IN_PROGRESS",
-          "The first call with this key was interrupted and its outcome is not known. Check what it changed, then call again with a new Idempotency-Key.",
-          { operationRunId: runId, interrupted: true }
-        );
-      }
+      if (held.error.code === INTERRUPTED_RUN_ERROR.code) throw interruptedRunError(held);
       // The call may have changed something before it failed. It answers its failure again;
       // another attempt takes a new key.
       return {

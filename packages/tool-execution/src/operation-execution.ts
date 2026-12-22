@@ -2,7 +2,7 @@ import {
   KNOWLEDGE_ADD_FILES_TOOL_NAME,
   isKnowledgeAddFilesOperation
 } from "./knowledge-add-files-tool";
-import { moduleOutput } from "./module-calls";
+import { moduleOutput, UnverifiedModuleWrite } from "./module-calls";
 import { recordedResult } from "./operation-recorded-result";
 import { retainedOutput } from "./operation-run-recording";
 import {
@@ -521,24 +521,20 @@ export async function authorizeActor(
   access: ActorAccess
 ): Promise<OperationAuthorization> {
   const { definition, call, resource } = context;
-  if (call.moduleCallBinding) {
-    const exposure = definition.moduleCall;
-    const owner =
-      exposure?.scope === "workspace" && call.workspaceId
-        ? await exposure.workspaceOf(call.input, call.workspaceId)
-        : undefined;
-    if (
-      !exposure ||
-      context.resourceNotFound ||
-      (exposure.scope === "workspace" && !owner) ||
-      owner !== call.workspaceId ||
-      resource?.workspaceId !== owner ||
-      personalApiKeyLacksAction(call.actor, PERSONAL_API_KEY_MODULE_OPERATION_ACTION, resource)
-    ) {
-      return { allowed: false, reason: "no_grant" };
-    }
+  if (
+    call.moduleCallBinding &&
+    (context.resourceNotFound ||
+      resource?.workspaceId !== call.workspaceId ||
+      personalApiKeyLacksAction(call.actor, PERSONAL_API_KEY_MODULE_OPERATION_ACTION, resource))
+  )
+    return { allowed: false, reason: "no_grant" };
+  let decision;
+  try {
+    decision = await askActorsRight(context, access);
+  } catch (error) {
+    if (call.moduleCallBinding && isAppError(error)) return { allowed: false, reason: "no_grant" };
+    throw error;
   }
-  const decision = await askActorsRight(context, access);
   // A personal key names the action itself as well, narrowed to the resource it calls, where
   // the operation says so: a scope of the key that is wider than that action opens nothing.
   if (
@@ -691,6 +687,29 @@ export async function denyRun(
   return { result: { status: "denied", runId: context.run.id, reason: denial }, run: denied };
 }
 
+/** Keep the key and no output when a change may have happened. */
+async function interruptRun(
+  context: RunContext,
+  invalidOutput?: UnverifiedModuleWrite
+): Promise<OperationEnding> {
+  const error = invalidOutput
+    ? {
+        ...INTERRUPTED_RUN_ERROR,
+        message: invalidOutput.message,
+        reason: UnverifiedModuleWrite.reason
+      }
+    : INTERRUPTED_RUN_ERROR;
+  const run = await endRun(context, {
+    status: "failed",
+    finishedAt: context.now().toISOString(),
+    error
+  });
+  if (context.overtaken) return storedEnding(context, run);
+  if (invalidOutput)
+    await context.emit("operation.failed", "after", { status: "failed", reason: error.code });
+  return { result: { status: "failed", runId: run.id, error }, run };
+}
+
 export type { DirectDecision } from "./operation-call";
 
 /**
@@ -777,7 +796,7 @@ export async function executeAdmitted(
                 status: "done",
                 runId: joined.id,
                 output: call.moduleCallBinding
-                  ? await moduleOutput(definition, joined.output?.value)
+                  ? await moduleOutput(definition, joined.output?.value, joined.id)
                   : joined.output?.value
               }
             : joined.status === "failed"
@@ -798,7 +817,8 @@ export async function executeAdmitted(
       const current = await deps.runs.get({ clientInstanceId: run.clientInstanceId, id: run.id });
       if (call.moduleCallBinding && current && current.status !== "running") {
         const result = recordedResult(current, definition, false);
-        if (result.status === "done") result.output = await moduleOutput(definition, result.output);
+        if (result.status === "done")
+          result.output = await moduleOutput(definition, result.output, current.id);
         return { result, run: current };
       }
       return { result: { status: "running", runId: run.id }, run: current ?? run };
@@ -809,7 +829,7 @@ export async function executeAdmitted(
     const tool = isToolOperationAnswer(answer) ? answer : undefined;
     const raw = tool ? toolOutput(tool.result) : answer;
     const answered = call.moduleCallBinding
-      ? await executing.wait(moduleOutput(definition, raw))
+      ? await executing.wait(moduleOutput(definition, raw, run.id))
       : raw;
     const output = context.runtime.captureOutput
       ? await executing.wait(context.runtime.captureOutput(answered))
@@ -865,6 +885,11 @@ export async function executeAdmitted(
   } catch (error) {
     if (context.overtaken) throw error;
     if (error instanceof OperationNotBegunError) throw error;
+    if (call.moduleCallBinding && error instanceof UnverifiedModuleWrite) {
+      // A worker or joined run has already ended. Only this call's own run is ours to finish.
+      if (definition.completion) throw error;
+      return await interruptRun(context, error);
+    }
     if (error instanceof OperationCallStoppedError) {
       const stop = new OperationExecutionStop(error.kind, error.reason);
       let ending: OperationEnding;
@@ -873,16 +898,7 @@ export async function executeAdmitted(
         if (error.kind === "aborted") {
           // A lost paging lease leaves its checkpoint open for the next worker.
           if (context.runtime.readPages) throw context.runtime.signal?.reason;
-          const interrupted = await endRun(context, {
-            status: "failed",
-            finishedAt: now().toISOString(),
-            error: INTERRUPTED_RUN_ERROR
-          });
-          if (context.overtaken) return storedEnding(context, interrupted);
-          return {
-            result: { status: "failed", runId: run.id, error: INTERRUPTED_RUN_ERROR },
-            run: interrupted
-          };
+          return await interruptRun(context);
         }
         ending = await failRun(context, error.reason, !started);
       } finally {

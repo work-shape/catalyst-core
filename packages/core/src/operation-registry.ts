@@ -388,14 +388,15 @@ interface OperationDefinitionBase<Input, Output> {
       context: Pick<OperationAuthorizeContext, "actor" | "access" | "workspaceId">
     ): boolean | Promise<boolean>;
   } & (
-    | { scope: "instance" }
+    | { scope: "instance"; creates?: never; workspaceOf?: never }
+    | { scope: "workspace"; creates: true; workspaceOf?: never }
     | {
         scope: "workspace";
-        /** Look up the actual owner. Return undefined for a missing record. For creation,
-         * return the workspace where the new record will be written. */
+        creates?: never;
+        /** Return the stored owner shared by every named record, or undefined if any
+         * record is missing or belongs elsewhere. Only creation targets the call's workspace. */
         workspaceOf(
-          input: Input,
-          workspaceId: CollaborationWorkspaceId
+          input: Input
         ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
       }
   );
@@ -708,6 +709,21 @@ export function namesKnownOperations(
     : releaseNames.includes(entry) || namesDataOperations(entry, false);
 }
 
+/** Check untyped contributions against the same exclusive choices as the definition. */
+function validModuleTarget({
+  scope,
+  creates,
+  workspaceOf
+}: NonNullable<OperationDefinition["moduleCall"]>) {
+  if (scope === "instance") return creates === undefined && workspaceOf === undefined;
+  return (
+    scope === "workspace" &&
+    (creates === true
+      ? workspaceOf === undefined
+      : creates === undefined && typeof workspaceOf === "function")
+  );
+}
+
 export function createOperationRegistry(): OperationRegistry {
   const registered = new Map<string, OperationDefinition>();
   const sources: OperationSource[] = [];
@@ -733,8 +749,7 @@ export function createOperationRegistry(): OperationRegistry {
           !definition.title?.trim() ||
           !definition.description?.trim() ||
           (definition.action === null && !moduleCall.visible) ||
-          (moduleCall.scope !== "instance" &&
-            (moduleCall.scope !== "workspace" || !moduleCall.workspaceOf))
+          !validModuleTarget(moduleCall)
         ) {
           throw new AppError(
             "VALIDATION_FAILED",

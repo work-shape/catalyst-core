@@ -6,6 +6,7 @@ import { createApiClient } from "@work-shape/catalyst-api-client";
 import { runCli } from "@work-shape/catalyst-cli";
 import {
   AppError,
+  INTERRUPTED_RUN_ERROR,
   NoopAuditRecorder,
   asApiCredentialId,
   asClientInstanceId,
@@ -20,6 +21,7 @@ import {
   ownModuleName,
   requirePersonalApiKeyScopes,
   type AuthenticatedIdentity,
+  type CollaborationWorkspaceId,
   type OperationDefinition
 } from "@work-shape/catalyst-core";
 import { createChatServer } from "@work-shape/catalyst-server";
@@ -40,7 +42,10 @@ const baseUrl = "https://instance.test";
 const level = "module_operation.call";
 
 // The actual HTTP face, registry and CLI. Only authentication, membership and storage are local.
-async function fixture() {
+async function fixture({
+  creates = false,
+  repeatsUnderKey
+}: { creates?: boolean; repeatsUnderKey?: true } = {}) {
   const config = createTestConfig();
   const clientInstanceId = asClientInstanceId(config.clientInstance.id);
   const person = createTestUser("user-1", clientInstanceId);
@@ -60,6 +65,7 @@ async function fixture() {
     key: key(level),
     second: key(level, "second"),
     old: key("agent.read"),
+    team: key(level + ":team"),
     limited: key(level + ":other"),
     chat: {
       ...person,
@@ -76,7 +82,10 @@ async function fixture() {
   };
   const registry = createOperationRegistry();
   const runs = createMemoryOperationRunStore();
-  const execute = vi.fn(async () => ({ saved: true, privateField: "hidden" }));
+  const execute = vi.fn(async (): Promise<unknown> => ({ saved: true, privateField: "hidden" }));
+  const visible = vi.fn(() => true);
+  const workspaceOf = vi.fn((_input: unknown): CollaborationWorkspaceId | undefined => workspaceId);
+  const resource = vi.fn(() => ({ kind: "order", id: "one" }));
   const readable = vi.fn(() => true);
   const save: OperationDefinition = {
     name,
@@ -84,14 +93,17 @@ async function fixture() {
     description: "Save a record",
     module: "orders",
     effect: "changing",
+    repeatsUnderKey,
     scope: null,
     auth: "user",
     action: null,
     inputSchema: z.object({ id: z.string() }),
-    outputSchema: z.object({ saved: z.boolean() }),
-    moduleCall: { scope: "workspace", visible: () => true, workspaceOf: () => workspaceId },
+    outputSchema: z.object({ saved: z.boolean(), note: z.string().optional() }),
+    moduleCall: creates
+      ? { scope: "workspace", visible, creates: true }
+      : { scope: "workspace", visible, workspaceOf },
     authorize: () => (readable() ? { allowed: true } : { allowed: false, reason: "no_grant" }),
-    resource: () => ({ kind: "order", id: "one" }),
+    resource,
     timeoutMs: 1000,
     execute
   };
@@ -238,11 +250,132 @@ async function fixture() {
     fetchImpl,
     post,
     execute,
+    visible,
+    workspaceOf,
+    resource,
+    deps,
     readable,
     runs: runs.runs,
     client: createApiClient({ baseUrl, fetchImpl })
   };
 }
+
+it("replays a normalized write and warns about an unverifiable result without writing again", async () => {
+  const { post, execute, runs, runtime } = await fixture({ repeatsUnderKey: true });
+  try {
+    execute.mockResolvedValueOnce({ saved: true, note: undefined });
+    const save = (key: string) => post("page", name, input, workspaceId, key);
+    for (const response of [await save("ok"), await save("ok")]) {
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ saved: true });
+    }
+    expect(runs[0]).toMatchObject({ status: "done", output: { value: { saved: true } } });
+
+    execute.mockResolvedValueOnce({ saved: "invalid" });
+    for (const response of [await save("uncertain"), await save("uncertain")]) {
+      expect(response).toMatchObject({
+        status: 409,
+        headers: { "operation-run-id": runs[1]?.id },
+        body: {
+          error: {
+            code: "OPERATION_IN_PROGRESS",
+            message: expect.stringMatching(/check/i),
+            details: { interrupted: true, operationRunId: runs[1]?.id }
+          }
+        }
+      });
+    }
+    expect(runs[1]).toMatchObject({
+      status: "failed",
+      error: { code: INTERRUPTED_RUN_ERROR.code }
+    });
+    expect(runs[1]?.error?.unexecuted).toBeUndefined();
+    expect(runs[1]?.output).toBeUndefined();
+    expect(execute).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("withholds the requested workspace from record lookups for pages and keys and allows explicit creation", async () => {
+  const { post, workspaceOf, execute, runtime } = await fixture();
+  try {
+    // A legacy resolver would trust its second argument over the record's actual owner.
+    workspaceOf.mockImplementation(
+      (_record, supplied?: CollaborationWorkspaceId) => supplied ?? other
+    );
+    const foreign = { id: "foreign" };
+    const hidden = await post("page", "unknown");
+    for (const token of ["page", "team"]) expect(await post(token, name, foreign)).toEqual(hidden);
+    expect(workspaceOf).toHaveBeenCalledWith(foreign);
+    workspaceOf.mockReturnValue(undefined);
+    expect(await post("page")).toEqual(hidden);
+    expect(execute).not.toHaveBeenCalled();
+  } finally {
+    await runtime.close();
+  }
+
+  const create = await fixture({ creates: true });
+  try {
+    expect((await create.post("page", name, input, "no-membership")).status).toBe(404);
+    expect((await create.post("limited")).status).toBe(404);
+    create.readable.mockReturnValueOnce(false);
+    expect((await create.post("page")).status).toBe(404);
+    expect((await create.post("key")).status).toBe(200);
+    expect(create.execute).toHaveBeenCalledExactlyOnceWith(
+      input,
+      expect.objectContaining({ workspaceId })
+    );
+  } finally {
+    await create.runtime.close();
+  }
+});
+
+it("hides AppErrors from every admission check, including replay, but preserves handler errors", async () => {
+  const { post, client, visible, workspaceOf, resource, readable, execute, deps, runtime } =
+    await fixture();
+  try {
+    const hidden = await post("page", "unknown");
+    const error = new AppError("CONFLICT", "Private record", { operationRunId: "private" });
+    const refuse = () => {
+      throw error;
+    };
+    for (const check of [visible, workspaceOf, resource, readable]) {
+      check.mockImplementationOnce(refuse);
+      expect(await post("page")).toEqual(hidden);
+    }
+    vi.spyOn(deps, "resolveResource").mockRejectedValueOnce(error);
+    expect(await post("page")).toEqual(hidden);
+    visible.mockImplementationOnce(refuse);
+    expect(await client.operations.list_module({ query: { workspaceId } })).toEqual({
+      operations: []
+    });
+    expect(execute).not.toHaveBeenCalled();
+
+    const save = () => post("page", name, input, workspaceId, "held");
+    expect((await save()).status).toBe(200);
+    readable.mockImplementationOnce(refuse);
+    expect(await save()).toEqual(hidden);
+    execute.mockRejectedValueOnce(error);
+    expect(await post("page")).toMatchObject({
+      status: 409,
+      body: { error: { code: "CONFLICT", message: error.message } }
+    });
+    vi.spyOn(deps.logger, "error").mockImplementation(() => {});
+    readable.mockImplementationOnce(() => {
+      throw new Error("Private failure");
+    });
+    const unexpected = await post("page");
+    expect(unexpected.status).toBe(500);
+    expect(unexpected.body.error).toEqual({
+      code: "INTERNAL",
+      message: "Internal server error",
+      correlationId: "same"
+    });
+  } finally {
+    await runtime.close();
+  }
+});
 
 it("lists only visible names and answers every hidden target alike, even with malformed input", async () => {
   const { client, post, execute, runtime } = await fixture();

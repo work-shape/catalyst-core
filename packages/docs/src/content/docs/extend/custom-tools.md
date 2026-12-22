@@ -13,9 +13,22 @@ For larger reusable behavior, author a capability package with `@work-shape/cata
 
 ## Business module functions
 
-To offer an Operation to your pages and personal keys, list its name in the enabled business module’s `operations`. The same capability must contribute the definition with its `module`, title, description and input and output schemas. Set `moduleCall: { scope: "instance" }` or use `scope: "workspace"` with `workspaceOf(input, workspaceId)`. Look up the record’s actual workspace in the module store. Return `undefined` for a missing record.
+To offer an Operation to pages and personal keys, list it in the enabled module’s `operations`. The same capability supplies its `module`, title, description and input and output schemas. Use `moduleCall: { scope: "instance" }` for instance functions.
 
-For a custom `authorize` rule, also provide `moduleCall.visible({ actor, access, workspaceId })` to decide who can see the name before any input is parsed. Keep record checks in `authorize`. A named action still requires that right.
+For a workspace function, check **every record** named in the input. Return the workspace they share from storage, or `undefined` if any record is missing or belongs elsewhere.
+
+```ts
+// orders.save
+const changeOrder: OperationDefinition<{ id: string }>["moduleCall"] = {
+  scope: "workspace",
+  workspaceOf: async ({ id }) => (await orders.get(id))?.workspaceId
+};
+
+// orders.create uses the checked workspaceId from the execution context.
+const createOrder: OperationDefinition["moduleCall"] = { scope: "workspace", creates: true };
+```
+
+With a custom `authorize` rule, check access to each record there, including references on creation. Supply `moduleCall.visible({ actor, access, workspaceId })` to control who sees the name before input is parsed. For a named `action`, both the person and their key need that action.
 
 For a single write, call the Operation directly with the page session.
 
