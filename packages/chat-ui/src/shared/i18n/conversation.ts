@@ -21,6 +21,8 @@ export const conversation = defineTranslations({
     "recordChat.others": "Other chats about this record",
     "recordChat.thisPage": "About the record on this page",
     "recordChat.unavailable": "The record is not available.",
+    sendNotAsShown:
+      "Nothing was sent: the chat, its readers or its files changed meanwhile. Check them and send again.",
     conversationOpened: "Opened {name}",
     conversationAttachedFile: ATTACHED_FILE_TITLES.en.one,
     conversationAttachedFiles: ATTACHED_FILE_TITLES.en.many,
@@ -69,6 +71,8 @@ export const conversation = defineTranslations({
     "recordChat.others": "Weitere Chats zu diesem Datensatz",
     "recordChat.thisPage": "Zum Datensatz auf dieser Seite",
     "recordChat.unavailable": "Der Datensatz ist nicht verfügbar.",
+    sendNotAsShown:
+      "Es wurde nichts gesendet: Der Chat, seine Leser oder die Dateien haben sich inzwischen geändert. Bitte prüfen und erneut senden.",
     conversationOpened: "{name} geöffnet",
     conversationAttachedFile: ATTACHED_FILE_TITLES.de.one,
     conversationAttachedFiles: ATTACHED_FILE_TITLES.de.many,

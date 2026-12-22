@@ -11,6 +11,7 @@ import {
   InstanceProvider,
   useDraftAttachmentController,
   useStayIn,
+  useWorkspaceDraft,
   WorkspaceDraftsProvider,
   WorkspaceStayContext
 } from "./support/chat-ui";
@@ -59,6 +60,8 @@ async function startPage(
     refusedFile?: string;
     /** The answer to the conversation's create waits for this. */
     createHeld?: Promise<void>;
+    /** Others came to read the conversation after it was made. */
+    sharedSince?: boolean;
   } = {}
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -81,7 +84,25 @@ async function startPage(
       }
       if (method === "DELETE") {
         calls.push(`remove ${url.pathname.split("/").at(-1)}`);
-        return new Response(null, { status: 204 });
+        return Response.json(attachment);
+      }
+      if (url.pathname.endsWith("/thread")) {
+        const id = url.pathname.split("/")[4] ?? "";
+        return Response.json({
+          conversation: {
+            ...conversation,
+            id,
+            visibility: server.sharedSince ? "workspace" : "private"
+          },
+          messages: [],
+          userState: {
+            clientInstanceId: "ci_1",
+            conversationId: id,
+            userId: "user_1",
+            updatedAt: createdAt
+          },
+          serverTime: createdAt
+        });
       }
       if (!files) {
         calls.push("create conversation");
@@ -123,11 +144,16 @@ async function startPage(
         uploads.set(conversationId, held);
         return Response.json({ attachment: taken, attachments: held, outcome: "created" });
       }
-      return Response.json({ items: uploads.get(conversationId) ?? [] });
+      const held = (uploads.get(conversationId) ?? []).map((file) => ({
+        ...file,
+        status: server.processing ? "preprocessing" : file.status === "failed" ? "failed" : "ready"
+      }));
+      return Response.json({ items: held });
     }
   });
-  const shown = vi.fn();
   let controller: Controller | undefined;
+  /** Presses send, as the start page does before it starts the message. */
+  let press: (text?: string) => Promise<string | undefined> = async () => undefined;
   function Probe({ workspace, selected }: { workspace: string; selected?: string }) {
     controller = useDraftAttachmentController({
       enabled: true,
@@ -137,11 +163,17 @@ async function startPage(
       isAuthenticated: true,
       createConversationForFiles: (_files, idempotencyKey) =>
         client.conversations.create({
-          body: { title: "Perso.pdf", locale: "de", ...(idempotencyKey ? { idempotencyKey } : {}) }
+          body: { title: "Perso.pdf", locale: "de", idempotencyKey }
         }),
-      showConversationForFiles: shown,
       onError: () => undefined
     });
+    const { firstMessageKey } = useWorkspaceDraft(undefined);
+    const { visibleUploadingAttachments: files, sendStagedFiles } = controller;
+    press = (text = "Read this") =>
+      sendStagedFiles(
+        firstMessageKey({ text, attachmentsKey: files.map((file) => file.id).join() }),
+        { onlyMe: true }
+      );
     return null;
   }
   /** The files wait in the open workspace, as the shell says it. */
@@ -178,15 +210,15 @@ async function startPage(
     calls,
     /** The conversations the server made, by the key they were made under. */
     createdByKey,
-    shown,
+    press: (text?: string) => press(text),
     /** Lists still being read. */
     fetching: () => queryClient.isFetching(),
     openWorkspace: render,
-    /** Sends staged files, or none, as the start page does before it starts the message. */
-    send: async () => {
+    /** Presses send and waits for the conversation the message goes to, if one was made. */
+    send: async (text?: string) => {
       let conversationId: string | undefined;
       await act(async () => {
-        conversationId = await controller?.sendStagedFiles();
+        conversationId = await press(text);
       });
       return conversationId;
     },
@@ -225,7 +257,7 @@ describe("files attached before the first message", () => {
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       let conversationId: string | undefined;
       await act(async () => {
-        conversationId = await page.controller()?.sendStagedFiles();
+        conversationId = await page.press();
       });
       expect(conversationId).toBe("conv_files");
       expect(page.calls).toEqual([
@@ -237,7 +269,6 @@ describe("files attached before the first message", () => {
       expect(page.controller()?.visibleUploadingAttachments).toHaveLength(1);
       await page.submitted("conv_files");
       expect(page.controller()?.visibleUploadingAttachments).toEqual([]);
-      expect(page.shown).not.toHaveBeenCalled();
     } finally {
       await page.unmount();
     }
@@ -252,7 +283,7 @@ describe("files attached before the first message", () => {
       expect(page.controller()?.visibleUploadingAttachments).toEqual([]);
       let conversationId: string | undefined = "unset";
       await act(async () => {
-        conversationId = await page.controller()?.sendStagedFiles();
+        conversationId = await page.press();
       });
       expect(conversationId).toBeUndefined();
       expect(page.calls).toEqual([]);
@@ -270,16 +301,12 @@ describe("files attached before the first message", () => {
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       let refusal: unknown;
       await act(async () => {
-        refusal = await page
-          .controller()
-          ?.sendStagedFiles()
-          .catch((error: unknown) => error);
+        refusal = await page.press().catch((error: unknown) => error);
       });
       expect(refusal).toBeInstanceOf(Error);
       expect(refusal instanceof Error ? refusal.message : "").toBe(
         "Perso.pdf: File type is not allowed"
       );
-      expect(page.shown).not.toHaveBeenCalled();
       // The chip says why, and the message waits until the file is retried or removed.
       expect(page.controller()?.visibleUploadingAttachments).toMatchObject([
         { filename: "Perso.pdf", status: "failed", error: "File type is not allowed" }
@@ -295,18 +322,19 @@ describe("files attached before the first message", () => {
 
       let conversationId: string | undefined;
       await act(async () => {
-        conversationId = await page.controller()?.sendStagedFiles();
+        conversationId = await page.press();
       });
-      expect(conversationId).toBe("conv_files");
+      expect(conversationId).toBe("conv_files2");
       expect(page.calls).toEqual([
         "create conversation",
         "upload files of conv_files",
+        "list files of conv_files",
         "discard conv_files",
         "create conversation",
-        "upload files of conv_files",
-        "list files of conv_files"
+        "upload files of conv_files2",
+        "list files of conv_files2"
       ]);
-      await page.submitted("conv_files");
+      await page.submitted("conv_files2");
       expect(page.controller()?.visibleUploadingAttachments).toEqual([]);
     } finally {
       await page.unmount();
@@ -352,13 +380,10 @@ describe("files attached before the first message", () => {
     const page = await startPage({ processing: true });
     await act(async () => page.controller()?.onFilesSelected([pdf()]));
     let settled = false;
-    const sent = page
-      .controller()
-      ?.sendStagedFiles()
-      .then(
-        () => (settled = true),
-        () => (settled = true)
-      );
+    const sent = page.press().then(
+      () => (settled = true),
+      () => (settled = true)
+    );
     await vi.waitFor(() => expect(page.calls).toContain("list files of conv_files"), {
       timeout: CONDITION_WAIT_MS
     });
@@ -370,18 +395,16 @@ describe("files attached before the first message", () => {
     expect(page.calls).toHaveLength(lists);
   });
 
-  it("open the conversation when its files stay in processing too long", async () => {
+  it("wait in the composer when they stay in processing too long, and go on when sent again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
-    const page = await startPage({ processing: true });
+    const server = { processing: true };
+    const page = await startPage(server);
     try {
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       let refusal: unknown;
-      const sent = page
-        .controller()
-        ?.sendStagedFiles()
-        .catch((error: unknown) => {
-          refusal = error;
-        });
+      const sent = page.press().catch((error: unknown) => {
+        refusal = error;
+      });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
         await sent;
@@ -389,70 +412,31 @@ describe("files attached before the first message", () => {
       expect(refusal instanceof Error ? refusal.message : "").toBe(
         "Wait for file processing to finish before sending."
       );
-      // The files are in the conversation, which goes on reading them where it opens.
-      expect(page.shown).toHaveBeenCalledWith(expect.objectContaining({ id: "conv_files" }));
+      expect(page.controller()?.visibleUploadingAttachments).toMatchObject([
+        { filename: "Perso.pdf", status: "staged" }
+      ]);
+      server.processing = false;
+      expect(await page.send()).toBe("conv_files");
+      expect(page.calls.filter((call) => call.startsWith("upload"))).toHaveLength(1);
     } finally {
       vi.useRealTimers();
       await page.unmount();
     }
   });
 
-  it("take a file a failed send already uploaded out of its conversation when it is removed", async () => {
-    const page = await startPage({ refusedFile: "Vertrag.docx" });
+  it("go with nothing sent when others came to read their conversation meanwhile", async () => {
+    const page = await startPage({ sharedSince: true });
     try {
-      const docx = new File(["content"], "Vertrag.docx", { type: "application/msword" });
-      await act(async () => page.controller()?.onFilesSelected([pdf(), docx]));
+      await act(async () => page.controller()?.onFilesSelected([pdf()]));
+      let refusal: unknown;
       await act(async () => {
-        await page
-          .controller()
-          ?.sendStagedFiles()
-          .catch(() => undefined);
+        refusal = await page.press().catch((error: unknown) => error);
       });
-      expect(page.controller()?.visibleUploadingAttachments.map((file) => file.filename)).toEqual([
-        "Perso.pdf",
-        "Vertrag.docx"
+      expect(refusal instanceof Error ? refusal.message : "").toContain("Es wurde nichts gesendet");
+      expect(page.calls.slice(-2)).toEqual(["remove attachment_Perso.pdf", "discard conv_files"]);
+      expect(page.controller()?.visibleUploadingAttachments).toMatchObject([
+        { filename: "Perso.pdf", status: "staged" }
       ]);
-      const uploadedId =
-        page.controller()?.visibleUploadingAttachments.find((file) => file.filename === "Perso.pdf")
-          ?.id ?? "";
-      await act(async () => page.controller()?.onRemoveDraftAttachment(uploadedId));
-      await vi.waitFor(() => expect(page.calls).toContain("remove attachment_Perso.pdf"), {
-        timeout: CONDITION_WAIT_MS
-      });
-    } finally {
-      await page.unmount();
-    }
-  });
-
-  it("leave a failed send's conversation to the message once they are all taken out", async () => {
-    // Removing every file after a failed send left that conversation empty, and the text-only
-    // message then made a second one.
-    const page = await startPage({ refusedFile: "Vertrag.docx" });
-    try {
-      const docx = new File(["content"], "Vertrag.docx", { type: "application/msword" });
-      await act(async () => page.controller()?.onFilesSelected([pdf(), docx]));
-      await act(async () => {
-        await page
-          .controller()
-          ?.sendStagedFiles()
-          .catch(() => undefined);
-      });
-      for (const file of page.controller()?.visibleUploadingAttachments ?? []) {
-        await act(async () => page.controller()?.onRemoveDraftAttachment(file.id));
-      }
-      expect(page.controller()?.visibleUploadingAttachments).toEqual([]);
-      await vi.waitFor(() => expect(page.calls).toContain("remove attachment_Perso.pdf"), {
-        timeout: CONDITION_WAIT_MS
-      });
-
-      expect(await page.send()).toBe("conv_files");
-      // The text message failed to start: its retry goes to the same conversation.
-      expect(await page.send()).toBe("conv_files");
-      expect(page.calls.filter((call) => call === "create conversation")).toHaveLength(1);
-
-      // The message was submitted: the next start page makes its own.
-      await page.submitted("conv_files");
-      expect(await page.send()).toBeUndefined();
     } finally {
       await page.unmount();
     }
@@ -487,8 +471,8 @@ describe("files attached before the first message", () => {
     try {
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       // A click and an Enter while the conversation is made: the second send joins the first.
-      const first = page.controller()?.sendStagedFiles("idem-draft");
-      const second = page.controller()?.sendStagedFiles("idem-draft");
+      const first = page.press();
+      const second = page.press();
       let sent: (string | undefined)[] = [];
       await act(async () => {
         answerCreate();
@@ -507,26 +491,10 @@ describe("files attached before the first message", () => {
       await page.openWorkspace("cw_personal");
       let again: string | undefined;
       await act(async () => {
-        again = await page.controller()?.sendStagedFiles("idem-draft");
+        again = await page.press();
       });
       expect(again).toBe("conv_files");
       expect([...page.createdByKey.values()]).toEqual(["conv_files"]);
-    } finally {
-      await page.unmount();
-    }
-  });
-
-  it("go to a conversation of their own once the start page was left for the one made", async () => {
-    // What the person did there is not known here: another message does not follow into it.
-    const page = await startPage();
-    try {
-      await act(async () => page.controller()?.onFilesSelected([pdf()]));
-      expect(await page.send()).toBe("conv_files");
-      await page.openWorkspace("cw_personal", "conv_files");
-      await page.openWorkspace("cw_personal");
-      await page.send();
-      expect(page.calls.filter((call) => call === "create conversation")).toHaveLength(2);
-      expect(page.calls.filter((call) => call === "upload files of conv_files")).toHaveLength(2);
     } finally {
       await page.unmount();
     }
@@ -545,7 +513,7 @@ describe("files attached before the first message", () => {
       const page = await startPage({ createHeld });
       try {
         await act(async () => page.controller()?.onFilesSelected([pdf()]));
-        const sent = page.controller()?.sendStagedFiles();
+        const sent = page.press();
         await vi.waitFor(() => expect(page.calls).toContain("create conversation"), {
           timeout: CONDITION_WAIT_MS
         });
@@ -571,7 +539,7 @@ describe("files attached before the first message", () => {
     const page = await startPage({ createHeld });
     try {
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
-      const sent = page.controller()?.sendStagedFiles();
+      const sent = page.press();
       await vi.waitFor(() => expect(page.calls).toContain("create conversation"), {
         timeout: CONDITION_WAIT_MS
       });
@@ -597,10 +565,7 @@ describe("files attached before the first message", () => {
     try {
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       await act(async () => {
-        await page
-          .controller()
-          ?.sendStagedFiles()
-          .catch(() => undefined);
+        await page.press().catch(() => undefined);
       });
       expect(page.controller()?.visibleUploadingAttachments).toHaveLength(1);
 
@@ -609,15 +574,16 @@ describe("files attached before the first message", () => {
 
       await act(async () => page.controller()?.onFilesSelected([pdf()]));
       await act(async () => {
-        await page.controller()?.sendStagedFiles();
+        await page.press();
       });
       expect(page.calls).toEqual([
         "create conversation",
         "upload files of conv_files",
+        "list files of conv_files",
         "discard conv_files",
         "create conversation",
-        "upload files of conv_files",
-        "list files of conv_files"
+        "upload files of conv_files2",
+        "list files of conv_files2"
       ]);
     } finally {
       await page.unmount();

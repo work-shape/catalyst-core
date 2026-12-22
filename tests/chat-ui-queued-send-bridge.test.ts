@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueuedSendBridge } from "./support/chat-ui";
 import { required } from "./support/assertions";
 
-const QUEUED = { text: "Keep this send", collaborationWorkspaceId: "ws_1", attachmentsKey: "" };
+const QUEUED = {
+  text: "Keep this send",
+  promise: { collaborationWorkspaceId: "ws_1" },
+  attachmentsKey: ""
+};
 
 let root: Root | undefined;
 let container: HTMLDivElement;
@@ -41,7 +45,7 @@ function mountBridge(onSubmitMessage?: (text: string) => boolean) {
       queuedSend: queued ? QUEUED : undefined,
       sendBlock: undefined,
       attachmentsKey: QUEUED.attachmentsKey,
-      collaborationWorkspaceId: QUEUED.collaborationWorkspaceId,
+      promise: QUEUED.promise,
       onSettled: () => {
         settled += 1;
       },

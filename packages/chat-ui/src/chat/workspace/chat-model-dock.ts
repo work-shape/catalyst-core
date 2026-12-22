@@ -119,7 +119,7 @@ export function useChatDock({
       return;
     }
     if (prompt === "") {
-      draftController.startOver({ conversationId: undefined }, { empty: true });
+      draftController.startOver({ conversationId: undefined });
     } else if (prompt !== undefined) {
       draftController.setDraft({ conversationId: undefined }, prompt);
     }
@@ -171,7 +171,6 @@ export function useChatDock({
       startBuilding(keepTyped ? undefined : "");
       return;
     }
-    if (!keepTyped) draftController.startOver({ conversationId: undefined });
     dock.show(undefined);
     setNotice(undefined);
     chrome.requestComposerFocus();

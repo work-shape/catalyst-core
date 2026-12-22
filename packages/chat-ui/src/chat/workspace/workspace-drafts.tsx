@@ -22,36 +22,15 @@ interface WorkspaceDraftTarget {
   newIn?: string | undefined;
 }
 
-interface MoveWorkspaceDraftInput {
-  fromConversationId: string | undefined;
-  toConversationId: string | undefined;
-}
-
 /** `uploadedAs` names the draft attachment a file became in the conversation of the upload. */
 export type StagedFile = LocalUploadingAttachment & { file: File; uploadedAs?: string };
 
-export interface CreatedConversation {
-  id: string;
-  collaborationWorkspaceId: string;
-}
-
-/** The first message of a new chat with files, from its send until the server took it. */
+/** The conversation made for the files of a new chat's first message. */
 export interface FirstMessageUpload {
-  /**
-   * The conversation made for the files, until its message was submitted: a send that failed,
-   * in its files or in its message, goes on in it.
-   */
-  conversation?: CreatedConversation | undefined;
-  /** The key the conversation was made under, which is the one of the message. */
+  /** The key of the message it is for: one that says or shows anything else makes its own. */
   key?: string | undefined;
-  /** It was made for the person alone, as the draft chose then: no other choice goes to it. */
-  startsPrivate?: boolean;
-  /**
-   * The start page was left for a conversation, or its workspace became known since: only the
-   * same message, sent again under its key, still goes to the conversation.
-   */
-  left?: boolean;
-  /** The send of the staged files on its way, which a second send joins. */
+  conversationId?: string | undefined;
+  /** The send of the files on its way, which a repeat of it joins. */
   send?: Promise<string | undefined> | undefined;
 }
 
@@ -82,15 +61,23 @@ const EMPTY_DRAFT: WorkspaceDraft = {
 
 const NEW_CHAT: WorkspaceDraftTarget = { conversationId: undefined };
 
-/** What is left of a draft the server took, or the person dropped. */
+/** The person dropped the draft: it ends as a whole. */
 function ended(draft: WorkspaceDraft): WorkspaceDraft {
   return {
     ...draft,
     text: "",
     startsPrivate: false,
     revision: draft.revision + 1,
-    ends: draft.ends + 1
+    ends: draft.ends + 1,
+    files: [],
+    upload: {}
   };
+}
+
+/** The server took it: what was picked meanwhile waits on, and the choice made for it as well. */
+function taken(draft: WorkspaceDraft): WorkspaceDraft {
+  const files = draft.files.filter((file) => file.uploadedAs === undefined);
+  return { ...ended(draft), files, startsPrivate: files.length > 0 && draft.startsPrivate };
 }
 
 interface WorkspaceDraftsContextValue {
@@ -103,22 +90,31 @@ interface WorkspaceDraftsContextValue {
   /** The person goes on privately with what the draft holds. */
   startPrivately(target: WorkspaceDraftTarget): void;
   /**
-   * "New chat": the private choice lives as long as its text. What was typed stays with its
-   * choice, and where the text is emptied, or there is none, the choice goes with it.
+   * Ends the draft: its text, its files and its private choice go together. One whose files are
+   * on their way stays until its message went out or came back.
    */
-  startOver(target: WorkspaceDraftTarget, options?: { empty: boolean }): void;
+  startOver(target: WorkspaceDraftTarget): void;
   /** The draft goes out as the first message of a conversation: the key it is sent under. */
   firstMessageKey(target: WorkspaceDraftTarget, message: NewConversationDraft): string;
   /** The server took the first message sent under `key`: the draft ends as it was sent. */
   firstMessageAnswered(target: WorkspaceDraftTarget, key: string): void;
   /** The server took the draft as it was at `revision`: a later edit of it stays. */
   draftSent(target: WorkspaceDraftTarget, revision: number): void;
-  moveDraft(input: MoveWorkspaceDraftInput): void;
+  /**
+   * The text typed for a conversation the person may not read goes on as a new chat, private:
+   * nobody can say who read that conversation.
+   */
+  moveToNewChat(conversationId: string): void;
   /** Changes the files of the new chat of this destination, wherever the person is by now. */
   changeFiles(change: (files: readonly StagedFile[]) => readonly StagedFile[]): void;
   /** Its files and their upload as they are now, also between two renders. */
   filesNow(): Pick<WorkspaceDraft, "files" | "upload" | "startsPrivate">;
   changeUpload(change: Partial<FirstMessageUpload>): void;
+  /**
+   * Lets go of the conversation made for the files: the next send makes one of its own. `key`
+   * is that send's, where it is on its way.
+   */
+  forgetUpload(key?: string): void;
   whole(target: WorkspaceDraftTarget): WorkspaceDraft;
 }
 
@@ -168,12 +164,13 @@ export function WorkspaceDraftsProvider({ children }: { children: ReactNode }) {
             ? draft
             : { ...draft, startsPrivate: true, revision: draft.revision + 1 }
         ),
-      startOver: (target: WorkspaceDraftTarget, options?: { empty: boolean }) =>
-        change(target, (draft) => {
-          const holds = draft.text !== "" || draft.startsPrivate;
-          const emptied = options?.empty === true || draft.text.trim() === "";
-          return holds && emptied ? ended(draft) : draft;
-        }),
+      startOver: (target: WorkspaceDraftTarget) =>
+        change(target, (draft) =>
+          draft.upload.send === undefined &&
+          (draft.text !== "" || draft.startsPrivate || draft.files.length > 0)
+            ? ended(draft)
+            : draft
+        ),
       firstMessageKey: (target: WorkspaceDraftTarget, message: NewConversationDraft) => {
         let key = "";
         change(target, (draft) => {
@@ -196,34 +193,37 @@ export function WorkspaceDraftsProvider({ children }: { children: ReactNode }) {
           const sent = draft.sentFirstMessage;
           if (sent?.key !== key) return draft;
           return {
-            ...(sent.revision === draft.revision ? ended(draft) : draft),
+            ...(sent.revision === draft.revision ? taken(draft) : draft),
             sentFirstMessage: { ...sent, answeredAt: sent.answeredAt ?? Date.now() }
           };
         }),
       draftSent: (target: WorkspaceDraftTarget, revision: number) =>
-        change(target, (draft) => (draft.revision === revision ? ended(draft) : draft)),
+        change(target, (draft) => (draft.revision === revision ? taken(draft) : draft)),
       changeFiles: (next: (files: readonly StagedFile[]) => readonly StagedFile[]) =>
         change(NEW_CHAT, (draft) => ({ ...draft, files: next(draft.files) })),
       filesNow: () => latest.current[newDraftKey()] ?? EMPTY_DRAFT,
       changeUpload: (next: Partial<FirstMessageUpload>) =>
         change(NEW_CHAT, (draft) => ({ ...draft, upload: { ...draft.upload, ...next } })),
-      moveDraft: ({ fromConversationId, toConversationId }: MoveWorkspaceDraftInput) => {
-        const fromKey = fromConversationId ?? newDraftKey();
-        const toKey = toConversationId ?? newDraftKey();
-        if (fromKey === toKey) return;
+      forgetUpload: (key?: string) =>
+        change(NEW_CHAT, (draft) => ({
+          ...draft,
+          upload: { key },
+          // The key it was sent under names that conversation: no message takes it again.
+          sentFirstMessage:
+            draft.sentFirstMessage?.key === key || draft.sentFirstMessage === undefined
+              ? draft.sentFirstMessage
+              : { ...draft.sentFirstMessage, message: "" },
+          files: draft.files.map(({ uploadedAs: _uploadedAs, ...file }) => file)
+        })),
+      moveToNewChat: (fromKey: string) => {
+        const toKey = newDraftKey();
         const from = latest.current[fromKey] ?? EMPTY_DRAFT;
         const to = latest.current[toKey] ?? EMPTY_DRAFT;
-        if (from.text === "" && !from.startsPrivate) return;
+        if (from.text === "") return;
         latest.current = {
           ...latest.current,
-          [fromKey]: { ...from, text: "", startsPrivate: false, revision: from.revision + 1 },
-          [toKey]: {
-            ...to,
-            text: from.text || to.text,
-            // Whichever of the two was private: what they hold is never shown to more people.
-            startsPrivate: from.startsPrivate || to.startsPrivate,
-            revision: to.revision + 1
-          }
+          [fromKey]: { ...from, text: "", revision: from.revision + 1 },
+          [toKey]: { ...to, text: from.text, startsPrivate: true, revision: to.revision + 1 }
         };
         setDrafts(latest.current);
       }

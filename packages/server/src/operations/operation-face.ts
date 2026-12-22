@@ -376,8 +376,7 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
           }
           // A string sent directly by Fastify is plain text. The module contract is JSON
           // for every output, including strings and null.
-          if (call.moduleCall)
-            return reply.type("application/json").send(JSON.stringify(body));
+          if (call.moduleCall) return reply.type("application/json").send(JSON.stringify(body));
           return body;
         }
         case "pending_approval":

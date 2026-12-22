@@ -1,8 +1,8 @@
-import type { ApiClient, LocaleCode, Message } from "@work-shape/catalyst-api-client";
+import type { ApiClient, LocaleCode } from "@work-shape/catalyst-api-client";
 import type { useWorkspaceCacheActions } from "../../shared/api/workspace-queries";
 import { createTranslationContext } from "../../shared/i18n";
-import { recordKey } from "../../shared/record-chat";
 import type { ApprovalRevisionRunInput } from "../approvals/approval-revision-host";
+import { promisedConversation, type SendPromise } from "../assistant/send-promise";
 import {
   createRunIdempotencyKey,
   startProductConversationRun
@@ -14,7 +14,6 @@ import {
 } from "./open-conversation-about";
 import type { useConversationListRefresh } from "./use-conversation-list-refresh";
 import type { WorkspaceDock } from "./use-workspace-dock";
-import { isAbandonedDraftConversation } from "./workspace-chat-state";
 import type { useWorkspaceDraftController } from "./workspace-drafts";
 import type { WorkspaceStay } from "./workspace-stay";
 import type { useWorkspaceChromeState, useWorkspaceRouteState } from "./workspace-ui-state";
@@ -91,7 +90,7 @@ interface WorkspaceConversationActionsInput {
   client: ApiClient;
   activeLocale: LocaleCode;
   /** The stay these actions belong to: once it is over, none opens anything any more. */
-  stay: Pick<WorkspaceStay, "isOver" | "record">;
+  stay: Pick<WorkspaceStay, "isOver">;
   routeState: ReturnType<typeof useWorkspaceRouteState>;
   dock: WorkspaceDock;
   docked: boolean;
@@ -101,19 +100,10 @@ interface WorkspaceConversationActionsInput {
   conversationListRefresh: ReturnType<typeof useConversationListRefresh>;
   selectedConversationId: string | undefined;
   /** What the open conversation is about and where, once its thread has loaded. */
-  selectedConversationAbout:
-    | (ThreadAbout & { record?: string | undefined; projectId?: string | null | undefined })
-    | undefined;
+  selectedConversationAbout: ThreadAbout | undefined;
   activeCollaborationWorkspaceId: string | undefined;
   personalCollaborationWorkspaceId: string | undefined;
-  messagesLoaded: boolean;
-  messages: readonly Message[];
-  selectedConversationRunning: boolean;
   setNotice(notice: string | undefined): void;
-  /** The next new conversation of the open workspace starts private. */
-  startsPrivate: boolean;
-  /** On a project's page: the project the start page's first message starts its chat in. */
-  startProjectId: string | undefined;
 }
 
 /** Conversation navigation, creation and approval revisions share one render's workspace. */
@@ -132,15 +122,8 @@ export function createWorkspaceConversationActions({
   selectedConversationAbout,
   activeCollaborationWorkspaceId,
   personalCollaborationWorkspaceId,
-  messagesLoaded,
-  messages,
-  selectedConversationRunning,
-  setNotice,
-  startsPrivate,
-  startProjectId
+  setNotice
 }: WorkspaceConversationActionsInput) {
-  const { route } = routeState;
-
   function showConversationInActiveCollaborationWorkspace(
     conversationId: string,
     options?: { replace?: boolean }
@@ -181,39 +164,15 @@ export function createWorkspaceConversationActions({
    * The conversation the files of a first message go to. It is made as that message is sent,
    * not when the files are picked, and opens once its run starts.
    */
-  function createConversationForFiles(files: File[], idempotencyKey?: string) {
+  function createConversationForFiles(files: File[], idempotencyKey: string, promise: SendPromise) {
     return client.conversations.create({
       body: {
-        ...(idempotencyKey ? { idempotencyKey } : {}),
+        idempotencyKey,
         title: attachedFilesTitle(files, activeLocale),
         locale: activeLocale,
-        ...(activeCollaborationWorkspaceId
-          ? { collaborationWorkspaceId: activeCollaborationWorkspaceId }
-          : {}),
-        ...(stay.record ? { recordRef: stay.record } : {}),
-        // A chat started on a project's page belongs to the project and takes its audience.
-        ...(startProjectId
-          ? { projectId: startProjectId }
-          : startsPrivate
-            ? { visibility: "private" as const }
-            : {})
+        ...promisedConversation(promise)
       }
     });
-  }
-
-  /** A first message's files could not be got ready: their conversation opens with them. */
-  function showConversationForFiles(conversation: {
-    id: string;
-    collaborationWorkspaceId: string;
-  }) {
-    draftController.moveDraft({
-      fromConversationId: undefined,
-      toConversationId: conversation.id
-    });
-    showCreatedConversation(conversation, {
-      replace: route.kind === "new-conversation"
-    });
-    workspaceCache.invalidateConversations();
   }
 
   /**
@@ -313,36 +272,6 @@ export function createWorkspaceConversationActions({
     return conversation.id;
   }
 
-  // A conversation that only existed to hold draft attachments is an unsent draft. Once the
-  // last one is removed the composer is back on the start page; the server stops listing the
-  // empty conversation and its retention job removes it.
-  function returnToStartPageAfterDraftEmptied(conversationId: string) {
-    if (
-      !isAbandonedDraftConversation({
-        conversationId,
-        selectedConversationId,
-        messagesLoaded,
-        messageCount: messages.length,
-        running: selectedConversationRunning
-      })
-    ) {
-      return;
-    }
-    // A text typed for a record becomes no message about another one, nor an ordinary one, and
-    // one typed for a project does not leave it.
-    if (selectedConversationAbout?.projectId) return;
-    if (selectedConversationAbout?.record !== (stay.record && recordKey(stay.record))) return;
-    draftController.moveDraft({
-      fromConversationId: conversationId,
-      toConversationId: undefined
-    });
-    if (docked) {
-      dock.show(undefined, { replace: true });
-      return;
-    }
-    goToActiveCollaborationWorkspaceChat({ replace: true });
-  }
-
   /**
    * Goes on privately after a build was refused because others read the open conversation:
    * the workspace's start page with the request in its composer, as a new chat opens. Nothing
@@ -364,11 +293,8 @@ export function createWorkspaceConversationActions({
     chrome.requestComposerFocus();
   }
 
+  /** What waits on the start page stays as it is: its text, its files and its private choice. */
   function startNewConversation() {
-    draftController.startOver({
-      conversationId: undefined,
-      newIn: activeCollaborationWorkspaceId
-    });
     goToActiveCollaborationWorkspaceChat();
     setNotice(undefined);
     chrome.requestComposerFocus();
@@ -435,11 +361,9 @@ export function createWorkspaceConversationActions({
     showCreatedConversation,
     goToActiveCollaborationWorkspaceChat,
     createConversationForFiles,
-    showConversationForFiles,
     startConversationAbout,
     startPrivateConversationWith,
     continuePrivatelyWith,
-    returnToStartPageAfterDraftEmptied,
     startNewConversation,
     startDockedChat,
     selectConversation,
