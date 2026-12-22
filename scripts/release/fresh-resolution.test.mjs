@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { checkFreshResolution } from "./check-fresh-resolution.mjs";
+import { writeGuide } from "./own-repository/check.mjs";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "fresh-resolution-test-"));
@@ -89,6 +90,10 @@ test("packs the local release and installs a lock-free consumer before both depl
   assert.equal(pinCheck[0], process.execPath);
   assert.match(pinCheck[1], /check-runtime-pins\.mjs$/u);
   assert.deepEqual(pinCheck.slice(2), [consumer, root]);
+  const guideCheck = calls.pop();
+  assert.equal(guideCheck[0], process.execPath);
+  assert.match(guideCheck[1], /own-repository\/check\.mjs$/u);
+  assert.deepEqual(guideCheck.slice(2), ["--tarballs", join(consumer, ".local-packages")]);
   assert.deepEqual(calls, [
     ["pnpm", "install", "--ignore-workspace", "--no-frozen-lockfile"],
     ["pnpm", "run", "build:server"],
@@ -96,6 +101,25 @@ test("packs the local release and installs a lock-free consumer before both depl
     ["smoke"]
   ]);
   assert.equal(existsSync(consumer), false, "scratch consumer is removed");
+});
+
+test("the guide installs direct and transitive dependencies from one release", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "guide-test-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const version = "1.2.3-rc.4";
+  writeGuide(cwd, version);
+  const manifest = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+  const { hooks } = (await import(join(cwd, ".pnpmfile.cjs"))).default;
+  const installed = hooks.readPackage(manifest);
+  assert.equal(
+    installed.dependencies["@work-shape/catalyst-core"],
+    `file:vendor/work-shape-catalyst-core-${version}.tgz`
+  );
+  const transitive = { dependencies: { "@work-shape/catalyst-server": version, zod: "4" } };
+  assert.deepEqual(hooks.readPackage(transitive).dependencies, {
+    "@work-shape/catalyst-server": `file:vendor/work-shape-catalyst-server-${version}.tgz`,
+    zod: "4"
+  });
 });
 
 test("install and either build failure fail the gate and clean up", async (t) => {

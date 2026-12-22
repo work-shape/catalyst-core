@@ -84,9 +84,18 @@ Before the builds, `check-runtime-pins.mjs` requires the chat runtime versions o
 lock. Any failure blocks
 publication and names its step on the run's summary page (`Fresh consumer gate failed at:
 <step>`); a failure after the server starts also prints the server's last 200 log lines.
-The child server and scratch consumer are removed even on failure. The job takes about two minutes
-(1 min 53 s on a dispatch, which also runs the drift proof below). Only
-Catalyst package overrides select local tarballs; third-party ranges resolve afresh.
+The child server and scratch consumer are removed even on failure.
+
+The same tarballs feed a second consumer. `own-repository/check.mjs` writes every titled
+code block in [the module guide](../../packages/docs/src/content/docs/extend/own-repository.md)
+to a fresh folder, substituting the current Catalyst version. The guide's pnpm hook handles
+the install. After typecheck and build, the example migrates, starts, signs in, creates an
+agent and calls the route and Operation. The build job runs through typecheck and build
+on PRs touching packages or this check, and through startup and HTTP calls on main.
+After building the packages, run
+`node scripts/release/own-repository/check.mjs --build-only` without Postgres, or omit
+`--build-only` with `POSTGRES_STORE_TEST_DATABASE_URL` set to a disposable database.
+
 Dispatch `gh workflow run release.yml --ref <branch>` to prove this gate without
 publishing. Dispatches have their own concurrency group and cannot hold up a tag release.
 
