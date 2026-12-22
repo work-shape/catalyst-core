@@ -8,7 +8,6 @@ import {
   AppError,
   INTERRUPTED_RUN_ERROR,
   NO_BEFORE_ACTION_CHECK,
-  NoopAuditRecorder,
   asApiCredentialId,
   asClientInstanceId,
   asCollaborationWorkspaceId,
@@ -23,6 +22,7 @@ import {
   requirePersonalApiKeyScopes,
   type ApprovalRequest,
   type ApprovalRequestStore,
+  type AuditEventInput,
   type AuthenticatedIdentity,
   type CollaborationWorkspaceId,
   type OperationDefinition,
@@ -39,6 +39,7 @@ import { createScriptedInstanceModelGateway } from "./support/model-gateway";
 import { createStaticConfigAssetSource } from "./support/static-config-asset-source";
 import { createFailingTestLogger, createTestConfig, createTestUser } from "./support/fixtures";
 import { createMemoryOperationRunStore } from "./support/memory-operation-runs";
+import { answeringAuditRecorder } from "./support/tool-runner";
 import {
   unusedConfigAssetStore,
   unusedJobsStore,
@@ -154,7 +155,10 @@ async function fixture({
     moduleCall: creates
       ? { scope: "workspace", visible, creates: true }
       : { scope: "workspace", visible, workspaceOf },
-    authorize: () => (readable() ? { allowed: true } : { allowed: false, reason: "no_grant" }),
+    authorize: () =>
+      readable()
+        ? { allowed: true }
+        : { allowed: false, reason: "denied", message: "Private record" },
     resource,
     timeoutMs: 1000,
     execute
@@ -186,7 +190,8 @@ async function fixture({
   ]).snapshot({ orders: { enabled: true } });
   const logger = createFailingTestLogger("Unexpected module error");
   const authorizer = createAuthorizer();
-  const audit = new NoopAuditRecorder();
+  const auditRows: AuditEventInput[] = [];
+  const audit = answeringAuditRecorder(clientInstanceId, (row) => auditRows.push(row));
   const approval = approvalStore(runs);
   const now = new Date().toISOString();
   const users: Pick<UserStore, "getUser"> = {
@@ -338,6 +343,7 @@ async function fixture({
     resource,
     deps,
     readable,
+    auditRows,
     runs: runs.runs,
     client: createApiClient({ baseUrl, fetchImpl })
   };
@@ -411,6 +417,48 @@ it("withholds the requested workspace from record lookups for pages and keys and
     );
   } finally {
     await create.runtime.close();
+  }
+});
+
+it("holds the write key and records the same denial for every hidden module record", async () => {
+  const { post, workspaceOf, readable, execute, runs, auditRows, runtime } = await fixture();
+  try {
+    const hidden = await post("page", "unknown");
+    expect(hidden.status).toBe(404);
+    expect(hidden.headers).not.toHaveProperty("operation-run-id");
+    for (const key of ["missing", "foreign", "unreadable", "lookup-error"]) {
+      if (key === "missing") workspaceOf.mockReturnValueOnce(undefined);
+      if (key === "foreign") workspaceOf.mockReturnValueOnce(other);
+      if (key === "unreadable") readable.mockReturnValueOnce(false);
+      if (key === "lookup-error")
+        workspaceOf.mockImplementationOnce(() => {
+          throw new AppError("FORBIDDEN", "Private record");
+        });
+
+      expect(await post("page", name, input, workspaceId, key)).toEqual(hidden);
+      expect(await post("page", name, { id: "mine" }, workspaceId, key)).toMatchObject({
+        status: 409,
+        body: { error: { code: "IDEMPOTENCY_KEY_REUSED" } }
+      });
+      const held = runs.filter((run) => run.idempotencyKey === key);
+      expect(held).toMatchObject([
+        { status: "denied", workspaceId, denial: { kind: "forbidden", reason: "no_grant" } }
+      ]);
+      const rows = auditRows.filter((row) => row.metadata?.operationRunId === held[0]?.id);
+      expect(rows).toMatchObject([
+        {
+          type: "operation.authorization_checked",
+          status: "denied",
+          reason: "no_grant",
+          subject: name
+        },
+        { type: "operation.denied", status: "denied", reason: "FORBIDDEN", subject: name }
+      ]);
+      expect(JSON.stringify([held, rows])).not.toContain("Private record");
+    }
+    expect(execute).not.toHaveBeenCalled();
+  } finally {
+    await runtime.close();
   }
 });
 

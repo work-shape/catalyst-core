@@ -54,7 +54,7 @@ import {
   operationWorkspace
 } from "./operation-policy-call";
 import { interruptedRunError, recordedResult } from "./operation-recorded-result";
-import { hiddenModuleOperation, moduleResource } from "./module-calls";
+import { HiddenModuleOperation, hiddenModuleOperation, moduleResource } from "./module-calls";
 import { moduleOutput } from "./module-output";
 import { hashInput } from "./input-hash";
 import { z } from "zod";
@@ -164,7 +164,11 @@ export async function runOperation(
   const idempotencyKey = readIdempotencyKey(call, definition);
   // A self-checked write may create the asset: its declared scope governs creation guardrails.
   const resolved = call.moduleCallBinding
-    ? await moduleResource(definition, { ...call, input }, deps)
+    ? await moduleResource(definition, { ...call, input }, deps).catch((error: unknown) => {
+        if (!(error instanceof HiddenModuleOperation)) throw error;
+        // Admission must hold the key just as it does when the record's own check refuses.
+        return { resource: undefined, resourceNotFound: error.message };
+      })
     : definition.action === null && definition.effect === "changing"
       ? { resource: definition.resource(input) }
       : await deps.resolveResource(definition.resource(input));
@@ -540,7 +544,12 @@ async function admit(context: RunContext, surface: OperationAuthorization): Prom
   const rights = await rightsOf(call, deps);
   // The surface and the right are asked here for every operation, so nobody without them
   // learns what the policy says or receives an approval.
-  const right = surface.allowed ? await authorizeRights(context, rights) : surface;
+  let right = surface.allowed ? await authorizeRights(context, rights) : surface;
+  if (call.moduleCallBinding && !right.allowed) {
+    // Neither the record as audit subject nor a custom denial may disclose its existence.
+    context.resource = undefined;
+    right = { allowed: false, reason: "no_grant" };
+  }
   await context.emit("operation.authorization_checked", "after", {
     ...(definition.action === null ? {} : { action: definition.action }),
     status: right.allowed ? "success" : "denied",
