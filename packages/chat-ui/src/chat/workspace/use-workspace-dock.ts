@@ -32,6 +32,21 @@ interface DockMemory {
   trying?: DockTry;
 }
 
+/** The conversation the dock held last. */
+interface KeptConversation {
+  conversationId: string;
+  /** The workspace it was opened in, until its thread says where it belongs. */
+  workspaceId: string | undefined;
+  /** Its thread said so: only then is it kept in the browser. */
+  confirmed: boolean;
+}
+
+/** The conversation this browser kept, which was confirmed as it was stored. */
+function lastInBrowser(): KeptConversation | undefined {
+  const last = readLastDockConversation();
+  return last && { ...last, confirmed: true };
+}
+
 const FRESH_DOCK: DockMemory = { emptyOpen: false, inFront: true };
 
 /** The chat dock of the shell, as the address and the shell's memory say it. */
@@ -111,7 +126,30 @@ export function useWorkspaceDock({
   dock: WorkspaceDock;
   showRoute(route: WorkspaceRoute, options?: WorkspaceRouteChangeOptions): void;
 } {
-  const addressChat = addressDockConversation({ route, chat });
+  // Where the thread loaded last belongs, also once it left the screen again.
+  const [placed, setPlaced] = useState(loaded);
+  if (
+    loaded !== undefined &&
+    (placed?.conversationId !== loaded.conversationId || placed.workspaceId !== loaded.workspaceId)
+  ) {
+    setPlaced(loaded);
+  }
+  const namedChat = addressDockConversation({ route, chat });
+  const { workspaceId } = stay;
+  const [kept, setKept] = useState<KeptConversation | undefined>(() =>
+    namedChat === undefined
+      ? lastInBrowser()
+      : { conversationId: namedChat, workspaceId, confirmed: false }
+  );
+  /** Beside a business page, a conversation of another workspace is not the dock's. */
+  const staysOut = (conversationId: string | undefined): boolean => {
+    if (conversationId === undefined || route.kind !== "business-page") return false;
+    const place = [placed, kept?.confirmed ? kept : undefined].find(
+      (known) => known?.conversationId === conversationId
+    );
+    return place !== undefined && place.workspaceId !== route.collaborationWorkspaceId;
+  };
+  const addressChat = staysOut(namedChat) ? undefined : namedChat;
   const onChatRoute = isChatWorkspaceRoute(route);
   const addressRef = useRef<WorkspaceAddress>({ route, chat: addressChat });
   const page = workspaceRoutePath(route);
@@ -119,29 +157,24 @@ export function useWorkspaceDock({
     addressRef.current = { route, chat: addressChat };
   }, [addressChat, route]);
   const [memory, setMemory] = useState<DockMemory>(FRESH_DOCK);
-  // The conversation the dock held last, kept in the browser so "Chat" finds it after a reload.
-  // Its workspace is the one it was opened in until its thread says otherwise.
-  const { workspaceId } = stay;
-  const conversationHere = (conversationId: string) =>
-    loaded?.conversationId === conversationId ? loaded : { conversationId, workspaceId };
-  const [kept, setKept] = useState<Partial<DockConversation> | undefined>(() =>
-    addressChat === undefined ? readLastDockConversation() : conversationHere(addressChat)
-  );
   // A conversation the address brings into the dock becomes the one kept; one forgotten while
   // the address still names it stays forgotten.
   const [seenChat, setSeenChat] = useState(addressChat);
   if (seenChat !== addressChat) {
     setSeenChat(addressChat);
-    if (addressChat !== undefined) setKept(conversationHere(addressChat));
+    if (addressChat !== undefined && addressChat !== kept?.conversationId) {
+      setKept({ conversationId: addressChat, workspaceId, confirmed: false });
+    }
   } else if (
-    loaded !== undefined &&
-    kept?.conversationId === loaded.conversationId &&
-    kept.workspaceId !== loaded.workspaceId
+    placed !== undefined &&
+    kept?.conversationId === placed.conversationId &&
+    (!kept.confirmed || kept.workspaceId !== placed.workspaceId)
   ) {
-    setKept(loaded);
+    setKept(staysOut(placed.conversationId) ? lastInBrowser() : { ...placed, confirmed: true });
   }
+  // Kept in the browser, so "Chat" finds it after a reload.
   useEffect(() => {
-    if (kept?.conversationId !== undefined && kept.workspaceId !== undefined) {
+    if (kept?.confirmed && kept.workspaceId !== undefined) {
       storeLastDockConversation({
         conversationId: kept.conversationId,
         workspaceId: kept.workspaceId
@@ -167,17 +200,17 @@ export function useWorkspaceDock({
   }
 
   // The conversations whose workspace is known, for `go`, which stays the same function.
-  const placesRef = useRef({ loaded, kept, workspaceId });
+  const placesRef = useRef({ placed, kept, workspaceId });
   useLayoutEffect(() => {
-    placesRef.current = { loaded, kept, workspaceId };
-  }, [kept, loaded, workspaceId]);
+    placesRef.current = { placed, kept, workspaceId };
+  }, [kept, placed, workspaceId]);
 
   const go = useCallback(
     (target: WorkspaceRoute, nextChat: string | undefined, options?: { replace?: boolean }) => {
       // However a business page is opened, a conversation of another workspace stays behind.
       const places = placesRef.current;
       const chatWorkspaceId =
-        [places.loaded, places.kept].find((known) => known?.conversationId === nextChat)
+        [places.placed, places.kept].find((known) => known?.conversationId === nextChat)
           ?.workspaceId ?? places.workspaceId;
       const staysBehind =
         target.kind === "business-page" &&
@@ -276,7 +309,7 @@ export function useWorkspaceDock({
     );
   }, []);
 
-  const closedInTab = memory.closed;
+  const closedInTab = staysOut(memory.closed) ? undefined : memory.closed;
   const keptElsewhere =
     kept?.workspaceId !== undefined &&
     workspaceId !== undefined &&
@@ -333,15 +366,22 @@ export function useWorkspaceDock({
   const lastingReopen = useMemo(() => stay.during(reopen), [reopen, stay]);
   const lastingShowTry = useMemo(() => stay.during(showTry), [showTry, stay]);
 
+  // It opens empty in place of a conversation that stays out, as for one the person may not read.
+  const { show: showLasting } = lasting;
+  const leavesAddress = namedChat !== undefined && addressChat === undefined;
+  useEffect(() => {
+    if (leavesAddress) showLasting(undefined, { replace: true });
+  }, [leavesAddress, showLasting]);
+
   const trying = tryOnPage(memory.trying, page);
   useLayoutEffect(() => {
     tryingRef.current = trying;
   }, [trying]);
   const dock = useMemo<WorkspaceDock>(
     () => ({
-      conversationId: trying ? trying.conversationId : (addressChat ?? memory.closed),
+      conversationId: trying ? trying.conversationId : (addressChat ?? closedInTab),
       tab: trying ? "try" : "build",
-      buildConversationId: addressChat ?? memory.closed,
+      buildConversationId: addressChat ?? closedInTab,
       tryAgent: trying?.agent,
       open: trying !== undefined || addressChat !== undefined || memory.emptyOpen,
       last: closedConversation,
@@ -356,6 +396,7 @@ export function useWorkspaceDock({
     [
       addressChat,
       closedConversation,
+      closedInTab,
       lasting,
       lastingReopen,
       lastingShowTry,
