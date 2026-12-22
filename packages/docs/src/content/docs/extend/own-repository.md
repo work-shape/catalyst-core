@@ -207,14 +207,20 @@ The server reads these from the environment, and from `.env` beside `package.jso
 | --- | --- |
 | `DATABASE_URL` | The PostgreSQL database of the instance. |
 | `BETTER_AUTH_SECRET` | Signs the sessions of people. At least 32 random characters. |
-| `ADMIN_PASSWORD` | The first password of the seeded person. The config chooses the name with `passwordEnvName`. The server needs it at every start. |
-| `CHAT_UI_ORIGIN` | The address people open, exactly as in the browser, such as `http://127.0.0.1:5310`. Sign-in from any other address is refused. |
+| `ADMIN_PASSWORD` | The password of the seeded person. The config chooses the name with `passwordEnvName`. The server needs it at every start and [sets it again each time](#seeded-people). |
+| `CHAT_UI_ORIGIN` | The address people open, exactly as in the browser, such as `http://127.0.0.1:5310`. Sign-in from any other address is refused. With `environment: development`, `127.0.0.1` and `localhost` count as the same address. |
 | `PORT`, `HOST` | Where the API listens. `4100` and `127.0.0.1` unless set. |
 | `BETTER_AUTH_URL` | The public address of the sign-in, ending in `/api/auth`. Needed only where the API is not reached at `127.0.0.1`. |
 | `SERVICE_ACCESS_TOKEN_SECRET` | Needed only for API keys and the CLI. At least 32 random characters. |
 | `CHAT_SESSION_TOKEN_SECRET`, `CHAT_SERVER_CREDENTIAL` | Needed only where [another application embeds the chat](/operate/auth-and-embedding/). |
 
 Vite does not read `.env` for its own config. Where you set `PORT`, set it for Vite too.
+
+### Seeded people
+
+`seedUsers` is not only for the first start. Every start of the server, and every run of `src/migrate.ts`, sets the password, the name and the roles of each person listed there to what the config and the environment say. A password or a role that was changed in the interface is lost at the next start.
+
+A person who should keep their own password must not stay in `seedUsers`. Remove their entry after the first start and start the server again. Their account, password and roles stay. From then on they can change the password under **Settings > Security**, and it is kept.
 
 ## The module
 
