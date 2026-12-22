@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import type { OPERATION_CHANGE_CLASSES } from "@work-shape/catalyst-asset-schemas";
 import type { ConfigAssetStore } from "./config-assets";
 import type { ConnectionsStore } from "./connections";
@@ -26,6 +26,8 @@ import type { OperationRunUsage, OperationTarget } from "./operation-runs";
 import type { AccessResource, ActorAccess } from "./permissions";
 import type { ToolHandlerResult } from "./tool-execution";
 import { WORKFLOW_OPERATION_PREFIX } from "./workflows";
+
+const jsonSchema = z.record(z.string(), z.json());
 
 /**
  * How an operation whose work outlives its call ends (`completion` of the definition). The
@@ -379,6 +381,24 @@ interface OperationDefinitionBase<Input, Output> {
    * their prefix without it.
    */
   workflowStep?: true;
+  /** Direct calls from first-party pages and personal keys. A custom right must also
+   * say who can discover the name before there is any record input to authorize. */
+  moduleCall?: {
+    visible?(
+      context: Pick<OperationAuthorizeContext, "actor" | "access" | "workspaceId">
+    ): boolean | Promise<boolean>;
+  } & (
+    | { scope: "instance" }
+    | {
+        scope: "workspace";
+        /** Look up the actual owner. Return undefined for a missing record. For creation,
+         * return the workspace where the new record will be written. */
+        workspaceOf(
+          input: Input,
+          workspaceId: CollaborationWorkspaceId
+        ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
+      }
+  );
   /** The release's own policy value. Without one the instance default of the effect applies. */
   defaultPolicy?: PolicyValue;
   /**
@@ -706,7 +726,32 @@ export function createOperationRegistry(): OperationRegistry {
       assertOperationChecksRights(definition);
       assertOperationRecordingMark(definition);
       assertSecretOperationIsNotHeld(definition);
-      registered.set(definition.name, definition);
+      if (definition.moduleCall) {
+        const { moduleCall } = definition;
+        if (
+          !definition.module ||
+          !definition.title?.trim() ||
+          !definition.description?.trim() ||
+          (definition.action === null && !moduleCall.visible) ||
+          (moduleCall.scope !== "instance" &&
+            (moduleCall.scope !== "workspace" || !moduleCall.workspaceOf))
+        ) {
+          throw new AppError(
+            "VALIDATION_FAILED",
+            `Incomplete module call definition for '${definition.name}'`
+          );
+        }
+        // Do not substitute an unconstrained schema for an unrepresentable type.
+        registered.set(definition.name, {
+          ...definition,
+          inputJsonSchema: jsonSchema.parse(
+            definition.inputJsonSchema ?? z.toJSONSchema(definition.inputSchema, { io: "input" })
+          ),
+          outputJsonSchema: jsonSchema.parse(
+            definition.outputJsonSchema ?? z.toJSONSchema(definition.outputSchema)
+          )
+        });
+      } else registered.set(definition.name, definition);
     },
     addSource(source) {
       sources.push(source);

@@ -314,11 +314,17 @@ describe("personal API key model", () => {
   });
 
   it("sends account.manage only over the whole account and collaboration_workspace.manage at most narrowed to a workspace", () => {
-    const actions = ["agent.read", "account.manage", "collaboration_workspace.manage"];
+    const actions = [
+      "agent.read",
+      "account.manage",
+      "collaboration_workspace.manage",
+      "module_operation.call"
+    ];
     expect(buildPersonalKeyScopes(actions, { workspaceId: "", assetName: "" })).toEqual(actions);
     expect(buildPersonalKeyScopes(actions, { workspaceId: "ws-tax", assetName: "" })).toEqual([
       "agent.read:ws-tax",
-      "collaboration_workspace.manage:ws-tax"
+      "collaboration_workspace.manage:ws-tax",
+      "module_operation.call:ws-tax"
     ]);
     expect(
       buildPersonalKeyScopes(actions, { workspaceId: "ws-tax", assetName: "vat-helper" })
@@ -588,6 +594,9 @@ describe("You > API keys, for a person and an admin alike", () => {
       await act(async () => {
         buttonNamed("New key").click();
       });
+      expect(scopeBox(document, "Business module functions").getAttribute("aria-checked")).toBe(
+        "false"
+      );
       await type("laptop");
       await act(async () => {
         required(document.querySelector<HTMLElement>('dialog [role="checkbox"]')).click();
@@ -782,7 +791,7 @@ describe("You > API keys, for a person and an admin alike", () => {
   // Replaces e2e/personal-api-keys.spec.ts "a CLI's connect code starts with no scope ticked
   // and gets exactly the scopes ticked": it starts with every right offered but deleting, None
   // unticks them and Select all ticks every one, deleting too.
-  it("a CLI's connect code starts with every right offered but deleting ticked and confirms exactly the scopes ticked", async () => {
+  it("a connect code leaves deletes and business module functions unchecked and sends the chosen scopes", async () => {
     const confirmed: ConfirmConnectCodeRequest[] = [];
     const mounted = await mountPage(
       settingsPageContext(createApiClient({ baseUrl: SETTINGS_INSTANCE_URL, fetchImpl: fetch })),
@@ -796,6 +805,7 @@ describe("You > API keys, for a person and an admin alike", () => {
         },
         offer: {
           ...cliOffer,
+          moduleOperationActions: ["module_operation.call"],
           everywhere: { actions: personalKeyActionOffer(platformContext()), useActions: [] }
         },
         pending: false,
@@ -807,11 +817,11 @@ describe("You > API keys, for a person and an admin alike", () => {
     try {
       const boxes = () => [...mounted.container.querySelectorAll('[role="checkbox"]')];
       const ticked = () => boxes().filter((box) => box.getAttribute("aria-checked") === "true");
-      const deletes = ["Delete agents", "Delete skills"];
-      for (const label of deletes) {
+      const unchecked = ["Delete agents", "Delete skills", "Business module functions"];
+      for (const label of unchecked) {
         expect(scopeBox(mounted.container, label).getAttribute("aria-checked")).toBe("false");
       }
-      expect(ticked().length).toBe(boxes().length - deletes.length);
+      expect(ticked().length).toBe(boxes().length - unchecked.length);
       expect(buttonNamed("Select all", mounted.container).disabled).toBe(false);
       await act(async () => {
         buttonNamed("None", mounted.container).click();
@@ -821,18 +831,24 @@ describe("You > API keys, for a person and an admin alike", () => {
       await act(async () => {
         buttonNamed("Select all", mounted.container).click();
       });
-      expect(ticked().length).toBe(boxes().length);
+      expect(ticked().length).toBe(boxes().length - 1);
+      expect(
+        scopeBox(mounted.container, "Business module functions").getAttribute("aria-checked")
+      ).toBe("false");
       await act(async () => {
         buttonNamed("None", mounted.container).click();
       });
       await chooseScopes(mounted.container);
+      await act(async () => {
+        scopeBox(mounted.container, "Business module functions").click();
+      });
       await act(async () => {
         required(
           mounted.container.querySelector<HTMLButtonElement>('button[type="submit"]')
         ).click();
       });
       expect(confirmed).toEqual([
-        expect.objectContaining({ scopes: ["agent.write", "skill.write"] })
+        expect.objectContaining({ scopes: ["agent.write", "skill.write", "module_operation.call"] })
       ]);
     } finally {
       await mounted.unmount();

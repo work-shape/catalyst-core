@@ -11,6 +11,25 @@ A tool that only hands the agent's finished result to the panel beside the chat 
 
 For larger reusable behavior, author a capability package with `@work-shape/catalyst-capability-sdk`. Capabilities can contribute tools, attachment handlers, managed object readers, and lifecycle cleanup while consuming platform-owned services such as the datasource registry and Managed Object Access.
 
+## Business module functions
+
+To offer an Operation to your pages and personal keys, list its name in the enabled business module’s `operations`. The same capability must contribute the definition with its `module`, title, description and input and output schemas. Set `moduleCall: { scope: "instance" }` or use `scope: "workspace"` with `workspaceOf(input, workspaceId)`. Look up the record’s actual workspace in the module store. Return `undefined` for a missing record.
+
+For a custom `authorize` rule, also provide `moduleCall.visible({ actor, access, workspaceId })` to decide who can see the name before any input is parsed. Keep record checks in `authorize`. A named action still requires that right.
+
+For a single write, call the Operation directly with the page session.
+
+```ts
+const { operations } = await client.operations.list_module({ query: { module: "orders", workspaceId } });
+const result = await client.operations.call_module({
+  body: { name: "orders.save", workspaceId, input: { id } },
+  idempotencyKey
+});
+if (result.status !== "done") showRun(result.run);
+```
+
+Keep ordinary reads and handlers that combine several calls on authenticated module routes.
+
 ## Authenticated module routes
 
 Share a contract with the page. Keep the handler in the capability. For example, a capability

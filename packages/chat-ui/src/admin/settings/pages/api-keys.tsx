@@ -44,6 +44,7 @@ import {
   personalKeyConversationOffer,
   personalKeyHeldActionOffer,
   personalKeyInstanceOffer,
+  personalKeyModuleOperationOffer,
   personalKeyRequest,
   personalKeyUseOffer,
   personalKeyWorkspaceOffer,
@@ -69,6 +70,8 @@ interface KeyOffer {
   accountActions: string[];
   /** The conversations of a key (RUN-OUT), offered to everyone and never ticked in advance. */
   conversationActions?: string[];
+  /** The functions of business modules, offered to everyone and never ticked in advance. */
+  moduleOperationActions?: string[];
   /**
    * The workspaces whose own assets the person holds a right on, each with what they hold
    * there: a key can be limited to one.
@@ -98,6 +101,7 @@ export function ApiKeysPage() {
     instanceActions: personalKeyInstanceOffer(context),
     accountActions: personalKeyAccountOffer(context),
     conversationActions: personalKeyConversationOffer(context),
+    moduleOperationActions: personalKeyModuleOperationOffer(context),
     workspaces: personalKeyWorkspaceOffer(context),
     settled: !contextQuery.isPending
   };
@@ -229,6 +233,7 @@ function NewKeyDialog({
           instanceActions={offer.instanceActions}
           accountActions={offer.accountActions}
           conversationActions={offer.conversationActions ?? []}
+          moduleOperationActions={offer.moduleOperationActions ?? []}
           workspaces={offer.workspaces}
           onChange={(next) => {
             setDraft(next);
@@ -402,8 +407,9 @@ export function ConnectCodeConfirm({
         everywhere={offer.everywhere}
         // The key a connect code makes (`catalyst setup`, `catalyst login`) never carries the
         // instance level or the account and workspaces level: they are ticked on a key issued
-        // above, by hand.
+        // above, by hand. The functions of business modules are offered here too, unticked.
         instanceActions={[]}
+        moduleOperationActions={offer.moduleOperationActions ?? []}
         workspaces={offer.workspaces}
         onChange={(next) => {
           setDraft(next);

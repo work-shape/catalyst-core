@@ -25,6 +25,9 @@ import {
   hasAuthScope,
   isAppError,
   type OperationDefinition,
+  personalApiKeyIdOf,
+  personalApiKeyNamesAction,
+  PERSONAL_API_KEY_MODULE_OPERATION_ACTION,
   callerPresence,
   isAuthenticatedServicePrincipal,
   isPersonInOwnSession,
@@ -52,6 +55,10 @@ import {
   type StorePage,
   type RuntimeCallContext
 } from "@work-shape/catalyst-core";
+import {
+  visibleModuleOperations,
+  hiddenModuleOperation
+} from "@work-shape/catalyst-tool-execution";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
@@ -194,6 +201,7 @@ export interface ResourceOperationTarget {
   /** The name the registry resolves, such as `data_store.<id>.query`. */
   operation: string;
   input: unknown;
+  workspaceId?: string;
   /**
    * Set where the route tries the operation as a draft would call it (ADR-0031). The answer is
    * then `{ target, output }`; see `draft` of `OperationFace.answer`.
@@ -208,28 +216,24 @@ export interface ResourceOperationTarget {
  * its right, its policy, its run and its audit events carry that name, the same as a call of
  * an agent or of a Workflow step. The descriptor's id is in no policy and in no audit event.
  */
-export interface ResourceOperationBinding<Op extends Operation> {
+export type ResourceOperationBinding<Op extends Operation> = {
   /**
    * For a multipart descriptor `upload` is the received file. The input names it by its
    * checksum and size, so that a key reused for other bytes is refused as a reused key.
    */
   target(input: OperationInput<Op>, upload?: OperationUpload): ResourceOperationTarget;
-  /**
-   * The right of the kind that the verb asks for, such as `data_store.read`. It is asked on
-   * the instance where the resource has no such operation, and for nothing else: a caller
-   * without it is refused as for a resource that exists, so the answer tells nobody which
-   * ids exist. The call of a resource that exists is judged by the resource's operation.
-   */
-  right: string;
-  /** What a caller who holds the right reads when the resource has no such operation. */
-  notFound: string;
   bodyLimitBytes?: number;
   /**
    * For a multipart descriptor: the most bytes its one file may have. A larger file reaches
    * the operation cut after one byte more, and the operation refuses it as too large.
    */
   uploadLimitBytes?: number;
-}
+} & ResourceAdmission;
+
+type ResourceAdmission =
+  | { moduleCall: true }
+  // A missing resource is disclosed only to a caller holding the kind-level right.
+  | { moduleCall?: never; right: string; notFound: string };
 
 /**
  * What the handler of a public operation that reads its body as it was sent is handed: a
@@ -500,6 +504,25 @@ export function createRoute(
     if (routeOptions?.moduleRoute && (!caller.user || !isPersonInOwnSession(caller.user))) {
       throw new AppError("FORBIDDEN", "Module pages require a personal session");
     }
+    if (operation.personalKeyScope === "module_operations:call" && caller.identity) {
+      const presence = callerPresence(caller.identity);
+      if (presence !== "person" && presence !== "personal_key")
+        throw new AppError("FORBIDDEN", "Use a personal session or personal API key");
+      if (
+        presence === "personal_key" &&
+        (!personalApiKeyNamesAction(
+          caller.user?.keyScopes ?? [],
+          PERSONAL_API_KEY_MODULE_OPERATION_ACTION
+        ) ||
+          !personalApiKeyIdOf(caller.identity) ||
+          !hasAuthScope(caller.identity, operation.personalKeyScope))
+      ) {
+        throw new AppError("FORBIDDEN", "This key cannot call business module functions.", {
+          action: PERSONAL_API_KEY_MODULE_OPERATION_ACTION,
+          reason: "outside_key_scope"
+        });
+      }
+    }
     if (caller.identity && operation.scope) {
       await requireOperationScope(options, caller.identity, operation);
     }
@@ -619,10 +642,8 @@ export function createRoute(
   ): void;
   function registerResourceOperation(
     operation: Operation,
-    binding: {
+    binding: ResourceAdmission & {
       target(input: Record<string, unknown>, upload?: OperationUpload): ResourceOperationTarget;
-      right: string;
-      notFound: string;
       bodyLimitBytes?: number;
       uploadLimitBytes?: number;
     }
@@ -670,11 +691,43 @@ export function createRoute(
             },
             staged?.upload
           );
-          const resolved = await face.registry.resolve(target.operation);
-          if (resolved) requireAdmittedAsTheRoute(operation, resolved);
-          // An id that has no such operation takes the same path as one that has: the call
-          // runs under the same name and the right is asked there, so a caller without it
-          // gets the same refusal, with the same recorded run, whichever id it names.
+          let effect;
+          let moduleCall;
+          let absent;
+          if (binding.moduleCall) {
+            if (!caller.user) throw hiddenModuleOperation();
+            const workspaceId =
+              target.workspaceId === undefined
+                ? undefined
+                : asCollaborationWorkspaceId(target.workspaceId);
+            const [visible] = await visibleModuleOperations(
+              options.operationCalls.deps,
+              caller.user,
+              {
+                name: target.operation,
+                workspaceId
+              }
+            );
+            if (!visible) throw hiddenModuleOperation();
+            effect = visible.effect;
+            const moduleCallBinding = createHash("sha256")
+              .update(
+                JSON.stringify([
+                  caller.user.id,
+                  personalApiKeyIdOf(caller.user),
+                  caller.user.sessionId,
+                  workspaceId
+                ])
+              )
+              .digest("hex");
+            moduleCall = { moduleCallBinding, workspaceId };
+          } else {
+            const resolved = await face.registry.resolve(target.operation);
+            if (resolved) requireAdmittedAsTheRoute(operation, resolved);
+            // A missing resource is judged by the kind-level right under the same name.
+            else absent = { right: binding.right, notFound: binding.notFound };
+            effect = resolved?.effect;
+          }
           return await face.answer(
             operation,
             {
@@ -684,11 +737,12 @@ export function createRoute(
               input: target.input,
               idempotencyKey: readIdempotencyKey(request),
               locale: resolveRequestLocale(options, request),
-              effect: resolved?.effect,
+              effect,
+              moduleCall,
+              absent,
               runs: target.operation,
               ...(staged ? { upload: staged.upload } : {}),
-              ...(target.draft ? { draft: target.draft } : {}),
-              ...(resolved ? {} : { absent: { right: binding.right, notFound: binding.notFound } })
+              ...(target.draft ? { draft: target.draft } : {})
             },
             reply
           );

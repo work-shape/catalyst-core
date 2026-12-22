@@ -161,6 +161,7 @@ import type { KnowledgeWorkerPlacement } from "./knowledge";
 import { createJobWorker } from "./job-worker";
 import { createPlatformTools } from "./conversation-offer";
 import { PLATFORM_INSTRUCTIONS, agentListableToolNames } from "./platform-orientation";
+import { moduleOperationNames } from "./module-operations";
 import { assembleModules, endResolveOnlyRun, resolveInstanceModules } from "./modules";
 import { runsAgentStepsInBoxes } from "./sandbox-memory";
 import { workflowAgentStep } from "./workflow-agent-actor";
@@ -553,9 +554,11 @@ export async function createClientInstanceExecutionAssembly(
       }
     }
   });
+  let exposed: ReadonlySet<string>;
   try {
     assertGuardrailsCheck(modules, capabilities, capabilityContributions);
     assertModuleContributions(capabilities, capabilityContributions);
+    exposed = moduleOperationNames(modules, capabilities, capabilityContributions);
   } catch (error) {
     await closeCapabilityContributions(capabilityContributions);
     await store.close?.();
@@ -970,6 +973,7 @@ export async function createClientInstanceExecutionAssembly(
   for (const contribution of capabilityContributions)
     for (const operation of contribution.operations ?? [])
       operationCalls.registry.register(operation);
+  operationCalls.deps.moduleOperations = exposed;
   const filesObjects =
     config.infrastructure.objectStorage.files === undefined
       ? undefined

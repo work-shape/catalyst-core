@@ -21,7 +21,7 @@ import {
 const createdAt = "2026-06-27T00:00:00.000Z";
 
 describe("api operation catalog", () => {
-  it("declares personal-key scopes only for own calls and requests, the read-only infrastructure check, the read-only instance level, the use levels of rows and starts, the account and workspaces level, and a key's chats", () => {
+  it("declares personal-key scopes only for own calls and requests, the read-only infrastructure check, the read-only instance level, the use levels of rows and starts, the account and workspaces level, a key's chats and business module functions", () => {
     const alternatives = Object.values(apiOperations).flatMap((operation) =>
       "personalKeyScope" in operation ? [[operation.id, operation.personalKeyScope]] : []
     );
@@ -73,6 +73,8 @@ describe("api operation catalog", () => {
       ["usage.breakdown.get", "instance:inspect"],
       ["instance.jobs.summary", "instance:inspect"],
       ["instance.jobs.list", "instance:inspect"],
+      ["operations.list_module", "module_operations:call"],
+      ["operations.call_module", "module_operations:call"],
       ["operations.get_run", "me:read"],
       ["operations.list_runs", "instance:inspect"],
       ["workflows.start", "workflow_runs:use"],

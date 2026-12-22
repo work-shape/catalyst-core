@@ -54,6 +54,7 @@ import {
   operationWorkspace
 } from "./operation-policy-call";
 import { recordedResult } from "./operation-recorded-result";
+import { hiddenModuleOperation, moduleOutput, moduleResource } from "./module-calls";
 import { hashInput } from "./input-hash";
 import { z } from "zod";
 
@@ -162,8 +163,9 @@ export async function runOperation(
   const idempotencyKey = readIdempotencyKey(call, definition);
   const declared = definition.resource(input);
   // A self-checked write may create the asset: its declared scope governs creation guardrails.
-  const resolved =
-    definition.action === null && definition.effect === "changing"
+  const resolved = call.moduleCallBinding
+    ? await moduleResource(call, declared, deps)
+    : definition.action === null && definition.effect === "changing"
       ? { resource: declared }
       : await deps.resolveResource(declared);
   const { resource } = resolved;
@@ -172,11 +174,16 @@ export async function runOperation(
   const frozen: OperationCall = {
     ...call,
     input,
-    workspaceId: operationWorkspace(call, resource) ?? runtime.fallbackWorkspaceId
+    workspaceId: call.moduleCallBinding
+      ? call.workspaceId
+      : (operationWorkspace(call, resource) ?? runtime.fallbackWorkspaceId)
   };
   // The hash is kept and shown with the run, so it is never taken over a secret of the input.
   const withoutSecrets = definition.inputWithoutSecrets?.(input);
-  const inputHash = hashInput(withoutSecrets === undefined ? input : withoutSecrets);
+  const inputHash = hashInput(
+    withoutSecrets === undefined ? input : withoutSecrets,
+    call.moduleCallBinding
+  );
   if (withoutSecrets !== undefined && !definition.secret) {
     // This call's input holds a secret. A held call would keep it, so the call is one that
     // never waits and keeps no answer, like an operation whose answer is the secret.
@@ -198,19 +205,15 @@ export async function runOperation(
       return replay(held, definition, actor, inputHash, secretInput, deps);
     }
   }
-  const target = await decideTarget({
-    call,
-    definition,
-    deps,
-    admitted: async () =>
-      surface.allowed &&
-      (
-        await authorizeRights(
-          { definition, call: frozen, ...resolved, runtime },
-          await rightsOf(frozen, deps)
-        )
-      ).allowed
-  });
+  const admitted = async () =>
+    surface.allowed &&
+    (
+      await authorizeRights(
+        { definition, call: frozen, ...resolved, runtime },
+        await rightsOf(frozen, deps)
+      )
+    ).allowed;
+  const target = await decideTarget({ call, definition, deps, admitted });
   // A dry run holds no key: it would only ever answer a simulation again, and the same key
   // stays free for the live call (ADR-0031). A call sent to a test target holds the key apart
   // from a live call's: a live call under the same key is carried out live, never answered
@@ -304,12 +307,15 @@ export async function runOperation(
       actor,
       idempotencyKey: heldKey
     });
+    // A direct module call must still have access to the record before even a
+    // conflict or a stored answer can reveal it. Other callers keep their replay rule.
+    if (held && call.moduleCallBinding && !(await admitted())) throw hiddenModuleOperation();
     // A run that may be run again is taken by the next `create`; a run that is gone frees the
     // key. Every other run answers again what it answered, to the actor that holds its key and
     // without asking for the right again: the actor had it when the call ran, and a refusal
     // now would hide an outcome that happened and invite the same change under a new key.
     if (held && !runsAgain(held, definition)) {
-      return replay(held, definition, actor, inputHash, secretInput, deps);
+      return replay(held, definition, actor, inputHash, secretInput, deps, call.moduleCallBinding);
     }
     if (held && !sameCall(held, definition, actor, inputHash)) {
       throw keyReused();
@@ -482,7 +488,8 @@ async function replay(
   inputHash: string,
   /** The call's input held a secret, so no answer was kept whatever the answer was. */
   secretInput: boolean,
-  deps: RunOperationDeps
+  deps: RunOperationDeps,
+  moduleCallBinding?: string
 ): Promise<OperationOutcome> {
   if (!sameCall(held, definition, actor, inputHash)) throw keyReused();
   let run = held;
@@ -491,11 +498,19 @@ async function replay(
       clientInstanceId: deps.clientInstanceId,
       id: held.resultRef.slice("operation_run:".length)
     });
-    if (!joined || joined.operation !== definition.name)
+    if (
+      !joined ||
+      joined.operation !== definition.name ||
+      (moduleCallBinding && joined.inputHash !== inputHash)
+    )
       throw new AppError("INTERNAL", "The joined operation run is unavailable");
     run = joined;
   }
-  return { result: recordedResult(run, definition, secretInput), run, replayed: true };
+  const result = recordedResult(run, definition, secretInput);
+  // Only an async worker stores a result outside executeAdmitted's output validation.
+  if (moduleCallBinding && definition.completion && result.status === "done")
+    result.output = await moduleOutput(definition, result.output);
+  return { result, run, replayed: true };
 }
 
 async function admitAndExecute(

@@ -35,7 +35,7 @@ import type { ChatServerOptions, OperationCalls, ResolvedChatServerOptions } fro
 import { resolveOperationResource } from "./operation-resource";
 import { readAlwaysAllowLocks, readCentralPolicySettings } from "./central-policy";
 import { createAuditingEventEmitter } from "./event-emitter";
-import { worksInWorkspace } from "../workspaces/workspace-access";
+import { requireWorkspaceAccess, worksInWorkspace } from "../workspaces/workspace-access";
 import { readsChatFromOutside } from "../conversations/conversation-access";
 import {
   agentUseRefusal,
@@ -233,6 +233,9 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
       modules: options.modules
     }),
     resolveResource: (resource) => resolveOperationResource(options, resource),
+    async requireModuleWorkspace(actor, workspaceId) {
+      await requireWorkspaceAccess(options, actor, workspaceId);
+    },
     runs: options.stores.operationRuns,
     authorizer: options.authorizer,
     events:

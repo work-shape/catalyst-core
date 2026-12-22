@@ -174,3 +174,4 @@ export { SKILL_FOLDER_CACHE_DIRECTORY, SkillFolderCache } from "./skill-folder-c
 export { createWorkspaceFileAccess } from "./workspace-file-access";
 export { createGeneralFeedbackTool, GENERAL_FEEDBACK_TOOL_NAME } from "./feedback-tool";
 export { EVERY_AGENT_TOOL_NAMES } from "./every-agent-tools";
+export { visibleModuleOperations, hiddenModuleOperation } from "./module-calls";

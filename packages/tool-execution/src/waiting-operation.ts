@@ -31,6 +31,7 @@ import {
   type RunOperationDeps
 } from "./operation-execution";
 import { approvedByCaller, resolveGuardedPolicy } from "./operation-policy-call";
+import { moduleResource, visibleModuleOperations } from "./module-calls";
 import { hashInput } from "./input-hash";
 import { OperationNotBegunError } from "./operation-call";
 
@@ -484,7 +485,7 @@ async function admitAgain(
   // The input was validated when the call was made and is not read through the schema again:
   // a schema that changes what it reads would refuse its own output. The hash says that what
   // is executed is what was asked for.
-  if (hashInput(waiting.call.input) !== run.inputHash) {
+  if (hashInput(waiting.call.input, call.moduleCallBinding) !== run.inputHash) {
     const error = {
       code: "VALIDATION_FAILED",
       message: "The input of this call is no longer valid"
@@ -516,7 +517,18 @@ async function admitAgain(
   // person may ask to join a workspace without being its member. Membership is asked here
   // where the workspace is only where the call was made: for an agent's call, and for an
   // operation whose right is a named action.
-  const membershipIsTheRule = definition.action !== null || call.origin.kind === "agent";
+  if (
+    call.moduleCallBinding &&
+    !(
+      await visibleModuleOperations(deps, call.actor, {
+        name: call.operation,
+        workspaceId: call.workspaceId
+      })
+    ).length
+  )
+    return refuse({ kind: "forbidden", reason: "no_grant" });
+  const membershipIsTheRule =
+    !call.moduleCallBinding && (definition.action !== null || call.origin.kind === "agent");
   if (
     membershipIsTheRule &&
     call.workspaceId !== undefined &&
@@ -662,9 +674,11 @@ async function waitingContext(
     run,
     definition,
     call,
-    ...(definition.action === null
-      ? { resource: definition.resource(call.input) }
-      : await deps.resolveResource(definition.resource(call.input))),
+    ...(call.moduleCallBinding
+      ? await moduleResource(call, definition.resource(call.input), deps)
+      : definition.action === null
+        ? { resource: definition.resource(call.input) }
+        : await deps.resolveResource(definition.resource(call.input))),
     deps,
     // The call is executed later and elsewhere than it was made: nothing of the live call is
     // left but, for a call an Agent Run's worker executes, that run's hold and language. Its
