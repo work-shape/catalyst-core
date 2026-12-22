@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StartConversationRunResponse } from "@work-shape/catalyst-api-client";
 import {
-  createNewConversationKeys,
+  firstMessageToSend,
   ProductConversationRunTransport,
   startProductConversationRun
 } from "./support/chat-ui";
@@ -262,24 +262,29 @@ describe("chat UI product run transport", () => {
     };
     let clock = 0;
     let minted = 0;
-    const keys = createNewConversationKeys({
-      createKey: () => `idem-${++minted}`,
-      now: () => clock
-    });
+    // What the draft holds of the send before.
+    let sent: ReturnType<typeof firstMessageToSend> | undefined;
+    const answered = () => (sent = sent && { ...sent, answeredAt: clock });
     const draft = { collaborationWorkspaceId: "cw_test", text: "Plan the launch" };
-    const send = (text: string) =>
-      startProductConversationRun({
+    const send = (text: string) => {
+      sent = firstMessageToSend(
+        sent,
+        { ...draft, text },
+        { createKey: () => `idem-${++minted}`, now: () => clock }
+      );
+      return startProductConversationRun({
         client,
         collaborationWorkspaceId: "cw_test",
-        idempotencyKey: keys.keyFor({ ...draft, text }),
+        idempotencyKey: sent.key,
         locale: "en",
         text
       });
+    };
 
     // A click and an Enter, a send again after an answer that never arrived, or one from a pane
     // mounted again: the same draft goes twice.
     const first = await send("Plan the launch");
-    keys.answered("idem-1");
+    answered();
     clock += 1_000;
     const repeat = await send("Plan the launch ");
 
@@ -290,7 +295,7 @@ describe("chat UI product run transport", () => {
     expect((await send("Plan the review")).conversation.id).toBe("conv_2");
     clock += 60_000;
     expect((await send("Plan the review")).conversation.id).toBe("conv_2");
-    keys.answered("idem-2");
+    answered();
     clock += 60_000;
     expect((await send("Plan the review")).conversation.id).toBe("conv_3");
   });

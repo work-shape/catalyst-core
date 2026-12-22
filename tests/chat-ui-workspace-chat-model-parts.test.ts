@@ -54,8 +54,7 @@ describe("what follows a sent message", () => {
       locale: "en",
       onNewConversationRoute: true,
       selectedConversationId: input.selectedConversationId,
-      clearActiveDraft: note("clearActiveDraft"),
-      clearDraft: note("clearDraft"),
+      draftSent: note("draftSent"),
       clearConversationUploads: note("clearConversationUploads"),
       workspaceCache: {
         invalidateConversationStarted: vi.fn(),
@@ -134,8 +133,7 @@ describe("what follows a sent message", () => {
     const { send, calls } = sendWith({ selectedConversationId: "conv_1" });
     send.messageSubmitted("conv_1");
     expect(calls).toEqual([
-      "clearActiveDraft",
-      "clearDraft conv_1",
+      "draftSent",
       "clearDraftAttachments conv_1",
       "clearConversationUploads conv_1",
       "invalidateConversationResources conv_1"

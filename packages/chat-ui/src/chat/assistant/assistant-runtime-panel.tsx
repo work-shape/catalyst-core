@@ -43,7 +43,6 @@ import { useAutoOpenPageSurface } from "../../studio/pages/page-card";
 import { useOpenConversationFile } from "../files/conversation-file-presentation";
 import {
   createRunIdempotencyKey,
-  newConversationKeys,
   ProductConversationRunTransport,
   startProductConversationRun
 } from "./product-run-transport";
@@ -158,6 +157,9 @@ function AssistantRuntimePane({
     noticeContinue: continueOffer,
     noticeRetry: retryOffer,
     draft,
+    draftSends,
+    firstMessageKey,
+    firstMessageAnswered,
     composerFocusRequestId,
     locale,
     selectedAgentName,
@@ -202,7 +204,6 @@ function AssistantRuntimePane({
     () => agentChangeLines(chat.messages ?? [], chat.runAgents),
     [chat.messages, chat.runAgents]
   );
-  const stay = useWorkspaceStay();
   const activeRef = useRef(true);
   const rootSubmitPendingRef = useRef(false);
   const [optimisticPending, setOptimisticPending] = useState(false);
@@ -312,9 +313,9 @@ function AssistantRuntimePane({
 
       setRootSubmitPendingIfActive(true);
       setRootSubmitError(undefined);
-      const startVisibility = startProjectId || !startsPrivate || docked ? undefined : "private";
+      const startVisibility = startProjectId || !startsPrivate ? undefined : "private";
       // One key per draft: a repeated send of it answers with the conversation the first made.
-      const idempotencyKey = newConversationKeys.keyFor({
+      const idempotencyKey = firstMessageKey({
         collaborationWorkspaceId,
         projectId: startProjectId,
         visibility: startVisibility,
@@ -341,10 +342,10 @@ function AssistantRuntimePane({
           })
         )
         .then((response) => {
-          newConversationKeys.answered(idempotencyKey);
+          // Sent is sent, wherever the person went meanwhile: its text is no draft any more.
+          firstMessageAnswered(idempotencyKey);
           if (!activeRef.current) {
-            // The person went to another workspace: the text sent is no draft of this one now.
-            if (stay.isOver()) onMessageSubmitted(response.conversation.id);
+            onMessageSubmitted(response.conversation.id);
             return;
           }
           // The conversation this start page began is the one whose composer settles from it.
@@ -380,7 +381,8 @@ function AssistantRuntimePane({
       chatInputRefused,
       client,
       collaborationWorkspaceId,
-      docked,
+      firstMessageAnswered,
+      firstMessageKey,
       holdsLocalFiles,
       locale,
       onMessageSubmitted,
@@ -394,8 +396,7 @@ function AssistantRuntimePane({
       setRootSubmitPendingIfActive,
       startComposerRef,
       startProjectId,
-      startsPrivate,
-      stay
+      startsPrivate
     ]
   );
 
@@ -496,7 +497,10 @@ function AssistantRuntimePane({
       // The guardrails refused it and nothing was stored: the message leaves the thread and
       // goes back to the composer.
       runtime.thread.importExternalState(toAiSdkMessageRepository(initialMessages));
-      runtime.thread.composer.setText(refused);
+      // What was typed since stays.
+      if (runtime.thread.composer.getState().text === "") {
+        runtime.thread.composer.setText(refused);
+      }
     },
     onError(error) {
       const viewed = activeRef.current;
@@ -614,6 +618,7 @@ function AssistantRuntimePane({
               <DraftBridge
                 draftKey={selectedConversationId ?? "new"}
                 draft={draft}
+                sends={draftSends}
                 onDraftChange={onDraftChange}
               />
               <QueuedSendBridge
@@ -854,29 +859,32 @@ function isAbortLikeError(error: Error): boolean {
 function DraftBridge({
   draftKey,
   draft,
+  sends,
   onDraftChange
 }: {
   draftKey: string;
   draft: string;
+  /** How often the draft was sent. */
+  sends: number;
   onDraftChange: (value: string) => void;
 }) {
   const composer = useComposerRuntime();
   const currentText = useComposer((state) => state.text);
-  const restoredDraftKeyRef = useRef<string | undefined>(undefined);
+  const seenRef = useRef<{ draftKey: string; draft: string; sends: number } | undefined>(undefined);
 
   useEffect(() => {
-    if (restoredDraftKeyRef.current === draftKey) {
-      return;
-    }
-    restoredDraftKeyRef.current = draftKey;
-    composer.setText(draft);
-  }, [composer, draft, draftKey]);
-
-  useEffect(() => {
-    if (currentText !== draft) {
+    const seen = seenRef.current;
+    seenRef.current = { draftKey, draft, sends };
+    if (seen?.draftKey !== draftKey) {
+      composer.setText(draft);
+    } else if (seen.sends !== sends && currentText === seen.draft) {
+      // Its message arrived, sent from here or before the person came back: kept in the
+      // composer, it would be a new draft and could be sent again as another message.
+      composer.setText("");
+    } else if (currentText !== draft) {
       onDraftChange(currentText);
     }
-  }, [currentText, draft, onDraftChange]);
+  }, [composer, currentText, draft, draftKey, onDraftChange, sends]);
 
   return null;
 }

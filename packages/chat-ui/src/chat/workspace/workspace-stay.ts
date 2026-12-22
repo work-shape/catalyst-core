@@ -2,18 +2,18 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState }
 
 /**
  * The person's stay in one workspace, from when its pages open until those of another do. It owns
- * what the chat holds that the server does not: the dock, the text of a new chat, the files
+ * what the chat holds that the server does not: the dock, the draft of a new chat, the files
  * waiting for a first message, and every send, upload and creation on its way. The next stay
  * starts without them, and an answer that arrives after a stay is over opens, sends and fills
- * nothing in the next one, also where the person came back meanwhile. Only the text of a new
- * chat waits for the person to return.
+ * nothing in the next one, also where the person came back meanwhile. Only the draft of a new
+ * chat waits for the person to return, whole (`workspace-drafts.tsx`).
  */
 export interface WorkspaceStay {
   /** Another one for each stay: what is keyed by it starts afresh with the next. */
   readonly key: string;
   /** The open workspace; undefined until known, which starts no stay of its own. */
   readonly workspaceId: string | undefined;
-  /** Where the text of a new chat is kept, of this workspace or of the one named. */
+  /** Where the draft of a new chat is kept, of this workspace or of the one named. */
   newDraftKey(workspaceId?: string): string;
   /** The person has gone to another workspace since. */
   isOver(): boolean;
