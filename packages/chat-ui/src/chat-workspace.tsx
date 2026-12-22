@@ -1318,15 +1318,9 @@ function ChatWorkspaceContent({
                                               ) : undefined
                                             }
                                             appsArea={
-                                              appsRoute ? (
-                                                // An App is told who looks at it and how the interface looks, as a Page is.
-                                                <PageHostProvider
-                                                  conversationId={undefined}
-                                                  {...pageHost}
-                                                >
-                                                  <AppsArea route={appsRoute} />
-                                                </PageHostProvider>
-                                              ) : undefined
+                                              // An App is told who looks at it and how the interface looks, as a Page
+                                              // is, and the draft of an App reports to the dock's conversation about it.
+                                              appsRoute ? <AppsArea route={appsRoute} /> : undefined
                                             }
                                             workflowsArea={
                                               workflowsRoute ? (

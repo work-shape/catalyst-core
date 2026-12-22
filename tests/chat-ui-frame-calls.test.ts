@@ -11,6 +11,7 @@ import { act, createElement, useCallback, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { ApiError, type ApiUser, type ApprovalRequestView } from "@work-shape/catalyst-api-client";
 import { UiRoot, uiLabelsEn } from "@work-shape/catalyst-ui";
 import { item } from "./chat-ui-inbox-harness";
@@ -1235,5 +1236,67 @@ describe("the notice over a frame whose call waits", () => {
     await act(async () => close?.click());
     expect(overlay()).toBeNull();
     expect(iframe?.parentElement?.hasAttribute("inert")).toBe(false);
+  });
+
+  it("keeps the preview's reporter when the chat beside it opens and reports to that conversation at once", async () => {
+    const fetch = vi.fn((_url: RequestInfo | URL, _init?: RequestInit) =>
+      Promise.resolve(Response.json({ stored: true }))
+    );
+    vi.stubGlobal("fetch", fetch);
+    const queries = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } }
+    });
+    const sentSchema = z.object({
+      conversationId: z.string().optional(),
+      report: z.object({ loaded: z.boolean() })
+    });
+    const reports = () =>
+      fetch.mock.calls
+        .filter(([url]) => String(url).endsWith("/report"))
+        .map(([, init]) => sentSchema.parse(JSON.parse(String(init?.body))));
+    // The draft of an App stays mounted while the chat in the dock beside it opens.
+    const draft = (conversationId: string | undefined) =>
+      shell(
+        queries,
+        createElement(
+          PageHostProvider,
+          {
+            viewer: { kind: "member", id: "anna", displayName: "Anna" },
+            workspace: null,
+            theme: context.theme,
+            mode: "light",
+            conversationId,
+            children: null
+          },
+          createElement(LivePagePreview, {
+            title: "Draft",
+            pageId: "app-one",
+            number: 1,
+            session: "session-one",
+            url: "about:blank",
+            address: {
+              url: `${API}/content/files-one/token/`,
+              fileSetId: "files-one",
+              pageSessionId: "session-one"
+            }
+          })
+        )
+      );
+    await act(async () => root.render(draft(undefined)));
+    const iframe = host.querySelector("iframe");
+    await act(async () => {
+      iframe?.dispatchEvent(new Event("load"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(reports().map((sent) => sent.conversationId)).toEqual([undefined]);
+    await act(async () => {
+      root.render(draft("conv_about_app"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The same reporter sends what it saw so far, now for the conversation that is open.
+    const last = reports().at(-1);
+    expect(last?.conversationId).toBe("conv_about_app");
+    expect(last?.report.loaded).toBe(true);
+    expect(host.querySelector("iframe")).toBe(iframe);
   });
 });
