@@ -10,6 +10,16 @@ const contentWidths: Record<PageWidth, string> = {
   wide: "max-w-none"
 };
 
+/** A `FilterBar` straight in the page keeps its distance from the list under it. */
+const contentColumn = "min-w-0 pb-(--layout-page-end) [:where(&>[data-slot=filter-bar])]:mb-4";
+
+/**
+ * Straight under the line of a detail header a section, and what stands for it while it loads or
+ * after it failed, keeps the room the first line of such a page has.
+ */
+const belowDetailHeader =
+  "[&>:is(section[data-layout],[data-load-error],[role=status][aria-busy]):first-child]:mt-5";
+
 /**
  * The left column navigates, the right outline scrolls: a page names the other pages of its
  * area in a `SubRail`, or its own sections in a `PageOutline`, not both.
@@ -62,6 +72,8 @@ export type PageProps = PageBaseProps & PageNavigationProps;
  * the scroll area lowers it, and that room scrolls away. Where the area says the floating
  * control stands beside the head, the head starts at the top edge there too.
  *
+ * Under a detail header the first `Section` keeps its distance from the header's line by itself.
+ *
  * A page ends with `--layout-page-end` of empty space below its last element.
  * The space under the page belongs to the content column. On the row it would end the rail's
  * room early and push a rail as tall as the scroll area up at the end of the page.
@@ -101,7 +113,9 @@ export function Page({
           </div>
           <div
             className={cn(
-              "mx-auto w-full min-w-0 pb-(--layout-page-end) @outline/page:col-start-1 @outline/page:row-start-1",
+              "mx-auto w-full @outline/page:col-start-1 @outline/page:row-start-1",
+              contentColumn,
+              header !== undefined && belowDetailHeader,
               contentWidths[width]
             )}
           >
@@ -125,7 +139,9 @@ export function Page({
         {subRail === undefined ? (
           <div
             className={cn(
-              "mx-auto w-full min-w-0 px-(--layout-gutter) pb-(--layout-page-end)",
+              "mx-auto w-full px-(--layout-gutter)",
+              contentColumn,
+              belowDetailHeader,
               contentWidths[width]
             )}
           >
@@ -134,7 +150,7 @@ export function Page({
         ) : (
           <div className="flex min-w-0 flex-col gap-x-(--layout-gutter) px-(--layout-gutter) @subrail/page:flex-row">
             {subRail}
-            <div className={cn("min-w-0 flex-1 pb-(--layout-page-end)", contentWidths[width])}>
+            <div className={cn("flex-1", contentColumn, belowDetailHeader, contentWidths[width])}>
               {children}
             </div>
           </div>
@@ -146,7 +162,8 @@ export function Page({
     return (
       <div
         className={cn(
-          "mx-auto w-full min-w-0 px-(--layout-gutter) pt-[calc(var(--layout-page-inset)+var(--layout-page-top))] pb-(--layout-page-end)",
+          "mx-auto w-full px-(--layout-gutter) pt-[calc(var(--layout-page-inset)+var(--layout-page-top))]",
+          contentColumn,
           contentWidths[width],
           className
         )}
@@ -166,9 +183,7 @@ export function Page({
           Above the content the rail brings the room over its own first line. */}
       <div className="flex min-w-0 flex-col gap-x-(--layout-gutter) gap-y-2 pt-(--layout-page-inset) @subrail/page:flex-row @subrail/page:pt-[calc(var(--layout-page-inset)+var(--layout-page-top))]">
         {subRail}
-        <div className={cn("min-w-0 flex-1 pb-(--layout-page-end)", contentWidths[width])}>
-          {children}
-        </div>
+        <div className={cn("flex-1", contentColumn, contentWidths[width])}>{children}</div>
       </div>
     </div>
   );

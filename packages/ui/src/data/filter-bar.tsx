@@ -12,7 +12,10 @@ export interface FilterBarProps extends HTMLAttributes<HTMLDivElement> {
   actions?: ReactNode;
 }
 
-/** The row above a list or table. It is layout only: the controls and their state are the caller's. */
+/**
+ * The row above a list or table. It is layout only: the controls and their state are the caller's.
+ * Straight in a `Page` it keeps its distance from the list. In a grid the gap of the grid does.
+ */
 export function FilterBar({
   className,
   search,
@@ -22,7 +25,11 @@ export function FilterBar({
   ...props
 }: FilterBarProps) {
   return (
-    <div className={cn("flex min-w-0 flex-wrap items-center gap-3", className)} {...props}>
+    <div
+      data-slot="filter-bar"
+      className={cn("flex min-w-0 flex-wrap items-center gap-3", className)}
+      {...props}
+    >
       {search === undefined ? null : <div className="min-w-56 flex-1">{search}</div>}
       {filters}
       {count === undefined ? null : (
