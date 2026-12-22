@@ -370,9 +370,8 @@ export function createRunContext(
   }
 ): RunContext {
   const { run, definition, call, resource, deps } = input;
-  const subject = resource
-    ? { kind: resource.kind, id: resource.id }
-    : { kind: "operation", id: definition.name };
+  const operationSubject = { kind: "operation", id: definition.name };
+  const subject = resource ? { kind: resource.kind, id: resource.id } : operationSubject;
   // An agent's call names where it came from, so its audit rows lead back to the conversation.
   const origin: JsonObject =
     call.origin.kind === "agent"
@@ -407,7 +406,7 @@ export function createRunContext(
             origin: call.origin,
             workspaceId: call.workspaceId,
             correlationId: call.correlationId,
-            subject: about ?? subject,
+            subject: about ?? (context.resource ? subject : operationSubject),
             phase,
             // What a before-event's guardrails read and narrow by, as its caller handed it.
             ...asked,
