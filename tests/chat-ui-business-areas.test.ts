@@ -195,11 +195,13 @@ async function mountShell(
     const { method, url } = sent;
     const { pathname, search, searchParams } = new URL(url);
     requested.push(`${method} ${pathname}${search}`);
-    const answered = await answer?.(sent.clone());
+    // What a page asks its own Module is no send of the chat.
+    const chats = !pathname.startsWith("/api/v1/m/");
+    const answered = chats && (await answer?.(sent.clone()));
     if (answered) return answered;
     const recordId = searchParams.get("recordId");
     if (chatsAbout && recordId) return Response.json({ items: chatsAbout(recordId) });
-    if (post && method === "POST") return Response.json(await post(await sent.json()));
+    if (chats && post && method === "POST") return Response.json(await post(await sent.json()));
     return answers.has(pathname)
       ? Response.json(answers.get(pathname))
       : Response.json({ error: { code: "NOT_FOUND", message: "none" } }, { status: 404 });
@@ -836,7 +838,8 @@ describe("a chat of one workspace", () => {
         Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer })
       );
     });
-  const posts = (requested: string[]) => requested.filter((made) => made.startsWith("POST"));
+  const posts = (requested: string[]) =>
+    requested.filter((made) => made.startsWith("POST") && !made.startsWith("POST /api/v1/m/"));
 
   it("takes no file and no message beside a record until it says what it is about", async () => {
     let arrive: () => void = () => undefined;

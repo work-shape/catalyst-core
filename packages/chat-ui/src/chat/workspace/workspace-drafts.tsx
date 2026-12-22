@@ -30,6 +30,8 @@ export interface FirstMessageUpload {
   /** The key of the message it is for: one that says or shows anything else makes its own. */
   key?: string | undefined;
   conversationId?: string | undefined;
+  /** What this draft uploaded to it: nothing else there is this draft's to delete. */
+  attachmentIds?: readonly string[];
   /** The send of the files on its way, which a repeat of it joins. */
   send?: Promise<string | undefined> | undefined;
 }
