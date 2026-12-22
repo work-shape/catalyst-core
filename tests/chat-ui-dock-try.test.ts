@@ -668,6 +668,8 @@ describe("the revision each Try turn ran", () => {
 describe("the dock's head on an agent's page", () => {
   const view = {
     mode: "dock" as const,
+    side: "left" as const,
+    headFloats: false,
     layout: { over: false, width: 420, min: 380, max: 760, choose: noop, keep: noop },
     arrival: undefined,
     arrived: noop,
