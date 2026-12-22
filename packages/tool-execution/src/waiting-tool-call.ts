@@ -101,6 +101,9 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
         return outcome && toolResultFromOperationResult(outcome, names);
       } catch (error) {
         if (!isAppError(error)) throw error;
+        // A missing definition cannot tell us whether this write ran or still owns a job.
+        // Warn without marking a possibly live background job interrupted.
+        if (stored.status === "running" && stored.effect !== "reading") return unknownOutcome();
         return hiddenModuleToolResult({ error }) ?? failed("handler_failed", error.message);
       }
     };
@@ -121,7 +124,7 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
             }
           });
     if (!end) return failed("handler_failed", "The approved call is not available. Nothing ran.");
-    if (!end.outcome && end.execution === "done" && end.run) {
+    if (!end.outcome && (end.execution === "done" || end.execution === "failed") && end.run) {
       const result = await storedResult(end.run);
       if (result) return result;
     }
@@ -163,14 +166,18 @@ function decidedToolResult(
           : `${end.error.message} Nothing ran.`
       );
     case "interrupted":
-      return failed(
-        "handler_failed",
-        `${INTERRUPTED_RUN_ERROR.message}. Its outcome is not known; check before calling again.`
-      );
+      return unknownOutcome();
     case "failed":
       return failed("handler_failed", end.error.message);
     case "held":
       // Only a direct call confirmed in the Inbox moves on to an approval; an agent's never.
       return failed("not_allowed", "This call now waits for an approval. Nothing ran yet.");
   }
+}
+
+function unknownOutcome() {
+  return failed(
+    "handler_failed",
+    `${INTERRUPTED_RUN_ERROR.message}. Its outcome is not known; check before calling again.`
+  );
 }
