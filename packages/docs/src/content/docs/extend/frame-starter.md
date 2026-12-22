@@ -50,7 +50,7 @@ export const worklistArea = defineArea({
 
 ## Chat about a record
 
-On a page with a `record`, **Chat** opens the person's newest chat about it, or an empty one. Its first message creates a private conversation with that record. The chat shows the record's title as a link back to the page. With the dock open, the chat changes with the record, and what was typed or attached for one record stays with it. A page without a `record` has the ordinary chat.
+On a page with a `record`, **Chat** opens the person's newest chat about it, or an empty one. Its first message creates a private conversation. The chat belongs to that record and does not follow you to other pages, even while the agent is answering. Return to the record to see the reply. Drafts and attachments stay with the record too. The chat shows the record's title as a link back to the page. A page without a `record` has the ordinary chat.
 
 The server needs a [record resolver](/extend/custom-tools/#private-chat-about-a-record) for the module and type. Without one, or where the person may not read the record, the first message is refused, and an existing chat stays readable and says that the record is not available.
 

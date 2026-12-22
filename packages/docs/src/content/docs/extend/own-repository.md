@@ -3,43 +3,79 @@ title: Build a module in your own repository
 description: The files and environment variables of a small instance that runs your module from the Catalyst packages, without a checkout of the platform.
 ---
 
-Your module and the instance it runs in can live in one repository of yours. The instance is about ten small files that name your module and start Catalyst. This page shows all of them, with a module called `orders`.
+Build an **Orders** page and give an agent a tool it can call. Start in an empty repository with Node 22.18 or later, pnpm 10 and PostgreSQL 17 (or Docker).
 
-:::note[The packages are not on a public registry yet]
-Only the CLI is, as `@work-shape/catalyst-cli`. Until the others are, this page is for teams that already have the package files of a release. Take all of them from the same release, because they name each other by exact version. `pnpm install` cannot find them by name, so point every `@work-shape/catalyst-*` package to its file, also the ones that other Catalyst packages need.
-:::
+## Install from package files
 
-You need Node 22.18 or later, which runs TypeScript files as they are, and PostgreSQL 17.
+Put the `.tgz` files of **one Catalyst release** in `vendor/`, keeping their original names. Most packages are not on the public registry yet. Write the dependencies first, replacing `0.8.0-rc.72` throughout with the version on your files.
 
-## The files
+```json title="package.json"
+{
+  "name": "workshop",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.29.3",
+  "scripts": {
+    "typecheck": "tsc",
+    "build": "vite build",
+    "migrate": "node src/migrate.ts",
+    "start": "node src/server.ts",
+    "dev": "vite",
+    "agent": "node src/agent.ts"
+  },
+  "dependencies": {
+    "@work-shape/catalyst-api-client": "0.8.0-rc.72",
+    "@work-shape/catalyst-capability-sdk": "0.8.0-rc.72",
+    "@work-shape/catalyst-chat-ui": "0.8.0-rc.72",
+    "@work-shape/catalyst-client-assembly": "0.8.0-rc.72",
+    "@work-shape/catalyst-core": "0.8.0-rc.72",
+    "@work-shape/catalyst-frame": "0.8.0-rc.72",
+    "@work-shape/catalyst-ui": "0.8.0-rc.72",
+    "lucide-react": "^1.17.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.0",
+    "@types/node": "^24.13.1",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.2",
+    "tailwindcss": "^4.3.0",
+    "tw-animate-css": "^1.4.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.7"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"],
+    "ignoredBuiltDependencies": ["protobufjs"]
+  }
+}
+```
 
-| File | What it does |
-| --- | --- |
-| `package.json`, `tsconfig.json` | Dependencies and type checks. |
-| `config/app.yaml` | The [release config](/configure/release-config/) of the instance. |
-| `src/client.ts` | Names what the instance is made of. Every process starts from it. |
-| `src/migrate.ts` | Sets up the database. |
-| `src/server.ts` | Starts the API. |
-| `index.html`, `vite.config.ts` | Build and serve the interface. |
-| `src/web.tsx`, `src/web.css` | Start the interface with your pages. |
-| `modules/orders/` | Your module: contract, server half and pages. |
+This hook points pnpm at the files for direct and transitive dependencies. `pnpm add` by name would ask the registry.
 
-## Packages
+```js title=".pnpmfile.cjs"
+function readPackage(pkg) {
+  for (const group of [pkg.dependencies, pkg.devDependencies]) {
+    for (const [name, version] of Object.entries(group ?? {})) {
+      if (!name.startsWith("@work-shape/catalyst-") || version.startsWith("file:")) continue;
+      group[name] = `file:vendor/${name.slice(1).replace("/", "-")}-${version}.tgz`;
+    }
+  }
+  return pkg;
+}
+module.exports = { hooks: { readPackage } };
+```
 
-Dependencies, all from one release:
+With both files in place, install and commit the resulting lockfile.
 
-- `@work-shape/catalyst-client-assembly` and `@work-shape/catalyst-chat-ui`: the server and the interface.
-- `@work-shape/catalyst-capability-sdk` and `@work-shape/catalyst-core`: the server half of a module.
-- `@work-shape/catalyst-frame`, `@work-shape/catalyst-ui` and `@work-shape/catalyst-api-client`: its pages.
-- `@work-shape/catalyst-workflow-ui`, only to [show a Workflow run](/extend/workflow-run/).
-- `react` and `react-dom` 19, `zod` 4 and `lucide-react`.
+```sh
+pnpm install
+```
 
-Development dependencies: `vite`, `@vitejs/plugin-react`, `@tailwindcss/vite`, `tailwindcss` 4, `tw-animate-css`, `typescript`, `@types/node`, `@types/react` and `@types/react-dom`.
-
-Set `"type": "module"` in `package.json`.
-
-```json
-// tsconfig.json
+```json title="tsconfig.json"
 {
   "compilerOptions": {
     "target": "ES2023",
@@ -63,8 +99,7 @@ Node runs the server files without a build, so an import of your own file ends i
 
 ## The server
 
-```ts
-// src/client.ts
+```ts title="src/client.ts"
 import { defineClientInstance } from "@work-shape/catalyst-client-assembly";
 import { ordersCapability } from "../modules/orders/capability.ts";
 
@@ -79,8 +114,7 @@ export default defineClientInstance({
 
 Set `workspaceRoot` as well. Without it the instance also looks for `.env` and the config two folders above your repository.
 
-```ts
-// src/migrate.ts
+```ts title="src/migrate.ts"
 import client from "./client.ts";
 
 // The tables of the platform, then the people named under `auth` in the config.
@@ -88,24 +122,25 @@ await client.migrate();
 await client.seedStandaloneAuth();
 ```
 
-```ts
-// src/server.ts
+```ts title="src/server.ts"
 import client from "./client.ts";
 
-await client.listen();
+export const server = await client.listen();
 ```
 
-Run `src/migrate.ts` once before the first start and again after each update of the packages. Starting the server never changes the database schema.
+Run `pnpm migrate` before the first start and after package updates. Server startup never runs migrations.
+
+Keep module data in its own Postgres schema and filter queries by workspace. Catalyst does not manage module schemas yet. Review and commit the module's own migrations and run them as a deploy step, for example after `client.migrate()`.
 
 ## The interface
 
-```html
-<!-- index.html -->
+```html title="index.html"
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
     <title>Workshop</title>
   </head>
   <body>
@@ -115,8 +150,7 @@ Run `src/migrate.ts` once before the first start and again after each update of 
 </html>
 ```
 
-```ts
-// vite.config.ts
+```ts title="vite.config.ts"
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { vivdCatalystChatUiPlugin } from "@work-shape/catalyst-chat-ui/vite";
@@ -136,8 +170,7 @@ export default defineConfig({
 });
 ```
 
-```tsx
-// src/web.tsx
+```tsx title="src/web.tsx"
 import { administration } from "@work-shape/catalyst-chat-ui/admin";
 import { renderStandaloneChatApp } from "@work-shape/catalyst-chat-ui/shell";
 import { ordersArea } from "../modules/orders/area.tsx";
@@ -150,8 +183,7 @@ renderStandaloneChatApp({
 });
 ```
 
-```css
-/* src/web.css */
+```css title="src/web.css"
 @import "@work-shape/catalyst-chat-ui/styles.css";
 /* The Tailwind classes of your own pages. */
 @source "../modules";
@@ -159,8 +191,9 @@ renderStandaloneChatApp({
 
 ## The config
 
-```yaml
-# config/app.yaml
+The [release config](/configure/release-config/) switches on the module and makes its tool available to agents. Use the deterministic provider to try it without a model key.
+
+```yaml title="config/app.yaml"
 version: 1
 clientInstance:
   id: workshop
@@ -170,6 +203,17 @@ clientInstance:
 modules:
   orders:
     enabled: true
+  assetManagement:
+    enabled: true
+
+tools:
+  - name: orders.statuses
+    enabled: true
+
+administration:
+  agentConfiguration:
+    allowAgentCreation: true
+    editableAgentFields: [displayName, instructions, toolNames, skillNames, initialPrompts]
 
 auth:
   standalone:
@@ -185,7 +229,6 @@ ui:
   defaultLocale: en
   supportedLocales: [en, de]
 
-# Answers with a fixed sentence, so the instance runs without a model key.
 infrastructure:
   models:
     local:
@@ -197,37 +240,39 @@ modelBindings:
     model: deterministic
 ```
 
-For real answers, name a model provider as [Model Provider Configuration](/configure/release-config/#model-provider-configuration) says. A new instance has no agent, so its chat is empty until you [add one](/configure/config-assets/).
+## Local database
 
-## The environment
+For a throwaway database on your laptop, run this once. Wait for `pg_isready` to report “accepting connections”. `docker stop workshop-db` removes the container and its data.
 
-The server reads these from the environment, and from `.env` beside `package.json`. Keep `.env` out of Git.
+```sh
+docker run --name workshop-db --rm -d -p 127.0.0.1:5433:5432 \
+  -e POSTGRES_PASSWORD=local -e POSTGRES_DB=workshop postgres:17
+docker exec workshop-db sh -c 'until pg_isready -h 127.0.0.1 -U postgres -d workshop; do sleep 1; done'
+```
 
-| Variable | What it is |
-| --- | --- |
-| `DATABASE_URL` | The PostgreSQL database of the instance. |
-| `BETTER_AUTH_SECRET` | Signs the sessions of people. At least 32 random characters. |
-| `ADMIN_PASSWORD` | The password of the seeded person. The config chooses the name with `passwordEnvName`. The server needs it at every start and [sets it again each time](#seeded-people). |
-| `CHAT_UI_ORIGIN` | The address people open, exactly as in the browser, such as `http://127.0.0.1:5310`. Sign-in from any other address is refused. With `environment: development`, `127.0.0.1` and `localhost` count as the same address. |
-| `PORT`, `HOST` | Where the API listens. `4100` and `127.0.0.1` unless set. |
-| `BETTER_AUTH_URL` | The public address of the sign-in, ending in `/api/auth`. Needed only where the API is not reached at `127.0.0.1`. |
-| `SERVICE_ACCESS_TOKEN_SECRET` | Needed only for API keys and the CLI. At least 32 random characters. |
-| `CHAT_SESSION_TOKEN_SECRET`, `CHAT_SERVER_CREDENTIAL` | Needed only where [another application embeds the chat](/operate/auth-and-embedding/). |
+Generate a secret and an admin password for local use. The server and scripts read `.env` beside `package.json`. Keep it out of Git.
 
-Vite does not read `.env` for its own config. Where you set `PORT`, set it for Vite too.
+```sh
+echo .env >> .gitignore
+cat > .env <<EOF
+DATABASE_URL=postgresql://postgres:local@127.0.0.1:5433/workshop
+BETTER_AUTH_SECRET=$(openssl rand -hex 32)
+ADMIN_PASSWORD=$(openssl rand -hex 16)
+CHAT_UI_ORIGIN=http://127.0.0.1:5310
+EOF
+```
 
-### Seeded people
+Open the exact address in `CHAT_UI_ORIGIN` for sign-in. If you change the API port (default `4100`), export `PORT` in both terminals so Vite sees it too.
 
-`seedUsers` is not only for the first start. Every start of the server, and every run of `src/migrate.ts`, sets the password, the name and the roles of each person listed there to what the config and the environment say. A password or a role that was changed in the interface is lost at the next start.
-
-A person who should keep their own password must not stay in `seedUsers`. Remove their entry after the first start and start the server again. Their account, password and roles stay. From then on they can change the password under **Settings > Security**, and it is kept.
+:::caution[Seeded accounts]
+Each migration and server start resets the password, name and roles of everyone in `seedUsers`. Remove a person from that list after the first start to let them keep their own password and roles. Their account stays.
+:::
 
 ## The module
 
-The contract is shared by both halves, so it imports nothing of either.
+The page reads orders through a workspace route. The agent calls an Operation that lists the possible statuses across the instance. Keep both contracts in one file.
 
-```ts
-// modules/orders/contract.ts
+```ts title="modules/orders/contract.ts"
 import { ownModuleName } from "@work-shape/catalyst-core";
 import { z } from "zod";
 
@@ -238,33 +283,60 @@ export const listOrders = {
   input: z.object({}),
   output: z.object({ orders: z.array(z.object({ id: z.string(), title: z.string() })) })
 } as const;
+
+export const statuses = {
+  name: "orders.statuses",
+  input: z.object({}),
+  output: z.object({ statuses: z.array(z.string()) })
+};
 ```
 
-```ts
-// modules/orders/capability.ts
+```ts title="modules/orders/capability.ts"
 import { defineCapability, defineModuleRoute } from "@work-shape/catalyst-capability-sdk";
 import { defineModule } from "@work-shape/catalyst-core";
-import { listOrders } from "./contract.ts";
-
-// Stands in for a query of your own storage. It must return the orders of this workspace only.
-const ordersOf = (workspaceId: string) => [{ id: `${workspaceId}-1`, title: "Repair the pump" }];
+import { listOrders, statuses } from "./contract.ts";
 
 export const ordersCapability = defineCapability({
   name: "orders",
-  modules: [defineModule({ name: listOrders.module, rights: "members" })],
+  modules: [
+    defineModule({
+      name: listOrders.module,
+      rights: {
+        read: "Read orders",
+        catalog: { scope: "instance", name: "List order statuses" }
+      },
+      operations: [statuses.name],
+      tools: [statuses.name]
+    })
+  ],
   create: () => ({
     routes: [
-      // The platform has checked that the person is a member of the workspace.
-      defineModuleRoute(listOrders, (_input, { workspaceId }) => ({
-        orders: ordersOf(workspaceId)
+      defineModuleRoute({ ...listOrders, right: "read" }, (_input, { workspaceId }) => ({
+        orders: [{ id: `${workspaceId}-1`, title: "Repair the pump" }]
       }))
-    ]
+    ],
+    operations: [{
+      module: listOrders.module,
+      name: statuses.name,
+      title: "List order statuses",
+      description: "List the possible statuses of an order.",
+      right: "catalog",
+      moduleCall: { scope: "instance" },
+      agentTool: true,
+      auth: "user",
+      scope: null,
+      effect: "reading",
+      inputSchema: statuses.input,
+      outputSchema: statuses.output,
+      resource: () => undefined,
+      timeoutMs: 5000,
+      execute: async () => ({ statuses: ["open", "done"] })
+    }]
   })
 });
 ```
 
-```tsx
-// modules/orders/area.tsx
+```tsx title="modules/orders/area.tsx"
 import { type AreaPageProps, defineArea } from "@work-shape/catalyst-frame";
 import { Page, PageHeader, ReadView, useRead } from "@work-shape/catalyst-ui";
 import { ClipboardList } from "lucide-react";
@@ -299,27 +371,57 @@ export const ordersArea = defineArea({
 });
 ```
 
-Three places name the module: `src/client.ts` takes its server half, `src/web.tsx` its pages, and `config/app.yaml` switches it on. While it is off, its routes and its sidebar row are gone.
-
 ## Run it
 
-Start the API and the interface in two terminals.
+In one terminal, run the checks, migrate and start the API.
 
 ```sh
-node src/migrate.ts
-node src/server.ts
+pnpm typecheck
+pnpm build
+pnpm migrate
+pnpm start
 ```
 
-```sh
-npx vite
+In another terminal, run `pnpm dev`. Open `http://127.0.0.1:5310` and sign in as `admin@example.test` with `ADMIN_PASSWORD` from `.env`. Create a **shared workspace**, switch to it and open **Orders**. You should see “Repair the pump”.
+
+The seeded superadmin has both rights. For others, assign them under **Settings > Access > Roles > Business modules** (`/settings/instance/access`). Give **Read orders** for the shared workspace. Ask seeded users to sign in once before adding them.
+
+## Try an agent
+
+With the API running, create the first [agent](/configure/config-assets/) once with `pnpm agent`.
+
+```ts title="src/agent.ts"
+import { completedOutput, createApiClient, signInForSessionFetch } from "@work-shape/catalyst-api-client";
+import { statuses } from "../modules/orders/contract.ts";
+import instance from "./client.ts";
+
+const env = instance.loadEnvironment();
+const baseUrl = `http://127.0.0.1:${env.PORT ?? 4100}`;
+export const client = createApiClient({
+  baseUrl,
+  fetchImpl: await signInForSessionFetch({
+    apiBaseUrl: baseUrl, origin: env.CHAT_UI_ORIGIN!,
+    email: "admin@example.test", password: env.ADMIN_PASSWORD!
+  })
+});
+completedOutput(await client.assets.put({
+  params: { kind: "agent", name: "assistant" },
+  body: {
+    expectedRevision: null, availableIn: "all",
+    config: {
+      name: "assistant", displayName: "Assistant", instructions: "Help with orders.",
+      modelBindingId: "primary", toolNames: [statuses.name], skillNames: []
+    }
+  }
+}));
 ```
 
-Open `http://127.0.0.1:5310`, sign in as `admin@example.test` with `ADMIN_PASSWORD` and choose **Orders** in the sidebar.
-
-For a deployment, `vite build` writes the interface to `dist`. Serve it from the same address as the API, with `/api` and `/app-runtime` routed to the API. [Deployment](/operate/deployment/) says the rest.
+Reload, start a new chat with **Assistant** and send `/tool orders.statuses {}`. Look for `open` and `done` in the reply. The deterministic provider accepts `/tool <tool.name> <json>`. Edit the agent in **Studio** (`/build/agents`).
 
 ## Next
 
-- [Add a business area](/extend/frame-starter/): more pages, links between them, unsaved input.
-- [Write a code tool](/extend/custom-tools/#business-module-functions): functions that pages, API keys and the CLI share, and tools for an agent.
-- [Show a workflow run on your page](/extend/workflow-run/).
+- [Configure a model provider](/configure/release-config/#model-provider-configuration).
+- [Deploy the instance](/operate/deployment/). Serve `dist/` and proxy `/api` and `/app-runtime` to the API on the same origin.
+- [Add pages and links between them](/extend/frame-starter/).
+- [Share functions with pages, API keys, the CLI and agents](/extend/custom-tools/#business-module-functions).
+- [Show a workflow run](/extend/workflow-run/) with `@work-shape/catalyst-workflow-ui`.
