@@ -593,7 +593,10 @@ describe("Try's conversation outside the lists", () => {
           showPage: noop,
           showChat: noop,
           showTry,
-          showBuild: noop
+          showBuild: noop,
+          seeksRecordChat: false,
+          placeUnknown: false,
+          settle: noop
         },
         docked: true,
         error: gone,
@@ -687,7 +690,10 @@ describe("the dock's head on an agent's page", () => {
     showPage: noop,
     showChat: noop,
     showTry: noop,
-    showBuild: noop
+    showBuild: noop,
+    seeksRecordChat: false,
+    placeUnknown: false,
+    settle: noop
   });
   const head = (tab: Dock["tab"]) =>
     renderToStaticMarkup(

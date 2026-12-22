@@ -12,6 +12,7 @@ import {
   type NewConversationDraft,
   type SentFirstMessage
 } from "../assistant/product-run-transport";
+import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
 import { useWorkspaceStay } from "./workspace-stay";
 
 interface WorkspaceDraftTarget {
@@ -26,6 +27,32 @@ interface MoveWorkspaceDraftInput {
   toConversationId: string | undefined;
 }
 
+/** `uploadedAs` names the draft attachment a file became on a send that failed for another. */
+export type StagedFile = LocalUploadingAttachment & { file: File; uploadedAs?: string };
+
+export interface CreatedConversation {
+  id: string;
+  collaborationWorkspaceId: string;
+}
+
+/** The first message of a new chat with files, from its send until the server took it. */
+export interface FirstMessageUpload {
+  /**
+   * The conversation made for the files, until its message was submitted: a send that failed,
+   * in its files or in its message, goes on in it.
+   */
+  conversation?: CreatedConversation | undefined;
+  /** The key the conversation was made under, which is the one of the message. */
+  key?: string | undefined;
+  /**
+   * The start page was left for a conversation, or its workspace became known since: only the
+   * same message, sent again under its key, still goes to the conversation.
+   */
+  left?: boolean;
+  /** The send of the staged files on its way, which a second send joins. */
+  send?: Promise<string | undefined> | undefined;
+}
+
 /** All there is of one draft: it is left, comes back and is sent as a whole. */
 interface WorkspaceDraft {
   text: string;
@@ -37,9 +64,21 @@ interface WorkspaceDraft {
   ends: number;
   /** The first message sent from it, whose key a repeated send takes again, and as of when. */
   sentFirstMessage?: (SentFirstMessage & { revision: number }) | undefined;
+  /** The files waiting in the composer of a new chat for its first message. */
+  files: readonly StagedFile[];
+  upload: FirstMessageUpload;
 }
 
-const EMPTY_DRAFT: WorkspaceDraft = { text: "", startsPrivate: false, revision: 0, ends: 0 };
+const EMPTY_DRAFT: WorkspaceDraft = {
+  text: "",
+  startsPrivate: false,
+  revision: 0,
+  ends: 0,
+  files: [],
+  upload: {}
+};
+
+const NEW_CHAT: WorkspaceDraftTarget = { conversationId: undefined };
 
 /** What is left of a draft the server took, or the person dropped. */
 function ended(draft: WorkspaceDraft): WorkspaceDraft {
@@ -73,6 +112,11 @@ interface WorkspaceDraftsContextValue {
   /** The server took the draft as it was at `revision`: a later edit of it stays. */
   draftSent(target: WorkspaceDraftTarget, revision: number): void;
   moveDraft(input: MoveWorkspaceDraftInput): void;
+  /** Changes the files of the open workspace's new chat, wherever the person is by now. */
+  changeFiles(change: (files: readonly StagedFile[]) => readonly StagedFile[]): void;
+  /** Its files and their upload as they are now, also between two renders. */
+  filesNow(): Pick<WorkspaceDraft, "files" | "upload">;
+  changeUpload(change: Partial<FirstMessageUpload>): void;
   whole(target: WorkspaceDraftTarget): WorkspaceDraft;
 }
 
@@ -156,6 +200,11 @@ export function WorkspaceDraftsProvider({ children }: { children: ReactNode }) {
         }),
       draftSent: (target: WorkspaceDraftTarget, revision: number) =>
         change(target, (draft) => (draft.revision === revision ? ended(draft) : draft)),
+      changeFiles: (next: (files: readonly StagedFile[]) => readonly StagedFile[]) =>
+        change(NEW_CHAT, (draft) => ({ ...draft, files: next(draft.files) })),
+      filesNow: () => latest.current[newDraftKey()] ?? EMPTY_DRAFT,
+      changeUpload: (next: Partial<FirstMessageUpload>) =>
+        change(NEW_CHAT, (draft) => ({ ...draft, upload: { ...draft.upload, ...next } })),
       moveDraft: ({ fromConversationId, toConversationId }: MoveWorkspaceDraftInput) => {
         const fromKey = fromConversationId ?? newDraftKey();
         const toKey = toConversationId ?? newDraftKey();

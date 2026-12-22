@@ -113,9 +113,14 @@ export interface WorkspaceDock {
   open: boolean;
   /**
    * The open dock waits for the chats about the page's record, to hold the newest: `settle`
-   * puts it in, or an empty dock where there is none.
+   * puts it in, or an empty dock where there is none. A look-up that failed settles nothing.
    */
   seeksRecordChat: boolean;
+  /**
+   * The address puts a conversation beside a business page whose thread has not said yet where
+   * it belongs: it may still leave the dock, so it takes no message and no file.
+   */
+  placeUnknown: boolean;
   /** Puts what belongs here into the dock, which stays in front or behind as it lies. */
   settle(conversationId: string | undefined): void;
   /**
@@ -208,14 +213,17 @@ export function useWorkspaceDock({
       ),
     []
   );
-  const staysOut = (conversationId: string | undefined): boolean => {
-    if (conversationId === undefined) return false;
-    const place = [placed, kept?.confirmed ? kept : undefined].find(
+  const placeOf = (conversationId: string) =>
+    [placed, kept?.confirmed ? kept : undefined].find(
       (known) => known?.conversationId === conversationId
     );
+  const staysOut = (conversationId: string | undefined): boolean => {
+    const place = conversationId === undefined ? undefined : placeOf(conversationId);
     return place !== undefined && !standsBeside(place, route);
   };
   const addressChat = staysOut(namedChat) ? undefined : namedChat;
+  const placeUnknown =
+    route.kind === "business-page" && namedChat !== undefined && placeOf(namedChat) === undefined;
   const onChatRoute = isChatWorkspaceRoute(route);
   const addressRef = useRef<WorkspaceAddress>({ route, chat: addressChat });
   const page = workspaceRoutePath(route);
@@ -536,6 +544,7 @@ export function useWorkspaceDock({
       tryAgent: trying?.agent,
       open,
       seeksRecordChat: memory.unsettled === true && belongsHere === undefined,
+      placeUnknown,
       last: closedConversation,
       inFront: memory.inFront,
       ...lasting,
@@ -555,6 +564,7 @@ export function useWorkspaceDock({
       lastingShowTry,
       memory,
       open,
+      placeUnknown,
       showBuild,
       showChat,
       showPage,

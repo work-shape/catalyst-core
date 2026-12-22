@@ -478,28 +478,6 @@ export async function readThreadAgain<Thread>(
 }
 
 /**
- * The answer to a send does not wait long for the conversation's record. Without one the record
- * stays as it was read before; the next read of the thread says whether it is available.
- */
-function withKnownRecord(
-  response: StartConversationRunResponse,
-  known: Conversation | undefined
-): StartConversationRunResponse {
-  if (response.conversation.recordTitle !== undefined || known?.recordTitle === undefined) {
-    return response;
-  }
-  const { recordTitle, recordPage } = known;
-  return {
-    ...response,
-    conversation: { ...response.conversation, recordTitle, recordPage },
-    thread: {
-      ...response.thread,
-      conversation: { ...response.thread.conversation, recordTitle, recordPage }
-    }
-  };
-}
-
-/**
  * Puts the thread a run start answered with in the cache. A read of the thread still on its way
  * was asked before the run existed, so its answer is dropped instead of overwriting the run.
  */
@@ -707,13 +685,8 @@ export function useWorkspaceCacheActions(input: {
   );
 
   const cacheRunStarted = useCallback(
-    (started: StartConversationRunResponse, options?: { listed: boolean }) => {
-      const threadKey = keys.thread(started.conversation.id);
-      const response = withKnownRecord(
-        started,
-        queryClient.getQueryData<ConversationThreadSnapshot>(threadKey)?.conversation
-      );
-      cacheStartedRunThread(queryClient, threadKey, response.thread);
+    (response: StartConversationRunResponse, options?: { listed: boolean }) => {
+      cacheStartedRunThread(queryClient, keys.thread(response.conversation.id), response.thread);
       if (options?.listed === false) return;
       updateRailConversations(
         queryClient,

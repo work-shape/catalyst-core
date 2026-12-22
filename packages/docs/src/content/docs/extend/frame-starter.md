@@ -49,7 +49,7 @@ export const worklistArea = defineArea({
 
 ## Chat about a record
 
-On a page with a `record`, **Chat** opens the person's newest chat about it, or an empty one. Its first message creates a private conversation with that record. The chat shows the record's title as a link back to the page. With the dock open, the chat changes with the record, and text typed for one record stays with it. A page without a `record` has the ordinary chat.
+On a page with a `record`, **Chat** opens the person's newest chat about it, or an empty one. Its first message creates a private conversation with that record. The chat shows the record's title as a link back to the page. With the dock open, the chat changes with the record, and what was typed or attached for one record stays with it. A page without a `record` has the ordinary chat.
 
 The server needs a [record resolver](/extend/custom-tools/#private-chat-about-a-record) for the module and type. Without one, or where the person may not read the record, the first message is refused, and an existing chat stays readable and says that the record is not available.
 
@@ -153,6 +153,7 @@ The client checks all areas before it shows anything. Look in the browser consol
 - `Invalid page path`: the path lacks the leading `/`, has other characters than allowed or names a parameter twice.
 - `Conflicting page paths`: two pages of an area would answer the same address, such as `/items/:id` and `/items/:number`.
 - `Invalid record of page`: `record.id` is no parameter of that page's path, or `record.type` is empty or longer than 64 characters.
+- The address of a record says there is no page: its ID is longer than the 256 characters the server takes.
 - `Area … has no page at …`: `linkTo` or `openPage` got a path that no page of the area reads.
 
 A page that throws shows a message in its place. The sidebar and the chat keep working.
