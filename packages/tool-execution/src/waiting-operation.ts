@@ -20,23 +20,21 @@ import {
 } from "@work-shape/catalyst-core";
 import {
   appReachReasonOf,
+  actorAccessForCall,
   authorizeActor,
   authorizeOrigin,
   createRunContext,
   deniedEnd,
   executeAdmitted,
+  recordAuthorization,
+  waitingRestriction,
   requireModuleOn,
   type ApprovedOperationEnd,
   type RunContext,
   type RunOperationDeps
 } from "./operation-execution";
 import { approvedByCaller, resolveGuardedPolicy } from "./operation-policy-call";
-import {
-  bindModuleTool,
-  HiddenModuleOperation,
-  moduleResource,
-  visibleModuleOperations
-} from "./module-calls";
+import { moduleResource, moduleToolBinding } from "./module-calls";
 import { hashInput } from "./input-hash";
 import { OperationNotBegunError } from "./operation-call";
 
@@ -456,21 +454,14 @@ async function admitAgain(
   }
   const found = await waitingContext(run, waiting, deps, runtime).catch((error: unknown) => {
     if (error instanceof AppError && error.code === "NOT_FOUND") {
-      return {
-        gone: { code: error.code, message: error.message },
-        hidden: error instanceof HiddenModuleOperation
-      };
+      return { gone: { code: error.code, message: error.message } };
     }
     throw error;
   });
   if ("gone" in found) {
     const { gone } = found;
-    // A module hides lost access behind NOT_FOUND. Persist the refusal so a worker
-    // recovering the request from the run cannot mistake it for a failed execution.
     const ended = await endWaiting({
-      ...(found.hidden
-        ? { status: "denied", denial: { kind: "forbidden", reason: "no_grant" } }
-        : { status: "failed" }),
+      status: "failed",
       finishedAt: now().toISOString(),
       error: { ...gone, unexecuted: true }
     });
@@ -525,67 +516,14 @@ async function admitAgain(
       message ? { code: denied.error?.code ?? "FORBIDDEN", message } : (denied.error ?? UNKNOWN_END)
     );
   };
-  // An operation that decides its right itself decides it below, by the rule of the call: a
-  // person may ask to join a workspace without being its member. Membership is asked here
-  // where the workspace is only where the call was made: for an agent's call, and for an
-  // operation whose right is a named action.
-  if (
-    call.moduleCallBinding &&
-    call.origin.kind !== "agent" &&
-    !(
-      await visibleModuleOperations(deps, call.actor, {
-        name: call.operation,
-        workspaceId: call.workspaceId
-      })
-    ).length
-  )
-    return refuse({ kind: "forbidden", reason: "no_grant" });
-  const membershipIsTheRule =
-    call.origin.kind === "agent" || (!call.moduleCallBinding && definition.action !== null);
-  if (
-    membershipIsTheRule &&
-    call.workspaceId !== undefined &&
-    deps.worksInWorkspace &&
-    !(await deps.worksInWorkspace({
-      actor: call.actor,
-      workspaceId: call.workspaceId,
-      ...(call.origin.kind === "agent" ? { conversationId: call.origin.conversationId } : {})
-    }))
-  ) {
-    return refuse(
-      {
-        kind: "forbidden",
-        action: definition.action ?? definition.name,
-        reason: "no_grant"
-      },
-      "The person who made this call is no longer a member of its workspace."
-    );
+  const restriction = await waitingRestriction(call, definition, deps);
+  if (restriction && !call.moduleCallBinding) {
+    return refuse(restriction.denial, restriction.message);
   }
-  if (
-    call.origin.kind === "agent" &&
-    call.workspaceId !== undefined &&
-    deps.agentAvailable &&
-    !(await deps.agentAvailable({
-      agentName: call.origin.agentName,
-      workspaceId: call.workspaceId,
-      actor: call.actor,
-      conversationId: call.origin.conversationId,
-      chatId: call.origin.conversationId
-    }))
-  ) {
-    return refuse(
-      {
-        kind: "forbidden",
-        action: `${AGENT_TOOL_ACTION_PREFIX}${call.origin.toolName}`,
-        reason: "no_grant"
-      },
-      "The agent that made this call is no longer available in its workspace."
-    );
-  }
-  const access = await deps.authorizer.forActor(call.actor, {
-    workspaceId: call.workspaceId ?? null
-  });
-  const surface = await authorizeOrigin(call, definition, deps);
+  const access = await actorAccessForCall(call, definition, deps);
+  const surface = restriction
+    ? { allowed: false as const, reason: "no_grant" as const }
+    : await authorizeOrigin(call, definition, deps);
   // An operation's own rule may answer with an error where it does not say that the resource
   // exists: a workspace the person has left is not found. The run ends with that error and
   // nothing is executed.
@@ -612,12 +550,7 @@ async function admitAgain(
     }
     return refused(ended, () => thrown);
   }
-  const right = asked;
-  await context.emit("operation.authorization_checked", "after", {
-    ...(definition.action === null ? {} : { action: definition.action }),
-    status: right.allowed ? "success" : "denied",
-    ...(right.allowed ? {} : { action: right.action, reason: right.reason })
-  });
+  const right = await recordAuthorization(context, asked);
   if (!right.allowed) {
     return refuse({ kind: "forbidden", action: right.action, reason: right.reason });
   }
@@ -684,19 +617,14 @@ async function waitingContext(
   };
   requireModuleOn(call, deps.modules);
   if (call.origin.kind === "agent" && (definition.agentTool || call.moduleCallBinding)) {
-    if (
-      !definition.agentTool ||
-      (await deps.conversationWorkspace?.(call.origin.conversationId)) !== call.workspaceId
-    )
-      throw new HiddenModuleOperation();
-    call = await bindModuleTool(call, definition, deps);
+    call = { ...call, moduleCallBinding: moduleToolBinding(call) };
   }
   return createRunContext({
     run,
     definition,
     call,
     ...(call.moduleCallBinding
-      ? await moduleResource(definition, call, deps)
+      ? await moduleResource(definition, call, deps, true)
       : definition.action === null
         ? { resource: definition.resource(call.input) }
         : await deps.resolveResource(definition.resource(call.input))),
@@ -725,9 +653,7 @@ async function executeWaitingCall(
     ...admitted,
     runtime: { ...admitted.runtime, signal }
   };
-  const access = await deps.authorizer.forActor(call.actor, {
-    workspaceId: call.workspaceId ?? null
-  });
+  const access = await actorAccessForCall(call, context.definition, deps);
   /** What kept the call from being dispatched, where something did. */
   let notBegun: ApprovedOperationEnd | "still_waiting" | undefined;
   /**

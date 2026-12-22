@@ -1,5 +1,7 @@
 import {
   INTERRUPTED_RUN_ERROR,
+  isAppError,
+  type OperationRun,
   operationCallFromToolRequest,
   operationDenialError,
   type ToolDecisionRunner,
@@ -8,6 +10,7 @@ import {
 import { previewToolDeps } from "./agent-preview";
 import { hiddenModuleToolResult } from "./module-calls";
 import { isUseRightAction, type RunOperationDeps } from "./operation-execution";
+import { replayModuleTool } from "./run-operation";
 import { toolResultFromOperationResult } from "./tool-operation";
 import { failed } from "./tool-results";
 import {
@@ -61,14 +64,6 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
           : "The user declined this call. Nothing ran."
       );
     }
-    // A replacement worker may find a confirmed background job still in progress.
-    // Its module owns completion, so this is not an interrupted synchronous call.
-    if (
-      run.status === "running" &&
-      callDeps.moduleAgentTools?.has(run.operation) &&
-      (await callDeps.registry.resolve(run.operation))?.completion
-    )
-      return { status: "success", output: { status: "running", operationRunId: run.id } };
     // The call is carried out as the run kept it: a tool that stands for an operation, such as
     // `run_agent` for `agents.run`, was projected before it paused, and the run's origin holds
     // the projected name the agent's rights are asked for.
@@ -95,6 +90,25 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
       ...(context.workflowAgent ? { workflowAgent: true as const } : {}),
       signal: context.signal
     };
+    const names = {
+      toolName: request.toolName,
+      agentName: request.agentName,
+      correlationId: context.correlationId
+    };
+    const storedResult = async (stored: OperationRun) => {
+      try {
+        const outcome = await replayModuleTool(stored, call, callDeps, runtime);
+        return outcome && toolResultFromOperationResult(outcome, names);
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        return hiddenModuleToolResult({ error }) ?? failed("handler_failed", error.message);
+      }
+    };
+    // A module owns its background job. Never mark it interrupted on worker replacement.
+    if (run.status === "running") {
+      const result = await storedResult(run);
+      if (result) return result;
+    }
     const end =
       run.status === "pending_approval" && run.decision?.mode === "approved"
         ? await callDeps.approvedToolCall?.(run, runtime)
@@ -107,6 +121,10 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
             }
           });
     if (!end) return failed("handler_failed", "The approved call is not available. Nothing ran.");
+    if (!end.outcome && end.execution === "done" && end.run) {
+      const result = await storedResult(end.run);
+      if (result) return result;
+    }
     if (callDeps.moduleAgentTools?.has(run.operation) && end.run) {
       const hidden = hiddenModuleToolResult(end.run);
       if (hidden) return hidden;
@@ -117,11 +135,7 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
       const message = await callDeps.useRightRefusal?.(denial.action, context.locale);
       if (message) return failed("permission_missing", message);
     }
-    return decidedToolResult(end, {
-      toolName: request.toolName,
-      agentName: request.agentName,
-      correlationId: context.correlationId
-    });
+    return decidedToolResult(end, names);
   };
 }
 

@@ -149,7 +149,7 @@ async function fixture({
   const visible = vi.fn(() => true);
   const workspaceOf = vi.fn((_input: unknown): CollaborationWorkspaceId | undefined => workspaceId);
   const resource = vi.fn(() => ({ kind: "order", id: "one" }));
-  const readable = vi.fn(() => true);
+  const readable = vi.fn((_workspaceId?: CollaborationWorkspaceId) => true);
   const save: OperationDefinition = {
     name,
     title: "Save",
@@ -165,8 +165,8 @@ async function fixture({
     moduleCall: creates
       ? { scope: "workspace", visible, creates: true }
       : { scope: "workspace", visible, workspaceOf },
-    authorize: () =>
-      readable()
+    authorize: (_input, context) =>
+      readable(context.workspaceId)
         ? { allowed: true }
         : { allowed: false, reason: "denied", message: "Private record" },
     resource,
@@ -193,6 +193,7 @@ async function fixture({
       ...save,
       name: "orders.instance",
       effect: "reading",
+      agentTool: true,
       moduleCall: { scope: "instance", visible: () => true },
       outputSchema: z.string(),
       execute: async () => "ok"
@@ -655,7 +656,7 @@ it.each([
   { mode: "confirmed", change: "deleted" },
   { mode: "confirmed", change: "inaccessible" }
 ])("refuses the $mode module call once if the record is $change", async ({ mode, change }) => {
-  const { deps, runs, workspaceOf, execute, runtime, client, fetchImpl, approval } =
+  const { deps, runs, workspaceOf, execute, runtime, client, fetchImpl, approval, auditRows } =
     await fixture();
   try {
     const inbox = mode === "confirmed";
@@ -685,7 +686,8 @@ it.each([
     expect(decision).toMatchObject({ status: "approved", applyResult: { execution: "queued" } });
     expect(approval.jobs.enqueue).toHaveBeenCalledTimes(1);
     const work = () => required(deps.approvedToolCall)(required(runs[0]), {});
-    const error = { code: "NOT_FOUND", message: "Business module function is not available" };
+    const error = { code: "FORBIDDEN", message: "The call is not allowed" };
+    const before = auditRows.length;
     expect(await work()).toMatchObject({ execution: "refused", error });
     expect(await work()).toBeUndefined();
     expect(workspaceOf).toHaveBeenCalledExactlyOnceWith(input);
@@ -705,9 +707,16 @@ it.each([
         id: runId,
         status: "denied",
         decision: { mode, by },
-        error: { ...error, unexecuted: true },
+        denial: { kind: "forbidden", reason: "no_grant" },
+        error,
         finishedAt: expect.any(String)
       }
+    ]);
+    expect(
+      auditRows.slice(before).filter((row) => row.metadata?.operationRunId === runId)
+    ).toMatchObject([
+      { type: "operation.authorization_checked", reason: "no_grant", subject: name },
+      { type: "operation.denied", reason: "FORBIDDEN", subject: name }
     ]);
     // The upkeep job reads the run if the worker stopped before settling the request.
     expect(await readDecidedOperationEnd(runId, request.id, deps)).toMatchObject({
@@ -769,7 +778,7 @@ async function chatFixture(options?: { background: boolean }) {
     execute: lookup
   };
   registry.register(read);
-  const names = [name, read.name];
+  const names = [name, read.name, "orders.instance"];
   const orders = defineModule({ name: ownModuleName("orders"), operations: names, tools: names });
   const modules = createModuleRegistry([orders]).snapshot({ orders: { enabled: true } });
   deps.modules = modules;
@@ -817,8 +826,55 @@ async function chatFixture(options?: { background: boolean }) {
       return runDecidedTool({ request: change, operationRunId, frozenInput }, context);
     };
   };
-  return { ...page, toolRegistry, ask, lookup, read: () => runTool(request(read.name), context) };
+  return {
+    ...page,
+    toolRegistry,
+    ask,
+    lookup,
+    read: (tool = read.name) => runTool(request(tool), context)
+  };
 }
+
+it("authorizes instance functions without a workspace on both page and chat calls", async () => {
+  const { runtime, read, post, deps, readable, runs } = await chatFixture();
+  try {
+    const access = vi.spyOn(deps.authorizer, "forActor");
+    expect((await post("page", "orders.instance", input, "")).status).toBe(200);
+    expect(await read("orders.instance")).toEqual({ status: "success", output: "ok" });
+    expect(readable.mock.calls).toEqual([[undefined], [undefined]]);
+    expect(access).not.toHaveBeenCalledWith(expect.anything(), { workspaceId });
+    expect(runs).toMatchObject([{ workspaceId, origin: { kind: "agent" } }]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("records the same denial and operation-only audit for every hidden record on resume", async () => {
+  const { runtime, ask, workspaceOf, readable, execute, runs, auditRows } = await chatFixture();
+  try {
+    for (const change of ["missing", "foreign", "unreadable"]) {
+      const decide = await ask();
+      const before = auditRows.length;
+      if (change === "missing") workspaceOf.mockReturnValueOnce(undefined);
+      if (change === "foreign") workspaceOf.mockReturnValueOnce(other);
+      if (change === "unreadable") readable.mockReturnValueOnce(false);
+      expect(await decide("confirmed")).toEqual({
+        status: "failed",
+        error: { code: "not_allowed", message: "The record is not available." }
+      });
+      const run = required(runs.at(-1));
+      expect.soft(run.denial).toEqual({ kind: "forbidden", reason: "no_grant" });
+      expect.soft(run.error).toEqual({ code: "FORBIDDEN", message: "The call is not allowed" });
+      expect.soft(auditRows.slice(before)).toMatchObject([
+        { type: "operation.authorization_checked", reason: "no_grant", subject: name },
+        { type: "operation.denied", reason: "FORBIDDEN", subject: name }
+      ]);
+    }
+    expect(execute).not.toHaveBeenCalled();
+  } finally {
+    await runtime.close();
+  }
+});
 
 it("reads a chat record and confirms a write on the same Operation as the page", async () => {
   const { runtime, toolRegistry, ask, read, post, execute, runs, auditRows } = await chatFixture();
@@ -872,6 +928,34 @@ it("keeps a confirmed background write running across a repeated resume", async 
     expect(await decide("confirmed")).toEqual({ status: "success", output });
     expect(execute).toHaveBeenCalledOnce();
     expect(runs).toMatchObject([{ status: "running" }]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("checks access and the output schema before replaying a finished background write", async () => {
+  const { runtime, ask, runs, execute, deps, readable } = await chatFixture({ background: true });
+  try {
+    const decide = await ask();
+    await decide("confirmed");
+    const { id, clientInstanceId } = required(runs[0]);
+    await deps.runs.finish({
+      clientInstanceId,
+      id,
+      end: {
+        status: "done",
+        finishedAt: new Date().toISOString(),
+        output: { value: { saved: true, privateField: "hidden" } }
+      }
+    });
+    expect.soft(await decide("confirmed")).toEqual({ status: "success", output: { saved: true } });
+    readable.mockReturnValue(false);
+    expect(await decide("confirmed")).toEqual({
+      status: "failed",
+      error: { code: "not_allowed", message: "The record is not available." }
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(runs).toMatchObject([{ status: "done" }]);
   } finally {
     await runtime.close();
   }

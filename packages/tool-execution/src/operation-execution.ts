@@ -516,6 +516,58 @@ export async function authorizeOrigin(
     : { allowed: false, action: `${AGENT_TOOL_ACTION_PREFIX}${toolName}`, reason: "no_grant" };
 }
 
+/** A held call and a replay both require current membership and a still available agent. */
+export async function waitingRestriction(
+  call: OperationCall,
+  definition: OperationDefinition,
+  deps: RunOperationDeps
+): Promise<{ denial: OperationDenial; message: string } | undefined> {
+  // A self-checked direct call may itself be a request to join a workspace.
+  const membershipIsTheRule =
+    call.origin.kind === "agent" || (!call.moduleCallBinding && definition.action !== null);
+  if (
+    membershipIsTheRule &&
+    call.workspaceId !== undefined &&
+    deps.worksInWorkspace &&
+    !(await deps.worksInWorkspace({
+      actor: call.actor,
+      workspaceId: call.workspaceId,
+      ...(call.origin.kind === "agent" ? { conversationId: call.origin.conversationId } : {})
+    }))
+  ) {
+    return {
+      denial: {
+        kind: "forbidden",
+        action: definition.action ?? definition.name,
+        reason: "no_grant"
+      },
+      message: "The person who made this call is no longer a member of its workspace."
+    };
+  }
+  if (
+    call.origin.kind === "agent" &&
+    call.workspaceId !== undefined &&
+    deps.agentAvailable &&
+    !(await deps.agentAvailable({
+      agentName: call.origin.agentName,
+      workspaceId: call.workspaceId,
+      actor: call.actor,
+      conversationId: call.origin.conversationId,
+      chatId: call.origin.conversationId
+    }))
+  ) {
+    return {
+      denial: {
+        kind: "forbidden",
+        action: `${AGENT_TOOL_ACTION_PREFIX}${call.origin.toolName}`,
+        reason: "no_grant"
+      },
+      message: "The agent that made this call is no longer available in its workspace."
+    };
+  }
+  return undefined;
+}
+
 export type ModuleSurface = "direct" | "agent";
 
 export function moduleTarget(definition: OperationDefinition, surface: ModuleSurface) {
@@ -529,6 +581,35 @@ export function moduleWorkspace(definition: OperationDefinition, call: Operation
   return call.origin.kind === "agent" && moduleTarget(definition, "agent")?.scope === "instance"
     ? undefined
     : call.workspaceId;
+}
+
+export function actorAccessForCall(
+  call: OperationCall,
+  definition: OperationDefinition,
+  deps: RunOperationDeps
+) {
+  return deps.authorizer.forActor(call.actor, {
+    workspaceId: moduleWorkspace(definition, call) ?? null
+  });
+}
+
+/** First calls and resumed calls must leave the same trace for hidden records. */
+export async function recordAuthorization(
+  context: RunContext,
+  right: OperationAuthorization
+): Promise<OperationAuthorization> {
+  const { definition, call } = context;
+  if (call.moduleCallBinding && !right.allowed) {
+    // Neither the record as audit subject nor a custom denial may disclose its existence.
+    context.resource = undefined;
+    right = { allowed: false, reason: "no_grant" };
+  }
+  await context.emit("operation.authorization_checked", "after", {
+    ...(definition.action === null ? {} : { action: definition.action }),
+    status: right.allowed ? "success" : "denied",
+    ...(right.allowed ? {} : { action: right.action, reason: right.reason })
+  });
+  return right;
 }
 
 /** Asks the actor's right: the one the operation names, or the operation's own check. */
@@ -578,7 +659,7 @@ async function askActorsRight(
     ...(context.runtime.workflowAgent ? { workflowAgent: true as const } : {}),
     actor: call.actor,
     origin: call.origin,
-    workspaceId: call.workspaceId,
+    workspaceId: moduleWorkspace(definition, call),
     correlationId: call.correlationId,
     access,
     resource
