@@ -64,6 +64,7 @@ import { z } from "zod";
 import {
   createOperationFace,
   createOperationRegistration,
+  type AnswerHeaders,
   type AssembledOperationBinding,
   type OperationBindingContext
 } from "../operations/operation-face";
@@ -195,7 +196,7 @@ type OperationBindingOf<Op extends Operation, Sent> = Omit<
     ): OperationResponseResult<Op, Sent> | Promise<OperationResponseResult<Op, Sent>>;
     respond?(
       output: OperationResponseResult<Op, Sent>,
-      context: { actor: AuthenticatedIdentity; reply: FastifyReply }
+      context: { actor: AuthenticatedIdentity; reply: AnswerHeaders }
     ): OperationResponseResult<Op, Sent> | Promise<OperationResponseResult<Op, Sent>>;
   };
 

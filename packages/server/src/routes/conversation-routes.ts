@@ -8,12 +8,12 @@ import {
   type AuthenticatedUser,
   isAuthenticatedServicePrincipal
 } from "@work-shape/catalyst-core";
-import type { FastifyReply } from "fastify";
 import { ConversationPeopleWorkflow } from "../conversations/conversation-people-service";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import { decidePrivatePart } from "../conversations/private-part-service";
 import { RunObservationWorkflow } from "../conversations/run-observation-service";
 import type { Route } from "../http/route";
+import type { AnswerHeaders } from "../operations/operation-face";
 import { conversationReaderOffer } from "../conversations/reader-offer";
 import { requireConversationAccess } from "../conversations/conversation-access";
 import { withRecordOrigin } from "../conversations/record-reader";
@@ -31,9 +31,9 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
   async function withOrigin<Shown extends Parameters<typeof withRecordOrigin>[2]>(
     conversation: Shown,
     user: AuthenticatedUser,
-    reply: FastifyReply
+    reply: AnswerHeaders
   ) {
-    if (conversation.recordRef) void reply.header("cache-control", "private, no-store");
+    if (conversation.recordRef) reply.header("cache-control", "private, no-store");
     return withRecordOrigin(options, user, conversation);
   }
 

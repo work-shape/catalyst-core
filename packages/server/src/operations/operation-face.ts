@@ -52,6 +52,11 @@ export type OperationBindingContext = OperationExecutionContext & {
   paging: StorePage | undefined;
 };
 
+/** What `respond` may set on an HTTP answer beside its body. */
+export interface AnswerHeaders {
+  header(name: string, value: string): unknown;
+}
+
 /** What a registration adds to the descriptor of the API contract, before types narrow it. */
 export interface AssembledOperationBinding {
   changeClass?: OperationChangeClass;
@@ -102,7 +107,7 @@ export interface AssembledOperationBinding {
    */
   respond?(
     output: unknown,
-    context: { actor: AuthenticatedIdentity; reply: FastifyReply }
+    context: { actor: AuthenticatedIdentity; reply: AnswerHeaders }
   ): unknown;
   /**
    * For an operation that answers a redirect: where a refused or failed call sends the
