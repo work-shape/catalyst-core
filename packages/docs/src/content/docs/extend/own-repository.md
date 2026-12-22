@@ -418,10 +418,40 @@ completedOutput(await client.assets.put({
 
 Reload, start a new chat with **Assistant** and send `/tool orders.statuses {}`. Look for `open` and `done` in the reply. The deterministic provider accepts `/tool <tool.name> <json>`. Edit the agent in **Studio** (`/build/agents`).
 
+## Serve the build
+
+`pnpm build` writes the interface to `dist/`. For a look on your own computer, run `pnpm exec vite preview` beside the API. It uses the proxy from `vite.config.ts`.
+
+On a server, one web server answers for the interface and the API on the same origin. This is a `Caddyfile` for it. Set `root` to your `dist/` folder.
+
+```caddyfile
+app.example.com {
+	@api path /api/* /auth/* /health /ready /app-runtime/* /app-content/*
+	handle @api {
+		reverse_proxy 127.0.0.1:4100
+	}
+
+	handle {
+		root * /srv/app/dist
+		header Content-Security-Policy "frame-ancestors 'self'"
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+```
+
+Another web server needs the same two rules:
+
+- The addresses in `@api` go to the API. Keep `/app-content/*` out of access logs. [The deployment page](/operate/deployment/#what-the-proxy-routes-to-the-api) says why.
+- Every other address without a file answers with `index.html`. Without this rule, reloading a page such as `/orders` gives a 404.
+
+Set `CHAT_UI_ORIGIN` to the address people open, such as `https://app.example.com`.
+
 ## Next
 
 - [Configure a model provider](/configure/release-config/#model-provider-configuration).
-- [Deploy the instance](/operate/deployment/). Serve `dist/` and proxy `/api` and `/app-runtime` to the API on the same origin.
+- [Deploy the instance](/operate/deployment/): TLS, backups, health checks and updates.
 - [Add pages and links between them](/extend/frame-starter/).
 - [Share functions with pages, API keys, the CLI and agents](/extend/custom-tools/#business-module-functions).
 - [Show a workflow run](/extend/workflow-run/) with `@work-shape/catalyst-workflow-ui`.
