@@ -136,8 +136,7 @@ export const safeConfigSchema = z.object({
           .array(
             z.object({
               name: z.string(),
-              title: toolTextSchema.optional(),
-              effect: z.enum(OPERATION_EFFECTS).optional()
+              title: toolTextSchema.optional()
             })
           )
           .optional()
