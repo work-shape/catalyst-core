@@ -16,6 +16,8 @@ import {
   AppError,
   AVAILABLE_NOWHERE,
   INSTANCE_ASSET_SCOPE,
+  MODULE_USE,
+  parseModuleRightId,
   asClientInstanceId,
   assertConfigAssetBases,
   assetScopesEqual,
@@ -681,6 +683,24 @@ export async function deleteWorkspaceOwnedAssets(
         eq(permissionGrants.scopeId, input.collaborationWorkspaceId)
       )
     );
+  // Module grants name synthetic assets, even in a workspace with no config assets.
+  const moduleGrants = and(
+    eq(permissionGrants.clientInstanceId, input.clientInstanceId),
+    eq(permissionGrants.action, MODULE_USE),
+    eq(permissionGrants.scopeKind, "asset")
+  );
+  const targets = await tx
+    .selectDistinct({ id: permissionGrants.scopeId })
+    .from(permissionGrants)
+    .where(moduleGrants);
+  const ids = targets.flatMap(({ id }) =>
+    id && parseModuleRightId(id)?.workspaceId === input.collaborationWorkspaceId ? [id] : []
+  );
+  for (const chunk of chunksOf(ids)) {
+    await tx
+      .delete(permissionGrants)
+      .where(and(moduleGrants, inArray(permissionGrants.scopeId, chunk)));
+  }
   await keepWorkflowNames(tx, owned);
   const [any] = await tx.select({ id: configAssets.id }).from(configAssets).where(owned).limit(1);
   if (!any) {

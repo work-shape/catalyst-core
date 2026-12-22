@@ -1,3 +1,4 @@
+import { MAIL_SEND_OPERATION } from "@work-shape/catalyst-asset-schemas";
 import { AppError } from "./errors";
 
 /**
@@ -137,6 +138,8 @@ export type ModuleSwitches = Readonly<Record<string, { readonly enabled: boolean
 export interface ModuleSnapshot {
   /** Every known module with its state: `MODULE_NAMES` in order, then the assembly's own. */
   readonly modules: readonly ModuleState[];
+  /** Exact platform operations and tools, including those with no module switch. */
+  isPlatformOperation?(name: string): boolean;
   isEnabled(name: ModuleName): boolean;
   /**
    * The module that owns the named contribution, when that module is off. Nothing for a
@@ -167,10 +170,12 @@ const contributionLists = {
 
 /** Also recognize a removed function under the module's prefix without exposing its existence. */
 export function businessModuleOfOperation(modules: ModuleSnapshot | undefined, operation: string) {
-  const owns = (state: ModuleState) => state.definition?.operations?.includes(operation);
-  const owner = modules?.modules.find(owns);
+  if (!modules || modules.isPlatformOperation?.(operation)) return undefined;
+  const owner = modules.modules.find(({ definition }) =>
+    definition?.operations?.includes(operation)
+  );
   if (owner) return isModuleName(owner.name) ? undefined : owner;
-  return modules?.modules.find(
+  return modules.modules.find(
     ({ name }) => !isModuleName(name) && operation.startsWith(name + ".")
   );
 }
@@ -211,7 +216,10 @@ export interface ModuleRegistry {
   snapshot(switches: ModuleSwitches): ModuleSnapshot;
 }
 
-export function createModuleRegistry(definitions: readonly ModuleDefinition[]): ModuleRegistry {
+export function createModuleRegistry(
+  definitions: readonly ModuleDefinition[],
+  platform: Omit<ModuleDefinition, "name"> = {}
+): ModuleRegistry {
   const byName = new Map<ModuleName, ModuleDefinition>();
   for (const definition of definitions) {
     if (byName.has(definition.name)) {
@@ -222,11 +230,20 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
     }
     byName.set(definition.name, defineModule(definition));
   }
-  assertOwnModulesAddOnly(
-    [...byName.values()],
-    [...byName.values()].filter((definition) => isModuleName(definition.name))
-  );
   const modules = Object.freeze([...byName.values()]);
+  const product = [
+    platform,
+    { operations: [MAIL_SEND_OPERATION], tools: [MAIL_SEND_OPERATION] },
+    ...modules.filter((definition) => isModuleName(definition.name))
+  ];
+  assertOwnModulesAddOnly(modules, product);
+  const platformNames = new Set(
+    product.flatMap(({ operations, selfCheckedOperations, tools }) => [
+      ...(operations ?? []),
+      ...(selfCheckedOperations ?? []),
+      ...(tools ?? [])
+    ])
+  );
   const known: readonly ModuleName[] = [
     ...MODULE_NAMES,
     ...[...byName.keys()].filter((name) => !isModuleName(name))
@@ -275,6 +292,7 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
             Object.freeze({ name, enabled: enabled.has(name), definition: byName.get(name) })
           )
         ),
+        isPlatformOperation: (name: string) => platformNames.has(name),
         isEnabled: (name: ModuleName) => enabled.has(name),
         offModuleOf: (contribution: ModuleContribution, name: string) =>
           on.some((definition) => lists(definition, contribution, name))

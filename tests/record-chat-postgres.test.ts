@@ -110,12 +110,14 @@ it("offers assigned module Operations in a record chat and resumes the same writ
     capabilities: [model.capability, orders]
   });
   try {
-    const created = await app.call("conversations.create", { payload: { recordRef: ref } });
+    const workspace = await app.call("workspaces.ensure_personal", {});
+    expect(workspace.statusCode, workspace.body).toBe(200);
+    owner = asCollaborationWorkspaceId(workspace.json<{ id: string }>().id);
+    const created = await app.call("conversations.create", {
+      payload: { recordRef: ref, collaborationWorkspaceId: owner }
+    });
     expect(created.statusCode, created.body).toBe(200);
     const id = asConversationId(created.json<{ id: string }>().id);
-    owner = required(
-      await app.stores.conversations.getConversation(clientInstanceId, id)
-    ).collaborationWorkspaceId;
     const message = names.map((name) => `/tool ${name} {"id":"142"}`).join("\n");
     const { run } = await injectStartConversationRun(app, id, message);
     const status = async () =>

@@ -155,11 +155,11 @@ export class RoleWorkflow {
       );
     }
     // Lifting a deny gives back what it refused, so it asks what an allow asks.
-    const gives = [...added, ...removed.filter((grant) => grant.effect === "deny")];
+    const lifted = removed.filter((grant) => grant.effect === "deny");
     return authorizeHeldRightsWithin(
       this.rights(),
       access,
-      await rightsOfGrants(this.rights(), gives),
+      await rightsOfGrants(this.rights(), lifted, added),
       {
         gives: {
           label: change.roleId === undefined ? "the new role" : `the role '${change.roleId}'`
@@ -213,7 +213,9 @@ export class RoleWorkflow {
         name: command.name ?? existing.name,
         ...(description ? { description } : {}),
         grants:
-          command.grants === undefined ? existing.grants : await held.validGrants(command.grants),
+          command.grants === undefined
+            ? existing.grants
+            : await held.validGrants(command.grants, existing.grants),
         grantedBy: asUserId(now.actor.id)
       });
       return { before: existing, after: saved };
@@ -332,7 +334,11 @@ export class RoleWorkflow {
    * actions a person can be granted there and `app.use`, on a Shared Workspace or an active
    * asset of its kind.
    */
-  private async validGrants(grants: readonly RoleGrant[]): Promise<RoleGrant[]> {
+  private async validGrants(
+    grants: readonly RoleGrant[],
+    existing: readonly RoleGrant[] = []
+  ): Promise<RoleGrant[]> {
+    const previous = new Set(existing.map(grantKey));
     const seen = new Set<string>();
     const valid: RoleGrant[] = [];
     for (const grant of grants) {
@@ -357,7 +363,8 @@ export class RoleWorkflow {
             `'${action}' cannot be held at the scope kind '${scopeKind}'`
           );
         }
-        await this.requireScope(grant);
+        // An unchanged module row can outlive its declaration. A copy or effect change is new.
+        if (action !== MODULE_USE || !previous.has(grantKey(grant))) await this.requireScope(grant);
       }
       const key = JSON.stringify([action, scopeKind, scopeId ?? ""]);
       if (seen.has(key))
@@ -463,18 +470,20 @@ export class RoleWorkflow {
   }
 }
 
+function grantKey(grant: RoleGrant) {
+  return JSON.stringify([grant.action, grant.effect, grant.scopeKind, grant.scopeId ?? ""]);
+}
+
 /** The grants `after` has and `before` lacks, and the reverse, compared by every field. */
 function grantChanges(
   before: readonly RoleGrant[],
   after: readonly RoleGrant[]
 ): { added: RoleGrant[]; removed: RoleGrant[] } {
-  const key = (grant: RoleGrant) =>
-    JSON.stringify([grant.action, grant.effect, grant.scopeKind, grant.scopeId ?? ""]);
-  const beforeKeys = new Set(before.map(key));
-  const afterKeys = new Set(after.map(key));
+  const beforeKeys = new Set(before.map(grantKey));
+  const afterKeys = new Set(after.map(grantKey));
   return {
-    added: after.filter((grant) => !beforeKeys.has(key(grant))),
-    removed: before.filter((grant) => !afterKeys.has(key(grant)))
+    added: after.filter((grant) => !beforeKeys.has(grantKey(grant))),
+    removed: before.filter((grant) => !afterKeys.has(grantKey(grant)))
   };
 }
 
