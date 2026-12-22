@@ -275,11 +275,28 @@ it("keeps a private pointer through subject changes, filters before paging and f
         })
       ).statusCode
     ).toBe(409);
-    await app.stores.conversations.setConversationSubject({
-      clientInstanceId,
-      conversationId,
-      subject: { kind: "agent", name: "test_agent" }
-    });
+    const renamed = await ok(
+      app.call("conversations.rename", { params, payload: { title: "Renamed" } })
+    );
+    const openSubject = () =>
+      ok(
+        app.call("conversations.subject.open", {
+          params,
+          headers: { "idempotency-key": "subject" },
+          payload: { kind: "agent", name: "test_agent" }
+        })
+      );
+    const about = await openSubject();
+    for (const answer of [renamed, about]) {
+      expect(answer.headers["cache-control"]).toContain("no-store");
+      expect(answer.json()).toMatchObject({ recordTitle: record.title, recordPage: record.page });
+    }
+    // The kept Operation Run holds no title: a repeated call is answered from it.
+    allowed = false;
+    const repeated = await openSubject();
+    expect(repeated.headers["idempotent-replayed"]).toBe("true");
+    expect(repeated.body).not.toContain(record.title);
+    allowed = true;
     expect(
       await app.stores.conversations.getConversation(clientInstanceId, conversationId)
     ).toMatchObject({ recordRef, subject: { kind: "agent" } });

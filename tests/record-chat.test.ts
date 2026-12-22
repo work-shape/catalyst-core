@@ -259,6 +259,8 @@ it("checks each run before history and cancels the waiting calls of a refused re
     if (mode === "off") reader.modules = registry.snapshot({});
     expect(await run(mode === "missing")).toBe("The record is not available.");
     expect(replies.at(-1)?.cancelWaitingCalls).toBe(mode === "missing" ? true : undefined);
+    // A refusal is an ordinary answer, not a failed lookup.
+    if (mode === "deny") expect(reader.logger.warn).not.toHaveBeenCalled();
   }
   expect(reader.logger.warn.mock.calls).toEqual(
     ["threw", "invalid_result"].map((reason) => [

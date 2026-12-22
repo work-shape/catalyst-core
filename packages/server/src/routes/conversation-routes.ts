@@ -8,6 +8,7 @@ import {
   type AuthenticatedUser,
   isAuthenticatedServicePrincipal
 } from "@work-shape/catalyst-core";
+import type { FastifyReply } from "fastify";
 import { ConversationPeopleWorkflow } from "../conversations/conversation-people-service";
 import { ConversationWorkflow } from "../conversations/conversation-service";
 import { decidePrivatePart } from "../conversations/private-part-service";
@@ -25,6 +26,16 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
   const conversations = new ConversationWorkflow(options);
   const runObservation = new RunObservationWorkflow(options);
   const people = new ConversationPeopleWorkflow(options);
+
+  /** The conversation with what its reader sees of its record, which no cache may keep. */
+  async function withOrigin<Shown extends Parameters<typeof withRecordOrigin>[2]>(
+    conversation: Shown,
+    user: AuthenticatedUser,
+    reply: FastifyReply
+  ) {
+    if (conversation.recordRef) void reply.header("cache-control", "private, no-store");
+    return withRecordOrigin(options, user, conversation);
+  }
 
   route(apiOperations["conversations.list"], async ({ user, query, paging, reply }) => {
     const { collaborationWorkspaceId, recordModule, recordType, recordId } = query;
@@ -114,14 +125,17 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
 
   route(apiOperations["conversations.thread.get"], async ({ user, params, reply }) => {
     const thread = await runObservation.getThreadSnapshot(conversationIdParam(params), user);
-    if (!thread.conversation.recordRef) return thread;
-    void reply.header("cache-control", "private, no-store");
-    return { ...thread, conversation: await withRecordOrigin(options, user, thread.conversation) };
+    return { ...thread, conversation: await withOrigin(thread.conversation, user, reply) };
   });
 
-  route(apiOperations["conversations.rename"], ({ user, context, params, body }) =>
-    conversations.renameConversation(conversationIdParam(params), body.title, user, context)
-  );
+  route(apiOperations["conversations.rename"], async ({ user, context, params, body, reply }) => {
+    const id = conversationIdParam(params);
+    return withOrigin(
+      await conversations.renameConversation(id, body.title, user, context),
+      user,
+      reply
+    );
+  });
 
   // The person's step that makes an asset what their conversation is about, recorded as an
   // Operation Run. The conversation's own rule decides who may take it, as for every route of a
@@ -139,7 +153,8 @@ export function registerConversationRoutes(route: Route, options: ResolvedChatSe
         personOf(context.actor),
         context,
         { kind, name, ...(toolCallId === undefined ? {} : { toolCallId }) }
-      )
+      ),
+    respond: (conversation, { actor, reply }) => withOrigin(conversation, personOf(actor), reply)
   });
 
   // The person's click on the card of an agent's `data_store.use` (STORE-USE-1), recorded as

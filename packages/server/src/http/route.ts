@@ -165,6 +165,7 @@ type OperationBindingOf<Op extends Operation, Sent> = Omit<
   | "approval"
   | "policyFloorOf"
   | "execute"
+  | "respond"
   | "authorize"
   | "inputWithoutSecrets"
 > &
@@ -191,6 +192,10 @@ type OperationBindingOf<Op extends Operation, Sent> = Omit<
     execute(
       input: OperationInput<Op>,
       context: OperationBindingContext
+    ): OperationResponseResult<Op, Sent> | Promise<OperationResponseResult<Op, Sent>>;
+    respond?(
+      output: OperationResponseResult<Op, Sent>,
+      context: { actor: AuthenticatedIdentity; reply: FastifyReply }
     ): OperationResponseResult<Op, Sent> | Promise<OperationResponseResult<Op, Sent>>;
   };
 
@@ -627,7 +632,8 @@ export function createRoute(
             },
             idempotencyKey: readIdempotencyKey(request),
             locale: resolveRequestLocale(options, request),
-            ...(staged ? { upload: staged.upload } : {})
+            ...(staged ? { upload: staged.upload } : {}),
+            ...(binding.respond ? { respond: binding.respond } : {})
           },
           reply
         );
