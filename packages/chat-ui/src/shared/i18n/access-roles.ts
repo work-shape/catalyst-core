@@ -89,9 +89,9 @@ export const accessRoles = defineTranslations({
     "access.moduleInAllWorkspacesDescription":
       "Applies to the workspaces there are today. For a later workspace, add the right again.",
     "access.moduleNoCommonWorkspace": "There is no workspace you may give all chosen rights for.",
-    "access.moduleRightsLost":
-      "Nothing was saved, because you may not give {rights}. Untick it and save again.",
-    "access.moduleRightQuoted": "“{right}”",
+    "access.rightsLost":
+      "Nothing was saved, because you may not give {rights}. Change your choice and save again.",
+    "access.rightQuoted": "“{right}”",
     "access.moduleGrantIncomplete": "Choose a right and where it applies.",
     "access.moduleDenyChoice": "Refuse the chosen rights",
     "access.moduleDenyDescription":
@@ -220,9 +220,9 @@ export const accessRoles = defineTranslations({
       "Gilt für die heutigen Arbeitsbereiche. Für einen späteren fügst du das Recht erneut hinzu.",
     "access.moduleNoCommonWorkspace":
       "Es gibt keinen Arbeitsbereich, für den du alle gewählten Rechte vergeben darfst.",
-    "access.moduleRightsLost":
-      "Nichts wurde gespeichert, denn du darfst {rights} nicht vergeben. Entferne dort den Haken und speichere erneut.",
-    "access.moduleRightQuoted": "„{right}“",
+    "access.rightsLost":
+      "Nichts wurde gespeichert, denn du darfst {rights} nicht vergeben. Ändere deine Auswahl und speichere erneut.",
+    "access.rightQuoted": "„{right}“",
     "access.moduleGrantIncomplete": "Wähle ein Recht und wo es gilt.",
     "access.moduleDenyChoice": "Die gewählten Rechte verweigern",
     "access.moduleDenyDescription":

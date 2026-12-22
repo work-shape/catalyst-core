@@ -127,3 +127,12 @@ export function knownActionLabel(action: string, t: Translate): string | undefin
 export function verbOnKind(kind: string, verbs: string, t: Translate): string | undefined {
   return isRightKind(kind) ? t(verbOnKindKeys[kind], { verb: verbs }) : undefined;
 }
+
+/** Says which chosen rights the editor may no longer give, where a dialog therefore saves nothing. */
+export function rightsLostText(labels: readonly string[], t: Translate, locale: string): string {
+  return t("access.rightsLost", {
+    rights: new Intl.ListFormat(locale).format(
+      labels.map((right) => t("access.rightQuoted", { right }))
+    )
+  });
+}
