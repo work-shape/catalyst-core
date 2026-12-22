@@ -80,7 +80,7 @@ export function createInstanceOperationCalls(
   input: InstanceOperationCallsInput
 ): InstanceOperationCalls {
   const { clientInstanceId, config, store, auditRecorder, assetSource } = input;
-  const authorizer = createAuthorizer(store.access);
+  const authorizer = createAuthorizer(store.access, input.modules);
   // One check for every consumer of the process: each capability's, the built-in guardrails
   // first. With none, only policy, floors and rights decide. A check that throws or does not
   // answer in time refuses the action.

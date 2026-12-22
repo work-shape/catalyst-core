@@ -100,7 +100,7 @@ function mailSenderOf(
 
 /** Builds the call path of one process. See `OperationCalls`. */
 export function createOperationCalls(options: OperationCallsOptions): OperationCalls {
-  const registry = createOperationRegistry();
+  const registry = createOperationRegistry(options.modules);
   const checkAppReach = appReachCheck(options);
   const { clientInstanceId } = options;
   const handlerOptions = {

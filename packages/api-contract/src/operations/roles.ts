@@ -1,3 +1,4 @@
+import { ASSET_OWNER_KINDS } from "@work-shape/catalyst-asset-schemas";
 import { z } from "zod";
 import {
   createRoleRequestSchema,
@@ -24,7 +25,21 @@ export const roleOperations = {
     scope: "user_admin:read",
     requires: ["users.manage"],
     effect: "reading",
-    response: json(z.object({ items: z.array(roleSchema) })),
+    response: json(
+      z.object({
+        items: z.array(roleSchema),
+        moduleRights: z
+          .array(
+            z.object({
+              module: z.string(),
+              right: z.string(),
+              name: z.string(),
+              scope: z.enum(ASSET_OWNER_KINDS)
+            })
+          )
+          .optional()
+      })
+    ),
     errors: [],
     rateClass: "read"
   }),

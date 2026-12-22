@@ -115,6 +115,7 @@ async function fixture() {
     access: {
       scopeOf: () => "all",
       authorize: () => ({ allowed: true, source: "grant" }),
+      isMember: () => false,
       authorizeTransfer: () => ({ allowed: true, source: "grant" }),
       authorizeDeciding: () => ({ allowed: true, source: "grant" }),
       require: () => undefined,

@@ -10,4 +10,9 @@ pnpm --filter '@work-shape/catalyst-frame-starter...' build
 pnpm --filter @work-shape/catalyst-frame-starter dev
 ```
 
+The sample mocks the switch only. In a server assembly, start the worklist with
+`defineModule({ name: ownModuleName("worklist"), rights: "members" })`. The
+server checks current membership on routes, Operations and record lookups.
+For separate reader and editor roles, see [Business module functions](../../packages/docs/src/content/docs/extend/custom-tools.md#business-module-functions).
+
 To write an area of your own, see [Add a business area](../../packages/docs/src/content/docs/extend/frame-starter.md).

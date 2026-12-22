@@ -434,6 +434,7 @@ const PERSONAL_API_KEY_CARRIED_RIGHTS: ReadonlyMap<string, PersonalApiKeyAction>
   string,
   PersonalApiKeyAction
 >([
+  ["module_operation.use", PERSONAL_API_KEY_MODULE_OPERATION_ACTION],
   ["agent_models.manage", "agent.write"],
   ["agent.use", PERSONAL_API_KEY_CONVERSATION_ACTION]
 ]);

@@ -54,6 +54,7 @@ export const operationRunOperations = {
     query: z.object({ module: z.string().min(1).optional(), workspaceId: moduleWorkspace }),
     response: json(
       z.object({
+        hint: z.literal("supply_workspace_for_workspace_functions").optional(),
         operations: z.array(
           z.object({
             module: z.string(),

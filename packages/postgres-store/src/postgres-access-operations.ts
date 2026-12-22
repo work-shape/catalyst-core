@@ -4,6 +4,8 @@ import {
   LEGACY_PERMISSION_ACTIONS,
   MAIL_SENDER_SYSTEM,
   MAIL_SENDER_USE_ACTION,
+  MODULE_USE,
+  parseModuleRightId,
   PERMISSIONS,
   asClientInstanceId,
   asUserId,
@@ -114,6 +116,11 @@ export function createPostgresAccessStore(
             or (${ownPersonal} and reached.kind = 'personal'
               and reached.personal_user_id = ${input.holder.id}))
       ), '{}'::text[])`;
+      const liveSharedWorkspaceIds = sql<string[]>`coalesce((
+        select array_agg(id) from collaboration_workspaces
+        where client_instance_id = ${input.clientInstanceId} and kind = 'shared'
+          and deletion_requested_at is null
+      ), '{}'::text[])`;
       const scopeRows = sql<NonNullable<PersistedAccess["scopeAssignments"]>>`coalesce((
         select jsonb_agg(jsonb_build_object('dimension', a.dimension, 'holderKind', a.holder_kind,
           'holderId', a.holder_id, 'effect', a.effect, 'values', a.values))
@@ -136,6 +143,14 @@ export function createPostgresAccessStore(
                   from collaboration_workspace_memberships membership
                   where membership.client_instance_id = ${input.clientInstanceId}
                     and membership.user_id = ${input.holder.id}
+                ), '{}'::text[])`,
+                liveSharedWorkspaceIds,
+                liveMemberWorkspaceIds: sql<string[]>`coalesce((
+                  select array_agg(w.id) from collaboration_workspace_memberships m
+                  join collaboration_workspaces w on w.id = m.collaboration_workspace_id
+                    and w.client_instance_id = m.client_instance_id
+                  where m.client_instance_id = ${input.clientInstanceId}
+                    and m.user_id = ${input.holder.id} and w.deletion_requested_at is null
                 ), '{}'::text[])`,
                 // Availability contributes use through a current workspace membership. Read
                 // it with the holder, keeping authorization at two statements per call.
@@ -177,6 +192,8 @@ export function createPostgresAccessStore(
               .select({
                 scopeAssignments: scopeRows,
                 status: servicePrincipals.status,
+                liveSharedWorkspaceIds,
+                liveMemberWorkspaceIds: sql<string[]>`'{}'::text[]`,
                 memberWorkspaceIds: sql<string[]>`'{}'::text[]`,
                 availableAssets: sql<NonNullable<PersistedAccess["availableAssets"]>>`'[]'::jsonb`,
                 storedRoleIds: sql<string[]>`'{}'::text[]`,
@@ -227,6 +244,8 @@ export function createPostgresAccessStore(
             ? []
             : grantRows.map(mapGrant),
         memberWorkspaceIds: holder[0]?.memberWorkspaceIds ?? [],
+        liveMemberWorkspaceIds: holder[0]?.liveMemberWorkspaceIds ?? [],
+        liveSharedWorkspaceIds: holder[0]?.liveSharedWorkspaceIds ?? [],
         availableAssets: holder[0]?.availableAssets ?? [],
         scopeAssignments: holder[0]?.scopeAssignments ?? [],
         storedRoleIds: holder[0]?.storedRoleIds ?? [],
@@ -388,7 +407,13 @@ export function createPostgresAccessStore(
             });
           }
         }
-        if (input.scopeKind === "workspace") {
+        const moduleTarget =
+          input.action === MODULE_USE && input.scopeKind === "asset"
+            ? parseModuleRightId(input.scopeId ?? "")
+            : undefined;
+        if (input.action === MODULE_USE && !moduleTarget)
+          throw new AppError("VALIDATION_FAILED", "Invalid module right");
+        if (input.scopeKind === "workspace" || moduleTarget?.workspaceId !== undefined) {
           // What a Shared Workspace owns. A Personal Workspace is one person's and shares
           // nothing. Held until the row is written: the deletion of the workspace removes
           // the rows that name it, so none may appear once it was requested.
@@ -398,7 +423,7 @@ export function createPostgresAccessStore(
             .where(
               and(
                 eq(collaborationWorkspaces.clientInstanceId, input.clientInstanceId),
-                eq(collaborationWorkspaces.id, input.scopeId ?? ""),
+                eq(collaborationWorkspaces.id, moduleTarget?.workspaceId ?? input.scopeId ?? ""),
                 eq(collaborationWorkspaces.kind, "shared"),
                 isNull(collaborationWorkspaces.deletionRequestedAt)
               )
@@ -416,7 +441,7 @@ export function createPostgresAccessStore(
         // write has asked that the instance registers it (MAIL-1).
         const onSystemSender =
           input.action === MAIL_SENDER_USE_ACTION && input.scopeId === MAIL_SENDER_SYSTEM;
-        if (input.scopeKind === "asset" && !onSystemSender) {
+        if (input.scopeKind === "asset" && !onSystemSender && !moduleTarget) {
           // Held until the row is written: the deletion of the asset removes the allows on
           // it and waits for this lock, so a row written beside a delete is removed by it,
           // and none is written for an asset that is already gone. The row of a deleted

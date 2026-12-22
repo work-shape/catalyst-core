@@ -78,9 +78,18 @@ it("offers assigned module Operations in a record chat and resumes the same writ
   };
   const orders = defineCapability({
     name: ref.module,
-    modules: [defineModule({ name: ownModuleName(ref.module), operations: names, tools: names })],
+    modules: [
+      defineModule({
+        name: ownModuleName(ref.module),
+        rights: "members",
+        operations: names,
+        tools: names
+      })
+    ],
     create: () => ({
-      recordResolvers: [{ module: ref.module, type: ref.type, resolve: () => record }],
+      recordResolvers: [
+        { module: ref.module, type: ref.type, workspaceOf: () => owner, resolve: () => record }
+      ],
       operations: [
         operation,
         {

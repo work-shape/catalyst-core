@@ -8,6 +8,7 @@ import { retainedOutput } from "./operation-run-recording";
 import {
   AGENT_TOOL_ACTION_PREFIX,
   AppError,
+  allowsModuleRight,
   OperationExecutionStop,
   JobDeferredError,
   INTERRUPTED_RUN_ERROR,
@@ -449,6 +450,17 @@ export async function authorizeOrigin(
   definition: OperationDefinition,
   deps: RunOperationDeps
 ): Promise<OperationAuthorization> {
+  if (
+    definition.moduleRule &&
+    (!deps.moduleOperations?.has(definition.name) ||
+      definition.available === false ||
+      (call.origin.kind === "workflow" &&
+        (!definition.workflowStep ||
+          definition.auth !== "principal" ||
+          !definition.moduleRule.right)) ||
+      (call.origin.kind === "agent" && !definition.agentTool))
+  )
+    return { allowed: false, reason: "no_grant" };
   if (definition.auth === "user" && isAuthenticatedServicePrincipal(call.actor)) {
     return {
       allowed: false,
@@ -578,9 +590,7 @@ export function moduleTarget(definition: OperationDefinition, surface: ModuleSur
 
 /** An instance function has no record workspace. Its agent run still belongs to the chat. */
 export function moduleWorkspace(definition: OperationDefinition, call: OperationCall) {
-  return call.origin.kind === "agent" && moduleTarget(definition, "agent")?.scope === "instance"
-    ? undefined
-    : call.workspaceId;
+  return definition.moduleRule?.scope === "instance" ? undefined : call.workspaceId;
 }
 
 export function actorAccessForCall(
@@ -599,7 +609,7 @@ export async function recordAuthorization(
   right: OperationAuthorization
 ): Promise<OperationAuthorization> {
   const { definition, call } = context;
-  if (call.moduleCallBinding && !right.allowed) {
+  if ((definition.moduleRule || call.moduleCallBinding) && !right.allowed) {
     // Neither the record as audit subject nor a custom denial may disclose its existence.
     context.resource = undefined;
     right = { allowed: false, reason: "no_grant" };
@@ -619,7 +629,7 @@ export async function authorizeActor(
 ): Promise<OperationAuthorization> {
   const { definition, call, resource } = context;
   if (
-    call.moduleCallBinding &&
+    (definition.moduleRule || call.moduleCallBinding) &&
     (context.resourceNotFound ||
       resource?.workspaceId !== moduleWorkspace(definition, call) ||
       personalApiKeyLacksAction(call.actor, PERSONAL_API_KEY_MODULE_OPERATION_ACTION, resource))
@@ -627,9 +637,20 @@ export async function authorizeActor(
     return { allowed: false, reason: "no_grant" };
   let decision;
   try {
+    if (definition.moduleRule) {
+      const workspaceId = moduleWorkspace(definition, call);
+      const target =
+        definition.moduleCall ?? (definition.agentTool === true ? undefined : definition.agentTool);
+      if (
+        !allowsModuleRight(definition.moduleRule, access, call.actor, workspaceId) ||
+        (target?.visible && !(await target.visible({ actor: call.actor, access, workspaceId })))
+      )
+        return { allowed: false, reason: "no_grant" };
+    }
     decision = await askActorsRight(context, access);
   } catch (error) {
-    if (call.moduleCallBinding && isAppError(error)) return { allowed: false, reason: "no_grant" };
+    if ((definition.moduleRule || call.moduleCallBinding) && isAppError(error))
+      return { allowed: false, reason: "no_grant" };
     throw error;
   }
   // A personal key names the action itself as well, narrowed to the resource it calls, where

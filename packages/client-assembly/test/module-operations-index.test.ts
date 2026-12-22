@@ -35,16 +35,20 @@ it("requires opt-in and one enabled module owned by the contributing capability"
   const operations = [
     operation,
     { ...operation, name: "orders.internal", moduleCall: undefined },
-    { ...operation, name: "orders.unlisted" },
+
     { ...operation, name: "archive.read", module: "archive" }
   ];
-  expect(
-    moduleOperationNames(
-      snapshot,
-      [{ modules: definitions }, {}],
-      [{ operations }, { operations: [{ ...operation, name: "orders.foreign" }] }]
-    )
-  ).toEqual(new Set([operation.name]));
+  expect(moduleOperationNames(snapshot, [{ modules: definitions }, {}], [{ operations }])).toEqual(
+    new Set([operation.name, "orders.internal"])
+  );
+  for (const name of ["orders.foreign", "orders.unlisted"])
+    expect(() =>
+      moduleOperationNames(
+        snapshot,
+        [{ modules: definitions }, {}],
+        [{}, { operations: [{ ...operation, name }] }]
+      )
+    ).toThrow(/matching operations/);
   const ambiguous = createModuleRegistry([
     orders,
     defineModule({ name: ownModuleName("other"), operations: [operation.name] })

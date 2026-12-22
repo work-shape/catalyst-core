@@ -54,6 +54,8 @@ export interface CapabilityAssetKindChecks {
     name: string;
     definition: unknown;
     stores: PlatformStores;
+    /** Only the editor preview requests publication diagnostics. Drafts remain saveable. */
+    diagnostics?: ActorAccess;
     /** Who writes it: what a definition may name can depend on what they may see. */
     actor: AuthenticatedIdentity;
   }): Promise<void>;

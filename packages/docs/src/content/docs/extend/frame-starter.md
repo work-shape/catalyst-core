@@ -124,7 +124,7 @@ import { defineModule, ownModuleName } from "@work-shape/catalyst-core";
 
 export const worklistCapability = defineCapability({
   name: "worklist",
-  modules: [defineModule({ name: ownModuleName("worklist") })],
+  modules: [defineModule({ name: ownModuleName("worklist"), rights: "members" })],
   create: () => ({})
 });
 ```
@@ -134,6 +134,9 @@ Add the area to the web client:
 ```tsx
 renderStandaloneChatApp({ apiBaseUrl, administration, areas: [worklistArea] });
 ```
+
+With `rights: "members"`, only current workspace members may call the module's
+functions. For separate read and change rights, see [Business module functions](/extend/custom-tools/#business-module-functions).
 
 If the pages use Tailwind classes of their own, add their folder to the client's stylesheet with `@source`. Then switch the Module on in the release config:
 

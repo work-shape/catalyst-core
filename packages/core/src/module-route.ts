@@ -10,7 +10,7 @@ export type { ModuleRouteContract };
 export interface ModuleRouteContext {
   readonly userId: UserId;
   readonly workspaceId: CollaborationWorkspaceId;
-  readonly access: Pick<ActorAccess, "authorize" | "require">;
+  readonly access: Pick<ActorAccess, "authorize" | "require" | "isMember">;
   /**
    * Choose names in server code, never from page input. Call in stable order across retries.
    * A refusal or failure throws. A call waiting for approval or completion returns its status.
@@ -43,6 +43,10 @@ export interface ModuleRecord {
 export interface ModuleRecordResolver {
   readonly module: string;
   readonly type: string;
+  readonly right?: string;
+  workspaceOf?(
+    id: string
+  ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
   /** Return nothing unless this reader may see the record now. */
   resolve(
     id: string,
@@ -55,5 +59,9 @@ export interface ModuleRoute<Input = unknown, Output = unknown> extends ModuleRo
   Output
 > {
   readonly module: ModuleName;
+  readonly right?: string;
+  workspaceOf?(
+    input: Input
+  ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
   handle(input: Input, context: ModuleRouteContext): Output | Promise<Output>;
 }

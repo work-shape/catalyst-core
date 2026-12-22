@@ -57,9 +57,34 @@ function isOwnModuleName(name: string): name is OwnModuleName {
   return /^[a-z][a-zA-Z0-9]*$/u.test(name) && !isModuleName(name);
 }
 
+/** A string names a workspace right. Instance functions need a separate, explicit grant. */
+export type ModuleRights =
+  | "members"
+  | Readonly<Record<string, string | { readonly scope: "instance"; readonly name: string }>>;
+
+function checkedRights(module: string, rights: ModuleRights): ModuleRights {
+  if (rights === "members") return rights;
+  if (!rights || typeof rights !== "object" || !Object.keys(rights).length)
+    throw new AppError("VALIDATION_FAILED", `Module '${module}' needs rights`);
+  for (const [key, value] of Object.entries(rights)) {
+    const name = typeof value === "string" ? value : value?.scope === "instance" && value.name;
+    if (!/^[a-z][a-zA-Z0-9_-]*$/u.test(key) || typeof name !== "string" || !name.trim())
+      throw new AppError("VALIDATION_FAILED", `Invalid rights.${key} in module '${module}'`);
+  }
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(rights).map(([key, value]) => [
+        key,
+        typeof value === "string" ? value : Object.freeze({ ...value })
+      ])
+    )
+  );
+}
+
 /** What one module contributes. Everything listed here is off when the module is off. */
 export interface ModuleDefinition {
   readonly name: ModuleName;
+  readonly rights?: ModuleRights;
   /** Modules that must be on for this one to be on. Nothing turns them on implicitly. */
   readonly requires?: readonly ModuleName[];
   /** Asset kinds. */
@@ -88,6 +113,9 @@ export interface ModuleDefinition {
 export function defineModule(definition: ModuleDefinition): ModuleDefinition {
   return Object.freeze({
     name: definition.name,
+    ...(definition.rights === undefined
+      ? {}
+      : { rights: checkedRights(definition.name, definition.rights) }),
     requires: frozenList(definition.requires),
     kinds: frozenList(definition.kinds),
     operations: frozenList(definition.operations),
@@ -136,6 +164,16 @@ const contributionLists = {
   jobKind: "jobKinds",
   kind: "kinds"
 } as const satisfies Record<ModuleContribution, keyof ModuleDefinition>;
+
+/** Also recognize a removed function under the module's prefix without exposing its existence. */
+export function businessModuleOfOperation(modules: ModuleSnapshot | undefined, operation: string) {
+  const owns = (state: ModuleState) => state.definition?.operations?.includes(operation);
+  const owner = modules?.modules.find(owns);
+  if (owner) return isModuleName(owner.name) ? undefined : owner;
+  return modules?.modules.find(
+    ({ name }) => !isModuleName(name) && operation.startsWith(name + ".")
+  );
+}
 
 /** The release config key that switches a module. */
 export function moduleConfigKey(name: ModuleName): string {

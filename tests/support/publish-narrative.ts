@@ -75,6 +75,7 @@ const allowed: AccessDecision = { allowed: true, source: "grant" };
 export const everything: ActorAccess = {
   scopeOf: () => "all",
   authorize: () => allowed,
+  isMember: () => false,
   authorizeTransfer: () => allowed,
   authorizeDeciding: () => allowed,
   require: () => undefined,

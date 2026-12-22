@@ -7,6 +7,7 @@ import {
   type AuthenticatedIdentity,
   type ClientInstanceId,
   type OperationAuthorization,
+  type ModuleSnapshot,
   type PlatformStores
 } from "@work-shape/catalyst-core";
 
@@ -14,6 +15,7 @@ import {
 interface RightsHeldOptions {
   clientInstanceId: ClientInstanceId;
   stores: PlatformStores;
+  modules?: ModuleSnapshot;
 }
 
 /** The call as the write sees it under the locks: its stores, its caller and their rights now. */
@@ -52,7 +54,7 @@ export async function withRightsHeld<
       ...(call.userId === undefined ? {} : { userId: call.userId })
     });
     const actor = await callerNow(stores, clientInstanceId, call.actor);
-    const now = await createAuthorizer(stores.access).forActor(actor);
+    const now = await createAuthorizer(stores.access, options.modules).forActor(actor);
     return change({ options: { ...options, stores }, actor, access: within(now, call.access) });
   });
 }
@@ -77,6 +79,7 @@ function within(now: ActorAccess, admitted: ActorAccess): ActorAccess {
     return decision.allowed ? admitted.authorize(action, resource) : decision;
   };
   return {
+    isMember: (id) => now.isMember(id) && admitted.isMember(id),
     scopeOf(dimension) {
       const current = now.scopeOf(dimension);
       const before = admitted.scopeOf(dimension);

@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import {
   AppError,
+  canDiscoverModuleOperation,
   PERSONAL_API_KEY_MODULE_OPERATION_ACTION,
   callerPresence,
-  hasAuthScope,
   isAppError,
   isAuthenticatedServicePrincipal,
   personalApiKeyIdOf,
@@ -81,31 +81,17 @@ export async function visibleModuleOperations(
     if (
       !definition ||
       !target ||
+      (surface === "direct" && definition.moduleCall?.direct === false) ||
       !definition.module ||
       !definition.title ||
       !definition.description ||
       !definition.inputJsonSchema ||
       !definition.outputJsonSchema ||
-      definition.available === false ||
       (module !== undefined && definition.module !== module) ||
-      (target.scope === "workspace") !== (workspaceId !== undefined) ||
-      (definition.scope !== null && !hasAuthScope(actor, definition.scope)) ||
-      (definition.personalKeyAction &&
-        personalApiKeyLacksAction(actor, definition.personalKeyAction, { workspaceId }))
+      !(await canDiscoverModuleOperation(definition, actor, access, workspaceId))
     )
       continue;
-    const { scope, visible: allowed } = target;
-    try {
-      if (
-        definition.action !== null &&
-        !access.authorize(definition.action, { workspaceId }).allowed
-      )
-        continue;
-      if (allowed && !(await allowed({ actor, access, workspaceId }))) continue;
-    } catch (error) {
-      if (isAppError(error)) continue;
-      throw error;
-    }
+    const { scope } = target;
     visible.push({
       name: id,
       module: definition.module,
@@ -164,7 +150,7 @@ export async function moduleResource(
   // Keep the run and its key. Authorization treats every hidden target alike.
   const hidden = { resource: undefined, resourceNotFound: unavailable };
   try {
-    if (repeated) {
+    if (repeated && call.moduleCallBinding) {
       const visible =
         call.origin.kind === "agent"
           ? (await deps.conversationWorkspace?.(call.origin.conversationId)) === call.workspaceId &&
@@ -177,17 +163,14 @@ export async function moduleResource(
             ).length > 0;
       if (!visible) return hidden;
     }
-    const target = moduleTarget(definition, call.origin.kind === "agent" ? "agent" : "direct");
-    if (
-      !target ||
-      (target.scope === "workspace") !== (moduleWorkspace(definition, call) !== undefined)
-    )
-      return hidden;
+    const target =
+      definition.moduleCall ?? (definition.agentTool === true ? undefined : definition.agentTool);
+    if (!target || (target.scope === "workspace" && !call.workspaceId)) return hidden;
     const resolved = await deps.resolveResource(definition.resource(call.input));
     const { resource } = resolved;
     if (target.scope === "instance" || resolved.resourceNotFound) return resolved;
     const owner = target.creates === true ? call.workspaceId : await target.workspaceOf(call.input);
-    if (!owner || owner !== call.workspaceId) return hidden;
+    if (!owner || (call.workspaceId !== undefined && owner !== call.workspaceId)) return hidden;
     if (resource?.workspaceId !== undefined || resource?.assetId) return resolved;
     return {
       resource: {

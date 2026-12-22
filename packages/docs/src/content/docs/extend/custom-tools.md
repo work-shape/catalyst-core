@@ -13,22 +13,78 @@ For larger reusable behavior, author a capability package with `@work-shape/cata
 
 ## Business module functions
 
-To offer an Operation to pages and personal keys, list it in the enabled module’s `operations`. The same capability supplies its `module`, title, description and input and output schemas. Use `moduleCall: { scope: "instance" }` for instance functions.
+For a workspace module open to all its members, declare `rights: "members"` in
+`defineModule`. Omit `right` on its routes, Operations and record resolvers. The
+server checks live membership on each call. A superadmin needs membership too.
+
+When readers and editors differ, give each right a stable key and a display name.
+
+```ts
+import { defineModule, ownModuleName } from "@work-shape/catalyst-core";
+
+const ordersModule = defineModule({
+  name: ownModuleName("orders"),
+  rights: { read: "Read orders", change: "Change orders" },
+  operations: ["orders.save", "orders.create"]
+});
+```
+
+Set `right: "read"` or `right: "change"` on each route, Operation and record resolver
+in the same capability. A missing or unknown right stops startup. A module that
+also serves instance functions can declare a separate right such as
+`info: { scope: "instance", name: "Read catalog" }` and use
+`moduleCall: { scope: "instance" }`. Those functions receive no workspace.
+
+Administrators can read the enabled rights and their labels from
+`(await client.roles.list()).moduleRights`. Use the usual role grants with action `module_operation.use`,
+scope kind `asset` and scope ID `module:orders:change:<workspaceId>` for one shared
+workspace or `module:orders:info` for the instance. A superadmin can delegate a
+registered right. Other administrators must hold what they give. A deny can
+remove access even when a role grants it. Keep keys stable when renaming a label.
+
+List a page or key function in `operations` and supply its `module`, `right`, title,
+description, input and output schemas and `moduleCall` in the Operation registration.
+A [personal key](/configure/cli/operations/#business-module-functions) also needs
+`module_operation.call` covering the workspace. It can
+only use rights its owner holds now. An `outside_key_scope` refusal ends the call.
+Use `access.isMember(workspaceId)` for the person's actual membership, including
+the owner of a key or the actor of an agent run. It returns false for a service account.
 
 For a workspace function, check **every record** named in the input. Return the workspace they share from storage, or `undefined` if any record is missing or belongs elsewhere.
 
 ```ts
-// orders.save
-const changeOrder: OperationDefinition<{ id: string }>["moduleCall"] = {
-  scope: "workspace",
-  workspaceOf: async ({ id }) => (await orders.get(id))?.workspaceId
-};
+import type { OperationRegistration } from "@work-shape/catalyst-core";
+import { z } from "zod";
 
-// orders.create uses the checked workspaceId from the execution context.
-const createOrder: OperationDefinition["moduleCall"] = { scope: "workspace", creates: true };
+const save = {
+  module: ordersModule.name,
+  name: "orders.save",
+  right: "change",
+  title: "Save order",
+  description: "Change the note on an order.",
+  auth: "user",
+  scope: null,
+  effect: "changing",
+  inputSchema: z.object({ id: z.string(), note: z.string() }),
+  outputSchema: z.object({ saved: z.boolean() }),
+  moduleCall: {
+    scope: "workspace",
+    workspaceOf: async ({ id }) => (await orders.get(id))?.workspaceId
+  },
+  resource: ({ id }) => ({ kind: "order", id }),
+  timeoutMs: 5000,
+  execute: ({ id, note }, { workspaceId }) => orders.save(workspaceId, id, note)
+} satisfies OperationRegistration<{ id: string; note: string }, { saved: boolean }>;
 ```
 
-With a custom `authorize` rule, check access to each record there, including references on creation. Supply `moduleCall.visible({ actor, access, workspaceId })` to control who sees the name before input is parsed. For a named `action`, both the person and their key need that action.
+Use `creates: true` only when there are no existing records to check. For a create
+that refers to another record, use `workspaceOf` to check that record. For extra
+restrictions, add `action: null`, `authorize` and `moduleCall.visible` together.
+The server derives visibility from the declared right when no extra check is needed.
+Set `direct: false` inside `moduleCall` to withhold direct page and key calls.
+
+Listing without a workspace shows instance functions. Use `--workspace <id>` in
+the CLI or pass `workspaceId` to list workspace functions.
 
 For a single write, call the Operation directly with the page session. `client` is a [prop of the page](/extend/frame-starter/#write-a-page). Share the name and the two schemas with the page, as with a route:
 
@@ -36,12 +92,12 @@ For a single write, call the Operation directly with the page session. `client` 
 // Shared contract
 export const saveOrder = {
   name: "orders.save",
-  input: z.object({ id: z.string() }),
+  input: z.object({ id: z.string(), note: z.string() }),
   output: z.object({ saved: z.boolean() })
 };
 
 // Page
-const result = await client.callModuleOperation(saveOrder, { workspaceId, input: { id }, idempotencyKey });
+const result = await client.callModuleOperation(saveOrder, { workspaceId, input: { id, note }, idempotencyKey });
 if (result.status === "done") showSaved(result.output.saved);
 else showRun(result.run);
 ```
@@ -74,7 +130,7 @@ Keep ordinary reads and handlers that combine several calls on authenticated mod
 ### Assign a function to a chat agent
 
 Add `agentTool: true` beside `moduleCall` to share the same record check with chat.
-For chat alone, omit `moduleCall` and set `agentTool: changeOrder` using the target above.
+For chat alone, omit `moduleCall` and set `agentTool: save.moduleCall` using the target above.
 The Operation supplies the tool’s name, title, description, schema and handler.
 
 List the name in the module’s `operations` and `tools`, enable it in the release’s
@@ -82,6 +138,14 @@ List the name in the module’s `operations` and `tools`, enable it in the relea
 no tools. A workspace function uses the conversation’s workspace. When policy asks
 for confirmation, the person decides in chat and the Operation checks access again
 before writing.
+
+### Call a function from a Workflow
+
+Set `workflowStep: true` and `auth: "principal"` and choose a named right. Give
+the account named by `runAs` the right on the Workflow's shared workspace or
+the instance right for an instance function. A members-only module cannot run
+unattended. Validation and publication name each step and function the Workflow
+cannot call. Execution checks the account and stored record owner again.
 
 ## Authenticated module routes
 
@@ -104,10 +168,14 @@ export const lookupOrder = {
 // Server
 import { defineModuleRoute } from "@work-shape/catalyst-capability-sdk";
 
-const lookup = defineModuleRoute(lookupOrder, ({ id }, { userId, workspaceId, access }) => {
-  access.require("project.read", { workspaceId });
-  return readVisibleOrder({ id, userId, workspaceId });
-});
+const lookup = defineModuleRoute(
+  {
+    ...lookupOrder,
+    right: "read",
+    workspaceOf: async ({ id }) => (await orders.get(id))?.workspaceId
+  },
+  ({ id }, reader) => readVisibleOrder(id, reader)
+);
 
 // Page
 const { title } = await client.callModuleRoute(lookupOrder, { workspaceId, input: { id } });
@@ -117,7 +185,8 @@ const { title } = await client.callModuleRoute(lookupOrder, { workspaceId, input
 such as `documents`. The client uses its current session. Catalyst serves JSON POST requests at
 `/api/v1/m/orders/records/lookup` only while the module is on. Paths use literal segments.
 The server checks the person's own session before validating input and checks workspace access
-before calling the handler. Use the verified context for record checks. Module contracts stay
+before calling the handler. For routes that reference records, return their shared
+stored owner from `workspaceOf`. Return `undefined` for missing or mixed owners. Module contracts stay
 out of public OpenAPI.
 
 Set `effect: "reading"` for a lookup. It uses the read rate limit, sends no idempotency key and
@@ -149,8 +218,10 @@ across the page. A timeout makes the record unavailable for that read.
 import type { ModuleRecordResolver } from "@work-shape/catalyst-capability-sdk";
 
 const resolver: ModuleRecordResolver = {
-  module: "documents",
+  module: "orders",
   type: "order",
+  right: "read",
+  workspaceOf: async (id) => (await orders.get(id))?.workspaceId,
   async resolve(id, reader) {
     const row = await readVisibleOrder(id, reader);
     if (!row) return undefined;
@@ -158,14 +229,14 @@ const resolver: ModuleRecordResolver = {
   }
 };
 
-const recordRef = { module: "documents", type: "order", id: "142" };
+const recordRef = { module: "orders", type: "order", id: "142" };
 const conversation = await client.conversations.create({
   body: { collaborationWorkspaceId, recordRef }
 });
 const chats = await client.conversations.list({
   query: {
     collaborationWorkspaceId,
-    recordModule: "documents",
+    recordModule: "orders",
     recordType: "order",
     recordId: "142"
   }

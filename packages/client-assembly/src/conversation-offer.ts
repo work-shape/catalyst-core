@@ -99,6 +99,8 @@ import {
   createWorkflowTestTools,
   WORKFLOW_TEST_TOOL_NAMES,
   ToolRegistry,
+  visibleModuleOperations,
+  type RunOperationDeps,
   type PlatformAssetBinding
 } from "@work-shape/catalyst-tool-execution";
 import type { AnyToolDefinition } from "@work-shape/catalyst-tool-sdk";
@@ -235,6 +237,7 @@ interface ConversationOfferInput {
    */
   toolRights?: Readonly<Record<string, { action: string; resource: AccessResource }>>;
   authorizer?: () => Authorizer | undefined;
+  moduleCalls?: () => RunOperationDeps | undefined;
 }
 
 /**
@@ -278,9 +281,28 @@ async function withheldToolNames(
     connectionTools !== undefined &&
     agentToolNames.some((toolName) => parseConnectionOperationName(toolName) !== undefined);
   const authorizer = input.authorizer?.();
-  if ((listed.length === 0 && !listsConnectionTool) || !user || !authorizer) return [];
+  const deps = input.moduleCalls?.();
+  const moduleTools = agentToolNames.filter((name) => deps?.moduleAgentTools?.has(name));
+  const hidden = [];
+  if (deps)
+    for (const name of moduleTools) {
+      const operation = await deps.registry.resolve(name);
+      const workspace =
+        operation?.moduleRule?.scope === "instance"
+          ? undefined
+          : asCollaborationWorkspaceId(workspaceId);
+      if (
+        !user ||
+        (!operation?.moduleCall && callerPresence(user) === "personal_key") ||
+        !(await visibleModuleOperations(deps, user, { name, workspaceId: workspace }, "agent"))
+          .length
+      )
+        hidden.push(name);
+    }
+  if ((listed.length === 0 && !listsConnectionTool) || !user || !authorizer) return hidden;
   const access = await authorizer.forActor(user, { workspaceId });
   return [
+    ...hidden,
     ...listed.filter((toolName) => {
       const right = rights[toolName];
       return right !== undefined && !access.authorize(right.action, right.resource).allowed;
@@ -1155,7 +1177,7 @@ export function createPlatformTools(
     authorizer?: Authorizer;
   }
 ) {
-  const attached: { tools?: ToolRegistry; authorizer?: Authorizer } = {
+  const attached: { tools?: ToolRegistry; authorizer?: Authorizer; deps?: RunOperationDeps } = {
     ...(input.authorizer ? { authorizer: input.authorizer } : {})
   };
   const catalogue =
@@ -1191,6 +1213,7 @@ export function createPlatformTools(
     ...(input.projectSkills ? { projectSkills: input.projectSkills } : {}),
     ...(input.audit ? { audit: input.audit } : {}),
     authorizer: () => attached.authorizer,
+    moduleCalls: () => attached.deps,
     hasTool: (toolName) => attached.tools?.has(toolName) ?? false
   };
   return {
@@ -1201,6 +1224,7 @@ export function createPlatformTools(
      */
     bind(options: AssetWorkflowOptions): void {
       attached.authorizer = options.authorizer;
+      attached.deps = options.operationCalls?.deps;
       platformAssets.bind(createPlatformAssetCalls(options, input.workspaceObjects));
     },
     /** What `read_skill` says of a save of the skill it reads, for the person of the call. */
