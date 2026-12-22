@@ -128,6 +128,7 @@ function accessOf(options: {
         : action === "connection.use" && options.uses.includes(resource?.name ?? "")
           ? { allowed: true, source: "grant" }
           : { allowed: false, reason: "no_grant" },
+    isMember: () => false,
     authorizeTransfer: () => ({ allowed: false, reason: "no_grant" }),
     authorizeDeciding: () => ({ allowed: false, reason: "no_grant" }),
     require: () => undefined,

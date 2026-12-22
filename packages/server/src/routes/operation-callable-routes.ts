@@ -30,6 +30,10 @@ function registerModuleCallRoutes(route: Route, deps: RunOperationDeps): void {
   route.operation(apiOperations["operations.list_module"], {
     authorize: () => ({ allowed: true }),
     execute: async ({ module, workspaceId }, { actor }) => ({
+      ...(workspaceId === undefined &&
+      deps.modules?.modules.some(({ definition }) => definition?.rights)
+        ? { hint: "supply_workspace_for_workspace_functions" as const }
+        : {}),
       operations: await visibleModuleOperations(deps, actor, {
         module,
         workspaceId: workspaceId === undefined ? undefined : asCollaborationWorkspaceId(workspaceId)

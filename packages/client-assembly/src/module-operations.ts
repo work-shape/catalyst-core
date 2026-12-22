@@ -13,25 +13,34 @@ export function moduleOperationNames(
   const exposed = new Set<string>();
   for (const [index, contribution] of contributions.entries()) {
     for (const operation of contribution.operations ?? []) {
-      if (!operation.moduleCall && !operation.agentTool) continue;
+      const own = capabilities[index]?.modules?.filter((module) => !isModuleName(module.name));
       const owners = modules.modules.filter(
         ({ definition }) =>
           definition?.operations?.includes(operation.name) ||
           definition?.selfCheckedOperations?.includes(operation.name)
       );
+      if (
+        !own?.length &&
+        !operation.moduleCall &&
+        !operation.agentTool &&
+        owners.every(({ name }) => isModuleName(name))
+      )
+        continue;
       if (owners.length > 1)
         throw new AppError("VALIDATION_FAILED", `Multiple modules claim '${operation.name}'`);
       const owner = owners[0];
       if (
-        owner?.enabled &&
-        !isModuleName(owner.name) &&
-        owner.name === operation.module &&
-        capabilities[index]?.modules?.some(
+        !owner ||
+        owner.name !== operation.module ||
+        !own?.some(
           (module) => module.name === owner.name && module.operations?.includes(operation.name)
         )
-      ) {
-        exposed.add(operation.name);
-      }
+      )
+        throw new AppError(
+          "VALIDATION_FAILED",
+          `Operation '${operation.name}' needs module and a matching operations entry on its owning capability`
+        );
+      if (owner.enabled) exposed.add(operation.name);
     }
   }
   return exposed;

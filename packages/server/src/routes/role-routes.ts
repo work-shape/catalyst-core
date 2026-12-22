@@ -1,5 +1,5 @@
 import { apiOperations } from "@work-shape/catalyst-api-contract";
-import type { RoleGrant } from "@work-shape/catalyst-core";
+import { moduleRightCatalog, type RoleGrant } from "@work-shape/catalyst-core";
 import { RoleWorkflow, type RoleView } from "../access/role-service";
 import type { Route } from "../http/route";
 import { requirePathParam } from "./request-context";
@@ -19,9 +19,13 @@ export function registerRoleRoutes(route: Route, options: ChatServerOptions): vo
   const decide = apiOperations["roles.pending.decide"];
   const resource = ({ roleId }: { roleId: string }) => ({ kind: "role", id: roleId });
 
-  route(apiOperations["roles.list"], async () => ({
-    items: (await workflow.list()).map(roleView)
-  }));
+  route(apiOperations["roles.list"], async () => {
+    const moduleRights = moduleRightCatalog(options.modules);
+    return {
+      items: (await workflow.list()).map(roleView),
+      ...(moduleRights.length ? { moduleRights } : {})
+    };
+  });
 
   route(apiOperations["roles.get"], async ({ params }) =>
     roleView(await workflow.get(requirePathParam(params.roleId, "Missing role id")))

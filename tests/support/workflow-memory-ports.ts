@@ -107,6 +107,7 @@ export const unusedJobsStore: JobsStore = {
 export const unusedActorAccess: ActorAccess = {
   scopeOf: unsupported,
   authorize: unsupported,
+  isMember: () => false,
   authorizeTransfer: unsupported,
   authorizeDeciding: unsupported,
   require: unsupported,

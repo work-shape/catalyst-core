@@ -5,11 +5,7 @@ import {
   type WorkflowConnectorEventOptions
 } from "./workflow-connector-events";
 import { createHash } from "node:crypto";
-import {
-  checkWorkflowOwnRights,
-  publishWorkflowOwnAccount,
-  type WorkflowOwnRightsModules
-} from "./workflow-owned-account";
+import { checkWorkflowOwnRights, publishWorkflowOwnAccount } from "./workflow-owned-account";
 import { checkWorkflowPersonContexts } from "./workflow-person-context";
 import {
   assertWithinChanging,
@@ -24,7 +20,8 @@ import {
   type AuthenticatedIdentity
 } from "@work-shape/catalyst-core";
 import { checkPublishedChildren } from "./workflow-child-assets";
-import { workflowAccountRights } from "./workflow-account-rights";
+import { workflowModuleIssues } from "./workflow-module-operations";
+import { workflowAccountRights, workflowRunAccount } from "./workflow-account-rights";
 import {
   createWorkflowLiveCheck,
   skillSecretWarnings,
@@ -60,6 +57,8 @@ import {
   workflowToolNames,
   type AccessResource,
   type ActorAccess,
+  type ModuleSnapshot,
+  type AssetScope,
   type ClientInstanceId,
   type ConfigAssetRecord,
   type ConfigAssetStore,
@@ -239,7 +238,7 @@ export function createWorkflowAssetKind(
       /** The clock of the engine, for a test of due times. */
       now?: () => Date;
       /** The modules of the instance: a right of a kind whose module is off is refused. */
-      modules?: WorkflowOwnRightsModules;
+      modules?: ModuleSnapshot;
       /**
        * Whether the instance has `mail.send` and whom it may mail: a save and a publish refuse a
        * step on it where it is missing, and a literal recipient outside the rule.
@@ -386,6 +385,45 @@ export function createWorkflowAssetKind(
     await stores.workflowRunDatasets.claimWorkflow({ clientInstanceId, workflow });
     await enqueueDatasetCleanup(stores, clientInstanceId, now().toISOString());
   }
+  async function checkModuleSteps(
+    manifest: WorkflowManifest,
+    actor: AuthenticatedIdentity,
+    access: ActorAccess,
+    stores?: PlatformStores,
+    scope?: AssetScope
+  ) {
+    const issues = await workflowModuleIssues(manifest, {
+      actor,
+      access,
+      modules: options.modules,
+      registry: stores ? registryFor(stores) : options.registry?.(),
+      owner: async () =>
+        scope ??
+        (
+          await (stores ?? options).configAssets.getConfigAsset({
+            clientInstanceId,
+            kind: WORKFLOW_ASSET_KIND,
+            name: manifest.id
+          })
+        )?.scope,
+      account: async () => {
+        const account = await workflowRunAccount(
+          stores
+            ? {
+                clientInstanceId,
+                apiAccess: stores.apiAccess,
+                access: stores.access,
+                modules: options.modules
+              }
+            : options,
+          manifest.runAs
+        );
+        return account?.principal.status === "active" ? account.access : undefined;
+      }
+    });
+    if (issues.length) throw workflowDefinitionRefusal(manifest.id, issues);
+  }
+
   /** What a publish asks of the definition alone: its kind, mail steps, limits and packages. */
   async function definitionChecks(
     stores: PlatformStores,
@@ -627,6 +665,7 @@ export function createWorkflowAssetKind(
       if (!result.ok) throw workflowDefinitionRefusal(parsed.name, result.issues);
       const switched = workflowOutsideSwitchRefusal(result.manifest, actor);
       if (switched) throw switched;
+      await checkModuleSteps(result.manifest, actor, access, stores);
       await definitionChecks(stores, parsed.name, result.manifest, actor);
       const definitions = createWorkflowAssetDefinitions({
         clientInstanceId,
@@ -659,6 +698,7 @@ export function createWorkflowAssetKind(
       // through a Data Store (WF-OUT). Turning them off is anyone's publish.
       const switched = workflowOutsideSwitchRefusal(result.manifest, actor);
       if (switched) throw switched;
+      await checkModuleSteps(result.manifest, actor, access, stores);
       await publishWorkflowOwnAccount(stores, {
         clientInstanceId,
         assetId,
@@ -820,10 +860,11 @@ export function createWorkflowAssetKind(
       // A run that started meanwhile, before the delete took the published revision away.
       await cancelOpen();
     },
-    assertScopedWrite: async ({ definition, stores, actor }) => {
+    assertScopedWrite: async ({ definition, stores, actor, diagnostics, scope }) => {
       const parsed = workflowConfigSchema.parse(definition);
       const result = parseStoredManifest(parsed.manifest);
       if (!result.ok) throw workflowDefinitionRefusal(parsed.name, result.issues);
+      if (diagnostics) await checkModuleSteps(result.manifest, actor, diagnostics, stores, scope);
       await assertMailSteps(result.manifest, stores, actor);
       await checkChildContracts(
         result.manifest,
@@ -881,6 +922,7 @@ export function createWorkflowAssetKind(
       const config = workflowConfigSchema.parse(input.config);
       const result = parseStoredManifest(config.manifest);
       if (!result.ok) throw workflowDefinitionRefusal(config.name, result.issues);
+      await checkModuleSteps(result.manifest, input.actor, input.access);
       const continuation = await workflowContinuationIssues(result.manifest, options.registry?.());
       if (continuation.length > 0)
         throw workflowDefinitionRefusal(result.manifest.id, continuation);

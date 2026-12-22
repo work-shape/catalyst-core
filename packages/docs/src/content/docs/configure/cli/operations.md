@@ -5,7 +5,7 @@ description: Call API catalog operations and manage Connections from the CLI.
 
 ## Business module functions
 
-Select **Business module functions** when you create a personal key or confirm `catalyst login`. Replace an existing key to add this permission. If the function names an `action`, you and the key also need that action. Every record in the input must belong to the selected workspace and pass the function’s access checks.
+Select **Business module functions** when you create a personal key or confirm `catalyst login`. Replace an existing key to add this permission. For a key limited to the workspace below, use the scope `module_operation.call:team`. The owner must still be a current member and hold any [named right](/extend/custom-tools/#business-module-functions) the module requires. If the function also names a platform `action`, you and the key both need that action. Every record in the input must belong to the selected workspace and pass the function’s access checks.
 
 ```sh
 catalyst operation list --module orders --workspace team --json
@@ -13,7 +13,7 @@ echo '{"id":"one","note":"Updated"}' | catalyst operation call orders.save --wor
 echo '{"note":"New order"}' | catalyst operation call orders.create --workspace team --from -
 ```
 
-List first to see the names and JSON schemas. Omit `--workspace` for instance functions. Use `--from file.json` for a file, `--from -` for stdin, or omit it for `{}`. Follow a waiting call with `catalyst operation show <run-id>`. If the outcome is unknown, check the records before trying again.
+List first to see the names and JSON schemas. Omit `--workspace` for instance functions. The reminder to supply a workspace appears independently of which workspace functions you can see. Use `--from file.json` for a file, `--from -` for stdin, or omit it for `{}`. Follow a waiting call with `catalyst operation show <run-id>`. If the outcome is unknown, check the records before trying again.
 
 ## Catalog operations and Connections
 

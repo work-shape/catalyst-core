@@ -9,7 +9,12 @@ import { DATA_STORE_OPERATION_PREFIX, type DataStoreRecordsStore } from "./data-
 import { KNOWLEDGE_OPERATION_PREFIX } from "./knowledge";
 import { dataToolPrefixOf } from "./data-tool-names";
 import type { DraftTestTarget } from "./draft-calls";
-import { AppError } from "./errors";
+import { requireModuleRule, type ModuleRule } from "./module-rights";
+import { isModuleName, type ModuleSnapshot } from "./modules";
+import { AppError, isAppError } from "./errors";
+import { hasAuthScope } from "./identity";
+import { personalApiKeyLacksAction } from "./personal-api-keys";
+import { allowsModuleRight } from "./permissions";
 import type { PlatformEventName } from "./events";
 import type { OperationBeforeEvent } from "./guardrail-events";
 import type { AuthenticatedIdentity, OperationScope } from "./identity";
@@ -182,6 +187,15 @@ export type OperationDefinition<Input = unknown, Output = unknown> = OperationDe
   Output
 > &
   OperationRightsCheck<Input>;
+
+/** Business functions need no second action or callback beside the module declaration. */
+export type OperationRegistration<Input = unknown, Output = unknown> =
+  | OperationDefinition<Input, Output>
+  | (OperationDefinitionBase<Input, Output> & {
+      module: string;
+      action?: never;
+      authorize?: never;
+    });
 
 /**
  * Refuses an operation nobody checks the caller's right for. The types refuse it already; this
@@ -399,9 +413,12 @@ interface OperationDefinitionBase<Input, Output> {
    * their prefix without it.
    */
   workflowStep?: true;
-  /** Direct calls from first-party pages and personal keys. A custom right must also
-   * say who can discover the name before there is any record input to authorize. */
-  moduleCall?: ModuleTarget<Input>;
+  /** A key from the module's rights. Omit for a members-only module. */
+  right?: string;
+  /** Set by the registry after validating the owning module, even when switched off. */
+  moduleRule?: ModuleRule;
+  /** A custom authorization check also needs visible, before any input is supplied. */
+  moduleCall?: ModuleTarget<Input> & { direct?: false };
   /** Offer the Operation for explicit assignment to agents. Use true to share moduleCall's
    * target, or supply the target here for a tool without page or personal key exposure. */
   agentTool?: true | ModuleTarget<Input>;
@@ -602,7 +619,7 @@ export interface OperationListing {
 
 export interface OperationRegistry {
   /** Registers an operation of the release. A name is registered once. */
-  register<Input, Output>(definition: OperationDefinition<Input, Output>): void;
+  register<Input, Output>(definition: OperationRegistration<Input, Output>): void;
   addSource(source: OperationSource): void;
   resolve(
     name: string,
@@ -714,6 +731,37 @@ export function namesKnownOperations(
     : releaseNames.includes(entry) || namesDataOperations(entry, false);
 }
 
+/** Discovery has no record input. Execution checks the stored resource separately. */
+export async function canDiscoverModuleOperation(
+  definition: OperationDefinition,
+  actor: AuthenticatedIdentity,
+  access: ActorAccess,
+  workspaceId?: CollaborationWorkspaceId
+): Promise<boolean> {
+  const target =
+    definition.moduleCall ?? (definition.agentTool === true ? undefined : definition.agentTool);
+  if (
+    !target ||
+    !definition.moduleRule ||
+    definition.available === false ||
+    (definition.scope !== null && !hasAuthScope(actor, definition.scope)) ||
+    (definition.personalKeyAction &&
+      personalApiKeyLacksAction(actor, definition.personalKeyAction, { workspaceId })) ||
+    !allowsModuleRight(definition.moduleRule, access, actor, workspaceId)
+  )
+    return false;
+  try {
+    return (
+      (definition.action === null ||
+        access.authorize(definition.action, { workspaceId }).allowed) &&
+      (!target.visible || (await target.visible({ actor, access, workspaceId })))
+    );
+  } catch (error) {
+    if (isAppError(error)) return false;
+    throw error;
+  }
+}
+
 /** Check untyped contributions against the same exclusive choices as the definition. */
 function validModuleTarget({
   scope,
@@ -729,11 +777,45 @@ function validModuleTarget({
   );
 }
 
-export function createOperationRegistry(): OperationRegistry {
+export function createOperationRegistry(modules?: ModuleSnapshot): OperationRegistry {
   const registered = new Map<string, OperationDefinition>();
   const sources: OperationSource[] = [];
   return {
-    register(definition) {
+    register(input) {
+      const owner = modules?.modules.find(
+        ({ name }) => name === input.module && !isModuleName(name)
+      );
+      const target =
+        input.agentTool === true ? input.moduleCall : (input.agentTool ?? input.moduleCall);
+      const invalid = (field: string): never => {
+        throw new AppError("VALIDATION_FAILED", `Operation '${input.name}' needs ${field}`);
+      };
+      if (input.moduleCall || input.agentTool !== undefined || owner || input.right !== undefined) {
+        if (!input.module) invalid("module");
+        if (!owner?.definition) invalid("a registered business module");
+        if (!input.title?.trim()) invalid("title");
+        if (!input.description?.trim()) invalid("description");
+        if (input.moduleCall && input.agentTool !== undefined && input.agentTool !== true)
+          invalid("agentTool: true to share moduleCall");
+        const field = input.moduleCall || input.agentTool === true ? "moduleCall" : "agentTool";
+        if (!target || !validModuleTarget(target))
+          invalid(field + " scope and workspaceOf or creates");
+        if (input.action === undefined && input.authorize !== undefined)
+          invalid("action: null for authorize");
+        if (input.action === null && typeof target?.visible !== "function")
+          invalid(field + ".visible");
+      }
+      const rule =
+        owner?.definition && target
+          ? requireModuleRule(owner.definition, input.name, input.right, target.scope)
+          : undefined;
+      if (input.action === undefined && !rule) invalid("an action or authorize");
+      const definition: OperationDefinition =
+        input.action === undefined
+          ? { ...input, moduleRule: rule, action: null, authorize: () => ({ allowed: true }) }
+          : rule
+            ? { ...input, moduleRule: rule }
+            : input;
       const dataPrefix = sourcePrefixOf(definition.name);
       if (dataPrefix !== undefined) {
         throw new AppError(
@@ -747,23 +829,7 @@ export function createOperationRegistry(): OperationRegistry {
       assertOperationChecksRights(definition);
       assertOperationRecordingMark(definition);
       assertSecretOperationIsNotHeld(definition);
-      const { moduleCall, agentTool } = definition;
-      if (moduleCall || agentTool !== undefined) {
-        const target = agentTool === true ? moduleCall : (agentTool ?? moduleCall);
-        if (
-          !definition.module ||
-          !definition.title?.trim() ||
-          !definition.description?.trim() ||
-          !target ||
-          (moduleCall && agentTool !== undefined && agentTool !== true) ||
-          (definition.action === null && !target.visible) ||
-          !validModuleTarget(target)
-        ) {
-          throw new AppError(
-            "VALIDATION_FAILED",
-            `Incomplete module call definition for '${definition.name}'`
-          );
-        }
+      if (rule) {
         // Do not substitute an unconstrained schema for an unrepresentable type.
         registered.set(definition.name, {
           ...definition,

@@ -23,6 +23,7 @@ import { workflowResource } from "./workflow-resource";
 import { compileJsonSchema } from "@work-shape/catalyst-connections";
 import {
   WORKFLOW_DATASET_KEY,
+  asCollaborationWorkspaceId,
   WORKFLOW_FILE_KEY,
   WORKFLOW_ACTIONS,
   WORKFLOW_START_KEY_INPUT,
@@ -581,6 +582,16 @@ export function createStepExecutor(options: StepExecutorOptions) {
             run,
             stepRun,
             operation: step.operation,
+            moduleWorkspace: async () => {
+              const asset = await stores.configAssets.getConfigAsset({
+                clientInstanceId,
+                kind: "workflow",
+                name: run.workflow
+              });
+              return asset?.status === "active" && asset.scope.kind === "workspace"
+                ? asCollaborationWorkspaceId(asset.scope.workspaceId)
+                : undefined;
+            },
             input,
             ...caller,
             signal,

@@ -1,6 +1,9 @@
 import {
   AppError,
   asCollaborationWorkspaceId,
+  allowsModuleRight,
+  requireModuleRule,
+  isModuleName,
   createAuthorizer,
   isAppError,
   isPersonInOwnSession,
@@ -73,10 +76,9 @@ export function recordReader(
 ) {
   async function currentReader() {
     const { userId } = await requireWorkspaceAccess(options, user, workspaceId);
-    const access = await (options.authorizer ?? createAuthorizer(options.stores.access)).forActor(
-      user,
-      { workspaceId }
-    );
+    const access = await (
+      options.authorizer ?? createAuthorizer(options.stores.access, options.modules)
+    ).forActor(user, { workspaceId });
     return { userId, workspaceId, access };
   }
 
@@ -108,7 +110,20 @@ export function recordReader(
     });
     try {
       reader ??= currentReader();
-      const lookup = reader.then((context) => {
+      const lookup = reader.then(async (context) => {
+        const owner = options.modules.modules.find(({ name }) => name === ref.module)?.definition;
+        if (!owner) return undefined;
+        if (
+          !isModuleName(owner.name) &&
+          (!allowsModuleRight(
+            requireModuleRule(owner, resolver.type, resolver.right),
+            context.access,
+            user,
+            workspaceId
+          ) ||
+            (await resolver.workspaceOf?.(ref.id)) !== workspaceId)
+        )
+          return undefined;
         if (!signal.aborted) return resolver.resolve(ref.id, { ...context, signal });
       });
       const result = await Promise.race([lookup, timeout]);

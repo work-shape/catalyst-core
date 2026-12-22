@@ -57,6 +57,8 @@ import {
 } from "./capability-ports";
 import {
   AppError,
+  requireModuleRule,
+  isModuleName,
   asCollaborationWorkspaceId,
   KNOWLEDGE_JOB_KINDS,
   personalDataConversation,
@@ -1238,6 +1240,12 @@ function assertModuleContributions(
         );
       }
       const key = `${resolver.module}/${resolver.type}`;
+      const owner = capability.modules.find(({ name }) => name === resolver.module);
+      if (owner && !isModuleName(owner.name)) {
+        requireModuleRule(owner, key, resolver.right);
+        if (typeof resolver.workspaceOf !== "function")
+          throw new AppError("VALIDATION_FAILED", `Record resolver '${key}' needs workspaceOf`);
+      }
       if (recordTypes.has(key)) {
         throw new AppError("VALIDATION_FAILED", `Duplicate record resolver '${key}'`);
       }
@@ -1251,6 +1259,8 @@ function assertModuleContributions(
           `Capability '${capability.name}' does not own module '${route.module}' for '${path}'`
         );
       }
+      const owner = capability.modules.find(({ name }) => name === route.module);
+      if (owner && !isModuleName(owner.name)) requireModuleRule(owner, path, route.right);
       if (paths.has(path)) {
         throw new AppError("VALIDATION_FAILED", `Duplicate module route '${path}'`);
       }

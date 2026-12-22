@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { apiOperations } from "@work-shape/catalyst-api-contract";
-import { completedOutput, createApiClient } from "@work-shape/catalyst-api-client";
+import { completedOutput, createApiClient, moduleRoutePath } from "@work-shape/catalyst-api-client";
 import { runCli } from "@work-shape/catalyst-cli";
 import {
   AppError,
@@ -22,6 +22,9 @@ import {
   defineModule,
   operationScopesOfPersonalApiKey,
   ownModuleName,
+  moduleRightId,
+  MODULE_USE,
+  type PersistedAccess,
   requirePersonalApiKeyScopes,
   type ApprovalRequest,
   type ApprovalRequestStore,
@@ -30,7 +33,10 @@ import {
   type CollaborationWorkspaceId,
   type OperationDefinition,
   type OperationRunStore,
+  type RoleRecord,
+  type PlatformStores,
   type PersonalApiKeyStore,
+  type WorkflowRunPrincipal,
   type UserStore
 } from "@work-shape/catalyst-core";
 import { createChatServer, createOperationCalls } from "@work-shape/catalyst-server";
@@ -39,6 +45,7 @@ import {
   createToolOperationRunner,
   moduleOperationTools,
   readDecidedOperationEnd,
+  runOperation,
   ToolRegistry
 } from "@work-shape/catalyst-tool-execution";
 import { ModelUsageGovernance } from "@work-shape/catalyst-usage-governance";
@@ -61,6 +68,13 @@ const name = "orders.save";
 const input = { id: "one" };
 const baseUrl = "https://instance.test";
 const level = "module_operation.call";
+const lookupRoute = {
+  module: ownModuleName("orders"),
+  path: "lookup",
+  effect: "reading",
+  input: z.object({ id: z.string() }),
+  output: z.string()
+} as const;
 
 // Keep a single request in memory. Decisions and worker outcomes use the same
 // transaction callbacks as the Postgres store.
@@ -112,6 +126,7 @@ async function fixture({
   const config = createTestConfig();
   const clientInstanceId = asClientInstanceId(config.clientInstance.id);
   const person = createTestUser("user-1", clientInstanceId);
+  person.roles = ["user", "staff"];
   const key = (scope: string, id = "key") => ({
     ...person,
     keyScopes: [scope],
@@ -155,6 +170,7 @@ async function fixture({
     title: "Save",
     description: "Save a record",
     module: "orders",
+    right: "change",
     effect: "changing",
     repeatsUnderKey,
     scope: null,
@@ -181,7 +197,11 @@ async function fixture({
         ? { mode: "async", stillRunning: "Saving", example: { saved: true } }
         : undefined
     },
-    { ...save, name: "orders.internal", moduleCall: undefined },
+    {
+      ...save,
+      name: "orders.internal",
+      moduleCall: { scope: "workspace", direct: false, workspaceOf, visible }
+    },
     {
       ...save,
       name: "orders.denied",
@@ -192,6 +212,7 @@ async function fixture({
     {
       ...save,
       name: "orders.instance",
+      right: "info",
       effect: "reading",
       agentTool: true,
       moduleCall: { scope: "instance", visible: () => true },
@@ -205,11 +226,37 @@ async function fixture({
     { ...save, name: "orders.foreign" }
   ];
   const modules = createModuleRegistry([
-    defineModule({ name: ownModuleName("orders") }),
-    defineModule({ name: ownModuleName("archive") })
+    defineModule({
+      name: ownModuleName("orders"),
+      rights: { change: "Change", info: { scope: "instance", name: "Info" } }
+    }),
+    defineModule({ name: ownModuleName("archive"), rights: { change: "Change" } })
   ]).snapshot({ orders: { enabled: true } });
   const logger = createFailingTestLogger("Unexpected module error");
-  const authorizer = createAuthorizer();
+  const persisted: PersistedAccess = {
+    holderActive: true,
+    memberWorkspaceIds: [workspaceId, other],
+    liveSharedWorkspaceIds: [workspaceId, other],
+    storedRoleIds: ["staff"],
+    grants: [
+      moduleRightId("orders", "change", workspaceId),
+      moduleRightId("orders", "change", other),
+      moduleRightId("orders", "info")
+    ].map((scopeId) => ({
+      clientInstanceId,
+      id: scopeId,
+      holderKind: "role",
+      holderId: "staff",
+      action: MODULE_USE,
+      scopeKind: "asset",
+      scopeId,
+      effect: "allow",
+      grantedBy: asUserId(person.id),
+      createdAt: new Date().toISOString()
+    }))
+  };
+
+  const authorizer = createAuthorizer({ loadPersistedAccess: async () => persisted }, modules);
   const auditRows: AuditEventInput[] = [];
   const audit = answeringAuditRecorder(clientInstanceId, (row) => auditRows.push(row));
   const approval = approvalStore(runs);
@@ -218,6 +265,7 @@ async function fixture({
     getUser: async ({ userId }) => ({
       ...createTestUser(userId, clientInstanceId),
       id: userId,
+      roles: userId === person.id ? person.roles : ["user", "admin", "superadmin"],
       permissions: [],
       status: "active",
       identities: [],
@@ -239,14 +287,29 @@ async function fixture({
       secretHash: "unused"
     })
   };
-  const stores = new Proxy(unusedPlatformStores, {
+  const saveRole = vi.fn(async (role: RoleRecord) => role);
+  const stores: PlatformStores = new Proxy(unusedPlatformStores, {
     get(target, key) {
+      if (key === "roles") return { saveRole, listRoles: async () => [] };
+      if (key === "access")
+        return {
+          lockRights: async () => {},
+          loadPersistedAccess: async () => persisted,
+          listGrantScopeAssets: async () => []
+        };
+      if (key === "transaction")
+        return (callback: (tx: PlatformStores) => unknown) => callback(stores);
       if (key === "operationRuns") return runs;
       if (key === "configAssets") return unusedConfigAssetStore;
       if (key === "users") return users;
       if (key === "personalApiKeys") return personalApiKeys;
       if (key === "approvals") return approval.store;
-      if (key === "agentProposals" || key === "pages" || key === "workspaces") return {};
+      if (key === "workspaces")
+        return {
+          getMembership: async () => ({ role: "member" }),
+          getWorkspace: async () => ({ kind: "shared" })
+        };
+      if (key === "agentProposals" || key === "pages") return {};
       if (key === "liveOnceSwitches") return undefined;
       return Reflect.get(target, key);
     }
@@ -277,46 +340,59 @@ async function fixture({
     ...config.usage,
     store: unusedPlatformStores.usage
   });
-  const runtime = await createChatServer({
-    usageGovernance,
-    agentRuntime: createMissingRuntime(),
-    modelGateway: createScriptedInstanceModelGateway({
-      config,
+  const readRoute = vi.fn(() => "visible");
+  const runtime = await createChatServer(
+    {
       usageGovernance,
-      modelProvider: createUnusedModelProvider()
-    }),
-    configAssets: {
-      store: unusedConfigAssetStore,
-      source: createStaticConfigAssetSource({}),
-      kinds: createAssetKindRegistry([]),
-      validationRefs: {
-        modelProviderIds: [],
-        modelBindingIds: [],
-        modelBindings: [],
-        fastModeModelBindingIds: [],
-        reasoningEfforts: [],
-        enabledToolNames: []
+      agentRuntime: createMissingRuntime(),
+      modelGateway: createScriptedInstanceModelGateway({
+        config,
+        usageGovernance,
+        modelProvider: createUnusedModelProvider()
+      }),
+      configAssets: {
+        store: unusedConfigAssetStore,
+        source: createStaticConfigAssetSource({}),
+        kinds: createAssetKindRegistry([]),
+        validationRefs: {
+          modelProviderIds: [],
+          modelBindingIds: [],
+          modelBindings: [],
+          fastModeModelBindingIds: [],
+          reasoningEfforts: [],
+          enabledToolNames: []
+        }
+      },
+      clientInstanceId,
+      modules,
+      config,
+      logger,
+      authorizer,
+      auditRecorder: audit,
+      stores,
+      approvalRequests,
+      operationCalls,
+      authAdapter: {
+        id: "test",
+        credentialMode: "explicit",
+        authenticate: async ({ headers }) => {
+          const actor = identities[String(headers.authorization ?? "Bearer page").slice(7)];
+          if (!actor) throw new AppError("UNAUTHENTICATED", "Invalid credential");
+          return actor;
+        }
       }
     },
-    clientInstanceId,
-    modules,
-    config,
-    logger,
-    authorizer,
-    auditRecorder: audit,
-    stores,
-    approvalRequests,
-    operationCalls,
-    authAdapter: {
-      id: "test",
-      credentialMode: "explicit",
-      authenticate: async ({ headers }) => {
-        const actor = identities[String(headers.authorization ?? "Bearer page").slice(7)];
-        if (!actor) throw new AppError("UNAUTHENTICATED", "Invalid credential");
-        return actor;
-      }
+    {
+      moduleRoutes: [
+        {
+          ...lookupRoute,
+          right: "change",
+          workspaceOf,
+          handle: readRoute
+        }
+      ]
     }
-  });
+  );
   const fetchImpl: typeof fetch = async (url, init) => {
     const request = new Request(url, init);
     if (new URL(request.url).pathname === apiOperations["access_tokens.exchange"].path)
@@ -354,6 +430,9 @@ async function fixture({
   };
   return {
     runtime,
+    readRoute,
+    saveRole,
+    persisted,
     person,
     approval,
     fetchImpl,
@@ -369,6 +448,75 @@ async function fixture({
     client: createApiClient({ baseUrl, fetchImpl })
   };
 }
+
+it("lists enabled right labels and lets an administrator delegate only registered rights they hold", async () => {
+  const { runtime, persisted, person, deps, client, saveRole } = await fixture();
+  try {
+    deps.policy = { ...deps.policy, instanceDefaults: { reading: "allow", changing: "allow" } };
+    person.roles.push("superadmin");
+    persisted.memberWorkspaceIds = [];
+    expect((await client.roles.list()).moduleRights).toEqual([
+      { module: "orders", right: "change", scope: "workspace", name: "Change" },
+      { module: "orders", right: "info", scope: "instance", name: "Info" }
+    ]);
+    const create = (right: string, key: string) =>
+      runtime.fetch(
+        new Request(baseUrl + apiOperations["roles.create"].path, {
+          method: "POST",
+          headers: { "content-type": "application/json", "idempotency-key": key },
+          body: JSON.stringify({
+            name: "Editors",
+            grants: [
+              {
+                action: MODULE_USE,
+                scopeKind: "asset",
+                scopeId: moduleRightId("orders", right, workspaceId),
+                effect: "allow"
+              }
+            ]
+          })
+        })
+      );
+    expect((await create("change", "valid")).status).toBe(200);
+    expect((await create("typo", "unknown")).status).toBe(403);
+    persisted.grants.push({
+      ...required(persisted.grants[0]),
+      id: "deny",
+      holderKind: "user",
+      holderId: person.id,
+      effect: "deny"
+    });
+    expect((await create("change", "denied")).status).toBe(403);
+    expect(saveRole).toHaveBeenCalledOnce();
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("checks the route before parsing record input and conceals foreign and missing owners", async () => {
+  const { runtime, persisted, readRoute, workspaceOf } = await fixture();
+  const lookup = (data: unknown = input) =>
+    runtime.fetch(
+      new Request(baseUrl + moduleRoutePath(lookupRoute), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ workspaceId, input: data })
+      })
+    );
+  try {
+    expect((await lookup()).status).toBe(200);
+    workspaceOf.mockReturnValueOnce(other).mockReturnValueOnce(undefined);
+    expect((await lookup()).status).toBe(404);
+    expect((await lookup()).status).toBe(404);
+    persisted.grants = [];
+    expect((await lookup()).status).toBe(404);
+    expect((await lookup({})).status).toBe(404);
+    expect(readRoute).toHaveBeenCalledTimes(1);
+    expect(workspaceOf).toHaveBeenCalledTimes(3);
+  } finally {
+    await runtime.close();
+  }
+});
 
 it("replays a normalized write and warns about an unverifiable result without writing again", async () => {
   const { post, execute, runs, runtime } = await fixture({ repeatsUnderKey: true });
@@ -585,7 +733,10 @@ it("refuses other credentials and narrows a key to its workspace", async () => {
     expect(await limited.operations.list_module({ query: { workspaceId } })).toEqual({
       operations: []
     });
-    expect(await limited.operations.list_module()).toEqual({ operations: [] });
+    expect(await limited.operations.list_module()).toEqual({
+      operations: [],
+      hint: "supply_workspace_for_workspace_functions"
+    });
     expect((await post("limited")).status).toBe(404);
     expect((await post("limited", "orders.instance", {}, "")).status).toBe(404);
     expect(execute).not.toHaveBeenCalled();
@@ -805,7 +956,12 @@ async function chatFixture(options?: { background: boolean }) {
   };
   registry.register(read);
   const names = [name, read.name, "orders.instance"];
-  const orders = defineModule({ name: ownModuleName("orders"), operations: names, tools: names });
+  const orders = defineModule({
+    name: ownModuleName("orders"),
+    rights: { change: "Change", info: { scope: "instance", name: "Info" } },
+    operations: names,
+    tools: names
+  });
   const modules = createModuleRegistry([orders]).snapshot({ orders: { enabled: true } });
   deps.modules = modules;
   deps.moduleOperations = new Set(names);
@@ -860,6 +1016,114 @@ async function chatFixture(options?: { background: boolean }) {
     read: (tool = read.name) => runTool(request(tool), context)
   };
 }
+
+it("requires both membership and the current role on page, key and chat, even on replay", async () => {
+  const { runtime, persisted, post, read, client, person, ask, execute } = await chatFixture();
+  try {
+    expect((await client.operations.list_module()).hint).toBe(
+      "supply_workspace_for_workspace_functions"
+    );
+    const save = (token: string) => post(token, name, input, workspaceId, "write-" + token);
+    for (const token of ["page", "team"]) expect((await save(token)).status).toBe(200);
+    expect((await read()).status).toBe("success");
+    const resume = await ask();
+    const hidden = await post("page", "unknown");
+    const check = async () => {
+      for (const token of ["page", "team"]) expect(await save(token)).toEqual(hidden);
+      expect((await read()).status).toBe("failed");
+      expect((await client.operations.list_module({ query: { workspaceId } })).operations).toEqual(
+        []
+      );
+    };
+    const grant = required(persisted.grants.shift());
+    await check();
+    persisted.grants.push(grant, {
+      ...grant,
+      id: "deny",
+      holderKind: "user",
+      holderId: person.id,
+      effect: "deny"
+    });
+    await check();
+    expect((await resume("confirmed")).status).toBe("failed");
+    persisted.grants.pop();
+    person.roles.push("superadmin");
+    persisted.memberWorkspaceIds = [];
+    await check();
+    expect(execute).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("checks a Workflow account's exact grant, deny, workspace and switch on every call", async () => {
+  const { runtime, deps, persisted, workspaceOf } = await fixture();
+  try {
+    const operation = "orders.lookup";
+    const actor: WorkflowRunPrincipal = {
+      kind: "service",
+      id: asServicePrincipalId("worker"),
+      clientInstanceId: deps.clientInstanceId,
+      displayLabel: "Workflow",
+      authSource: "workflow",
+      workflowRunId: createPlatformId<"WorkflowRunId">("workflow"),
+      scopes: [],
+      permissions: [],
+      permissionRefs: []
+    };
+    const execute = vi.fn(async () => "ok");
+    deps.registry.register({
+      name: operation,
+      module: "orders",
+      right: "change",
+      title: "Lookup",
+      description: "Lookup by id",
+      auth: "principal",
+      scope: null,
+      effect: "reading",
+      workflowStep: true,
+      moduleCall: { scope: "workspace", workspaceOf },
+      resource: () => undefined,
+      inputSchema: z.object({ id: z.string() }),
+      outputSchema: z.string(),
+      timeoutMs: 1000,
+      execute
+    });
+    deps.moduleOperations = new Set([operation]);
+    const call = () =>
+      runOperation(
+        {
+          actor,
+          input,
+          workspaceId,
+          operation,
+          effect: "reading",
+          correlationId: "workflow",
+          origin: { kind: "workflow", workflowRunId: actor.workflowRunId, stepRunId: "step" }
+        },
+        deps
+      );
+    const grant = {
+      ...required(persisted.grants[0]),
+      holderKind: "service_principal" as const,
+      holderId: actor.id
+    };
+    expect((await deps.authorizer.forActor(actor)).isMember(workspaceId)).toBe(false);
+    expect((await call()).result.status).toBe("denied");
+    persisted.grants.push(grant);
+    expect((await call()).result.status).toBe("done");
+    persisted.grants.push({ ...grant, id: "deny", effect: "deny" });
+    expect((await call()).result.status).toBe("denied");
+    persisted.grants.pop();
+    workspaceOf.mockReturnValue(other);
+    expect((await call()).result.status).toBe("denied");
+    deps.moduleOperations = new Set();
+    await expect(call()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {
+    await runtime.close();
+  }
+});
 
 it("authorizes instance functions without a workspace on both page and chat calls", async () => {
   const { runtime, read, post, deps, readable, runs } = await chatFixture();

@@ -648,7 +648,17 @@ export async function runNamedCommand(
       result,
       values.json
         ? undefined
-        : (value) => yaml.dump(value, { lineWidth: -1, noRefs: true }).trimEnd()
+        : (value) =>
+            yaml
+              .dump(
+                command.operation.id === "operations.list_module" &&
+                  isRecord(value) &&
+                  value.hint === "supply_workspace_for_workspace_functions"
+                  ? { ...value, hint: "Use --workspace <id> to list workspace functions." }
+                  : value,
+                { lineWidth: -1, noRefs: true }
+              )
+              .trimEnd()
     );
   } catch (error) {
     const converted = toConfigApiError(error);

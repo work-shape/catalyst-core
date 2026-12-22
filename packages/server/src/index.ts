@@ -235,7 +235,7 @@ export async function createChatServer(
   extensions: ChatServerExtensions = {}
 ): Promise<HttpRuntime> {
   const allowedOrigins = normalizeAllowedOrigins(input.allowedOrigins);
-  const authorizer = input.authorizer ?? createAuthorizer(input.stores.access);
+  const authorizer = input.authorizer ?? createAuthorizer(input.stores.access, input.modules);
   // A server without the call path of an assembly checks nothing at its before-events.
   const operationCalls =
     input.operationCalls ??

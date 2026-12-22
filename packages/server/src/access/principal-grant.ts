@@ -4,6 +4,8 @@ import {
   INSTANCE_ASSET_SCOPE,
   MAIL_SENDER_RESOURCE_KIND,
   MAIL_SENDER_USE_ACTION,
+  MODULE_USE,
+  moduleGrantAsset,
   asCollaborationWorkspaceId,
   isPlatformAction,
   isPrincipalGrantableAction,
@@ -68,7 +70,7 @@ export async function checkPrincipalGrant(
     });
   }
   const { action } = command;
-  if (!isPrincipalGrantableAction(action)) {
+  if (action !== MODULE_USE && !isPrincipalGrantableAction(action)) {
     throw refused(
       "action_not_grantable_to_principal",
       `'${action}' cannot be granted to a service principal: a service principal is granted the use rights of a resource and nothing else`
@@ -80,6 +82,7 @@ export async function checkPrincipalGrant(
   }
   const kind = options.configAssets.kinds.get(kindOfAction(action));
   if (
+    action !== MODULE_USE &&
     !mailSenderRegistered(options, action) &&
     (!kind || !Object.values(kind.actions).some((right) => right === action))
   ) {
@@ -132,13 +135,14 @@ export function maySeeAsset(
   resource: AccessResource
 ): boolean {
   const action = seeAssetAction(resource.kind);
-  if (resource.kind === MAIL_SENDER_RESOURCE_KIND)
+  if (resource.kind === MAIL_SENDER_RESOURCE_KIND || resource.kind === "module_operation")
     return access.authorize(action, resource).allowed;
   return isPlatformAction(action) && access.authorize(action, resource).allowed;
 }
 
 /** The right `maySeeAsset` asks, which a `not_visible` refusal names: never `mail_sender.read`. */
 export function seeAssetAction(kind: string | undefined): string {
+  if (kind === "module_operation") return MODULE_USE;
   return kind === MAIL_SENDER_RESOURCE_KIND ? MAIL_SENDER_USE_ACTION : `${kind ?? ""}.read`;
 }
 
@@ -178,12 +182,27 @@ export function grantAssetResource(asset: Omit<GrantScopeAsset, "active">): Acce
 export async function grantableAsset(
   options: Pick<
     PrincipalGrantOptions,
-    "clientInstanceId" | "stores" | "configAssets" | "mailSenders"
+    "clientInstanceId" | "stores" | "configAssets" | "mailSenders" | "modules"
   >,
   command: Pick<PrincipalGrantCommand, "action" | "scopeId">
 ): Promise<Omit<GrantScopeAsset, "active">> {
   if (command.scopeId === undefined) {
     throw refused("invalid_scope", "An asset grant names an asset id");
+  }
+  if (command.action === MODULE_USE) {
+    const asset = moduleGrantAsset(options.modules, command.scopeId);
+    if (
+      !asset ||
+      (asset.workspaceId !== undefined &&
+        (
+          await options.stores.workspaces.getWorkspace(
+            options.clientInstanceId,
+            asCollaborationWorkspaceId(asset.workspaceId)
+          )
+        )?.kind !== "shared")
+    )
+      throw refused("invalid_scope", "The module right is not available");
+    return asset;
   }
   if (kindOfAction(command.action) === MAIL_SENDER_RESOURCE_KIND) {
     if (!options.mailSenders?.includes(command.scopeId)) {

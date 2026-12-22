@@ -287,7 +287,12 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
       }
       if (definition.scope) requireAuthScope(call.actor, definition.scope);
       const { result } = await runOperation(
-        { ...call, effect: definition.effect, origin: { kind: "user" } },
+        {
+          ...call,
+          ...(definition.moduleRule?.scope === "workspace" ? { workspaceId } : {}),
+          effect: definition.effect,
+          origin: { kind: "user" }
+        },
         deps,
         { locale, fallbackWorkspaceId: workspaceId }
       );

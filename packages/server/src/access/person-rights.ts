@@ -1,4 +1,5 @@
 import {
+  MODULE_USE,
   createActorAccess,
   isMembershipOnlyAction,
   listAccessEntries,
@@ -73,7 +74,7 @@ export async function personRights(
   const rights = new Map<string, HeldRight>();
   for (const entry of allows) {
     const right = rightAtScope(entry, assets);
-    if (held.authorize(right.action, right.resource).allowed) {
+    if (right.action === MODULE_USE || held.authorize(right.action, right.resource).allowed) {
       rights.set(JSON.stringify(right), right);
     }
   }

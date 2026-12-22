@@ -32,7 +32,11 @@ import {
   isAuthenticatedServicePrincipal,
   isPersonInOwnSession,
   asCollaborationWorkspaceId,
+  allowsModuleRight,
+  requireModuleRule,
+  isModuleName,
   type ModuleRoute,
+  type ModuleRule,
   normalizeAuthenticatedUser,
   requireAuthScope,
   requireOperationModuleOn,
@@ -316,6 +320,7 @@ export interface Route {
 interface PlainRouteOptions {
   /** Private to the instance. Return only the validated output, also in production. */
   moduleRoute?: true;
+  moduleRule?: ModuleRule;
   /** The most bytes the body may have, where the server's default of 1 MiB is too small. */
   bodyLimitBytes?: number;
 }
@@ -412,16 +417,36 @@ export function createRoute(
         ? {}
         : { bodyLimit: routeOptions.bodyLimitBytes }),
       handler: async (request, reply) => {
-        const { caller, query, body, params, takesCredential } = await admit(
-          operation,
-          request,
-          reply,
-          routeOptions
-        );
+        const {
+          caller,
+          query,
+          body: admittedBody,
+          params,
+          takesCredential
+        } = await admit(operation, request, reply, routeOptions);
         // One load per request: a grant revoked now refuses the next call.
         const access = caller.identity
           ? await options.authorizer.forActor(caller.identity)
           : undefined;
+        // A hidden function must not disclose its input schema on a malformed request.
+        if (routeOptions.moduleRule) {
+          const envelope = z.object({ workspaceId: z.string().min(1) }).safeParse(admittedBody);
+          if (
+            !envelope.success ||
+            !caller.user ||
+            !access ||
+            !allowsModuleRight(
+              routeOptions.moduleRule,
+              access,
+              caller.user,
+              asCollaborationWorkspaceId(envelope.data.workspaceId)
+            )
+          )
+            throw hiddenModuleOperation();
+        }
+        const body = routeOptions.moduleRule
+          ? parseInput(operation.body, admittedBody, "Request body is invalid")
+          : admittedBody;
         for (const action of operation.requires ?? []) {
           requireAccess(access).require(action);
         }
@@ -443,6 +468,12 @@ export function createRoute(
               reply
             });
           } catch (error) {
+            if (
+              routeOptions.moduleRule &&
+              isAppError(error) &&
+              (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+            )
+              throw hiddenModuleOperation();
             if (takesCredential && isAppError(error) && error.code === "UNAUTHENTICATED") {
               // A key or token this operation refused, counted under the address that sent it.
               await requireWithinLimit(options, operation, { refusedAddress: request.ip }, reply);
@@ -533,7 +564,9 @@ export function createRoute(
       await requireOperationScope(options, caller.identity, operation);
     }
     const query = parseInput(operation.query, request.query, "Request query is invalid");
-    const body = parseInput(operation.body, request.body ?? {}, "Request body is invalid");
+    const body = routeOptions?.moduleRule
+      ? request.body
+      : parseInput(operation.body, request.body ?? {}, "Request body is invalid");
     const takesCredential = operation.auth === "public" && operation.rateClass === "auth";
     const account = takesCredential ? accountTried(body) : undefined;
     if (account !== undefined) {
@@ -551,11 +584,18 @@ export function createRoute(
   for (const binding of moduleRoutes) {
     if (!options.modules.isEnabled(binding.module)) continue;
     const descriptor = moduleRouteOperation(binding);
+    const owner = options.modules.modules.find(({ name }) => name === binding.module)?.definition;
+    const rule =
+      owner && !isModuleName(owner.name)
+        ? requireModuleRule(owner, descriptor.id, binding.right)
+        : undefined;
     route(
       descriptor,
       async ({ user, access, context, body, request }) => {
         const workspaceId = asCollaborationWorkspaceId(body.workspaceId);
         const { userId } = await requireWorkspaceAccess(options, user, workspaceId);
+        if (rule && binding.workspaceOf && (await binding.workspaceOf(body.input)) !== workspaceId)
+          throw hiddenModuleOperation();
         const nextKey = moduleOperationKeys(descriptor, workspaceId, request);
         const output = await binding.handle(body.input, {
           userId,
@@ -577,7 +617,7 @@ export function createRoute(
         });
         return { output };
       },
-      { moduleRoute: true }
+      { moduleRoute: true, moduleRule: rule }
     );
   }
   function registerOperation<const Op extends Operation>(

@@ -13,6 +13,7 @@ import {
   createModuleRegistry,
   createPlatformId,
   defineModule,
+  ownModuleName,
   type Conversation,
   type ModuleRecordResolver,
   type UserId
@@ -71,6 +72,36 @@ function readerFor(resolve: ModuleRecordResolver["resolve"], active = () => true
     }
   };
 }
+
+it("requires live membership and the stored owner before revealing a business record", async () => {
+  const row = { title: "Record", text: "Details", page: "/orders" };
+  const resolve = vi.fn(() => row);
+  const workspaceOf = vi.fn(() => workspaceId);
+  const ref = { ...recordRef, module: "orders" };
+  const own = createModuleRegistry([
+    defineModule({ name: ownModuleName("orders"), rights: "members" })
+  ]);
+  const persisted = { holderActive: true, grants: [], memberWorkspaceIds: [workspaceId] };
+  const options = readerFor(resolve);
+  const read = (enabled = true) =>
+    recordReader(
+      {
+        ...options,
+        modules: own.snapshot({ orders: { enabled } }),
+        recordResolvers: [{ module: ref.module, type: ref.type, resolve, workspaceOf }],
+        stores: { ...options.stores, access: { loadPersistedAccess: async () => persisted } }
+      },
+      user,
+      workspaceId
+    )(ref);
+  expect(await read()).toEqual(row);
+  expect(await read(false)).toBeUndefined();
+  workspaceOf.mockReturnValueOnce(asCollaborationWorkspaceId("foreign"));
+  expect(await read()).toBeUndefined();
+  persisted.memberWorkspaceIds = [];
+  expect(await read()).toBeUndefined();
+  expect(resolve).toHaveBeenCalledTimes(1);
+});
 
 it("accepts only a pointer and keeps ordinary requests and list rows unchanged", () => {
   expect(createConversationRequestSchema.parse({ title: "Chat" })).toEqual({ title: "Chat" });

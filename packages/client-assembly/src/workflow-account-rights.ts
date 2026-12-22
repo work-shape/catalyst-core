@@ -2,6 +2,7 @@ import {
   createActorAccess,
   workflowNeededRightResource,
   type ActorAccess,
+  type ModuleSnapshot,
   type ConfigAssetStore,
   type OperationRegistry,
   type ServicePrincipalRecord,
@@ -30,7 +31,7 @@ export type WorkflowRightsOptions = WorkflowRunAsOptions & {
  * the name exists.
  */
 export async function workflowRunAccount(
-  options: WorkflowRunAsOptions,
+  options: WorkflowRunAsOptions & { modules?: ModuleSnapshot },
   runAs: string | undefined
 ): Promise<{ principal: ServicePrincipalRecord; access: ActorAccess } | undefined> {
   if (runAs === undefined) return undefined;
@@ -47,10 +48,13 @@ export async function workflowRunAccount(
       roles: [],
       permissionRefs: principal.permissionRefs
     },
-    await options.access.loadPersistedAccess({
-      clientInstanceId: options.clientInstanceId,
-      holder: { kind: "service_principal", id: principal.id }
-    })
+    {
+      modules: options.modules,
+      ...(await options.access.loadPersistedAccess({
+        clientInstanceId: options.clientInstanceId,
+        holder: { kind: "service_principal", id: principal.id }
+      }))
+    }
   );
   return { principal, access };
 }

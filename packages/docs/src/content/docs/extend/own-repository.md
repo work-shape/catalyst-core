@@ -251,10 +251,10 @@ const ordersOf = (workspaceId: string) => [{ id: `${workspaceId}-1`, title: "Rep
 
 export const ordersCapability = defineCapability({
   name: "orders",
-  modules: [defineModule({ name: listOrders.module })],
+  modules: [defineModule({ name: listOrders.module, rights: "members" })],
   create: () => ({
     routes: [
-      // The platform has checked that the person may use the workspace.
+      // The platform has checked that the person is a member of the workspace.
       defineModuleRoute(listOrders, (_input, { workspaceId }) => ({
         orders: ordersOf(workspaceId)
       }))

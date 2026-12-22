@@ -13,6 +13,7 @@ export function boundedActorAccess(
   boundBy: { id: string; label: string }
 ): ActorAccess {
   return {
+    isMember: (id) => tester.isMember(id),
     scopeOf(dimension) {
       const own = tester.scopeOf(dimension);
       const bound = principal.scopeOf(dimension);

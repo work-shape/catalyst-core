@@ -1,5 +1,6 @@
 import {
   AppError,
+  MODULE_USE,
   asUserId,
   evaluateAccess,
   grantAuditMetadata,
@@ -220,10 +221,10 @@ export class AccessWorkflow {
           : "A grant can be written for a user or a service principal only"
       );
     }
-    if (!isPlatformAction(command.action)) {
+    if (command.action !== MODULE_USE && !isPlatformAction(command.action)) {
       throw refused("unknown_action", `'${command.action}' is not an action`);
     }
-    if (!isGrantableAction(command.action)) {
+    if (command.action !== MODULE_USE && !isGrantableAction(command.action)) {
       throw refused("action_not_grantable", `'${command.action}' cannot be granted`);
     }
     // The action carries its kind. A kind of a module that is off has no rights to hand out.
@@ -231,7 +232,11 @@ export class AccessWorkflow {
     if (module !== undefined) {
       throw moduleOffError(module);
     }
-    if (!isGrantableAt(command.action, command.scopeKind)) {
+    if (
+      command.action === MODULE_USE
+        ? command.scopeKind !== "asset"
+        : !isGrantableAt(command.action, command.scopeKind)
+    ) {
       throw refused(
         "invalid_scope",
         `'${command.action}' cannot be granted at the scope kind '${command.scopeKind}'`

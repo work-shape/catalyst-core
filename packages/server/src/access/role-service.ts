@@ -1,6 +1,7 @@
 import {
   AppError,
   BUILT_IN_ROLES,
+  MODULE_USE,
   asCollaborationWorkspaceId,
   asUserId,
   createPlatformId,
@@ -336,7 +337,9 @@ export class RoleWorkflow {
     const valid: RoleGrant[] = [];
     for (const grant of grants) {
       const { action, scopeKind, scopeId } = grant;
-      if (!isPlatformAction(action))
+      if (action === MODULE_USE && scopeKind !== "asset")
+        throw refused("invalid_scope", "A module right names a single registered target");
+      if (action !== MODULE_USE && !isPlatformAction(action))
         throw refused("unknown_action", `'${action}' is not an action`);
       if (action === "assets.release") {
         throw refused(
@@ -348,7 +351,7 @@ export class RoleWorkflow {
         if (scopeId !== undefined)
           throw refused("invalid_scope", "An instance-wide grant names no scope id");
       } else {
-        if (!isRoleGrantableAt(action, scopeKind)) {
+        if (action !== MODULE_USE && !isRoleGrantableAt(action, scopeKind)) {
           throw refused(
             "invalid_scope",
             `'${action}' cannot be held at the scope kind '${scopeKind}'`

@@ -193,6 +193,7 @@ export function accessOfSyncCredential(
       ? { allowed: false, reason: "no_grant" }
       : access.authorize(action, resource);
   return {
+    isMember: (id) => access.isMember(id),
     scopeOf: (dimension) => access.scopeOf(dimension),
     authorize,
     authorizeTransfer: (action, resource) =>
