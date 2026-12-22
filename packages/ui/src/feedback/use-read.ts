@@ -5,6 +5,7 @@ import {
   useEffect,
   useEffectEvent,
   useMemo,
+  useRef,
   useState
 } from "react";
 import type { Read } from "./read-view";
@@ -30,7 +31,8 @@ export const ReadAgainProvider = ReadAgainContext.Provider;
  *
  * The second value reads again, such as after a change. What was read stays in sight meanwhile,
  * and a failure takes its place. On a page of a business area it also reads again by itself
- * after an agent in the chat beside it called a changing function of the area's Module.
+ * when an agent's run in the chat beside it ends. Nobody asked for that read, so while it runs
+ * and when it fails the page keeps what it shows.
  */
 export function useRead<T>(
   key: ReadKey,
@@ -43,10 +45,18 @@ export function useRead<T>(
   const again = useContext(ReadAgainContext);
   const [answer, setAnswer] = useState<Answer<T>>();
   const start = useEffectEvent(load);
+  // The read the screen asked for last, and whether it still waits for its answer.
+  const asked = useRef<{ key: ReadKey; attempt: number; waiting: boolean }>(undefined);
   useEffect(() => {
     const stop = new AbortController();
+    const last = asked.current;
+    // A read that starts by itself in the middle of one the screen waits for takes its place.
+    const waiting = last?.key !== current || last.attempt !== attempt || last.waiting;
+    asked.current = { key: current, attempt, waiting };
     const settle = (next: Answer<T>) => {
-      if (!stop.signal.aborted) setAnswer(next);
+      if (stop.signal.aborted || (next.failed && !waiting)) return;
+      asked.current = { key: current, attempt, waiting: false };
+      setAnswer(next);
     };
     const read = async () => start(stop.signal);
     read().then(

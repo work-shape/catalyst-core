@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type {
   ConversationThreadSnapshot,
-  SafeConfig,
   StartConversationRunResponse
 } from "@work-shape/catalyst-api-client";
 import {
@@ -147,8 +146,6 @@ async function mountShell(
     projects?: boolean;
     /** The team reads a new chat of its workspace; else it is the person's alone. */
     teamReads?: boolean;
-    /** What agents may call of the orders Module. */
-    functions?: SafeConfig["modules"][string]["functions"];
     /** Answers the requests with a body the shell makes. */
     post?: (body: Sent) => Promise<unknown>;
     /** The one conversation the instance has. */
@@ -160,9 +157,8 @@ async function mountShell(
   } & Partial<ChatShellProps>
 ) {
   const { orders, embedded, builds, files, projects, teamReads, ...rest } = input;
-  const { post, thread, chatsAbout, answer, functions, ...props } = rest;
+  const { post, thread, chatsAbout, answer, ...props } = rest;
   const config = safeConfig(orders);
-  if (functions) config.modules.orders = { enabled: true, functions };
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const requested: string[] = [];
   const answers = new Map<string, unknown>([
@@ -1419,7 +1415,7 @@ describe("a client with an open area", () => {
     expect(text()).toContain("New order");
   });
 
-  it("reads again after the agent beside the page changed something, not after it read", async () => {
+  it("reads again once when a run beside the page ends, not while it goes", async () => {
     const at = "2026-10-19T10:00:00.000Z";
     const run = { id: "run_1", conversationId: "conv_home", agentName: "assistant" };
     const conversation = {
@@ -1436,21 +1432,10 @@ describe("a client with an open area", () => {
       retainedUntil: at,
       people: []
     };
-    const call = (name: string) => ({
-      type: "tool_call" as const,
-      toolCallId: name,
-      toolName: name,
-      input: {},
-      state: "input_available" as const
-    });
     let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
-    const { requested } = await mountShell(`${home}/m/sales/orders/7?chat=conv_home`, {
+    const { goTo, requested } = await mountShell(`${home}/m/sales/orders/7?chat=conv_home`, {
       areas,
       orders: true,
-      functions: [
-        { name: "orders.read", effect: "reading" },
-        { name: "orders.save", effect: "changing" }
-      ],
       thread: {
         conversation,
         messages: [],
@@ -1467,7 +1452,15 @@ describe("a client with an open area", () => {
             runId: run.id,
             lastSequence: 2,
             status: "running",
-            parts: [call("orders.read"), call("orders.save")],
+            parts: [
+              {
+                type: "tool_call",
+                toolCallId: "call_1",
+                toolName: "orders.save",
+                input: {},
+                state: "input_available"
+              }
+            ],
             activeToolCalls: [],
             text: "",
             reasoning: []
@@ -1485,18 +1478,9 @@ describe("a client with an open area", () => {
           : undefined
     });
     const reads = () => requested.filter((made) => made.includes(moduleRoutePath(orderState)));
-    const completes = (toolName: string, sequence: number) =>
+    const observe = (sequence: number, event: Record<string, unknown> & { type: string }) =>
       act(async () => {
-        const payload = {
-          type: "tool_call_completed",
-          runId: run.id,
-          sequence,
-          createdAt: at,
-          toolCallId: toolName,
-          toolName,
-          result: { status: "success", output: {} },
-          modelOutput: "{}"
-        };
+        const payload = { runId: run.id, sequence, createdAt: at, ...event };
         const observation = {
           clientInstanceId: "client",
           runId: run.id,
@@ -1514,9 +1498,19 @@ describe("a client with an open area", () => {
       });
     await vi.waitFor(() => required(stream), { timeout: CONDITION_WAIT_MS });
     expect(reads()).toHaveLength(1);
-    await completes("orders.read", 3);
+    await observe(3, {
+      type: "tool_call_completed",
+      toolCallId: "call_1",
+      toolName: "orders.save",
+      result: { status: "success", output: {} },
+      modelOutput: "{}"
+    });
     expect(reads()).toHaveLength(1);
-    await completes("orders.save", 4);
+    await observe(4, { type: "run_completed" });
+    expect(reads()).toHaveLength(2);
+    // The thread still tells of the run for a while; the ended run counts no second time.
+    await goTo(`${home}/m/sales/orders/7`);
+    await goTo(`${home}/m/sales/orders/7?chat=conv_home`);
     expect(reads()).toHaveLength(2);
   });
 

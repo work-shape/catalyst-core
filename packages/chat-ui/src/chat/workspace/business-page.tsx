@@ -1,4 +1,3 @@
-import type { AgentRunProjection, SafeConfig } from "@work-shape/catalyst-api-client";
 import { Button, EmptyState, ReadAgainProvider, Spinner } from "@work-shape/catalyst-ui";
 import type { AreaPageProps, BusinessArea } from "@work-shape/catalyst-frame";
 import { Component, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
@@ -8,6 +7,8 @@ import { areaRightsIn, useOpenBusinessAreas } from "../../shared/business-areas"
 import { useTranslation } from "../../shared/i18n";
 import { leaveUnasked, useLeaveGuard } from "../../shared/leave-guard";
 import { workspaceRouteFromPath, type WorkspaceRoute } from "../../shared/routes";
+import { isLiveRunStatus } from "../conversation/conversation-controller-state";
+import type { SelectedChatModel } from "./workspace-chat-types";
 import { uiLabelsFor } from "../../shared/ui-labels";
 import { routeLink } from "../../studio/workflows/workflows-frame";
 
@@ -21,10 +22,8 @@ interface BusinessPageProps {
   /** Asks for the person's workspaces again, where that failed. */
   onRetryWorkspace: (() => void) | undefined;
   onOpenRoute(route: WorkspaceRoute): void;
-  /** The instance's modules, with the functions agents have of each business module. */
-  modules: SafeConfig["modules"];
-  /** What the run in the chat beside the page did so far. */
-  runParts: AgentRunProjection["parts"] | undefined;
+  /** The chat beside the page. */
+  chat: Pick<SelectedChatModel, "selectedConversationId" | "activeRun">;
 }
 
 /**
@@ -80,7 +79,7 @@ function PageHost({
   workspace,
   rights,
   onOpenRoute,
-  ...run
+  chat
 }: Omit<BusinessPageProps, "onRetryWorkspace"> & {
   area: BusinessArea;
   workspace: AreaPageProps["workspace"];
@@ -90,7 +89,7 @@ function PageHost({
   const { client } = useInstance();
   const areas = useOpenBusinessAreas();
   const areaRef = useAreaTitleFocus(true);
-  const changes = useAgentChanges(area.module, run);
+  const endedRuns = useEndedRuns(chat);
   const [unsaved, setUnsavedState] = useState(false);
   useLeaveGuard(unsaved);
   const setUnsaved = useCallback((next: boolean) => {
@@ -120,7 +119,7 @@ function PageHost({
   if (!Page) return null;
   return (
     <AreaFrame ref={areaRef} label={area.labels[locale]}>
-      <ReadAgainProvider value={changes}>
+      <ReadAgainProvider value={endedRuns}>
         <Page
           user={user}
           workspace={workspace}
@@ -155,26 +154,23 @@ class PageErrorBoundary extends Component<
 }
 
 /**
- * How many changing functions of a module agents called to an end while the page stands. A call
- * that failed counts too: it may have changed something before.
+ * How many runs of the chat beside the page ended while it stands. Any of them may have changed
+ * what the page shows, itself or through a subagent, also where the connection was lost on the
+ * way. Only a run seen while it went counts, so an old chat that is opened counts nothing.
  */
-function useAgentChanges(
-  module: string,
-  { modules, runParts }: Pick<BusinessPageProps, "modules" | "runParts">
-): number {
-  const functions = modules[module]?.functions ?? [];
-  const ended = (runParts ?? []).filter(
-    (part) =>
-      part.type === "tool_call" &&
-      (part.state === "output_available" || part.state === "output_error") &&
-      functions.some(({ name, effect }) => name === part.toolName && effect !== "reading")
-  ).length;
-  const [known, setKnown] = useState({ ended, changes: 0 });
-  // The next run starts at none again, which is no change.
-  if (ended !== known.ended) {
-    setKnown({ ended, changes: known.changes + (ended > known.ended ? 1 : 0) });
+function useEndedRuns({ selectedConversationId, activeRun }: BusinessPageProps["chat"]): number {
+  const [seen, setSeen] = useState<{ ended: number; live?: { chat: string; run: string } }>({
+    ended: 0
+  });
+  const run = activeRun && isLiveRunStatus(activeRun.run.status) ? activeRun.run : undefined;
+  const inSeenChat = seen.live !== undefined && seen.live.chat === selectedConversationId;
+  if (run ? run.id !== seen.live?.run : inSeenChat) {
+    setSeen({
+      ended: seen.ended + (inSeenChat ? 1 : 0),
+      ...(run ? { live: { chat: run.conversationId, run: run.id } } : {})
+    });
   }
-  return known.changes;
+  return seen.ended;
 }
 
 /** Trying again would not help here: somebody has to give the person a right first. */
