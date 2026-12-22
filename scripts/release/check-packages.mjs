@@ -31,8 +31,9 @@ const MAX_TARBALL_BYTES_BY_DIR = {
   "artifact-helpers": 9_000_000,
   // Compiled components, stylesheet and Vite helpers; the rc.25 cut took it to 961,544.
   "chat-ui": 1_150_000,
-  // Bundled server assembly: routes, workers and built-in capabilities.
-  "client-assembly": 440_000,
+  // Bundled server assembly: routes, workers, built-in capabilities and the documentation agents
+  // read; the module and Workflow file pages took the rc.73 cut to 455,914.
+  "client-assembly": 520_000,
   // The command line client: config push, validate and the asset commands; the code tool
   // commands (tool put and run, TOOL-2d) took it to 367,163.
   "config-cli": 440_000,
