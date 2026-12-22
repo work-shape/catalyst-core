@@ -467,6 +467,50 @@ describe("chat UI product run transport", () => {
     expect(chunks).toEqual([]);
   });
 
+  it.each([
+    ["the guardrails refused it", true, ["conv_existing: Mein Passwort ist geheim"]],
+    ["it failed otherwise", false, []]
+  ] as const)(
+    "leaves the text of a message with its conversation's draft only where %s",
+    async (_case, refused, kept) => {
+      // The person may have left the page before the refusal came: the composer that would take
+      // the text back is gone, the draft of the conversation is not.
+      const unsent: string[] = [];
+      const client = {
+        conversations: {
+          runs: {
+            async create(): Promise<StartConversationRunResponse> {
+              throw new Error("createRun should not be called");
+            },
+            async start(): Promise<StartConversationRunResponse> {
+              throw new Error("GUARDRAIL_BLOCKED");
+            }
+          }
+        }
+      };
+      const transport = new ProductConversationRunTransport({
+        client,
+        selectedConversationId: "conv_existing",
+        locale: "de",
+        createIdempotencyKey: () => "idem-refused",
+        onSendRefused: () => refused,
+        keepUnsent: (conversationId, text) => unsent.push(`${conversationId}: ${text}`)
+      });
+      const message = createUserMessage("user_msg_refused", "Mein Passwort ist geheim");
+      const send = transport.sendMessages({
+        trigger: "submit-message",
+        chatId: "chat",
+        messageId: message.id,
+        messages: [message],
+        abortSignal: undefined
+      });
+
+      if (refused) expect(await drainStream(await send)).toEqual([]);
+      else await expect(send).rejects.toThrow("GUARDRAIL_BLOCKED");
+      expect(unsent).toEqual(kept);
+    }
+  );
+
   it("rejects an active-run submission before calling the API", async () => {
     let apiCalls = 0;
     const client = {

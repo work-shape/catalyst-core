@@ -39,6 +39,11 @@ export interface ProductRunTransportOptions {
    * answer: the caller puts the text back into the composer once it has finished.
    */
   onSendRefused?: (error: unknown, text: string) => boolean;
+  /**
+   * The text of a refused message goes back to the draft of its conversation, which outlasts
+   * this page: the person may have left it before the answer came.
+   */
+  keepUnsent?: (conversationId: string, text: string) => void;
 }
 
 /** The answer to a message for a conversation whose run is still going. */
@@ -98,7 +103,10 @@ export class ProductConversationRunTransport implements ChatTransport<UIMessage>
             collaborationWorkspaceId: this.options.collaborationWorkspaceId
           });
     } catch (error) {
-      if (this.options.onSendRefused?.(error, text)) return emptyUiMessageChunkStream();
+      if (this.options.onSendRefused?.(error, text)) {
+        if (conversationId) this.options.keepUnsent?.(conversationId, text);
+        return emptyUiMessageChunkStream();
+      }
       throw error;
     }
     if ("followUp" in response) {

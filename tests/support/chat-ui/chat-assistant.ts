@@ -85,3 +85,4 @@ export {
   RunContinueAction,
   secondsUntil
 } from "../../../packages/chat-ui/src/chat/assistant/run-continue-action";
+export { draftBridgeStep } from "../../../packages/chat-ui/src/chat/assistant/draft-bridge";
