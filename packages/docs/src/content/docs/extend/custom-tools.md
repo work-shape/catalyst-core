@@ -43,6 +43,18 @@ if (result.status !== "done") showRun(result.run);
 
 Keep ordinary reads and handlers that combine several calls on authenticated module routes.
 
+### Assign a function to a chat agent
+
+Add `agentTool: true` beside `moduleCall` to share the same record check with chat.
+For chat alone, omit `moduleCall` and set `agentTool: changeOrder` using the target above.
+The Operation supplies the tool’s name, title, description, schema and handler.
+
+List the name in the module’s `operations` and `tools`, enable it in the release’s
+`tools`, then assign it to the agent in Studio. Opening a chat about a record grants
+no tools. A workspace function uses the conversation’s workspace. When policy asks
+for confirmation, the person decides in chat and the Operation checks access again
+before writing.
+
 ## Authenticated module routes
 
 Share a contract with the page. Keep the handler in the capability. For example, a capability
@@ -360,6 +372,6 @@ Every tool should have an explicit permission expectation:
 - external communication
 - destructive action
 
-A tool declares its `effect` as `reading` or `changing`; an instance with a tool that declares none does not start, and the message names the tool. A tool declares `permission.mode` as `allow`, `deny` or `approval_required`. A tool that declares no mode takes the instance default of its effect from `policy.defaults`: reading calls are allowed, and changing calls default to `confirm`, which an agent's call cannot wait for, so an instance with an enabled changing tool without a mode does not start either. Declare `allow` on a changing tool an agent may call on its own. This release runs `allow` and `deny`. It cannot pause an agent run for a person's decision and continue it afterwards, so an instance with an enabled `approval_required` tool does not start: startup validation names the tool. The API reference lists the operation `conversations.runs.command` for continuing a waiting run; in this release it answers `CONFLICT`.
+Declare `effect` as `reading` or `changing`. A missing effect stops the instance at startup. A code tool can set `permission.mode` to `allow`, `deny` or `approval_required`. Without a mode, the instance policy for its effect applies. By default, reads are allowed and writes ask for confirmation. A chat run can pause for a decision and resume after the person confirms or declines. A policy can also require another person’s approval.
 
-What a person can approve today is a skill change. An agent with the tool `propose_skill_change` files an approval request and its run goes on without waiting; the change applies when a reviewer approves it, see [Agent skill changes](/configure/config-assets/#agent-skill-changes). `skill_change` is the only kind of approval request in this release.
+The `propose_skill_change` tool files a separate approval request and the agent continues its run. A reviewer’s approval applies the change. See [Agent skill changes](/configure/config-assets/#agent-skill-changes).

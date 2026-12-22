@@ -7,7 +7,10 @@ import {
   asCollaborationWorkspaceId,
   asConversationId,
   asUserId,
-  defineModule
+  defineModule,
+  ownModuleName,
+  type CollaborationWorkspaceId,
+  type OperationDefinition
 } from "@work-shape/catalyst-core";
 import { defineTool, toolSuccess } from "@work-shape/catalyst-tool-sdk";
 import { required, waitUntil } from "./support/assertions";
@@ -37,6 +40,108 @@ function records(allowed: () => boolean) {
     })
   });
 }
+
+it("offers assigned module Operations in a record chat and resumes the same write", async () => {
+  const ref = { ...recordRef, module: "orders" };
+  const names = ["orders.read", "orders.save"];
+  const model = createToolCallingModel();
+  const config = createTestConfig({
+    tools: names.map((name) => ({ name, enabled: true })),
+    toolNames: names
+  });
+  config.modules = { orders: { enabled: true } };
+  config.infrastructure.models = {
+    local: { provider: TOOL_CALLING_MODEL_PROVIDER, model: "local" }
+  };
+  const clientInstanceId = asClientInstanceId(config.clientInstance.id);
+  let owner: CollaborationWorkspaceId | undefined;
+  const read = vi.fn(async () => ({ title: record.title }));
+  const save = vi.fn(async () => ({ title: "Updated" }));
+  const operation: OperationDefinition = {
+    name: "orders.read",
+    module: ref.module,
+    title: "Read order",
+    description: "Read an order by number.",
+    auth: "user",
+    action: null,
+    authorize: (_, context) =>
+      context.workspaceId === owner ? { allowed: true } : { allowed: false, reason: "no_grant" },
+    scope: null,
+    effect: "reading",
+    inputSchema: z.object({ id: z.literal(ref.id) }),
+    outputSchema: z.object({ title: z.string() }),
+    resource: () => ({ kind: "order", id: ref.id }),
+    moduleCall: { scope: "workspace", workspaceOf: () => owner, visible: () => true },
+    agentTool: true,
+    timeoutMs: 1000,
+    execute: read
+  };
+  const orders = defineCapability({
+    name: ref.module,
+    modules: [defineModule({ name: ownModuleName(ref.module), operations: names, tools: names })],
+    create: () => ({
+      recordResolvers: [{ module: ref.module, type: ref.type, resolve: () => record }],
+      operations: [
+        operation,
+        {
+          ...operation,
+          name: "orders.save",
+          title: "Save order",
+          description: "Save an order.",
+          effect: "changing",
+          execute: save
+        }
+      ]
+    })
+  });
+  const app = await createTestInstance({
+    config,
+    env: {},
+    tools: [],
+    capabilities: [model.capability, orders]
+  });
+  try {
+    const created = await app.call("conversations.create", { payload: { recordRef: ref } });
+    expect(created.statusCode, created.body).toBe(200);
+    const id = asConversationId(created.json<{ id: string }>().id);
+    owner = required(
+      await app.stores.conversations.getConversation(clientInstanceId, id)
+    ).collaborationWorkspaceId;
+    const message = names.map((name) => `/tool ${name} {"id":"142"}`).join("\n");
+    const { run } = await injectStartConversationRun(app, id, message);
+    const status = async () =>
+      (
+        await app.stores.agentRuns.getAgentRun({
+          clientInstanceId,
+          runId: asAgentRunId(run.id)
+        })
+      )?.status;
+    await waitUntil(async () => (await status()) === "waiting_for_decision", "confirmation");
+    const offered = model.requests.flatMap((request) => request.tools.map((tool) => tool.name));
+    expect(offered).toEqual(expect.arrayContaining(names));
+    expect(offered).not.toContain("operations.call_module");
+    expect(read).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+    const calls = async () =>
+      (await app.stores.operationRuns.list({ clientInstanceId })).filter(
+        (call) => call.origin.kind === "agent" && call.origin.agentRunId === run.id
+      );
+    const held = required((await calls()).find((call) => call.status === "pending_confirmation"));
+    const decision = await app.call("operations.decide", {
+      params: { runId: held.id },
+      payload: { decision: "confirm" }
+    });
+    expect(decision.statusCode, decision.body).toBe(200);
+    await waitUntil(async () => (await status()) === "completed", "confirmed write");
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      { id: ref.id },
+      expect.objectContaining({ workspaceId: owner, runId: held.id })
+    );
+    expect(await calls()).toHaveLength(2);
+  } finally {
+    await app.close();
+  }
+});
 
 it("denies the confirmed operation when the record is unavailable on resume", async () => {
   const execute = vi.fn(() => toolSuccess({}));

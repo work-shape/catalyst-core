@@ -8,14 +8,17 @@ import {
   AppError,
   INTERRUPTED_RUN_ERROR,
   NO_BEFORE_ACTION_CHECK,
+  asAgentRunId,
   asApiCredentialId,
   asClientInstanceId,
   asCollaborationWorkspaceId,
+  asConversationId,
   asServicePrincipalId,
   asUserId,
   createAssetKindRegistry,
   createAuthorizer,
   createModuleRegistry,
+  createPlatformId,
   defineModule,
   operationScopesOfPersonalApiKey,
   ownModuleName,
@@ -31,7 +34,13 @@ import {
   type UserStore
 } from "@work-shape/catalyst-core";
 import { createChatServer, createOperationCalls } from "@work-shape/catalyst-server";
-import { readDecidedOperationEnd } from "@work-shape/catalyst-tool-execution";
+import {
+  createDecidedToolCallRunner,
+  createToolOperationRunner,
+  moduleOperationTools,
+  readDecidedOperationEnd,
+  ToolRegistry
+} from "@work-shape/catalyst-tool-execution";
 import { ModelUsageGovernance } from "@work-shape/catalyst-usage-governance";
 import { required } from "./support/assertions";
 import { createMissingRuntime, createUnusedModelProvider } from "./support/chat-server-run-harness";
@@ -97,8 +106,9 @@ function approvalStore(operationRuns: OperationRunStore) {
 // The actual HTTP face, registry and CLI. Only authentication, membership and storage are local.
 async function fixture({
   creates = false,
+  background = false,
   repeatsUnderKey
-}: { creates?: boolean; repeatsUnderKey?: true } = {}) {
+}: { creates?: boolean; background?: boolean; repeatsUnderKey?: true } = {}) {
   const config = createTestConfig();
   const clientInstanceId = asClientInstanceId(config.clientInstance.id);
   const person = createTestUser("user-1", clientInstanceId);
@@ -164,7 +174,13 @@ async function fixture({
     execute
   };
   const operations: OperationDefinition[] = [
-    save,
+    {
+      ...save,
+      agentTool: true,
+      completion: background
+        ? { mode: "async", stillRunning: "Saving", example: { saved: true } }
+        : undefined
+    },
     { ...save, name: "orders.internal", moduleCall: undefined },
     {
       ...save,
@@ -334,6 +350,7 @@ async function fixture({
   };
   return {
     runtime,
+    person,
     approval,
     fetchImpl,
     post,
@@ -723,6 +740,168 @@ it("returns JSON for a read without a run and holds an unattended write for conf
       location: expect.stringContaining(String(held.operationRunId)),
       run: { status: "pending_confirmation", operation: name }
     });
+    expect(execute).not.toHaveBeenCalled();
+  } finally {
+    await runtime.close();
+  }
+});
+
+async function chatFixture(options?: { background: boolean }) {
+  const page = await fixture(options);
+  const { deps, person, runs } = page;
+  const { clientInstanceId, registry } = deps;
+  const chat = {
+    id: asConversationId("chat"),
+    collaborationWorkspaceId: workspaceId,
+    recordRef: { module: "orders", type: "order", id: input.id }
+  };
+  const save = required(await registry.resolve(name));
+  const lookup = vi.fn(async () => ({ id: input.id, privateField: "hidden" }));
+  const read = {
+    ...save,
+    name: "orders.read",
+    effect: "reading" as const,
+    moduleCall: undefined,
+    agentTool: save.moduleCall,
+    completion: undefined,
+    outputSchema: z.object({ id: z.string() }),
+    outputJsonSchema: undefined,
+    execute: lookup
+  };
+  registry.register(read);
+  const names = [name, read.name];
+  const orders = defineModule({ name: ownModuleName("orders"), operations: names, tools: names });
+  const modules = createModuleRegistry([orders]).snapshot({ orders: { enabled: true } });
+  deps.modules = modules;
+  deps.moduleOperations = new Set(names);
+  const tools = await moduleOperationTools(registry, deps.moduleOperations);
+  const toolRegistry = new ToolRegistry({ tools, modules, enabledToolNames: new Set(names) });
+  deps.moduleAgentTools = new Set(toolRegistry.list().map((tool) => tool.name));
+  deps.agentToolNames = () => names;
+  deps.conversationWorkspace = async (id) =>
+    id === chat.id ? chat.collaborationWorkspaceId : undefined;
+  deps.agentAvailable = async () => true;
+  deps.worksInWorkspace = async () => true;
+  const runTool = createToolOperationRunner(deps, toolRegistry);
+  const runDecidedTool = createDecidedToolCallRunner(deps);
+  const agentRunId = asAgentRunId("run");
+  const context = {
+    clientInstanceId,
+    user: person,
+    correlationId: "chat",
+    runFence: {
+      runId: agentRunId,
+      lease: { jobId: createPlatformId<"JobId">("job"), leaseToken: "lease" }
+    }
+  };
+  const request = (toolName: string) => ({
+    agentName: "agent",
+    agentRunId,
+    conversationId: chat.id,
+    toolCallId: createPlatformId<"ToolCallId">("toolcall"),
+    toolName,
+    input: { id: chat.recordRef.id }
+  });
+  const ask = async () => {
+    const change = request(name);
+    const held = await runTool(change, context);
+    if (held.status !== "waiting_for_decision" || held.mode !== "confirm")
+      throw new Error(JSON.stringify(held));
+    const { operationRunId, frozenInput } = held;
+    const run = required(runs.find(({ id }) => id === operationRunId));
+    expect(run.status).toBe("pending_confirmation");
+    return (mode: "confirmed" | "declined") => {
+      // The chat's decision transaction records this before waking the worker.
+      run.decision = { mode, by: person.id, at: new Date().toISOString() };
+      if (mode === "declined") run.status = "denied";
+      return runDecidedTool({ request: change, operationRunId, frozenInput }, context);
+    };
+  };
+  return { ...page, toolRegistry, ask, lookup, read: () => runTool(request(read.name), context) };
+}
+
+it("reads a chat record and confirms a write on the same Operation as the page", async () => {
+  const { runtime, toolRegistry, ask, read, post, execute, runs, auditRows } = await chatFixture();
+  try {
+    expect(toolRegistry.listDescriptorsForAgent([])).toEqual([]);
+    expect(toolRegistry.listDescriptorsForAgent([name])).toMatchObject([
+      { name, description: "Save a record", inputJsonSchema: { required: ["id"] } }
+    ]);
+    expect((await post("page", "orders.read")).status).toBe(404);
+    expect(await read()).toEqual({ status: "success", output: input });
+    const decide = await ask();
+    expect(execute).not.toHaveBeenCalled();
+    expect(await decide("confirmed")).toEqual({ status: "success", output: { saved: true } });
+    expect((await post("page")).status).toBe(200);
+    expect(execute).toHaveBeenCalledTimes(2);
+    const write = {
+      operation: name,
+      workspaceId,
+      effect: "changing",
+      status: "done",
+      actor: { kind: "user", id: "user-1" },
+      output: { value: { saved: true } }
+    };
+    expect(runs).toMatchObject([
+      {
+        operation: "orders.read",
+        workspaceId,
+        effect: "reading",
+        status: "done",
+        origin: { kind: "agent" }
+      },
+      { ...write, origin: { kind: "agent", toolName: name }, decision: { mode: "confirmed" } },
+      { ...write, origin: { kind: "user" } }
+    ]);
+    expect(
+      auditRows.filter(
+        (row) => row.metadata?.operationRunId === runs[1]?.id && row.type === "operation.completed"
+      )
+    ).toHaveLength(1);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("keeps a confirmed background write running across a repeated resume", async () => {
+  const { runtime, ask, runs, execute } = await chatFixture({ background: true });
+  try {
+    const decide = await ask();
+    const output = { status: "running", operationRunId: required(runs[0]).id };
+    expect(await decide("confirmed")).toEqual({ status: "success", output });
+    expect(await decide("confirmed")).toEqual({ status: "success", output });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(runs).toMatchObject([{ status: "running" }]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("hides inaccessible records equally at call and resume and never runs a declined or unassigned tool", async () => {
+  const { runtime, ask, read, workspaceOf, readable, execute, lookup, deps } = await chatFixture();
+  try {
+    const decline = await ask();
+    expect(await decline("declined")).toMatchObject({
+      status: "failed",
+      error: { code: "not_allowed" }
+    });
+    const confirm = await ask();
+    workspaceOf.mockReturnValue(other);
+    const hidden = await read();
+    expect(hidden).toMatchObject({
+      status: "failed",
+      error: { code: "not_allowed", message: "The record is not available." }
+    });
+    expect(await confirm("confirmed")).toEqual(hidden);
+    workspaceOf.mockReturnValue(undefined);
+    expect(await read()).toEqual(hidden);
+    workspaceOf.mockReturnValue(workspaceId);
+    readable.mockReturnValue(false);
+    expect(await read()).toEqual(hidden);
+    readable.mockReturnValue(true);
+    deps.agentToolNames = () => [];
+    expect(await read()).toEqual(hidden);
+    expect(lookup).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
   } finally {
     await runtime.close();

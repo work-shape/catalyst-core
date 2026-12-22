@@ -96,6 +96,7 @@ import {
   createWorkspaceFileAccess,
   createWorkspaceToolDefinitions,
   describeRunAgentTool,
+  moduleOperationTools,
   WorkspaceCommandService
 } from "@work-shape/catalyst-tool-execution";
 import type { ToolAssemblyDefinition } from "@work-shape/catalyst-tool-sdk";
@@ -886,6 +887,11 @@ export async function createClientInstanceExecutionAssembly(
     workspaceService,
     saveOpenedApp: platformTools.saveOpenedApp
   });
+  for (const contribution of capabilityContributions)
+    for (const operation of contribution.operations ?? [])
+      operationCalls.registry.register(operation);
+  operationCalls.deps.moduleOperations = exposed;
+  const moduleTools = await moduleOperationTools(operationCalls.registry, exposed);
   const tools = createToolDefinitions({
     config,
     tools: [
@@ -922,13 +928,18 @@ export async function createClientInstanceExecutionAssembly(
           ]
         : []),
       ...capabilityContributions.flatMap((contribution) => contribution.tools ?? []),
+      ...moduleTools,
       ...moduleAssembly.tools,
       ...input.tools
     ]
   });
   assertClientAssemblyValid({ config, tools, approvalRequestHandlers: handlers, modules });
   references.describe(tools);
-  const toolRegistry = platformTools.registry(tools, releaseToolNames(config));
+  const toolRegistry = platformTools.registry(tools, enabledTools);
+  const moduleToolNames = new Set(moduleTools.map(({ name }) => name));
+  operationCalls.deps.moduleAgentTools = new Set(
+    [...moduleToolNames].filter((name) => toolRegistry.has(name))
+  );
   const shippedSkills = shippedSkillsOf({
     modules,
     capabilities,
@@ -951,7 +962,9 @@ export async function createClientInstanceExecutionAssembly(
   const shippedAgents = shippedAgentsOf({
     modules,
     listableToolNames: agentListableToolNames(releaseToolNames(config)),
+    // Module functions always need an explicit assignment, even for the shipped agent.
     runsTool: (name) =>
+      !moduleToolNames.has(name) &&
       modules.offModuleOf("tool", name) === undefined &&
       validationRefs.isToolAvailable?.(shippedAgentProbe, name) !== false,
     shippedSkills,
@@ -970,10 +983,6 @@ export async function createClientInstanceExecutionAssembly(
     mail: noticeMail
   });
   capabilityMailer = noticeMail;
-  for (const contribution of capabilityContributions)
-    for (const operation of contribution.operations ?? [])
-      operationCalls.registry.register(operation);
-  operationCalls.deps.moduleOperations = exposed;
   const filesObjects =
     config.infrastructure.objectStorage.files === undefined
       ? undefined

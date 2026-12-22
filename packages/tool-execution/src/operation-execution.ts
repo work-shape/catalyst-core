@@ -126,6 +126,8 @@ export interface RunOperationDeps {
   registry: OperationRegistry;
   /** Only operations explicitly listed by the contributing capability's enabled module. */
   moduleOperations?: ReadonlySet<string>;
+  /** The subset projected into the instance's enabled tool registry. */
+  moduleAgentTools?: ReadonlySet<string>;
   requireModuleWorkspace?(
     actor: AuthenticatedUser,
     workspaceId: CollaborationWorkspaceId
@@ -514,6 +516,21 @@ export async function authorizeOrigin(
     : { allowed: false, action: `${AGENT_TOOL_ACTION_PREFIX}${toolName}`, reason: "no_grant" };
 }
 
+export type ModuleSurface = "direct" | "agent";
+
+export function moduleTarget(definition: OperationDefinition, surface: ModuleSurface) {
+  return surface === "direct" || definition.agentTool === true
+    ? definition.moduleCall
+    : definition.agentTool;
+}
+
+/** An instance function has no record workspace. Its agent run still belongs to the chat. */
+export function moduleWorkspace(definition: OperationDefinition, call: OperationCall) {
+  return call.origin.kind === "agent" && moduleTarget(definition, "agent")?.scope === "instance"
+    ? undefined
+    : call.workspaceId;
+}
+
 /** Asks the actor's right: the one the operation names, or the operation's own check. */
 export async function authorizeActor(
   context: Pick<RunContext, "definition" | "call" | "resource" | "resourceNotFound" | "runtime">,
@@ -523,7 +540,7 @@ export async function authorizeActor(
   if (
     call.moduleCallBinding &&
     (context.resourceNotFound ||
-      resource?.workspaceId !== call.workspaceId ||
+      resource?.workspaceId !== moduleWorkspace(definition, call) ||
       personalApiKeyLacksAction(call.actor, PERSONAL_API_KEY_MODULE_OPERATION_ACTION, resource))
   )
     return { allowed: false, reason: "no_grant" };
