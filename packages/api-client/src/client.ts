@@ -117,22 +117,34 @@ export type OperationOutcome<
 } & (
   | { status: "done"; output: Output }
   /**
-   * The run is waiting for a decision or still running. Read it again at `location`.
+   * The call has not ended. `pending_approval` and `pending_confirmation` wait for somebody's
+   * decision and have changed nothing yet. `running` has started and may have changed something
+   * already: do not send it again, read the run at `location` until it ends.
    */
   | { status: Pending; run: Run; location: string | undefined }
 );
 
+/** What a call that has not ended says to a caller that asked for its output. */
+const OPEN_CALL_MESSAGES: Record<OpenOperationRunStatus, string> = {
+  pending_approval: "The call waits for an approval and has changed nothing yet",
+  pending_confirmation: "The call waits for a confirmation and has changed nothing yet",
+  running:
+    "The call is still running and may have changed something already. Do not send it again; read its run"
+};
+
 /**
- * The output of a call that ran. A call that waits for somebody else's approval changed
- * nothing yet, so it throws with `heldMessage`: for a caller that has no way to show a call
- * that waits.
+ * The output of a call that ended, for a caller that has no way to show one that has not: that
+ * one throws. `heldMessage` words a call that waits for a decision and has changed nothing yet.
+ * A call that is still running always says so itself, because sending it again could do the work
+ * twice.
  */
 export function completedOutput<Output>(
   outcome: OperationOutcome<Output, unknown, OpenOperationRunStatus>,
-  heldMessage = "The call waits for an approval and has changed nothing yet"
+  heldMessage?: string
 ): Output {
   if (outcome.status === "done") return outcome.output;
-  throw new Error(heldMessage);
+  const message = OPEN_CALL_MESSAGES[outcome.status];
+  throw new Error(outcome.status === "running" ? message : (heldMessage ?? message));
 }
 
 type OutputOf<Op extends Operation> = Op["response"] extends {
@@ -226,8 +238,8 @@ export type ApiClientFor<Operations extends OperationCatalog> = OperationMethods
   ): Promise<Output>;
   /**
    * Call an Operation of an instance module, and get its output typed. A refusal and a failure
-   * throw. A call that has not ended, such as one that waits for an approval, answers its
-   * status and no output. `completedOutput` is for a caller that shows no such call.
+   * throw. A call that has not ended answers its status and no output: it waits for a decision,
+   * or it is still running. `completedOutput` is for a caller that shows no such call.
    */
   callModuleOperation<Input, Output>(
     contract: ModuleOperationContract<Input, Output>,

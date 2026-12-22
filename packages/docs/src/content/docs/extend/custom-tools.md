@@ -57,7 +57,13 @@ A module route answers with the object itself. An Operation answers with its sta
 | `client.callModuleRoute(contract, …)` | The output. |
 | `client.callModuleOperation(contract, …)` | `{ status: "done", output }`, or the status and the `run` of a call that has not ended. |
 
-A call has not ended when its `status` is `pending_approval`, `pending_confirmation` or `running`. A call that waits for an approval or a confirmation has changed nothing yet. Tell the person that it waits, and do not show the change as saved.
+A call that has not ended has one of three `status` values:
+
+- `pending_approval`: another person has to approve it. It has changed nothing yet.
+- `pending_confirmation`: the person has to confirm it. It has changed nothing yet.
+- `running`: it has started and may have changed something already. Do not send it again, because that could do the work twice. Read `result.run` again until it ends.
+
+Do not show the change as saved in any of them.
 
 Where a page has nothing to show for such a call, `completedOutput(result)` from `@work-shape/catalyst-api-client` returns the output and throws in every other case. Both kinds of call throw when the server refuses or fails.
 
