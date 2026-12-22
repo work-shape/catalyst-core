@@ -196,7 +196,10 @@ async function fixture({
       agentTool: true,
       moduleCall: { scope: "instance", visible: () => true },
       outputSchema: z.string(),
-      execute: async () => "ok"
+      execute: async (_input, context) => {
+        expect(context.workspaceId).toBeUndefined();
+        return "ok";
+      }
     },
     { ...save, name: "orders.unlisted" },
     { ...save, name: "orders.foreign" }
@@ -951,6 +954,55 @@ it("keeps a confirmed background write running across a repeated resume", async 
     expect(await decide("confirmed")).toEqual({ status: "success", output });
     expect(execute).toHaveBeenCalledOnce();
     expect(runs).toMatchObject([{ status: "running" }]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it.each(["off", "withdrawn", "renamed"])(
+  "warns about a cut-off write after its tool is %s",
+  async (change) => {
+    const { runtime, ask, runs, deps } = await chatFixture();
+    try {
+      const decide = await ask();
+      const run = required(runs[0]);
+      run.status = "running";
+      if (change === "off")
+        deps.modules = createModuleRegistry([
+          defineModule({ name: ownModuleName("orders"), operations: [name] })
+        ]).snapshot({});
+      if (change === "withdrawn") deps.moduleAgentTools = new Set();
+      if (change === "renamed") vi.spyOn(deps.registry, "resolve").mockResolvedValue(undefined);
+      expect(await decide("confirmed")).toMatchObject({
+        status: "failed",
+        error: { message: expect.stringContaining("outcome is not known") }
+      });
+    } finally {
+      await runtime.close();
+    }
+  }
+);
+
+it("checks current access before repeating a background job error", async () => {
+  const { runtime, ask, runs, deps, readable } = await chatFixture({ background: true });
+  try {
+    const decide = await ask();
+    await decide("confirmed");
+    const { id, clientInstanceId } = required(runs[0]);
+    await deps.runs.finish({
+      clientInstanceId,
+      id,
+      end: {
+        status: "failed",
+        finishedAt: new Date().toISOString(),
+        error: { code: "INTERNAL", message: "private job detail" }
+      }
+    });
+    readable.mockReturnValue(false);
+    expect(await decide("confirmed")).toEqual({
+      status: "failed",
+      error: { code: "not_allowed", message: "The record is not available." }
+    });
   } finally {
     await runtime.close();
   }

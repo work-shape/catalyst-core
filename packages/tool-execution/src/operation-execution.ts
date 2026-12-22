@@ -841,7 +841,7 @@ export async function executeAdmitted(
       runId: run.id,
       actor: call.actor,
       origin: call.origin,
-      workspaceId: call.workspaceId,
+      workspaceId: moduleWorkspace(definition, call),
       correlationId: call.correlationId,
       ...(run.idempotencyKey === undefined ? {} : { idempotencyKey: run.idempotencyKey }),
       runtime: context.runtime,
