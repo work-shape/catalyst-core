@@ -62,6 +62,7 @@ function renderHeader({
         agents,
         conversation,
         surfaceBesideWidth,
+        dockShown: false,
         covered: false,
         selectedAgentName: "catalyst_assistant",
         showAgentSelector,

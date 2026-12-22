@@ -254,6 +254,7 @@ export function WorkspaceChrome({
   agents,
   conversation,
   surfaceBesideWidth,
+  dockShown,
   covered,
   selectedAgentName,
   showAgentSelector,
@@ -272,6 +273,8 @@ export function WorkspaceChrome({
   conversation: boolean;
   /** What a surface takes of the main area beside the conversation, in pixels. */
   surfaceBesideWidth: number;
+  /** The chat dock is in view: its own head stands where the band would cover it. */
+  dockShown: boolean;
   /** A surface covers the main area, so the header leaves the tab order with the chat. */
   covered: boolean;
   selectedAgentName: string | undefined;
@@ -289,8 +292,8 @@ export function WorkspaceChrome({
 }) {
   const { t } = useTranslation();
   const besideSurface = surfaceBesideWidth > 0;
-  // A conversation alone in the main area: no band, the controls float over the thread.
-  const floating = conversation && !besideSurface;
+  // A conversation alone in the main area, or the dock's: no band, the controls float.
+  const floating = dockShown || (conversation && !besideSurface);
 
   return (
     <header
