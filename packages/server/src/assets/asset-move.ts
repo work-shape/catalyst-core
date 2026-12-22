@@ -647,10 +647,9 @@ export async function writeAssetMove(
   plan: AssetMovePlan,
   call: AssetMoveWriteCall
 ): Promise<{ version: number }> {
-  // A move can revoke grants on the Workflow or grants its account held at the old owner.
-  const movesWorkflow = plan.members.some(({ kind }) => kind.kind === WORKFLOW_ASSET_KIND);
+  // Revoking grants of any member takes the rights lock, which goes before every asset lock.
   const dropsGrants = plan.grantsLeaving.runAccounts > 0 || plan.grantsLeaving.onAssets > 0;
-  if (movesWorkflow && dropsGrants) await stores.access.lockRights({ clientInstanceId });
+  if (dropsGrants) await stores.access.lockRights({ clientInstanceId });
   const result = await stores.configAssets.moveConfigAssets({
     clientInstanceId,
     to: plan.to,
@@ -669,8 +668,8 @@ export async function writeAssetMove(
   // Read again inside the transaction: a grant given since the plan goes as well.
   const leaving = await grantsLeavingWith(stores, clientInstanceId, plan);
   const dropped = [...leaving.onAssets, ...leaving.runAccounts];
-  if (movesWorkflow && !dropsGrants && dropped.length > 0)
-    throw new AppError("CONFLICT", "The Workflow grants changed. Check the move again.", {
+  if (!dropsGrants && dropped.length > 0)
+    throw new AppError("CONFLICT", "The grants on what moves changed. Check the move again.", {
       reason: "asset_moved_meanwhile"
     });
   for (const grant of dropped)
