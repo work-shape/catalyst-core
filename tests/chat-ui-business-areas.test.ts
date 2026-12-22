@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type {
   ConversationThreadSnapshot,
+  SafeConfig,
   StartConversationRunResponse
 } from "@work-shape/catalyst-api-client";
 import {
@@ -146,6 +147,8 @@ async function mountShell(
     projects?: boolean;
     /** The team reads a new chat of its workspace; else it is the person's alone. */
     teamReads?: boolean;
+    /** What agents may call of the orders Module. */
+    functions?: SafeConfig["modules"][string]["functions"];
     /** Answers the requests with a body the shell makes. */
     post?: (body: Sent) => Promise<unknown>;
     /** The one conversation the instance has. */
@@ -157,8 +160,9 @@ async function mountShell(
   } & Partial<ChatShellProps>
 ) {
   const { orders, embedded, builds, files, projects, teamReads, ...rest } = input;
-  const { post, thread, chatsAbout, answer, ...props } = rest;
+  const { post, thread, chatsAbout, answer, functions, ...props } = rest;
   const config = safeConfig(orders);
+  if (functions) config.modules.orders = { enabled: true, functions };
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const requested: string[] = [];
   const answers = new Map<string, unknown>([
@@ -1413,6 +1417,107 @@ describe("a client with an open area", () => {
   it("tells its pages the rights the person holds", async () => {
     await mountShell(`${team}/m/sales`, withRights({ orders: ["read", "change"] }));
     expect(text()).toContain("New order");
+  });
+
+  it("reads again after the agent beside the page changed something, not after it read", async () => {
+    const at = "2026-10-19T10:00:00.000Z";
+    const run = { id: "run_1", conversationId: "conv_home", agentName: "assistant" };
+    const conversation = {
+      id: "conv_home",
+      clientInstanceId: "client",
+      collaborationWorkspaceId: personalWorkspace().id,
+      createdByUserId: "user_1",
+      createdByExternalUserId: "user_1",
+      visibility: "private" as const,
+      title: "Sent",
+      status: "active",
+      createdAt: at,
+      updatedAt: at,
+      retainedUntil: at,
+      people: []
+    };
+    const call = (name: string) => ({
+      type: "tool_call" as const,
+      toolCallId: name,
+      toolName: name,
+      input: {},
+      state: "input_available" as const
+    });
+    let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const { requested } = await mountShell(`${home}/m/sales/orders/7?chat=conv_home`, {
+      areas,
+      orders: true,
+      functions: [
+        { name: "orders.read", effect: "reading" },
+        { name: "orders.save", effect: "changing" }
+      ],
+      thread: {
+        conversation,
+        messages: [],
+        userState: {
+          clientInstanceId: "client",
+          conversationId: "conv_home",
+          userId: "user_1",
+          updatedAt: at
+        },
+        serverTime: at,
+        activeRun: {
+          run: { ...run, status: "running", startedAt: at, updatedAt: at, lastSequence: 2 },
+          projection: {
+            runId: run.id,
+            lastSequence: 2,
+            status: "running",
+            parts: [call("orders.read"), call("orders.save")],
+            activeToolCalls: [],
+            text: "",
+            reasoning: []
+          }
+        }
+      },
+      answer: async (request) =>
+        request.headers.get("accept") === "text/event-stream"
+          ? new Response(
+              new ReadableStream({ start: (controller) => void (stream = controller) }),
+              {
+                headers: { "content-type": "text/event-stream" }
+              }
+            )
+          : undefined
+    });
+    const reads = () => requested.filter((made) => made.includes(moduleRoutePath(orderState)));
+    const completes = (toolName: string, sequence: number) =>
+      act(async () => {
+        const payload = {
+          type: "tool_call_completed",
+          runId: run.id,
+          sequence,
+          createdAt: at,
+          toolCallId: toolName,
+          toolName,
+          result: { status: "success", output: {} },
+          modelOutput: "{}"
+        };
+        const observation = {
+          clientInstanceId: "client",
+          runId: run.id,
+          conversationId: "conv_home",
+          ownerUserId: "user_1",
+          sequence,
+          type: payload.type,
+          payload,
+          createdAt: at
+        };
+        required(stream).enqueue(
+          new TextEncoder().encode(`data: ${JSON.stringify(observation)}\n\n`)
+        );
+        await new Promise((settled) => setTimeout(settled, 50));
+      });
+    await vi.waitFor(() => required(stream), { timeout: CONDITION_WAIT_MS });
+    expect(reads()).toHaveLength(1);
+    await completes("orders.read", 3);
+    expect(reads()).toHaveLength(1);
+    await completes("orders.save", 4);
+    expect(reads()).toHaveLength(2);
   });
 
   it("gives a page the client of the session, to read from its Module", async () => {

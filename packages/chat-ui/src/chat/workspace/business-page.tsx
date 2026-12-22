@@ -1,4 +1,5 @@
-import { Button, EmptyState, Spinner } from "@work-shape/catalyst-ui";
+import type { AgentRunProjection, SafeConfig } from "@work-shape/catalyst-api-client";
+import { Button, EmptyState, ReadAgainProvider, Spinner } from "@work-shape/catalyst-ui";
 import type { AreaPageProps, BusinessArea } from "@work-shape/catalyst-frame";
 import { Component, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 import { useInstance } from "../../shared/api/instance";
@@ -20,6 +21,10 @@ interface BusinessPageProps {
   /** Asks for the person's workspaces again, where that failed. */
   onRetryWorkspace: (() => void) | undefined;
   onOpenRoute(route: WorkspaceRoute): void;
+  /** The instance's modules, with the functions agents have of each business module. */
+  modules: SafeConfig["modules"];
+  /** What the run in the chat beside the page did so far. */
+  runParts: AgentRunProjection["parts"] | undefined;
 }
 
 /**
@@ -74,7 +79,8 @@ function PageHost({
   user,
   workspace,
   rights,
-  onOpenRoute
+  onOpenRoute,
+  ...run
 }: Omit<BusinessPageProps, "onRetryWorkspace"> & {
   area: BusinessArea;
   workspace: AreaPageProps["workspace"];
@@ -84,6 +90,7 @@ function PageHost({
   const { client } = useInstance();
   const areas = useOpenBusinessAreas();
   const areaRef = useAreaTitleFocus(true);
+  const changes = useAgentChanges(area.module, run);
   const [unsaved, setUnsavedState] = useState(false);
   useLeaveGuard(unsaved);
   const setUnsaved = useCallback((next: boolean) => {
@@ -113,17 +120,19 @@ function PageHost({
   if (!Page) return null;
   return (
     <AreaFrame ref={areaRef} label={area.labels[locale]}>
-      <Page
-        user={user}
-        workspace={workspace}
-        rights={rights}
-        locale={locale}
-        client={client}
-        params={route.params}
-        openPage={openPage}
-        linkTo={linkTo}
-        setUnsaved={setUnsaved}
-      />
+      <ReadAgainProvider value={changes}>
+        <Page
+          user={user}
+          workspace={workspace}
+          rights={rights}
+          locale={locale}
+          client={client}
+          params={route.params}
+          openPage={openPage}
+          linkTo={linkTo}
+          setUnsaved={setUnsaved}
+        />
+      </ReadAgainProvider>
     </AreaFrame>
   );
 }
@@ -143,6 +152,29 @@ class PageErrorBoundary extends Component<
     if (!this.state.failed) return this.props.children;
     return <PageFailed label={this.props.label} onRetry={() => this.setState({ failed: false })} />;
   }
+}
+
+/**
+ * How many changing functions of a module agents called to an end while the page stands. A call
+ * that failed counts too: it may have changed something before.
+ */
+function useAgentChanges(
+  module: string,
+  { modules, runParts }: Pick<BusinessPageProps, "modules" | "runParts">
+): number {
+  const functions = modules[module]?.functions ?? [];
+  const ended = (runParts ?? []).filter(
+    (part) =>
+      part.type === "tool_call" &&
+      (part.state === "output_available" || part.state === "output_error") &&
+      functions.some(({ name, effect }) => name === part.toolName && effect !== "reading")
+  ).length;
+  const [known, setKnown] = useState({ ended, changes: 0 });
+  // The next run starts at none again, which is no change.
+  if (ended !== known.ended) {
+    setKnown({ ended, changes: known.changes + (ended > known.ended ? 1 : 0) });
+  }
+  return known.changes;
 }
 
 /** Trying again would not help here: somebody has to give the person a right first. */
