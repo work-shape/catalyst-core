@@ -1063,6 +1063,7 @@ function ChatWorkspaceContent({
                 conversation={onChatRoute}
                 // Only beside a conversation does a surface share the main area with the band.
                 surfaceBesideWidth={onChatRoute ? chatSurface.besideWidth : 0}
+                dockShown={dockView.mode === "dock" && (!dockView.layout.over || dock.inFront)}
                 covered={headerCovered}
                 selectedAgentName={model.config.activeAgentName}
                 // Only a conversation has an agent to choose: no other area has one. Until its
