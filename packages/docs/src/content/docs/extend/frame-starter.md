@@ -58,16 +58,16 @@ The server needs a [record resolver](/extend/custom-tools/#private-chat-about-a-
 
 A page is a component with `AreaPageProps`.
 
-| Prop | What it is |
-| --- | --- |
-| `params` | What the parameters of the path read, decoded. |
-| `linkTo(path)` | `href` and `onClick` for a link to a page of the same area. |
-| `openPage(path)` | Opens a page of the same area. |
-| `setUnsaved(true)` | The shell asks before the person leaves the page. Set it to `false` once the page has saved. |
-| `locale` | `de` or `en`. |
-| `user`, `workspace` | Who looks, and the workspace they look from. |
-| `rights` | The rights of your Module the person holds in this workspace, by their keys. |
-| `client` | Calls the API with the session of the person who signed in. |
+| Prop                | What it is                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| `params`            | What the parameters of the path read, decoded.                                               |
+| `linkTo(path)`      | `href` and `onClick` for a link to a page of the same area.                                  |
+| `openPage(path)`    | Opens a page of the same area.                                                               |
+| `setUnsaved(true)`  | The shell asks before the person leaves the page. Set it to `false` once the page has saved. |
+| `locale`            | `de` or `en`.                                                                                |
+| `user`, `workspace` | Who looks, and the workspace they look from.                                                 |
+| `rights`            | The rights of your Module the person holds in this workspace, by their keys.                 |
+| `client`            | Calls the API with the session of the person who signed in.                                  |
 
 Start each page with `Page` and `PageHeader` from `@work-shape/catalyst-ui` and take every other control from there too. The shell puts its chat button in that head. Encode a parameter that may hold a slash with `encodeURIComponent`. Each record is a page of its own, so state from one never shows on the next. Load data in the page and keep the shown record in the path, not in a query string.
 
@@ -76,12 +76,14 @@ Start each page with `Page` and `PageHeader` from `@work-shape/catalyst-ui` and 
 `rights` holds the keys your Module declares in `defineModule`, such as `["read", "change"]`. Rights for the whole instance are among them. With `rights: "members"` it is empty.
 
 ```tsx
-{rights.includes("change") ? <Button onClick={close}>Close</Button> : null}
+{
+  rights.includes("change") ? <Button onClick={close}>Close</Button> : null;
+}
 ```
 
 This only tidies the page. The server checks the right on every call, so set `right` on each route and function too.
 
-A person who holds no right of your Module in a workspace does not see the area in the sidebar there. Its address says that they have no access. Once an administrator gives them a right, the area appears when they reload or come back to the window. An area whose Module has `rights: "members"` is there for everybody.
+A person who holds no right of your Module in a workspace does not see the area in the sidebar there. Its address says that they have no access. Once an administrator gives them a right, the area appears when they reload or come back to the window. An area whose Module has `rights: "members"` is there for every member of the workspace.
 
 ## Read and write
 
@@ -124,7 +126,7 @@ export function WorkItem({ client, params, workspace }: AreaPageProps) {
 
 - The first argument is the key. Name everything the read depends on, such as the workspace, the record and the filters. The page stays open when the person changes the workspace, so `workspace.id` belongs in it. A new key reads again, and what was read for the old one never shows under it.
 - `reload` reads again, for example after a change. The old data stays in sight until the answer arrives.
-- The page also reads again by itself after an agent in the chat beside it called a changing function of your Module. This works for every `useRead` on the page and needs no code. It does not cover a change by a subagent, by another person or in another window.
+- The page also reads again by itself when an agent's run in the chat beside it ends. This works for every `useRead` on the page and needs no code. While that read runs, and when it fails, the page keeps what it shows. It does not cover a change by another person or in another window.
 - `close` leaves out what a real page shows when a call fails or waits. Catch the error, and check `status` where your instance asks for an approval.
 
 Both are optional. If your team has a data library of its own, call `client` from there.

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ConfirmDialog,
   FormDialog,
+  ReadAgainProvider,
   ReadView,
   SaveNote,
   UiRoot,
@@ -111,6 +112,46 @@ describe("useRead", () => {
     expect(container.textContent).toBe("Loading");
     await act(async () => last().answer("two orders"));
     expect(container.textContent).toBe("two orders");
+  });
+
+  it("keeps what somebody is writing when a read nobody asked for runs and fails", async () => {
+    function Editor() {
+      const [read] = useRead(
+        [],
+        () =>
+          new Promise<string>((answer, fail) => {
+            reads.push({ signal: AbortSignal.any([]), answer, fail: () => fail(new Error()) });
+          })
+      );
+      return createElement(ReadView<string>, {
+        read,
+        loading: "Loading",
+        error: "Not loaded.",
+        children: (label) => createElement("label", null, label, createElement("input"))
+      });
+    }
+    const runsEnded = (value: number) =>
+      render(createElement(ReadAgainProvider, { value }, createElement(Editor)));
+    runsEnded(0);
+    // Takes the place of the first read, which the screen still waits for: its failure shows.
+    runsEnded(1);
+    await act(async () => last().fail());
+    act(() => button("Try again")?.click());
+    await act(async () => last().answer("Note"));
+    const input = required(container.querySelector("input"));
+    input.value = "Unsaved";
+
+    const before = reads.length;
+    runsEnded(2);
+    expect(reads).toHaveLength(before + 1);
+    expect(container.querySelector("input")).toBe(input);
+    await act(async () => last().fail());
+    expect(container.querySelector("input")).toBe(input);
+    expect(input.value).toBe("Unsaved");
+    runsEnded(3);
+    await act(async () => last().answer("New note"));
+    expect(container.textContent).toBe("New note");
+    expect(container.querySelector("input")).toBe(input);
   });
 });
 
