@@ -58,8 +58,54 @@ A page is a component with `AreaPageProps`.
 | `setUnsaved(true)` | The shell asks before the person leaves the page. Set it to `false` once the page has saved. |
 | `locale` | `de` or `en`. |
 | `user`, `workspace` | Who looks, and the workspace they look from. |
+| `client` | Calls the API with the session of the person who signed in. |
 
 Start each page with `Page` and `PageHeader` from `@work-shape/catalyst-ui` and take every other control from there too. The shell puts its chat button in that head. Encode a parameter that may hold a slash with `encodeURIComponent`. Each record is a page of its own, so state from one never shows on the next. Load data in the page and keep the shown record in the path, not in a query string.
+
+## Read and write
+
+`client` calls the functions and the routes of your Module. [Write a code tool](/extend/custom-tools/#business-module-functions) shows both and the two forms of an answer. Take the client from the props: it stops its calls when the person signs out. You need no client of your own.
+
+`useRead` reads when the page opens and gives `ReadView` what it shows:
+
+```tsx
+import { completedOutput } from "@work-shape/catalyst-api-client";
+import type { AreaPageProps } from "@work-shape/catalyst-frame";
+import { Button, Page, PageHeader, ReadView, useRead } from "@work-shape/catalyst-ui";
+import { closeItem, getItem } from "./contract";
+
+export function WorkItem({ client, params, workspace }: AreaPageProps) {
+  const id = params.id ?? "";
+  const [item, reload] = useRead([workspace.id, id], (signal) =>
+    client.callModuleRoute(getItem, { workspaceId: workspace.id, input: { id }, signal })
+  );
+  async function close() {
+    completedOutput(
+      await client.callModuleOperation(closeItem, { workspaceId: workspace.id, input: { id } })
+    );
+    reload();
+  }
+  return (
+    <Page>
+      <PageHeader title="Work item" />
+      <ReadView read={item} error="The item could not be loaded.">
+        {({ title }) => (
+          <>
+            <p>{title}</p>
+            <Button onClick={() => void close()}>Close</Button>
+          </>
+        )}
+      </ReadView>
+    </Page>
+  );
+}
+```
+
+- The first argument is the key. Name everything the read depends on, such as the workspace, the record and the filters. The page stays open when the person changes the workspace, so `workspace.id` belongs in it. A new key reads again, and what was read for the old one never shows under it.
+- `reload` reads again, for example after a change. The old data stays in sight until the answer arrives.
+- `close` leaves out what a real page shows when a call fails or waits. Catch the error, and check `status` where your instance asks for an approval.
+
+Both are optional. If your team has a data library of its own, call `client` from there.
 
 ## Put it into a client
 

@@ -10,7 +10,10 @@ import { manifestSection } from "./authoring-skill/sections/manifest";
 import { mappingsSection } from "./authoring-skill/sections/mappings";
 import { notRunYetSection } from "./authoring-skill/sections/not-run-yet";
 import { readableAndFastSection } from "./authoring-skill/sections/readable-and-fast";
-import { runnerPackagesSection } from "./authoring-skill/sections/runner-packages";
+import {
+  anyRunnerPackagesSection,
+  runnerPackagesSection
+} from "./authoring-skill/sections/runner-packages";
 import { stepFilesSection } from "./authoring-skill/sections/step-files";
 import { stepTypesSection } from "./authoring-skill/sections/step-types";
 
@@ -61,3 +64,27 @@ export function createWorkflowAuthoringSkill(
 
 /** Without an image manifest, authoring fails closed just as publishing does. */
 export const workflowAuthoringSkill = createWorkflowAuthoringSkill([]);
+
+/**
+ * The part of the skill that says what the file holds, for the public docs page
+ * `automate/workflow-file`. `pnpm generate:platform-docs` writes it there. What only concerns an
+ * agent in a conversation stays out.
+ */
+export function renderWorkflowFilePage(): string {
+  const text = [
+    manifestSection,
+    stepTypesSection,
+    readableAndFastSection,
+    stepFilesSection,
+    anyRunnerPackagesSection,
+    mappingsSection,
+    datasetsSection,
+    notRunYetSection,
+    examplesSection
+  ].join("\n\n");
+  // The model reads the text as it is. A page would take `<IANA zone>` outside code for a tag.
+  return text
+    .split(/(```[\s\S]*?```|`[^`]*`)/u)
+    .map((part) => (part.startsWith("`") ? part : part.replaceAll("<", "&lt;")))
+    .join("");
+}

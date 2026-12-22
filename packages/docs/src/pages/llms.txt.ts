@@ -4,6 +4,7 @@ import { getCollection } from "astro:content";
 // Keep the short task map first. All other pages, including generated HTTP reference
 // pages, follow automatically from the same collection that Starlight renders.
 const tasks = new Map([
+  ["extend/own-repository", "Build a module in your own repository"],
   ["extend/frame-starter", "Bring a module's own React pages into the shell"],
   ["extend/workflow-run", "Show a Workflow run on a React page"],
   ["apps/build", "Build a sandboxed App in a conversation"],

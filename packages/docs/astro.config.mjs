@@ -106,7 +106,7 @@ export default defineConfig({
         },
         {
           label: "Automate",
-          items: ["automate/workflows", "automate/workflow-capabilities"]
+          items: ["automate/workflows", "automate/workflow-file", "automate/workflow-capabilities"]
         },
         {
           label: "Connect systems",
@@ -159,6 +159,7 @@ export default defineConfig({
             {
               label: "Extend with code",
               items: [
+                "extend/own-repository",
                 "extend/frame-starter",
                 "extend/workflow-run",
                 "extend/custom-tools",
