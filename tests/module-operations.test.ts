@@ -228,10 +228,12 @@ async function fixture({
   const modules = createModuleRegistry([
     defineModule({
       name: ownModuleName("orders"),
-      rights: { change: "Change", info: { scope: "instance", name: "Info" } }
+      rights: { change: "Change", info: { scope: "instance", name: "Info" } },
+      tools: [name]
     }),
+    defineModule({ name: ownModuleName("notes"), rights: "members", tools: ["notes.list"] }),
     defineModule({ name: ownModuleName("archive"), rights: { change: "Change" } })
-  ]).snapshot({ orders: { enabled: true } });
+  ]).snapshot({ orders: { enabled: true }, notes: { enabled: true } });
   const logger = createFailingTestLogger("Unexpected module error");
   const persisted: PersistedAccess = {
     holderActive: true,
@@ -289,6 +291,20 @@ async function fixture({
   };
   const saveRole = vi.fn(async (role: RoleRecord) => role);
   const getRole = vi.fn<() => Promise<RoleRecord | undefined>>();
+  const sharedWorkspaces = [workspaceId, other].map((id) => ({
+    id,
+    clientInstanceId,
+    kind: "shared",
+    name: id,
+    description: null,
+    visibility: "discoverable",
+    defaultConversationVisibility: "private",
+    emoji: null,
+    accentColor: null,
+    personalUserId: null,
+    createdAt: now,
+    updatedAt: now
+  }));
   const stores: PlatformStores = new Proxy(unusedPlatformStores, {
     get(target, key) {
       if (key === "roles") return { saveRole, getRole, listRoles: async () => [] };
@@ -308,21 +324,10 @@ async function fixture({
       if (key === "workspaces")
         return {
           listWorkspacesForUser: async () =>
-            [workspaceId, other].map((id) => ({
-              id,
-              clientInstanceId,
-              kind: "shared",
-              name: id,
-              description: null,
-              visibility: "discoverable",
-              defaultConversationVisibility: "private",
-              emoji: null,
-              accentColor: null,
-              personalUserId: null,
-              role: "member",
-              createdAt: now,
-              updatedAt: now
-            })),
+            sharedWorkspaces
+              .filter(({ id }) => persisted.memberWorkspaceIds?.includes(id))
+              .map((workspace) => ({ ...workspace, role: "member" })),
+          listSharedWorkspaces: async () => sharedWorkspaces,
           getMembership: async () => ({ role: "member" }),
           getWorkspace: async () => ({ kind: "shared" }),
           listSharedWorkspaces: async () => [
@@ -372,9 +377,17 @@ async function fixture({
         modelProvider: createUnusedModelProvider()
       }),
       configAssets: {
-        store: unusedConfigAssetStore,
+        store: {
+          ...unusedConfigAssetStore,
+          listAgentAvailability: async () => new Map(),
+          listAgentUseLimits: async () => new Set<string>()
+        },
         source: createStaticConfigAssetSource({}),
         kinds: createAssetKindRegistry([]),
+        tools: () => [
+          { name, title: { en: "Save", de: "Speichern" } },
+          { name: "notes.list", title: { en: "List", de: "Auflisten" } }
+        ],
         validationRefs: {
           modelProviderIds: [],
           modelBindingIds: [],
@@ -529,27 +542,66 @@ it("lists enabled right labels and lets an administrator delegate only registere
 });
 
 it("lists with each workspace the module rights the person holds there now", async () => {
-  const { runtime, persisted, client } = await fixture();
+  const { runtime, persisted, person, client } = await fixture();
   try {
     const rights = async () =>
       Object.fromEntries(
         (await client.workspaces.list()).items.map(({ id, moduleRights }) => [id, moduleRights])
       );
     expect(await rights()).toEqual({
-      team: { orders: ["change", "info"] },
-      other: { orders: ["change", "info"] }
+      team: { orders: ["change", "info"], notes: [] },
+      other: { orders: ["change", "info"], notes: [] }
     });
     const [team, elsewhere] = persisted.grants;
     persisted.grants = [required(elsewhere)];
-    expect(await rights()).toEqual({ team: {}, other: { orders: ["change"] } });
-    persisted.grants.push(required(team));
-    persisted.memberWorkspaceIds = [other];
-    expect(await rights()).toEqual({ team: {}, other: { orders: ["change"] } });
-    persisted.memberWorkspaceIds = [workspaceId, other];
     expect(await rights()).toEqual({
-      team: { orders: ["change"] },
-      other: { orders: ["change"] }
+      team: { notes: [] },
+      other: { orders: ["change"], notes: [] }
     });
+    persisted.grants.push(required(team));
+    // A superadmin is listed workspaces they are no member of: calls there are refused, except
+    // those of a right for the whole instance.
+    person.roles.push("superadmin");
+    persisted.memberWorkspaceIds = [other];
+    expect(await rights()).toEqual({
+      team: { orders: ["info"] },
+      other: { orders: ["change", "info"], notes: [] }
+    });
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("names a module's functions only to a person the module is open to somewhere", async () => {
+  const { runtime, persisted, client } = await fixture();
+  try {
+    const named = async () => {
+      const { modules } = await client.config.get({ query: {} });
+      return [modules.orders, modules.notes].map((module) =>
+        module?.functions?.map(({ title }) => title?.de)
+      );
+    };
+    const [, elsewhere] = persisted.grants;
+    persisted.grants = [required(elsewhere)];
+    expect(await named()).toEqual([["Speichern"], ["Auflisten"]]);
+    persisted.grants = [];
+    expect(await named()).toEqual([undefined, ["Auflisten"]]);
+    persisted.memberWorkspaceIds = [];
+    expect(await named()).toEqual([undefined, undefined]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("refuses a function whose title leaves out a language", async () => {
+  const { runtime, deps } = await fixture();
+  try {
+    const save = required(await deps.registry.resolve(name));
+    // As a module in JavaScript hands it over, with no compiler to tell it.
+    const titled = Object.assign({ ...save, name: "orders.titled" }, { title: { en: "Save" } });
+    expect(() => deps.registry.register(titled)).toThrow(
+      "Operation 'orders.titled' needs a title, as one text or as { en, de } with both"
+    );
   } finally {
     await runtime.close();
   }
