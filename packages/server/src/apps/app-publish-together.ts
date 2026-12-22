@@ -268,12 +268,17 @@ export class AppPublishTogether {
     }
     // What a member's publish asks an outside system is asked before the one transaction.
     const outsideChecked: string[] = [];
+    let needsRightsLock = false;
     const workflows = [
       ...members.workflows.map(addressOf),
       ...(input.kind === WORKFLOW_ASSET_KIND ? [input] : [])
     ];
     for (const address of workflows) {
-      const { target, asset, revision } = await this.assets.drafts.checkPublish(call, address);
+      const { target, asset, revision, changesAccount } = await this.assets.drafts.checkPublish(
+        call,
+        address
+      );
+      if (changesAccount) needsRightsLock = true;
       await target.kind.checkOutsideBeforePublish?.({
         clientInstanceId: this.options.clientInstanceId,
         config: revision.config,
@@ -282,6 +287,9 @@ export class AppPublishTogether {
       outsideChecked.push(asset.id);
     }
     return this.options.stores.transaction(async (stores) => {
+      // Even the first child may lock an asset before a later member changes its account.
+      if (needsRightsLock)
+        await stores.access.lockRights({ clientInstanceId: this.options.clientInstanceId });
       const within: AssetWorkflowOptions = {
         ...this.options,
         stores,
@@ -290,7 +298,7 @@ export class AppPublishTogether {
       const scoped = new AssetWorkflow(within);
       const called = {
         ...transactionalAssetCall(call, this.options.clientInstanceId, stores.audit),
-        outsideChecked
+        jointPublish: { outsideChecked, rightsHeld: needsRightsLock }
       };
       const publishedWith = [...storesPublished];
       for (const member of members.workflows) {

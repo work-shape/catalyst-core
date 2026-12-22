@@ -340,9 +340,11 @@ export interface AccessStore {
   }): Promise<PersistedAccess>;
 }
 
+export type StoredModuleGrantSource = "account" | "grant";
+
 /** Only comparison of a stored grant may look beyond this release's module catalog. */
 export interface TransferResource extends AccessResource {
-  storedModuleGrant?: "account" | "grant";
+  storedModuleGrant?: StoredModuleGrantSource;
 }
 
 export interface ActorAccess {

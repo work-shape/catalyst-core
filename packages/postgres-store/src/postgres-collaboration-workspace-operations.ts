@@ -617,6 +617,8 @@ async function deletePersonalWorkspaceForUser(
   input: Parameters<CollaborationWorkspaceStore["deletePersonalWorkspaceForUser"]>[0]
 ): Promise<CollaborationWorkspace> {
   return db.transaction(async (tx) => {
+    // Like a shared workspace, this removes grants as well as the assets they name.
+    await lockRights(tx, input);
     await lockWorkspaceForHardDelete(
       tx,
       and(
