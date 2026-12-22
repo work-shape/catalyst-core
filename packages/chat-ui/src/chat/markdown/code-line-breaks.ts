@@ -1,7 +1,8 @@
 // A fence whose text begins with a blank line becomes `<pre><code>` whose text begins with a
-// line break. Passing the tree through the HTML parser drops that line break, as HTML does
-// right after `<pre>`, though in Markdown it is part of the text. The first plugin notes which
-// blocks begin with one before the parser runs, the second puts back what went missing.
+// line break. hast-util-raw 9.2 drops that line break when it passes the tree through the HTML
+// parser, though a browser keeps it inside `<code>` and in Markdown it is part of the text. The
+// first plugin notes the text of each block that begins with one before the parser runs, the
+// second puts back the one line break that went missing.
 
 /** The part of a hast node these plugins read and write. */
 interface CodeNode {
@@ -12,8 +13,11 @@ interface CodeNode {
   position?: { start?: { offset?: number } };
 }
 
-/** Per Markdown text: where in it the code blocks start whose text begins with a line break. */
-const leadingBreaks = new WeakMap<object, Set<number>>();
+/**
+ * Per Markdown text: where in it the code blocks start whose text begins with a line break,
+ * each with the text it began with.
+ */
+const leadingBreaks = new WeakMap<object, Map<number, string>>();
 
 /** Runs before the HTML parser: notes the code blocks whose text begins with a line break. */
 export function noteCodeLeadingBreaks() {
@@ -21,17 +25,21 @@ export function noteCodeLeadingBreaks() {
     if (!file) {
       return;
     }
-    const starts = new Set<number>();
+    const starts = new Map<number, string>();
     eachCodeBlock(tree, (start, code) => {
-      if (code.children?.[0]?.value?.startsWith("\n")) {
-        starts.add(start);
+      const first = code.children?.[0];
+      if (first?.type === "text" && first.value?.startsWith("\n")) {
+        starts.set(start, first.value);
       }
     });
     leadingBreaks.set(file, starts);
   };
 }
 
-/** Runs after sanitizing: gives each noted code block back the line break it began with. */
+/**
+ * Runs after sanitizing: gives each noted code block back the line break it began with, only
+ * where exactly that one is missing, so a parser that keeps it is left alone.
+ */
 export function restoreCodeLeadingBreaks() {
   return (tree: CodeNode, file?: object) => {
     const starts = file ? leadingBreaks.get(file) : undefined;
@@ -39,15 +47,16 @@ export function restoreCodeLeadingBreaks() {
       return;
     }
     eachCodeBlock(tree, (start, code) => {
-      if (!starts.has(start)) {
+      const before = starts.get(start);
+      if (before === undefined) {
         return;
       }
       const first = code.children?.[0];
       if (first?.type === "text") {
-        if (!first.value?.startsWith("\n")) {
-          first.value = `\n${first.value ?? ""}`;
+        if (`\n${first.value ?? ""}` === before) {
+          first.value = before;
         }
-      } else {
+      } else if (before === "\n") {
         code.children = [{ type: "text", value: "\n" }, ...(code.children ?? [])];
       }
     });
