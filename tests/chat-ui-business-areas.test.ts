@@ -3,7 +3,10 @@
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { StartConversationRunResponse } from "@work-shape/catalyst-api-client";
+import type {
+  ConversationThreadSnapshot,
+  StartConversationRunResponse
+} from "@work-shape/catalyst-api-client";
 import { apiOperations, safeConfigSchema } from "@work-shape/catalyst-api-contract";
 import { defineCapability } from "@work-shape/catalyst-capability-sdk";
 import { ChatShell, type ChatShellProps } from "@work-shape/catalyst-chat-ui/shell";
@@ -83,6 +86,12 @@ function safeConfig(orders: boolean | undefined) {
   );
 }
 
+/** The body of a first message, as far as a test reads it. */
+interface Sent {
+  idempotencyKey: string;
+  conversation: { visibility?: string };
+}
+
 type Loaded = Parameters<typeof useWorkspaceDock>[0]["loaded"];
 
 let root: Root | undefined;
@@ -104,10 +113,12 @@ async function mountShell(
     embedded?: boolean;
     builds?: boolean;
     /** Answers the requests with a body the shell makes. */
-    post?: (pathname: string) => Promise<unknown>;
+    post?: (body: Sent) => Promise<unknown>;
+    /** The one conversation the instance has. */
+    thread?: ConversationThreadSnapshot;
   } & Partial<ChatShellProps>
 ) {
-  const { orders, embedded, builds, post, ...props } = input;
+  const { orders, embedded, builds, post, thread, ...props } = input;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const requested: string[] = [];
   const answers = new Map<string, unknown>([
@@ -125,13 +136,25 @@ async function mountShell(
         ]
       }
     ],
-    [apiOperations["platform.context.get"].path, platformContext()]
+    [apiOperations["platform.context.get"].path, platformContext()],
+    ...(thread
+      ? [
+          [
+            apiOperations["conversations.thread.get"].path.replace(
+              ":conversationId",
+              thread.conversation.id
+            ),
+            thread
+          ] as const
+        ]
+      : [])
   ]);
   vi.stubGlobal("fetch", async (request: RequestInfo | URL, init?: RequestInit) => {
-    const { method, url } = new Request(request, init);
+    const sent = new Request(request, init);
+    const { method, url } = sent;
     const { pathname, search } = new URL(url);
     requested.push(`${method} ${pathname}${search}`);
-    if (post && method === "POST") return Response.json(await post(pathname));
+    if (post && method === "POST") return Response.json(await post(await sent.json()));
     return answers.has(pathname)
       ? Response.json(answers.get(pathname))
       : Response.json({ error: { code: "NOT_FOUND", message: "none" } }, { status: 404 });
@@ -259,7 +282,7 @@ describe("a chat of one workspace", () => {
       post: () => new Promise((resolve) => (answer = resolve))
     });
     await type("Sent from my own workspace");
-    await click(document.querySelector('button[aria-label="Send message"]'));
+    await send();
     expect(requested.filter((request) => request.startsWith("POST"))).toHaveLength(1);
     await goTo(team);
     await type("For the team");
@@ -274,6 +297,132 @@ describe("a chat of one workspace", () => {
     await goTo(home);
     expect(composer().value).toBe("");
   });
+
+  const send = () => click(document.querySelector('button[aria-label="Send message"]'));
+  const later = () => act(async () => new Promise((settled) => setTimeout(settled, 50)));
+
+  it("keeps a text private that the person left and came back to", async () => {
+    const sent: Sent[] = [];
+    const conversation = { ...startedRun().conversation, id: "conv_team" };
+    conversation.collaborationWorkspaceId = sharedWorkspace({}).id;
+    const { goTo } = await mountShell(`${team}/c/conv_team`, {
+      areas,
+      orders: true,
+      thread: refusedBuild(conversation),
+      post: async (body) => {
+        sent.push(body);
+        return startedRun();
+      }
+    });
+    await vi.waitFor(() => expect(text()).toContain("Continue privately"));
+    await click(
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue privately")
+    );
+    expect(composer().value).toBe("Build it for the team");
+    // A message of another workspace goes out and is answered meanwhile.
+    await goTo(home);
+    await type("For me");
+    await send();
+    await later();
+    expect(sent.map(({ conversation }) => conversation.visibility)).toEqual([undefined]);
+
+    await goTo(team);
+    expect(composer().value).toBe("Build it for the team");
+    await send();
+    expect(sent[1]?.conversation.visibility).toBe("private");
+  });
+
+  it("sends a text again under the key of its first attempt", async () => {
+    const keys: string[] = [];
+    const { goTo } = await mountShell(home, {
+      areas,
+      orders: true,
+      post: (body) => {
+        keys.push(body.idempotencyKey);
+        return new Promise(() => undefined);
+      }
+    });
+    await type("For my own workspace");
+    await send();
+    await goTo(team);
+    await type("For the team");
+    await send();
+    await goTo(home);
+    expect(composer().value).toBe("For my own workspace");
+    await send();
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toBe(keys[0]);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it("leaves a newer text alone when the answer to the one before arrives", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { goTo } = await mountShell(home, {
+      areas,
+      orders: true,
+      post: () => new Promise((resolve) => (answer = resolve))
+    });
+    await type("Sent from my own workspace");
+    await send();
+    await goTo(team);
+    await goTo(home);
+    await type("Another thought");
+    await goTo(team);
+    await act(async () => answer(startedRun()));
+    await later();
+    await goTo(home);
+    expect(composer().value).toBe("Another thought");
+  });
+
+  /** A build the agent was refused because the workspace reads the conversation. */
+  function refusedBuild(
+    conversation: ConversationThreadSnapshot["conversation"]
+  ): ConversationThreadSnapshot {
+    const { thread, run } = startedRun();
+    const conversationId = conversation.id;
+    const runId = "run_refused";
+    return {
+      ...thread,
+      conversation: { ...conversation, visibility: "workspace" },
+      messages: [
+        {
+          ...required(thread.messages[0]),
+          id: "msg_refused",
+          conversationId,
+          text: "Build it for the team"
+        }
+      ],
+      activeRun: {
+        run: {
+          ...run,
+          id: runId,
+          conversationId,
+          inputMessageId: "msg_refused",
+          status: "completed"
+        },
+        projection: {
+          runId,
+          ownerUserId: "user_1",
+          inputMessageId: "msg_refused",
+          lastSequence: 1,
+          status: "completed",
+          text: "",
+          reasoning: [],
+          activeToolCalls: [],
+          parts: [
+            {
+              type: "tool_call",
+              toolCallId: "call_1",
+              toolName: "platform.assets.put",
+              state: "output_error",
+              errorReason: "subject_conversation_shared"
+            }
+          ]
+        }
+      },
+      userState: { ...thread.userState, conversationId }
+    };
+  }
 
   /** The instance took the first message of a new conversation of the person's own workspace. */
   function startedRun(): StartConversationRunResponse {
@@ -326,16 +475,19 @@ describe("a chat of one workspace", () => {
   }
 
   /** The shell's dock at an address, as the router keeps it. */
-  function mountDock(start: string, chat?: string, loaded?: Loaded) {
+  function mountDock(start: string, chat?: string, loadedAtFirst?: Loaded) {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     let current: ReturnType<typeof useWorkspaceDock> | undefined;
     let shown: { path: string; chat?: string } = { path: start };
     let calledOff = false;
+    let load: (loaded: Loaded) => void = () => undefined;
     function Shell(): ReactNode {
       const [address, setAddress] = useState<{ path: string; chat?: string }>({
         path: start,
         chat
       });
+      const [loaded, setLoaded] = useState(loadedAtFirst);
+      load = setLoaded;
       shown = address;
       const shownRoute = workspaceRouteFromPath(address.path, areas);
       current = useWorkspaceDock({
@@ -355,6 +507,8 @@ describe("a chat of one workspace", () => {
     act(() => root?.render(createElement(Shell)));
     return {
       shell: () => required(current),
+      /** The thread on screen arrives and says where its conversation belongs. */
+      load: (loaded: Loaded) => act(() => load(loaded)),
       /** The person stays on the page when asked about unsaved changes. */
       callOffMoves: () => {
         calledOff = true;
@@ -365,7 +519,10 @@ describe("a chat of one workspace", () => {
   const route = (path: string) => workspaceRouteFromPath(path, areas);
 
   it("is not brought back beside a page of another, also after a reload", () => {
-    const { shell, address } = mountDock(`${home}/m/sales`, "conv_home");
+    const { shell, address } = mountDock(`${home}/m/sales`, "conv_home", {
+      conversationId: "conv_home",
+      workspaceId: personalWorkspace().id
+    });
     act(() => shell().showRoute(route(`${team}/m/sales/orders/7`)));
     expect(address()).toBe(`${team}/m/sales/orders/7`);
     expect(shell().dock.last).toBeUndefined();
@@ -393,6 +550,34 @@ describe("a chat of one workspace", () => {
     // Earlier versions kept the id alone.
     window.localStorage.setItem("vivd-catalyst:dock-last", "conv_unplaced");
     expect(mountDock(`${home}/m/sales`).shell().dock.last).toBeUndefined();
+  });
+
+  it("is kept only once its thread says where it belongs, and never beside another's record", () => {
+    const ofHome = { conversationId: "conv_home", workspaceId: personalWorkspace().id };
+    // A link puts it beside a page of the team; a second tab opens before it has loaded.
+    const agents = mountDock(`${team}/agents`, "conv_home");
+    act(() => root?.unmount());
+    expect(mountDock(`${team}/m/sales`).shell().dock.last).toBeUndefined();
+    act(() => root?.unmount());
+    expect(agents.address()).toBe(`${team}/agents?chat=conv_home`);
+
+    // Beside a record of the team the dock is empty as soon as that is known, and works on.
+    const { shell, address, load } = mountDock(`${team}/m/sales`, "conv_home");
+    load(ofHome);
+    load(undefined);
+    expect(address()).toBe(`${team}/m/sales`);
+    expect(shell().dock).toMatchObject({ open: true, conversationId: undefined, last: undefined });
+    act(() => shell().dock.close());
+    expect(shell().dock).toMatchObject({ open: false, conversationId: undefined, last: undefined });
+    act(() => root?.unmount());
+    expect(mountDock(`${home}/m/sales`).shell().dock.last).toBeUndefined();
+    act(() => root?.unmount());
+
+    // Closed beside another page of the team, it is not what "Chat" brings to a record either.
+    const closed = mountDock(`${team}/agents`, "conv_home", ofHome);
+    act(() => closed.shell().dock.close());
+    act(() => closed.shell().showRoute(route(`${team}/m/sales`)));
+    expect(closed.shell().dock).toMatchObject({ conversationId: undefined, last: undefined });
   });
 
   it("stays as it was when the person calls the move off", () => {

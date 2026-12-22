@@ -59,6 +59,8 @@ function mountDock(chat: string | undefined): { current(): Dock } {
       route: LIST,
       chat: address,
       stay: useStayIn("cw_1"),
+      // The thread of the conversation in the address, once loaded, names its workspace.
+      loaded: address === undefined ? undefined : { conversationId: address, workspaceId: "cw_1" },
       onRouteChange: (_route, options) => setAddress(options?.chat)
     }).dock;
     return null;
