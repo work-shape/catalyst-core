@@ -7,12 +7,15 @@ import {
 import type { RolePendingDecision } from "@work-shape/catalyst-core";
 import { useInstance } from "../../shared/api/instance";
 
-/** The roles of the instance: the three built-in ones, then the custom roles by name. */
+/**
+ * The roles of the instance, the three built-in ones, then the custom roles by name, with the
+ * rights business modules name.
+ */
 export function useRolesQuery(input: { enabled?: boolean } = {}) {
   const { client, keys } = useInstance();
   return useQuery({
     queryKey: keys.access.roles(),
-    queryFn: async () => (await client.roles.list()).items,
+    queryFn: () => client.roles.list(),
     enabled: input.enabled ?? true,
     retry: false
   });

@@ -9,7 +9,7 @@ import { assetKindLabelKey, grantKinds } from "./grant-words";
 type HeldRight = HolderRights["rights"][number];
 
 /** The area of rights that belong to no asset kind: the instance's administration. */
-const ADMINISTRATION_AREA = "administration";
+export const ADMINISTRATION_AREA = "administration";
 
 /** Rights at one place that come to the same and come from the same entries: one line. */
 export interface EffectiveRightRow {

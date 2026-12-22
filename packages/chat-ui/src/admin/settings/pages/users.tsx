@@ -25,7 +25,9 @@ export function UsersPage() {
     ownRights.error === null && giverAccess(ownRights.data).authorize("users.delete").allowed;
   const rolesQuery = useRolesQuery();
   const customRoleNames = new Map(
-    (rolesQuery.data ?? []).filter((role) => !role.builtIn).map((role) => [role.id, role.name])
+    (rolesQuery.data?.items ?? [])
+      .filter((role) => !role.builtIn)
+      .map((role) => [role.id, role.name])
   );
   const viewerIsSuperadmin = user.roles.includes("superadmin");
   const userMutations = useSuperadminUserMutations({
@@ -73,7 +75,7 @@ export function UsersPage() {
         <UserRolesCard
           key={`roles-${person.id}`}
           user={person}
-          roles={rolesQuery.data}
+          roles={rolesQuery.data?.items}
           rolesFailed={Boolean(rolesQuery.error)}
           editor={{
             superadmin: viewerIsSuperadmin,

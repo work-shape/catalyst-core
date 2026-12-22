@@ -52,7 +52,7 @@ import { grantOptions, type GrantChoices } from "./grant-options";
 import { actionLabel, rightVerb, verbKeys, verbLabel } from "./right-words";
 
 /** From this many entries on, a picker of the grant dialog shows its search field. */
-const PICKER_SEARCH_FROM_COUNT = 8;
+export const PICKER_SEARCH_FROM_COUNT = 8;
 
 type Translate = TranslationContextValue["t"];
 
@@ -425,23 +425,45 @@ export function GrantDialog({
             </Picker>
           </Field>
         ) : null}
-        {/* A deny is the exception: it is folded away, and open from the start once chosen. */}
-        <Disclosure defaultOpen={form.effect === "deny"}>
-          <DisclosureTrigger>{t("access.denyToggle")}</DisclosureTrigger>
-          <DisclosureContent className="pt-2">
-            <Checkbox
-              label={t("access.denyChoice")}
-              description={
-                <>
-                  {t("access.effectDenyDescription")} <DocsReference to="rightDenied" />
-                </>
-              }
-              checked={form.effect === "deny"}
-              onCheckedChange={(checked) => change({ effect: checked ? "deny" : "allow" })}
-            />
-          </DisclosureContent>
-        </Disclosure>
+        <DenyChoice
+          label={t("access.denyChoice")}
+          description={t("access.effectDenyDescription")}
+          effect={form.effect}
+          onChange={(effect) => change({ effect })}
+        />
       </form>
     </Dialog>
+  );
+}
+
+/** A deny is the exception: it is folded away, and open from the start once chosen. */
+export function DenyChoice({
+  label,
+  description,
+  effect,
+  onChange
+}: {
+  label: string;
+  description: string;
+  effect: GrantForm["effect"];
+  onChange(effect: GrantForm["effect"]): void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Disclosure defaultOpen={effect === "deny"}>
+      <DisclosureTrigger>{t("access.denyToggle")}</DisclosureTrigger>
+      <DisclosureContent className="pt-2">
+        <Checkbox
+          label={label}
+          description={
+            <>
+              {description} <DocsReference to="rightDenied" />
+            </>
+          }
+          checked={effect === "deny"}
+          onCheckedChange={(checked) => onChange(checked ? "deny" : "allow")}
+        />
+      </DisclosureContent>
+    </Disclosure>
   );
 }
