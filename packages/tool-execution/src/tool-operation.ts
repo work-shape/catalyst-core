@@ -20,6 +20,7 @@ import {
   servicePrincipalAsRunUser,
   isDataToolName,
   operationCallFromToolRequest,
+  operationTitles,
   toErrorEnvelope,
   toolRequestFromOperationCall,
   unknownToJsonValue,
@@ -227,7 +228,7 @@ export async function moduleOperationTools(
       throw new AppError("VALIDATION_FAILED", `Incomplete module tool '${name}'`);
     tools.push({
       name,
-      title: { en: title, de: title },
+      title: operationTitles(title),
       description,
       effect,
       inputSchema,

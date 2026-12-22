@@ -334,6 +334,7 @@ export function AssistantThread({
                 <ToolSubjectsProvider
                   agents={toolSubjectAgents}
                   ownConnections={config?.modules.connections?.enabled === true}
+                  modules={config?.modules}
                 >
                   <DayMarkersProvider
                     messageTimes={messageTimes}

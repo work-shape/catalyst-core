@@ -11,7 +11,11 @@ import { CheckCircle2, ChevronRight, CircleAlert, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { readToolDisplayPayloadFromToolResult } from "../../shared/domain-ui-widgets";
 import { useTranslation } from "../../shared/i18n";
-import { useConnectionToolSubject, type ConnectionToolSubject } from "../assistant/tool-subjects";
+import {
+  useConnectionToolSubject,
+  useModuleFunctionTitle,
+  type ConnectionToolSubject
+} from "../assistant/tool-subjects";
 import { assetToolSentence, type AssetToolCall } from "../conversation/asset-tool-lines";
 import { ToolArtifactList } from "../files/artifact-download-card";
 import { connectionOperationWords } from "./connection-operation-words";
@@ -450,6 +454,7 @@ export function ToolCallFoldLabel({
 }) {
   const { locale, t } = useTranslation();
   const subject = useConnectionToolSubject(only?.toolName ?? "");
+  const functionTitle = useModuleFunctionTitle(only?.toolName ?? "");
   const assetSentence = last === undefined ? undefined : assetToolSentence(last, t);
   if (assetSentence !== undefined) {
     return (
@@ -473,7 +478,8 @@ export function ToolCallFoldLabel({
     args: only.args,
     result: only.result,
     toolName: only.toolName,
-    locale
+    locale,
+    functionTitle
   });
   return (
     <span className="flex min-w-0 items-center gap-2" data-testid="tool-call-fold-line">
