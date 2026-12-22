@@ -395,10 +395,10 @@ export function useWorkflowEditing(input: {
 
   // What a save that is under way finds when it is answered: the draft may have been read
   // again, and changes made, while it waited.
-  const live = useRef({ base, edits, conflicts });
+  const live = useRef({ base, edits, conflicts, read: latest });
   useEffect(() => {
-    live.current = { base, edits, conflicts };
-  }, [base, edits, conflicts]);
+    live.current = { base, edits, conflicts, read: latest };
+  }, [base, edits, conflicts, latest]);
 
   if (!input.mayWrite || writes === undefined || base === undefined) {
     return undefined;
@@ -463,8 +463,11 @@ export function useWorkflowEditing(input: {
               edits: current.edits
             });
             next = { base: now, edits: rebased.edits, conflicts: rebased.conflicts };
-            live.current = next;
+            live.current = { ...next, read: current.read };
             setBase(now);
+            // The read the page holds may show this discard already: it is taken now, and
+            // never again once the save has ended.
+            setSeen(current.read);
             setEdits(rebased.edits);
             setConflicts(rebased.conflicts);
             if (rebased.dropped.length > 0) {
