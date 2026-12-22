@@ -4,6 +4,7 @@ import {
   MODULE_USE,
   asCollaborationWorkspaceId,
   asUserId,
+  authorizeHeldRights,
   createPlatformId,
   isAuthenticatedServicePrincipal,
   isBuiltInRole,
@@ -13,6 +14,8 @@ import {
   isPlatformAction,
   isSuperadmin,
   isSuperadminGrantedAction,
+  moduleRightCatalog,
+  moduleRightId,
   type ActorAccess,
   type AuditEventName,
   type AuthenticatedIdentity,
@@ -78,6 +81,8 @@ export interface RoleChange {
   roleId?: string;
   /** The grants the role holds after the call; left out where the call changes none. */
   grants?: readonly RoleGrant[];
+  /** The grants the caller made the change from; left out by a caller that does not say. */
+  baseGrants?: readonly RoleGrant[];
 }
 
 /**
@@ -107,8 +112,37 @@ export class RoleWorkflow {
   }
 
   /**
+   * The rights the business modules that are on name, each with where the caller may give it, as
+   * `authorizeWrite` decides the grant. A Shared Workspace is named to whoever may give a right
+   * there, a member or not, and to nobody else.
+   */
+  async moduleRights(access: ActorAccess) {
+    const rights = moduleRightCatalog(this.options.modules);
+    if (rights.length === 0) return [];
+    const shared = await this.options.stores.workspaces.listSharedWorkspaces({
+      clientInstanceId: this.options.clientInstanceId
+    });
+    const mayGive = (assetId: string) =>
+      authorizeHeldRights(access, [{ action: MODULE_USE, resource: { assetId } }], {
+        gives: { label: "a role" }
+      }).allowed;
+    return rights.map((entry) => {
+      const { module, right, scope } = entry;
+      if (scope === "instance") {
+        return { ...entry, mayGive: mayGive(moduleRightId(module, right)) };
+      }
+      const workspaces = shared
+        .filter(({ id }) => mayGive(moduleRightId(module, right, id)))
+        .map(({ id, name }) => ({ id, name }));
+      // Where there is no Shared Workspace yet, nothing says the caller may not give the right.
+      return { ...entry, mayGive: workspaces.length > 0 || shared.length === 0, workspaces };
+    });
+  }
+
+  /**
    * Who may make the change, asked before the policy and again where it writes. A role that
-   * does not exist passes: the write answers that itself.
+   * does not exist passes: the write answers that itself. A change made from grants the role no
+   * longer holds is a `CONFLICT` both times, before what it would add or lift is weighed.
    */
   async authorizeWrite(
     actor: AuthenticatedIdentity,
@@ -141,11 +175,19 @@ export class RoleWorkflow {
       }
     }
     const superadmin = isSuperadmin(actor);
+    if (change.grants === undefined && change.baseGrants === undefined) return { allowed: true };
+    const current =
+      change.roleId === undefined ? [] : await currentRoleGrants(this.rights(), change.roleId);
+    if (current !== undefined && change.baseGrants !== undefined) {
+      const { added, removed } = grantChanges(change.baseGrants, current);
+      if (added.length + removed.length > 0) {
+        throw new AppError("CONFLICT", "The role's grants changed since they were read", {
+          reason: "role_changed"
+        });
+      }
+    }
     if (change.grants === undefined) return { allowed: true };
-    const before =
-      change.roleId === undefined
-        ? []
-        : ((await currentRoleGrants(this.rights(), change.roleId)) ?? []);
+    const before = current ?? [];
     const { added, removed } = grantChanges(before, change.grants);
     const listed = [...added, ...removed].find((grant) => isSuperadminGrantedAction(grant.action));
     if (listed && !superadmin) {
@@ -195,7 +237,7 @@ export class RoleWorkflow {
     operation: string,
     context: RoleWriteContext,
     roleId: string,
-    command: { name?: string; description?: string | null; grants?: readonly RoleGrant[] }
+    command: Omit<RoleChange, "roleId"> & { name?: string; description?: string | null }
   ): Promise<RoleView> {
     const { before, after } = await this.whileRightsHeld(context, async (held, now) => {
       requireAuthorized(

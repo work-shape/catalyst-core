@@ -39,6 +39,8 @@ export const accessRoles = defineTranslations({
     "access.roleNameMissing": "Give the role a name.",
     "access.roleNameTaken": "Another role already has this name.",
     "access.roleInUse": "People still hold this role. Take it from them under People first.",
+    "access.roleChangedMeanwhile":
+      "The role was changed meanwhile, so nothing was saved. The page now shows its current rights. Check them and save again.",
     "access.roleNeedsRight": "This change needs the right “{right}”, which you do not hold.",
     "access.roleSuperadminOnly": "Only a Superadmin gives or takes this right.",
     "access.roleWriteFailed": "The role could not be saved.",
@@ -87,6 +89,9 @@ export const accessRoles = defineTranslations({
     "access.moduleInAllWorkspacesDescription":
       "Applies to the workspaces there are today. For a later workspace, add the right again.",
     "access.moduleNoCommonWorkspace": "There is no workspace you may give all chosen rights for.",
+    "access.moduleRightsLost":
+      "Nothing was saved, because you may not give {rights}. Untick it and save again.",
+    "access.moduleRightQuoted": "“{right}”",
     "access.moduleGrantIncomplete": "Choose a right and where it applies.",
     "access.moduleDenyChoice": "Refuse the chosen rights",
     "access.moduleDenyDescription":
@@ -159,6 +164,8 @@ export const accessRoles = defineTranslations({
     "access.roleNameMissing": "Gib der Rolle einen Namen.",
     "access.roleNameTaken": "Eine andere Rolle hat schon diesen Namen.",
     "access.roleInUse": "Personen haben diese Rolle noch. Nimm sie ihnen zuerst unter Personen.",
+    "access.roleChangedMeanwhile":
+      "Die Rolle wurde inzwischen geändert, daher wurde nichts gespeichert. Die Seite zeigt jetzt die aktuellen Rechte. Prüfe sie und speichere erneut.",
     "access.roleNeedsRight": "Dafür brauchst du das Recht „{right}“, das du nicht hast.",
     "access.roleSuperadminOnly": "Nur Superadmins vergeben oder entziehen dieses Recht.",
     "access.roleWriteFailed": "Die Rolle konnte nicht gespeichert werden.",
@@ -213,6 +220,9 @@ export const accessRoles = defineTranslations({
       "Gilt für die heutigen Arbeitsbereiche. Für einen späteren fügst du das Recht erneut hinzu.",
     "access.moduleNoCommonWorkspace":
       "Es gibt keinen Arbeitsbereich, für den du alle gewählten Rechte vergeben darfst.",
+    "access.moduleRightsLost":
+      "Nichts wurde gespeichert, denn du darfst {rights} nicht vergeben. Entferne dort den Haken und speichere erneut.",
+    "access.moduleRightQuoted": "„{right}“",
     "access.moduleGrantIncomplete": "Wähle ein Recht und wo es gilt.",
     "access.moduleDenyChoice": "Die gewählten Rechte verweigern",
     "access.moduleDenyDescription":

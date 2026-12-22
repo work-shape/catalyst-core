@@ -1,9 +1,8 @@
 import type { ApiClient } from "@work-shape/catalyst-api-client";
 import { MODULE_USE, moduleRightId, parseModuleRightId } from "@work-shape/catalyst-core";
 import type { TranslationContextValue } from "../../shared/i18n";
-import { giverAccess, type GrantChoice } from "./grant-options";
 import { actionLabel } from "./right-words";
-import type { RightLock, RoleEditor, RoleGrant } from "./role-model";
+import type { RoleGrant } from "./role-model";
 
 // The rights of business modules in a role. The modules name them and `roles.list` carries the
 // names while a module is on; a grant names one right in one Shared Workspace, or one right of
@@ -14,14 +13,14 @@ export type ModuleRight = NonNullable<
   Awaited<ReturnType<ApiClient["roles"]["list"]>>["moduleRights"]
 >[number];
 
-/** A right as the dialog offers it, with the workspaces the editor may give it for. */
+/** A Shared Workspace the editor may give a right for. */
+type ModuleWorkspace = NonNullable<ModuleRight["workspaces"]>[number];
+
+/** A right as the dialog offers it; `right` says whether and where the editor may give it. */
 export interface ModuleRightChoice {
   key: string;
   label: string;
   right: ModuleRight;
-  /** The Shared Workspaces the editor may give it for; none for a right of the instance. */
-  workspaces: readonly GrantChoice[];
-  lock?: Extract<RightLock, "notHeld">;
 }
 
 /** The name a module gives its right, with the module where two of them say the same. */
@@ -54,45 +53,34 @@ export function roleGrantLabel(
     : moduleRightName(named, rights);
 }
 
-/** The rule of no escalation as the server asks it of a module's right, its floor included. */
-function mayGive(editor: RoleEditor, assetId: string): boolean {
-  if (!editor.rights?.holderActive) return false;
-  const decision = giverAccess(editor.rights).authorizeTransfer(MODULE_USE, { assetId });
-  // A superadmin holds every right a module names, and no row says so.
-  return decision.allowed || (editor.superadmin && decision.reason === "no_grant");
+/** Every named right by its key and its label. */
+export function moduleRightChoices(rights: readonly ModuleRight[]): ModuleRightChoice[] {
+  return rights.map((right) => ({
+    key: moduleRightId(right.module, right.right),
+    label: moduleRightName(right, rights),
+    right
+  }));
 }
 
-/** Every named right, each with where the editor may give it, or held back where nowhere. */
-export function moduleRightChoices(
-  rights: readonly ModuleRight[],
-  shared: readonly GrantChoice[],
-  editor: RoleEditor
-): ModuleRightChoice[] {
-  return rights.map((right) => {
-    const idIn = (workspaceId?: string) => moduleRightId(right.module, right.right, workspaceId);
-    const workspaces =
-      right.scope === "workspace" ? shared.filter(({ id }) => mayGive(editor, idIn(id))) : [];
-    const locked =
-      right.scope === "workspace"
-        ? shared.length > 0 && workspaces.length === 0
-        : !mayGive(editor, idIn());
-    return {
-      key: idIn(),
-      label: moduleRightName(right, rights),
-      right,
-      workspaces,
-      ...(locked ? { lock: "notHeld" as const } : {})
-    };
-  });
+/** The name of a workspace the editor may give a right for, where nothing else names it to them. */
+export function moduleWorkspaceName(
+  rights: readonly ModuleRight[] | undefined,
+  workspaceId: string
+): string | undefined {
+  return rights
+    ?.flatMap(({ workspaces }) => workspaces ?? [])
+    .find((workspace) => workspace.id === workspaceId)?.name;
 }
 
 /** The workspaces every chosen workspace right may be given for. */
 export function sharedModuleWorkspaces(
   chosen: readonly ModuleRightChoice[]
-): readonly GrantChoice[] {
-  const [first, ...others] = chosen.filter(({ right }) => right.scope === "workspace");
-  return (first?.workspaces ?? []).filter(({ id }) =>
-    others.every((choice) => choice.workspaces.some((workspace) => workspace.id === id))
+): readonly ModuleWorkspace[] {
+  const [first, ...others] = chosen.flatMap(({ right }) =>
+    right.scope === "workspace" ? [right.workspaces ?? []] : []
+  );
+  return (first ?? []).filter(({ id }) =>
+    others.every((workspaces) => workspaces.some((workspace) => workspace.id === id))
   );
 }
 
@@ -105,10 +93,12 @@ export function moduleRightGrants(
   where: { workspaceId: string | undefined } | "all",
   effect: RoleGrant["effect"]
 ): RoleGrant[] | undefined {
-  const targets = chosen.map(({ right, workspaces }) =>
+  const targets = chosen.map(({ right }) =>
     (right.scope === "instance"
       ? [undefined]
-      : workspaces.flatMap(({ id }) => (where === "all" || where.workspaceId === id ? [id] : []))
+      : (right.workspaces ?? []).flatMap(({ id }) =>
+          where === "all" || where.workspaceId === id ? [id] : []
+        )
     ).map((workspaceId) => moduleRightId(right.module, right.right, workspaceId))
   );
   if (targets.length === 0 || targets.some((ids) => ids.length === 0)) return undefined;

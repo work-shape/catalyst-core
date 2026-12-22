@@ -6,6 +6,7 @@ import {
 } from "@work-shape/catalyst-api-client";
 import type { RolePendingDecision } from "@work-shape/catalyst-core";
 import { useInstance } from "../../shared/api/instance";
+import type { RoleUpdate } from "./role-model";
 
 /**
  * The roles of the instance, the three built-in ones, then the custom roles by name, with the
@@ -23,7 +24,8 @@ export function useRolesQuery(input: { enabled?: boolean } = {}) {
 
 /**
  * The writes of the Roles tab. Each one reads the roles, the rights and the audit log again,
- * whether it succeeded or not. A write that waits for an approval changed nothing, and throws
+ * whether it succeeded or not, and is done once the page has the roles and rights as they are:
+ * the next write starts from them. A write that waits for an approval changed nothing, and throws
  * `heldMessage`.
  */
 export function useRoleMutations(input: { heldMessage: string }) {
@@ -31,9 +33,8 @@ export function useRoleMutations(input: { heldMessage: string }) {
   const queryClient = useQueryClient();
   const { heldMessage } = input;
   const refresh = () => {
-    for (const queryKey of [keys.access.all(), keys.auditEvents()]) {
-      queryClient.invalidateQueries({ queryKey }).catch(() => undefined);
-    }
+    queryClient.invalidateQueries({ queryKey: keys.auditEvents() }).catch(() => undefined);
+    return queryClient.invalidateQueries({ queryKey: keys.access.all() });
   };
   const done = <Output>(outcome: OperationOutcome<Output>) => completedOutput(outcome, heldMessage);
 
@@ -43,13 +44,8 @@ export function useRoleMutations(input: { heldMessage: string }) {
     onSettled: refresh
   });
   const update = useMutation({
-    mutationFn: async ({
-      roleId,
-      body
-    }: {
-      roleId: string;
-      body: { name?: string; description?: string | null; grants?: RoleGrantInput[] };
-    }) => done(await client.roles.update({ params: { roleId }, body })),
+    mutationFn: async ({ roleId, body }: { roleId: string; body: RoleUpdate }) =>
+      done(await client.roles.update({ params: { roleId }, body })),
     onSettled: refresh
   });
   const remove = useMutation({

@@ -279,6 +279,11 @@ function grantInput(grant: GrantFields): RoleGrantInput {
   };
 }
 
+/** What a write of a role changes; new `grants` come with those they were made from. */
+export type RoleUpdate =
+  | { name: string; description: string | null }
+  | { grants: RoleGrantInput[]; baseGrants: RoleGrantInput[] };
+
 /** The grants a new role copies from another, as the create call takes them. */
 export function copiedGrants(role: Pick<Role, "grants">): RoleGrantInput[] {
   return role.grants.map(grantInput);
@@ -361,6 +366,7 @@ export function rolesWithPending(roles: readonly Role[] | undefined): Role[] {
 export type RoleWriteFailure =
   | { kind: "nameTaken" }
   | { kind: "inUse" }
+  | { kind: "changed" }
   | { kind: "needsRight"; action: PlatformAction | typeof MODULE_USE }
   | { kind: "superadminOnly" }
   | { kind: "other" };
@@ -369,6 +375,7 @@ export function roleWriteFailure(error: unknown): RoleWriteFailure {
   const reason = refusalReason(error);
   if (reason === "role_name_taken") return { kind: "nameTaken" };
   if (reason === "role_in_use") return { kind: "inUse" };
+  if (reason === "role_changed") return { kind: "changed" };
   if (!(error instanceof ApiError) || error.status !== 403) return { kind: "other" };
   // A refusal names the right the caller lacks, or the operation where only a superadmin may.
   const action = refusalDetail(error, "action");

@@ -1,5 +1,5 @@
 import { apiOperations } from "@work-shape/catalyst-api-contract";
-import { moduleRightCatalog, type RoleGrant } from "@work-shape/catalyst-core";
+import type { RoleGrant } from "@work-shape/catalyst-core";
 import { RoleWorkflow, type RoleView } from "../access/role-service";
 import type { Route } from "../http/route";
 import { requirePathParam } from "./request-context";
@@ -19,8 +19,8 @@ export function registerRoleRoutes(route: Route, options: ChatServerOptions): vo
   const decide = apiOperations["roles.pending.decide"];
   const resource = ({ roleId }: { roleId: string }) => ({ kind: "role", id: roleId });
 
-  route(apiOperations["roles.list"], async () => {
-    const moduleRights = moduleRightCatalog(options.modules);
+  route(apiOperations["roles.list"], async ({ access }) => {
+    const moduleRights = await workflow.moduleRights(access);
     return {
       items: (await workflow.list()).map(roleView),
       ...(moduleRights.length ? { moduleRights } : {})
@@ -43,7 +43,8 @@ export function registerRoleRoutes(route: Route, options: ChatServerOptions): vo
     authorize: (input, { actor, access }) =>
       workflow.authorizeWrite(actor, access, update.id, {
         roleId: input.roleId,
-        ...(input.grants === undefined ? {} : { grants: input.grants })
+        ...(input.grants === undefined ? {} : { grants: input.grants }),
+        ...(input.baseGrants === undefined ? {} : { baseGrants: input.baseGrants })
       }),
     resource,
     execute: async (input, context) =>
@@ -51,7 +52,8 @@ export function registerRoleRoutes(route: Route, options: ChatServerOptions): vo
         await workflow.update(update.id, context, roleIdParam(input), {
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.description === undefined ? {} : { description: input.description }),
-          ...(input.grants === undefined ? {} : { grants: input.grants })
+          ...(input.grants === undefined ? {} : { grants: input.grants }),
+          ...(input.baseGrants === undefined ? {} : { baseGrants: input.baseGrants })
         })
       )
   });

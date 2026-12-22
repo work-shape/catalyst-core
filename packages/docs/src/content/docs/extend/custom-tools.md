@@ -38,7 +38,8 @@ also serves instance functions can declare a separate right such as
 Administrators give these rights under Settings > Access > Roles, in the group Business
 modules, for one shared workspace or all they may give them for. Through the API, read the
 enabled rights and their labels from
-`(await client.roles.list()).moduleRights`. Use the usual role grants with action `module_operation.use`,
+`(await client.roles.list()).moduleRights`. Each entry says in `mayGive` whether the caller may give
+the right, and for a workspace right lists the shared `workspaces` they may give it for. Use the usual role grants with action `module_operation.use`,
 scope kind `asset` and scope ID `module:orders:change:<workspaceId>` for one shared
 workspace or `module:orders:info` for the instance. A superadmin can delegate a
 registered right. Other administrators must hold what they give. A deny can

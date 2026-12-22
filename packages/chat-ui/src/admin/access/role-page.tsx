@@ -1,7 +1,7 @@
 // @rights-screen: included in the rights wording guard.
 import { ArrowLeft, Ban, Ellipsis, PencilLine, Plus, RotateCcw, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { ConfigAssetSummary, Role } from "@work-shape/catalyst-api-client";
+import type { ConfigAssetSummary, Role, RoleGrantInput } from "@work-shape/catalyst-api-client";
 import { MODULE_USE, type RolePendingDecision } from "@work-shape/catalyst-core";
 import {
   Badge,
@@ -38,6 +38,7 @@ import {
   MODULE_RIGHTS_AREA,
   areaRightChoices,
   canEditRole,
+  copiedGrants,
   pendingApplyBlock,
   resetBlock,
   roleAreaOf,
@@ -46,6 +47,7 @@ import {
   withAreaAllows,
   withPlaceGrants,
   withoutGrant,
+  type AreaRightChoice,
   type RightLock,
   type RoleArea,
   type RoleChangeBlock,
@@ -105,6 +107,8 @@ export interface RolePageProps extends Pick<RoleWrites, "onUpdate" | "onReset" |
   grantSource?: RoleGrantSource;
   /** The rights the business modules that are on name; without one the page has no group for them. */
   moduleRights?: readonly ModuleRight[];
+  /** Reads those rights again before one is given; absent, the page gives none. */
+  onReadModuleRights?(): Promise<readonly ModuleRight[]>;
 }
 
 /**
@@ -128,7 +132,8 @@ export function RolePage({
   dialogs,
   people,
   grantSource,
-  moduleRights = noModuleRights
+  moduleRights = noModuleRights,
+  onReadModuleRights
 }: RolePageProps) {
   const { t, locale } = useTranslation();
   const name = roleName(role, t);
@@ -142,6 +147,12 @@ export function RolePage({
   const [error, setError] = useState<string | undefined>();
   const failureText = (cause: unknown) => roleFailureText(cause, t, instanceAdminName);
   const fail = (cause: unknown) => setError(failureText(cause));
+  /**
+   * Every write of the grants names what it was made from, so the server refuses a stale one. It
+   * is sent also where the page finds nothing to add: only the server knows the role still has it.
+   */
+  const saveGrants = (grants: RoleGrantInput[]) =>
+    onUpdate(role.id, { grants, baseGrants: copiedGrants(role) });
   const areas = roleGrantsByArea(role.grants, moduleRights.length > 0);
   const editableBuiltIn = role.builtIn && role.editable;
   const choiceAssets =
@@ -248,7 +259,7 @@ export function RolePage({
             action={
               editable ? (
                 <div className="flex items-center gap-1">
-                  {kind !== undefined || (ofModules && grantSource !== undefined) ? (
+                  {kind !== undefined || (ofModules && onReadModuleRights !== undefined) ? (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -357,7 +368,7 @@ export function RolePage({
           area={editingArea}
           editor={editor}
           instanceAdminName={instanceAdminName}
-          onSave={(grants) => onUpdate(role.id, { grants })}
+          onSave={saveGrants}
           onClose={() => setEditingArea(undefined)}
         />
       ) : null}
@@ -379,22 +390,21 @@ export function RolePage({
               role.grants,
               requests.map((request) => ({ ...request, effect: request.effect ?? "allow" }))
             );
-            if (next.added > 0) await onUpdate(role.id, { grants: next.grants });
+            await saveGrants(next.grants);
             return { added: next.added, existing: next.existing };
           }}
           onClose={() => setAddingKind(undefined)}
         />
       ) : null}
-      {addingModuleRight ? (
+      {addingModuleRight && onReadModuleRights !== undefined ? (
         <ModuleRightDialog
           roleLabel={name}
           rights={moduleRights}
-          workspaces={grantSource?.workspaces}
-          editor={editor}
+          onReadRights={onReadModuleRights}
           onGrant={async (rows) => {
             const next = withPlaceGrants(role.grants, rows);
             try {
-              if (next.added > 0) await onUpdate(role.id, { grants: next.grants });
+              await saveGrants(next.grants);
               return undefined;
             } catch (cause) {
               return failureText(cause);
@@ -409,10 +419,7 @@ export function RolePage({
           title={t(removing.effect === "deny" ? "access.revokeDenyTitle" : "access.revokeTitle")}
           confirmLabel={t(removing.effect === "deny" ? "access.revokeDeny" : "access.revoke")}
           onConfirm={() =>
-            onUpdate(role.id, { grants: withoutGrant(role.grants, removing) }).then(
-              () => undefined,
-              failureText
-            )
+            saveGrants(withoutGrant(role.grants, removing)).then(() => undefined, failureText)
           }
           onClose={() => setRemoving(undefined)}
         >
@@ -598,7 +605,9 @@ function PendingActions({
 
 /**
  * The rights of one area on the whole instance, one box each. A right the editor may not give
- * or take says why; the grants in one place and the refusals stay as they are.
+ * or take says why; the grants in one place and the refusals stay as they are. The dialog keeps
+ * only what the editor changed: every other box follows the role, also when somebody else
+ * changes it meanwhile.
  */
 function AreaDialog({
   role,
@@ -619,9 +628,9 @@ function AreaDialog({
 }) {
   const { t } = useTranslation();
   const choices = areaRightChoices(area, role.grants, editor);
-  const [ticked, setTicked] = useState<string[]>(() =>
-    choices.filter((choice) => choice.checked).map((choice) => choice.action)
-  );
+  const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const isTicked = (choice: AreaRightChoice) => changed.get(choice.action) ?? choice.checked;
+  const ticked = choices.filter(isTicked).map((choice) => choice.action);
   const areaName = t(rightAreaLabelKey(area));
 
   return (
@@ -646,7 +655,7 @@ function AreaDialog({
             ...(sentence === undefined ? [] : [t(sentence)]),
             ...(choice.lock === undefined ? [] : [t(lockKeys[choice.lock])])
           ].join(" ");
-          const checked = ticked.includes(choice.action);
+          const checked = isTicked(choice);
           return (
             <Checkbox
               key={choice.action}
@@ -657,16 +666,18 @@ function AreaDialog({
               // A right may always be taken away, except one only a superadmin hands out and one
               // the role refuses; it is given only by who holds it.
               disabled={
-                choice.lock === "superadminOnly" ||
-                choice.lock === "refusedByRole" ||
-                (choice.lock === "notHeld" && !checked)
+                !changed.has(choice.action) &&
+                (choice.lock === "superadminOnly" ||
+                  choice.lock === "refusedByRole" ||
+                  (choice.lock === "notHeld" && !checked))
               }
               onCheckedChange={(next) =>
-                setTicked((current) =>
-                  next
-                    ? [...current, choice.action]
-                    : current.filter((action) => action !== choice.action)
-                )
+                setChanged((current) => {
+                  const others = [...current].filter(([action]) => action !== choice.action);
+                  return new Map(
+                    next === choice.checked ? others : [...others, [choice.action, next]]
+                  );
+                })
               }
             />
           );

@@ -308,7 +308,11 @@ async function fixture({
       if (key === "workspaces")
         return {
           getMembership: async () => ({ role: "member" }),
-          getWorkspace: async () => ({ kind: "shared" })
+          getWorkspace: async () => ({ kind: "shared" }),
+          listSharedWorkspaces: async () => [
+            { id: workspaceId, name: "Team", kind: "shared" },
+            { id: other, name: "Other", kind: "shared" }
+          ]
         };
       if (key === "agentProposals" || key === "pages") return {};
       if (key === "liveOnceSwitches") return undefined;
@@ -457,10 +461,23 @@ it("lists enabled right labels and lets an administrator delegate only registere
     deps.policy = { ...deps.policy, instanceDefaults: { reading: "allow", changing: "allow" } };
     person.roles.push("superadmin");
     persisted.memberWorkspaceIds = [];
+    const change = { module: "orders", right: "change", scope: "workspace", name: "Change" };
+    const info = { module: "orders", right: "info", scope: "instance", name: "Info" };
+    const team = { id: workspaceId, name: "Team" };
     expect((await client.roles.list()).moduleRights).toEqual([
-      { module: "orders", right: "change", scope: "workspace", name: "Change" },
-      { module: "orders", right: "info", scope: "instance", name: "Info" }
+      { ...change, mayGive: true, workspaces: [team, { id: other, name: "Other" }] },
+      { ...info, mayGive: true }
     ]);
+    // An administrator reads the workspaces they may give it for, member or not, and no other.
+    const { roles, grants } = { roles: person.roles, grants: persisted.grants };
+    person.roles = ["admin", "staff"];
+    persisted.grants = grants.slice(0, 1);
+    expect((await client.roles.list()).moduleRights).toEqual([
+      { ...change, mayGive: true, workspaces: [team] },
+      { ...info, mayGive: false }
+    ]);
+    person.roles = roles;
+    persisted.grants = grants;
     const create = (right: string, key: string) =>
       runtime.fetch(
         new Request(baseUrl + apiOperations["roles.create"].path, {
@@ -556,6 +573,54 @@ it("keeps or removes an old module grant but validates every new target and chan
     expect((await update([])).status).toBe(200);
     expect(saveRole).toHaveBeenCalledTimes(2);
     expect(saveRole.mock.calls[1]?.[0].grants).toEqual([]);
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("refuses a role change made from grants the role no longer holds", async () => {
+  const { runtime, person, deps, getRole, saveRole } = await fixture();
+  try {
+    person.roles.push("superadmin");
+    deps.policy = { ...deps.policy, instanceDefaults: { reading: "allow", changing: "allow" } };
+    const usage = { action: "usage.view", scopeKind: "instance" as const };
+    const change = {
+      action: MODULE_USE,
+      scopeKind: "asset" as const,
+      scopeId: moduleRightId("orders", "change", workspaceId)
+    };
+    const allowed = [
+      { ...usage, effect: "allow" as const },
+      { ...change, effect: "allow" as const }
+    ];
+    const denied = { ...change, effect: "deny" as const };
+    getRole.mockResolvedValue({
+      clientInstanceId: person.clientInstanceId,
+      id: "editors",
+      name: "Editors",
+      builtIn: false,
+      grants: [{ ...usage, effect: "allow" }, denied],
+      pendingActions: []
+    });
+    const update = async (body: object) => {
+      const response = await runtime.fetch(
+        new Request(baseUrl + apiOperations["roles.update"].path.replace(":roleId", "editors"), {
+          method: "PATCH",
+          headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+          body: JSON.stringify(body)
+        })
+      );
+      return { status: response.status, body: JSON.stringify(await response.json()) };
+    };
+    // Revoking the other right from what the page read before the deny would bring the allow back.
+    const stale = await update({ grants: allowed.slice(1), baseGrants: allowed });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toContain("role_changed");
+    expect(saveRole).not.toHaveBeenCalled();
+    // The order of the grants says nothing, and a caller that sends no base writes as before.
+    const base = [denied, { ...usage, effect: "allow" as const }];
+    expect((await update({ grants: [denied], baseGrants: base })).status).toBe(200);
+    expect((await update({ grants: allowed.slice(1) })).status).toBe(200);
   } finally {
     await runtime.close();
   }

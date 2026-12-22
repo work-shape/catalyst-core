@@ -22,6 +22,7 @@ import {
   TabsTrigger
 } from "@work-shape/catalyst-ui";
 import { CheckTab, GrantsTab, RolesTab, roleName, rolesWithPending } from "../../access";
+import { moduleWorkspaceName } from "../../access/module-rights-model";
 import { useRoleMutations, useRolesQuery } from "../../access/role-queries";
 import {
   listGrantChoiceAssets,
@@ -156,7 +157,8 @@ export function AccessPage() {
   // asset by the title its kind's list gives it.
   const scopeNames = {
     workspace: (workspaceId: string) =>
-      contextQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId)?.name,
+      contextQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId)?.name ??
+      moduleWorkspaceName(rolesQuery.data?.moduleRights, workspaceId),
     asset: (assetId: string) =>
       Object.values(assetChoices)
         .flatMap((choices) => choices.items ?? [])
@@ -320,6 +322,10 @@ export function AccessPage() {
               workspaces: grantWorkspaces
             }}
             moduleRights={rolesQuery.data?.moduleRights}
+            onReadModuleRights={async () => {
+              const { data } = await rolesQuery.refetch({ throwOnError: true });
+              return data?.moduleRights ?? [];
+            }}
             people={{
               users: usersQuery.data,
               failed: Boolean(usersQuery.error),
