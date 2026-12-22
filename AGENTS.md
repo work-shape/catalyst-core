@@ -2,7 +2,7 @@
 
 Only what a strong engineer could not work out from the code, the checks and `git log`. Prefer a lint rule, check or script over a new line here.
 
-This is `work-shape/catalyst-core`, the public, open-source platform of Workshape Catalyst: generic packages (`packages/*`) and reference clients (`clients/*`). Specs, ADRs, the build plan and the glossary live in the private workspace repo `work-shape/catalyst-workspace` (`docs/planning/`, `CONTEXT.md`); its specs win over docs here.
+This is `work-shape/catalyst-core`, the public platform of Workshape Catalyst (source available, see `LICENSE`): generic packages (`packages/*`) and reference clients (`clients/*`). Specs, ADRs, the build plan and the glossary live in the private workspace repo `work-shape/catalyst-workspace` (`docs/planning/`, `CONTEXT.md`); its specs win over docs here. Without access to it, work from the code, the checks and `packages/docs`, and ask in the pull request where a decision is missing.
 
 ## Public repo
 
