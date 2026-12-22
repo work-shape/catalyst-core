@@ -11,11 +11,8 @@ import { useTranslation, type TranslationContextValue } from "../../shared/i18n"
 import { projectUploadRefusalText, unpackZipIntoProject } from "../projects/project-zip-upload";
 import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
 import { useInstance } from "../../shared/api/instance";
-import {
-  useWorkspaceDraftController,
-  type CreatedConversation
-} from "../workspace/workspace-drafts";
-import { useWorkspaceStay } from "../workspace/workspace-stay";
+import { useWorkspaceDraftController, type StagedFile } from "../workspace/workspace-drafts";
+import { keepsPromise, type SendPromise } from "../assistant/send-promise";
 
 export interface DraftAttachmentControllerInput {
   enabled: boolean;
@@ -32,14 +29,14 @@ export interface DraftAttachmentControllerInput {
   collaborationWorkspaceId: string | undefined;
   isAuthenticated: boolean;
   /**
-   * Makes the conversation the files of a first message go to, without opening it. A repeat
-   * under the same idempotency key answers the conversation the first call made.
+   * Makes the conversation the files of a first message go to, as it was promised, without
+   * opening it. A repeat under the same idempotency key answers the conversation made first.
    */
-  createConversationForFiles(files: File[], idempotencyKey?: string): Promise<CreatedConversation>;
-  /** Opens a conversation whose files could not be got ready, so they can be retried there. */
-  showConversationForFiles(conversation: CreatedConversation): void;
-  /** The last draft attachment of the conversation was removed and no upload is in flight. */
-  onDraftAttachmentsEmptied?(conversationId: string): void;
+  createConversationForFiles(
+    files: File[],
+    idempotencyKey: string,
+    promise: SendPromise
+  ): Promise<{ id: string }>;
   onError(message: string): void;
 }
 
@@ -50,13 +47,11 @@ export interface DraftAttachmentController {
   onFilesSelected(files: File[]): void;
   /**
    * The first message of a new conversation is sent: makes the conversation, uploads the files
-   * waiting in the composer and answers once they are ready. Without such files it answers the
-   * conversation an earlier send made, until `clearConversationUploads` acknowledges its message,
-   * and otherwise nothing. The conversation is made under `idempotencyKey`, the key of the
-   * message's draft, so a repeated send of the draft finds the conversation the first made. A
-   * send while one is on its way answers with that one and sends nothing again.
+   * waiting in the composer and answers it once they are ready and it is still what `promise`
+   * says; without such files it answers nothing. The conversation belongs to the one message
+   * sent under `idempotencyKey`: a repeat of it joins or goes on, any other makes its own.
    */
-  sendStagedFiles(idempotencyKey?: string): Promise<string | undefined>;
+  sendStagedFiles(idempotencyKey: string, promise: SendPromise): Promise<string | undefined>;
   onRemoveDraftAttachment(attachmentId: string): void;
   onRetryDraftAttachment(attachmentId: string): void;
   clearConversationUploads(conversationId: string): void;
@@ -76,7 +71,7 @@ const GATEWAY_FAILURE_STATUSES = [0, 502, 503, 504];
 // long as the API says and goes on, a bounded number of times.
 const RATE_LIMIT_WAITS = 5;
 const DRAFT_ATTACHMENT_POLL_MS = 1000;
-// A first message waits this long for its files; then their conversation opens with them.
+// A first message waits this long for its files; then the person decides whether to wait on.
 const DRAFT_ATTACHMENT_SETTLE_POLLS = 600;
 
 export function useDraftAttachmentController(
@@ -93,12 +88,12 @@ export function useDraftAttachmentController(
   // Files picked before the first message wait here: a conversation is made only when it is sent.
   // They and their upload belong to the draft of that new chat, until its message was taken:
   // another destination has its own, and the person finds these again with the text.
-  const stay = useWorkspaceStay();
   const {
     whole,
     filesNow,
     changeFiles: setStagedFiles,
-    changeUpload
+    changeUpload,
+    forgetUpload
   } = useWorkspaceDraftController();
   const stagedFiles = whole({ conversationId: undefined }).files;
   const ended = useRef(false);
@@ -108,15 +103,6 @@ export function useDraftAttachmentController(
       ended.current = true;
     };
   }, []);
-  // The start page is left for a conversation: a later start page makes its own, even where
-  // the message's submission was never acknowledged here.
-  useEffect(() => {
-    const { conversation, left } = filesNow().upload;
-    if (input.selectedConversationId && conversation && !left) changeUpload({ left: true });
-  }, [changeUpload, filesNow, input.selectedConversationId]);
-  // Removal settles after later renders, so it reads the uploads and callback of that moment.
-  const latest = useRef({ input, localUploadingAttachments });
-  latest.current = { input, localUploadingAttachments };
   const draftAttachmentsQuery = useQuery({
     queryKey: keys.draftAttachments(input.selectedConversationId),
     queryFn: () =>
@@ -264,82 +250,73 @@ export function useDraftAttachmentController(
     ]);
   }
 
-  function sendStagedFiles(idempotencyKey?: string): Promise<string | undefined> {
-    const sending =
-      filesNow().upload.send ??
-      uploadStagedFiles(idempotencyKey).finally(() => changeUpload({ send: undefined }));
+  function sendStagedFiles(
+    idempotencyKey: string,
+    promise: SendPromise
+  ): Promise<string | undefined> {
+    const { key, send } = filesNow().upload;
+    if (key === idempotencyKey && send) return send;
+    const sending = uploadStagedFiles(idempotencyKey, promise).finally(() => {
+      if (filesNow().upload.send === sending) changeUpload({ send: undefined });
+    });
     changeUpload({ send: sending });
     return sending;
   }
 
-  async function uploadStagedFiles(idempotencyKey?: string): Promise<string | undefined> {
-    const { files: staged, upload, startsPrivate } = filesNow();
-    const sameMessage = idempotencyKey !== undefined && upload.key === idempotencyKey;
-    const made =
-      upload.startsPrivate === startsPrivate && (!upload.left || sameMessage)
-        ? upload.conversation
-        : undefined;
-    if (staged.length === 0) {
-      // A failed send's conversation takes the message, also once its files were all taken out.
-      return made?.id;
-    }
-    // A refused file stays in the composer as failed, saying why where the API said.
-    const restage = (
-      uploaded: ReadonlyMap<string, string> = new Map(),
-      refused: ReadonlyMap<string, string | undefined> = new Map()
-    ) =>
+  async function uploadStagedFiles(key: string, promise: SendPromise): Promise<string | undefined> {
+    // Another message: what was made for the one before is not for it.
+    if (filesNow().upload.key !== key) dropUpload(key);
+    const { files: staged, upload } = filesNow();
+    if (staged.length === 0) return undefined;
+    /** Another message took this one's place in the draft meanwhile. */
+    const replaced = () => filesNow().upload.key !== key;
+    const show = (next: (file: StagedFile) => Partial<StagedFile>) => {
+      if (replaced()) return;
       setStagedFiles((current) =>
-        current.map(({ error: _error, ...file }) => {
-          const failed = refused.has(file.id);
-          const reason = refused.get(file.id);
-          return {
-            ...file,
-            status: failed ? "failed" : "staged",
-            ...(reason === undefined ? {} : { error: reason }),
-            uploadedAs: uploaded.get(file.id) ?? file.uploadedAs
-          };
-        })
+        current.map(({ error: _error, ...file }) => ({ ...file, status: "staged", ...next(file) }))
       );
-    // What an earlier send uploaded is in its conversation, not in one made now.
-    setStagedFiles((current) =>
-      current.map((file) => ({
-        ...file,
-        status: "uploading",
-        uploadedAs: made && file.uploadedAs
-      }))
-    );
-    const conversation =
-      made ??
-      (await input
+    };
+    /** Nothing goes out: text and files stay in the composer, the conversation made does not. */
+    const giveUp = async (
+      conversationId: string,
+      reason: string,
+      failed: ReadonlyMap<string, string | undefined> = new Map()
+    ) => {
+      show(({ id }) => {
+        const error = failed.get(id);
+        return failed.has(id)
+          ? { status: "failed", ...(error === undefined ? {} : { error }) }
+          : {};
+      });
+      if (!replaced()) forgetUpload();
+      await discardConversation(conversationId);
+      throw new Error(reason);
+    };
+
+    show(() => ({ status: "uploading" }));
+    let conversationId = upload.conversationId;
+    if (conversationId === undefined) {
+      const made = await input
         .createConversationForFiles(
-          staged.map((stagedFile) => stagedFile.file),
-          idempotencyKey
+          staged.map(({ file }) => file),
+          key,
+          promise
         )
         .catch((error: unknown) => {
-          restage();
+          show(() => ({}));
           throw error;
-        }));
-    // Read again after the wait: a conversation made before the open workspace was known, or
-    // while the person opened a conversation, takes only this message sent again.
-    // What the person opens after this stay is beside another draft.
-    const now = latest.current.input;
-    changeUpload({
-      conversation,
-      key: idempotencyKey,
-      startsPrivate,
-      left:
-        !stay.isOver() &&
-        (now.collaborationWorkspaceId !== input.collaborationWorkspaceId ||
-          now.selectedConversationId !== undefined)
-    });
-    const queryKey = keys.draftAttachments(conversation.id);
-    const waiting = staged.filter((stagedFile) => !made || stagedFile.uploadedAs === undefined);
+        });
+      conversationId = made.id;
+      if (!replaced()) changeUpload({ conversationId });
+    }
+    const params = { conversationId };
+    const waiting = staged.filter((file) => file.uploadedAs === undefined);
     const uploads = await Promise.allSettled(
       waiting.map(({ file }) =>
         uploadLimiter.current(() =>
           uploadFileWithRetry(file, (readFile) =>
             client.conversations.draft_attachments.upload({
-              params: { conversationId: conversation.id },
+              params,
               query: { agentName: input.agentName },
               file: readFile
             })
@@ -350,78 +327,73 @@ export function useDraftAttachmentController(
     const uploaded = new Map<string, string>();
     const refused = new Map<string, string | undefined>();
     let refusal: string | undefined;
-    uploads.forEach((upload, index) => {
-      const stagedFile = waiting[index];
-      if (!stagedFile) return;
-      if (upload.status === "fulfilled") {
-        uploaded.set(stagedFile.id, upload.value.attachment.id);
+    uploads.forEach((result, index) => {
+      const file = waiting[index];
+      if (!file) return;
+      if (result.status === "fulfilled") {
+        uploaded.set(file.id, result.value.attachment.id);
       } else {
-        refusal ??= uploadErrorMessage(upload.reason, stagedFile.filename, t);
-        refused.set(stagedFile.id, uploadFailureReason(upload.reason));
+        refusal ??= uploadErrorMessage(result.reason, file.filename, t);
+        refused.set(file.id, uploadFailureReason(result.reason));
       }
     });
-    if (refusal !== undefined) {
-      // A refused upload leaves nothing to retry in the conversation: the files stay here. A
-      // conversation that took none of them is discarded, so no row named after a refused file
-      // is left behind, and the next send makes a new one; one that took a file is kept for it.
-      if (
-        uploaded.size === 0 &&
-        (!made || staged.every((stagedFile) => stagedFile.uploadedAs === undefined))
-      ) {
-        await discardEmptyConversation(conversation.id);
-      }
-      restage(uploaded, refused);
-      throw new Error(refusal);
-    }
-    const attachments = await settledDraftAttachments(client, conversation.id, ended).catch(
-      (error: unknown) => {
-        restage(uploaded);
-        throw error;
-      }
-    );
-    queryClient.setQueryData(queryKey, attachments);
-    const blocked = getSendBlockedReason(attachments, []);
+    if (refusal !== undefined) return giveUp(conversationId, refusal, refused);
     // They stay in the draft until its message was taken, so a send that fails shows them.
-    restage(uploaded);
+    const attachments = await settledDraftAttachments(client, conversationId, ended).finally(() =>
+      show((file) => ({ uploadedAs: uploaded.get(file.id) ?? file.uploadedAs }))
+    );
+    queryClient.setQueryData(keys.draftAttachments(conversationId), attachments);
+    const blocked = getSendBlockedReason(attachments, []);
     if (blocked) {
-      // Its conversation opens over nothing the person does elsewhere: the next send from the
-      // draft opens it.
-      if (stay.isOver()) throw new Error(blocked);
-      // The files are the conversation's now: it opens, and they are retried or removed there.
-      letGoOf(conversation.id);
-      queryClient.invalidateQueries({ queryKey }).catch(() => undefined);
-      latest.current.input.showConversationForFiles(conversation);
-      throw new Error(blocked);
+      const failed = new Map<string, undefined>();
+      for (const { id, status } of attachments) {
+        if (status !== "failed" && status !== "unsupported") continue;
+        const file = filesNow().files.find(({ uploadedAs }) => uploadedAs === id);
+        if (file) failed.set(file.id, undefined);
+      }
+      // Still processed after the longest wait: the same message goes on waiting when sent again.
+      if (hasProcessingDraftAttachments(attachments) && failed.size === 0) throw new Error(blocked);
+      return giveUp(conversationId, blocked, failed);
     }
-    return conversation.id;
+    // Directly before the run starts: the conversation as it is by now, and the draft as well.
+    const { conversation } = await client.conversations.thread.get({ params });
+    const draft = filesNow();
+    const shown = new Set(draft.files.flatMap(({ uploadedAs }) => uploadedAs ?? []));
+    if (
+      replaced() ||
+      (draft.startsPrivate && !promise.onlyMe) ||
+      !keepsPromise(promise, conversation, { shown, attached: attachments })
+    ) {
+      return giveUp(conversationId, t("sendNotAsShown"));
+    }
+    return conversationId;
+  }
+
+  /** The next send, of the message `key` where it is known, uploads the files anew. */
+  function dropUpload(key?: string) {
+    const { conversationId, send } = filesNow().upload;
+    forgetUpload(key);
+    // A send still on its way finds that it was replaced, and discards what it made itself.
+    if (conversationId && !send) discardConversation(conversationId).catch(() => undefined);
   }
 
   /**
-   * The conversation and what was uploaded to it are no part of the draft any more: its next
-   * message makes a conversation of its own, with what was picked since.
+   * Deletes a conversation made for files whose message was not sent to it, with the files. The
+   * instance keeps one that holds a message, whose files are drafts no more.
    */
-  function letGoOf(conversationId: string) {
-    if (filesNow().upload.conversation?.id !== conversationId) return;
-    changeUpload({ conversation: undefined, key: undefined, left: false });
-    setStagedFiles((current) => current.filter((file) => file.uploadedAs === undefined));
-  }
-
-  /**
-   * Deletes a conversation made for files none of which it took. The instance deletes it only
-   * while it holds no message and no file of the person's, and keeps it otherwise.
-   */
-  async function discardEmptyConversation(conversationId: string): Promise<void> {
-    letGoOf(conversationId);
-    await client.conversations
-      .delete({ params: { conversationId }, query: { discardEmpty: "true" } })
-      .then(
-        () =>
-          queryClient.invalidateQueries({
-            queryKey: keys.conversationsScope()
-          }),
-        // Not empty after all, or not reached: the refusal of the file is what the person reads.
-        () => undefined
-      );
+  async function discardConversation(conversationId: string): Promise<void> {
+    const params = { conversationId };
+    try {
+      const { draft_attachments: drafts } = client.conversations;
+      const left = await listAll((paging) => drafts.list({ params, query: paging }));
+      for (const { id } of left) {
+        await drafts.delete({ params: { conversationId, attachmentId: id } });
+      }
+      await client.conversations.delete({ params, query: { discardEmpty: "true" } });
+      await queryClient.invalidateQueries({ queryKey: keys.conversationsScope() });
+    } catch {
+      // Not empty after all, or not reached: the person reads why nothing was sent.
+    }
   }
 
   async function startUpload(
@@ -498,17 +470,12 @@ export function useDraftAttachmentController(
       return;
     }
     if (!conversationId) {
-      const uploadedAs = stagedFiles.find((file) => file.id === attachmentId)?.uploadedAs;
-      const madeFor = filesNow().upload.conversation;
+      const { files, upload } = filesNow();
+      const uploaded = files.some((file) => file.id === attachmentId && file.uploadedAs);
       setStagedFiles((current) => withoutDraftAttachment(current, attachmentId));
-      // A file a failed send already uploaded leaves the conversation made for it as well.
-      if (uploadedAs && madeFor) {
-        client.conversations.draft_attachments
-          .delete({ params: { conversationId: madeFor.id, attachmentId: uploadedAs } })
-          .catch((error: unknown) =>
-            input.onError(error instanceof ApiError ? error.message : "Remove failed")
-          );
-      }
+      // It is in the conversation made for the message, which so is not this message's any
+      // more. A send on its way finds the file gone, and sends nothing.
+      if (uploaded && !upload.send) dropUpload();
       return;
     }
     const queryKey = keys.draftAttachments(conversationId);
@@ -525,12 +492,6 @@ export function useDraftAttachmentController(
         void queryClient.invalidateQueries({
           queryKey: keys.conversationsScope()
         });
-        const uploading = latest.current.localUploadingAttachments.some(
-          (attachment) => attachment.conversationId === conversationId
-        );
-        if (remaining.length === 0 && !uploading) {
-          latest.current.input.onDraftAttachmentsEmptied?.(conversationId);
-        }
       })
       .catch((error) => input.onError(error instanceof ApiError ? error.message : "Remove failed"));
   }
@@ -568,8 +529,11 @@ export function useDraftAttachmentController(
   }
 
   function clearConversationUploads(conversationId: string) {
-    // Called once the conversation's message was submitted: the start page lets it go.
-    letGoOf(conversationId);
+    // Called once the conversation's message was submitted: the files that went are no draft.
+    if (filesNow().upload.conversationId === conversationId) {
+      changeUpload({ key: undefined, conversationId: undefined });
+      setStagedFiles((current) => current.filter((file) => file.uploadedAs === undefined));
+    }
     setLocalUploadingAttachments((currentAttachments) =>
       currentAttachments.filter((attachment) => attachment.conversationId !== conversationId)
     );

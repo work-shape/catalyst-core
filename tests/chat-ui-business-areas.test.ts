@@ -135,6 +135,8 @@ async function mountShell(
     files?: boolean;
     /** Chats can be started in a project. */
     projects?: boolean;
+    /** The team reads a new chat of its workspace; else it is the person's alone. */
+    teamReads?: boolean;
     /** Answers the requests with a body the shell makes. */
     post?: (body: Sent) => Promise<unknown>;
     /** The one conversation the instance has. */
@@ -145,8 +147,8 @@ async function mountShell(
     chatsAbout?: (recordId: string) => ConversationThreadSnapshot["conversation"][];
   } & Partial<ChatShellProps>
 ) {
-  const { orders, embedded, builds, files, projects, post, thread, chatsAbout, answer, ...props } =
-    input;
+  const { orders, embedded, builds, files, projects, teamReads, ...rest } = input;
+  const { post, thread, chatsAbout, answer, ...props } = rest;
   const config = safeConfig(orders);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const requested: string[] = [];
@@ -168,7 +170,10 @@ async function mountShell(
       {
         items: [
           personalWorkspace(),
-          sharedWorkspace({ name: "Team", defaultConversationVisibility: "private" })
+          sharedWorkspace({
+            name: "Team",
+            defaultConversationVisibility: teamReads ? "workspace" : "private"
+          })
         ]
       }
     ],
@@ -395,9 +400,12 @@ describe("a chat of one workspace", () => {
       )
     );
     expect(composer().value).toBe("");
+    expect(text()).not.toContain("Private: only you see this conversation.");
+    // This workspace starts its chats private: the message says so as well, as it is shown.
+    expect(text()).toContain("New conversations in this workspace are private to you.");
     await type("Something else");
     await send();
-    expect(sent.map(({ conversation }) => conversation.visibility)).toEqual([undefined]);
+    expect(sent.map(({ conversation }) => conversation.visibility)).toEqual(["private"]);
   });
 
   it("asks for nobody's own Connections while their Module is off", async () => {
@@ -890,6 +898,10 @@ describe("a chat of one workspace", () => {
               : { items: [attachment] }
           );
         }
+        if (pathname.endsWith("/conv_7/thread")) {
+          const { thread } = startedRun();
+          return Response.json({ ...thread, conversation: aboutDelivery("7"), messages: [] });
+        }
         if (request.method !== "POST") return undefined;
         const { idempotencyKey }: Sent = await request.json();
         if (pathname.endsWith("/conversations")) return Response.json(aboutDelivery("7"));
@@ -923,10 +935,37 @@ describe("a chat of one workspace", () => {
 
   /**
    * A shell with a project the team reads. The instance makes conversations and takes files, but
-   * starts no run; `made` says which conversation each request made or used.
+   * starts no run; `made` says which conversation each request made or used, and `readers` who
+   * reads each.
    */
-  async function mountWithProject(start: string) {
+  async function mountWithProject(
+    start: string,
+    options: {
+      teamReads?: boolean;
+      thread?: ConversationThreadSnapshot;
+      projectHeld?: Promise<void>;
+      /** Processing fails for the files whose upload waits for this. */
+      uploadFails?: Promise<void>;
+      /** Draft attachments of a conversation that is there from the start. */
+      drafts?: Record<string, string>;
+    } = {}
+  ) {
     const made: string[] = [];
+    const readers = new Map<string, "private" | "workspace">();
+    const attachmentIn = (id: string, filename: string, status = "ready") => ({
+      id: `att_${id}_${filename}`,
+      conversationId: id,
+      filename,
+      fileId: `file_${filename}`,
+      mimeType: "application/pdf",
+      byteSize: 7,
+      status,
+      artifactRefs: {},
+      processingMetadata: {},
+      warnings: [],
+      createdAt: startedRun().conversation.createdAt,
+      updatedAt: startedRun().conversation.createdAt
+    });
     const project = {
       id: "project_1",
       name: "launch-1",
@@ -937,14 +976,24 @@ describe("a chat of one workspace", () => {
       createdAt: startedRun().conversation.createdAt,
       updatedAt: startedRun().conversation.createdAt
     };
-    const held = new Map<string, unknown[]>();
-    let conversations = 0;
+    const held = new Map<string, { id: string }[]>(
+      Object.entries(options.drafts ?? {}).map(([id, name]) => [id, [attachmentIn(id, name)]])
+    );
+    const conversations = new Map<string, StartConversationRunResponse["conversation"]>();
     const shell = await mountShell(start, {
+      areas,
+      orders: true,
+      builds: true,
       files: true,
       projects: true,
+      teamReads: options.teamReads ?? false,
+      ...(options.thread ? { thread: options.thread } : {}),
       answer: async (request) => {
         const { pathname } = new URL(request.url);
-        if (pathname.endsWith("/projects/launch-1")) return Response.json(project);
+        if (pathname.endsWith("/projects/launch-1")) {
+          await options.projectHeld;
+          return Response.json(project);
+        }
         if (pathname.endsWith("/project-settings/project_1/setup")) {
           return Response.json({
             skills: [],
@@ -955,49 +1004,60 @@ describe("a chat of one workspace", () => {
         }
         const id = pathname.split("/")[4] ?? "";
         if (pathname.endsWith("/draft-attachments")) {
-          const files = held.get(id) ?? [];
-          if (request.method !== "POST") return Response.json({ items: files });
+          if (request.method !== "POST") return Response.json({ items: held.get(id) ?? [] });
           const file = (await request.formData()).get("file");
           const filename = file instanceof File ? file.name : "";
           made.push(`${filename} to ${id}`);
-          const attachment = {
-            id: `att_${id}_${filename}`,
-            conversationId: id,
-            filename,
-            fileId: `file_${filename}`,
-            mimeType: "application/pdf",
-            byteSize: 7,
-            status: "ready",
-            artifactRefs: {},
-            processingMetadata: {},
-            warnings: [],
-            createdAt: project.createdAt,
-            updatedAt: project.createdAt
-          };
-          held.set(id, [...files, attachment]);
+          await options.uploadFails;
+          const attachment = attachmentIn(id, filename, options.uploadFails ? "failed" : "ready");
+          held.set(id, [...(held.get(id) ?? []), attachment]);
           return Response.json({
             attachment,
             attachments: held.get(id),
             outcome: "created"
           });
         }
+        const known = conversations.get(id);
+        if (known && pathname.endsWith("/thread")) {
+          const { thread } = startedRun();
+          return Response.json({ ...thread, conversation: known, messages: [] });
+        }
+        if (request.method === "DELETE" && pathname.includes("/draft-attachments/")) {
+          const attachmentId = decodeURIComponent(pathname.split("/").at(-1) ?? "");
+          const files = held.get(id) ?? [];
+          // The answer takes its time, as over a slow line, and so does the removal.
+          await new Promise((settled) => setTimeout(settled, 100));
+          held.set(
+            id,
+            files.filter((file) => file.id !== attachmentId)
+          );
+          return Response.json(attachmentIn(id, "Removed.pdf"));
+        }
         if (request.method !== "POST") return undefined;
         if (pathname.endsWith("/conversations")) {
-          const { projectId }: { projectId?: string } = await request.json();
-          conversations += 1;
+          const { projectId, visibility }: { projectId?: string; visibility?: "private" } =
+            await request.json();
+          const theirs = projectId || options.teamReads ? ("workspace" as const) : "private";
           const conversation = {
             ...startedRun().conversation,
-            id: `${projectId ? "project" : "ordinary"}_${conversations}`,
+            id: `${projectId ? "project" : "ordinary"}_${conversations.size + 1}`,
             collaborationWorkspaceId: project.collaborationWorkspaceId,
-            ...(projectId ? { projectId, visibility: "workspace" } : {})
+            visibility: visibility ?? theirs,
+            ...(projectId ? { projectId } : {})
           };
+          conversations.set(conversation.id, conversation);
+          readers.set(conversation.id, conversation.visibility);
           return Response.json(conversation);
         }
         made.push(`message to ${id === "runs" ? "a new one" : id}`);
+        if (id === "runs") {
+          const { conversation }: Sent = await request.json();
+          readers.set("a new one", conversation.visibility === "private" ? "private" : "workspace");
+        }
         return Response.json({ error: { code: "INTERNAL", message: "No run" } }, { status: 500 });
       }
     });
-    return { ...shell, made };
+    return { ...shell, made, readers };
   }
   const launch = `${team}/p/launch-1`;
   /** On a project's page a drop goes into the project; the composer's own control does not. */
@@ -1061,6 +1121,135 @@ describe("a chat of one workspace", () => {
     await goTo(team);
     await composerHolds("For me");
     expect(text()).toContain("Private.pdf");
+  });
+
+  // A message goes where the composer showed it going, to the readers it showed, with the files
+  // it showed, or not at all.
+  const removeFile = (name: string) =>
+    click(
+      [...document.querySelectorAll('button[aria-label^="Remove attachment"]')].find((button) =>
+        button.parentElement?.textContent?.includes(name)
+      )
+    );
+  const pressEnter = () =>
+    act(async () =>
+      composer().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+      )
+    );
+  const teamConversation = () => ({
+    ...startedRun().conversation,
+    id: "conv_team",
+    collaborationWorkspaceId: sharedWorkspace({}).id
+  });
+
+  it("sends nothing from a project whose readers are not known yet, also not later", async () => {
+    let load: () => void = () => undefined;
+    const { made } = await mountWithProject(launch, {
+      projectHeld: new Promise((resolve) => (load = resolve))
+    });
+    await type("Is this for everyone?");
+    expect(text()).not.toContain("private to you");
+    await pressEnter();
+    await act(async () => {
+      load();
+      await new Promise((settled) => setTimeout(settled, 150));
+    });
+    expect(made).toEqual([]);
+    await composerHolds("Is this for everyone?");
+    await send();
+    await until(() => expect(made).toEqual(["message to a new one"]));
+  });
+
+  it("keeps a private text out of the shared chat an earlier send still makes", async () => {
+    let fail: () => void = () => undefined;
+    const { goTo, made, readers, visited } = await mountWithProject(team, {
+      teamReads: true,
+      thread: refusedBuild(teamConversation()),
+      uploadFails: new Promise((resolve) => (fail = resolve))
+    });
+    await type("For the team");
+    await pickFile("Scan.pdf");
+    await send();
+    await until(() => expect(made).toEqual(["Scan.pdf to ordinary_1"]));
+    await goTo(`${team}/c/conv_team`);
+    await until(() => expect(text()).toContain("Continue privately"));
+    await click(
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue privately")
+    );
+    await type("For me alone");
+    await act(async () => fail());
+    await until(() => expect(text()).toContain("Upload failed"));
+    expect(composer().value).toBe("For me alone");
+    expect(visited.at(-1)).toBe(team);
+    await removeFile("Scan.pdf");
+    await send();
+    await until(() => expect(made).toHaveLength(2));
+    expect(made[1]).toBe("message to a new one");
+    expect([...readers]).toEqual([
+      ["ordinary_1", "workspace"],
+      ["a new one", "private"]
+    ]);
+  });
+
+  it("keeps the private choice of a draft that holds only a file, over a New chat", async () => {
+    const { goTo, made, readers } = await mountWithProject(`${team}/c/conv_team`, {
+      teamReads: true,
+      thread: refusedBuild(teamConversation())
+    });
+    await until(() => expect(text()).toContain("Continue privately"));
+    await click(
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue privately")
+    );
+    await type("");
+    await pickFile("Private.pdf");
+    await goTo(home);
+    await goTo(team);
+    await click(railRow("New chat"));
+    expect(text()).toContain("Private.pdf");
+    expect(text()).toContain("Private: only you see this conversation.");
+    await type("Read this");
+    await send();
+    await until(() => expect(made).toHaveLength(2));
+    expect(made).toEqual(["Private.pdf to ordinary_1", "message to ordinary_1"]);
+    expect(readers.get("ordinary_1")).toBe("private");
+  });
+
+  it("keeps a text in its private chat when that chat loses its last file", async () => {
+    const thread = refusedBuild(teamConversation());
+    const { made, visited } = await mountWithProject(`${team}/c/conv_team`, {
+      teamReads: true,
+      thread: {
+        conversation: { ...thread.conversation, visibility: "private" },
+        messages: [],
+        userState: thread.userState,
+        serverTime: thread.serverTime
+      },
+      drafts: { conv_team: "Private.pdf" }
+    });
+    await until(() => expect(text()).toContain("Private.pdf"));
+    await type("For me alone");
+    await removeFile("Private.pdf");
+    await until(() => expect(text()).not.toContain("Private.pdf"));
+    await later();
+    expect(visited).toEqual([]);
+    expect(composer().value).toBe("For me alone");
+    await send();
+    await until(() => expect(made).toEqual(["message to conv_team"]));
+  });
+
+  it("sends no file that was removed after a failed send, however soon it goes again", async () => {
+    const { made } = await mountWithProject(team);
+    await type("Read these");
+    await pickFile("Wrong.pdf");
+    await pickFile("Right.pdf");
+    await send();
+    await until(() => expect(made).toHaveLength(3));
+    expect(made[2]).toBe("message to ordinary_1");
+    await removeFile("Wrong.pdf");
+    await send();
+    await until(() => expect(made).toHaveLength(5));
+    expect(made.slice(3)).toEqual(["Right.pdf to ordinary_2", "message to ordinary_2"]);
   });
 
   it("no longer names its record once an answer leaves it out", async () => {

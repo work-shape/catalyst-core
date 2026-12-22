@@ -4,7 +4,8 @@ import { createTranslationContext } from "../../shared/i18n";
 
 /**
  * A first message needs a workspace so the page can open the conversation it creates. Only the
- * wait for that workspace is a loading block; attachments and a failed load refuse the send.
+ * wait for that workspace is a loading block; attachments and a failed load refuse the send, and
+ * so does a project whose readers are not known yet: nobody could say to whom the send goes.
  */
 export function workspaceSendBlock(input: {
   attachmentBlockedReason: string | undefined;
@@ -36,12 +37,11 @@ export function workspaceSendBlock(input: {
     return { reason: input.usageLimitReason, loading: false };
   }
   if (input.projectUnread !== undefined && !input.selectedConversationId) {
-    const failed = input.projectUnread === "failed";
     return {
       reason: createTranslationContext(input.locale).t(
-        failed ? "projects.loadFailed" : "projects.loading"
+        input.projectUnread === "failed" ? "projects.loadFailed" : "projects.loading"
       ),
-      loading: !failed
+      loading: false
     };
   }
   if (

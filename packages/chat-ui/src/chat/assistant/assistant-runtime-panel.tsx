@@ -58,6 +58,7 @@ import {
   type SendRefusal
 } from "./send-block";
 import { QueuedSendBridge } from "./queued-send-bridge";
+import { promisedConversation } from "./send-promise";
 
 export function AssistantRuntimePanel({ chat }: { chat: SelectedChatModel }) {
   const stay = useWorkspaceStay();
@@ -193,9 +194,7 @@ function AssistantRuntimePane({
     streamError: onStreamError,
     cancelSelectedRun: onCancelRun,
     continuePrivately,
-    startsPrivate,
-    startRecord,
-    startProjectId,
+    sendPromise,
     followUpSource
   } = chat;
   const { t } = useTranslation();
@@ -260,8 +259,8 @@ function AssistantRuntimePane({
     [draftAttachments, localUploadingAttachments]
   );
   const queueSend = useCallback(
-    (text: string) => setQueuedSend({ text, collaborationWorkspaceId, attachmentsKey }),
-    [attachmentsKey, collaborationWorkspaceId]
+    (text: string) => setQueuedSend({ text, promise: sendPromise, attachmentsKey }),
+    [attachmentsKey, sendPromise]
   );
   const settleQueuedSend = useCallback(() => setQueuedSend(undefined), []);
   const visibleNotice = visibleSendRefusal(rootSubmitError, attachmentsKey) ?? notice;
@@ -316,33 +315,28 @@ function AssistantRuntimePane({
 
       setRootSubmitPendingIfActive(true);
       setRootSubmitError(undefined);
-      const startVisibility = startProjectId || !startsPrivate ? undefined : "private";
+      const { recordRef, ...conversation } = promisedConversation(sendPromise);
       // One key per draft: a repeated send of it answers with the conversation the first made.
       const idempotencyKey = firstMessageKey({
-        collaborationWorkspaceId,
-        projectId: startProjectId,
-        visibility: startVisibility,
+        ...conversation,
         text: trimmedText,
         attachmentsKey
       });
       // Files waiting in the composer go to the conversation made for them as the message is sent.
-      void sendStagedFiles(idempotencyKey)
+      void sendStagedFiles(idempotencyKey, sendPromise)
         .then((conversationId) =>
           startProductConversationRun({
             agentName: selectedAgentName,
             modelBindingId: selectedModelBindingId,
             reasoningEffort: requestedReasoningEffort,
             client,
-            collaborationWorkspaceId,
             conversationId,
             idempotencyKey,
             locale,
             text: trimmedText,
             ...(acceptsGuardrailWarnings(trimmedText) ? { acceptGuardrailWarnings: true } : {}),
-            // A chat started in a project takes the project's audience.
-            ...(startProjectId ? { projectId: startProjectId } : {}),
-            ...(startVisibility ? { visibility: startVisibility } : {}),
-            ...(startRecord ? { recordRef: startRecord } : {})
+            ...conversation,
+            ...(recordRef ? { recordRef } : {})
           })
         )
         .then((response) => {
@@ -389,7 +383,6 @@ function AssistantRuntimePane({
       attachmentsKey,
       chatInputRefused,
       client,
-      collaborationWorkspaceId,
       firstMessageAnswered,
       firstMessageKey,
       holdsLocalFiles,
@@ -401,12 +394,10 @@ function AssistantRuntimePane({
       selectedModelBindingId,
       selectedConversationId,
       sendDisabledReason,
+      sendPromise,
       sendStagedFiles,
       setRootSubmitPendingIfActive,
       startComposerRef,
-      startProjectId,
-      startRecord,
-      startsPrivate,
       t
     ]
   );
@@ -636,7 +627,7 @@ function AssistantRuntimePane({
                 queuedSend={queuedSend}
                 sendBlock={sendBlock}
                 attachmentsKey={attachmentsKey}
-                collaborationWorkspaceId={collaborationWorkspaceId}
+                promise={sendPromise}
                 onSettled={settleQueuedSend}
                 onSubmitMessage={selectedConversationId ? undefined : submitRootDraftMessage}
               />

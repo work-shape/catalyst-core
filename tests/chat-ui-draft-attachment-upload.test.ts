@@ -11,7 +11,6 @@ import {
   draftAttachmentPolling,
   uploadErrorMessage,
   uploadFileWithRetry,
-  isAbandonedDraftConversation,
   terminalRunNotice
 } from "./support/chat-ui";
 import { createTranslationContext } from "./support/chat-ui/shared";
@@ -117,29 +116,12 @@ describe("draft attachment upload", () => {
   });
 });
 
-describe("abandoned draft conversation", () => {
-  const emptied = {
-    conversationId: "conv_draft",
-    selectedConversationId: "conv_draft",
-    messagesLoaded: true,
-    messageCount: 0,
-    running: false
-  };
-
+describe("a conversation of attached files", () => {
   it("names a conversation of attached files in the person's language until the title job does", () => {
     // ACCEPT-1c C8: a German conversation started with files was called "2 attached files".
     const two = [file(), file()];
     expect(attachedFilesTitle(two, "de")).toBe("2 angehängte Dateien");
     expect(attachedFilesTitle([file()], "de")).toBe("Perso.pdf");
-  });
-
-  it("returns to the start page only when the open conversation holds nothing", () => {
-    expect(isAbandonedDraftConversation(emptied)).toBe(true);
-    expect(isAbandonedDraftConversation({ ...emptied, messageCount: 2 })).toBe(false);
-    expect(isAbandonedDraftConversation({ ...emptied, running: true })).toBe(false);
-    expect(isAbandonedDraftConversation({ ...emptied, selectedConversationId: "conv_other" })).toBe(
-      false
-    );
   });
 });
 

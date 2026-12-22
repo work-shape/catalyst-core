@@ -99,25 +99,6 @@ export function isOwnChat(input: {
 }
 
 /**
- * Whether the conversation on screen holds nothing the user would lose: it is the selected one,
- * its thread is loaded and empty, and no run is underway.
- */
-export function isAbandonedDraftConversation(input: {
-  conversationId: string;
-  selectedConversationId: string | undefined;
-  messagesLoaded: boolean;
-  messageCount: number;
-  running: boolean;
-}): boolean {
-  return (
-    input.conversationId === input.selectedConversationId &&
-    input.messagesLoaded &&
-    input.messageCount === 0 &&
-    !input.running
-  );
-}
-
-/**
  * The agent a new run would use: the conversation's pick while this workspace offers
  * it, otherwise the workspace default. Derived rather than stored, so switching
  * to a workspace without the picked agent never renders an unavailable one.

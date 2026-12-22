@@ -39,6 +39,7 @@ import { inboxPlaces } from "../inbox/inbox-places";
 import { workflowsRowShown } from "../../studio/workflows/workflow-model";
 import { startApprovalRevision } from "../approvals/approval-revision-host";
 import { resolveContextUsage } from "../assistant/context-usage";
+import type { SendPromise } from "../assistant/send-promise";
 import { useAgentOpens } from "../conversation/use-agent-opens";
 import { inboxRailEntry } from "../inbox/inbox-model";
 import { useToolDisplayPanel } from "../tools/tool-display-panel";
@@ -95,7 +96,6 @@ export {
   activeAgentNameFor,
   composerAgentFor,
   conversationAgentPickFor,
-  isAbandonedDraftConversation,
   isOwnChat,
   terminalRunNotice,
   withRunUnderway,
@@ -247,17 +247,11 @@ export function useWorkspaceChatModel({
   );
   const recordChats = useRecordChats({ dock, areas: openAreas, enabled: isAuthenticated });
   const activeDraft = useWorkspaceDraft(selectedConversationId);
-  const { moveDraft } = draftController;
-  const keepUnreadableDraft = useCallback(
-    (conversationId: string) =>
-      moveDraft({ fromConversationId: conversationId, toConversationId: undefined }),
-    [moveDraft]
-  );
   useUnreadableDockConversation({
     dock,
     docked,
     error: routeState.dockPageKnown ? threadQuery.error : undefined,
-    keepDraft: keepUnreadableDraft
+    keepDraft: draftController.moveToNewChat
   });
   // A chat read from outside its workspace offers the agents its offer names (CHAT-SHARE-6).
   const outsideChat =
@@ -272,6 +266,37 @@ export function useWorkspaceChatModel({
   // A chat about a record is always the person's alone.
   const startsPrivate =
     stay.record !== undefined || draftController.startsPrivate({ conversationId: undefined });
+  const newConversationPrivate = newConversationPrivacy({
+    conversationOpen: selectedConversationId !== undefined,
+    projectStart: route.kind === "project",
+    startsPrivate,
+    workspace: collaborationWorkspace.activeCollaborationWorkspace
+  });
+  const personal = collaborationWorkspace.activeCollaborationWorkspace?.kind === "personal";
+  // In a Personal Workspace nobody else reads a project's chats, and none is marked private.
+  const onlyMe =
+    newConversationPrivate !== undefined ||
+    (!personal && projectStart.project?.audience === "private");
+  const sendPromise = useMemo<SendPromise>(
+    () =>
+      selectedConversationId === undefined
+        ? {
+            collaborationWorkspaceId: activeCollaborationWorkspaceId,
+            personal,
+            projectId: startProjectId,
+            recordRef: stay.record,
+            onlyMe
+          }
+        : { conversationId: selectedConversationId },
+    [
+      activeCollaborationWorkspaceId,
+      onlyMe,
+      personal,
+      selectedConversationId,
+      startProjectId,
+      stay.record
+    ]
+  );
   const workspaceCache = useWorkspaceCacheActions({
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     collaborationWorkspacesAvailable
@@ -398,11 +423,9 @@ export function useWorkspaceChatModel({
     showCreatedConversation,
     goToActiveCollaborationWorkspaceChat,
     createConversationForFiles,
-    showConversationForFiles,
     startConversationAbout,
     startPrivateConversationWith,
     continuePrivatelyWith,
-    returnToStartPageAfterDraftEmptied,
     startNewConversation,
     startDockedChat,
     selectConversation,
@@ -424,19 +447,12 @@ export function useWorkspaceChatModel({
       threadQuery.data !== undefined && threadQuery.data.conversation.id === selectedConversationId
         ? {
             subject: threadQuery.data.conversation.subject,
-            record: loadedRecord,
-            projectId: threadQuery.data.conversation.projectId,
             collaborationWorkspaceId: threadQuery.data.conversation.collaborationWorkspaceId
           }
         : undefined,
     activeCollaborationWorkspaceId,
     personalCollaborationWorkspaceId: collaborationWorkspace.personalCollaborationWorkspaceId,
-    messagesLoaded,
-    messages,
-    selectedConversationRunning,
-    setNotice,
-    startsPrivate,
-    startProjectId
+    setNotice
   });
 
   // Try on an agent's page sends to the agent under construction, whatever was picked elsewhere.
@@ -466,8 +482,6 @@ export function useWorkspaceChatModel({
     isAuthenticated,
     waits: docked && dock.placeUnknown,
     createConversationForFiles,
-    showConversationForFiles,
-    onDraftAttachmentsEmptied: returnToStartPageAfterDraftEmptied,
     onError: setNotice
   });
   const supportedLocales =
@@ -845,12 +859,7 @@ export function useWorkspaceChatModel({
       collaborationWorkspaceId: activeCollaborationWorkspaceId,
       usageNote: usageLimitReason === undefined ? usageNote : undefined,
       ...(usageLimitReason === undefined ? {} : { usageLimit: usageLimitReason }),
-      newConversationPrivate: newConversationPrivacy({
-        conversationOpen: selectedConversationId !== undefined,
-        projectStart: startProjectId !== undefined,
-        startsPrivate,
-        workspace: collaborationWorkspace.activeCollaborationWorkspace
-      }),
+      newConversationPrivate,
       selectedConversationId,
       selectedConversationRetainedUntil: selectedThread?.conversation.retainedUntil,
       selectedConversationSubject: selectedThread?.conversation.subject,
@@ -925,7 +934,11 @@ export function useWorkspaceChatModel({
         loading: collaborationWorkspace.loading,
         loadFailed: collaborationWorkspace.loadFailed,
         workspacesListed: collaborationWorkspace.collaborationWorkspaces.length > 0,
-        projectUnread: projectStart.unread,
+        // Also before the instance says whether it has projects at all.
+        projectUnread:
+          route.kind === "project" && startProjectId === undefined
+            ? (projectStart.unread ?? "loading")
+            : undefined,
         locale: activeLocale,
         usageLimitReason,
         noModelForPersonalData: picks.noModelAllowed
@@ -968,9 +981,7 @@ export function useWorkspaceChatModel({
             }
           }
         : {}),
-      startsPrivate,
-      ...(stay.record === undefined ? {} : { startRecord: stay.record }),
-      ...(startProjectId === undefined ? {} : { startProjectId }),
+      sendPromise,
       ...(readerNote === undefined ? {} : { readerNote })
     },
     controlPlane,

@@ -19,8 +19,6 @@ export function useChatAttachments({
   isAuthenticated,
   waits,
   createConversationForFiles,
-  showConversationForFiles,
-  onDraftAttachmentsEmptied,
   onError
 }: {
   config: SafeConfig | undefined;
@@ -34,8 +32,6 @@ export function useChatAttachments({
   /** Nobody knows yet whether the open conversation stays here: until then it takes no file. */
   waits: boolean;
   createConversationForFiles: DraftAttachmentInput["createConversationForFiles"];
-  showConversationForFiles: DraftAttachmentInput["showConversationForFiles"];
-  onDraftAttachmentsEmptied: DraftAttachmentInput["onDraftAttachmentsEmptied"];
   onError: (message: string | undefined) => void;
 }) {
   const offered = config?.features.attachments.enabled ?? false;
@@ -50,8 +46,6 @@ export function useChatAttachments({
     collaborationWorkspaceId,
     isAuthenticated,
     createConversationForFiles,
-    showConversationForFiles,
-    onDraftAttachmentsEmptied,
     onError
   });
   const fileDropzone = useChatFileDropzone({

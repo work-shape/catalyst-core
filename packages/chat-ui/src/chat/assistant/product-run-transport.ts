@@ -300,12 +300,9 @@ export function firstMessageToSend(
     draft.text.trim()
   ]);
   const files = draft.attachmentsKey ?? "";
-  // The files of a draft leave the composer once its send has taken them into the
-  // conversation: a repeat without them is still the same draft.
-  const sameFiles = files === sent?.files || files === "";
   const reusable =
     sent?.message === message &&
-    sameFiles &&
+    sent.files === files &&
     (sent.answeredAt === undefined || now() - sent.answeredAt < ANSWERED_DRAFT_REUSE_MS);
   return reusable ? sent : { message, files, key: createKey() };
 }

@@ -16,7 +16,7 @@ import type { ThemeInputs } from "@work-shape/catalyst-ui/theme";
 import type { InstanceTimeZone } from "@work-shape/catalyst-workflow-ui/internal";
 import { type ControlPlaneModel } from "../../admin/control-plane/control-plane-model";
 import { type CollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
-import type { AreaRecord, AreaRegistry } from "@work-shape/catalyst-frame";
+import type { AreaRegistry } from "@work-shape/catalyst-frame";
 import type { ChatShellAdministration } from "../../shared/page-definition";
 import type { ResolvedThemeMode, ThemeModePreference } from "../../shared/theme";
 import type { WorkspaceRoute } from "../../shared/workspace-route";
@@ -28,6 +28,7 @@ import type { NewConversationDraft } from "../assistant/product-run-transport";
 import { type ApprovalRevisionHost } from "../approvals/approval-revision-host";
 import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
 import type { SendBlock } from "../assistant/send-block";
+import type { SendPromise } from "../assistant/send-promise";
 import { type ConversationControllerState } from "../conversation/conversation-controller-state";
 import { type AgentOpens } from "../conversation/use-agent-opens";
 import type { ChatFileDropzoneController } from "../files/chat-file-dropzone";
@@ -406,7 +407,7 @@ export interface SelectedChatModel {
   changeDraft(value: string): void;
   selectFiles(files: File[]): void;
   /** Uploads the files a new conversation's first message carries; answers that conversation. */
-  sendStagedFiles(idempotencyKey?: string): Promise<string | undefined>;
+  sendStagedFiles(idempotencyKey: string, promise: SendPromise): Promise<string | undefined>;
   removeDraftAttachment(attachmentId: string): void;
   retryDraftAttachment(attachmentId: string): void;
   conversationStarted(conversationId: string): void;
@@ -425,12 +426,8 @@ export interface SelectedChatModel {
    * outside the workspace.
    */
   startPrivateChat?(agentName: string | undefined): void;
-  /** The first message on the start page makes a private conversation: "Continue privately". */
-  startsPrivate?: boolean;
-  /** The record the conversation of the first message is about. */
-  startRecord?: AreaRecord;
-  /** The project the start page's first message starts its chat in, on the project's page. */
-  startProjectId?: string;
+  /** What the composer shows of where the message goes and who reads it. */
+  sendPromise: SendPromise;
   /**
    * The line above the composer of a chat read from outside its workspace (CHAT-SHARE-6): the
    * agent the reader's turns use instead of the chat's, or, where `blocksSend`, that no agent is

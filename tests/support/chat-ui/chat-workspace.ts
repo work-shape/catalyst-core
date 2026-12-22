@@ -11,7 +11,10 @@ export {
   useStayIn,
   WorkspaceStayContext
 } from "../../../packages/chat-ui/src/chat/workspace/workspace-stay";
-export { WorkspaceDraftsProvider } from "../../../packages/chat-ui/src/chat/workspace/workspace-drafts";
+export {
+  useWorkspaceDraft,
+  WorkspaceDraftsProvider
+} from "../../../packages/chat-ui/src/chat/workspace/workspace-drafts";
 export {
   chosenLocale,
   latestSavingLocale,
@@ -50,7 +53,6 @@ export {
   activeAgentNameFor,
   composerAgentFor,
   conversationAgentPickFor,
-  isAbandonedDraftConversation,
   isOwnChat,
   terminalRunNotice,
   withRunUnderway,
