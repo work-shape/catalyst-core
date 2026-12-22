@@ -62,6 +62,8 @@ async function startPage(
     createHeld?: Promise<void>;
     /** Others came to read the conversation after it was made. */
     sharedSince?: boolean;
+    /** The person added this file to the conversation in another tab. */
+    addedElsewhere?: string;
   } = {}
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -148,7 +150,9 @@ async function startPage(
         ...file,
         status: server.processing ? "preprocessing" : file.status === "failed" ? "failed" : "ready"
       }));
-      return Response.json({ items: held });
+      const { addedElsewhere: other } = server;
+      const others = other ? [{ ...attachment, id: other, conversationId, filename: other }] : [];
+      return Response.json({ items: [...held, ...others] });
     }
   });
   let controller: Controller | undefined;
@@ -436,6 +440,21 @@ describe("files attached before the first message", () => {
       expect(page.calls.slice(-2)).toEqual(["remove attachment_Perso.pdf", "discard conv_files"]);
       expect(page.controller()?.visibleUploadingAttachments).toMatchObject([
         { filename: "Perso.pdf", status: "staged" }
+      ]);
+    } finally {
+      await page.unmount();
+    }
+  });
+
+  it("leave a file alone that the person added to their conversation in another tab", async () => {
+    const page = await startPage({ addedElsewhere: "Other.pdf" });
+    try {
+      await act(async () => page.controller()?.onFilesSelected([pdf()]));
+      await act(async () => {
+        await expect(page.press()).rejects.toThrow("Es wurde nichts gesendet");
+      });
+      expect(page.calls.filter((call) => call.startsWith("remove"))).toEqual([
+        "remove attachment_Perso.pdf"
       ]);
     } finally {
       await page.unmount();

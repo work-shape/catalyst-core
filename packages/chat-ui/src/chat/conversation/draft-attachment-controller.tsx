@@ -289,7 +289,7 @@ export function useDraftAttachmentController(
           : {};
       });
       if (!replaced()) forgetUpload();
-      await discardConversation(conversationId);
+      await discardConversation(conversationId, uploadedIds);
       throw new Error(reason);
     };
 
@@ -337,6 +337,8 @@ export function useDraftAttachmentController(
         refused.set(file.id, uploadFailureReason(result.reason));
       }
     });
+    const uploadedIds = [...(upload.attachmentIds ?? []), ...uploaded.values()];
+    if (!replaced()) changeUpload({ attachmentIds: uploadedIds });
     if (refusal !== undefined) return giveUp(conversationId, refusal, refused);
     // They stay in the draft until its message was taken, so a send that fails shows them.
     const attachments = await settledDraftAttachments(client, conversationId, ended).finally(() =>
@@ -371,22 +373,29 @@ export function useDraftAttachmentController(
 
   /** The next send, of the message `key` where it is known, uploads the files anew. */
   function dropUpload(key?: string) {
-    const { conversationId, send } = filesNow().upload;
+    const { conversationId, attachmentIds = [], send } = filesNow().upload;
     forgetUpload(key);
     // A send still on its way finds that it was replaced, and discards what it made itself.
-    if (conversationId && !send) discardConversation(conversationId).catch(() => undefined);
+    if (conversationId && !send) {
+      discardConversation(conversationId, attachmentIds).catch(() => undefined);
+    }
   }
 
   /**
-   * Deletes a conversation made for files whose message was not sent to it, with the files. The
-   * instance keeps one that holds a message, whose files are drafts no more.
+   * Deletes a conversation made for files whose message was not sent to it, with the files this
+   * draft uploaded. The instance keeps one that holds a message or another file, such as one the
+   * person added to it in another tab.
    */
-  async function discardConversation(conversationId: string): Promise<void> {
+  async function discardConversation(
+    conversationId: string,
+    attachmentIds: readonly string[]
+  ): Promise<void> {
     const params = { conversationId };
     try {
       const { draft_attachments: drafts } = client.conversations;
       const left = await listAll((paging) => drafts.list({ params, query: paging }));
       for (const { id } of left) {
+        if (!attachmentIds.includes(id)) continue;
         await drafts.delete({ params: { conversationId, attachmentId: id } });
       }
       await client.conversations.delete({ params, query: { discardEmpty: "true" } });
