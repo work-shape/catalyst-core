@@ -228,10 +228,17 @@ export function rewriteHtml(input: {
         else if (node.tagName === "link") visitStyleSheetLink(node);
       }
     }
-    if ("content" in node) visit(node.content);
-    if ("childNodes" in node) node.childNodes.forEach(visit);
   };
-  visit(document);
+  // A stack, not recursion: a Page may nest elements deeper than the call stack reaches.
+  // Children go on in reverse, so nodes are visited in document order and errors keep it.
+  const pending: Node[] = [document];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    visit(node);
+    if ("childNodes" in node) {
+      for (const child of node.childNodes.slice().reverse()) pending.push(child);
+    }
+    if ("content" in node) pending.push(node.content);
+  }
 
   let rewritten = html;
   for (const edit of edits.sort((a, b) => b.start - a.start)) {

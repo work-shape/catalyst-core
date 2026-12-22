@@ -382,6 +382,17 @@ describe("the Connector type imap", () => {
       expect(read.attachments).toEqual([]);
     });
 
+    it("reads an HTML message nested far deeper than a call stack reaches", async () => {
+      const html = `<p>Top</p>${"<div>".repeat(20_000)}Deep <b>text</b>`;
+      const server = await serve({
+        INBOX: inbox([message(1, { body: { type: "text/html", charset: "utf-8", body: html } })])
+      });
+      const w = await connect({ port: server.port, password: server.password });
+      const [found] = pageOf(await w.execute("search_messages", {})).items;
+      const read = messageOf(await w.execute("get_message", { id: required(found).id }));
+      expect(read.text).toBe("Top\n\nDeep text");
+    });
+
     it("caps the text and the address lists, and says so", async () => {
       const recipients = Array.from({ length: 25 }, (_, index) => person(`r${index}`));
       const server = await serve({
