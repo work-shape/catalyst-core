@@ -1,5 +1,6 @@
 import { harden } from "rehype-harden";
 import { defaultRehypePlugins, type StreamdownProps } from "streamdown";
+import { noteCodeLeadingBreaks, restoreCodeLeadingBreaks } from "./code-line-breaks";
 import { copyFences } from "./copy-fence";
 
 type RehypePlugins = NonNullable<StreamdownProps["rehypePlugins"]>;
@@ -40,7 +41,8 @@ export interface MarkdownPageLinks {
 
 /**
  * The one set of rehype plugins every Markdown reply and Markdown file preview renders with.
- * Raw HTML is parsed and sanitized as Streamdown does by default. Then no image loads, neither
+ * Raw HTML is parsed and sanitized as Streamdown does by default; a code block keeps a blank
+ * line it begins with, which the HTML parser would drop. Then no image loads, neither
  * remote, nor relative, nor `data:`, and a link to a host outside the policy becomes text that
  * shows its address. With `pageLinks`, an allowed link to a page of the app becomes its element.
  * A `copy` fence becomes its element, which holds the fence's text and nothing to load.
@@ -55,7 +57,9 @@ export function markdownRehypePlugins(
     .filter(([name]) => name !== "harden")
     .map(([, plugin]) => plugin);
   return [
+    noteCodeLeadingBreaks,
     ...parsing,
+    restoreCodeLeadingBreaks,
     [restrictRemoteContent, { policy, labels, pageLinks }],
     copyFences,
     [

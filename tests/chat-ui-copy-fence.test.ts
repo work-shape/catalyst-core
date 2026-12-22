@@ -111,6 +111,22 @@ describe("a copy fence in chat Markdown", () => {
     expect(await copy()).toBe(text);
   });
 
+  it("keeps the blank line a code block or a text to copy begins with", async () => {
+    // The HTML parser drops a line break right after `<pre>`; in Markdown it is the text's.
+    await renderFile("```copy\n\nHello\n```");
+    expect(body()).toBe("\nHello");
+    expect(await copy()).toBe("\nHello");
+
+    await renderFile("> ```text\n>\n> first line\n> ```");
+    const codeBlock = container.querySelector('[data-streamdown="code-block"]');
+    expect(codeBlock?.querySelector("pre")?.textContent).toBe("\nfirst line");
+    await act(async () => {
+      codeBlock?.querySelector<HTMLButtonElement>("button")?.click();
+    });
+    // The code block's own copy ends with a line break, as it does for every block.
+    expect(copied.at(-1)).toBe("\nfirst line\n");
+  });
+
   it("leaves every other fence a code block", async () => {
     await renderFile("```text\ncopy me\n```\n\n```copyright\nnot this either\n```");
 
