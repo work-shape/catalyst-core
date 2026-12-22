@@ -378,6 +378,15 @@ describe("a chat of one workspace", () => {
     expect(sent.map(({ conversation }) => conversation.visibility)).toEqual([undefined]);
   });
 
+  it("asks for nobody's own Connections while their Module is off", async () => {
+    const conversation = startedRun().conversation;
+    const { requested } = await mountShell(`${home}/c/${conversation.id}`, {
+      thread: refusedBuild(conversation)
+    });
+    await vi.waitFor(() => expect(text()).toContain("Continue privately"));
+    expect(requested).not.toContain(`GET ${apiOperations["connections.mine"].path}`);
+  });
+
   it("sends a text again under the key of its first attempt", async () => {
     const keys: string[] = [];
     const { goTo } = await mountShell(home, {

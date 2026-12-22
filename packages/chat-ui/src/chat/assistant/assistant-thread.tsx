@@ -331,7 +331,10 @@ export function AssistantThread({
 
             {messagesEnabled ? (
               <div className="flex flex-col gap-6 pb-12 empty:hidden md:pb-16">
-                <ToolSubjectsProvider agents={toolSubjectAgents}>
+                <ToolSubjectsProvider
+                  agents={toolSubjectAgents}
+                  ownConnections={config?.modules.connections?.enabled === true}
+                >
                   <DayMarkersProvider
                     messageTimes={messageTimes}
                     conversationRunning={conversationRunning}

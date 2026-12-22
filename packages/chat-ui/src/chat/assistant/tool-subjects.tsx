@@ -30,14 +30,17 @@ const ToolSubjectsContext = createContext<ReadonlyMap<string, ConnectionToolSubj
  */
 export function ToolSubjectsProvider({
   agents,
+  ownConnections = true,
   children
 }: {
   agents: Agents;
+  /** False while the instance has the Module `connections` off: nobody has one to ask for. */
+  ownConnections?: boolean;
   children: ReactNode;
 }) {
   // An embedding host's session has no own Connections to ask for.
   const embedded = useEmbeddedSession();
-  const mine = useMyConnectionsForToolCalls(!embedded);
+  const mine = useMyConnectionsForToolCalls(ownConnections && !embedded);
   const subjects = useMemo(() => {
     const byToolName = new Map<string, ConnectionToolSubject>();
     const connections = [
