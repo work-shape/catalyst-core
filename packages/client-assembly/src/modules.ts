@@ -28,7 +28,6 @@ import {
 } from "@work-shape/catalyst-config-schema";
 import {
   AppError,
-  assertOwnModulesAddOnly,
   AUDIT_ASSET_KINDS,
   createModuleRegistry,
   type KnowledgeHitDocuments,
@@ -129,21 +128,20 @@ export function resolveInstanceModules(
     shippedOnly?: boolean;
   } = {}
 ): InstanceModules {
-  const registry = createModuleRegistry([
-    ...platformModules,
-    // The built-in capabilities ship their modules as any other capability does.
-    ...withBuiltInCapabilities(config, capabilities).flatMap(
-      (capability) => capability.modules ?? []
-    )
-  ]);
-  // What the platform owns without a module, or in one this build does not ship.
-  assertOwnModulesAddOnly(registry.modules, [
+  const registry = createModuleRegistry(
+    [
+      ...platformModules,
+      ...withBuiltInCapabilities(config, capabilities).flatMap(
+        (capability) => capability.modules ?? []
+      )
+    ],
+    // What the platform owns without a module, or in one this build does not ship.
     {
       operations: Object.keys(apiOperations),
       tools: agentListableToolNames([]),
       kinds: AUDIT_ASSET_KINDS
     }
-  ]);
+  );
   const switches = resolveModuleSwitches(config);
   return {
     registry,

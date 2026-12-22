@@ -132,6 +132,58 @@ it("delegates only registered rights while execution still requires real members
   });
 });
 
+it("keeps platform operations and tools ahead of a business prefix and reports removed functions", async () => {
+  const snapshot = createModuleRegistry(
+    [
+      defineModule({ name: ownModuleName("mail"), rights: "members" }),
+      defineModule({
+        name: "documents",
+        tools: ["mail.preview"],
+        selfCheckedOperations: ["mail.open"]
+      })
+    ],
+    { operations: ["mail.settings"], tools: ["mail.compose"] }
+  ).snapshot({});
+  const registry = createOperationRegistry(snapshot);
+  registry.register({
+    name: "mail.lookup",
+    auth: "principal",
+    action: "mail_sender.use",
+    scope: null,
+    effect: "reading",
+    inputSchema: z.object({}),
+    outputSchema: z.string(),
+    resource: () => undefined,
+    timeoutMs: 1000,
+    execute: async () => "ok"
+  });
+  const manifest: WorkflowManifest = {
+    id: "report",
+    name: "Report",
+    runAs: "worker",
+    inputs: {},
+    outputs: {},
+    steps: ["send", "lookup", "preview", "open", "settings", "compose", "removed"].map((id) => ({
+      id,
+      type: "operation",
+      name: id,
+      operation: `mail.${id}`,
+      input: {}
+    }))
+  };
+  const issues = await workflowModuleIssues(manifest, {
+    modules: snapshot,
+    registry,
+    actor,
+    access: await createAuthorizer().forActor(actor),
+    owner: async () => undefined,
+    account: async () => undefined
+  });
+  expect(issues).toMatchObject([
+    { code: "operation_not_callable", message: expect.stringContaining("mail.removed") }
+  ]);
+});
+
 it("gives publish and the editor one anonymous refusal for a nested unavailable step", async () => {
   const manifest: WorkflowManifest = {
     id: "report",

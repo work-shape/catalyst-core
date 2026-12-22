@@ -1,5 +1,6 @@
 import {
   LEGACY_PERMISSION_ACTIONS,
+  MODULE_USE,
   isAuthenticatedServicePrincipal,
   isSuperadmin,
   legacyKeysHeld,
@@ -63,6 +64,7 @@ export async function principalRights(
     ...keys.map((key): HeldRight => ({ action: key })),
     ...allows.flatMap((row): HeldRight[] => {
       if (row.scopeKind === "asset" && row.scopeId !== undefined) {
+        if (row.action === MODULE_USE) return [storedModuleRight(row.scopeId, "grant")];
         const asset = assets.get(row.scopeId);
         // A row whose asset the store no longer knows is decided on its id alone.
         return [
@@ -76,6 +78,14 @@ export async function principalRights(
       return keyActions.has(row.action) ? [] : [{ action: row.action }];
     })
   ];
+}
+
+/** A stored module grant must be compared even when the release cannot execute it. */
+export function storedModuleRight(
+  assetId: string,
+  storedModuleGrant: "account" | "grant"
+): HeldRight {
+  return { action: MODULE_USE, resource: { assetId, storedModuleGrant } };
 }
 
 /** A right on one asset, as the evaluator decides it: by kind, name, id and owner. */

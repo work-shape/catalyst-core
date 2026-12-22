@@ -586,7 +586,7 @@ export class AccessWorkflow {
     );
     return {
       holder,
-      persisted,
+      persisted: { ...persisted, modules: this.options.modules },
       holderActive: persisted.holderActive,
       entries: listAccessEntries(holder, persisted).filter(
         (entry) => entry.source !== "membership" || kindActions.has(entry.action)

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   AppError,
+  MODULE_USE,
   asClientInstanceId,
   asUserId,
   authorizeHeldRights,
   createActorAccess,
+  moduleRightId,
   requireHeldRights,
   type AccessHolder,
   type HeldRight,
@@ -46,6 +48,45 @@ const accessWith = (roles: string[], grants: PermissionGrant[], keyScopes?: stri
 
 describe("the rule of no escalation", () => {
   const rights: HeldRight[] = [{ action: "connection.use", resource: crm }];
+
+  it("compares dormant module grants without allowing execution, delegation or a deny bypass", () => {
+    const scopeId = moduleRightId("orders", "read", "team");
+    const resource = { assetId: scopeId, storedModuleGrant: "grant" } as const;
+    const stored = [{ action: MODULE_USE, resource }];
+    const grant = row({ action: MODULE_USE, scopeId });
+    const state = { holderActive: true, grants: [grant], liveSharedWorkspaceIds: ["team"] };
+    const admin = holder(["admin"]);
+    const access = createActorAccess(admin, state);
+    expect(authorizeHeldRights(access, stored, lends)).toEqual({ allowed: true });
+    expect(access.authorize(MODULE_USE, resource).allowed).toBe(false);
+    expect(access.authorizeTransfer(MODULE_USE, { assetId: scopeId }).allowed).toBe(false);
+    const key = createActorAccess(admin, state, ["module_operation.call"]);
+    expect(authorizeHeldRights(key, stored, lends)).toMatchObject({
+      allowed: false,
+      reason: "outside_key_scope"
+    });
+    const denied = createActorAccess(
+      { ...admin, roles: ["admin", "restricted"] },
+      {
+        ...state,
+        storedRoleIds: ["restricted"],
+        grants: [
+          grant,
+          row({
+            action: MODULE_USE,
+            scopeId,
+            holderKind: "role",
+            holderId: "restricted",
+            effect: "deny"
+          })
+        ]
+      }
+    );
+    expect(authorizeHeldRights(denied, stored, lends)).toMatchObject({
+      allowed: false,
+      reason: "denied"
+    });
+  });
 
   it("allows a caller who holds every right, by role or by a row on the asset", () => {
     expect(authorizeHeldRights(accessWith(["user", "admin"], []), rights, lends)).toEqual({

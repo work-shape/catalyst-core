@@ -33,12 +33,13 @@ export async function workflowModuleIssues(
     if (step.type !== "operation") continue;
     const module = businessModuleOfOperation(options.modules, step.operation);
     if (!module) continue;
-    const operation =
-      module.enabled && module.definition?.operations?.includes(step.operation)
-        ? await options.registry?.resolve(step.operation)
-        : undefined;
+    const operation = await options.registry?.resolve(step.operation);
+    // A registered platform operation or tool owns its name even under a business prefix.
+    if (operation && !operation.moduleRule) continue;
     const rule = operation?.moduleRule;
     if (
+      module.enabled &&
+      module.definition?.operations?.includes(step.operation) &&
       operation?.workflowStep &&
       operation.auth === "principal" &&
       operation.available !== false &&

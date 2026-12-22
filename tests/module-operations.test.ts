@@ -288,9 +288,10 @@ async function fixture({
     })
   };
   const saveRole = vi.fn(async (role: RoleRecord) => role);
+  const getRole = vi.fn<() => Promise<RoleRecord | undefined>>();
   const stores: PlatformStores = new Proxy(unusedPlatformStores, {
     get(target, key) {
-      if (key === "roles") return { saveRole, listRoles: async () => [] };
+      if (key === "roles") return { saveRole, getRole, listRoles: async () => [] };
       if (key === "access")
         return {
           lockRights: async () => {},
@@ -301,7 +302,7 @@ async function fixture({
         return (callback: (tx: PlatformStores) => unknown) => callback(stores);
       if (key === "operationRuns") return runs;
       if (key === "configAssets") return unusedConfigAssetStore;
-      if (key === "users") return users;
+      if (key === "users") return { ...users, listUsers: async () => [person] };
       if (key === "personalApiKeys") return personalApiKeys;
       if (key === "approvals") return approval.store;
       if (key === "workspaces")
@@ -432,6 +433,7 @@ async function fixture({
     runtime,
     readRoute,
     saveRole,
+    getRole,
     persisted,
     person,
     approval,
@@ -488,6 +490,72 @@ it("lists enabled right labels and lets an administrator delegate only registere
     });
     expect((await create("change", "denied")).status).toBe(403);
     expect(saveRole).toHaveBeenCalledOnce();
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("reports an enabled grant as effective and keeps the off module's grant visible but inert", async () => {
+  const { runtime, person, persisted, client } = await fixture();
+  try {
+    const active = required(persisted.grants[0]);
+    const off = moduleRightId("archive", "change", workspaceId);
+    persisted.grants.push({ ...active, id: "off", scopeId: off });
+    const { rights } = await client.permissions.rights({
+      query: { holderKind: "user", holderId: person.id }
+    });
+    expect(rights).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: MODULE_USE, scopeId: active.scopeId, allowed: true }),
+        expect.objectContaining({ action: MODULE_USE, scopeId: off, allowed: false })
+      ])
+    );
+  } finally {
+    await runtime.close();
+  }
+});
+
+it("keeps or removes an old module grant but validates every new target and changed effect", async () => {
+  const { runtime, person, deps, getRole, saveRole } = await fixture();
+  try {
+    person.roles.push("superadmin");
+    deps.policy = { ...deps.policy, instanceDefaults: { reading: "allow", changing: "allow" } };
+    const grant = (scopeId: string) => ({
+      action: MODULE_USE,
+      scopeId,
+      scopeKind: "asset" as const,
+      effect: "deny" as const
+    });
+    const leftovers = [
+      grant(moduleRightId("archive", "change", workspaceId)),
+      grant(moduleRightId("absent", "change", workspaceId)),
+      grant(moduleRightId("orders", "removed", workspaceId)),
+      grant(moduleRightId("orders", "change", "deleted"))
+    ];
+    getRole.mockResolvedValue({
+      clientInstanceId: person.clientInstanceId,
+      id: "editors",
+      name: "Editors",
+      builtIn: false,
+      grants: leftovers,
+      pendingActions: []
+    });
+    const update = (grants: RoleRecord["grants"]) =>
+      runtime.fetch(
+        new Request(baseUrl + apiOperations["roles.update"].path.replace(":roleId", "editors"), {
+          method: "PATCH",
+          headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+          body: JSON.stringify({ description: "Updated", grants })
+        })
+      );
+    expect((await update(leftovers)).status).toBe(200);
+    expect(saveRole.mock.calls[0]?.[0].grants).toEqual(leftovers);
+    for (const row of leftovers) {
+      expect((await update([{ ...row, effect: "allow" }])).status).toBe(403);
+    }
+    expect((await update([])).status).toBe(200);
+    expect(saveRole).toHaveBeenCalledTimes(2);
+    expect(saveRole.mock.calls[1]?.[0].grants).toEqual([]);
   } finally {
     await runtime.close();
   }

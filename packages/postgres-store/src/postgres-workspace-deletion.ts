@@ -15,6 +15,7 @@ import { deleteWorkspaceOwnedAssets } from "./postgres-config-asset-operations";
 import type { StoreOperations } from "./bind-operations";
 import type { PostgresConnection } from "./postgres-database";
 import { requireNoPendingConversationCleanup } from "./postgres-pending-cleanup";
+import { lockRights } from "./rights-lock";
 import { mapCollaborationWorkspace, mapWorkspaceMembership } from "./rows";
 import {
   collaborationWorkspaceAccessRequests,
@@ -118,6 +119,8 @@ async function deleteWorkspace(
   input: Parameters<CollaborationWorkspaceStore["deleteWorkspace"]>[0]
 ): Promise<CollaborationWorkspace> {
   return db.transaction(async (tx) => {
+    // A concurrent role edit replaces all its rows. Serialize before taking the workspace lock.
+    await lockRights(tx, { clientInstanceId: input.clientInstanceId });
     await lockWorkspaceForHardDelete(
       tx,
       and(
