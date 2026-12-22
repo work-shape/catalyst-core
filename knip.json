@@ -34,7 +34,8 @@
         "@ai-sdk/react",
         "@assistant-ui/core",
         "@assistant-ui/store",
-        "@assistant-ui/tap"
+        "@assistant-ui/tap",
+        "assistant-cloud"
       ],
       "vite": false
     },
