@@ -19,6 +19,7 @@ import type { StorePage } from "./paging";
 import type { ISODateString } from "./time";
 
 export {
+  OPEN_OPERATION_RUN_STATUSES,
   OPERATION_RUN_STATUSES,
   WAITING_OPERATION_RUN_STATUSES
 } from "@work-shape/catalyst-asset-schemas";

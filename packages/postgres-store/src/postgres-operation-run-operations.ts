@@ -2,11 +2,11 @@ import { lockAgentRunConversations } from "./postgres-agent-run-locks";
 import { expireOperationRunsAndResumeAgents } from "./postgres-operation-run-expiry";
 import {
   INTERRUPTED_RUN_ERROR,
+  OPEN_OPERATION_RUN_STATUSES,
   WAITING_OPERATION_RUN_STATUSES,
   type ClientInstanceId,
   type OperationRun,
   type OperationRunDecision,
-  type OperationRunStatus,
   type OperationRunStore
 } from "@work-shape/catalyst-core";
 import {
@@ -36,12 +36,6 @@ import { approvalRequests } from "./schema/approvals";
 import { agentRuns } from "./schema/agentRuns";
 import { workflowRuns } from "./schema/workflowRuns";
 import { callOfPrunedRun, jsonb } from "./postgres-pruned-run";
-
-const OPEN_RUN_STATUSES = [
-  "running",
-  "pending_confirmation",
-  "pending_approval"
-] as const satisfies readonly OperationRunStatus[];
 
 // Shared by candidate selection and deletion so a pending settlement cannot fill a prune batch.
 const NO_PENDING_REQUEST = sql`not exists (
@@ -534,7 +528,7 @@ async function deleteOperationRunsWithoutConversationOlderThan(
         eq(operationRuns.clientInstanceId, input.clientInstanceId),
         isNull(operationRuns.conversationId),
         // A run that still runs or waits is not history yet, whatever its age.
-        notInArray(operationRuns.status, [...OPEN_RUN_STATUSES]),
+        notInArray(operationRuns.status, [...OPEN_OPERATION_RUN_STATUSES]),
         NO_PENDING_REQUEST,
         // The cutoff is the database's: its clock stamped the rows.
         lt(operationRuns.createdAt, sql`now() - make_interval(days => ${input.days})`)

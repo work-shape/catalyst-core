@@ -2,7 +2,7 @@ import {
   KNOWLEDGE_ADD_FILES_TOOL_NAME,
   isKnowledgeAddFilesOperation
 } from "./knowledge-add-files-tool";
-import { moduleOutput, UnverifiedModuleWrite } from "./module-calls";
+import { moduleOutput, UnverifiedModuleWrite } from "./module-output";
 import { recordedResult } from "./operation-recorded-result";
 import { retainedOutput } from "./operation-run-recording";
 import {

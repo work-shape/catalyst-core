@@ -1,4 +1,5 @@
 import {
+  ASSET_OWNER_KINDS,
   callableOperationsPageSchema,
   OPERATION_CONFIRMATION_DECISIONS,
   OPERATION_EFFECTS,
@@ -60,7 +61,7 @@ export const operationRunOperations = {
             title: z.string(),
             description: z.string(),
             effect: z.enum(OPERATION_EFFECTS),
-            scope: z.enum(["instance", "workspace"]),
+            scope: z.enum(ASSET_OWNER_KINDS),
             inputSchema: z.record(z.string(), z.unknown()),
             outputSchema: z.record(z.string(), z.unknown())
           })
