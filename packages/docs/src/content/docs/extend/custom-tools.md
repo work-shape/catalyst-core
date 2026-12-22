@@ -138,7 +138,8 @@ A capability can return `recordResolvers` beside `routes`. Register one resolver
 declared module and type. Use the same read policy as the page, including any
 record-specific checks. Only the server supplies the person, workspace and access.
 Look up ownership from the record itself. The chat workspace only identifies where
-the reader is working. Return an instance-relative page path and up to 8,000
+the reader is working. Return the page as a path within the module's
+[area](/extend/frame-starter/), such as `/orders/142`, and up to 8,000
 characters of model text. Keep the display title (up to 512 characters) separate.
 Pass `reader.signal` to downstream reads. The server allows two seconds per lookup.
 Lists resolve up to eight distinct records at a time and share a 500 ms deadline

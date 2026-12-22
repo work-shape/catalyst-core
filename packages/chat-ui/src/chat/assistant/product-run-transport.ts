@@ -7,6 +7,7 @@ import type {
   LocaleCode,
   StartConversationRunResponse
 } from "@work-shape/catalyst-api-client";
+import type { AreaRecord } from "@work-shape/catalyst-frame";
 import { NEW_CONVERSATION_TITLE } from "../../shared/conversation-title";
 import type { ReasoningEffort } from "../workspace/agent-model-selection";
 
@@ -143,6 +144,7 @@ export async function startProductConversationRun({
   text,
   visibility,
   projectId,
+  recordRef,
   acceptGuardrailWarnings
 }: {
   agentName?: string;
@@ -158,6 +160,8 @@ export async function startProductConversationRun({
   visibility?: "private";
   /** A new conversation that starts in this project, with the project's audience (PRJ-1). */
   projectId?: string;
+  /** The record of a business area a new conversation is about: it is private to its creator. */
+  recordRef?: AreaRecord;
   /** The person sends the message despite the guardrails' warnings on it (GR-4). */
   acceptGuardrailWarnings?: boolean;
 }): Promise<StartConversationRunResponse> {
@@ -188,7 +192,8 @@ export async function startProductConversationRun({
         locale,
         ...(collaborationWorkspaceId ? { collaborationWorkspaceId } : {}),
         ...(visibility ? { visibility } : {}),
-        ...(projectId ? { projectId } : {})
+        ...(projectId ? { projectId } : {}),
+        ...(recordRef ? { recordRef } : {})
       }
     }
   });

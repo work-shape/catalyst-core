@@ -587,7 +587,7 @@ function ProjectChats({
           onSelect={() => onSelectConversation(conversation.id)}
           onRename={(title) => onRenameConversation(conversation.id, title)}
           onMove={
-            canMoveConversation
+            canMoveConversation && conversation.recordRef === undefined
               ? () => onMoveConversation(conversation.id, conversation.title)
               : undefined
           }
@@ -616,13 +616,14 @@ function ProjectChats({
   );
 }
 
-/** The creator's private chat outside a project: the one kind shared with single people. */
+/** The creator's private chat outside a project and about no record: what is shared with people. */
 function canShare(conversation: ConversationListItem, viewerId: string | undefined): boolean {
   return (
     viewerId !== undefined &&
     conversation.createdByUserId === viewerId &&
     conversation.visibility === "private" &&
-    conversation.projectId === undefined
+    conversation.projectId === undefined &&
+    conversation.recordRef === undefined
   );
 }
 
@@ -685,7 +686,7 @@ function RecentConversations({
             onSelect={() => onSelectConversation(conversation.id)}
             onRename={(title) => onRenameConversation(conversation.id, title)}
             onMove={
-              canMoveConversation
+              canMoveConversation && conversation.recordRef === undefined
                 ? () => onMoveConversation(conversation.id, conversation.title)
                 : undefined
             }

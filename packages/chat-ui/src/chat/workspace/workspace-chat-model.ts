@@ -28,6 +28,7 @@ import {
 import { useCollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
 import { routeWithOpenAreas, useOpenBusinessAreasOf } from "../../shared/business-areas";
 import { createTranslationContext } from "../../shared/i18n";
+import { recordKey } from "../../shared/record-chat";
 import { askBeforeLeavingAgain, mayLeave } from "../../shared/leave-guard";
 import { isChatWorkspaceRoute, workspaceRouteView } from "../../shared/workspace-route";
 import { useProjectStart } from "../projects/project-start";
@@ -48,6 +49,7 @@ import {
   useChatConversationList
 } from "./chat-model-conversation-list";
 import { useChatDock } from "./chat-model-dock";
+import { recordOriginOf, useRecordChats } from "./record-chats";
 import { useChatPicks } from "./chat-model-picks";
 import { runNoticeOf, useChatRunStream } from "./chat-model-run-stream";
 import { createChatSend } from "./chat-model-send";
@@ -218,6 +220,8 @@ export function useWorkspaceChatModel({
   const areasKnown = assembledAreas && configQuery.data ? openAreas : undefined;
   const loadedId = threadQuery.data?.conversation.id;
   const loadedWorkspaceId = threadQuery.data?.conversation.collaborationWorkspaceId;
+  const loadedRecordRef = threadQuery.data?.conversation.recordRef;
+  const loadedRecord = loadedRecordRef && recordKey(loadedRecordRef);
   useLayoutEffect(
     () =>
       tellDock({
@@ -225,11 +229,23 @@ export function useWorkspaceChatModel({
         openAreas: areasKnown,
         loaded:
           loadedId !== undefined && loadedWorkspaceId !== undefined
-            ? { conversationId: loadedId, workspaceId: loadedWorkspaceId }
+            ? {
+                conversationId: loadedId,
+                workspaceId: loadedWorkspaceId,
+                record: loadedRecord
+              }
             : undefined
       }),
-    [activeCollaborationWorkspaceId, areasKnown, loadedId, loadedWorkspaceId, tellDock]
+    [
+      activeCollaborationWorkspaceId,
+      areasKnown,
+      loadedId,
+      loadedRecord,
+      loadedWorkspaceId,
+      tellDock
+    ]
   );
+  const recordChats = useRecordChats({ dock, areas: openAreas, enabled: isAuthenticated });
   const activeDraft = useWorkspaceDraft(selectedConversationId);
   const { moveDraft } = draftController;
   const keepUnreadableDraft = useCallback(
@@ -253,7 +269,9 @@ export function useWorkspaceChatModel({
     [outsideChat]
   );
   // "Continue privately" belongs to the draft of the new chat, until that draft is sent.
-  const startsPrivate = draftController.startsPrivate({ conversationId: undefined });
+  // A chat about a record is always the person's alone.
+  const startsPrivate =
+    stay.record !== undefined || draftController.startsPrivate({ conversationId: undefined });
   const workspaceCache = useWorkspaceCacheActions({
     collaborationWorkspaceId: activeCollaborationWorkspaceId,
     collaborationWorkspacesAvailable
@@ -314,6 +332,7 @@ export function useWorkspaceChatModel({
         ? threadQuery.data?.conversation
         : undefined,
     conversationOpen: selectedConversationId !== undefined,
+    aboutRecord: stay.record !== undefined,
     embedded
   });
   const {
@@ -405,6 +424,7 @@ export function useWorkspaceChatModel({
       threadQuery.data !== undefined && threadQuery.data.conversation.id === selectedConversationId
         ? {
             subject: threadQuery.data.conversation.subject,
+            record: loadedRecord,
             collaborationWorkspaceId: threadQuery.data.conversation.collaborationWorkspaceId
           }
         : undefined,
@@ -641,7 +661,7 @@ export function useWorkspaceChatModel({
 
   return {
     openAreas,
-    dockChat: dockChat.dockChat,
+    dockChat: { ...dockChat.dockChat, recordChats: recordChats.chats },
     auth: {
       apiBaseUrl,
       user: meQuery.data,
@@ -834,6 +854,10 @@ export function useWorkspaceChatModel({
       selectedConversationTitle: selectedThread?.conversation.title,
       selectedConversationOwnerId: selectedThread?.conversation.createdByUserId,
       selectedConversation: selectedThread?.conversation,
+      recordOrigin:
+        selectedConversationId === undefined
+          ? recordChats.origin
+          : selectedThread && recordOriginOf(selectedThread.conversation, openAreas),
       viewerId: meQuery.data?.id,
       tellConversation,
       // On its own route a conversation that is gone says so; the dock opens empty instead.
@@ -938,6 +962,7 @@ export function useWorkspaceChatModel({
           }
         : {}),
       startsPrivate,
+      ...(stay.record === undefined ? {} : { startRecord: stay.record }),
       ...(startProjectId === undefined ? {} : { startProjectId }),
       ...(readerNote === undefined ? {} : { readerNote })
     },

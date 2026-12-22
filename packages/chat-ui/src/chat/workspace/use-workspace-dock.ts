@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { recordKey, routeRecord } from "../../shared/record-chat";
 import { workspaceRoutePath } from "../../shared/routes";
 import { isConversationGone } from "../conversation/conversation-gone";
 import { tryOnPage, type DockTab, type DockTry } from "../dock/dock-try";
@@ -30,6 +31,11 @@ interface DockMemory {
   leaving?: string;
   /** Try on an agent's page; the address keeps the Build conversation meanwhile. */
   trying?: DockTry;
+  /**
+   * The person came to another record, or left it, with the dock open: it stays open, and what
+   * it holds for this place is still to be put into it.
+   */
+  unsettled?: boolean;
 }
 
 /** The conversation the dock held last. */
@@ -45,6 +51,32 @@ interface KeptConversation {
 function lastInBrowser(): KeptConversation | undefined {
   const last = readLastDockConversation();
   return last && { ...last, confirmed: true };
+}
+
+/** The record of a page, as a conversation names the one it is about. */
+function recordOf(route: WorkspaceRoute): string | undefined {
+  const record = routeRecord(route);
+  return record && recordKey(record);
+}
+
+/**
+ * Beside a business page stands no conversation of another workspace and none about another
+ * record than the page's. One whose place is not known yet does.
+ */
+function standsBeside(
+  place: Pick<KeptConversation, "workspaceId"> & Pick<DockConversation, "record">,
+  route: WorkspaceRoute
+): boolean {
+  if (route.kind !== "business-page" || place.workspaceId === undefined) return true;
+  return (
+    place.workspaceId === route.collaborationWorkspaceId &&
+    (place.record === undefined || place.record === recordOf(route))
+  );
+}
+
+/** Where the dock keeps what it held: with the workspace, or with one record in it. */
+function placeKey(workspaceId: string | undefined, record: string | undefined): string {
+  return JSON.stringify([workspaceId, record]);
 }
 
 /** The entry names the conversation of a loaded thread, in another workspace than the thread. */
@@ -79,6 +111,13 @@ export interface WorkspaceDock {
   tryAgent: string | undefined;
   /** The dock is shown beside or over the page. */
   open: boolean;
+  /**
+   * The open dock waits for the chats about the page's record, to hold the newest: `settle`
+   * puts it in, or an empty dock where there is none.
+   */
+  seeksRecordChat: boolean;
+  /** Puts what belongs here into the dock, which stays in front or behind as it lies. */
+  settle(conversationId: string | undefined): void;
   /**
    * The conversation "Chat" brings back: the one of a dock the person closed, else the one the
    * dock held last in this browser, also before a reload.
@@ -142,24 +181,39 @@ export function useWorkspaceDock({
   const [placed, setPlaced] = useState(loaded);
   if (
     loaded !== undefined &&
-    (placed?.conversationId !== loaded.conversationId || placed.workspaceId !== loaded.workspaceId)
+    (placed?.conversationId !== loaded.conversationId ||
+      placed.workspaceId !== loaded.workspaceId ||
+      placed.record !== loaded.record)
   ) {
     setPlaced(loaded);
   }
   const namedChat = addressDockConversation({ route, chat });
   const { workspaceId } = stay;
+  const record = recordOf(route);
+  // One beside a record's page is held with the record, not kept as the dock's last one.
   const [kept, setKept] = useState<KeptConversation | undefined>(() =>
-    namedChat === undefined
+    namedChat === undefined || record !== undefined
       ? lastInBrowser()
       : { conversationId: namedChat, workspaceId, confirmed: false }
   );
-  /** Beside a business page, a conversation of another workspace is not the dock's. */
+  // What the dock held last at each place of this tab: a conversation, or "" for a new chat.
+  const [held, setHeld] = useState<Readonly<Record<string, string>>>({});
+  const here = placeKey(workspaceId, record);
+  const hold = useCallback(
+    (place: string, conversationId: string | undefined) =>
+      setHeld((current) =>
+        current[place] === (conversationId ?? "")
+          ? current
+          : { ...current, [place]: conversationId ?? "" }
+      ),
+    []
+  );
   const staysOut = (conversationId: string | undefined): boolean => {
-    if (conversationId === undefined || route.kind !== "business-page") return false;
+    if (conversationId === undefined) return false;
     const place = [placed, kept?.confirmed ? kept : undefined].find(
       (known) => known?.conversationId === conversationId
     );
-    return place !== undefined && place.workspaceId !== route.collaborationWorkspaceId;
+    return place !== undefined && !standsBeside(place, route);
   };
   const addressChat = staysOut(namedChat) ? undefined : namedChat;
   const onChatRoute = isChatWorkspaceRoute(route);
@@ -174,7 +228,7 @@ export function useWorkspaceDock({
   const [seenChat, setSeenChat] = useState(addressChat);
   if (seenChat !== addressChat) {
     setSeenChat(addressChat);
-    if (addressChat !== undefined && addressChat !== kept?.conversationId) {
+    if (addressChat !== undefined && record === undefined && addressChat !== kept?.conversationId) {
       setKept({ conversationId: addressChat, workspaceId, confirmed: false });
     }
   } else if (
@@ -183,7 +237,10 @@ export function useWorkspaceDock({
     (!kept.confirmed || kept.workspaceId !== placed.workspaceId)
   ) {
     // One that stays out leaves the one kept before, unless that is itself, placed wrongly.
-    const last = staysOut(placed.conversationId) ? lastInBrowser() : { ...placed, confirmed: true };
+    const last =
+      placed.record !== undefined || staysOut(placed.conversationId)
+        ? lastInBrowser()
+        : { ...placed, confirmed: true };
     setKept(contradicts(last, placed) ? undefined : last);
   }
   // An entry of the browser from before its conversation moved to another workspace is stale.
@@ -199,41 +256,61 @@ export function useWorkspaceDock({
       });
     }
   }, [kept]);
-  const [seenStay, setSeenStay] = useState(stay.key);
+  // The dock's conversation is what its own place holds, wherever it stands.
+  useEffect(() => {
+    if (placed !== undefined && placed.conversationId === addressChat) {
+      hold(placeKey(placed.workspaceId, placed.record), placed.conversationId);
+    }
+  }, [addressChat, hold, placed]);
+  const trying = tryOnPage(memory.trying, page);
+  const open =
+    trying !== undefined ||
+    addressChat !== undefined ||
+    memory.emptyOpen ||
+    memory.unsettled === true;
+  const [seen, setSeen] = useState({ stay, open });
   const tryingRef = useRef<DockTry | undefined>(undefined);
   // The chat route takes its conversation whole; a dock after it starts afresh. A conversation
   // in the address is the dock's, so nothing closed or empty is kept beside it.
   if (onChatRoute && memory !== FRESH_DOCK) {
     setMemory(FRESH_DOCK);
-  } else if (seenStay !== stay.key) {
-    setSeenStay(stay.key);
-    setMemory({ ...FRESH_DOCK, inFront: memory.inFront, leaving: memory.leaving });
+  } else if (seen.stay.key !== stay.key) {
+    setSeen({ stay, open: false });
+    // In the same workspace the dock was left for another record: it stays open for this one.
+    const unsettled =
+      seen.open &&
+      !onChatRoute &&
+      addressChat === undefined &&
+      seen.stay.workspaceId === workspaceId;
+    setMemory({ ...FRESH_DOCK, inFront: memory.inFront, leaving: memory.leaving, unsettled });
+  } else if (seen.open !== open) {
+    setSeen({ stay, open });
   } else if (memory.leaving !== undefined && memory.leaving !== page) {
     setMemory({ ...memory, leaving: undefined, inFront: false });
-  } else if (addressChat !== undefined && (memory.closed !== undefined || memory.emptyOpen)) {
-    setMemory({ ...memory, closed: undefined, emptyOpen: false });
-  } else if (memory.trying !== undefined && tryOnPage(memory.trying, page) === undefined) {
+  } else if (
+    addressChat !== undefined &&
+    (memory.closed !== undefined || memory.emptyOpen || memory.unsettled)
+  ) {
+    setMemory({ ...memory, closed: undefined, emptyOpen: false, unsettled: false });
+  } else if (memory.trying !== undefined && trying === undefined) {
     // Another page: its dock is Build.
     setMemory({ ...memory, trying: undefined });
   }
 
   // The conversations whose workspace is known, for `go`, which stays the same function.
-  const placesRef = useRef({ placed, kept, workspaceId });
+  const placesRef = useRef({ placed, kept, workspaceId, here });
   useLayoutEffect(() => {
-    placesRef.current = { placed, kept, workspaceId };
-  }, [kept, placed, workspaceId]);
+    placesRef.current = { placed, kept, workspaceId, here };
+  }, [here, kept, placed, workspaceId]);
 
   const go = useCallback(
     (target: WorkspaceRoute, nextChat: string | undefined, options?: { replace?: boolean }) => {
-      // However a business page is opened, a conversation of another workspace stays behind.
+      // However a business page is opened, a conversation that may not stand there stays behind.
       const places = placesRef.current;
-      const chatWorkspaceId =
-        [places.placed, places.kept].find((known) => known?.conversationId === nextChat)
-          ?.workspaceId ?? places.workspaceId;
-      const staysBehind =
-        target.kind === "business-page" &&
-        chatWorkspaceId !== undefined &&
-        chatWorkspaceId !== target.collaborationWorkspaceId;
+      const place = [places.placed, places.kept].find(
+        (known) => known?.conversationId === nextChat && known?.workspaceId !== undefined
+      );
+      const staysBehind = !standsBeside(place ?? { workspaceId: places.workspaceId }, target);
       const to: WorkspaceAddress = {
         route: target,
         ...(nextChat === undefined || staysBehind ? {} : { chat: nextChat })
@@ -259,7 +336,14 @@ export function useWorkspaceDock({
         if (!current.inFront) return current;
         return leaves ? { ...current, leaving: here } : { ...current, inFront: false };
       });
-      go(target, options?.chat ?? addressRef.current.chat, options);
+      // To another record, or away from one, the dock's conversation comes along only where it is
+      // about that record: the open dock turns to what the next place holds.
+      const { chat: current, route: from } = addressRef.current;
+      const { placed: last } = placesRef.current;
+      const next = recordOf(target);
+      const comesAlong =
+        next === recordOf(from) || (last?.conversationId === current && next === last?.record);
+      go(target, options?.chat ?? (comesAlong ? current : undefined), options);
     },
     [go]
   );
@@ -282,7 +366,13 @@ export function useWorkspaceDock({
   const show = useCallback(
     (conversationId: string | undefined, options?: { replace?: boolean }) => {
       if (conversationId === undefined) {
-        setMemory((current) => ({ ...current, emptyOpen: true, inFront: true, trying: undefined }));
+        setMemory((current) => ({
+          ...current,
+          emptyOpen: true,
+          inFront: true,
+          trying: undefined,
+          unsettled: false
+        }));
       } else if (tryingRef.current?.conversationId === conversationId) {
         // Try's own conversation started its run: it stays Try's, out of the address.
         return;
@@ -291,9 +381,22 @@ export function useWorkspaceDock({
           current.trying === undefined ? current : { ...current, trying: undefined }
         );
       }
+      hold(placesRef.current.here, conversationId);
       go(addressRef.current.route, conversationId, options);
     },
-    [go]
+    [go, hold]
+  );
+  const settle = useCallback(
+    (conversationId: string | undefined) => {
+      setMemory((current) => ({
+        ...current,
+        emptyOpen: conversationId === undefined,
+        unsettled: false
+      }));
+      hold(placesRef.current.here, conversationId);
+      go(addressRef.current.route, conversationId, { replace: true });
+    },
+    [go, hold]
   );
 
   const close = useCallback(() => {
@@ -302,43 +405,60 @@ export function useWorkspaceDock({
       ...current,
       closed: closed ?? current.closed,
       emptyOpen: false,
-      trying: undefined
+      trying: undefined,
+      unsettled: false
     }));
     go(addressRef.current.route, undefined, { replace: true });
   }, [go]);
 
-  const forget = useCallback(() => {
+  /** What this place held is gone. The one kept last is another where the place is a record's. */
+  const letGo = useCallback(() => {
+    setHeld(({ [here]: _gone, ...others }) => others);
+    if (record !== undefined) return;
     setKept(undefined);
     storeLastDockConversation(undefined);
+  }, [here, record]);
+
+  const forget = useCallback(() => {
+    letGo();
     setMemory((current) => ({
       ...current,
       closed: undefined,
       emptyOpen: false,
-      trying: undefined
+      trying: undefined,
+      unsettled: false
     }));
     go(addressRef.current.route, undefined, { replace: true });
-  }, [go]);
+  }, [go, letGo]);
 
   const forgetLast = useCallback(() => {
-    setKept(undefined);
-    storeLastDockConversation(undefined);
+    letGo();
     setMemory((current) =>
       current.closed === undefined ? current : { ...current, closed: undefined }
     );
-  }, []);
+  }, [letGo]);
 
   const closedInTab = staysOut(memory.closed) ? undefined : memory.closed;
   const keptElsewhere =
     kept?.workspaceId !== undefined &&
     workspaceId !== undefined &&
     kept.workspaceId !== workspaceId;
-  const closedConversation = closedInTab ?? (keptElsewhere ? undefined : kept?.conversationId);
+  const heldHere = held[here];
+  const lastHere =
+    record === undefined
+      ? keptElsewhere
+        ? undefined
+        : kept?.conversationId
+      : heldHere || undefined;
+  const closedConversation = closedInTab ?? lastHere;
   const reopen = useCallback(() => {
-    setMemory((current) => ({ ...current, inFront: true }));
+    // Without one to bring back, a record's page looks for the chats about it.
+    const unsettled = closedConversation === undefined && record !== undefined;
+    setMemory((current) => ({ ...current, inFront: true, unsettled }));
     if (closedConversation !== undefined) {
       go(addressRef.current.route, closedConversation, { replace: true });
     }
-  }, [closedConversation, go]);
+  }, [closedConversation, go, record]);
 
   const showPage = useCallback(() => {
     setMemory((current) => ({ ...current, inFront: false }));
@@ -375,23 +495,36 @@ export function useWorkspaceDock({
     () => ({
       openPage: stay.during(openPage),
       show: stay.during(show),
+      settle: stay.during(settle),
       close: stay.during(close),
       forget: stay.during(forget),
       forgetLast: stay.during(forgetLast)
     }),
-    [close, forget, forgetLast, openPage, show, stay]
+    [close, forget, forgetLast, openPage, settle, show, stay]
   );
   const lastingReopen = useMemo(() => stay.during(reopen), [reopen, stay]);
   const lastingShowTry = useMemo(() => stay.during(showTry), [showTry, stay]);
 
-  // It opens empty in place of a conversation that stays out, as for one the person may not read.
-  const { show: showLasting } = lasting;
+  // It opens empty in place of a conversation that stays out, as for one the person may not read,
+  // and beside a record with a chat about that record.
+  const { show: showLasting, settle: settleLasting } = lasting;
   const leavesAddress = namedChat !== undefined && addressChat === undefined;
   useEffect(() => {
-    if (leavesAddress) showLasting(undefined, { replace: true });
-  }, [leavesAddress, showLasting]);
+    if (!leavesAddress) return;
+    if (record === undefined) {
+      showLasting(undefined, { replace: true });
+    } else {
+      setHeld(({ [here]: _wrong, ...others }) => others);
+      setMemory((current) => ({ ...current, unsettled: true }));
+    }
+  }, [here, leavesAddress, record, showLasting]);
 
-  const trying = tryOnPage(memory.trying, page);
+  // "" is a new chat. Only the server knows the chats about a record not yet seen in this tab.
+  const belongsHere = heldHere ?? (record === undefined ? (closedConversation ?? "") : undefined);
+  useEffect(() => {
+    if (memory.unsettled && belongsHere !== undefined) settleLasting(belongsHere || undefined);
+  }, [belongsHere, memory.unsettled, settleLasting]);
+
   useLayoutEffect(() => {
     tryingRef.current = trying;
   }, [trying]);
@@ -401,7 +534,8 @@ export function useWorkspaceDock({
       tab: trying ? "try" : "build",
       buildConversationId: addressChat ?? closedInTab,
       tryAgent: trying?.agent,
-      open: trying !== undefined || addressChat !== undefined || memory.emptyOpen,
+      open,
+      seeksRecordChat: memory.unsettled === true && belongsHere === undefined,
       last: closedConversation,
       inFront: memory.inFront,
       ...lasting,
@@ -413,12 +547,14 @@ export function useWorkspaceDock({
     }),
     [
       addressChat,
+      belongsHere,
       closedConversation,
       closedInTab,
       lasting,
       lastingReopen,
       lastingShowTry,
       memory,
+      open,
       showBuild,
       showChat,
       showPage,

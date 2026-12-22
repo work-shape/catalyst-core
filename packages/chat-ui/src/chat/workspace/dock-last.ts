@@ -11,6 +11,8 @@ const DOCK_LAST_STORAGE_KEY = "vivd-catalyst:dock-last";
 export interface DockConversation {
   conversationId: string;
   workspaceId: string;
+  /** The record it is about, as `recordKey` says it. Such a one is never kept in the browser. */
+  record?: string | undefined;
 }
 
 /** What this tab kept, for a browser that refuses storage. */

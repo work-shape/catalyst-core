@@ -75,6 +75,8 @@ export function DockedChat({
   agentTry,
   onOpenFullChat,
   onNewChat,
+  origin,
+  others,
   onAgentWork,
   children
 }: {
@@ -90,6 +92,10 @@ export function DockedChat({
   onOpenFullChat?: () => void;
   /** The dock's "New chat": a new conversation for the page. */
   onNewChat?: () => void;
+  /** The record the conversation is about, which its head names. */
+  origin?: ReactNode;
+  /** The way to the other conversations about that record. */
+  others?: ReactNode;
   /** Takes the asset the agent works on while its run goes, and nothing once it stops. */
   onAgentWork?: (work: DockAgentWork | undefined) => void;
   children: ReactNode;
@@ -149,10 +155,12 @@ export function DockedChat({
               )
             }
             subtitle={
-              subjectAgent === undefined || subject === undefined
+              origin ??
+              (subjectAgent === undefined || subject === undefined
                 ? undefined
-                : `${t("conversationSubjectWorkingOn")} ${subject.title}`
+                : `${t("conversationSubjectWorkingOn")} ${subject.title}`)
             }
+            others={others}
             subjectKind={subjectAgent === undefined ? undefined : subject?.subject.kind}
             over={layout.over}
             onShowPage={dock.showPage}

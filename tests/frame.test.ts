@@ -49,6 +49,27 @@ describe("the areas of a client", () => {
     expect(() => createAreaRegistry([newer])).toThrow("Unsupported contract version");
   });
 
+  it("reads the record of a page from its address, with the module of the area", () => {
+    const withRecord = (id: `:${string}`) =>
+      createAreaRegistry([
+        {
+          ...area("sales", ["/"]),
+          pages: [
+            { path: "/", component },
+            { path: "/orders/:number", component, record: { type: "order", id } }
+          ]
+        }
+      ]);
+    const registry = withRecord(":number");
+    expect(registry.findPage("sales", "/orders/A%2F7")?.record).toEqual({
+      module: "orders",
+      type: "order",
+      id: "A/7"
+    });
+    expect(registry.findPage("sales", "/")).not.toHaveProperty("record");
+    expect(() => withRecord(":id")).toThrow("Invalid record of page /orders/:number");
+  });
+
   it("refuses a path the shell cannot read", () => {
     for (const path of ["", "orders", "/orders/", "/a//b", "/A", "/../b", "/a?b", "/:id/:id"]) {
       expect(() => createAreaRegistry([area("sales", ["/", path])]), path).toThrow(

@@ -35,6 +35,8 @@ import {
   PrivateBuildOffer
 } from "../conversation/conversation-subject";
 import { refusedRequest } from "../conversation/subject-run";
+import { RecordOriginLine } from "../conversation/record-origin";
+import { apiErrorReason } from "../../shared/workspace-utils";
 import { readCompatibleMessageRunId } from "./assistant-message-compat";
 import { useWorkspaceStay } from "../workspace/workspace-stay";
 import { useTranslation } from "../../shared/i18n";
@@ -192,6 +194,7 @@ function AssistantRuntimePane({
     cancelSelectedRun: onCancelRun,
     continuePrivately,
     startsPrivate,
+    startRecord,
     startProjectId,
     followUpSource
   } = chat;
@@ -338,7 +341,8 @@ function AssistantRuntimePane({
             ...(acceptsGuardrailWarnings(trimmedText) ? { acceptGuardrailWarnings: true } : {}),
             // A chat started in a project takes the project's audience.
             ...(startProjectId ? { projectId: startProjectId } : {}),
-            ...(startVisibility ? { visibility: startVisibility } : {})
+            ...(startVisibility ? { visibility: startVisibility } : {}),
+            ...(startRecord ? { recordRef: startRecord } : {})
           })
         )
         .then((response) => {
@@ -365,7 +369,12 @@ function AssistantRuntimePane({
           // The guardrails refused it: the composer says why, and the draft stays.
           if (chatInputRefused(error, trimmedText, undefined)) return;
           setRootSubmitError({
-            message: error instanceof Error ? error.message : "Message send failed",
+            message:
+              apiErrorReason(error) === "record_unavailable"
+                ? t("recordChat.unavailable")
+                : error instanceof Error
+                  ? error.message
+                  : "Message send failed",
             attachmentsKey
           });
         })
@@ -396,7 +405,9 @@ function AssistantRuntimePane({
       setRootSubmitPendingIfActive,
       startComposerRef,
       startProjectId,
-      startsPrivate
+      startRecord,
+      startsPrivate,
+      t
     ]
   );
 
@@ -657,8 +668,12 @@ function AssistantRuntimePane({
                 subjectLine={
                   conversationSubject === undefined &&
                   pendingOpen === undefined &&
-                  privateBuild === undefined ? undefined : (
+                  privateBuild === undefined &&
+                  (chat.recordOrigin === undefined || docked) ? undefined : (
                     <>
+                      {chat.recordOrigin === undefined || docked ? null : (
+                        <RecordOriginLine origin={chat.recordOrigin} onOpenRoute={openRoute} />
+                      )}
                       {privateBuild}
                       {pendingOpen === undefined ? null : (
                         <AssetOpenedChip open={pendingOpen} onGoTo={agentOpens.goTo} />

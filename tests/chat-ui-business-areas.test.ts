@@ -74,7 +74,8 @@ const areas = createAreaRegistry([
     module: "orders",
     pages: [
       { path: "/", component: Orders },
-      { path: "/orders/:id", component: Order }
+      { path: "/orders/:id", component: Order },
+      { path: "/deliveries/:id", component: Order, record: { type: "delivery", id: ":id" } }
     ]
   })
 ]);
@@ -107,7 +108,7 @@ function safeConfig(orders: boolean | undefined) {
 /** The body of a first message, as far as a test reads it. */
 interface Sent {
   idempotencyKey: string;
-  conversation: { visibility?: string };
+  conversation: { visibility?: string; recordRef?: unknown };
 }
 
 type Loaded = Parameters<typeof useWorkspaceDock>[0]["loaded"];
@@ -134,9 +135,11 @@ async function mountShell(
     post?: (body: Sent) => Promise<unknown>;
     /** The one conversation the instance has. */
     thread?: ConversationThreadSnapshot;
+    /** The person's chats about a record, the newest first. */
+    chatsAbout?: (recordId: string) => ConversationThreadSnapshot["conversation"][];
   } & Partial<ChatShellProps>
 ) {
-  const { orders, embedded, builds, post, thread, ...props } = input;
+  const { orders, embedded, builds, post, thread, chatsAbout, ...props } = input;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const requested: string[] = [];
   const answers = new Map<string, unknown>([
@@ -170,8 +173,10 @@ async function mountShell(
   vi.stubGlobal("fetch", async (request: RequestInfo | URL, init?: RequestInit) => {
     const sent = new Request(request, init);
     const { method, url } = sent;
-    const { pathname, search } = new URL(url);
+    const { pathname, search, searchParams } = new URL(url);
     requested.push(`${method} ${pathname}${search}`);
+    const recordId = searchParams.get("recordId");
+    if (chatsAbout && recordId) return Response.json({ items: chatsAbout(recordId) });
     if (post && method === "POST") return Response.json(await post(await sent.json()));
     return answers.has(pathname)
       ? Response.json(answers.get(pathname))
@@ -549,7 +554,10 @@ describe("a chat of one workspace", () => {
         route: shownRoute,
         chat: address.chat,
         stay: useStayIn(
-          "collaborationWorkspaceId" in shownRoute ? shownRoute.collaborationWorkspaceId : undefined
+          "collaborationWorkspaceId" in shownRoute
+            ? shownRoute.collaborationWorkspaceId
+            : undefined,
+          shownRoute.kind === "business-page" ? shownRoute.record : undefined
         ),
         loaded,
         onRouteChange: (next, options) => {
@@ -676,6 +684,119 @@ describe("a chat of one workspace", () => {
     act(() => shell().showRoute(route(`${home}/c/conv_home`)));
     act(() => shell().dock.openPage(route(`${home}/m/sales/orders/7`), "conv_home"));
     expect(address()).toBe(`${home}/m/sales/orders/7?chat=conv_home`);
+  });
+
+  const delivery = (id: string) => ({ module: "orders", type: "delivery", id });
+  const aboutDelivery = (id: string, seen: { recordTitle?: string; recordPage?: string } = {}) => ({
+    ...startedRun().conversation,
+    id: `conv_${id}`,
+    title: `Question on ${id}`,
+    recordRef: delivery(id),
+    ...seen
+  });
+  const openChat = () => click(document.querySelector('button[aria-label="Chat"]'));
+  const dockHead = () => required(document.querySelector('[data-testid="dock-head"]'));
+
+  it("starts about the record of the page, private, and names it", async () => {
+    const sent: Sent[] = [];
+    const run = startedRun();
+    const conversation = aboutDelivery("7", {
+      recordTitle: "Delivery 7",
+      recordPage: "/deliveries/7"
+    });
+    const thread = { ...run.thread, conversation };
+    const { visited } = await mountShell(`${home}/m/sales/deliveries/7`, {
+      areas,
+      orders: true,
+      builds: true,
+      chatsAbout: () => [],
+      thread,
+      post: async (body) => {
+        sent.push(body);
+        return { ...run, conversation, thread };
+      }
+    });
+    await openChat();
+    await later();
+    await type("Where is it?");
+    await send();
+    await later();
+    expect(sent[0]?.conversation).toMatchObject({
+      visibility: "private",
+      recordRef: delivery("7")
+    });
+    expect(visited.at(-1)).toBe(`${home}/m/sales/deliveries/7?chat=conv_7`);
+    expect(dockHead().querySelector("a")?.getAttribute("href")).toBe(
+      `${home}/m/sales/deliveries/7`
+    );
+    expect(dockHead().textContent).toContain("Delivery 7");
+  });
+
+  it("turns to the next record with the dock open, and keeps what was typed for each", async () => {
+    const sent: Sent[] = [];
+    const { goTo, visited } = await mountShell(`${home}/m/sales/deliveries/7`, {
+      areas,
+      orders: true,
+      chatsAbout: (id) => (id === "9" ? [aboutDelivery("9"), aboutDelivery("9-old")] : []),
+      thread: { ...startedRun().thread, conversation: aboutDelivery("9") },
+      post: async (body) => {
+        sent.push(body);
+        return startedRun();
+      }
+    });
+    await openChat();
+    await later();
+    await type("For seven");
+    await goTo(`${home}/m/sales/deliveries/8`);
+    await later();
+    expect(composer().value).toBe("");
+    await type("For eight");
+    await goTo(`${home}/m/sales/deliveries/7`);
+    expect(composer().value).toBe("For seven");
+    // The newest chat about a record opens, and the others are in the dock's head.
+    await goTo(`${home}/m/sales/deliveries/9`);
+    await later();
+    expect(visited.at(-1)).toBe(`${home}/m/sales/deliveries/9?chat=conv_9`);
+    expect(dockHead().querySelector('[aria-label="Other chats about this record"]')).toBeTruthy();
+    // A page without a record has the ordinary chat, which is about none.
+    await goTo(`${home}/m/sales`);
+    expect(composer().value).toBe("");
+    await type("In general");
+    await send();
+    expect(sent.map(({ conversation }) => conversation.recordRef)).toEqual([undefined]);
+    await goTo(`${home}/m/sales/deliveries/8`);
+    expect(composer().value).toBe("For eight");
+  });
+
+  it("about a record stands beside no other, and an ordinary one is not lost to it", () => {
+    const workspaceId = personalWorkspace().id;
+    const { shell, address, load } = mountDock(`${home}/m/sales`, "conv_home", {
+      conversationId: "conv_home",
+      workspaceId
+    });
+    act(() => shell().showRoute(route(`${home}/m/sales/deliveries/7`)));
+    expect(shell().dock).toMatchObject({ open: true, seeksRecordChat: true });
+    act(() => shell().dock.settle("conv_7"));
+    load({ conversationId: "conv_7", workspaceId, record: '["orders","delivery","7"]' });
+    act(() => shell().dock.openPage(route(`${home}/m/sales/deliveries/8`), "conv_7"));
+    expect(address()).toBe(`${home}/m/sales/deliveries/8`);
+    act(() => shell().showRoute(route(`${home}/m/sales`)));
+    expect(address()).toBe(`${home}/m/sales?chat=conv_home`);
+    expect(readLastDockConversation()?.conversationId).toBe("conv_home");
+    act(() => shell().showRoute(route(`${home}/m/sales/deliveries/7`)));
+    expect(address()).toBe(`${home}/m/sales/deliveries/7?chat=conv_7`);
+  });
+
+  it("stays readable when its record is not available, and says so", async () => {
+    const { thread } = startedRun();
+    await mountShell(`${home}/c/conv_7`, {
+      areas,
+      orders: true,
+      thread: { ...thread, conversation: aboutDelivery("7") }
+    });
+    await vi.waitFor(() => expect(text()).toContain("The record is not available."));
+    expect(text()).toContain("Sent from my own workspace");
+    expect(composer().disabled).toBe(false);
   });
 });
 

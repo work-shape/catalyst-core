@@ -52,6 +52,11 @@ export function createQueryKeys(apiBaseUrl: string) {
     /** The rail's request for the older conversations of one list. */
     olderConversations: (collaborationWorkspaceId: string | undefined) =>
       [...conversationsScope(), collaborationWorkspaceId, "older"] as const,
+    /** The person's chats about one record: whatever marks the list as changed reads it again. */
+    recordConversations: (
+      collaborationWorkspaceId: string | undefined,
+      record: string | undefined
+    ) => [...conversationsScope(), collaborationWorkspaceId, "record", record] as const,
     /**
      * The chats shared with the person from workspaces they are no member of (CHAT-SHARE-6b),
      * under the conversations' scope: whatever marks the lists as changed reads it again too.

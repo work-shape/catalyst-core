@@ -1,6 +1,7 @@
 import type { ApiClient, LocaleCode, Message } from "@work-shape/catalyst-api-client";
 import type { useWorkspaceCacheActions } from "../../shared/api/workspace-queries";
 import { createTranslationContext } from "../../shared/i18n";
+import { recordKey } from "../../shared/record-chat";
 import type { ApprovalRevisionRunInput } from "../approvals/approval-revision-host";
 import {
   createRunIdempotencyKey,
@@ -90,7 +91,7 @@ interface WorkspaceConversationActionsInput {
   client: ApiClient;
   activeLocale: LocaleCode;
   /** The stay these actions belong to: once it is over, none opens anything any more. */
-  stay: Pick<WorkspaceStay, "isOver">;
+  stay: Pick<WorkspaceStay, "isOver" | "record">;
   routeState: ReturnType<typeof useWorkspaceRouteState>;
   dock: WorkspaceDock;
   docked: boolean;
@@ -100,7 +101,7 @@ interface WorkspaceConversationActionsInput {
   conversationListRefresh: ReturnType<typeof useConversationListRefresh>;
   selectedConversationId: string | undefined;
   /** What the open conversation is about and where, once its thread has loaded. */
-  selectedConversationAbout: ThreadAbout | undefined;
+  selectedConversationAbout: (ThreadAbout & { record?: string | undefined }) | undefined;
   activeCollaborationWorkspaceId: string | undefined;
   personalCollaborationWorkspaceId: string | undefined;
   messagesLoaded: boolean;
@@ -187,6 +188,7 @@ export function createWorkspaceConversationActions({
         ...(activeCollaborationWorkspaceId
           ? { collaborationWorkspaceId: activeCollaborationWorkspaceId }
           : {}),
+        ...(stay.record ? { recordRef: stay.record } : {}),
         // A chat started on a project's page belongs to the project and takes its audience.
         ...(startProjectId
           ? { projectId: startProjectId }
@@ -324,6 +326,8 @@ export function createWorkspaceConversationActions({
     ) {
       return;
     }
+    // A text typed for a record becomes no message about another one, nor an ordinary one.
+    if (selectedConversationAbout?.record !== (stay.record && recordKey(stay.record))) return;
     draftController.moveDraft({
       fromConversationId: conversationId,
       toConversationId: undefined
@@ -345,17 +349,22 @@ export function createWorkspaceConversationActions({
     if (!activeCollaborationWorkspaceId) {
       throw new Error("A private conversation belongs to a workspace");
     }
+    // The start page's own new chat, also from the page of a record.
+    const target = { conversationId: undefined, newIn: activeCollaborationWorkspaceId };
     if (prompt !== undefined) {
-      draftController.setDraft({ conversationId: undefined }, prompt);
+      draftController.setDraft(target, prompt);
     }
     goToActiveCollaborationWorkspaceChat();
-    draftController.startPrivately({ conversationId: undefined });
+    draftController.startPrivately(target);
     setNotice(undefined);
     chrome.requestComposerFocus();
   }
 
   function startNewConversation() {
-    draftController.startOver({ conversationId: undefined });
+    draftController.startOver({
+      conversationId: undefined,
+      newIn: activeCollaborationWorkspaceId
+    });
     goToActiveCollaborationWorkspaceChat();
     setNotice(undefined);
     chrome.requestComposerFocus();

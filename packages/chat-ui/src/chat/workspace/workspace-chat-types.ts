@@ -16,7 +16,7 @@ import type { ThemeInputs } from "@work-shape/catalyst-ui/theme";
 import type { InstanceTimeZone } from "@work-shape/catalyst-workflow-ui/internal";
 import { type ControlPlaneModel } from "../../admin/control-plane/control-plane-model";
 import { type CollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
-import type { AreaRegistry } from "@work-shape/catalyst-frame";
+import type { AreaRecord, AreaRegistry } from "@work-shape/catalyst-frame";
 import type { ChatShellAdministration } from "../../shared/page-definition";
 import type { ResolvedThemeMode, ThemeModePreference } from "../../shared/theme";
 import type { WorkspaceRoute } from "../../shared/workspace-route";
@@ -32,6 +32,7 @@ import { type ConversationControllerState } from "../conversation/conversation-c
 import { type AgentOpens } from "../conversation/use-agent-opens";
 import type { ChatFileDropzoneController } from "../files/chat-file-dropzone";
 import { type AgentSelectableModel, type ReasoningEffort } from "./agent-model-selection";
+import type { RecordOrigin } from "./record-chats";
 import { type WorkspaceDock } from "./use-workspace-dock";
 import type { WorkspaceView } from "./workspace-rail";
 import type { PlatformFailure } from "../platform-report/platform-report";
@@ -88,6 +89,8 @@ interface DockChatModel {
   startPageChat: (() => void) | undefined;
   /** Where the page on screen offers its own conversation, such as about its asset. */
   offerPageChat(chat: DockPageChat | undefined): void;
+  /** The person's chats about the record on screen, the newest first. */
+  recordChats: readonly ConversationListItem[];
   /** Where the page on screen builds: the owner Studio is set to. */
   offerCreationScope(scope: DockCreationScope | undefined): void;
 }
@@ -301,6 +304,8 @@ export interface SelectedChatModel {
   selectedConversationOwnerId: string | undefined;
   /** The open conversation as its thread holds it, with the people its creator named. */
   selectedConversation: Conversation | undefined;
+  /** The record the open conversation is about, or the new chat beside the record's page. */
+  recordOrigin: RecordOrigin | undefined;
   /** The person signed in. */
   viewerId: string | undefined;
   /**
@@ -420,6 +425,8 @@ export interface SelectedChatModel {
   startPrivateChat?(agentName: string | undefined): void;
   /** The first message on the start page makes a private conversation: "Continue privately". */
   startsPrivate?: boolean;
+  /** The record the conversation of the first message is about. */
+  startRecord?: AreaRecord;
   /** The project the start page's first message starts its chat in, on the project's page. */
   startProjectId?: string;
   /**

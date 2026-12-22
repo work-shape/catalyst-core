@@ -11,7 +11,7 @@ For a tool that people build in a chat, use an [App](/automate/apps/) instead.
 
 ## Run the starter
 
-The frame starter in `clients/frame-starter` runs the real shell with a sample area. In the dev server `src/sample-instance.ts` answers the few requests the shell needs, so there is no account and no Catalyst server. Agents and chats are missing in it.
+The frame starter in `clients/frame-starter` runs the real shell with a sample area. In the dev server `src/sample-instance.ts` answers the few requests the shell needs, so there is no account and no Catalyst server. It has no agent, so nothing can be sent. Three sample chats show how a chat about an item looks.
 
 Run every command from the root of the `work-shape/catalyst-core` checkout, which is `platform/` in the larger workspace. You need pnpm 10.29.3 and Node 24.18.0.
 
@@ -21,7 +21,7 @@ pnpm --filter '@work-shape/catalyst-frame-starter...' build
 pnpm --filter @work-shape/catalyst-frame-starter dev
 ```
 
-Open the address that Vite prints and choose **Worklist**. Open an item, type a note and go back: the shell asks before it discards the note. For German, set `locale` in `sample-instance.ts` to `de` and start again.
+Open the address that Vite prints and choose **Worklist**. Open an item, type a note and go back: the shell asks before it discards the note. Choose **Chat** on the inspection report to see its chat. For German, set `locale` in `sample-instance.ts` to `de` and start again.
 
 ## Define the area
 
@@ -37,7 +37,7 @@ export const worklistArea = defineArea({
   module: "worklist",
   pages: [
     { path: "/", component: Worklist },
-    { path: "/items/:id", component: WorkItem }
+    { path: "/items/:id", component: WorkItem, record: { type: "item", id: ":id" } }
   ]
 });
 ```
@@ -45,6 +45,13 @@ export const worklistArea = defineArea({
 - `id` is part of every address. Use lowercase letters and digits with single hyphens between words.
 - `module` names the Module that switches the area.
 - `pages` needs a page at `/`, which the sidebar row opens. Paths use the same characters as `id`. A segment such as `:id` reads a parameter. A fixed segment wins over a parameter, so `/items/new` is never the item `new`.
+- `record` names the record a page shows, for the chat beside it. `type` is the type the module's record resolver answers for, and `id` the parameter of the path that reads the record's ID. The module is always the area's.
+
+## Chat about a record
+
+On a page with a `record`, **Chat** opens the person's newest chat about it, or an empty one. Its first message creates a private conversation with that record. The chat shows the record's title as a link back to the page. With the dock open, the chat changes with the record, and text typed for one record stays with it. A page without a `record` has the ordinary chat.
+
+The server needs a [record resolver](/extend/custom-tools/#private-chat-about-a-record) for the module and type. Without one, or where the person may not read the record, the first message is refused, and an existing chat stays readable and says that the record is not available.
 
 ## Write a page
 
@@ -145,6 +152,7 @@ The client checks all areas before it shows anything. Look in the browser consol
 - `Duplicate area id`: two areas share an id.
 - `Invalid page path`: the path lacks the leading `/`, has other characters than allowed or names a parameter twice.
 - `Conflicting page paths`: two pages of an area would answer the same address, such as `/items/:id` and `/items/:number`.
+- `Invalid record of page`: `record.id` is no parameter of that page's path, or `record.type` is empty or longer than 64 characters.
 - `Area … has no page at …`: `linkTo` or `openPage` got a path that no page of the area reads.
 
 A page that throws shows a message in its place. The sidebar and the chat keep working.
