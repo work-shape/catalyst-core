@@ -285,7 +285,7 @@ Everything else goes to the interface. A deployment with its own proxy routes th
 | `/app-runtime/*`    | The runtime and the shell of a generated view.     |
 | `/app-content/*`    | The files of a Page, when the module `apps` is on. |
 
-`docker/Caddyfile` routes all of them.
+[`docker/Caddyfile`](https://github.com/work-shape/catalyst-core/blob/main/docker/Caddyfile) in the core repository routes all of them. For an instance in its own repository, start from [the shorter one in the guide](/extend/own-repository/#serve-the-build).
 
 An address below `/app-content/` holds a token in its path: `/app-content/<file set>/<token>/<file>`. The token is a bearer capability. The API mints it after it has checked that the person may read the Page, and for one hour (`APP_CONTENT_TOKEN_TTL_SECONDS`) it serves the built files of that one revision to whoever holds the address, as long as that person may still read the Page. The API asks again every 30 seconds per address (`APP_CONTENT_VIEWER_CHECK_SECONDS`): once the account is deactivated or the person no longer reads the conversation, the address answers `404` at most 30 seconds later. It is not bound to the person's session: signing out does not end it before the hour is over. A picture of the preview (`preview.capture`) is drawn in the person's browser and can show an address to everyone who reads the conversation, so once a picture is stored every address that person was given of the same Page or App before it answers `404` at once, and the interface loads the preview again on a new one.
 
