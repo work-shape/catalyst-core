@@ -275,8 +275,10 @@ const isReportPath = (url: string) =>
 // PREVIEW-STATUS-1 for the draft of an App: what its preview reports counts for the chat about
 // that App in the dock beside it, also when the chat opens after the draft has drawn, and for no
 // other conversation.
+// This is the guard for the Apps area taking the dock's conversation: the component test of the
+// reporter mounts the preview under its own host.
 for (const screen of SCREENS) {
-  test(reportTitle(screen), async ({ page, accessState: _accessState }, testInfo) => {
+  test(reportTitle(screen), async ({ page }, testInfo) => {
     const attempt = testInfo.repeatEachIndex * 10 + testInfo.retry;
     const appId = `broken-board-${screen.name}${attempt === 0 ? "" : `-${attempt}`}`;
     test.setTimeout(180000);
