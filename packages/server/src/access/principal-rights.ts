@@ -11,7 +11,8 @@ import {
   type GrantScopeAsset,
   type HeldRight,
   type OperationAuthorization,
-  type ServicePrincipalRecord
+  type ServicePrincipalRecord,
+  type StoredModuleGrantSource
 } from "@work-shape/catalyst-core";
 import { authorizeHeldRightsWithin } from "./held-rights-within";
 
@@ -83,7 +84,7 @@ export async function principalRights(
 /** A stored module grant must be compared even when the release cannot execute it. */
 export function storedModuleRight(
   assetId: string,
-  storedModuleGrant: "account" | "grant"
+  storedModuleGrant: StoredModuleGrantSource
 ): HeldRight {
   return { action: MODULE_USE, resource: { assetId, storedModuleGrant } };
 }

@@ -83,6 +83,9 @@ export async function applyAssetWrite(
     let result: Awaited<ReturnType<ConfigAssetStore["applyConfigAssetMutations"]>>;
     try {
       result = await scope.options.stores.transaction(async (stores) => {
+        const published = target.asset?.publishedConfig;
+        if (write.config === undefined && target.kind.ownsAccount?.(published))
+          await stores.access.lockRights({ clientInstanceId: scope.options.clientInstanceId });
         const applied = await applyValidatedConfigAssetMutations(
           {
             ...scope.options,
@@ -99,6 +102,7 @@ export async function applyAssetWrite(
             ? { createdAgainId: target.asset.id }
             : {}),
           previousRevision: target.asset?.status === "active" ? target.asset.revision : undefined,
+          ...(published === undefined ? {} : { published }),
           ...write,
           actor,
           correlationId: call.correlationId,

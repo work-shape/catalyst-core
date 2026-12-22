@@ -11,6 +11,7 @@ import {
   type GrantScopeAsset,
   type HeldRight,
   type PermissionGrant,
+  type StoredModuleGrantSource,
   type UserRecord
 } from "@work-shape/catalyst-core";
 import { assetRight, storedModuleRight, type PrincipalRightsOptions } from "./principal-rights";
@@ -100,7 +101,7 @@ export async function personRights(
 export function rightAtScope(
   row: ScopedRight,
   assets: ReadonlyMap<string, Pick<GrantScopeAsset, "id" | "kind" | "name" | "workspaceId">>,
-  source: "account" | "grant" | "new" = "grant"
+  source: StoredModuleGrantSource | "new" = "grant"
 ): HeldRight {
   const { action, scopeId } = row;
   switch (row.scopeKind) {

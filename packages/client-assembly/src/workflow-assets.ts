@@ -5,7 +5,12 @@ import {
   type WorkflowConnectorEventOptions
 } from "./workflow-connector-events";
 import { createHash } from "node:crypto";
-import { checkWorkflowOwnRights, publishWorkflowOwnAccount } from "./workflow-owned-account";
+import {
+  checkWorkflowOwnRights,
+  ownsAccount,
+  publishWorkflowOwnAccount,
+  retireWorkflowOwnAccount
+} from "./workflow-owned-account";
 import { checkWorkflowPersonContexts } from "./workflow-person-context";
 import {
   assertWithinChanging,
@@ -368,18 +373,6 @@ export function createWorkflowAssetKind(
       correlationId
     });
   }
-  /** Retires the Workflow's principal with its grants: a Workflow that is not live acts as nobody. */
-  async function retirePrincipal(stores: PlatformStores, assetId: string): Promise<void> {
-    const principal = await stores.apiAccess.findServicePrincipalByOwner({
-      clientInstanceId,
-      owner: { kind: WORKFLOW_ASSET_KIND, assetId }
-    });
-    if (principal)
-      await stores.apiAccess.deleteServicePrincipal({
-        clientInstanceId,
-        servicePrincipalId: principal.id
-      });
-  }
   /** Hands the datasets of a deleted Workflow's runs to their cleanup. */
   async function releaseDatasets(stores: PlatformStores, workflow: string): Promise<void> {
     await stores.workflowRunDatasets.claimWorkflow({ clientInstanceId, workflow });
@@ -680,6 +673,7 @@ export function createWorkflowAssetKind(
       if (result.ok)
         await checkWorkflowConnectorEventBoundaries(options, stores.configAssets, result.manifest);
     },
+    ownsAccount,
     async onPublish({ stores, replaced, config, actor, revisionId, assetId, access }) {
       const publisher = isAuthenticatedServicePrincipal(actor)
         ? undefined
@@ -702,6 +696,7 @@ export function createWorkflowAssetKind(
       await publishWorkflowOwnAccount(stores, {
         clientInstanceId,
         assetId,
+        replaced,
         manifest: result.manifest,
         actor,
         access,
@@ -753,7 +748,15 @@ export function createWorkflowAssetKind(
     },
     // Account revocation is part of the delete, never a best-effort after-write task.
     // So is the end of its sources in the Knowledge Bases it fed (KBW-2c).
-    async withinWrite({ stores, assetId, config, name, previousRevision, correlationId }) {
+    async withinWrite({
+      stores,
+      assetId,
+      config,
+      name,
+      previousRevision,
+      published,
+      correlationId
+    }) {
       if (config !== undefined) {
         const parsed = workflowConfigSchema.parse(config);
         const result = parseStoredManifest(parsed.manifest);
@@ -768,7 +771,7 @@ export function createWorkflowAssetKind(
         watches: [],
         now: now().toISOString()
       });
-      await retirePrincipal(stores, assetId);
+      await retireWorkflowOwnAccount(stores, clientInstanceId, assetId, published);
       if (previousRevision !== undefined)
         await endKnowledgeSources(stores, name, previousRevision, correlationId);
       return undefined;
@@ -785,7 +788,7 @@ export function createWorkflowAssetKind(
     // The live Apps that start it stop working without it: an unpublish and a delete say so.
     liveCallerWarnings: workflowLiveCallerWarnings,
     async onUnpublish({ stores, assetId, published }) {
-      await retirePrincipal(stores, assetId);
+      await retireWorkflowOwnAccount(stores, clientInstanceId, assetId, published);
       await stores.connectorEvents.replaceWorkflowWatches({
         clientInstanceId,
         workflowId: assetId,
@@ -820,6 +823,8 @@ export function createWorkflowAssetKind(
           if (stored?.status === "active" && stored.id === asset.id) current.push(stored);
         }
         if (current.length === 0) return;
+        if (current.some((asset) => ownsAccount(asset.publishedConfig)))
+          await tx.access.lockRights({ clientInstanceId });
         const key = (name: string) => `${WORKFLOW_ASSET_KIND}:${name}`;
         await tx.configAssets.applyConfigAssetMutations({
           clientInstanceId,
@@ -837,7 +842,7 @@ export function createWorkflowAssetKind(
         });
         const audit = tx.audit.recorder({ clientInstanceId, recordedActor: actor, correlationId });
         for (const asset of current) {
-          await retirePrincipal(tx, asset.id);
+          await retireWorkflowOwnAccount(tx, clientInstanceId, asset.id, asset.publishedConfig);
           await tx.connectorEvents.replaceWorkflowWatches({
             clientInstanceId,
             workflowId: asset.id,
