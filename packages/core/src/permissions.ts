@@ -1082,9 +1082,10 @@ export function allowsModuleRight(
 
 /**
  * The business modules open to the actor in one workspace, each with the named rights they hold
- * there, instance rights included. A module without named rights is open with none to name; one
- * with named rights of which the actor holds none is left out. Undefined where no business
- * module is on. It only says what to show: each call asks for its right again.
+ * there, instance rights included. A module without named rights is open to the members of the
+ * workspace, with none to name; one with named rights of which the actor holds none is left out.
+ * Undefined where no business module is on. It only says what to show: each call asks for its
+ * right again.
  */
 export function heldModuleRights(
   modules: ModuleSnapshot,
@@ -1101,7 +1102,11 @@ export function heldModuleRights(
       const held = named.filter((rule) =>
         allowsModuleRight(rule, access, actor, rule.scope === "workspace" ? workspaceId : undefined)
       );
-      return named.length > 0 && held.length === 0 ? [] : [[name, held.map(({ right }) => right)]];
+      const open =
+        named.length > 0
+          ? held.length > 0
+          : allowsModuleRight({ module: name, scope: "workspace" }, access, actor, workspaceId);
+      return open ? [[name, held.map(({ right }) => right)]] : [];
     })
   );
 }

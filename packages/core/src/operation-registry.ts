@@ -801,9 +801,10 @@ export function createOperationRegistry(modules?: ModuleSnapshot): OperationRegi
       if (input.moduleCall || input.agentTool !== undefined || owner || input.right !== undefined) {
         if (!input.module) invalid("module");
         if (!owner?.definition) invalid("a registered business module");
-        const { title } = input;
-        if (!title || Object.values(operationTitles(title)).some((text) => !text.trim()))
-          invalid("title");
+        // A module in JavaScript can leave a language out, which no client could read.
+        const titles: { en?: unknown; de?: unknown } = operationTitles(input.title ?? "");
+        if ([titles.en, titles.de].some((text) => typeof text !== "string" || !text.trim()))
+          invalid("a title, as one text or as { en, de } with both");
         if (!input.description?.trim()) invalid("description");
         if (input.moduleCall && input.agentTool !== undefined && input.agentTool !== true)
           invalid("agentTool: true to share moduleCall");
