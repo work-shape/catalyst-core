@@ -858,7 +858,7 @@ export function useWorkspaceChatModel({
       ...(runNotice.continueOffer ? { noticeContinue: runNotice.continueOffer } : {}),
       ...(runNotice.retryOffer ? { noticeRetry: runNotice.retryOffer } : {}),
       draft: activeDraft.draft,
-      draftSends: activeDraft.draftSends,
+      draftEnds: activeDraft.draftEnds,
       firstMessageKey: activeDraft.firstMessageKey,
       firstMessageAnswered: activeDraft.firstMessageAnswered,
       composerFocusRequestId: chrome.composerFocusRequestId,

@@ -33,22 +33,22 @@ interface WorkspaceDraft {
   startsPrivate: boolean;
   /** Rises with every edit: an answer to a send ends the draft only as it was sent. */
   revision: number;
-  /** How often it was sent, so a composer that still shows what was sent lets go of it. */
-  sends: number;
+  /** How often it ended, so a composer that still shows its text lets go of it. */
+  ends: number;
   /** The first message sent from it, whose key a repeated send takes again, and as of when. */
   sentFirstMessage?: (SentFirstMessage & { revision: number }) | undefined;
 }
 
-const EMPTY_DRAFT: WorkspaceDraft = { text: "", startsPrivate: false, revision: 0, sends: 0 };
+const EMPTY_DRAFT: WorkspaceDraft = { text: "", startsPrivate: false, revision: 0, ends: 0 };
 
-/** What is left of a draft the server took. */
+/** What is left of a draft the server took, or the person dropped. */
 function ended(draft: WorkspaceDraft): WorkspaceDraft {
   return {
     ...draft,
     text: "",
     startsPrivate: false,
     revision: draft.revision + 1,
-    sends: draft.sends + 1
+    ends: draft.ends + 1
   };
 }
 
@@ -59,7 +59,13 @@ interface WorkspaceDraftsContextValue {
   /** Leaves a text that could not be sent, where nothing was typed meanwhile. */
   fillDraft(target: WorkspaceDraftTarget, value: string): void;
   startsPrivate(target: WorkspaceDraftTarget): boolean;
-  setStartsPrivate(target: WorkspaceDraftTarget, startsPrivate: boolean): void;
+  /** The person goes on privately with what the draft holds. */
+  startPrivately(target: WorkspaceDraftTarget): void;
+  /**
+   * "New chat": the private choice lives as long as its text. What was typed stays with its
+   * choice, and where the text is emptied, or there is none, the choice goes with it.
+   */
+  startOver(target: WorkspaceDraftTarget, options?: { empty: boolean }): void;
   /** The draft goes out as the first message of a conversation: the key it is sent under. */
   firstMessageKey(target: WorkspaceDraftTarget, message: NewConversationDraft): string;
   /** The server took the first message sent under `key`: the draft ends as it was sent. */
@@ -110,18 +116,18 @@ export function WorkspaceDraftsProvider({ children }: { children: ReactNode }) {
         change(target, (draft) =>
           draft.text === "" ? { ...draft, text, revision: draft.revision + 1 } : draft
         ),
-      setStartsPrivate: (target: WorkspaceDraftTarget, startsPrivate: boolean) =>
+      startPrivately: (target: WorkspaceDraftTarget) =>
         change(target, (draft) =>
-          draft.startsPrivate === startsPrivate
+          draft.startsPrivate
             ? draft
-            : {
-                ...draft,
-                startsPrivate,
-                // A text on its way when "New chat" is pressed is still the one that was sent:
-                // kept, it would stand there as a draft that is private no more.
-                revision: startsPrivate ? draft.revision + 1 : draft.revision
-              }
+            : { ...draft, startsPrivate: true, revision: draft.revision + 1 }
         ),
+      startOver: (target: WorkspaceDraftTarget, options?: { empty: boolean }) =>
+        change(target, (draft) => {
+          const holds = draft.text !== "" || draft.startsPrivate;
+          const emptied = options?.empty === true || draft.text.trim() === "";
+          return holds && emptied ? ended(draft) : draft;
+        }),
       firstMessageKey: (target: WorkspaceDraftTarget, message: NewConversationDraft) => {
         let key = "";
         change(target, (draft) => {
@@ -201,11 +207,11 @@ export function useWorkspaceDraftController(): WorkspaceDraftsContextValue {
 export function useWorkspaceDraft(conversationId: string | undefined) {
   const { firstMessageAnswered, draftSent, firstMessageKey, setDraft, whole } =
     useWorkspaceDraftController();
-  const { text, revision, sends } = whole({ conversationId });
+  const { text, revision, ends } = whole({ conversationId });
   return useMemo(
     () => ({
       draft: text,
-      draftSends: sends,
+      draftEnds: ends,
       setDraft: (value: string) => setDraft({ conversationId }, value),
       sent: () => draftSent({ conversationId }, revision),
       firstMessageKey: (message: NewConversationDraft) =>
@@ -218,7 +224,7 @@ export function useWorkspaceDraft(conversationId: string | undefined) {
       firstMessageAnswered,
       firstMessageKey,
       revision,
-      sends,
+      ends,
       setDraft,
       text
     ]

@@ -157,7 +157,7 @@ function AssistantRuntimePane({
     noticeContinue: continueOffer,
     noticeRetry: retryOffer,
     draft,
-    draftSends,
+    draftEnds,
     firstMessageKey,
     firstMessageAnswered,
     composerFocusRequestId,
@@ -618,7 +618,7 @@ function AssistantRuntimePane({
               <DraftBridge
                 draftKey={selectedConversationId ?? "new"}
                 draft={draft}
-                sends={draftSends}
+                ends={draftEnds}
                 onDraftChange={onDraftChange}
               />
               <QueuedSendBridge
@@ -859,32 +859,32 @@ function isAbortLikeError(error: Error): boolean {
 function DraftBridge({
   draftKey,
   draft,
-  sends,
+  ends,
   onDraftChange
 }: {
   draftKey: string;
   draft: string;
-  /** How often the draft was sent. */
-  sends: number;
+  /** How often the draft was sent or dropped. */
+  ends: number;
   onDraftChange: (value: string) => void;
 }) {
   const composer = useComposerRuntime();
   const currentText = useComposer((state) => state.text);
-  const seenRef = useRef<{ draftKey: string; draft: string; sends: number } | undefined>(undefined);
+  const seenRef = useRef<{ draftKey: string; draft: string; ends: number } | undefined>(undefined);
 
   useEffect(() => {
     const seen = seenRef.current;
-    seenRef.current = { draftKey, draft, sends };
+    seenRef.current = { draftKey, draft, ends };
     if (seen?.draftKey !== draftKey) {
       composer.setText(draft);
-    } else if (seen.sends !== sends && currentText === seen.draft) {
-      // Its message arrived, sent from here or before the person came back: kept in the
-      // composer, it would be a new draft and could be sent again as another message.
+    } else if (seen.ends !== ends && currentText === seen.draft) {
+      // Its message arrived, sent from here or before the person came back, or "New chat"
+      // dropped it: kept in the composer, it would be a new draft and could be sent again.
       composer.setText("");
     } else if (currentText !== draft) {
       onDraftChange(currentText);
     }
-  }, [composer, currentText, draft, draftKey, onDraftChange, sends]);
+  }, [composer, currentText, draft, draftKey, ends, onDraftChange]);
 
   return null;
 }

@@ -20,6 +20,7 @@ import { personalWorkspace, settingsUser, sharedWorkspace } from "./chat-ui-sett
 import { CONDITION_WAIT_MS, required } from "./support/assertions";
 import {
   pageLinkPath,
+  readLastDockConversation,
   storeLastDockConversation,
   useStayIn,
   useWorkspaceDock,
@@ -301,13 +302,15 @@ describe("a chat of one workspace", () => {
   const send = () => click(document.querySelector('button[aria-label="Send message"]'));
   const later = () => act(async () => new Promise((settled) => setTimeout(settled, 50)));
 
-  it("keeps a text private that the person left and came back to", async () => {
+  /** The start page of the team after "Continue privately", with that request, and what is sent. */
+  async function continuedPrivately() {
     const sent: Sent[] = [];
     const conversation = { ...startedRun().conversation, id: "conv_team" };
     conversation.collaborationWorkspaceId = sharedWorkspace({}).id;
     const { goTo } = await mountShell(`${team}/c/conv_team`, {
       areas,
       orders: true,
+      builds: true,
       thread: refusedBuild(conversation),
       post: async (body) => {
         sent.push(body);
@@ -319,6 +322,11 @@ describe("a chat of one workspace", () => {
       [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue privately")
     );
     expect(composer().value).toBe("Build it for the team");
+    return { goTo, sent };
+  }
+
+  it("keeps a text private that the person left and came back to", async () => {
+    const { goTo, sent } = await continuedPrivately();
     // A message of another workspace goes out and is answered meanwhile.
     await goTo(home);
     await type("For me");
@@ -330,6 +338,27 @@ describe("a chat of one workspace", () => {
     expect(composer().value).toBe("Build it for the team");
     await send();
     expect(sent[1]?.conversation.visibility).toBe("private");
+  });
+
+  it("is private for as long as the text that was, also over a New chat", async () => {
+    const { goTo, sent } = await continuedPrivately();
+    // The sidebar's keeps the text, and so its choice.
+    await click(railRow("New chat"));
+    expect(composer().value).toBe("Build it for the team");
+    expect(text()).toContain("Private: only you see this conversation.");
+    // The dock's empties the text, and the next one is another message.
+    await goTo(`${team}/m/sales`);
+    await click(document.querySelector('button[aria-label="Chat"]'));
+    expect(composer().value).toBe("Build it for the team");
+    await click(
+      [...document.querySelectorAll('button[aria-label="New chat"]')].find(
+        (button) => !rail()?.contains(button)
+      )
+    );
+    expect(composer().value).toBe("");
+    await type("Something else");
+    await send();
+    expect(sent.map(({ conversation }) => conversation.visibility)).toEqual([undefined]);
   });
 
   it("sends a text again under the key of its first attempt", async () => {
@@ -578,6 +607,17 @@ describe("a chat of one workspace", () => {
     act(() => closed.shell().dock.close());
     act(() => closed.shell().showRoute(route(`${team}/m/sales`)));
     expect(closed.shell().dock).toMatchObject({ conversationId: undefined, last: undefined });
+  });
+
+  it("is forgotten where the browser kept it for a workspace it is no longer in", () => {
+    storeLastDockConversation({
+      conversationId: "conv_home",
+      workspaceId: sharedWorkspace({}).id
+    });
+    const { shell, load } = mountDock(`${team}/m/sales`, "conv_home");
+    load({ conversationId: "conv_home", workspaceId: personalWorkspace().id });
+    expect(shell().dock).toMatchObject({ conversationId: undefined, last: undefined });
+    expect(readLastDockConversation()).toBeUndefined();
   });
 
   it("stays as it was when the person calls the move off", () => {

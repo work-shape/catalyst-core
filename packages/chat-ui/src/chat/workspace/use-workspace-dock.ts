@@ -47,6 +47,18 @@ function lastInBrowser(): KeptConversation | undefined {
   return last && { ...last, confirmed: true };
 }
 
+/** The entry names the conversation of a loaded thread, in another workspace than the thread. */
+function contradicts(
+  entry: Partial<DockConversation> | undefined,
+  placed: DockConversation | undefined
+): boolean {
+  return (
+    placed !== undefined &&
+    entry?.conversationId === placed.conversationId &&
+    entry.workspaceId !== placed.workspaceId
+  );
+}
+
 const FRESH_DOCK: DockMemory = { emptyOpen: false, inFront: true };
 
 /** The chat dock of the shell, as the address and the shell's memory say it. */
@@ -170,8 +182,14 @@ export function useWorkspaceDock({
     kept?.conversationId === placed.conversationId &&
     (!kept.confirmed || kept.workspaceId !== placed.workspaceId)
   ) {
-    setKept(staysOut(placed.conversationId) ? lastInBrowser() : { ...placed, confirmed: true });
+    // One that stays out leaves the one kept before, unless that is itself, placed wrongly.
+    const last = staysOut(placed.conversationId) ? lastInBrowser() : { ...placed, confirmed: true };
+    setKept(contradicts(last, placed) ? undefined : last);
   }
+  // An entry of the browser from before its conversation moved to another workspace is stale.
+  useEffect(() => {
+    if (contradicts(readLastDockConversation(), placed)) storeLastDockConversation(undefined);
+  }, [placed]);
   // Kept in the browser, so "Chat" finds it after a reload.
   useEffect(() => {
     if (kept?.confirmed && kept.workspaceId !== undefined) {

@@ -349,13 +349,13 @@ export function createWorkspaceConversationActions({
       draftController.setDraft({ conversationId: undefined }, prompt);
     }
     goToActiveCollaborationWorkspaceChat();
-    draftController.setStartsPrivate({ conversationId: undefined }, true);
+    draftController.startPrivately({ conversationId: undefined });
     setNotice(undefined);
     chrome.requestComposerFocus();
   }
 
   function startNewConversation() {
-    draftController.setStartsPrivate({ conversationId: undefined }, false);
+    draftController.startOver({ conversationId: undefined });
     goToActiveCollaborationWorkspaceChat();
     setNotice(undefined);
     chrome.requestComposerFocus();
