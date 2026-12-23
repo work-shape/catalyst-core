@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ConnectionCallSlots, createConnectorEventSource } from "@work-shape/catalyst-connections";
 import type { ConnectorEventDefinition } from "@work-shape/catalyst-core";
-import { clientInstanceId } from "./support/access-instance";
+import { clientInstanceId, errorSchema } from "./support/access-instance";
+import { issuePersonalKey, personalKeyToken } from "./support/personal-api-keys";
 import { workflowFixture, type WorkflowFixture } from "./support/workflow-instance";
 
 const address = { kind: "workflow", name: "watch-folders" };
@@ -50,6 +51,7 @@ describe("publishing connector event Workflows through HTTP", () => {
     const slots = new ConnectionCallSlots();
     const fixture = await workflowFixture({
       definitions: "assets",
+      personalKeys: true,
       connectorEventOptions: {
         connectorTypes: {
           get: (name) => t?.sourceDeps.connectorTypes.get(name),
@@ -78,8 +80,54 @@ describe("publishing connector event Workflows through HTTP", () => {
       payload: { config: { name: address.name, manifest }, expectedRevision: revision }
     });
   }
-  const publish = (t: WorkflowFixture, revision: number, userId = t.root.id) =>
-    t.call(userId, "assets.publish", { params: address, payload: { revision } });
+  const publish = (
+    t: WorkflowFixture,
+    revision: number,
+    userId = t.root.id,
+    headers?: Record<string, string>
+  ) =>
+    t.call(userId, "assets.publish", {
+      params: address,
+      payload: { revision },
+      ...(headers ? { headers } : {})
+    });
+
+  // An event carries what the Connection holds, and no event is exposed to outside clients: a
+  // key's revision that an event starts could copy it into a Data Store an outside Workflow
+  // reads, so it is held to its reach like a step that calls the Connection (WF-OUT).
+  it("refuses a key's publish of a Workflow its closed Connection's event starts, not a person's", async () => {
+    const t = await ready();
+    const key = await personalKeyToken(
+      t,
+      (
+        await issuePersonalKey(
+          t,
+          [
+            "workflow.read",
+            "workflow.write",
+            "workflow.publish",
+            "workflow.use",
+            "connection.read",
+            "connection.use"
+          ],
+          t.root.id
+        )
+      ).secret
+    );
+    const saved = await put(t, definition(), null);
+    expect(saved.statusCode, saved.body).toBe(200);
+    const refused = await publish(t, saved.json().revision, t.root.id, key);
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(errorSchema.parse(refused.json()).error.details).toEqual({
+      reason: "reach_person_only",
+      workflow: address.name
+    });
+    expect(refused.body).toContain("the Connection 'source'");
+    expect(await t.stores.connectorEvents.listWatches({ clientInstanceId })).toEqual([]);
+    const live = await publish(t, saved.json().revision);
+    expect(live.statusCode, live.body).toBe(200);
+    expect(await t.stores.connectorEvents.listWatches({ clientInstanceId })).toHaveLength(1);
+  });
 
   it("refuses invalid filters, personal Connections and filters outside the Connection boundary", async () => {
     const t = await ready();
