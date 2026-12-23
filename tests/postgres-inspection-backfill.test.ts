@@ -261,7 +261,7 @@ it("backfills only proven path inspections and hides them from resources and fil
       upload.map((row) => ({ ...row, owner_kind: null, owner_id: null }))
     );
     expect(await sql`select * from conversation_attachments`).toEqual(
-      attachments.map((row) => ({ ...row, follow_up_id: null }))
+      attachments.map((row) => ({ ...row, follow_up_id: null, upload_project_id: null }))
     );
     expect(await migrateDatabase({ databaseUrl })).toEqual([]);
     // Reapply the SQL itself, not just the runner's journal skip: no rows are rewritten.
