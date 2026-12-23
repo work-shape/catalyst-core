@@ -709,7 +709,9 @@ async function closedDataSource(
   const { clientInstanceId, definitions, stores } = deps;
   const reader = { clientInstanceId, configAssets: stores.configAssets, definitions };
   const open = new Set<string>();
-  const isOpen = async (run: Parameters<typeof runDefinition>[0] & Pick<WorkflowRun, "trigger">) => {
+  const isOpen = async (
+    run: Parameters<typeof runDefinition>[0] & Pick<WorkflowRun, "trigger">
+  ) => {
     // A run its parent started holds no event of its own; the parent's are asked with it.
     const events = run.trigger !== "parent";
     const asked = `${run.definitionRevisionId}:${events}`;

@@ -1215,7 +1215,10 @@ describe("earlier runs whose data a credential's revision takes over", () => {
       await sql`update workflow_runs set client_instance_id = 'another' where id = ${elsewhere}`;
     });
 
-    const all = await t.stores.workflowRuns.listRuns({ clientInstanceId, workflow: "copy-clients" });
+    const all = await t.stores.workflowRuns.listRuns({
+      clientInstanceId,
+      workflow: "copy-clients"
+    });
     const root = all.find((run) => run.id === holder);
     if (!root) throw new Error("The run is not listed");
     const held = await t.stores.workflowRuns.listHeldRuns({ clientInstanceId, id: root.id });
