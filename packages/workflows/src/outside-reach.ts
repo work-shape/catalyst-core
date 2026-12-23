@@ -708,13 +708,16 @@ async function closedDataSource(
 ): Promise<DataSource | undefined> {
   const { clientInstanceId, definitions, stores } = deps;
   const reader = { clientInstanceId, configAssets: stores.configAssets, definitions };
-  const openRevisions = new Set<string>();
-  const isOpen = async (run: Parameters<typeof runDefinition>[0]) => {
-    if (openRevisions.has(run.definitionRevisionId)) return true;
+  const open = new Set<string>();
+  const isOpen = async (run: Parameters<typeof runDefinition>[0] & Pick<WorkflowRun, "trigger">) => {
+    // A run its parent started holds no event of its own; the parent's are asked with it.
+    const events = run.trigger !== "parent";
+    const asked = `${run.definitionRevisionId}:${events}`;
+    if (open.has(asked)) return true;
     const definition = await runDefinition(run, deps);
-    if (!definition || (await workflowOutsideBlockers(definition, reader, true)).length > 0)
+    if (!definition || (await workflowOutsideBlockers(definition, reader, events)).length > 0)
       return false;
-    openRevisions.add(run.definitionRevisionId);
+    open.add(asked);
     return true;
   };
 
@@ -751,7 +754,9 @@ async function closedDataSource(
       : [run];
     for (const one of runs) if (!waived && !(await isOpen(one))) return source;
     const next = await runDataSources(run, deps);
-    for (const one of held ? runs : []) {
+    // A test's steps link to other tests' runs unasked, so its re-run does not ask what started
+    // those. What started the tests it re-runs follows from `runDataSources`.
+    for (const one of held && !waived ? runs : []) {
       const starter = recordedStarter(one);
       if (starter) next.push({ from: starter, as: "starter" });
     }

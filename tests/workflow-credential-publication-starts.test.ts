@@ -1180,6 +1180,53 @@ describe("earlier runs whose data a credential's revision takes over", () => {
     await finished(t, "take-clients");
   });
 
+  it("finds every run whose data a run may hold, and none of another instance", async () => {
+    const { t } = await withCrmAndHr();
+    await published(t, KEEPER);
+    await published(t, relay("copy-clients", "keep-clients", [{ kind: "manual" }]));
+    const [holder, linked, before, rerun, elsewhere] = [
+      await finished(t, "copy-clients"),
+      await finished(t, "copy-clients"),
+      await finished(t, "copy-clients"),
+      await finished(t, "copy-clients"),
+      await finished(t, "copy-clients")
+    ];
+    await withTestSql(async (sql) => {
+      // A starter of its own each, since runs of one revision and starter are answered as one.
+      for (const id of [linked, before, rerun, elsewhere])
+        await sql`update workflow_runs set starter_run_id = ${id} where id = ${id}`;
+      const link = (from: string, to: string) => sql`
+        update workflow_step_runs set linked_run_id = ${to}
+        where run_id = ${from} and step_id = 'result'`;
+      await link(holder, linked);
+      await sql`
+        update workflow_runs
+        set continuation = ${sql.json({ rootRunId: before, previousRunId: before, number: 2 })}
+        where id = ${linked}`;
+      await sql`
+        update workflow_runs
+        set rerun_of = ${sql.json({ runId: rerun, fromStep: "result", reusedSteps: [] })}
+        where id = ${before}`;
+      // A cycle, and a run that is not of this instance.
+      await link(rerun, holder);
+      await link(before, elsewhere);
+      await sql`delete from workflow_runs where parent_run_id = ${elsewhere}`;
+      await sql`delete from workflow_step_runs where run_id = ${elsewhere}`;
+      await sql`update workflow_runs set client_instance_id = 'another' where id = ${elsewhere}`;
+    });
+
+    const held = await t.stores.workflowRuns.listHeldRuns({ clientInstanceId, id: holder });
+    const own = held.filter((run) => run.workflow === "copy-clients");
+    expect(own.map((run) => run.starterRunId ?? "none").sort()).toEqual(
+      ["none", linked, before, rerun].sort()
+    );
+    // The child of each, started by a parent that is held too.
+    expect(held.filter((run) => run.workflow === "keep-clients")).toEqual([
+      expect.objectContaining({ trigger: "parent" })
+    ]);
+    expect(held.every((run) => run.parentRunId === undefined)).toBe(true);
+  });
+
   it("fails the next history on a key's revision after one that read a closed Connection", async () => {
     const { t, key } = await withCrmAndHr({ datasetObjects: new MemoryObjectStorage() });
     t.state.centralSettings = [{ operation: "connection.crm.write", value: "allow" }];

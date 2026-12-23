@@ -122,7 +122,26 @@ const openRerun = run("open-rerun", open, {
   starterRunId: openRun.id,
   rerunOf: rerunOf(startedByClosed)
 });
+/** A child of an open run, of a Workflow an event may start too: no event started this one. */
+const eventChild = run("event-child", watched, {
+  trigger: "parent",
+  parentRunId: openRun.id,
+  rootRunId: openRun.id
+});
+/** Its steps linked to runs others started, whose results it holds. */
+const holdsEventChild = run("holds-event-child", open);
+const holdsHanded = run("holds-handed", open);
+const testHoldsHanded = run("test-holds-handed", open, { mode: "test" });
+const linkedRuns = new Map<string, WorkflowRun[]>([
+  [holdsEventChild.id, [eventChild]],
+  [holdsHanded.id, [startedByClosed]],
+  [testHoldsHanded.id, [startedByClosed]]
+]);
 const runs = new Map<string, [WorkflowRun, WorkflowManifest]>([
+  [eventChild.id, [eventChild, watched]],
+  [holdsEventChild.id, [holdsEventChild, open]],
+  [holdsHanded.id, [holdsHanded, open]],
+  [testHoldsHanded.id, [testHoldsHanded, open]],
   [outsideRoot.id, [outsideRoot, open]],
   [closedRun.id, [closedRun, closed]],
   [openRun.id, [openRun, open]],
@@ -156,12 +175,12 @@ function deps(credential: boolean) {
       ...unusedWorkflowRunsStore,
       readRun: ({ id }) => Promise.resolve(runs.get(id)?.[0]),
       readRunDefinition: ({ id }) => Promise.resolve(runs.get(id)?.[1]),
-      // A run alone and the runs it re-runs: child, linked and earlier runs are held in
+      // A run, those its steps linked to and the runs it re-runs. The query itself is held in
       // workflow-credential-publication-starts.test.ts, on Postgres.
       listHeldRuns: ({ id }) => {
         const held: WorkflowRun[] = [];
         for (let next = runs.get(id)?.[0]; next; next = runs.get(next.rerunOf?.runId ?? "")?.[0])
-          held.push(next);
+          held.push(next, ...(linkedRuns.get(next.id) ?? []));
         return Promise.resolve(held);
       }
     }
@@ -436,6 +455,34 @@ const cases: Case[] = [
     open,
     "credential",
     "reach_person_only"
+  ],
+  [
+    "call of a child of an open run, which an event may start too",
+    { kind: "run", runId: eventChild.id },
+    open,
+    "credential",
+    undefined
+  ],
+  [
+    "re-run of a run that holds the result of such a child",
+    { kind: "person", rerunOf: holdsEventChild.id },
+    open,
+    "credential",
+    undefined
+  ],
+  [
+    "re-run of a run that holds the result of a run a closed run started",
+    { kind: "person", rerunOf: holdsHanded.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "re-run of a test that holds the result of a run a closed run started",
+    { kind: "person", test: true, rerunOf: testHoldsHanded.id },
+    open,
+    "credential",
+    undefined
   ],
   [
     "continuation of a re-run of a run a closed run started",
