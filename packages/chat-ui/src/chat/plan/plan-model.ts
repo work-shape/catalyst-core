@@ -1,0 +1,154 @@
+import {
+  PLAN_STEPS_SHOWN_FROM,
+  readPlanSteps,
+  UPDATE_PLAN_TOOL_NAME,
+  type PlanStep
+} from "@work-shape/catalyst-core";
+
+// The agent's plan as the chat draws it (module `agentPlan`). The tool says what the steps are
+// and how far the agent has come; whether a step is live is read from the run alone, so a step
+// the tool last called in progress is drawn as running only while the run goes on.
+
+/** A part of a message, as far as the plan reads it. */
+interface PlanMessagePart {
+  type: string;
+  toolName?: string;
+  args?: unknown;
+  isError?: boolean;
+}
+
+/**
+ * How the run of the message stands, as the thread knows it. `ended` is a run that goes on
+ * nowhere in this message and whose end the thread does not know: an earlier piece of a steered
+ * run, or an old run that left no final answer.
+ */
+export type PlanRunState = "running" | "waiting" | "finished" | "stopped" | "failed" | "ended";
+
+/** How a step is drawn. `open` is a step that is not started, or no longer under way. */
+export type ShownPlanStepState =
+  "done" | "running" | "waiting" | "open" | "skipped" | "stopped" | "failed";
+
+export interface ShownPlanStep {
+  id: string;
+  text: string;
+  state: ShownPlanStepState;
+  /** Added after the first plan of the message, and not done yet. */
+  added: boolean;
+}
+
+export interface ShownPlan {
+  steps: ShownPlanStep[];
+  done: number;
+  skipped: number;
+  /** Every step is done or skipped. */
+  complete: boolean;
+  /** The step the run is on, or was on when it stopped or failed. */
+  current?: ShownPlanStep;
+}
+
+export function isPlanCall(part: PlanMessagePart | undefined): boolean {
+  return part?.type === "tool-call" && part.toolName === UPDATE_PLAN_TOOL_NAME;
+}
+
+/** Where the plan calls of a message stand: they draw no tool line and count in no fold. */
+export function planCallIndices(parts: readonly PlanMessagePart[]): ReadonlySet<number> {
+  return new Set(parts.flatMap((part, index) => (isPlanCall(part) ? [index] : [])));
+}
+
+/**
+ * The plan of a message: the steps of its last call, each as the run's state lets it be drawn.
+ * Nothing for a message without a plan and for a plan of fewer than three steps.
+ */
+export function readShownPlan(
+  parts: readonly PlanMessagePart[],
+  run: PlanRunState
+): ShownPlan | undefined {
+  const plans = parts.flatMap((part) => {
+    // A call the tool refused, such as one with a step that is too long, states no plan.
+    const steps = isPlanCall(part) && part.isError !== true ? readPlanSteps(part.args) : undefined;
+    return steps ? [steps] : [];
+  });
+  const last = plans.at(-1);
+  if (!last || last.length < PLAN_STEPS_SHOWN_FROM) return undefined;
+  const firstIds = new Set((plans[0] ?? []).map((step) => step.id));
+  const steps = last.map((step): ShownPlanStep => {
+    const state = shownState(step, run);
+    return {
+      id: step.id,
+      text: step.text,
+      state,
+      added: !firstIds.has(step.id) && state !== "done" && state !== "skipped"
+    };
+  });
+  const current = steps.find((step) => CURRENT_STATES.includes(step.state));
+  return {
+    steps,
+    done: steps.filter((step) => step.state === "done").length,
+    skipped: steps.filter((step) => step.state === "skipped").length,
+    complete: steps.every((step) => step.state === "done" || step.state === "skipped"),
+    ...(current ? { current } : {})
+  };
+}
+
+const CURRENT_STATES: readonly ShownPlanStepState[] = ["running", "waiting", "stopped", "failed"];
+
+function shownState(step: PlanStep, run: PlanRunState): ShownPlanStepState {
+  switch (step.status) {
+    case "completed":
+      return "done";
+    case "skipped":
+      return "skipped";
+    case "pending":
+      return "open";
+    case "in_progress":
+      return run === "finished" || run === "ended" ? "open" : run;
+  }
+}
+
+/** A row of the plan's list: a step, or one line that stands for several. */
+type PlanRow =
+  | { kind: "step"; step: ShownPlanStep }
+  | { kind: "done"; count: number }
+  | { kind: "more"; count: number };
+
+/** A longer plan shows a window. */
+const WINDOW_FROM = 9;
+const WINDOW_NEXT = 3;
+
+/**
+ * The rows of an unfolded plan. More than eight steps show a window: one line for the steps
+ * before the current one, the current step, the next three, one line for the rest.
+ */
+export function planRows(steps: readonly ShownPlanStep[], whole = false): PlanRow[] {
+  const all = steps.map((step): PlanRow => ({ kind: "step", step }));
+  const at = steps.findIndex((step) => step.state !== "done" && step.state !== "skipped");
+  if (whole || steps.length < WINDOW_FROM || at < 0) return all;
+  const end = at + 1 + WINDOW_NEXT;
+  const rest = steps.length - end;
+  return [
+    ...(at > 1 ? [{ kind: "done" as const, count: at }] : all.slice(0, at)),
+    ...all.slice(at, end),
+    ...(rest > 1 ? [{ kind: "more" as const, count: rest }] : all.slice(end))
+  ];
+}
+
+/** Whether the plan starts folded to its head, and its current step where it has one. */
+export function planStartsFolded(run: PlanRunState): boolean {
+  return run === "waiting" || run === "finished" || run === "ended";
+}
+
+/**
+ * The run's state for the plan of one message. `live` is a message the run still writes;
+ * `waits` a run that waits for a person's decision; `end` how the thread knows the run ended.
+ */
+export function planRunState(input: {
+  live: boolean;
+  waits: boolean;
+  end?: "completed" | "cancelled" | "failed" | undefined;
+}): PlanRunState {
+  if (input.end === "cancelled") return "stopped";
+  if (input.end === "failed") return "failed";
+  if (input.end === "completed") return "finished";
+  if (!input.live) return "ended";
+  return input.waits ? "waiting" : "running";
+}

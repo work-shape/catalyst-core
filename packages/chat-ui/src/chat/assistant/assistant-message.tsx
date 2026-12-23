@@ -1,4 +1,4 @@
-import { useWaitingToolCallIds } from "../approvals/tool-decision-context";
+import { useRunWaitsFor, useWaitingToolCallIds } from "../approvals/tool-decision-context";
 import {
   ActionBarPrimitive,
   AttachmentPrimitive,
@@ -58,18 +58,23 @@ import {
 } from "../feedback/message-feedback";
 import { PlatformReportAction, type PlatformReportSetup } from "../platform-report/platform-report";
 import { PrivatePartFrame, PrivatePartLine } from "./private-part";
+import { PlanCard, planHeadLabel } from "../plan/plan-card";
+import { isPlanCall, planCallIndices, planRunState, readShownPlan } from "../plan/plan-model";
 import { isPrivatePartLine } from "./private-part-view";
 
 export function ThreadMessage({
   conversationRunning,
   activeRunId,
   feedback,
-  platformReport
+  platformReport,
+  plans = false
 }: {
   conversationRunning?: boolean;
   activeRunId?: string;
   /** Where the module `feedback` is on: the action under each finished answer. */
   feedback?: MessageFeedbackSetup;
+  /** Where the module `agentPlan` is on: an agent's plan stands at the end of its answer. */
+  plans?: boolean;
   /** Where the instance takes platform problem reports: the action under a failed tool's answer. */
   platformReport?: PlatformReportSetup;
 }) {
@@ -94,6 +99,7 @@ export function ThreadMessage({
       conversationRunning={conversationRunning}
       feedback={feedback}
       platformReport={platformReport}
+      plans={plans}
     />
   );
 }
@@ -146,12 +152,14 @@ function AssistantMessage({
   activeRunId,
   conversationRunning,
   feedback,
-  platformReport
+  platformReport,
+  plans
 }: {
   activeRunId?: string;
   conversationRunning?: boolean;
   feedback?: MessageFeedbackSetup;
   platformReport?: PlatformReportSetup;
+  plans: boolean;
 }) {
   const { t } = useTranslation();
   const messageId = useAuiState((state) => state.message.id);
@@ -237,9 +245,39 @@ function AssistantMessage({
   );
   // The subagents the run started stand in one line, where its first call stands.
   const subagentCalls = useMemo(() => subagentCallsOf(messageParts), [messageParts]);
+  // The agent's plan (module `agentPlan`): its calls draw no line and count in no fold, and
+  // its steps stand as one list at the end of the answer. The run alone says whether a step is
+  // live: the plan of a run that stopped, failed or was reloaded shows no running step.
+  const activeRunEnd = useAuiState(
+    (state) =>
+      (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)?.activeRunEnd
+  );
+  const runWaits = useRunWaitsFor() !== undefined;
+  const planCalls = useMemo(
+    () => (plans ? planCallIndices(messageParts) : NO_PLAN_CALLS),
+    [messageParts, plans]
+  );
+  const planRun = planRunState({
+    live: messageRunning,
+    waits: runWaits,
+    end: activeRunEnd ?? (completedRunId || activeRunCompleted ? "completed" : undefined)
+  });
+  const plan = useMemo(
+    () => (plans ? readShownPlan(messageParts, planRun) : undefined),
+    [messageParts, planRun, plans]
+  );
+  // The plan of a run that ended well is part of its work history. A plan that did not get
+  // there stays under the message.
+  const planInWorkHistory = plan !== undefined && planRun === "finished";
   const completedWorkTimelineItems = useMemo(
-    () => createAssistantWorkTimelineItems(messageParts, completedWorkIndices, { toolUIs }, folded),
-    [completedWorkIndices, folded, messageParts, toolUIs]
+    () =>
+      createAssistantWorkTimelineItems(
+        messageParts,
+        completedWorkIndices.filter((index) => !planCalls.has(index)),
+        { toolUIs },
+        folded
+      ),
+    [completedWorkIndices, folded, messageParts, planCalls, toolUIs]
   );
   const completedWorkStepCount = useMemo(
     () => countAssistantWorkTimelineSteps(completedWorkTimelineItems),
@@ -248,7 +286,7 @@ function AssistantMessage({
   const completedWorkSummary =
     !messageRunning &&
     !activeRunProjectionMessage &&
-    completedWorkStepCount > 0 &&
+    (completedWorkStepCount > 0 || planInWorkHistory) &&
     finalTextIndex >= 0;
   // Reading this must not consume it: auto-collapse and auto-preview both
   // depend on it, and whichever ran first used to silently disable the other.
@@ -307,7 +345,11 @@ function AssistantMessage({
                     summary
                     durationMs={runDurationMs}
                     autoCollapse={autoCollapseCompletedWorkSummary}
+                    planLabel={planInWorkHistory ? planHeadLabel(plan, t) : undefined}
                   >
+                    {planInWorkHistory ? (
+                      <PlanCard plan={plan} run={planRun} startsOpen className="mb-3" />
+                    ) : null}
                     <AssistantWorkTimeline
                       items={completedWorkTimelineItems}
                       partComponents={completedWorkPartComponents}
@@ -331,11 +373,15 @@ function AssistantMessage({
                       children,
                       autoPreviewSurfaces,
                       assistantPartComponents,
-                      messageParts
+                      messageParts,
+                      planCalls
                     })
                   }
                 </MessagePrimitive.GroupedParts>
               )}
+              {plan && !(completedWorkSummary && planInWorkHistory) ? (
+                <PlanCard plan={plan} run={planRun} className="mt-5" />
+              ) : null}
               <AssistantKnowledgeSources citations={knowledgeCitations} />
               <MessageError />
             </CopyFenceWritingProvider>
@@ -430,18 +476,23 @@ function renderAssistantGroupedPart({
   children,
   autoPreviewSurfaces,
   assistantPartComponents,
-  messageParts
+  messageParts,
+  planCalls
 }: AssistantGroupedRenderInfo & {
   autoPreviewSurfaces: boolean;
   assistantPartComponents: Parameters<typeof MessagePrimitive.PartByIndex>[0]["components"];
   messageParts: readonly PartState[];
+  /** Where the plan calls stand, with the module `agentPlan` on: they draw nothing here. */
+  planCalls: ReadonlySet<number>;
 }) {
   switch (part.type) {
     case ASSISTANT_WORK_GROUP:
       const renderableIndices = createRenderableAssistantToolGroupIndices(
         messageParts,
-        part.indices
+        part.indices.filter((index) => !planCalls.has(index))
       );
+      // A group of plan calls alone is no fold.
+      if (renderableIndices.length === 0) return null;
       return (
         <AssistantWorkGroup
           count={renderableIndices.length}
@@ -461,6 +512,7 @@ function renderAssistantGroupedPart({
     case "text":
       return <AssistantTextPart />;
     case "tool-call":
+      if (planCalls.size > 0 && isPlanCall(part)) return null;
       return part.toolUI ?? <ToolCallPart {...part} displayPresentation="full" />;
     case "data":
       return autoPreviewSurfaces && isWorkspacePromotedSurfacesData(part.data) ? (
@@ -572,6 +624,8 @@ function isKnowledgeCitationPart(part: PartState | undefined): boolean {
   return part !== undefined && knowledgeCitationOfPart(part) !== undefined;
 }
 
+const NO_PLAN_CALLS: ReadonlySet<number> = new Set();
+
 /** How long the work history of a run that just ended stays open before it folds itself. */
 const WORK_SUMMARY_AUTO_COLLAPSE_DELAY_MS = 80;
 
@@ -608,7 +662,8 @@ function AssistantWorkGroup({
   nested = false,
   summary,
   durationMs,
-  autoCollapse = false
+  autoCollapse = false,
+  planLabel
 }: {
   count: number;
   /** The group's one tool call, where it holds a single call. */
@@ -620,6 +675,8 @@ function AssistantWorkGroup({
   summary: boolean;
   durationMs?: number;
   autoCollapse?: boolean;
+  /** How far the run's plan came, on the line of its work history. */
+  planLabel?: string | undefined;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(autoCollapse);
@@ -639,7 +696,9 @@ function AssistantWorkGroup({
   }, [autoCollapse, summary]);
 
   const countLabel = summary ? (
-    formatWorkHistoryLabel(t("workHistory"), durationMs)
+    [formatWorkHistoryLabel(t("workHistory"), durationMs), ...(planLabel ? [planLabel] : [])].join(
+      " · "
+    )
   ) : (
     <ToolCallFoldLabel only={only} last={last} count={count} />
   );
