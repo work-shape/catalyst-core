@@ -52,7 +52,8 @@ type ApprovalStepEnd =
 
 export interface ApprovalStepOptions extends StepPeopleOptions {
   clientInstanceId: ClientInstanceId;
-  modules?: ModuleSnapshot;
+  /** The modules of the instance, read when a step names a right one of them declares. */
+  modules(): ModuleSnapshot | undefined;
   now(): Date;
 }
 
@@ -87,9 +88,10 @@ export function createApprovalSteps(options: ApprovalStepOptions) {
       workspaceId: null
     };
     if (to.module !== undefined) {
+      const modules = options.modules();
       const declared =
-        options.modules &&
-        moduleRightCatalog(options.modules).find(
+        modules &&
+        moduleRightCatalog(modules).find(
           (entry) => entry.module === to.module && entry.right === to.right
         );
       if (!declared)

@@ -10,6 +10,7 @@ import {
   createModuleRegistry,
   createOperationRegistry,
   defineModule,
+  holdsWorkflowApprovalRight,
   moduleRightCatalog,
   moduleRightId,
   ownModuleName,
@@ -246,4 +247,46 @@ it("gives publish and the editor one anonymous refusal for a nested unavailable 
     await workflowModuleIssues(manifest, { ...options, account: async () => undefined })
   ).toEqual(refusal);
   expect(await workflowModuleIssues(manifest, options)).toEqual([]);
+});
+
+// EW-4: a workflow's approval addressed to a module's right goes to the members who hold it.
+it("lets only members of the workspace decide an approval addressed to a module's right", async () => {
+  const access = (state: PersistedAccess, roles = ["user"]) =>
+    createAuthorizer({ loadPersistedAccess: async () => state }, modules).forActor({
+      ...actor,
+      roles
+    });
+  const asked = {
+    right: "read",
+    module: moduleName,
+    kind: null,
+    name: null,
+    assetId: null,
+    workspaceId
+  };
+  const member = { ...persisted, memberWorkspaceIds: [workspaceId] };
+  const holding: PersistedAccess = {
+    ...member,
+    grants: [
+      {
+        id: "read",
+        clientInstanceId,
+        action: MODULE_USE,
+        effect: "allow",
+        scopeKind: "asset",
+        scopeId: resource.assetId,
+        holderKind: "user",
+        holderId: actor.id,
+        grantedBy: asUserId("admin"),
+        createdAt: "2026-01-01T00:00:00Z"
+      }
+    ]
+  };
+  expect(holdsWorkflowApprovalRight(asked, await access(holding))).toBe(true);
+  expect(holdsWorkflowApprovalRight(asked, await access(member))).toBe(false);
+  // A superadmin who is no member, and a right of the same name in another workspace.
+  expect(holdsWorkflowApprovalRight(asked, await access(persisted, ["superadmin"]))).toBe(false);
+  expect(
+    holdsWorkflowApprovalRight({ ...asked, workspaceId: "other" }, await access(holding))
+  ).toBe(false);
 });

@@ -320,7 +320,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
   const approvals = createApprovalSteps({
     clientInstanceId,
     configAssets: stores.configAssets,
-    ...(operationCalls.deps.modules ? { modules: operationCalls.deps.modules } : {}),
+    modules: () => operationCalls.deps.modules,
     ...(options.subjects ? { subjects: options.subjects } : {}),
     now
   });

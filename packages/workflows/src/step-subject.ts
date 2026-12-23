@@ -26,7 +26,7 @@ async function valueOf(
   scope: ReferenceScope,
   source: WorkflowLiteralOrReference
 ): Promise<JsonValue> {
-  if (source.ref) return await resolveReference(scope, source.ref);
+  if (source.ref) return resolveReference(scope, source.ref);
   return source.value ?? null;
 }
 

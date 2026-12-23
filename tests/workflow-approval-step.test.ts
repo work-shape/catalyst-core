@@ -8,6 +8,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { parseWorkflowManifest } from "@work-shape/catalyst-workflows";
 import { clientInstanceId } from "./support/access-instance";
+import { applyAtCurrentRevisions } from "./support/asset-revisions";
 import { required } from "./support/assertions";
 import { withTestSql } from "./support/test-sql";
 import {
@@ -338,6 +339,51 @@ describe("the approval step", () => {
     expect(await inbox(t, t.lena.id)).toEqual([]);
   });
 
+  it("asks the person a row of a scoped Data Store names only within their own scope", async () => {
+    const { t } = await ready();
+    await scopedStore(t);
+    const assetId = await t.assetId("data_store", "orders");
+    for (const user of [t.kai, t.lena])
+      await t.stores.access.createGrant({
+        clientInstanceId,
+        holderKind: "user",
+        holderId: user.id,
+        action: "data_store.read",
+        effect: "allow",
+        scopeKind: "asset",
+        scopeId: assetId,
+        grantedBy: asUserId(t.admin.id)
+      });
+    await t.stores.access.setScopeAssignment({
+      clientInstanceId,
+      dimension: "region",
+      holderKind: "user",
+      holderId: t.kai.id,
+      effect: "allow",
+      values: ["north"]
+    });
+    await publish(
+      t,
+      workflow({
+        to: { user: ref("start", "input.responsible") },
+        about: { dataStore: "orders", scope: { region: ref("start", "input.region") } }
+      })
+    );
+    await untilAsked(t, await run(t, { responsible: t.kai.id, region: "north" }));
+    expect(await inbox(t, t.kai.id)).toHaveLength(1);
+    // Kai has another region, Lena reads the store and has none.
+    for (const input of [
+      { responsible: t.kai.id, region: "south" },
+      { responsible: t.lena.id, region: "north" }
+    ])
+      expect(await t.finish(await run(t, input))).toMatchObject({
+        status: "failed",
+        error: { code: "approval_nobody_to_ask" }
+      });
+    expect(await inbox(t, t.kai.id)).toHaveLength(1);
+    expect(await inbox(t, t.lena.id)).toEqual([]);
+  });
+
   it("asks the tester in a test run, whoever the step names", async () => {
     const { t } = await ready();
     await publish(t, workflow({ to: { user: { value: t.kai.id } } }));
@@ -377,4 +423,44 @@ async function requestOf(runId: string): Promise<string> {
       where run_id = ${runId} and step_id = 'decide'`
   );
   return required(step).id;
+}
+
+/** A published Data Store whose rows lie in a region, as its record says it stands. */
+async function scopedStore(t: WorkflowFixture): Promise<void> {
+  const name = "orders";
+  await applyAtCurrentRevisions(t.stores.configAssets, {
+    clientInstanceId,
+    mutations: [
+      {
+        type: "upsert",
+        kind: "data_store",
+        name,
+        config: { name, tables: { orders: { scope: { region: "region" } } } }
+      }
+    ]
+  });
+  const address = { clientInstanceId, kind: "data_store", name, revision: 1 };
+  const stored = required(await t.stores.configAssets.getConfigAssetRevision(address));
+  const id = await t.assetId("data_store", name);
+  await t.stores.configAssets.publishConfigAssetRevision({
+    ...address,
+    assetId: id,
+    revisionId: stored.id
+  });
+  const now = new Date().toISOString();
+  await t.stores.dataStores.putDataStore({
+    id,
+    clientInstanceId,
+    name,
+    status: "ready",
+    location: { host: "127.0.0.1", port: 5432, database: name },
+    roles: { app: `${name}_app`, migration: `${name}_migration` },
+    level: 0,
+    migrations: [],
+    targetRevision: 1,
+    sizeLimitBytes: 1_000_000,
+    conditions: [],
+    createdAt: now,
+    updatedAt: now
+  });
 }
