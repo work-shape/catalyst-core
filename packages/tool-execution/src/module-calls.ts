@@ -170,7 +170,10 @@ export async function moduleResource(
     const resolved = await deps.resolveResource(definition.resource(call.input));
     const { resource } = resolved;
     if (target.scope === "instance" || resolved.resourceNotFound) return resolved;
-    const owner = target.creates === true ? call.workspaceId : await target.workspaceOf(call.input);
+    const owner =
+      target.creates || target.wholeWorkspace
+        ? call.workspaceId
+        : await target.workspaceOf(call.input);
     if (!owner || (call.workspaceId !== undefined && owner !== call.workspaceId)) return hidden;
     if (resource?.workspaceId !== undefined || resource?.assetId) return resolved;
     return {

@@ -41,7 +41,7 @@ read what an agent writes in its reply, even without that right. A
 [chat started from a record](#private-chat-about-a-record) is private to its creator.
 :::
 
-Administrators give these rights under Settings > Access > Roles, in the group Business
+Administrators give these rights under Settings > All workspaces > Access > Roles, in the group Business
 modules, for one shared workspace or all they may give them for. Through the API, read the
 enabled rights and their labels from
 `(await client.roles.list()).moduleRights`. Each entry says in `mayGive` whether the caller may give
@@ -86,8 +86,11 @@ const save = {
 } satisfies OperationRegistration<{ id: string; note: string }, { saved: boolean }>;
 ```
 
-Use `creates: true` only when there are no existing records to check. For a create
-that refers to another record, use `workspaceOf` to check that record. For extra
+A function that names no record says so in place of `workspaceOf`. Set `wholeWorkspace: true`
+for one that works over the workspace, such as a list or a count, and `creates: true` for one
+that only makes a new record. Both run in the call's workspace, so filter every query by the
+`workspaceId` of the context. For a create that refers to another record, use `workspaceOf` to
+check that record. For extra
 restrictions, add `action: null`, `authorize` and `moduleCall.visible` together.
 The server derives visibility from the declared right when no extra check is needed.
 Set `direct: false` inside `moduleCall` to withhold direct page and key calls.
