@@ -1,6 +1,7 @@
 -- A deleted or expired conversation keeps no title and no file names: they may name a person.
 -- New deletions clear them; this clears those of the past. A file or artifact whose bytes still
--- wait for their cleanup is cleared by that cleanup. The rows, ids, sizes and hashes stay.
+-- wait for their cleanup is cleared by that cleanup. The object key goes too: it may end with
+-- the file name, and a row marked deleted has no bytes left. Ids, sizes and hashes stay.
 SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 UPDATE "conversations" SET "title" = '', "title_given_at" = NULL
 WHERE "status" <> 'active' AND ("title" <> '' OR "title_given_at" IS NOT NULL);
@@ -17,13 +18,13 @@ SET "filename" = a."id",
 FROM "conversations" AS c
 WHERE c."id" = a."conversation_id" AND c."status" <> 'active' AND a."filename" <> a."id";
 --> statement-breakpoint
-UPDATE "managed_artifacts" AS m SET "filename" = NULL, "metadata" = '{}'::jsonb
+UPDATE "managed_artifacts" AS m SET "filename" = NULL, "object_key" = m."id", "metadata" = '{}'::jsonb
 FROM "conversations" AS c
 WHERE c."id" = m."conversation_id" AND c."status" <> 'active' AND m."status" = 'deleted';
 --> statement-breakpoint
 -- A file an Asset owns keeps its name, as does one an active conversation still refers to.
-UPDATE "managed_files" AS f SET "filename" = f."id"
-WHERE f."status" = 'deleted' AND f."owner_kind" IS NULL AND f."filename" <> f."id"
+UPDATE "managed_files" AS f SET "filename" = f."id", "object_key" = f."id"
+WHERE f."status" = 'deleted' AND f."owner_kind" IS NULL AND f."object_key" <> f."id"
   AND NOT EXISTS (
     SELECT 1 FROM "conversation_attachments" AS a
     JOIN "conversations" AS c ON c."id" = a."conversation_id"

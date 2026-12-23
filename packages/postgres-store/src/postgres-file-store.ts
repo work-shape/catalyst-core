@@ -300,6 +300,7 @@ class PostgresPlatformFileStore implements PlatformFileStore {
       .set({
         status: "deleted",
         filename: sql`${managedFiles.id}`,
+        objectKey: sql`${managedFiles.id}`,
         deletedAt: new Date(input.deletedAt)
       })
       .where(

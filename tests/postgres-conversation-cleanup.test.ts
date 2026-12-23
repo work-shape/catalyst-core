@@ -130,6 +130,7 @@ describe("Postgres conversation cleanup after the claim", () => {
 
     fixture.byteStore.failDeletes = false;
     await expect(fixture.runRetentionJob()).resolves.toEqual([]);
+    expect(await rowsOfConversation(conversation.id)).not.toMatch(NAMES);
     await fixture.expectDataRemoved(conversation, data);
     await expect(fixture.pending()).resolves.toEqual([]);
     await expect(
@@ -326,8 +327,12 @@ describe("Postgres conversation cleanup after the claim", () => {
       set filename = 'retention.txt', error = '{"code":"unreadable","message":"retention.txt"}'
       where id = ${data.attachment.id}`;
     await db.sql`
-      update managed_artifacts set filename = 'retention-preview.txt' where id = ${data.artifact.id}`;
-    await db.sql`update managed_files set filename = 'retention.txt' where id = ${data.file.id}`;
+      update managed_artifacts
+      set filename = 'retention-preview.txt', object_key = 'artifacts/retention-preview.txt'
+      where id = ${data.artifact.id}`;
+    await db.sql`
+      update managed_files set filename = 'retention.txt', object_key = 'files/retention.txt'
+      where id = ${data.file.id}`;
 
     const { directory, tag, remove } = migrationsUntil({
       name: "deleted_chat_names",
