@@ -1,7 +1,8 @@
 -- A deleted or expired conversation keeps no title and no file names: they may name a person.
 -- New deletions clear them; this clears those of the past. A file or artifact whose bytes still
 -- wait for their cleanup is cleared by that cleanup. The object key goes too: it may end with
--- the file name, and a row marked deleted has no bytes left. Ids, sizes and hashes stay.
+-- the file name. Ids, sizes and hashes stay, and so does the key of a preview image, which names
+-- no file: its bytes could outlive the row, and the key is what finds them.
 SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 UPDATE "conversations" SET "title" = '', "title_given_at" = NULL
 WHERE "status" <> 'active' AND ("title" <> '' OR "title_given_at" IS NOT NULL);
@@ -18,7 +19,12 @@ SET "filename" = a."id",
 FROM "conversations" AS c
 WHERE c."id" = a."conversation_id" AND c."status" <> 'active' AND a."filename" <> a."id";
 --> statement-breakpoint
-UPDATE "managed_artifacts" AS m SET "filename" = NULL, "object_key" = m."id", "metadata" = '{}'::jsonb
+UPDATE "managed_artifacts" AS m
+SET "filename" = NULL,
+    "object_key" = CASE
+      WHEN m."object_key" LIKE 'artifact-previews/%' THEN m."object_key" ELSE m."id"
+    END,
+    "metadata" = '{}'::jsonb
 FROM "conversations" AS c
 WHERE c."id" = m."conversation_id" AND c."status" <> 'active' AND m."status" = 'deleted';
 --> statement-breakpoint
