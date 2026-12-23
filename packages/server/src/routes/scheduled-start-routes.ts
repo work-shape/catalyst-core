@@ -59,6 +59,25 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
     return start && inWorkspace(start.collaborationWorkspaceId);
   };
 
+  // Asked before the policy, so what a workspace set tells nobody about a start they cannot see.
+  const onOwnStart = async (
+    input: { scheduledStartId: string },
+    context: Pick<OperationExecutionContext, "actor">
+  ) => {
+    const permission = authorize(input, context);
+    if (permission.allowed && !isAuthenticatedServicePrincipal(context.actor))
+      await workflow.requireOwn(options.stores, input.scheduledStartId, context.actor);
+    return permission;
+  };
+  /** Who manages people also deletes the start of a person who is gone. */
+  const onVisibleStart = (
+    input: { scheduledStartId: string },
+    context: Pick<OperationExecutionContext, "actor" | "access">
+  ) =>
+    context.access.authorize("users.manage").allowed
+      ? authorize(input, context)
+      : onOwnStart(input, context);
+
   route.operation(apiOperations["scheduled_starts.create"], {
     authorize: async (input, context) => {
       const permission = authorize(input, context);
@@ -111,7 +130,7 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
     }
   });
   route.operation(apiOperations["scheduled_starts.set_state"], {
-    authorize,
+    authorize: onOwnStart,
     changeClass: "reversible",
     policyFloorOf: floor,
     touches: workspaceOfStart,
@@ -121,11 +140,10 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
     authorize,
     changeClass: "reversible",
     policyFloorOf: floor,
-    touches: workspaceOfStart,
     execute: (input, context) => workflow.runNow(context, input.scheduledStartId)
   });
   route.operation(apiOperations["scheduled_starts.delete"], {
-    authorize,
+    authorize: onVisibleStart,
     changeClass: "reversible",
     policyFloorOf: floor,
     touches: workspaceOfStart,
@@ -141,7 +159,6 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
     authorize,
     changeClass: "reversible",
     policyFloorOf: floor,
-    touches: workspaceOfStart,
     execute: (input, context) =>
       workflow.handover(context, input.scheduledStartId, input.ownerUserId)
   });

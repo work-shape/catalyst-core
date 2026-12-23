@@ -37,7 +37,7 @@ export function appSaveCalls(
   scope: AssetCallScope
 ): Pick<
   PlatformAssetCalls,
-  "appSaveBeforeEvents" | "saveApp" | "appSavePolicyFloor" | "saveOpenedApp"
+  "appSaveBeforeEvents" | "saveApp" | "appSavePolicyFloor" | "appSaveTouches" | "saveOpenedApp"
 > {
   const { options, centralFloor, titleOf, pageApps, conversationOf, callOf } = scope;
   /** Whether a revision of the App `name` was ever written from the Page `fromPage` names. */
@@ -233,6 +233,15 @@ export function appSaveCalls(
   }
 
   return {
+    async appSaveTouches(conversationId) {
+      const subject = (
+        await options.stores.conversations.getConversation(options.clientInstanceId, conversationId)
+      )?.subject;
+      return subject?.kind === APP_ASSET_KIND
+        ? { resource: { ...subject, id: subject.name } }
+        : undefined;
+    },
+
     async appSaveBeforeEvents(conversationId, input) {
       const { clientInstanceId, stores } = options;
       const conversation = await stores.conversations.getConversation(

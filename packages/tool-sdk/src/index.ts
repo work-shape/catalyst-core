@@ -78,7 +78,7 @@ export interface ToolDefinition<TInput = unknown, TOutput = unknown> extends Too
    */
   touches?(
     input: TInput,
-    call: { conversationId: ConversationId }
+    call: { conversationId: ConversationId; agentName: string }
   ): TouchedResource | undefined | Promise<TouchedResource | undefined>;
   /**
    * The before-events of a call beside `operation.before_call`: a tool that saves an asset

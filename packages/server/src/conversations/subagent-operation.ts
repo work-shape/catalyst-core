@@ -65,8 +65,11 @@ export function subagentOperation(
     inputSchema: runAgentInputSchema,
     outputSchema: runAgentOutputSchema,
     resource: () => undefined,
-    touches: ({ agent }) =>
-      agent === undefined ? undefined : { resource: { kind: "agent", id: agent, name: agent } },
+    // Without a name the agent starts itself.
+    touches: ({ agent }, origin) => {
+      const name = agent ?? (origin.kind === "agent" ? origin.agentName : undefined);
+      return name === undefined ? undefined : { resource: { kind: "agent", id: name, name } };
+    },
     timeoutMs: AGENTS_RUN_TIMEOUT_MS,
     async execute(input, context) {
       const { origin } = context;

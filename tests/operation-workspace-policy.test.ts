@@ -11,10 +11,16 @@ import {
   type OperationCallRuntime,
   type OperationDefinition
 } from "@work-shape/catalyst-core";
-import { createAuditingEventEmitter, GuardrailRunner } from "@work-shape/catalyst-server";
 import {
+  createAuditingEventEmitter,
+  GuardrailRunner,
+  registerSubagentOperation
+} from "@work-shape/catalyst-server";
+import {
+  createProposeSkillChangeTool,
   executeApprovedOperation,
   executeConfirmedOperation,
+  registerToolOperations,
   runOperation
 } from "@work-shape/catalyst-tool-execution";
 import { context, createCallPath, toolRequest } from "./support/data-tools-fixture";
@@ -168,6 +174,70 @@ describe("workspace policy on an operation", () => {
     for (const name of [operation, "assets.put"]) {
       settings.splice(1, 1, { operation: name, workspaceId: owner, value: "deny" });
       expect((await runOperation(agent, deps)).result.status).toBe("denied");
+    }
+  });
+
+  it("holds an agent that starts itself, or proposes a new skill, to the workspace that owns it", async () => {
+    const { deps } = createCallPath({
+      agentToolNames: { assistant: ["agents.run", "propose_skill_change"] }
+    });
+    deps.resolveResource = async (resource) => ({
+      resource:
+        resource?.kind === "agent" && resource.name === "assistant"
+          ? { ...resource, assetId: "assistant", workspaceId: owner }
+          : resource
+    });
+    // The owner refuses both before they run, so what carries them out is never asked.
+    const refuse = (): never => {
+      throw new Error("The call went past the policy");
+    };
+    const unused = {
+      clientInstanceId: context.clientInstanceId,
+      agentAvailable: refuse,
+      get assetSource() {
+        return refuse();
+      },
+      get config() {
+        return refuse();
+      },
+      get creator() {
+        return refuse();
+      },
+      get policy() {
+        return refuse();
+      },
+      get stores() {
+        return refuse();
+      }
+    };
+    registerSubagentOperation(deps.registry, unused);
+    registerToolOperations(deps.registry, [createProposeSkillChangeTool(unused)], {
+      clientInstanceId: context.clientInstanceId
+    });
+    const skill = { title: "Guide", description: "A guide", content: "Guidance." };
+    const calls = {
+      "agents.run": { description: "Itself", task: "Research." },
+      propose_skill_change: {
+        skillName: "guide",
+        summary: "New",
+        operations: [{ type: "create_skill", name: "guide", ...skill }]
+      }
+    };
+    for (const [name, input] of Object.entries(calls)) {
+      deps.policy.centralSettings = () => [
+        { operation: name, value: "allow" },
+        { operation: name, workspaceId: owner, value: "deny" }
+      ];
+      const call = operationCallFromToolRequest({
+        request: { ...toolRequest(name, "assistant"), input },
+        actor: context.user,
+        operation: name,
+        effect: "changing",
+        correlationId: context.correlationId,
+        workspaceId: caller
+      });
+      const { result } = await runOperation(call, deps);
+      expect(result, name).toMatchObject({ status: "denied", reason: { kind: "policy" } });
     }
   });
 

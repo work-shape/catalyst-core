@@ -1080,6 +1080,10 @@ describe("app.save in a conversation", () => {
       });
       // From now on the conversation is about the App: its next save writes the App's draft.
       expect(await subjectOf(conversationId)).toEqual({ kind: "app", name: "held-app" });
+      // The workspace that owns the App is asked too, wherever the conversation is.
+      expect(await calls.appSaveTouches(asConversationId(conversationId))).toMatchObject({
+        resource: { kind: "app", name: "held-app" }
+      });
 
       settings.splice(0);
       settings.push({ operation: "assets.put", value: "approval", assetKind: APP_ASSET_KIND });

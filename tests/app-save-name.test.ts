@@ -41,6 +41,9 @@ async function idAppSaveSends(name: string): Promise<string> {
     async appSavePolicyFloor() {
       return undefined;
     },
+    async appSaveTouches() {
+      return undefined;
+    },
     async saveOpenedApp() {
       return undefined;
     }
