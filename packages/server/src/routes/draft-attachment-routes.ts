@@ -83,9 +83,11 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
           mimeType: file.mimetype,
           content: staged.content
         });
-        // Only this route receives device uploads. Never mark a file returned by deduplication
-        // or a copy made by "Add from project", even if the original is later deleted.
-        if (conversation.projectId && outcome === "created") {
+        // Only this route receives device uploads, so the draft it returns is marked whatever the
+        // outcome: the same bytes attached again after removing them come back as the earlier
+        // draft, reactivated without its mark. A sent attachment is never marked again, and a
+        // draft made by "Add from project" is marked only when its bytes come from the device too.
+        if (conversation.projectId && attachment.messageId === undefined) {
           await options.stores.files.markDraftProjectUpload({
             clientInstanceId: options.clientInstanceId,
             conversationId,
