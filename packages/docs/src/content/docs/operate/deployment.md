@@ -76,7 +76,7 @@ worker process with 8 runs in progress was measured at 201 MB. A run is never ex
   `AGENT_RUN_NOT_STARTED`, the person is told that the reply could not be started, and the
   conversation takes the next message. The same happens when the backlog is longer than the
   workers take in that time, so add slots or processes before the wait of a healthy instance
-  comes near it. Instance > Jobs marks `agent_run.execute` with "No worker takes these" when
+  comes near it. All workspaces > Jobs marks `agent_run.execute` with "No worker takes these" when
   its jobs have been due for a minute and none is running.
 
 A stop request reaches the worker within about a second. The answer of a run and the end of the
@@ -111,7 +111,7 @@ A commit keeps everything it works on below one directory on the disk of the wor
 
 Git is in the runner image alone. An older runner image has no `catalyst-asset-repo`; a save then fails with a message that says the runner image must be rolled out. On a `local` sandbox the command runs the git of the machine, which has to be 2.47 or later.
 
-Neither a save nor a command waits for a worker that is not there. Every job worker reports every 10 seconds which kinds of job it claims. A `workspace.exec` call whose command has been due for 30 seconds while the workers of its kind reported nothing for 30 seconds fails: the agent reads that code execution is unavailable and tells the person, and the run goes on. A command behind a worker that reports waits. Instance > Infrastructure shows the sandbox as failed with the time of the last report once the workers were silent for 30 seconds, and `codeExecution` of `GET /instance/infrastructure` says whether code runs and since when. Both recover when a worker is back.
+Neither a save nor a command waits for a worker that is not there. Every job worker reports every 10 seconds which kinds of job it claims. A `workspace.exec` call whose command has been due for 30 seconds while the workers of its kind reported nothing for 30 seconds fails: the agent reads that code execution is unavailable and tells the person, and the run goes on. A command behind a worker that reports waits. All workspaces > Infrastructure shows the sandbox as failed with the time of the last report once the workers were silent for 30 seconds, and `codeExecution` of `GET /instance/infrastructure` says whether code runs and since when. Both recover when a worker is back.
 
 The same rule holds for a save. When a build has been due for 30 seconds and the workers reported nothing for 30 seconds, the save fails and says that no workspace command worker takes Page builds. A worker that reports is waited for; a save whose wait runs out behind it says that the workers are busy.
 

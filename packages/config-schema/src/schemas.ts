@@ -492,7 +492,7 @@ export const appsConfigSchema = z
         code: "custom",
         path: ["draftHosts"],
         message:
-          "'apps.draftHosts' was removed: an instance admin switches outside hosts in drafts on Settings > Instance > Policies, with a setting for 'apps.allow_draft_host'. Delete the key"
+          "'apps.draftHosts' was removed: an instance admin switches outside hosts in drafts on Settings > All workspaces > Policies, with a setting for 'apps.allow_draft_host'. Delete the key"
       });
     }
   })

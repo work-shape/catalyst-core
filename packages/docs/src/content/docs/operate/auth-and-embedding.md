@@ -105,7 +105,7 @@ With `required: true`, every account with a password must set it up, existing ac
 
 ### Recovery and the admin reset
 
-Someone who lost both phone and backup codes asks an admin. On **Instance > Users**, the person's page offers **Reset two-factor sign-in** to holders of `users.manage` (operation `users.two_factor.reset`); only a superadmin resets a superadmin, and nobody resets their own. Confirm outside the instance that it really is this person asking. The reset deletes the factor and the backup codes, forgets the trusted browsers and ends every session of the person; their next sign-in with the password reaches the setup screen.
+Someone who lost both phone and backup codes asks an admin. On **All workspaces > Users**, the person's page offers **Reset two-factor sign-in** to holders of `users.manage` (operation `users.two_factor.reset`); only a superadmin resets a superadmin, and nobody resets their own. Confirm outside the instance that it really is this person asking. The reset deletes the factor and the backup codes, forgets the trusted browsers and ends every session of the person; their next sign-in with the password reaches the setup screen.
 
 The audit log records `user.two_factor_enabled`, `user.two_factor_disabled`, `user.two_factor_backup_codes_regenerated`, `user.two_factor_backup_code_used`, `user.two_factor_locked` and `user.two_factor_reset`, with the account and the sign-in source, never a key, an `otpauth://` address or a code.
 
