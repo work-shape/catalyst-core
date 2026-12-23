@@ -33,7 +33,8 @@ export async function workflowContinuationIssues(
   const changing = async (step: WorkflowStep): Promise<boolean> => {
     // Agent steps are currently refused by the runtime. Count them as changing here
     // as soon as they can run: their tools may write or send during prefix replay.
-    if (step.type === "workflow" || step.type === "notify") return true;
+    // An approval would ask its person again in every history.
+    if (step.type === "workflow" || step.type === "notify" || step.type === "approval") return true;
     if (step.type === "operation")
       return (await registry?.resolve(step.operation))?.effect !== "reading";
     const lists =
@@ -61,7 +62,7 @@ export async function workflowContinuationIssues(
         if (!current.sequence.container && (await changing(step)))
           issues.push({
             path: `steps.${step.id}`,
-            message: `Step '${step.id}' cannot precede continueAsNew loop '${id}' at its level or an enclosing level: writes, sends, notifications, child Workflow starts and loops containing them would run again in every history. / Schritt '${step.id}' darf nicht vor der continueAsNew-Schleife '${id}' auf derselben oder einer umschließenden Ebene stehen: Schreibzugriffe, Versand, Benachrichtigungen, Starts von Kind-Workflows und Schleifen mit diesen Schritten würden in jedem Fortsetzungslauf erneut ausgeführt.`
+            message: `Step '${step.id}' cannot precede continueAsNew loop '${id}' at its level or an enclosing level: writes, sends, notifications, approvals, child Workflow starts and loops containing them would run again in every history. / Schritt '${step.id}' darf nicht vor der continueAsNew-Schleife '${id}' auf derselben oder einer umschließenden Ebene stehen: Schreibzugriffe, Versand, Benachrichtigungen, Freigaben, Starts von Kind-Workflows und Schleifen mit diesen Schritten würden in jedem Fortsetzungslauf erneut ausgeführt.`
           });
       }
       for (const step of current.sequence.steps.slice(current.position + 1)) {

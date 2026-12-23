@@ -430,6 +430,7 @@ export type {
   WorkflowRunsPort
 } from "./workflows/workflow-runs-port";
 export { createWorkflowRoutes, noWorkflowDraftError } from "./routes/workflow-routes";
+export { createWorkflowSubjects } from "./workflows/workflow-subjects";
 export { kindOfAction, maySeeAsset, seeAssetAction } from "./access/principal-grant";
 export { decideAssetActions, decideHeldRights } from "./access/effective-rights";
 export type {

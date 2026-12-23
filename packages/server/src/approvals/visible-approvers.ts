@@ -1,6 +1,7 @@
 import {
   asUserId,
   authenticatedUserFromRecord,
+  type ActorAccess,
   type ApprovalFurtherRight,
   type ApprovalRequest,
   type ApprovalRequestHandler,
@@ -8,7 +9,7 @@ import {
   type AccessResource
 } from "@work-shape/catalyst-core";
 import { OPERATION_CALL_APPROVAL_KIND } from "@work-shape/catalyst-tool-execution";
-import { alsoDecidedByOf, resourceOfRequest } from "./approval-request-service";
+import { alsoDecidedByOf, mayDecideRequest, resourceOfRequest } from "./approval-request-service";
 import type { ChatServerOptions } from "../types";
 
 // Help text names a few alternatives, never the whole user directory.
@@ -25,11 +26,17 @@ export async function visibleApproverNames(
   handler: ApprovalRequestHandler,
   request: ApprovalRequest
 ): Promise<string[]> {
+  if (handler.mayDecide)
+    return visibleApproverNamesFor(options, user, (access) =>
+      mayDecideRequest(handler, request, access)
+    );
   return visibleApproverNamesFor(
     options,
     user,
-    { permission: handler.requiredPermission, resource: resourceOfRequest(handler, request) },
-    alsoDecidedByOf(handler, request)
+    decidedWith(
+      { permission: handler.requiredPermission, resource: resourceOfRequest(handler, request) },
+      alsoDecidedByOf(handler, request)
+    )
   );
 }
 
@@ -50,20 +57,28 @@ export async function heldCallApproverNames(
   return visibleApproverNamesFor(
     options,
     user,
-    { permission: handler.requiredPermission },
-    handler.alsoDecidedBy ? also : undefined
+    decidedWith(
+      { permission: handler.requiredPermission },
+      handler.alsoDecidedBy ? also : undefined
+    )
   );
 }
 
-/**
- * The deciding people of a right on a resource, or of the narrower right that decides in its
- * place, before or after a request exists.
- */
+/** Holds a right on a resource, or the narrower right that decides in its place. */
+function decidedWith(
+  right: { permission: string; resource?: AccessResource },
+  also?: ApprovalFurtherRight
+) {
+  return (access: ActorAccess): boolean =>
+    access.authorize(right.permission, right.resource).allowed ||
+    (also !== undefined && access.authorize(also.permission, also.resource).allowed);
+}
+
+/** The people `decides` admits, before or after a request exists. */
 async function visibleApproverNamesFor(
   options: Pick<ChatServerOptions, "authorizer" | "clientInstanceId" | "stores">,
   user: AuthenticatedUser,
-  right: { permission: string; resource?: AccessResource },
-  also?: ApprovalFurtherRight
+  decides: (access: ActorAccess) => boolean
 ): Promise<string[]> {
   if (!options.authorizer) return [];
   const clientInstanceId = options.clientInstanceId;
@@ -103,10 +118,7 @@ async function visibleApproverNamesFor(
       identity: { authSource: "approval-help", externalUserId: record.id }
     });
     const access = await options.authorizer.forActor(actor);
-    if (
-      access.authorize(right.permission, right.resource).allowed ||
-      (also !== undefined && access.authorize(also.permission, also.resource).allowed)
-    ) {
+    if (decides(access)) {
       if (!names.includes(record.displayLabel)) names.push(record.displayLabel);
       if (names.length === APPROVER_NAMES_MAX) break;
     }

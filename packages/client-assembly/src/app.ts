@@ -1016,6 +1016,7 @@ export async function createClientInstanceExecutionAssembly(
     auditRecorder,
     modelGateway,
     tools: toolRegistry,
+    recordResolvers,
     ...(filesObjects
       ? {
           files: createKnowledgeFiles({

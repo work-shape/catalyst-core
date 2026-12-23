@@ -320,6 +320,24 @@ export const workflowStepRunSchema = z.object({
       })
     })
     .optional(),
+  /**
+   * On the step run of an `approval` step: when it asked, and whom. One person by their id and
+   * their name as it is now, missing where the account is gone; or the right that decides, with
+   * the name of what it is asked on or the module that declares it.
+   */
+  approval: z
+    .object({
+      since: timestampSchema,
+      user: z.object({ id: z.string(), name: z.string().optional() }).optional(),
+      right: z
+        .object({
+          action: z.string(),
+          on: z.string().optional(),
+          module: z.string().optional()
+        })
+        .optional()
+    })
+    .optional(),
   error: workflowRunErrorSchema.optional(),
   inputPreview: workflowOutputPreviewSchema.optional(),
   outputPreview: workflowOutputPreviewSchema.optional(),

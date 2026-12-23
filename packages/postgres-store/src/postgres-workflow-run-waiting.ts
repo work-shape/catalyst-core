@@ -15,7 +15,7 @@ export const runIsWaiting = (ref: Input<"markRunWaiting">) => sql`exists (
     where waiting.client_instance_id = ${ref.clientInstanceId}
       and waiting.run_id = ${ref.id}
       and waiting.status = 'waiting'
-      and (waiting.step_type in ('operation', 'workflow') or (waiting.step_type = 'agent' and exists (
+      and (waiting.step_type in ('operation', 'workflow', 'approval') or (waiting.step_type = 'agent' and exists (
         select 1 from agent_runs agent where agent.client_instance_id = waiting.client_instance_id
           and agent.workflow_step_run_id = waiting.id and agent.status = 'waiting_for_decision'
       )))
@@ -25,7 +25,7 @@ export const runIsWaiting = (ref: Input<"markRunWaiting">) => sql`exists (
       and working.run_id = ${ref.id}
       and (
         working.status in ('queued', 'running')
-        or (working.status = 'waiting' and working.step_type not in ('operation', 'workflow', 'loop', 'condition', 'parallel', 'agent'))
+        or (working.status = 'waiting' and working.step_type not in ('operation', 'workflow', 'approval', 'loop', 'condition', 'parallel', 'agent'))
         or (working.status = 'waiting' and working.step_type = 'agent' and not exists (
           select 1 from agent_runs agent where agent.client_instance_id = working.client_instance_id
             and agent.workflow_step_run_id = working.id and agent.status = 'waiting_for_decision'

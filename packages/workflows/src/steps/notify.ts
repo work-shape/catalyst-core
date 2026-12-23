@@ -4,7 +4,8 @@ import {
   workflowInputValueSchema
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
-import { named, type StepModule } from "./module";
+import { named, referenceSchema, type StepModule, type StepOf } from "./module";
+import { aboutMissing, subjectSchema } from "./subject";
 
 export const notifyStep = {
   schema: () =>
@@ -13,13 +14,21 @@ export const notifyStep = {
       type: z.literal("notify"),
       to: z
         .strictObject({
-          users: z.array(z.string().regex(NOTICE_ID_PATTERN)).optional(),
+          users: z
+            .array(
+              z.union([
+                z.string().regex(NOTICE_ID_PATTERN),
+                z.strictObject({ ref: referenceSchema })
+              ])
+            )
+            .optional(),
           workspaces: z.array(z.string().regex(NOTICE_ID_PATTERN)).optional()
         })
         .refine(
           (to) => (to.users?.length ?? 0) + (to.workspaces?.length ?? 0) > 0,
           "A notify step needs recipients"
         ),
+      about: subjectSchema.optional(),
       channels: z
         .array(z.enum(NOTIFY_CHANNELS))
         .min(1)
@@ -36,5 +45,19 @@ export const notifyStep = {
           })
         ])
         .optional()
-    })
+    }),
+  structural: (step: StepOf<"notify">, id: string) => [
+    ...(step.about === undefined && step.to.users?.some((user) => typeof user !== "string")
+      ? [aboutMissing(id, "to.users")]
+      : []),
+    // The members of a workspace are read when the notice is sent, each unasked.
+    ...(step.about !== undefined && (step.to.workspaces?.length ?? 0) > 0
+      ? [
+          {
+            path: `steps.${id}.to.workspaces`,
+            message: "A notify step with 'about' tells people named under 'to.users' only"
+          }
+        ]
+      : [])
+  ]
 } satisfies StepModule<"notify">;

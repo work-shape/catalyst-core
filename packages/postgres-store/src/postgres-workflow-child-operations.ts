@@ -109,6 +109,12 @@ export const childWorkflowRunOperations = {
       })
       .where(and(stepRunIs(ref), eq(workflowStepRuns.status, "running")));
   },
+  async markApprovalWaiting(db, ref) {
+    await db
+      .update(workflowStepRuns)
+      .set({ status: "waiting", approvalRequestId: ref.approvalRequestId })
+      .where(and(stepRunIs(ref), eq(workflowStepRuns.status, "running")));
+  },
   async waitForOperation(db, ref) {
     // The share lock waits for an end that is being written and holds off one that has
     // not started: the end then reads this step as waiting and wakes it.
@@ -146,6 +152,7 @@ export const childWorkflowRunOperations = {
     | "listChildRuns"
     | "readRunOutput"
     | "markChildWaiting"
+    | "markApprovalWaiting"
     | "waitForOperation"
   >
 >;

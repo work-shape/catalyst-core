@@ -48,6 +48,10 @@ const FAILURE_REASONS: Readonly<Record<string, WorkflowFailureReason>> = {
   DECLINED: "needsApproval",
   operation_would_wait: "needsApproval",
   confirmation_unattended: "confirmationUnattended",
+  approval_expired: "approvalExpired",
+  approval_nobody_to_ask: "nobodyToAsk",
+  notice_nobody_to_tell: "nobodyToAsk",
+  approval_invalid: "dataMismatch",
   principal_inactive: "accountInactive",
   run_as_disabled: "accountInactive",
   tester_missing_right: "testerMissingRight",
@@ -181,6 +185,8 @@ export interface WorkflowStepRunResource
   agent?: WorkflowStepRunView["agent"];
   /** On the step run of a condition that has decided. Contract need C3. */
   taken?: string;
+  /** On the step run of an `approval` step: since when it asks, and whom. */
+  approval?: WorkflowStepRunView["approval"];
   error?: ErrorResource;
   /** What the step got: only for a reader who may read the run's data. */
   inputPreview?: WorkflowOutputPreview;
@@ -393,6 +399,7 @@ export function toWorkflowStepRun(stepRun: WorkflowStepRunResource): WorkflowSte
       ? {}
       : { publishedWouldAsk: stepRun.publishedWouldAsk }),
     ...(childRunId === undefined ? {} : { childRunId }),
+    ...(stepRun.approval === undefined ? {} : { approval: stepRun.approval }),
     ...times(stepRun),
     ...toFailure(stepRun.error),
     ...(stepRun.inputPreview === undefined
@@ -488,6 +495,33 @@ function fieldRef(
     return { from: { from: "loop_entry", ...(itemName === undefined ? {} : { itemName }) }, field };
   }
   return { from: { from: "step", name: known.names.get(ref.step) ?? nameFromId(ref.step) }, field };
+}
+
+/** The field of an earlier result a value refers to, as `{ ref: { step, path } }`. */
+function refView(value: unknown, known: StepNames) {
+  const ref = isRecord(value) && isRecord(value.ref) ? value.ref : undefined;
+  const step = text(ref?.step);
+  if (step === undefined) return undefined;
+  const path = text(ref?.path) ?? "";
+  return { step, path, ...fieldRef({ step, path }, known) };
+}
+
+/** The people of a Notify step that fields of earlier results name. */
+function pickedPeople(to: unknown, known: StepNames) {
+  const users = isRecord(to) && Array.isArray(to.users) ? to.users : [];
+  const picked = users.flatMap((user) => refView(user, known) ?? []);
+  return picked.length === 0 ? {} : { picked };
+}
+
+/** Whom an approval asks: the person or the right its `to` names. */
+function asksOf(to: unknown, known: StepNames): Pick<WorkflowStepView, "asks"> {
+  if (!isRecord(to)) return {};
+  const right = text(to.right);
+  if (right !== undefined) return { asks: { kind: "right", right } };
+  const id = isRecord(to.user) ? text(to.user.value) : undefined;
+  if (id !== undefined) return { asks: { kind: "user", id } };
+  const ref = refView(to.user, known);
+  return ref === undefined ? {} : { asks: { kind: "picked", ref } };
 }
 
 function stepSources(input: unknown, known: StepNames): WorkflowStepSource[] {
@@ -623,10 +657,12 @@ function readSteps(value: unknown, known: StepNames): WorkflowStepView[] {
               Array.isArray(raw.channels) && raw.channels.includes("mail") ? "mail" : "inbox",
             to: {
               users: ids(isRecord(raw.to) ? raw.to.users : undefined),
-              workspaces: ids(isRecord(raw.to) ? raw.to.workspaces : undefined)
+              workspaces: ids(isRecord(raw.to) ? raw.to.workspaces : undefined),
+              ...pickedPeople(raw.to, known)
             }
           }
         : {}),
+      ...(kind === "approval" ? asksOf(raw.to, known) : {}),
       sources: stepSources(raw.input, known),
       ...(isMailStep(raw)
         ? { mail: mailViewOf(raw.input, fact, (ref) => fieldRef(ref, known)) }

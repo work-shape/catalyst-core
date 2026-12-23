@@ -1,5 +1,6 @@
 import type { WORKFLOW_EXECUTED_STEP_TYPES } from "@work-shape/catalyst-core";
 import { agentReference } from "./agent.reference";
+import { approvalReference } from "./approval.reference";
 import { codeReference } from "./code.reference";
 import { conditionReference } from "./condition.reference";
 import { parallelReference } from "./parallel.reference";
@@ -26,6 +27,7 @@ export const STEP_REFERENCE: { [Type in ExecutedStepType]: StepReference<Type> }
   agent: agentReference,
   code: codeReference,
   notify: notifyReference,
+  approval: approvalReference,
   condition: conditionReference,
   parallel: parallelReference,
   output: outputReference

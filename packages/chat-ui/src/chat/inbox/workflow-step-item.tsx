@@ -16,7 +16,8 @@ interface WorkflowStepInput {
 }
 
 export interface WorkflowStepPreview {
-  workspaceId: string;
+  /** The workspace that owns the Workflow; missing for one of the instance's own. */
+  workspaceId?: string;
   workflow: { id: string; title: string };
   runId: string;
   step: { key: string; title: string };
@@ -29,7 +30,6 @@ export interface WorkflowStepPreview {
 export function parseWorkflowStepPreview(preview: unknown): WorkflowStepPreview | undefined {
   if (
     !isRecord(preview) ||
-    typeof preview.workspaceId !== "string" ||
     typeof preview.runId !== "string" ||
     typeof preview.instruction !== "string"
   ) {
@@ -46,7 +46,7 @@ export function parseWorkflowStepPreview(preview: unknown): WorkflowStepPreview 
       )
     : [];
   return {
-    workspaceId: preview.workspaceId,
+    ...(typeof preview.workspaceId === "string" ? { workspaceId: preview.workspaceId } : {}),
     workflow: { id: workflow.id, title: workflow.title },
     runId: preview.runId,
     step: { key: step.id, title: step.title },
@@ -75,26 +75,35 @@ export function WorkflowStepBody({ item }: { item: ApprovalRequestView }) {
   if (!step) {
     return null;
   }
+  // Whoever decides may hold no right on the Workflow: the link to its run is drawn for those
+  // who may open it there.
+  const place = host?.places?.route({
+    kind: "workflow",
+    ...(step.workspaceId ? { workspaceId: step.workspaceId } : {}),
+    workflow: step.workflow.id
+  });
   return (
     <div className="grid min-w-0 gap-4" data-testid="inbox-workflow-step">
       <KeyValueList>
         <KeyValue label={t("inbox.workflowStepWorkflow")}>{step.workflow.title}</KeyValue>
         <KeyValue label={t("inbox.workflowStepStep")}>{step.step.title}</KeyValue>
-        <KeyValue label={t("inbox.workflowStepRun")}>
-          <RouteLink
-            route={{
-              kind: "workflow-run",
-              collaborationWorkspaceId: step.workspaceId,
-              workflow: step.workflow.id,
-              run: step.runId
-            }}
-            variant="link"
-            className="h-auto px-0"
-            onOpen={(route) => host?.openRoute?.(route)}
-          >
-            {t("inbox.noticeOpenRun")}
-          </RouteLink>
-        </KeyValue>
+        {place?.kind === "workflow" ? (
+          <KeyValue label={t("inbox.workflowStepRun")}>
+            <RouteLink
+              route={{
+                kind: "workflow-run",
+                collaborationWorkspaceId: place.collaborationWorkspaceId,
+                workflow: step.workflow.id,
+                run: step.runId
+              }}
+              variant="link"
+              className="h-auto px-0"
+              onOpen={(route) => host?.openRoute?.(route)}
+            >
+              {t("inbox.noticeOpenRun")}
+            </RouteLink>
+          </KeyValue>
+        ) : null}
       </KeyValueList>
       <p className="min-w-0 whitespace-pre-wrap break-words">{step.instruction}</p>
       {step.inputs.length > 0 ? (

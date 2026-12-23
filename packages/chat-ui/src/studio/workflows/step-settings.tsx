@@ -515,7 +515,24 @@ function NotifySettings({
   const workspaces = Array.isArray(to.workspaces)
     ? to.workspaces.filter((id) => typeof id === "string")
     : [];
-  const chosen = [...users.map((id) => `user:${id}`), ...workspaces.map((id) => `workspace:${id}`)];
+  // People fields of earlier results name: the agent adds one, the picker shows and removes it.
+  const picked = new Map<string, { user: unknown; label: string }>(
+    (Array.isArray(to.users) ? to.users : []).flatMap((user) =>
+      isRecord(user) && isRecord(user.ref)
+        ? [
+            [
+              `ref:${fieldKey({ step: text(user.ref.step), path: text(user.ref.path) })}`,
+              { user, label: valueWords(user, (source, field) => `${source} › ${field}`) }
+            ] as const
+          ]
+        : []
+    )
+  );
+  const chosen = [
+    ...users.map((id) => `user:${id}`),
+    ...picked.keys(),
+    ...workspaces.map((id) => `workspace:${id}`)
+  ];
   // Whom the reader may not read stays chosen, counted and never shown by id.
   const unnamed = (prefix: string, ids: readonly string[], known: ReadonlyMap<string, string>) =>
     ids
@@ -526,7 +543,8 @@ function NotifySettings({
       heading: t("workflows.settings.people"),
       options: [
         ...[...names.people].map(([id, label]) => ({ value: `user:${id}`, label })),
-        ...unnamed("user", users, names.people)
+        ...unnamed("user", users, names.people),
+        ...[...picked].map(([value, { label }]) => ({ value, label }))
       ]
     },
     {
@@ -587,16 +605,15 @@ function NotifySettings({
             options={recipientGroups}
             value={chosen}
             search
-            onValueChange={(values) =>
+            onValueChange={(values) => {
+              const people = values.flatMap((value): unknown[] => {
+                const reference = picked.get(value);
+                if (reference !== undefined) return [reference.user];
+                return value.startsWith("user:") ? [value.slice("user:".length)] : [];
+              });
               set({
                 to: {
-                  ...(values.some((value) => value.startsWith("user:"))
-                    ? {
-                        users: values
-                          .filter((value) => value.startsWith("user:"))
-                          .map((value) => value.slice("user:".length))
-                      }
-                    : {}),
+                  ...(people.length > 0 ? { users: people } : {}),
                   ...(values.some((value) => value.startsWith("workspace:"))
                     ? {
                         workspaces: values
@@ -605,8 +622,8 @@ function NotifySettings({
                       }
                     : {})
                 }
-              })
-            }
+              });
+            }}
           >
             <PickerButton
               label={t("workflows.panel.recipients")}

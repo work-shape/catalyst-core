@@ -74,11 +74,15 @@ export interface WorkflowFacts {
     channels: readonly NotifyChannel[];
     users: readonly string[];
     workspaces: readonly string[];
+    /** It also tells people an earlier step of the run names. */
+    referenced: boolean;
   }[];
   /** Its `mail.send` steps: whom each mails and as which sender (MAIL-2). */
   mailSteps: readonly MailStepFact[];
   /** The child Workflows its `workflow` steps start, each once. */
   children: readonly string[];
+  /** How many `approval` steps it has. */
+  approvals: number;
   /** How many agent steps it has, and the operations they may call as tools. */
   agentSteps: number;
   agentTools: readonly string[];
@@ -189,7 +193,7 @@ export function workflowFacts(config: unknown, name: string): WorkflowFacts | un
         })
       : [];
   const recipients = z.object({
-    users: z.array(z.string()).optional(),
+    users: z.array(z.union([z.string(), z.object({ ref: z.unknown() })])).optional(),
     workspaces: z.array(z.string()).optional()
   });
   return {
@@ -251,8 +255,9 @@ export function workflowFacts(config: unknown, name: string): WorkflowFacts | un
         {
           name: text(step.name, step.id),
           channels,
-          users: [...new Set(to?.users ?? [])],
-          workspaces: [...new Set(to?.workspaces ?? [])]
+          users: [...new Set((to?.users ?? []).filter((user) => typeof user === "string"))],
+          workspaces: [...new Set(to?.workspaces ?? [])],
+          referenced: to?.users?.some((user) => typeof user !== "string") ?? false
         }
       ];
     }),
@@ -268,6 +273,7 @@ export function workflowFacts(config: unknown, name: string): WorkflowFacts | un
         )
       )
     ],
+    approvals: steps.filter((step) => step.type === "approval").length,
     agentSteps: steps.filter((step) => step.type === "agent").length,
     agentTools: workflowToolNames(manifest.tools)
   };

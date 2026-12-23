@@ -112,7 +112,9 @@ function approvalStore(operationRuns: OperationRunStore) {
     countApprovalRequests: vi.fn(),
     countPendingApprovalRequests: vi.fn(),
     countOwnApprovalRequests: vi.fn(),
-    replaceEndedApprovalRequestPayload: vi.fn()
+    replaceEndedApprovalRequestPayload: vi.fn(),
+    endPendingApprovalRequest: vi.fn(),
+    listApprovalSubjects: vi.fn(async () => [])
   };
   return { store, jobs, request: () => request };
 }

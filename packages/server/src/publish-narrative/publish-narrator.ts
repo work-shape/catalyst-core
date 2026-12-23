@@ -273,11 +273,18 @@ async function noticeRecipients(
       channels: WorkflowFacts["notifySteps"][number]["channels"];
       users: string[];
       workspaces: string[];
+      referenced: boolean;
     }
   >();
   for (const step of steps) {
     const key = step.channels.join("+");
-    const entry = byChannels.get(key) ?? { channels: step.channels, users: [], workspaces: [] };
+    const entry = byChannels.get(key) ?? {
+      channels: step.channels,
+      users: [],
+      workspaces: [],
+      referenced: false
+    };
+    entry.referenced ||= step.referenced;
     entry.users.push(...step.users);
     entry.workspaces.push(...step.workspaces);
     byChannels.set(key, entry);
@@ -293,7 +300,8 @@ async function noticeRecipients(
         people: named(people),
         unnamedPeople: people.filter((value) => value === undefined).length,
         workspaces: named(workspaces),
-        unnamedWorkspaces: workspaces.filter((value) => value === undefined).length
+        unnamedWorkspaces: workspaces.filter((value) => value === undefined).length,
+        referenced: entry.referenced
       };
     })
   );
@@ -500,6 +508,7 @@ async function workflowSentence(
       definitions.get(MAIL_SEND_OPERATION)
     ),
     children: await Promise.all(facts.children.map(names.workflow)),
+    approvals: facts.approvals,
     agentSteps: facts.agentSteps,
     agentTools: facts.agentTools.length,
     ...(readers

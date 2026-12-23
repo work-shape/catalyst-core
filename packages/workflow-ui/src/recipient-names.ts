@@ -1,3 +1,4 @@
+import { fieldRefWords } from "./mail-step";
 import type { WorkflowText } from "./workflow-text";
 import type { RecipientNames, WorkflowStepView } from "./workflow-views";
 
@@ -7,8 +8,8 @@ import type { RecipientNames, WorkflowStepView } from "./workflow-views";
 // manages them. Whoever stays unnamed is counted, never shown by id.
 
 /**
- * "Mara Lindqvist and Team Finanzen", "Mara Lindqvist and 2 other people", "3 people". Nothing
- * for a step that names nobody.
+ * "Mara Lindqvist and Team Finanzen", "Mara Lindqvist and 2 other people", "3 people", "Owner
+ * from “Read the record”". Nothing for a step that names nobody.
  */
 export function recipientsLine(
   to: WorkflowStepView["to"],
@@ -30,6 +31,7 @@ export function recipientsLine(
     if (name === undefined) workspaces += 1;
     else named.push(name);
   }
+  for (const ref of to.picked ?? []) named.push(fieldRefWords(ref, { t }));
   const others = named.length > 0;
   const parts = [
     ...named,

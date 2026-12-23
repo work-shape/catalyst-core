@@ -74,6 +74,10 @@ export const workflowMessages = inBothLanguages({
       "Start it again once the limit has reset, or when an admin for all workspaces has raised it.",
     "workflows.advice.guardrail":
       "An administrator can say which rule it was and whether it should apply here.",
+    "workflows.advice.approvalExpired":
+      "Run the workflow again, or start it again from this step, and tell whoever decides.",
+    "workflows.advice.nobodyToAsk":
+      "Check who is responsible and whether they may see what this is about, then run the workflow again.",
     "workflows.advice.interrupted":
       "Look at what the step writes to before you run the workflow again, so nothing is done twice.",
     "workflows.advice.stillRunning":
@@ -166,6 +170,7 @@ export const workflowMessages = inBothLanguages({
     "workflows.panel.byHand": "by hand",
     "workflows.panel.bySchedule": "on its schedule",
     "workflows.panel.forEach": "For each",
+    "workflows.panel.asks": "Decides",
     "workflows.panel.recipients": "Recipients",
     "workflows.panel.delivered": "Delivered",
     "workflows.panel.viaInbox": "In the Inbox",
@@ -220,6 +225,9 @@ export const workflowMessages = inBothLanguages({
       "The workflow may not do this: its account may not use the Connection that one of its steps calls.",
     "workflows.reason.connectionUseOfStepNamed":
       "The workflow may not do this: its account “{account}” may not use the Connection that one of its steps calls.",
+    "workflows.reason.approvalExpired": "Nobody decided within 7 days.",
+    "workflows.reason.nobodyToAsk":
+      "There was nobody to ask or tell: whoever the step names is not active or may not see what it is about.",
     "workflows.reason.needsApproval":
       "This step would wait for an approval, which a run cannot do.",
     "workflows.reason.notExposed": "What this step calls is not open to this run.",
@@ -310,6 +318,12 @@ export const workflowMessages = inBothLanguages({
     "workflows.run.waiting": "Waiting",
     "workflows.run.waitingLine":
       "Waiting for an approval. Whoever is asked decides in their Inbox.",
+    "workflows.approval.holders": "Anyone with the right “{right}”",
+    "workflows.approval.waitingFor": "Waiting for {person} since {time}.",
+    "workflows.approval.waitingForHolders":
+      "Waiting for someone with the right “{right}” since {time}.",
+    "workflows.approval.waitingSince": "Waiting for a decision since {time}.",
+    "workflows.approval.where": "It is decided in the Inbox.",
     "workflows.schedule.custom": "On a schedule",
     "workflows.schedule.daily": "Every day, {time}",
     "workflows.schedule.manualOnly": "Started by hand only",
@@ -327,8 +341,10 @@ export const workflowMessages = inBothLanguages({
     "workflows.when.yearly": "Runs every year on {date} at {time}",
     "workflows.showMore": "Show more",
     "workflows.step.agent": "AI agent",
+    "workflows.step.approval": "Waits for approval",
     "workflows.step.changing": "Changes data",
     "workflows.step.code": "Script",
+    "workflows.step.fallbackApproval": "Asks for a decision in the Inbox and waits for it.",
     "workflows.step.fallbackAgent": "An AI model works on what it receives.",
     "workflows.step.fallbackCode": "Works out its result from what it receives.",
     "workflows.step.fallbackInbox": "Puts a notice in the Inbox.",
@@ -454,6 +470,10 @@ export const workflowMessages = inBothLanguages({
       "Starte ihn erneut, sobald die Grenze zurückgesetzt ist oder ein Admin für alle Arbeitsbereiche sie erhöht hat.",
     "workflows.advice.guardrail":
       "Ein Administrator kann sagen, welche Regel es war und ob sie hier gelten soll.",
+    "workflows.advice.approvalExpired":
+      "Starte den Workflow erneut, oder ab diesem Schritt, und sag denen Bescheid, die entscheiden.",
+    "workflows.advice.nobodyToAsk":
+      "Prüfe, wer zuständig ist und ob diese Person sehen darf, worum es geht. Starte den Workflow dann erneut.",
     "workflows.advice.interrupted":
       "Sieh dir an, wohin der Schritt schreibt, bevor du den Workflow erneut startest, damit nichts doppelt geschieht.",
     "workflows.advice.stillRunning":
@@ -548,6 +568,7 @@ export const workflowMessages = inBothLanguages({
     "workflows.panel.byHand": "von Hand",
     "workflows.panel.bySchedule": "nach Zeitplan",
     "workflows.panel.forEach": "Für jeden",
+    "workflows.panel.asks": "Entscheidet",
     "workflows.panel.recipients": "Empfänger",
     "workflows.panel.delivered": "Zustellung",
     "workflows.panel.viaInbox": "Im Eingang",
@@ -606,6 +627,9 @@ export const workflowMessages = inBothLanguages({
       "Der Workflow darf das nicht: Sein Konto darf die Verbindung nicht verwenden, die einer seiner Schritte aufruft.",
     "workflows.reason.connectionUseOfStepNamed":
       "Der Workflow darf das nicht: Sein Konto „{account}“ darf die Verbindung nicht verwenden, die einer seiner Schritte aufruft.",
+    "workflows.reason.approvalExpired": "Innerhalb von 7 Tagen hat niemand entschieden.",
+    "workflows.reason.nobodyToAsk":
+      "Es war niemand da, den der Schritt fragen oder benachrichtigen konnte: Die genannte Person ist nicht aktiv oder darf nicht sehen, worum es geht.",
     "workflows.reason.needsApproval":
       "Dieser Schritt würde auf eine Freigabe warten, und das kann ein Lauf nicht.",
     "workflows.reason.notExposed":
@@ -700,6 +724,12 @@ export const workflowMessages = inBothLanguages({
     "workflows.run.waiting": "Wartet",
     "workflows.run.waitingLine":
       "Wartet auf eine Freigabe. Wer gefragt ist, entscheidet in seiner Inbox.",
+    "workflows.approval.holders": "Alle mit dem Recht „{right}“",
+    "workflows.approval.waitingFor": "Wartet seit {time} auf {person}.",
+    "workflows.approval.waitingForHolders":
+      "Wartet seit {time} auf eine Person mit dem Recht „{right}“.",
+    "workflows.approval.waitingSince": "Wartet seit {time} auf eine Entscheidung.",
+    "workflows.approval.where": "Entschieden wird im Eingang.",
     "workflows.schedule.custom": "Nach Zeitplan",
     "workflows.schedule.daily": "Jeden Tag, {time}",
     "workflows.schedule.manualOnly": "Startet nur von Hand",
@@ -717,8 +747,11 @@ export const workflowMessages = inBothLanguages({
     "workflows.when.yearly": "Läuft jedes Jahr am {date} um {time}",
     "workflows.showMore": "Mehr anzeigen",
     "workflows.step.agent": "KI-Agent",
+    "workflows.step.approval": "Wartet auf Freigabe",
     "workflows.step.changing": "Ändert Daten",
     "workflows.step.code": "Skript",
+    "workflows.step.fallbackApproval":
+      "Fragt im Eingang nach einer Entscheidung und wartet darauf.",
     "workflows.step.fallbackAgent": "Ein KI-Modell bearbeitet, was es bekommt.",
     "workflows.step.fallbackCode": "Berechnet sein Ergebnis aus dem, was es bekommt.",
     "workflows.step.fallbackInbox": "Legt eine Nachricht in den Eingang.",

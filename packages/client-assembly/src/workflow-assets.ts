@@ -19,6 +19,7 @@ import {
   workflowWithinTexts
 } from "./workflow-within";
 import {
+  DATA_STORE_ASSET_KIND,
   getSubjectUserId,
   asUserId,
   isAuthenticatedServicePrincipal,
@@ -575,6 +576,15 @@ export function createWorkflowAssetKind(
               references.push({ kind: CONNECTION_ASSET_KIND, name: trigger.connection });
         if (step.type === "notify" && step.link?.kind === "app")
           references.push({ kind: "app", name: step.link.app });
+        // The asset a right is asked on, and the store that says who may see what it is about.
+        if (step.type === "approval" && step.to.right !== undefined && step.to.on !== undefined)
+          references.push({ kind: step.to.right.split(".")[0] ?? "", name: step.to.on });
+        if (
+          (step.type === "approval" || step.type === "notify") &&
+          step.about &&
+          "dataStore" in step.about
+        )
+          references.push({ kind: DATA_STORE_ASSET_KIND, name: step.about.dataStore });
       }
       for (const tool of workflowToolNames(parsed.manifest.tools)) operation(tool);
       // The agent an agent step names (AW-3).

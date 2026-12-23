@@ -7,10 +7,15 @@ import {
   type WorkflowRun,
   type WorkflowStepRun
 } from "@work-shape/catalyst-core";
+import type { createApprovalSteps } from "./approval-step";
 import { workflowCodeJobKind, workflowStepJobKind } from "./step-job";
 
 /** What the engine does to the step runs of a run, or of one block of it, that ends. */
-export function createBlockEnds(options: { clientInstanceId: ClientInstanceId; now(): Date }) {
+export function createBlockEnds(options: {
+  clientInstanceId: ClientInstanceId;
+  now(): Date;
+  approvals: Pick<ReturnType<typeof createApprovalSteps>, "endPending" | "withdrawJobs">;
+}) {
   const { clientInstanceId, now } = options;
 
   /**
@@ -42,6 +47,11 @@ export function createBlockEnds(options: { clientInstanceId: ClientInstanceId; n
         for (const dedupeKey of [operationWakeKey(open.id), operationTimeoutKey(open.id)]) {
           await tx.jobs.withdraw(workflowStepJobKind, { clientInstanceId, dedupeKey });
         }
+      }
+      if (open.stepType === "approval") {
+        // The request first: a decision being written then has queued its job, which goes too.
+        await options.approvals.endPending(tx, open, "cancelled");
+        await options.approvals.withdrawJobs(tx, open.id);
       }
       if (open.stepType !== "code") continue;
       // A code step that waits has a job with the command worker. One that is queued goes;

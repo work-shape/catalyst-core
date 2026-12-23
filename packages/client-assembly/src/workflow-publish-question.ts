@@ -39,6 +39,11 @@ interface QuestionCopy {
   limits: Record<LimitRaise["field"], string>;
   raise(limit: string, from: string, to: string): string;
   notifies(step: string, whom: string, channels: string): string;
+  /** Who an `approval` step asks: `whom` decides, for as long as the step waits. */
+  asks(step: string, whom: string): string;
+  /** A person an earlier step of the run names. */
+  personOfStep: string;
+  holders(right: string): string;
   workspace(name: string): string;
   channels: Record<NotifyChannel, string>;
   /** Stands for an id that names no user or no Shared Workspace of the instance any more. */
@@ -69,6 +74,9 @@ const COPY: Record<LocaleCode, QuestionCopy> = {
     },
     raise: (limit, from, to) => `Raises the ${limit} of each run from ${from} to ${to}.`,
     notifies: (step, whom, channels) => `“${step}” notifies ${whom}, ${channels}.`,
+    asks: (step, whom) => `“${step}” asks ${whom} and waits up to 7 days for the decision.`,
+    personOfStep: "the person an earlier step names, if they may see what it is about",
+    holders: (right) => `whoever holds the right “${right}”`,
     workspace: (name) => `the workspace “${name}”`,
     channels: { inbox: "in the Inbox", mail: "by mail" },
     unknownPerson: "a person who no longer exists",
@@ -102,6 +110,10 @@ const COPY: Record<LocaleCode, QuestionCopy> = {
     },
     raise: (limit, from, to) => `Erhöht die ${limit} jedes Laufs von ${from} auf ${to}.`,
     notifies: (step, whom, channels) => `„${step}“ benachrichtigt ${whom}, ${channels}.`,
+    asks: (step, whom) => `„${step}“ fragt ${whom} und wartet bis zu 7 Tage auf die Entscheidung.`,
+    personOfStep:
+      "die Person, die ein früherer Schritt nennt, sofern sie sehen darf, worum es geht",
+    holders: (right) => `alle mit dem Recht „${right}“`,
     workspace: (name) => `den Arbeitsbereich „${name}“`,
     channels: { inbox: "im Eingang", mail: "per E-Mail" },
     unknownPerson: "eine Person, die es nicht mehr gibt",
@@ -138,7 +150,7 @@ export interface WorkflowWithinGrantText {
 
 /**
  * The lines of the publish question for one Workflow definition, in `locale`. One read per
- * person and per Shared Workspace the notify steps name; a step names at most 100 of each.
+ * person and per Shared Workspace the notify and approval steps name; a step names at most 100 of each.
  * `rights` are the rights the definition's steps need (`workflowNeededRights`); they are read
  * only for a definition without `runAs`, whose own account gets exactly those.
  */
@@ -156,7 +168,18 @@ export async function workflowPublishQuestion(input: {
   const notifySteps = [...indexWorkflowSteps(input.manifest).values()].flatMap(({ step }) =>
     step.type === "notify" ? [step] : []
   );
-  const names = await namesOf(input.names, notifySteps);
+  const approvalSteps = [...indexWorkflowSteps(input.manifest).values()].flatMap(({ step }) =>
+    step.type === "approval" ? [step] : []
+  );
+  const names = await namesOf(input.names, [
+    ...notifySteps.map(({ to }) => ({
+      users: to.users?.filter((user) => typeof user === "string"),
+      workspaces: to.workspaces
+    })),
+    ...approvalSteps.map(({ to }) => ({
+      users: typeof to.user?.value === "string" ? [to.user.value] : []
+    }))
+  ]);
   const copy = COPY[input.locale];
   const list = new Intl.ListFormat(input.locale, { type: "conjunction" });
   return [
@@ -177,7 +200,11 @@ export async function workflowPublishQuestion(input: {
     }),
     ...notifySteps.map((step) => {
       const whom = list.format([
-        ...(step.to.users ?? []).map((id) => oneLine(names.users.get(id) ?? copy.unknownPerson)),
+        ...(step.to.users ?? []).map((user) =>
+          typeof user === "string"
+            ? oneLine(names.users.get(user) ?? copy.unknownPerson)
+            : copy.personOfStep
+        ),
         ...(step.to.workspaces ?? []).map((id) => {
           const name = names.workspaces.get(id);
           return name === undefined ? copy.unknownWorkspace : copy.workspace(oneLine(name));
@@ -187,6 +214,16 @@ export async function workflowPublishQuestion(input: {
       const line = copy.notifies(oneLine(step.name), whom, channels);
       return step.channels.includes("mail") ? `${line} ${copy.mailCountsOnly}` : line;
     }),
+    ...approvalSteps.map(({ name, to }) =>
+      copy.asks(
+        oneLine(name),
+        to.user === undefined
+          ? copy.holders(oneLine(to.right))
+          : to.user.ref
+            ? copy.personOfStep
+            : oneLine(names.users.get(String(to.user.value)) ?? copy.unknownPerson)
+      )
+    ),
     ...(input.profiles ?? [])
       .filter((profile) => profile.hosts.length > 0)
       .map((profile) => copy.reaches(profile.name, list.format(profile.hosts)))
@@ -252,16 +289,16 @@ function withinLines(
 
 async function namesOf(
   names: AddresseeNames,
-  steps: readonly { to: { users?: readonly string[]; workspaces?: readonly string[] } }[]
+  recipients: readonly { users?: readonly string[]; workspaces?: readonly string[] }[]
 ): Promise<{ users: ReadonlyMap<string, string>; workspaces: ReadonlyMap<string, string> }> {
   // One after the other: a step may name 100 of each, and the read holds no pool burst.
   const users = new Map<string, string>();
-  for (const id of new Set(steps.flatMap((step) => step.to.users ?? []))) {
+  for (const id of new Set(recipients.flatMap((to) => to.users ?? []))) {
     const name = await names.user(id);
     if (name !== undefined) users.set(id, name);
   }
   const workspaces = new Map<string, string>();
-  for (const id of new Set(steps.flatMap((step) => step.to.workspaces ?? []))) {
+  for (const id of new Set(recipients.flatMap((to) => to.workspaces ?? []))) {
     const name = await names.workspace(id);
     if (name !== undefined) workspaces.set(id, name);
   }

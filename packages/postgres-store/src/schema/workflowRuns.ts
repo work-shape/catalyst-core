@@ -275,6 +275,8 @@ export const workflowStepRuns = pgTable(
     operationRunId: text("operation_run_id").$type<OperationRunId>(),
     // Of an `agent` step: the Agent Run the step waits for.
     agentRunId: text("agent_run_id"),
+    // Of an `approval` step: the Approval Request the step waits for.
+    approvalRequestId: text("approval_request_id"),
     // Of a `workflow` step whose start a run key answered: the run it waits for and does not own.
     linkedRunId: text("linked_run_id").$type<WorkflowRunId>(),
     // Of an operation step: what its operation does and the name of what it belongs to.

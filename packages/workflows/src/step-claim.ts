@@ -16,7 +16,8 @@ import { childStepOutcome } from "./child-runs";
 import { indexWorkflowSteps } from "./definition";
 import type { createRunWaiting } from "./run-waiting";
 import { workflowDurationText } from "./run-limits";
-import type { createStepExecutor } from "./step-execution";
+import type { createStepExecutor, StepEnd } from "./step-execution";
+import type { createApprovalSteps } from "./approval-step";
 interface OperationWake {
   waited: OperationRun;
   timedOut: boolean;
@@ -27,6 +28,7 @@ export function createStepClaim(options: {
   now(): Date;
   waiting: ReturnType<typeof createRunWaiting>;
   executor: ReturnType<typeof createStepExecutor>;
+  approvals: Pick<ReturnType<typeof createApprovalSteps>, "outcome">;
   resumePending(tx: PlatformStores, run: WorkflowRun, stepRun: WorkflowStepRun): Promise<boolean>;
   finishRun(
     tx: PlatformStores,
@@ -49,6 +51,7 @@ export function createStepClaim(options: {
         stepRun: WorkflowStepRun;
         afterCode?: WorkflowCodeOutcome;
         afterOperation?: OperationWake;
+        afterApproval?: StepEnd;
       }
     | undefined
   > {
@@ -92,9 +95,18 @@ export function createStepClaim(options: {
         (stepRun.status === "waiting" || (stepRun.status === "running" && byTimeout))
           ? await operationWake(tx, run, stepRun)
           : undefined;
+      // Once its request is filed, an approval step ends from it and never asks again: taken up
+      // with the decision, or again after the worker that took it up died.
+      const asked = stepRun.stepType === "approval" && stepRun.approvalRequestId !== undefined;
+      const afterApproval =
+        asked && (stepRun.status === "waiting" || stepRun.status === "running")
+          ? await options.approvals.outcome(tx, stepRun)
+          : undefined;
+      if (asked && !afterApproval) return undefined;
       if (
         stepRun.status !== "queued" &&
         stepRun.status !== "running" &&
+        !afterApproval &&
         !afterCode &&
         !afterAgent &&
         !afterChild &&
@@ -156,7 +168,8 @@ export function createStepClaim(options: {
         run: { ...run, startedAt: run.startedAt ?? finishedAt },
         stepRun: { ...stepRun, startedAt: stepRun.startedAt ?? finishedAt },
         ...(afterCode ? { afterCode } : {}),
-        ...(afterOperation ? { afterOperation } : {})
+        ...(afterOperation ? { afterOperation } : {}),
+        ...(afterApproval ? { afterApproval } : {})
       };
     });
   }

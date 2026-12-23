@@ -49,6 +49,19 @@ export function operationWakeKey(stepRunId: string): string {
   return `${workflowStepJobKind.kind}:${stepRunId}:after_operation`;
 }
 
+/**
+ * The key of the step job that the decision of an Approval Request queues for the `approval`
+ * step that waits for it, in the transaction of the decision.
+ */
+export function approvalWakeKey(stepRunId: string): string {
+  return `${workflowStepJobKind.kind}:${stepRunId}:after_approval`;
+}
+
+/** The key of the step job that ends the wait of an `approval` step nobody decided. */
+export function approvalTimeoutKey(stepRunId: string): string {
+  return `${workflowStepJobKind.kind}:${stepRunId}:approval_timeout`;
+}
+
 /** The key of the step job that ends the wait of a step at its `timeout`. */
 export function operationTimeoutKey(stepRunId: string): string {
   return `${workflowStepJobKind.kind}:${stepRunId}:operation_timeout`;

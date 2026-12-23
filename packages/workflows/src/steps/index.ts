@@ -1,6 +1,7 @@
 import type { WorkflowStep } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import { agentStep } from "./agent";
+import { approvalStep } from "./approval";
 import { codeStep } from "./code";
 import { conditionStep } from "./condition";
 import type { StepModule, StepOf, WorkflowFileStepType } from "./module";
@@ -23,6 +24,7 @@ const STEP_MODULES = {
   output: outputStep,
   agent: agentStep,
   notify: notifyStep,
+  approval: approvalStep,
   condition: conditionStep,
   parallel: parallelStep
 } satisfies { [Type in WorkflowFileStepType]: StepModule<Type> };
@@ -41,6 +43,7 @@ export const workflowStepSchema: z.ZodType<WorkflowStep> = z.lazy(() =>
     STEP_MODULES.output.schema(),
     STEP_MODULES.agent.schema(),
     STEP_MODULES.notify.schema(),
+    STEP_MODULES.approval.schema(),
     STEP_MODULES.condition.schema(workflowStepSchema),
     STEP_MODULES.parallel.schema(workflowStepSchema)
   ])
