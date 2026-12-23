@@ -98,7 +98,7 @@ An App belongs to one workspace. The commands take it from `--workspace`, from t
 
 A Workflow folder holds `workflow.yaml` at its root and its scripts in `steps/`. It uses the App folder commands and the same `.catalyst-app.json` baseline, recording the Workflow's name, instance, workspace, revision and file hashes. Pull into an empty or new folder; a refresh refuses local changes. A push from a stale revision is refused with the instance's reason.
 
-A Workflow belongs to the whole instance or to one workspace. Without `--workspace` the commands address the one of the whole instance, unless `catalyst.yaml` binds the selected instance to a workspace. A pulled folder keeps its place: a push goes back to where the folder came from.
+A Workflow belongs to the whole instance or to one workspace. Without `--workspace` the commands address the one of the whole instance, unless `catalyst.yaml` binds the instance to a workspace with `workspace: <id>`. That binding counts only when the instance is chosen by its name in `catalyst.yaml` or as its `defaultInstance`, not by its URL. A pulled folder keeps its place: a push goes back to where the folder came from.
 
 ```sh
 catalyst workflow pull <workflow> [dir] [--published | --revision <n>] # write a revision locally

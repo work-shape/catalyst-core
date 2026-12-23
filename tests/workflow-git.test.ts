@@ -212,7 +212,12 @@ async function ready(options: { files?: false; sourceLimits?: WorkflowSourceLimi
 }
 
 /** Folder commands through the same authenticated HTTP path as an installed CLI. */
-function cli(t: WorkflowFixture, cwd: string, workspaceId?: string) {
+function cli(
+  t: WorkflowFixture,
+  cwd: string,
+  workspaceId?: string,
+  instance = "https://catalyst.test"
+) {
   const serverFetch = createTestFetch(t.instance, { "x-test-user": t.admin.id });
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
@@ -234,7 +239,7 @@ function cli(t: WorkflowFixture, cwd: string, workspaceId?: string) {
         "workflow",
         ...args,
         "--instance",
-        "https://catalyst.test",
+        instance,
         ...(workspaceId === undefined ? [] : ["--workspace", workspaceId])
       ],
       {
@@ -352,7 +357,7 @@ describe("a Workflow whose writes are commits", () => {
       join(cwd, "catalyst.yaml"),
       `instances:\n  main:\n    url: https://catalyst.test\n    workspace: ${workspaceId}\nagents: []\nskills: []\n`
     );
-    const edited = await run("push", "copy", "--json");
+    const edited = await cli(t, cwd, undefined, "main")("push", "copy", "--json");
     expect(edited, edited.err).toMatchObject({ code: 0 });
     expect(await stored()).toMatchObject({ revision: 2 });
     expect((await stored()).scope).toEqual({ kind: "instance" });
@@ -365,6 +370,27 @@ describe("a Workflow whose writes are commits", () => {
       code: 1,
       err: expect.stringContaining("--workspace <id>")
     });
+  }, 120_000);
+
+  it("refuses an empty --workspace instead of addressing the whole instance", async () => {
+    const { t, stored } = await ready();
+    const cwd = await mkdtemp(join(tmpdir(), "workflow-folder-test-"));
+    directories.push(cwd);
+    await mkdir(join(cwd, "source/steps"), { recursive: true });
+    await writeFile(join(cwd, "source/workflow.yaml"), writeWorkflowManifest(definition()));
+    await writeFile(join(cwd, "source/steps/double.py"), script(2));
+    // `--workspace "$WS"` with WS unset.
+    const run = cli(t, cwd, "");
+    for (const args of [
+      ["push", "source"],
+      ["pull", WORKFLOW, "copy"],
+      ["status", WORKFLOW]
+    ])
+      expect(await run(...args)).toMatchObject({
+        code: 2,
+        err: expect.stringContaining("--workspace is empty")
+      });
+    await expect(stored()).rejects.toThrow("not stored");
   }, 120_000);
 
   it("writes a CLI file holding a key-like string with the skill warning and no secret in the output", async () => {
