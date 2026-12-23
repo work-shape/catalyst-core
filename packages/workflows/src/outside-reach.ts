@@ -127,13 +127,28 @@ interface PublishReach {
   id: string;
   operations: Iterable<string>;
   children: Iterable<string>;
+  /** The Connections whose events start it: what a run its own event starts reads. */
+  events?: Iterable<string>;
 }
 
-/** Starts by Workflow steps and by operations, including agent tools. */
-function workflowReach(definition: Pick<WorkflowManifest, "id" | "steps" | "tools">): PublishReach {
+/**
+ * Starts by Workflow steps and by operations, including agent tools. With `events`, also the
+ * Connections of its `connector_event` triggers: a run an event starts holds what the Connection
+ * sent, and no event is exposed to outside clients. Only the Workflow a run is started for asks
+ * this. A child's trigger never starts the run its parent started, and an outside client's start
+ * reads no event.
+ */
+function workflowReach(
+  definition: Pick<WorkflowManifest, "id" | "steps" | "tools">,
+  events = false
+): PublishReach {
   const children = new Set<string>();
+  const connections = new Set<string>();
   for (const { step } of indexWorkflowSteps(definition).values()) {
     if (step.type === "workflow") children.add(step.workflow);
+    if (events && step.type === "trigger")
+      for (const trigger of step.triggers)
+        if (trigger.kind === "connector_event") connections.add(trigger.connection);
   }
   const operations = [];
   for (const name of workflowOperationNames(definition)) {
@@ -141,7 +156,7 @@ function workflowReach(definition: Pick<WorkflowManifest, "id" | "steps" | "tool
     if (child !== undefined) children.add(child);
     else operations.push(name);
   }
-  return { id: definition.id, operations, children };
+  return { id: definition.id, operations, children, events: connections };
 }
 
 /** `knowledge.<id>.<operation>`: the Knowledge Base any of its operations names. */
@@ -162,9 +177,10 @@ async function workflowOutsideBlockers(
     clientInstanceId: ClientInstanceId;
     configAssets: Pick<ConfigAssetStore, "getConfigAsset">;
     definitions: Pick<WorkflowDefinitionSource, "read">;
-  }
+  },
+  events = false
 ): Promise<WorkflowOutsideBlocker[]> {
-  return (await scanOutsideBlockers(workflowReach(manifest), deps)).blockers;
+  return (await scanOutsideBlockers(workflowReach(manifest, events), deps)).blockers;
 }
 
 /** Keeps operation provenance internal: enforcement needs blockers, disclosure needs readers. */
@@ -202,6 +218,7 @@ async function scanOutsideBlockers(
   async function visit(definition: PublishReach) {
     if (seen.has(definition.id)) return;
     seen.add(definition.id);
+    for (const connection of definition.events ?? []) block("connection", connection);
     for (const name of definition.operations) {
       const operation = parseConnectionOperationName(name);
       if (operation) {
@@ -416,7 +433,8 @@ export async function credentialPublishReachRefusal(
  *    `workflowOutsideSwitchRefusal` names them) of a revision whose reach, child Workflows
  *    included, is closed to outside clients, whatever its switch says: it can read a
  *    Connection kept from outside clients or a Knowledge Base and copy it into a Data Store an
- *    outside Workflow reads, so publishing it is a signed-in person's act.
+ *    outside Workflow reads, so publishing it is a signed-in person's act. A Connection whose
+ *    event starts it counts too: no event is exposed to outside clients.
  * 3. A credential's publish of a Workflow that a live Workflow with a closed reach starts,
  *    directly or through others: that parent can hand it a closed Connection's data as input.
  */
@@ -428,22 +446,23 @@ export async function workflowPublishReachRefusal(
   const outside = startsFromOutside(manifest);
   const person = publishesAsPerson(actor);
   if (!outside && person) return undefined;
-  const reach = workflowReach(manifest);
   if (outside) {
-    const parts = await outsideBlockerParts(reach, deps);
-    if (!parts.length) return person ? undefined : workflowCallerReachRefusal(manifest, deps);
-    const [trigger] = manifest.steps;
-    return workflowDefinitionRefusal(manifest.id, [
-      {
-        code: WORKFLOW_OUTSIDE_NOT_EXPOSED,
-        path: trigger ? `steps.${trigger.id}.triggers` : "steps",
-        message: `Outside clients may start it, and it reads data they may not have: ${parts.join("; ")}. Expose the operations it calls to outside clients on the Connection's page, or turn off starts by outside clients`
-      }
-    ]);
+    const parts = await outsideBlockerParts(workflowReach(manifest), deps);
+    if (parts.length) {
+      const [trigger] = manifest.steps;
+      return workflowDefinitionRefusal(manifest.id, [
+        {
+          code: WORKFLOW_OUTSIDE_NOT_EXPOSED,
+          path: trigger ? `steps.${trigger.id}.triggers` : "steps",
+          message: `Outside clients may start it, and it reads data they may not have: ${parts.join("; ")}. Expose the operations it calls to outside clients on the Connection's page, or turn off starts by outside clients`
+        }
+      ]);
+    }
+    if (person) return undefined;
   }
   const refusal = await credentialPublishReachRefusal(
     { kind: "workflow", name: manifest.id },
-    reach,
+    workflowReach(manifest, true),
     actor,
     deps
   );
@@ -502,7 +521,7 @@ async function workflowCallerReachRefusal(
 ): Promise<AppError | undefined> {
   const closed: string[] = [];
   for (const caller of await liveCallersOf(manifest.id, deps)) {
-    if ((await workflowOutsideBlockers(caller.manifest, deps)).length > 0)
+    if ((await workflowOutsideBlockers(caller.manifest, deps, true)).length > 0)
       closed.push(caller.manifest.id);
   }
   if (closed.length === 0) return undefined;
@@ -726,7 +745,8 @@ export type WorkflowStarter =
  *    App revision that started it or any run above it must also be open. Each history
  *    keeps that revision even after age or conversation cleanup deletes the Operation Run.
  *    A Page without an App name counts as closed. The started Workflow's own reach must
- *    be open except in a test.
+ *    be open except in a test. The reach of a credential's revision and of the runs that start
+ *    it includes the Connections whose events start them; an outside client's start reads none.
  *
  * A run or a definition that cannot be read counts as closed: the rule never guesses open. A
  * refusal names no Connection: the starter may not be one who may read them.
@@ -743,10 +763,9 @@ export async function admitWorkflowStart(
     stores: { configAssets }
   } = deps;
   const reader = { clientInstanceId, configAssets, definitions };
-  const closedReach = async (definition: WorkflowManifest) =>
-    (await workflowOutsideBlockers(definition, reader)).length > 0;
-  let ownReach: Promise<boolean> | undefined;
-  const ownReachClosed = () => (ownReach ??= closedReach(manifest));
+  // A run's events count where its data may be handed on: its own revision's, or a starter's.
+  const closedReach = async (definition: WorkflowManifest, events = true) =>
+    (await workflowOutsideBlockers(definition, reader, events)).length > 0;
   const answersOutside = (run: Pick<WorkflowRun, "id" | "rootRunId" | "mode" | "trigger">) =>
     answersOutsideClient(deps.stores.workflowRuns, clientInstanceId, run);
 
@@ -786,7 +805,7 @@ export async function admitWorkflowStart(
     case "schedule":
       break;
   }
-  if (outside && (await ownReachClosed())) return workflowOutsideRefusal(manifest.id);
+  if (outside && (await closedReach(manifest, false))) return workflowOutsideRefusal(manifest.id);
 
   if (!(await publishedByCredential(deps, revision))) return undefined;
   const seen = new Set<string>();
@@ -820,7 +839,7 @@ export async function admitWorkflowStart(
       return credentialReachRefusal(manifest.id, closed);
   }
   const test = "test" in starter && starter.test === true;
-  if (!test && (await ownReachClosed())) return credentialReachRefusal(manifest.id, "own");
+  if (!test && (await closedReach(manifest))) return credentialReachRefusal(manifest.id, "own");
   return undefined;
 }
 

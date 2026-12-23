@@ -791,6 +791,7 @@ export async function createClientInstanceExecutionAssembly(
       config,
       logger,
       modules,
+      recordResolvers,
       store,
       auditRecorder,
       assetSource,
@@ -1016,6 +1017,7 @@ export async function createClientInstanceExecutionAssembly(
     auditRecorder,
     modelGateway,
     tools: toolRegistry,
+    recordResolvers,
     ...(filesObjects
       ? {
           files: createKnowledgeFiles({

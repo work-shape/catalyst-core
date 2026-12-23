@@ -913,7 +913,14 @@ function registerWorkflowRoutes(
           if (!outputsReadable) {
             // What a step read or wrote is the run's data: its input, its datasets, its agent.
             // `source` names the Connection, Data Store or App the step called.
-            const { agent: _agent, datasets: _datasets, source: _source, ...rest } = summary;
+            // `approval` names a person of the instance or a right, which an earlier step gave.
+            const {
+              agent: _agent,
+              datasets: _datasets,
+              source: _source,
+              approval: _approval,
+              ...rest
+            } = summary;
             return withoutConnection(withoutIterationLabel(rest));
           }
           if (run.hasAgentSteps && !mayReadData) return summary;
@@ -1082,7 +1089,14 @@ function withoutIterationLabel<Step extends { iteration?: { index: number; label
  * only for a caller who may read the run's data (`workflow.read_run_data`).
  */
 function toStepRunResource(stepRun: WorkflowStepRunView, runData: boolean) {
-  const { clientInstanceId: _instance, inputPreview, sendsMail: _sendsMail, ...resource } = stepRun;
+  const {
+    clientInstanceId: _instance,
+    // Whoever decides finds the request in their Inbox; a run names whom it asked (`approval`).
+    approvalRequestId: _request,
+    inputPreview,
+    sendsMail: _sendsMail,
+    ...resource
+  } = stepRun;
   return runData && inputPreview ? { ...resource, inputPreview } : resource;
 }
 

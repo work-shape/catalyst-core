@@ -1618,6 +1618,13 @@
       "when": 1798025134457,
       "tag": "20261223112534_draft_upload_project",
       "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1798031916548,
+      "tag": "20261223131836_workflow_step_approval",
+      "breakpoints": true
     }
   ]
 }

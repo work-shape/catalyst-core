@@ -232,6 +232,8 @@ export async function fixtureOn<Instance extends AccessInstance>(
     events?: (stores: AccessInstance["stores"]) => PlatformEventEmitter;
     /** The person context header the static type sends. None when absent. */
     personContextHeader?: string;
+    /** The records of business modules a request in the Inbox may be about. */
+    recordResolvers?: Parameters<typeof createOperationCalls>[0]["recordResolvers"];
   } = {}
 ): Promise<ConnectionOperationsFixture & Instance> {
   /** What happened, in order, across the call path, the stores and the Connector type. */
@@ -392,6 +394,7 @@ export async function fixtureOn<Instance extends AccessInstance>(
         modules: resolveInstanceModules(config, []).snapshot,
         operations,
         approvalRequests,
+        ...(options.recordResolvers ? { recordResolvers: options.recordResolvers } : {}),
         checks: NO_BEFORE_ACTION_CHECK,
         // The kinds, as the assembly hands them: the publish review reads a Workflow's account.
         ...(kinds ? { configAssets: { kinds } } : {}),

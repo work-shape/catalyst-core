@@ -127,13 +127,25 @@ const mappedReferences = (values: unknown): string[] =>
           : referenceOf(value.ref)
   );
 
+/** What a `notify` or an `approval` step maps beside an `input`: its texts, whom and about what. */
+function addressedReferences(step: ReadStep): string[] {
+  const to = isRecord(step.to) ? step.to : {};
+  const about = isRecord(step.about) ? step.about : {};
+  return [
+    ...mappedReferences([step.title, step.text, to.user, about.id]),
+    ...mappedReferences(to.users),
+    ...mappedReferences(about.scope)
+  ];
+}
+
 /**
  * The ids of the steps a step references itself, without those of the steps it holds and
  * without the `collect` of a loop, which reads into the loop.
  */
 function referencesOf(step: ReadStep): string[] {
   return [
-    ...mappedReferences(step.type === "notify" ? [step.title, step.text] : step.input),
+    ...mappedReferences(step.input),
+    ...(step.type === "notify" || step.type === "approval" ? addressedReferences(step) : []),
     ...mappedReferences(step.key),
     ...(step.type === "loop" ? referenceOf(step.items) : []),
     ...(step.type === "condition" && isRecord(step.when) ? referenceOf(step.when.ref) : [])

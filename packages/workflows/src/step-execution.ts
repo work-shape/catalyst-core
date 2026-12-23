@@ -51,6 +51,7 @@ import {
   type WorkflowStepRun,
   type WorkflowStepRunCall,
   type WorkflowStepRunEnd,
+  type WorkflowSubjectReader,
   type WorkflowTriggerOutput
 } from "@work-shape/catalyst-core";
 import {
@@ -90,6 +91,8 @@ import { WorkflowStepFailure } from "./step-failure";
 import { pinnedStepOutput } from "./step-pins";
 import { testRunCall } from "./test-run";
 import { namedAgentRevision, namedAgentUsable } from "./named-agent";
+import type { ApprovalAsk, createApprovalSteps } from "./approval-step";
+import { namedUsers, subjectOf, whoMaySee } from "./step-subject";
 
 // The work of one step, without anything of it written: the engine writes how it went and
 // what follows it in one transaction of its own.
@@ -108,7 +111,14 @@ export type StepEnd =
       /** The live revision of the agent the step names (AW-3), recorded on its Agent Run. */
       agentRevisionId?: string;
     }
-  | { kind: "notice"; notice: NoticeSendInput }
+  | {
+      kind: "notice";
+      notice: NoticeSendInput;
+      /** Of the users named, how many were left out: not active, or may not see its subject. */
+      leftOut?: number;
+    }
+  /** An approval step has whom it asks and what they read. The step waits for their decision. */
+  | { kind: "approval"; asked: ApprovalAsk }
   | { kind: "condition"; taken: "then" | "else" }
   | { kind: "parallel" }
   | { kind: "done"; output: JsonValue; operationRunId?: OperationRunId; call?: WorkflowStepRunCall }
@@ -159,6 +169,9 @@ export interface StepExecutorOptions {
   now(): Date;
   /** Where the script of a code step is read. */
   stepFiles: WorkflowStepFiles;
+  approvals: ReturnType<typeof createApprovalSteps>;
+  /** Who may see what a step is about. Without it such a step reaches nobody. */
+  subjects?: WorkflowSubjectReader;
   /** Missing where the instance runs no sandbox: a code step then fails without waiting. */
   codeRunner?: WorkflowCodeRunner;
   /**
@@ -640,6 +653,7 @@ export function createStepExecutor(options: StepExecutorOptions) {
             );
           }
           const { actor } = await callerOf(run, stepRun, attempt.definition);
+          const named = step.to.users && (await namedUsers(scope, step.to.users, "notice_invalid"));
           if (run.mode === "test") {
             return {
               kind: "done",
@@ -649,7 +663,7 @@ export function createStepExecutor(options: StepExecutorOptions) {
                   operation: "notify",
                   input: {
                     to: {
-                      ...(step.to.users ? { users: [...step.to.users] } : {}),
+                      ...(named ? { users: named } : {}),
                       ...(step.to.workspaces ? { workspaces: [...step.to.workspaces] } : {})
                     },
                     title: mapped.title,
@@ -660,11 +674,31 @@ export function createStepExecutor(options: StepExecutorOptions) {
               }
             };
           }
+          // Only who may see now what the notice is about hears of it.
+          const reached =
+            named?.length && step.about
+              ? await whoMaySee(
+                  { configAssets: stores.configAssets, subjects: options.subjects },
+                  run,
+                  await subjectOf(scope, step.about, "notice_invalid"),
+                  named
+                )
+              : undefined;
+          const users = reached ? named?.filter((id) => reached.has(id)) : named;
+          if (users?.length === 0 && !step.to.workspaces?.length)
+            throw new WorkflowStepFailure(
+              "notice_nobody_to_tell",
+              "The step names nobody, or only people who are not active or may not see what the notice is about"
+            );
           return {
             kind: "notice",
+            ...(reached ? { leftOut: (named?.length ?? 0) - reached.size } : {}),
             notice: {
               from: actor,
-              to: step.to,
+              to: {
+                ...(users ? { users } : {}),
+                ...(step.to.workspaces ? { workspaces: step.to.workspaces } : {})
+              },
               title: mapped.title,
               text: mapped.text,
               channels: step.channels,
@@ -673,6 +707,14 @@ export function createStepExecutor(options: StepExecutorOptions) {
                   ? step.link
                   : { kind: "workflow_run", workflowId: run.workflow, runId: run.id }
             }
+          };
+        }
+        case "approval": {
+          // A run whose principal is gone asks nobody, and a test run needs its tester.
+          await callerOf(run, stepRun, attempt.definition);
+          return {
+            kind: "approval",
+            asked: await options.approvals.ask(scope, step, attempt.definition.name)
           };
         }
         case "parallel":

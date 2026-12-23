@@ -441,6 +441,25 @@ describe("the steps of a run on its page", () => {
     expect(cursors).toEqual([undefined, "200"]);
   });
 
+  // EW-4: the API says `running` of a run whose `approval` step waits, so the step says it.
+  it("says above the canvas whose decision a running run waits for", async () => {
+    const page = await mountRunPage(
+      () =>
+        Promise.resolve([
+          {
+            ...doneClients,
+            status: "waiting",
+            stepType: "approval",
+            approval: { since: createdAt, user: { id: "user_2", name: "Miriam Voss" } }
+          }
+        ]),
+      () => Promise.resolve(runningRun)
+    );
+    await until(() =>
+      expect(page.container.querySelector("[data-run-line]")?.textContent).toContain("Miriam Voss")
+    );
+  });
+
   // LOWS-C 5: the panel of the step a run failed at names the account the run acted as. The
   // Workflow runs as another account now, and that one never stands in the panel.
   it("names the run's own account in the panel of the failed step, not the Workflow's now", async () => {

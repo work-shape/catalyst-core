@@ -6,6 +6,8 @@ export const WORKFLOW_STEP_TYPES = [
   "output",
   "agent",
   "notify",
+  /** Files an Approval Request and waits for the person who decides it. */
+  "approval",
   /** Starts another Workflow as a child run and waits for it. */
   "workflow",
   "condition",

@@ -76,7 +76,7 @@ export async function checkChildContracts(
   }
   for (const { step } of steps.values()) {
     if (!("input" in step)) continue;
-    for (const [field, source] of Object.entries(step.input)) {
+    for (const [field, source] of Object.entries(step.input ?? {})) {
       if (!source.ref) continue;
       let schema = outputs.get(source.ref.step);
       if (!schema) continue;

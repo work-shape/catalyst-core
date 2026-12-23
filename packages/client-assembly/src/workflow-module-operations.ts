@@ -1,6 +1,7 @@
 import {
   MODULE_USE,
   canDiscoverModuleOperation,
+  moduleRightCatalog,
   asCollaborationWorkspaceId,
   businessModuleOfOperation,
   moduleRightId,
@@ -25,11 +26,33 @@ export async function workflowModuleIssues(
     account(): Promise<ActorAccess | undefined>;
   }
 ): Promise<WorkflowDefinitionIssue[]> {
-  if (!options.modules?.modules.some(({ definition }) => definition?.rights)) return [];
   let account: Promise<ActorAccess | undefined> | undefined;
   let owner: Promise<AssetScope | undefined> | undefined;
   const issues: WorkflowDefinitionIssue[] = [];
-  for (const [id, { step }] of indexWorkflowSteps(manifest)) {
+  const steps = indexWorkflowSteps(manifest);
+  // The right of a module an `approval` step asks for: without it nobody could ever decide.
+  for (const [id, { step }] of steps) {
+    if (step.type !== "approval" || step.to.user || step.to.module === undefined) continue;
+    const { module, right } = step.to;
+    const declared =
+      options.modules &&
+      moduleRightCatalog(options.modules).find(
+        (entry) => entry.module === module && entry.right === right
+      );
+    if (
+      declared?.scope === "instance" ||
+      (declared && (await (owner ??= options.owner()))?.kind === "workspace")
+    )
+      continue;
+    issues.push({
+      path: `steps.${id}.to`,
+      message: declared
+        ? `The right '${right}' of '${module}' is held in a workspace, and this Workflow belongs to none.`
+        : `'${module}' declares no right '${right}' on this instance.`
+    });
+  }
+  if (!options.modules?.modules.some(({ definition }) => definition?.rights)) return issues;
+  for (const [id, { step }] of steps) {
     if (step.type !== "operation") continue;
     const module = businessModuleOfOperation(options.modules, step.operation);
     if (!module) continue;

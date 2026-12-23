@@ -11,6 +11,7 @@ import {
 } from "@work-shape/catalyst-config-schema";
 import {
   createWorkflowRoutes,
+  createWorkflowSubjects,
   noWorkflowDraftError,
   workflowRunAsPrincipal,
   type OperationCalls,
@@ -75,6 +76,7 @@ export interface InstanceWorkflowsParts extends Pick<
   operationCalls: Pick<OperationCalls, "registry" | "deps">;
   /** Validated at startup, with the release schema's default for direct assembly callers. */
   notices?: WorkflowEngineOptions["notices"];
+  subjects?: WorkflowEngineOptions["subjects"];
   /** `localization.defaultLocale`: the language of the notices the engine writes itself. */
   locale?: WorkflowEngineOptions["locale"];
   connectorEvents?: WorkflowEngineOptions["connectorEvents"];
@@ -198,6 +200,7 @@ export function createInstanceWorkflows(parts: InstanceWorkflowsParts): Instance
     clientInstanceId,
     stores,
     notices: parts.notices,
+    ...(parts.subjects ? { subjects: parts.subjects } : {}),
     ...(parts.locale ? { locale: parts.locale } : {}),
     ...(parts.datasetObjects
       ? {
@@ -409,7 +412,8 @@ export const assembleWorkflows: ModuleSeam = ({
   modules,
   clientInstanceId,
   stores,
-  secrets
+  secrets,
+  logger
 }) => {
   // The instance's time zone: the schedules of its Workflows are read on its clock, by the
   // engine and by the kind that queues the job of a schedule when its definition is published.
@@ -456,6 +460,8 @@ export const assembleWorkflows: ModuleSeam = ({
       operationCalls,
       files,
       notices,
+      authorizer,
+      recordResolvers,
       releaseConversationAttachments,
       agentWorkspaceFiles
     }) {
@@ -466,6 +472,14 @@ export const assembleWorkflows: ModuleSeam = ({
         stores,
         operationCalls,
         notices,
+        subjects: createWorkflowSubjects({
+          clientInstanceId,
+          stores,
+          modules,
+          authorizer,
+          recordResolvers,
+          logger
+        }),
         ...(connections
           ? {
               connectorEvents: connections.connectorEvents,

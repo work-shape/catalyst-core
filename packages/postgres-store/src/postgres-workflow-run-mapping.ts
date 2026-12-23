@@ -139,6 +139,7 @@ function mapStepRun(
     status: row.status,
     attempt: row.attempt,
     ...(row.operationRunId === null ? {} : { operationRunId: row.operationRunId }),
+    ...(row.approvalRequestId === null ? {} : { approvalRequestId: row.approvalRequestId }),
     ...(row.linkedRunId === null ? {} : { linkedRunId: row.linkedRunId }),
     ...(row.effect === null ? {} : { effect: row.effect }),
     ...(row.source === null ? {} : { source: row.source }),

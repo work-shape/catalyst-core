@@ -9,6 +9,7 @@ import type {
 } from "@work-shape/catalyst-ui";
 import type { WorkflowConditionOutput } from "@work-shape/catalyst-core";
 import { formatDuration, formatMoment } from "./format";
+import { askedWords, waitingWords } from "./approval-step";
 import { recipientsLine } from "./recipient-names";
 import { MAIL_ICON_FALLBACK, mailAnswerOf, mailSummary } from "./mail-step";
 import { triggerInWords } from "./schedule-words";
@@ -168,6 +169,8 @@ function stepEyebrow(step: Pick<WorkflowStepView, "kind" | "effect" | "mail">, t
       return t("workflows.step.agent");
     case "notify":
       return t("workflows.step.notify");
+    case "approval":
+      return t("workflows.step.approval");
     case "output":
       return t("workflows.step.output");
     case "workflow":
@@ -231,6 +234,8 @@ function stepIcon(step: WorkflowStepView): Pick<FlowGraphNode, "icon" | "iconFal
       return { icon: "agent", accent: true };
     case "notify":
       return { icon: step.channel === "mail" ? "mail" : "notify" };
+    case "approval":
+      return { icon: "approval" };
     case "output":
       return { icon: "result" };
     case "workflow":
@@ -250,6 +255,10 @@ function stepSummary(
     // workflow-canvas.md, Notify: the node says who receives it.
     const line = recipientsLine(step.to, recipients, { t, locale });
     if (line !== undefined) return line;
+  }
+  if (step.asks !== undefined) {
+    // workflow-canvas.md, Approval wait: the node says who is asked.
+    return askedWords(step.asks, recipients, { t });
   }
   if (step.kind === "trigger") {
     return step.starts?.onSchedule === true && step.starts.byHand
@@ -512,10 +521,12 @@ export function workflowGraph(
         footer: formatMoment(stepRun.startedAt ?? run.run.startedAt ?? run.run.createdAt, locale)
       };
     }
-    const mailed =
+    const line =
       step.mail !== undefined && stepRun.status === "done" && stepRun.failure === undefined
         ? mailFooter(stepRun, text)
-        : undefined;
+        : stepRun.status === "waiting" && stepRun.approval !== undefined
+          ? waitingWords(stepRun.approval, run.now, text)
+          : undefined;
     return {
       status,
       // DT-1b: in a test run every call says where it went, Live, Test or Simulated.
@@ -524,9 +535,9 @@ export function workflowGraph(
       ...(stepRun.failure === undefined
         ? stepRun.status === "cancelled"
           ? { footer: t("workflows.run.cancelled") }
-          : mailed === undefined
+          : line === undefined
             ? {}
-            : { footer: mailed }
+            : { footer: line }
         : {
             footer: happenedText(stepRun.failure, text, {
               account: run.run.runsAs,

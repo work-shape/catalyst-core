@@ -31,6 +31,8 @@ export interface WorkflowSentence {
   /** Whom its `mail.send` steps mail and as which sender, one entry per step (MAIL-2). */
   mails: readonly MailSentence[];
   children: readonly string[];
+  /** How many of its steps ask a person and wait for the decision (`approval`). */
+  approvals: number;
   agentSteps: number;
   agentTools: number;
   /** Who reads the stores it writes. Absent where the stored-data module is off. */
@@ -45,6 +47,8 @@ export interface NoticeRecipientsSentence {
   unnamedPeople: number;
   workspaces: readonly string[];
   unnamedWorkspaces: number;
+  /** People a run reads from earlier steps, such as the one responsible for a record. */
+  referenced: boolean;
 }
 
 /** Whom one `mail.send` step mails, named where the instance knows them, and as which sender. */
@@ -148,7 +152,7 @@ interface Copy {
   notifies(channels: readonly NotifyChannel[], recipients: string): string;
   /** A `mail.send` step: whom it mails, as which sender. */
   mails(recipients: string, sender: MailSentence["sender"]): string;
-  /** The recipients a mail's run reads from earlier steps. */
+  /** The recipients of a mail or a notice a run reads from earlier steps. */
   referencedRecipients: string;
   /** Said once where a Workflow may mail an address that is no person of the instance. */
   outsideAddresses: string;
@@ -157,6 +161,8 @@ interface Copy {
   otherPeople(count: number, alone: boolean): string;
   otherWorkspaces(count: number, alone: boolean): string;
   starts(names: string): string;
+  /** Its `approval` steps: how many decisions of a person it waits for. */
+  waits(decisions: number): string;
   agent(steps: number, tools: number): string;
   sendsNothing: string;
   callsNothing: string;
@@ -255,6 +261,8 @@ const EN: Copy = {
         : "one other workspace"
       : `${EN_N.format(count)} ${alone ? "" : "other "}workspaces`,
   starts: (names) => `starts ${names}`,
+  waits: (decisions) =>
+    `waits for ${decisions === 1 ? "a person’s decision" : `${EN_N.format(decisions)} decisions of people`}`,
   agent: (steps, tools) =>
     `lets ${steps === 1 ? "an agent" : `${EN_N.format(steps)} agents`} work${tools > 0 ? ` with ${tools === 1 ? "one tool" : `${EN_N.format(tools)} tools`}` : ""}`,
   sendsNothing: "sends nothing",
@@ -375,6 +383,8 @@ const DE: Copy = {
         : "einen weiteren Arbeitsbereich"
       : `${DE_N.format(count)} ${alone ? "" : "weitere "}Arbeitsbereiche`,
   starts: (names) => `startet ${names}`,
+  waits: (decisions) =>
+    `wartet auf ${decisions === 1 ? "die Entscheidung einer Person" : `${DE_N.format(decisions)} Entscheidungen von Personen`}`,
   agent: (steps, tools) =>
     `lässt ${steps === 1 ? "einen Agenten" : `${DE_N.format(steps)} Agenten`}${tools > 0 ? ` mit ${tools === 1 ? "einem Werkzeug" : `${DE_N.format(tools)} Werkzeugen`}` : ""} arbeiten`,
   sendsNothing: "sendet nichts",
@@ -580,7 +590,8 @@ export function workflowSummary(input: WorkflowSentence, locale: LocaleCode): st
       ...notice.workspaces.map((name) => copy.workspace(name)),
       ...(notice.unnamedWorkspaces > 0
         ? [copy.otherWorkspaces(notice.unnamedWorkspaces, !named)]
-        : [])
+        : []),
+      ...(notice.referenced ? [copy.referencedRecipients] : [])
     ];
     return recipients.length > 0 && notice.channels.length > 0
       ? [copy.notifies(notice.channels, and.format(recipients))]
@@ -607,6 +618,7 @@ export function workflowSummary(input: WorkflowSentence, locale: LocaleCode): st
     !notifies &&
     mails.length === 0 &&
     input.children.length === 0 &&
+    input.approvals === 0 &&
     input.agentSteps === 0;
   const doing = [
     ...(input.reads.length > 0 ? [copy.reads(and.format(input.reads))] : []),
@@ -617,6 +629,7 @@ export function workflowSummary(input: WorkflowSentence, locale: LocaleCode): st
     ...notices,
     ...mails,
     ...(input.children.length > 0 ? [copy.starts(quoted(input.children))] : []),
+    ...(input.approvals > 0 ? [copy.waits(input.approvals)] : []),
     ...(input.agentSteps > 0 ? [copy.agent(input.agentSteps, input.agentTools)] : [])
   ];
   const sentence = copy.runs(

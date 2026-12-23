@@ -35,7 +35,10 @@ import {
 import { stepStructuralIssues, stepUnsupportedIssues, workflowStepSchema } from "./steps";
 import { notSupported } from "./steps/module";
 import { workflowToolIssues } from "./within";
-import type { WorkflowDefinitionIssue } from "./definition-issue";
+import {
+  WORKFLOW_APPROVAL_DECISION_UNUSED,
+  type WorkflowDefinitionIssue
+} from "./definition-issue";
 import {
   WORKFLOW_DATASET_MAX_BYTES,
   WORKFLOW_DEFINITION_MAX_STEPS,
@@ -236,6 +239,7 @@ function structuralIssues(manifest: WorkflowManifest): WorkflowDefinitionIssue[]
     issues.push({ path: "tools", message: "An agent step cannot start subagents" });
   }
   issues.push(...workflowToolIssues(manifest));
+  const decisionsRead = new Set<string>();
   for (const [id, { step, sequence }] of index) {
     issues.push(...stepStructuralIssues(step, id));
     if (sequence.container !== undefined && (step.type === "trigger" || step.type === "output")) {
@@ -247,9 +251,11 @@ function structuralIssues(manifest: WorkflowManifest): WorkflowDefinitionIssue[]
     const mapped =
       step.type === "notify"
         ? Object.entries({ title: step.title, text: step.text })
-        : "input" in step
-          ? Object.entries(step.input)
-          : [];
+        : step.type === "approval"
+          ? [["text", step.text] as const, ...Object.entries(step.input ?? {})]
+          : "input" in step
+            ? Object.entries(step.input)
+            : [];
     for (const [field, source] of mapped) {
       // A literal is no dataset, so it never carries the key that marks one.
       if (source.value !== undefined && holdsBrokenDatasetReference(source.value)) {
@@ -282,9 +288,12 @@ function structuralIssues(manifest: WorkflowManifest): WorkflowDefinitionIssue[]
               ...mapped.flatMap(([field, source]) =>
                 sourceReferences(source).map((found) => ({ ...found, field }))
               ),
-              ...keyParts.flatMap((source) => (source.ref ? [{ ref: source.ref }] : []))
+              ...keyParts.flatMap((source) => (source.ref ? [{ ref: source.ref }] : [])),
+              ...addressReferences(step).map((ref) => ({ ref }))
             ];
     for (const { ref: reference, field, part } of references) {
+      if (reference.path === "" || reference.path.split(".")[0] === "decision")
+        decisionsRead.add(reference.step);
       if (index.has(reference.step)) continue;
       // A part of a text is named by its field and its number, so the author finds it.
       issues.push(
@@ -300,7 +309,30 @@ function structuralIssues(manifest: WorkflowManifest): WorkflowDefinitionIssue[]
       );
     }
   }
+  // A rejection ends the step like an approval does, so what follows must tell them apart:
+  // unread, the run would go on after a rejection as if it had been approved.
+  for (const [id, { step }] of index)
+    if (step.type === "approval" && !decisionsRead.has(id))
+      issues.push({
+        path: `steps.${id}`,
+        code: WORKFLOW_APPROVAL_DECISION_UNUSED,
+        message: `Nothing reads what '${id}' decided, so a rejection would change nothing. Put a condition on 'decision' of '${id}' after it`
+      });
   return [...issues, ...datasetKeyIssues(manifest)];
+}
+
+/** What a step reads to know whom it reaches and what it is about. */
+function addressReferences(step: WorkflowStep): WorkflowReference[] {
+  if (step.type !== "notify" && step.type !== "approval") return [];
+  const sources: { ref?: WorkflowReference }[] = [];
+  if (step.type === "approval") {
+    if (step.to.user) sources.push(step.to.user);
+  } else for (const user of step.to.users ?? []) if (typeof user !== "string") sources.push(user);
+  if (step.about)
+    sources.push(
+      ...("module" in step.about ? [step.about.id] : Object.values(step.about.scope ?? {}))
+    );
+  return sources.flatMap(({ ref }) => (ref ? [ref] : []));
 }
 
 /** Whether no value of a file is nested deeper than `WORKFLOW_MANIFEST_MAX_NESTING`. */

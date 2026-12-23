@@ -46,6 +46,7 @@ import {
   type WorkflowRunId,
   type WorkflowRunKeyFilter,
   type WorkflowRunView,
+  type WorkflowSubjectReader,
   type WorkflowStepRun,
   type WorkflowStepRunFilter,
   type WorkflowStepRunRef,
@@ -76,6 +77,7 @@ import {
 } from "./limits";
 import type { AppReachReader } from "./outside-reach";
 import type { WorkflowOperationCalls } from "./operation-step";
+import { createApprovalSteps } from "./approval-step";
 import { createBlockEnds } from "./run-blocks";
 import { principalActor } from "./run-identity";
 import {
@@ -98,6 +100,7 @@ import {
   workflowRerunOf,
   workflowRerunRefusal,
   workflowRerunSteps,
+  type CalledWorkflowSteps,
   type WorkflowRerunStep
 } from "./rerun";
 
@@ -137,6 +140,11 @@ export interface WorkflowEngineOptions {
   webhookKeyring?: import("@work-shape/catalyst-connections").SecretKeyring;
   /** Bound to the transaction that settles the step: Inbox and mail queue commit together. */
   notices?: (stores: PlatformStores) => Notices;
+  /**
+   * Who may see what an `approval` or a `notify` step is about. Without it such a step asks and
+   * tells nobody an earlier step names.
+   */
+  subjects?: WorkflowSubjectReader;
   /** The language of the notices the engine writes itself. English when left out. */
   locale?: LocaleCode;
   /** The call path of the instance. An operation step calls through it and nothing else. */
@@ -310,7 +318,14 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     stepDataDays: options.stepDataDays ?? WORKFLOW_STEP_DATA_DAYS,
     now
   });
-  const { cancelWaiting, insideEndedBlock } = createBlockEnds({ clientInstanceId, now });
+  const approvals = createApprovalSteps({
+    clientInstanceId,
+    configAssets: stores.configAssets,
+    modules: () => operationCalls.deps.modules,
+    ...(options.subjects ? { subjects: options.subjects } : {}),
+    now
+  });
+  const { cancelWaiting, insideEndedBlock } = createBlockEnds({ clientInstanceId, now, approvals });
   const stepFiles = options.stepFiles ?? noWorkflowStepFiles;
   const executor = createStepExecutor({
     clientInstanceId,
@@ -320,6 +335,8 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     limits: limitContext,
     now,
     stepFiles,
+    approvals,
+    ...(options.subjects ? { subjects: options.subjects } : {}),
     ...(datasets ? { datasets } : {}),
     ...(runFiles ? { runFiles } : {}),
     ...(options.codeRunner ? { codeRunner: options.codeRunner } : {}),
@@ -587,6 +604,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     now,
     waiting,
     executor,
+    approvals,
     finishRun,
     resumePending: (...args) => continueRun.resumePending(...args)
   });
@@ -623,6 +641,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         ref,
         run,
         notice: end.notice,
+        ...(end.leftOut === undefined ? {} : { leftOut: end.leftOut }),
         notices: options.notices,
         finishedAt
       });
@@ -633,6 +652,15 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
           systemic: error.code === "principal_inactive"
         });
       else await advance(tx, run, index, stepRun);
+      return;
+    }
+    if (end.kind === "approval") {
+      if (!live) {
+        await tx.workflowRuns.endStepRun({ ...ref, status: "cancelled", finishedAt });
+        return;
+      }
+      const error = await approvals.file(tx, run, stepRun, end.asked);
+      if (error) await settle(tx, ref, index, { kind: "failed", error, systemic: false });
       return;
     }
     if (end.kind === "agent") {
@@ -819,7 +847,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
               claimed.afterOperation.waited,
               claimed.afterOperation.timedOut
             )
-          : await executor.execute(attempt);
+          : (claimed.afterApproval ?? (await executor.execute(attempt)));
       // A worker that stops, or that lost its lease, ends no step: what its cut attempt
       // answered is no outcome of the step. The step run stays as it is and the next attempt
       // takes it up, which reads again or is answered what a changing call answered.
@@ -834,6 +862,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         const chain = await waiting.lockChain(tx, claimed.run.id);
         await settle(tx, ref, index, end);
         if (chain) await waiting.noteWaiting(tx, chain);
+        if (claimed.afterApproval) await approvals.withdrawJobs(tx, ref.id);
         // The step stopped waiting: its timeout has nothing left to end.
         if (claimed.afterOperation) {
           await tx.jobs.withdraw(workflowStepJobKind, {
@@ -856,6 +885,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         code: "step_crashed",
         message: `The step did not end in ${job.maxAttempts} attempts`
       };
+      if (stepRun.stepType === "approval") await approvals.endPending(tx, stepRun, "cancelled");
       await tx.workflowRuns.endStepRun({
         ...ref,
         status: "failed",
@@ -927,8 +957,9 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
   );
 
   /**
-   * The run a re-run re-runs and the revision the re-run runs on: the published one for a live
-   * run, the draft handed in for a test run. Nothing where no run has the id.
+   * The run a re-run re-runs, the revision the re-run runs on (the published one for a live
+   * run, the draft handed in for a test run) and what each step of it says of a re-run. Nothing
+   * where no run has the id.
    */
   async function rerunTarget(runId: string, draft: WorkflowDefinitionRevision | undefined) {
     const original = await stores.workflowRuns.readRun({ clientInstanceId, id: runId });
@@ -936,8 +967,32 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     const revision = original.mode === "test" ? draft : await definitions.read(original.workflow);
     // A live App's Workflow that was unpublished since is named with the reason (DP-0).
     if (!revision) throw appWorkflowRefusalError("workflow_unavailable", original.workflow);
-    return { original, revision };
+    const steps = await workflowRerunSteps(
+      { clientInstanceId, stores, called: calledSteps(original.mode) },
+      original,
+      revision.manifest
+    );
+    return { original, revision, steps };
   }
+
+  /** The steps of a Workflow a run of this mode calls: a test run may call the draft (DP-4). */
+  const calledSteps =
+    (mode: WorkflowRun["mode"]): CalledWorkflowSteps =>
+    async (workflow) => {
+      try {
+        const revisions = [
+          await definitions.read(workflow),
+          mode === "test" ? await definitions.draft?.(workflow) : undefined
+        ].filter((revision) => revision !== undefined);
+        return revisions.length === 0
+          ? undefined
+          : revisions.flatMap(({ manifest }) => manifest.steps);
+      } catch (error) {
+        // A definition that cannot be run any more is refused with an AppError when it is read.
+        if (error instanceof AppError) return undefined;
+        throw error;
+      }
+    };
 
   const deadlineHandler = createRunDeadline({ clientInstanceId, now, finishRun });
 
@@ -1046,24 +1101,13 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     },
 
     async rerunSteps({ runId, draft }) {
-      const target = await rerunTarget(runId, draft);
-      if (!target) return undefined;
-      return workflowRerunSteps(
-        { clientInstanceId, stores },
-        target.original,
-        target.revision.manifest
-      );
+      return (await rerunTarget(runId, draft))?.steps;
     },
 
     async rerun({ runId, fromStep, draft, ...start }) {
       const target = await rerunTarget(runId, draft);
       if (!target) throw new AppError("NOT_FOUND", "There is no such Workflow Run");
-      const { original, revision } = target;
-      const steps = await workflowRerunSteps(
-        { clientInstanceId, stores },
-        original,
-        revision.manifest
-      );
+      const { original, revision, steps } = target;
       const rerunOf = workflowRerunOf(original, steps, fromStep);
       const input = await stores.workflowRuns.readRunInput({ clientInstanceId, id: original.id });
       if (input === undefined) throw workflowRerunRefusal(WORKFLOW_RERUN_ERRORS.outputGone);

@@ -93,11 +93,13 @@ export function useStepRerun(
           ? undefined
           : answer.refusal.code === "rerun_step_changed"
             ? t("workflows.rerun.changed", { step: why ?? "" })
-            : answer.refusal.code === "rerun_output_not_portable"
-              ? t("workflows.rerun.notPortable", { step: why ?? "" })
-              : why === undefined
-                ? t("workflows.rerun.dataGone")
-                : t("workflows.rerun.outputGone", { step: why });
+            : answer.refusal.code === "rerun_after_approval"
+              ? t("workflows.rerun.afterApproval", { step: why ?? "" })
+              : answer.refusal.code === "rerun_output_not_portable"
+                ? t("workflows.rerun.notPortable", { step: why ?? "" })
+                : why === undefined
+                  ? t("workflows.rerun.dataGone")
+                  : t("workflows.rerun.outputGone", { step: why });
       return {
         offered: refusal === undefined,
         changed: answer.changed,

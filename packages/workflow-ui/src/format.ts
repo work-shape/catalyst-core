@@ -5,6 +5,19 @@ export function formatMoment(value: string, locale: LocaleCode): string {
   return new Date(value).toLocaleString(locale, { dateStyle: "long", timeStyle: "short" });
 }
 
+/** A moment since when something waits: the time alone today, else with the day. */
+export function formatSince(value: string, now: Date, locale: LocaleCode): string {
+  const since = new Date(value);
+  return since.toDateString() === now.toDateString()
+    ? since.toLocaleTimeString(locale, { timeStyle: "short" })
+    : since.toLocaleString(locale, {
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit"
+      });
+}
+
 export function formatTime(value: string, locale: LocaleCode): string {
   return new Date(value).toLocaleTimeString(locale);
 }

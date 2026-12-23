@@ -42,7 +42,7 @@ To try one changing step for real:
 2. In its panel, click **Run live once** ("Einmal live ausführen").
 3. Click **Test again** ("Erneut testen"). That step runs for real once, under the instance's usual rules. The others stay simulated.
 
-A step marked "A published run asks for approval here" needs someone's approval under the instance's rules. A published run stops at this step, because a run cannot wait for an approval. Change the step before you publish.
+A step marked "A published run asks for approval here" needs someone's approval under the instance's rules. A published run stops at this step, because a run does not wait for the approval of a single call. Change the step before you publish.
 
 ## Publish it
 
@@ -56,7 +56,7 @@ Click **Start now** ("Jetzt starten") on a published Workflow, fill in what it a
 
 ## Start it from a tool outside the instance
 
-A tool on your computer, such as Claude Code with an API key, starts a Workflow only when its **Settings** tab has **By outside clients (CLI, MCP)** ("Durch externe Clients (CLI, MCP)") turned on. It is off for every Workflow until someone who may publish it turns it on and publishes it in Catalyst. A tool's API key publishes no revision with the switch on, even where it was on before; it may publish one with the switch off. Nor does a key publish a Workflow that reads a Connection operation not open to outside clients or a Knowledge Base, through another Workflow too, whatever the switch says: a person publishes that one in Catalyst. A person, an agent in the chat and an App start it as before.
+A tool on your computer, such as Claude Code with an API key, starts a Workflow only when its **Settings** tab has **By outside clients (CLI, MCP)** ("Durch externe Clients (CLI, MCP)") turned on. It is off for every Workflow until someone who may publish it turns it on and publishes it in Catalyst. A tool's API key publishes no revision with the switch on, even where it was on before; it may publish one with the switch off. Nor does a key publish a Workflow that reads a Connection operation not open to outside clients or a Knowledge Base, through another Workflow too, or that a Connection's event starts, whatever the switch says: a person publishes that one in Catalyst. No event is open to outside clients. A person, an agent in the chat and an App start it as before.
 
 The Workflow runs with its own account, which may read what you cannot, and its result is copied to that computer. So a tool may start it only while every Connection the Workflow reads, through another Workflow too, allows outside clients on the Connection's page. Publishing with the switch on is refused while one does not, and names it; a start is refused if one stops allowing it later. A Workflow that reads a Knowledge Base, calls an App's action or calls the platform's own API is never started from outside; a Data Store and sending mail are allowed. A tool reads the result of a run only when a tool started that run, not of runs a person, a schedule or an App started.
 
@@ -74,6 +74,47 @@ An administrator gives these rights under **Settings > All workspaces > Access**
 | Publish workflows | Make a draft the version that runs. Publishing also needs every right of the service principal the Workflow runs as. |
 
 Administrators hold every right. A test run needs the right to edit the Workflow.
+
+## Let a person decide
+
+An `approval` step asks a person and waits. The run goes on when they have decided, also after a restart of the instance, and waiting uses none of its run time.
+
+- **Who is asked** is what `to` names: one person, `{ user: { value: <user id> } }`, or everyone who holds a right, such as `{ right: workflow.use }` on this Workflow, `{ right: data_store.records, on: contacts }` on another asset, or `{ right: release, module: orders }` for a right a business module declares. Only they find the item in their **Inbox** ("Eingang"), open it and decide it. An administrator without the right does not see it.
+- **What they see** is the step's `text` and every field of its `input`.
+- **Approve** and **Reject** each take one click; a reason is optional. The first decision counts.
+- A rejection does not fail the run. The step's output is `{ decision, decidedBy, decidedAt, comment }`, with `decision` as `approved` or `rejected`. Test it with a `condition` after the step: what follows an approval stands under `then`, the rejection path under `else`. An approval whose decision nothing reads cannot be saved.
+- Without a decision within 7 days the run fails at this step and the item leaves the Inbox. Cancelling the run takes it back too.
+
+```yaml
+- id: release
+  name: Release the order
+  type: approval
+  to: { right: release, module: orders }
+  text: { value: Are the details right? }
+  input:
+    Customer: { ref: { step: order, path: customer } }
+- id: released
+  name: Released?
+  type: condition
+  when: { ref: { step: release, path: decision }, op: equals, value: approved }
+  then: [] # what follows an approval
+  else: [] # what follows a rejection
+```
+
+The page of the run shows who is asked and since when. In a test run the person testing is asked, whoever the step names.
+
+A decision counts for its run only. **Run again from here** is therefore not offered from any step after an approval, nor after a block or a called Workflow that contains one: run again from the approval or an earlier step, and the person is asked again.
+
+:::caution[Two limits to plan for]
+- **The person who starts a run can also approve it**, if they hold the right, or if they can write the field `to.user` reads. Where two people must be involved, name a fixed person who does not start the run.
+- **An approval by right does not consider data scopes yet.** Everyone who holds the right sees the item, also if they may not read the rows it is about.
+:::
+
+### Ask or tell the person responsible for a record
+
+The person can come from an earlier step: `user: { ref: { step: order, path: responsible } }` on an `approval`, and `users: [{ ref: { step: order, path: responsible } }]` on a `notify`, where the field may also hold a list. The field holds user ids of the instance.
+
+Such a step also says what it is `about`: a record of a business module, `about: { module: orders, type: order, id: { ref: { step: order, path: id } } }`, or a Data Store with the scope value the row lies in, `about: { dataStore: orders, scope: { region: { ref: { step: order, path: region } } } }`. Whoever may not see it is neither asked nor told. The check is repeated when the person opens or decides the item: once they may no longer see the record, the item is gone for them, and without another decision the run fails after the 7 days. You can add `about` for a fixed person too. A `notify` tells the others and returns how many it left out; if nobody is left, or an `approval` has nobody to ask, the step fails and its message names neither the person nor the record.
 
 ## Process rows in batches
 
@@ -145,7 +186,7 @@ the carried input, that part fails and names the field that needs attention.
 Until resume positions and finished-step outputs are carried between histories, publishing
 and draft test runs refuse these shapes, naming the step and rule in English and German:
 
-- A write, send, notify, child Workflow start, or block containing one before a
+- A write, send, notify, approval, child Workflow start, or block containing one before a
   `continueAsNew` loop at the same or any enclosing level. Reads, triggers and code
   steps may precede it; those steps run again in every history.
 - A loop, condition or parallel block after a `continueAsNew` loop at the same or any enclosing level.

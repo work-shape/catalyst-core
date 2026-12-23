@@ -6,6 +6,7 @@ import {
   createPlatformId,
   type ApprovalRequest,
   type ApprovalRequestStore,
+  type JsonObject,
   type PlatformStores,
   type ApprovalsStore
 } from "@work-shape/catalyst-core";
@@ -16,6 +17,7 @@ import { mapApprovalRequest } from "./rows";
 import { approvalRequests, operationRuns } from "./schema";
 import { appendApprovalDecision } from "./postgres-conversation-operations";
 import { lockAgentRunConversations } from "./postgres-agent-run-locks";
+import { wakeStepWaitingForApproval } from "./postgres-workflow-approval-wake";
 import {
   heldCallRequest,
   jsonb,
@@ -417,8 +419,46 @@ async function transition(
     if (!updated) throw new AppError("CONFLICT", `Approval request is no longer ${expectedStatus}`);
     const request = mapApprovalRequest(updated);
     await appendApprovalDecision(tx, request);
+    await wakeStepWaitingForApproval(stores, request);
     return request;
   });
+}
+
+async function endPendingApprovalRequest(
+  db: PostgresConnection,
+  input: Parameters<ApprovalRequestStore["endPendingApprovalRequest"]>[0]
+): Promise<ApprovalRequest | undefined> {
+  // The update waits for a decision that holds the row and then reads what it wrote.
+  const [ended] = await db
+    .update(approvalRequests)
+    .set({ status: "superseded", applyResult: input.applyResult, updatedAt: new Date() })
+    .where(
+      and(
+        eq(approvalRequests.clientInstanceId, input.clientInstanceId),
+        eq(approvalRequests.id, input.requestId),
+        eq(approvalRequests.status, "pending")
+      )
+    )
+    .returning();
+  return ended ? mapApprovalRequest(ended) : getApprovalRequest(db, input);
+}
+
+async function listApprovalSubjects(
+  db: PostgresConnection,
+  input: Parameters<ApprovalRequestStore["listApprovalSubjects"]>[0]
+): Promise<JsonObject[]> {
+  const rows = await db
+    .selectDistinct({ subject: sql<JsonObject>`${approvalRequests.payload}->'subject'` })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.clientInstanceId, input.clientInstanceId),
+        eq(approvalRequests.kind, input.kind),
+        isNull(approvalRequests.addresseeUserId),
+        sql`jsonb_typeof(${approvalRequests.payload}->'subject') = 'object'`
+      )
+    );
+  return rows.map((row) => row.subject);
 }
 
 async function replaceEndedApprovalRequestPayload(
@@ -454,6 +494,8 @@ export function approvalOperations(transact: TransactWithStores) {
       transitionPendingApprovalRequest(transact, input),
     transitionApprovedApprovalRequest: (_db, input) =>
       transitionApprovedApprovalRequest(transact, input),
+    endPendingApprovalRequest,
+    listApprovalSubjects,
     replaceEndedApprovalRequestPayload
   } satisfies StoreOperations<ApprovalsStore>;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Banner, Button, LoadError } from "@work-shape/catalyst-ui";
+import { awaitedApproval, waitingWords } from "./approval-step";
 import { FailureBanner } from "./failure-banner";
 import { formatTime } from "./format";
 import type { WorkflowMessageKey } from "./messages";
@@ -19,7 +20,12 @@ import {
 } from "./workflow-model";
 import { placedSteps } from "./workflow-graph";
 import { useWorkflowUi } from "./workflow-text";
-import type { DrawnWorkflow, WorkflowRunView, WorkflowStepRunView } from "./workflow-views";
+import type {
+  DrawnWorkflow,
+  WorkflowApprovalWaitView,
+  WorkflowRunView,
+  WorkflowStepRunView
+} from "./workflow-views";
 
 /** How often the times on the page of a run that is going are counted again. */
 const CLOCK_MS = 1_000;
@@ -154,6 +160,8 @@ export function RunView({
       {run === undefined ? null : (
         <RunNotices
           run={run}
+          now={now}
+          awaited={awaitedApproval([...(stepRuns ?? []), ...(read.entryLoops ?? [])])}
           silentFor={
             read.silentSince === undefined
               ? undefined
@@ -242,6 +250,8 @@ export function RunView({
  */
 function RunNotices({
   run,
+  now,
+  awaited,
   silentFor,
   showFailure,
   earlierRevision,
@@ -251,6 +261,9 @@ function RunNotices({
   rerunOf
 }: {
   run: WorkflowRunView;
+  now: Date;
+  /** The decision a step of the run waits for: whose, and since when. */
+  awaited: WorkflowApprovalWaitView | undefined;
   silentFor: number | undefined;
   showFailure: boolean;
   earlierRevision: boolean;
@@ -274,12 +287,14 @@ function RunNotices({
         t("workflows.run.stoppingLine")
       : run.status === "queued"
         ? t("workflows.run.queuedLine")
-        : run.status === "waiting"
-          ? // C6: who is asked and since when is not in the contract yet.
-            t("workflows.run.waitingLine")
-          : run.status === "cancelled" && run.finishedAt !== undefined
-            ? t("workflows.run.cancelledLine", { time: formatTime(run.finishedAt, locale) })
-            : undefined;
+        : awaited !== undefined && !run.ended
+          ? // The step waits; the run itself is `running` meanwhile.
+            `${waitingWords(awaited, now, { t, locale })}. ${t("workflows.approval.where")}`
+          : run.status === "waiting"
+            ? t("workflows.run.waitingLine")
+            : run.status === "cancelled" && run.finishedAt !== undefined
+              ? t("workflows.run.cancelledLine", { time: formatTime(run.finishedAt, locale) })
+              : undefined;
   if (
     silentFor === undefined &&
     line === undefined &&

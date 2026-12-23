@@ -515,6 +515,54 @@ function analysisRun(clock: Clock): SampleRun {
   };
 }
 
+/** Runs of "New client": one that waits for a decision, and one nobody decided in 7 days. */
+function releaseRun(clock: Clock, id: string, status: "waiting" | "failed"): SampleRun {
+  const begun = status === "waiting" ? 95 : 11 * 24 * 60;
+  const since = clock.ago(begun - 1);
+  const ended =
+    status === "waiting"
+      ? {}
+      : {
+          finishedAt: clock.ago(begun - 1 - 7 * 24 * 60),
+          error: { code: "approval_expired", message: "Nobody decided within 7 days." }
+        };
+  const span = { createdAt: clock.ago(begun), startedAt: clock.ago(begun), finishedAt: since };
+  return {
+    run: {
+      id,
+      workflow: "new-client",
+      trigger: "manual",
+      startedBy: VIEWER,
+      principal: SAMPLE_PRINCIPAL,
+      // The step waits; the run itself is `running` meanwhile, as the API says it.
+      status: status === "waiting" ? "running" : status,
+      rootRunId: id,
+      depth: 0,
+      definitionRevisionId: SAMPLE_REVISION,
+      createdAt: clock.ago(begun),
+      startedAt: clock.ago(begun),
+      ...ended
+    },
+    frame: [
+      stepRun(id, "start", "trigger", { status: "done", ...span }),
+      stepRun(id, "details", "operation", {
+        status: "done",
+        ...span,
+        effect: "reading",
+        source: "Clients"
+      }),
+      stepRun(id, "release", "approval", {
+        status,
+        createdAt: since,
+        startedAt: since,
+        approval: { since, user: { id: "sample-reviewer", name: "Miriam Voss" } },
+        ...ended
+      })
+    ],
+    loops: {}
+  };
+}
+
 /** The sample runs, newest first within each Workflow. */
 export function sampleRuns(now: number): readonly SampleRun[] {
   const clock: Clock = { ago: (minutes) => new Date(now - minutes * MINUTE).toISOString() };
@@ -527,7 +575,9 @@ export function sampleRuns(now: number): readonly SampleRun[] {
     stopped(clock, "run-limit", 900, "limit_reached"),
     done(clock),
     ...quarter(clock),
-    analysisRun(clock)
+    analysisRun(clock),
+    releaseRun(clock, "run-release-waiting", "waiting"),
+    releaseRun(clock, "run-release-expired", "failed")
   ];
 }
 

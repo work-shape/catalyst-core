@@ -137,13 +137,25 @@ const manifest: WorkflowManifest = {
       text: { ref: { step: "summarise", path: "summary" } }
     },
     {
+      id: "release",
+      name: "Release the findings",
+      type: "approval",
+      to: { user: { value: "usr_reviewer" } },
+      text: { value: "May the findings go out?" }
+    },
+    {
       id: "check_failures",
       name: "Check failures",
       type: "condition",
       when: { ref: { step: "each_client", path: "failed" }, op: "greater_than", value: 0 },
       then: [{ id: "independent", name: "Independent checks", type: "parallel", branches: [] }]
     },
-    { id: "result", name: "Result", type: "output", input: { findings: { value: 0 } } }
+    {
+      id: "result",
+      name: "Result",
+      type: "output",
+      input: { findings: { value: 0 }, released: { ref: { step: "release", path: "decision" } } }
+    }
   ]
 };
 
