@@ -21,7 +21,8 @@ ${Object.values(APP_VERBS)
   .map((verb) => `  catalyst app ${verb.usage}  ${verb.summary}`)
   .join("\n")}
 
-A Workflow as a folder (workflow.yaml at its root, scripts in steps/):
+A Workflow as a folder (workflow.yaml at its root, scripts in steps/). Without --workspace:
+the one of the whole instance:
   catalyst workflow pull <workflow> [dir] [--published | --revision <n>]  Write a revision into a folder (assets.get)
   catalyst workflow push [dir]  Send a changed folder as the next draft, or create the Workflow (assets.put)
   catalyst workflow status <workflow> [dir]  Show draft, published revision and local changes
