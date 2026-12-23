@@ -14,6 +14,8 @@ export interface AssistantUiActiveRun {
 export interface AssistantUiMessageCustomMetadata {
   source?: "active-run";
   activeRunCompleted?: boolean;
+  /** The live run ended without an answer: stopped, or failed. Its plan shows which (agentPlan). */
+  activeRunEnd?: "cancelled" | "failed";
   completedRunId?: string;
   runDurationMs?: number;
   contextCompacted?: boolean;

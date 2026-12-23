@@ -219,7 +219,10 @@ function toActiveRunUiMessage(
     metadata: {
       custom: {
         source: "active-run",
-        ...(activeRun.projection.status === "completed" ? { activeRunCompleted: true } : {})
+        ...(activeRun.projection.status === "completed" ? { activeRunCompleted: true } : {}),
+        ...(activeRun.projection.status === "cancelled" || activeRun.projection.status === "failed"
+          ? { activeRunEnd: activeRun.projection.status }
+          : {})
       }
     } satisfies AssistantUiMessageMetadata,
     parts
