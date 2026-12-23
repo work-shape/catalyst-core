@@ -845,11 +845,13 @@ export async function admitWorkflowStart(
   const handsOn = rerunOf === undefined ? "starter" : "rerun";
   // The tests a test re-runs, one after the other: their own reach is waived as it was then.
   const retested = new Set(test && rerunOf !== undefined ? [rerunOf] : []);
+  // The Apps whose click started this start or such a test: the started Workflow among their
+  // actions is left to the own-reach check below, which a test waives.
+  const startingApps = new Set<object>([starter]);
   const seen = new Set<string>();
   for (let caller = callers.shift(); caller; caller = callers.shift()) {
     if (caller.kind === "app") {
-      const direct = caller === starter;
-      const closed = direct ? "app" : handsOn;
+      const closed = caller === starter ? "app" : handsOn;
       if (!caller.app || !caller.revisionId) return credentialReachRefusal(manifest.id, closed);
       const reach = await deps.appReach?.({
         clientInstanceId,
@@ -858,8 +860,7 @@ export async function admitWorkflowStart(
         revisionId: caller.revisionId
       });
       if (!reach) return credentialReachRefusal(manifest.id, closed);
-      // For a direct start, leave this child to the own-reach check below, waived in a test.
-      const children = direct
+      const children = startingApps.has(caller)
         ? [...reach.children].filter((child) => child !== manifest.id)
         : reach.children;
       if (await appReachClosed({ ...reach, children }, reader))
@@ -875,8 +876,12 @@ export async function admitWorkflowStart(
     // open it either.
     if (!run || !definition || (!retested.has(runId) && (await closedReach(definition))))
       return credentialReachRefusal(manifest.id, handsOn);
-    if (retested.has(runId) && run.rerunOf) retested.add(run.rerunOf.runId);
-    callers.push(...(await runDataSources(run, deps)));
+    const sources = await runDataSources(run, deps);
+    if (retested.has(runId)) {
+      if (run.rerunOf) retested.add(run.rerunOf.runId);
+      for (const source of sources) startingApps.add(source);
+    }
+    callers.push(...sources);
   }
   if (!test && (await closedReach(manifest))) return credentialReachRefusal(manifest.id, "own");
   return undefined;

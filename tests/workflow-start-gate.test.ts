@@ -114,6 +114,14 @@ const rerunRun = run("rerun-run", open, { rerunOf: rerunOf(startedByClosed) });
 const closedTest = run("closed-test", closed, { mode: "test" });
 const startedTest = run("started-test", closed, { mode: "test", starterRunId: closedRun.id });
 const closedRetest = run("closed-retest", closed, { mode: "test", rerunOf: rerunOf(closedTest) });
+/** A test of the closed draft, started by the click of an App whose own data is open. */
+const clicker = { name: "clicker", revisionId: "rev-clicker" };
+const clickedTest = run("clicked-test", closed, { mode: "test", starterApp: clicker });
+/** Its starter is open, the run it re-runs is not. */
+const openRerun = run("open-rerun", open, {
+  starterRunId: openRun.id,
+  rerunOf: rerunOf(startedByClosed)
+});
 const runs = new Map<string, [WorkflowRun, WorkflowManifest]>([
   [outsideRoot.id, [outsideRoot, open]],
   [closedRun.id, [closedRun, closed]],
@@ -124,7 +132,9 @@ const runs = new Map<string, [WorkflowRun, WorkflowManifest]>([
   [rerunRun.id, [rerunRun, open]],
   [closedTest.id, [closedTest, closed]],
   [startedTest.id, [startedTest, closed]],
-  [closedRetest.id, [closedRetest, closed]]
+  [closedRetest.id, [closedRetest, closed]],
+  [openRerun.id, [openRerun, open]],
+  [clickedTest.id, [clickedTest, closed]]
 ]);
 /** The second history of a re-run: its first one names the run it re-runs. */
 const rerunSuccessor = run("rerun-successor", open, {
@@ -152,7 +162,17 @@ function deps(credential: boolean) {
     get: (target, key, receiver) =>
       Reflect.has(overrides, key) ? Reflect.get(overrides, key) : Reflect.get(target, key, receiver)
   });
-  return { clientInstanceId, stores, definitions: { read: () => Promise.resolve(undefined) } };
+  return {
+    clientInstanceId,
+    stores,
+    definitions: { read: () => Promise.resolve(undefined) },
+    appReach: ({ name }: { name: string }) =>
+      Promise.resolve(
+        name === clicker.name
+          ? { id: name, operations: ["connection.crm.read"], children: [closed.id] }
+          : undefined
+      )
+  };
 }
 
 type Publisher = "person" | "credential";
@@ -375,6 +395,20 @@ const cases: Case[] = [
     undefined
   ],
   [
+    "re-run of a closed draft's test an open App started",
+    { kind: "person", test: true, rerunOf: clickedTest.id },
+    closed,
+    "credential",
+    undefined
+  ],
+  [
+    "call of a run an open App's click on a closed Workflow started",
+    { kind: "run", runId: clickedTest.id, test: true },
+    closed,
+    "credential",
+    "reach_person_only"
+  ],
+  [
     "re-run of a test a closed run started",
     { kind: "person", test: true, rerunOf: startedTest.id },
     closed,
@@ -384,6 +418,13 @@ const cases: Case[] = [
   [
     "call of a re-run of a run a closed run started",
     { kind: "run", runId: rerunRun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "call of a run an open run started, which re-runs one a closed run started",
+    { kind: "run", runId: openRerun.id },
     open,
     "credential",
     "reach_person_only"
