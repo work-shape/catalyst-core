@@ -84,6 +84,8 @@ export interface UiLabels {
   stateLimitReached: string;
   /** A part of a graph that was not reached or lies on a path that was not taken. */
   stateSkipped: string;
+  /** A step that was under way when its run was stopped. */
+  stateStopped: string;
   /** What a `TargetBadge` says of a call: made for real, made against a test target, simulated. */
   targetLive: string;
   targetTest: string;
@@ -246,6 +248,7 @@ export const uiLabelsEn: UiLabels = {
   stateCancelled: "Cancelled",
   stateLimitReached: "Limit reached",
   stateSkipped: "Skipped",
+  stateStopped: "Stopped",
   targetLive: "Live",
   targetTest: "Test",
   targetSimulated: "Simulated",
@@ -377,6 +380,7 @@ export const uiLabelsDe: UiLabels = {
   stateCancelled: "Abgebrochen",
   stateLimitReached: "Limit erreicht",
   stateSkipped: "Übersprungen",
+  stateStopped: "Angehalten",
   targetLive: "Live",
   targetTest: "Test",
   targetSimulated: "Simuliert",
