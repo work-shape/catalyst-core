@@ -199,10 +199,12 @@ describe("publishing connector event Workflows through HTTP", () => {
   it("lets a person publish a Workflow both an event and outside clients start", async () => {
     const t = await ready();
     const [trigger, ...rest] = definition().steps;
-    if (trigger?.type !== "trigger") throw new Error("missing trigger");
     const both = {
       ...definition(),
-      steps: [{ ...trigger, triggers: [...trigger.triggers, { kind: "outside" }] }, ...rest]
+      steps: [
+        { ...trigger, triggers: [...(trigger?.triggers ?? []), { kind: "outside" }] },
+        ...rest
+      ]
     };
     const saved = await put(t, both, null);
     expect(saved.statusCode, saved.body).toBe(200);
