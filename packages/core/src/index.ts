@@ -86,6 +86,7 @@ export * from "./paging";
 export * from "./person-labels";
 export * from "./personal-connection-context";
 export { personalWorkspaceOwnerName } from "./personal-workspace-name";
+export * from "./plans";
 export * from "./private-part-views";
 export * from "./private-parts";
 export * from "./project";

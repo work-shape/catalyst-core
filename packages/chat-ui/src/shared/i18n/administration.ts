@@ -169,6 +169,9 @@ export const administration = defineTranslations({
     "modules.projects": "Projects",
     "modules.projectsDescription":
       "Projects: folders of chat work in each workspace, shared with it or only for their maker.",
+    "modules.agentPlan": "Plan in the chat",
+    "modules.agentPlanDescription":
+      "For work of three or more steps an agent shows its plan in the chat, with how far each step has come.",
     newPasswordsDoNotMatch: "New passwords do not match",
     passwordUpdated: "Password updated",
     passwordUpdateFailed: "Password update failed",
@@ -376,6 +379,9 @@ export const administration = defineTranslations({
     "modules.projects": "Projekte",
     "modules.projectsDescription":
       "Projekte: Ordner für Chat-Arbeit in jedem Workspace, mit ihm geteilt oder nur für die Person, die sie angelegt hat.",
+    "modules.agentPlan": "Plan im Chat",
+    "modules.agentPlanDescription":
+      "Bei Arbeit mit drei oder mehr Schritten zeigt ein Agent seinen Plan im Chat, und wie weit jeder Schritt ist.",
     passwordUpdated: "Passwort aktualisiert",
     passwordUpdateFailed: "Passwortaktualisierung fehlgeschlagen",
     profile: "Profil",

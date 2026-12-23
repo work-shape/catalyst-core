@@ -95,7 +95,7 @@ describe("the module registry", () => {
     expect(shown(modules({}, []))).not.toHaveProperty("orders");
     expect(() => modules({ orders: { enabled: true } }, [])).toThrow(/Unknown module 'orders'/u);
     expect(() => modules({ order: { enabled: true } })).toThrow(
-      /Unknown module 'order' .*agentWorkspaces, orders/u
+      /Unknown module 'order' .*agentPlan, orders/u
     );
     expect(() => ownModuleName("workflows")).toThrow(/cannot name a module of an assembly/u);
   });
@@ -465,7 +465,9 @@ describe("the snapshot in a running instance", () => {
       // And it has projects.
       projects: { enabled: true },
       // Execution profiles of agent step boxes are off by default.
-      agentWorkspaces: { enabled: false }
+      agentWorkspaces: { enabled: false },
+      // And so is the agent's plan in the chat.
+      agentPlan: { enabled: false }
     });
     expect(safe.features).toMatchObject({
       resources: { enabled: true },
