@@ -62,6 +62,14 @@ const byHand: WorkflowTrigger[] = [{ kind: "manual" }, { kind: "parent" }];
 const open = manifest("open", "connection.crm.read", [...byHand, { kind: "outside" }]);
 const closed = manifest("closed", "connection.crm.write", [...byHand, { kind: "outside" }]);
 const inside = manifest("inside", "connection.crm.read", byHand);
+/** Started by an event of crm, which no outside client is given, and from outside. */
+const crmEvent: WorkflowTrigger = {
+  kind: "connector_event",
+  connection: "crm",
+  event: "test.folder_added",
+  filter: {}
+};
+const watched = manifest("watched", "connection.crm.read", [crmEvent, { kind: "outside" }]);
 
 function run(name: string, definition: WorkflowManifest, fields: Partial<WorkflowRun> = {}) {
   const id = createPlatformId<"WorkflowRunId">(name);
@@ -96,10 +104,12 @@ function run(name: string, definition: WorkflowManifest, fields: Partial<Workflo
 const outsideRoot = run("outside-root", open, { trigger: "outside" });
 const closedRun = run("closed-run", closed);
 const openRun = run("open-run", open);
+const eventRun = run("event-run", watched, { trigger: "connector_event" });
 const runs = new Map<string, [WorkflowRun, WorkflowManifest]>([
   [outsideRoot.id, [outsideRoot, open]],
   [closedRun.id, [closedRun, closed]],
-  [openRun.id, [openRun, open]]
+  [openRun.id, [openRun, open]],
+  [eventRun.id, [eventRun, watched]]
 ]);
 /** A history an operation step of the run that reads closed data started. */
 const startedByClosed = run("started-by-closed", open, { starterRunId: closedRun.id });
@@ -245,7 +255,37 @@ const cases: Case[] = [
     "credential",
     "reach_person_only"
   ],
-  ["schedule, credential's open revision", { kind: "schedule" }, open, "credential", undefined]
+  ["schedule, credential's open revision", { kind: "schedule" }, open, "credential", undefined],
+  // An event of a Connection is never exposed to outside clients: it closes a credential's
+  // revision and the runs that start one, not an outside start, which reads no event.
+  [
+    "event, credential's revision a closed event starts",
+    { kind: "schedule" },
+    watched,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "event, person's revision a closed event starts",
+    { kind: "schedule" },
+    watched,
+    "person",
+    undefined
+  ],
+  [
+    "outside, person's revision an event starts too",
+    { kind: "outside" },
+    watched,
+    "person",
+    undefined
+  ],
+  [
+    "call of a run whose Workflow an event starts",
+    { kind: "run", runId: eventRun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ]
 ];
 
 describe("the start gate", () => {
