@@ -92,6 +92,8 @@ that only makes a new record. Both run in the call's workspace, so filter every 
 `workspaceId` of the context. For a create that refers to another record, use `workspaceOf` to
 check that record. For extra
 restrictions, add `action: null`, `authorize` and `moduleCall.visible` together.
+`authorize` allows or refuses the whole call. Where only some members may see a row of a list,
+leave that row out in `execute`.
 The server derives visibility from the declared right when no extra check is needed.
 Set `direct: false` inside `moduleCall` to withhold direct page and key calls.
 
