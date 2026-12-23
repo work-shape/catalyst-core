@@ -252,6 +252,17 @@ function AssistantMessage({
     (state) =>
       (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)?.activeRunEnd
   );
+  // A run its person steered stands in pieces: its plan is drawn once, in the last, which goes
+  // on from the plan the run stated before it.
+  const planElsewhere = useAuiState(
+    (state) =>
+      (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)
+        ?.planElsewhere === true
+  );
+  const planBefore = useAuiState(
+    (state) =>
+      (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)?.planBefore
+  );
   const runWaits = useRunWaitsFor() !== undefined;
   const planCalls = useMemo(
     () => (plans ? planCallIndices(messageParts) : NO_PLAN_CALLS),
@@ -263,8 +274,8 @@ function AssistantMessage({
     end: activeRunEnd ?? (completedRunId || activeRunCompleted ? "completed" : undefined)
   });
   const plan = useMemo(
-    () => (plans ? readShownPlan(messageParts, planRun) : undefined),
-    [messageParts, planRun, plans]
+    () => (plans && !planElsewhere ? readShownPlan(messageParts, planRun, planBefore) : undefined),
+    [messageParts, planBefore, planElsewhere, planRun, plans]
   );
   // The plan of a run that ended well is part of its work history. A plan that did not get
   // there stays under the message.
@@ -345,7 +356,7 @@ function AssistantMessage({
                     summary
                     durationMs={runDurationMs}
                     autoCollapse={autoCollapseCompletedWorkSummary}
-                    planLabel={planInWorkHistory ? planHeadLabel(plan, t) : undefined}
+                    planLabel={planInWorkHistory ? planHeadLabel(plan, planRun, t) : undefined}
                   >
                     {planInWorkHistory ? (
                       <PlanCard plan={plan} run={planRun} startsOpen className="mb-3" />

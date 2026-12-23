@@ -15,6 +15,8 @@ import { UiRoot, uiLabelsEn } from "@work-shape/catalyst-ui";
 import { TranslationProvider } from "./support/chat-ui/shared";
 import {
   AssistantToolRegistry,
+  planRows,
+  type ShownPlanStepState,
   ThreadMessage,
   ToolDecisionsProvider,
   toAiSdkMessageRepository,
@@ -86,36 +88,39 @@ function run(status: AgentRunProjection["status"], parts: ProjectionPart[] = wor
   return { run: { id: runId, status }, projection };
 }
 
-/** The same run as its stored messages alone hold it, after it ended without an answer. */
+/**
+ * The same run as its stored messages alone hold it, after it ended without an answer: one
+ * assistant message for each step of the model, each followed by the result of its call.
+ */
 function storedRun(): Message[] {
   const base = { conversationId: "conv_plan", clientInstanceId: "client_test" } as const;
   const calls = [
     { toolCallId: "call_plan_1", toolName: UPDATE_PLAN_TOOL_NAME, input: firstPlan },
     { toolCallId: "call_plan_2", toolName: UPDATE_PLAN_TOOL_NAME, input: lastPlan }
   ];
-  return [
+  return calls.flatMap((toolCall, index): Message[] => [
     {
       ...base,
-      id: "msg_calls",
+      id: `msg_calls_${index}`,
       role: "assistant",
-      text: "I compare the offers.",
-      createdAt: "2026-12-23T09:00:01.000Z",
-      metadata: createAssistantToolCallsMetadata({ runId, toolCalls: calls })
+      text: index === 0 ? "I compare the offers." : "",
+      createdAt: `2026-12-23T09:00:0${index * 2 + 1}.000Z`,
+      metadata: createAssistantToolCallsMetadata({ runId, toolCalls: [toolCall] })
     },
-    ...calls.map((toolCall, index): Message => ({
+    {
       ...base,
       id: `msg_result_${index}`,
       role: "tool",
       text: "{}",
-      createdAt: `2026-12-23T09:00:0${index + 2}.000Z`,
+      createdAt: `2026-12-23T09:00:0${index * 2 + 2}.000Z`,
       metadata: createToolResultMetadata({
         runId,
         toolCall,
         result: { status: "success", output: { steps: toolCall.input.steps.length } },
         modelOutput: { text: "{}" }
       })
-    }))
-  ];
+    }
+  ]);
 }
 
 const transport = {
@@ -255,6 +260,16 @@ describe("no step of a plan looks live once its run does not go on", () => {
     expect(stepStates()).toEqual(["done", "stopped", "open", "open"]);
   });
 
+  it("and a stopped run never reads as done, whatever its last plan said", async () => {
+    const allDone = { steps: ["a", "b", "c"].map((id) => step(id, "completed")) };
+    await show({
+      activeRun: run("cancelled", [called("call_plan", UPDATE_PLAN_TOOL_NAME, allDone)])
+    });
+
+    expect(plan()?.textContent).toContain("Plan · 3 of 3 done");
+    expect(host.textContent).not.toContain("Plan done");
+  });
+
   it("after the run failed", async () => {
     await show({ activeRun: run("failed") });
 
@@ -263,8 +278,58 @@ describe("no step of a plan looks live once its run does not go on", () => {
 
   it("after a reload that finds only the run's stored messages", async () => {
     await show({ messages: storedRun() });
+    // One message for each step of the model is still one answer with one plan.
+    expect(host.querySelectorAll('[data-testid="agent-plan"]')).toHaveLength(1);
     await act(async () => plan()?.querySelector("button")?.click());
 
     expect(stepStates()).toEqual(["done", "open", "open", "open"]);
+  });
+});
+
+describe("a run its person steered", () => {
+  it("draws one plan, in its last piece, which goes on from the plan before the steer", async () => {
+    const steered: ProjectionPart[] = [
+      called("call_plan_1", UPDATE_PLAN_TOOL_NAME, firstPlan),
+      called("call_plan_2", UPDATE_PLAN_TOOL_NAME, lastPlan),
+      { type: "user_message", messageId: "msg_steer", text: "Leave out the third offer." },
+      { type: "text", text: "I leave it out." }
+    ];
+    await show({ activeRun: run("running", steered) });
+
+    // The piece before the steer draws no card that would look unfinished for good.
+    expect(host.querySelectorAll('[data-testid="agent-plan"]')).toHaveLength(1);
+    expect(stepStates()).toEqual(["done", "running", "open", "open"]);
+    // New is still read against the run's first plan, which stands before the steer.
+    expect(
+      [...host.querySelectorAll("[data-plan-step]")].map((row) => row.textContent?.includes("New"))
+    ).toEqual([false, true, false, false]);
+  });
+});
+
+describe("the window of a long plan", () => {
+  const long = (states: ShownPlanStepState[]) =>
+    states.map((state, index) => ({ id: `s${index}`, text: `Step ${index}`, state, added: false }));
+
+  it("stands on the step the run is on, and counts a skipped step apart from the done ones", () => {
+    const rows = planRows(
+      long(["done", "skipped", "done", "running", "open", "open", "open", "open", "open", "open"])
+    );
+
+    expect(rows[0]).toEqual({ kind: "done", count: 2, skipped: 1 });
+    expect(rows.slice(1, 5).map((row) => (row.kind === "step" ? row.step.id : row.kind))).toEqual([
+      "s3",
+      "s4",
+      "s5",
+      "s6"
+    ]);
+    expect(rows.at(-1)).toEqual({ kind: "more", count: 3 });
+  });
+
+  it("stands on the first open step where no step is under way", () => {
+    const rows = planRows(
+      long(["done", "done", "done", "open", "open", "open", "open", "open", "open"])
+    );
+
+    expect(rows[1]).toMatchObject({ kind: "step", step: { id: "s3" } });
   });
 });

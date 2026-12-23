@@ -16,6 +16,12 @@ export interface AssistantUiMessageCustomMetadata {
   activeRunCompleted?: boolean;
   /** The live run ended without an answer: stopped, or failed. Its plan shows which (agentPlan). */
   activeRunEnd?: "cancelled" | "failed";
+  /**
+   * An earlier piece of a run its person steered: the run's plan stands in its last piece alone.
+   */
+  planElsewhere?: true;
+  /** The inputs of the first and the last plan the run stated before this, its last piece. */
+  planBefore?: { first: unknown; last: unknown };
   completedRunId?: string;
   runDurationMs?: number;
   contextCompacted?: boolean;
