@@ -318,8 +318,13 @@ if [[ -n "${GHCR_USERNAME:-}" && -n "$ghcr_pull_token" ]]; then
 fi
 
 # Keep the images used by running containers for rollback, but remove images
-# from older unused releases before pulling the next immutable release.
+# from older unused releases before pulling the next immutable release. rclone's image stays
+# where it is: no container runs it all the time, but the continuous backup needs it every two
+# minutes, also while its registry is down. A container that is only created holds it.
+rclone_image="$(sed -n 's/^rclone_image=.*:-\(.*\)}"$/\1/p' "$REMOTE_APP_DIR/continuous-backup.sh")"
+rclone_holder="$(docker create --pull never "$rclone_image" 2> /dev/null || true)"
 docker image prune --all --force
+[[ -z "$rclone_holder" ]] || docker rm "$rclone_holder" > /dev/null
 compose pull
 if [[ "$EXECUTION_WORKSPACES" == "1" ]]; then
   docker pull "$IMAGE_REPOSITORY-catalyst-runner-base:$IMAGE_TAG@$RUNNER_IMAGE_DIGEST"

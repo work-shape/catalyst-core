@@ -536,8 +536,9 @@ SH
   cat > "$app_dir/continuous-backup.sh" <<'SH'
 #!/usr/bin/env bash
 echo "continuous-backup.sh $* app=$APP_DIR env=$ENV_FILE" >> "$HOST_LOG"
-[[ "${HOST_RESTORE_FAILS:-0}" != "1" ]]
+[[ "${HOST_RESTORE_FAILS:-0}" != "1" ]] || exit 1
 SH
+  grep '^rclone_image=' "$kit_dir/host/continuous-backup.sh" >> "$app_dir/continuous-backup.sh"
   cp "$kit_dir/host/check-upload.mjs" "$app_dir/"
   chmod +x "$bin"/* "$app_dir"/*.sh
   printf 'POSTGRES_DB=agent_chat\nPUBLIC_HOSTNAMES=a.example.test,b.example.test\nIMAGE_TAG=previous\n' \
@@ -584,7 +585,9 @@ test_remote_deploy() {
   local backup="backup-postgres.sh pre-deploy-$release prefix=pre-deploy app=$host/app env=$host/app.env"
   local previous=0 current step
   for step in \
+    "docker create --pull never rclone/rclone:" \
     "docker image prune --all --force" \
+    "docker rm rclone-holder" \
     "docker $profile pull" \
     "docker pull $fixture_repository-catalyst-runner-base:$release@$digest_b" \
     "docker $profile up -d --wait postgres" \
