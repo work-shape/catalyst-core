@@ -295,6 +295,7 @@ async function prepareConversationRunStart(
       { followUpId: input.dispatchFollowUpId, message: input.userMessage }
     ];
     const messageRows: Array<typeof messages.$inferSelect> = [];
+    const projectUploads: NonNullable<PreparedConversationRunStart["projectUploads"]> = [];
     // Equal timestamps retain queue order through messages.storageOrdinal.
     for (const accepted of acceptedMessages) {
       const [messageRow] = await tx
@@ -314,7 +315,7 @@ async function prepareConversationRunStart(
       if (!messageRow) throw new AppError("INTERNAL", "Message was not created");
       messageRows.push(messageRow);
       if (input.claimReadyDraftAttachments || accepted.followUpId) {
-        await tx
+        const claimed = await tx
           .update(conversationAttachments)
           .set({ messageId: accepted.message.id, updatedAt: createdAt })
           .where(
@@ -323,14 +324,20 @@ async function prepareConversationRunStart(
               eq(conversationAttachments.conversationId, input.conversationId),
               eq(conversationAttachments.status, "ready"),
               isNull(conversationAttachments.messageId),
+              attachmentUploadedBy(tx, input.ownerUserId),
               accepted.followUpId
                 ? eq(conversationAttachments.followUpId, accepted.followUpId)
-                : and(
-                    isNull(conversationAttachments.followUpId),
-                    attachmentUploadedBy(tx, input.ownerUserId)
-                  )
+                : isNull(conversationAttachments.followUpId)
             )
-          );
+          )
+          .returning({
+            projectId: conversationAttachments.uploadProjectId,
+            fileId: conversationAttachments.fileId,
+            filename: conversationAttachments.filename
+          });
+        for (const { projectId, fileId, filename } of claimed) {
+          if (projectId) projectUploads.push({ projectId, fileId, filename });
+        }
       }
     }
     const messageRow = messageRows.at(-1);
@@ -441,6 +448,7 @@ async function prepareConversationRunStart(
     return {
       userMessage: mapMessage(messageRow),
       run,
+      ...(projectUploads.length ? { projectUploads } : {}),
       firstUserMessage: earlierUserMessage === undefined
     };
   });

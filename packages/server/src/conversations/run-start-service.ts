@@ -64,6 +64,7 @@ import { generateConversationTitleJob } from "../jobs/job-kinds";
 import type { ChatServerOptions } from "../types";
 import { ConversationWorkflow, type CreateConversationCommand } from "./conversation-service";
 import { requireProjectAccess } from "../projects/project-access";
+import { ProjectFileService } from "../projects/project-files";
 import { ProjectSetupService } from "../projects/project-setup";
 
 /** The chat a run is for, as far as whether only its person reads it. */
@@ -573,6 +574,16 @@ export class RunStartWorkflow {
       });
 
       if ("followUp" in prepared) return prepared;
+
+      // Only the committed claim says which uploads went with this turn. A pending follow-up
+      // returns above and may still be withdrawn.
+      if (prepared.projectUploads) {
+        await new ProjectFileService(this.options).landClaimedUploads(
+          conversation,
+          user,
+          prepared.projectUploads
+        );
+      }
 
       const inputManifest = prepared.acceptedMessages.at(-1)?.attachmentManifest;
       const run = await this.options.agentRuntime.start(

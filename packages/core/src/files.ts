@@ -771,6 +771,14 @@ export interface ConversationAttachmentStore {
   updateConversationAttachment(
     input: UpdateConversationAttachmentInput
   ): Promise<ConversationAttachment>;
+  /** Only a device upload to a project chat is copied to that project on send. */
+  markDraftProjectUpload(input: {
+    clientInstanceId: ClientInstanceId;
+    conversationId: ConversationId;
+    attachmentId: ConversationAttachmentId;
+    ownerUserId: string;
+    projectId: string;
+  }): Promise<void>;
   reactivateDraftAttachment(input: {
     clientInstanceId: ClientInstanceId;
     conversationId: ConversationId;

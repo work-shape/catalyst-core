@@ -22,6 +22,7 @@ import {
   type Conversation,
   type ConversationProjectFolder,
   type ObjectStorage,
+  type PreparedConversationRunStart,
   type Project,
   type ProjectFile,
   type ProjectFileChange,
@@ -388,6 +389,36 @@ export class ProjectFileService implements ProjectFolderPort, ProjectCommandFold
     };
   }
 
+  /** A failed copy cannot undo an accepted message or prevent the next file from landing. */
+  async landClaimedUploads(
+    conversation: CheckedConversation,
+    user: AuthenticatedUser,
+    uploads: NonNullable<PreparedConversationRunStart["projectUploads"]>
+  ): Promise<void> {
+    const { attachments, logger } = this.options;
+    if (!attachments) return;
+    for (const upload of uploads) {
+      // Moving a conversation must never redirect an earlier upload into another project.
+      if (upload.projectId !== conversation.projectId) continue;
+      try {
+        const file = await attachments.readConversationFile({
+          conversationId: conversation.id,
+          fileId: upload.fileId
+        });
+        await this.landUpload(conversation, user, {
+          filename: upload.filename,
+          mimeType: file.mimeType,
+          bytes: file.bytes
+        });
+      } catch (error) {
+        logger.warn(
+          { projectId: upload.projectId, errorCode: isAppError(error) ? error.code : "INTERNAL" },
+          "project upload not kept after message acceptance"
+        );
+      }
+    }
+  }
+
   /**
    * An upload in a chat of a project lands at the folder's root (PRJ-2). A name that is taken
    * by other bytes gets the next free one; the same bytes are left as they are. Nothing where
@@ -403,7 +434,7 @@ export class ProjectFileService implements ProjectFolderPort, ProjectCommandFold
       conversationId: conversation.id,
       user
     });
-    if (!folder) return undefined;
+    if (!folder || folder.projectId !== conversation.projectId) return undefined;
     try {
       return await this.placeNew(folder.projectId, input.filename, {
         bytes: input.bytes,

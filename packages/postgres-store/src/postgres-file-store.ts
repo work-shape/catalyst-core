@@ -90,6 +90,7 @@ import {
   updateConversationAttachment
 } from "./postgres-conversation-attachment-operations";
 import {
+  attachmentUploadedBy,
   requireActiveConversationLock,
   touchConversation
 } from "./postgres-conversation-operations";
@@ -764,6 +765,25 @@ class PostgresPlatformFileStore implements PlatformFileStore {
     input: UpdateConversationAttachmentInput
   ): Promise<ConversationAttachment> {
     return updateConversationAttachment(this.db, input);
+  }
+
+  async markDraftProjectUpload(
+    input: Parameters<PlatformFileStore["markDraftProjectUpload"]>[0]
+  ): Promise<void> {
+    await this.db
+      .update(conversationAttachments)
+      .set({ uploadProjectId: input.projectId })
+      .where(
+        and(
+          eq(conversationAttachments.clientInstanceId, input.clientInstanceId),
+          eq(conversationAttachments.conversationId, input.conversationId),
+          eq(conversationAttachments.id, input.attachmentId),
+          isNull(conversationAttachments.messageId),
+          isNull(conversationAttachments.followUpId),
+          ne(conversationAttachments.status, "deleted"),
+          attachmentUploadedBy(this.db, input.ownerUserId)
+        )
+      );
   }
 
   async reactivateDraftAttachment(input: {

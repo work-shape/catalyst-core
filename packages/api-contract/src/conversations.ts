@@ -477,8 +477,7 @@ export const draftAttachmentUploadResponseSchema = z.object({
   attachments: z.array(draftAttachmentSchema),
   outcome: z.enum(ATTACHMENT_CREATE_OUTCOMES).optional(),
   /**
-   * In a chat of a project, where the upload landed in the project's folder (PRJ-2). Absent
-   * where it did not: the chat is in no project, or the folder had no room left.
+   * @deprecated Only older servers returned this. A draft stays private until sent.
    */
   projectFile: projectFileChangeSchema.optional()
 });
