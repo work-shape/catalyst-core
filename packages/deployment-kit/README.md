@@ -317,14 +317,18 @@ restore is in the docs' operator runbook, Operated Instances, Continuous backup.
   `CONTINUOUS_BACKUP_FILES` every two minutes. A file the instance deleted or replaced stays in the
   storage for the retention. `workflow-runs/` is left out.
 - **Encryption:** both encrypt on the host with `CONTINUOUS_BACKUP_KEY`, file names included. The
-  storage sees ciphertext, sizes, times and the names of WAL segments.
-- **Two storages:** with `CONTINUOUS_BACKUP_COPY_*` set, everything goes to a second one as well,
-  independently: one that is down does not hold up the other.
+  key is in the env file and in the Postgres data volume, never at the storage provider, who sees
+  ciphertext, sizes, times and the names of WAL segments.
+- **Two storages:** with `CONTINUOUS_BACKUP_COPY_*` set, everything goes to a second one as well.
+  While one is down, the other still gets each segment and file. Both share Postgres's queue of
+  WAL, though, so a full queue drops segments for both.
 - **State:** `enable` writes Postgres's archive settings with `ALTER SYSTEM` and the pgBackRest config
   into the data volume, below `continuous-backup/`, which the base backups leave out. A later
   `docker compose up` therefore cannot turn the backup off by accident.
 - **A storage that stays away:** Postgres keeps up to 4 GiB of WAL and then drops it, because a full
-  disk would stop the instance. The check reports the gap until the next base backup closes it.
+  disk would stop the instance. The next check finds the gap and at once takes a base backup in
+  each storage that answers, so that a restore no longer needs the missing WAL. With an image
+  that has no pgBackRest, as after a rollback, the limit is 4.5 GiB.
 
 `restore` refuses what would lose data without a word: a server that has a database, a key that does
 not fit, files that were never copied, and missing WAL, at which Postgres would stop and start as

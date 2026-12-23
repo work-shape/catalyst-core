@@ -1129,6 +1129,50 @@ ENV
   fi
 }
 
+# A setting that is missing must stop the continuous backup: without CONTINUOUS_BACKUP_FILES it once
+# ran, and restored, without a single file and called that in order.
+test_continuous_backup_settings() {
+  local host="$scratch/continuous-host" setting mode
+  local script="$scratch/deploy-capture/host/opt/vivd-catalyst/fixture/continuous-backup.sh"
+  mkdir -p "$host/bin" "$host/app"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "docker $*" >> "$HOST_LOG"' > "$host/bin/docker"
+  chmod +x "$host/bin/docker"
+  cat > "$host/complete.env" <<'ENV'
+POSTGRES_USER=catalyst
+POSTGRES_DB=agent_chat
+DOCUMENT_OBJECT_STORE_ENDPOINT=https://objects.example.test
+DOCUMENT_OBJECT_STORE_REGION=eu
+AWS_ACCESS_KEY_ID=key
+AWS_SECRET_ACCESS_KEY=secret
+CONTINUOUS_BACKUP_KEY=0123456789012345678901234567890123456789012345678901234567890123
+CONTINUOUS_BACKUP_ENDPOINT=https://backup.example.test
+CONTINUOUS_BACKUP_BUCKET=backup
+CONTINUOUS_BACKUP_REGION=eu
+CONTINUOUS_BACKUP_ACCESS_KEY_ID=key
+CONTINUOUS_BACKUP_SECRET_ACCESS_KEY=secret
+CONTINUOUS_BACKUP_COPY_ENDPOINT=https://copy.example.test
+CONTINUOUS_BACKUP_COPY_BUCKET=copy
+CONTINUOUS_BACKUP_COPY_REGION=eu
+CONTINUOUS_BACKUP_COPY_ACCESS_KEY_ID=key
+CONTINUOUS_BACKUP_COPY_SECRET_ACCESS_KEY=secret
+CONTINUOUS_BACKUP_FILES="documents=s3:files workspaces=/srv/objects"
+ENV
+  local run=(env "PATH=$host/bin:$PATH" "HOST_LOG=$host/log" "APP_DIR=$host/app" "ENV_FILE=$host/app.env")
+  for setting in $(cut -d= -f1 "$host/complete.env" | grep -v COPY_BUCKET); do
+    grep -v "^$setting=" "$host/complete.env" > "$host/app.env"
+    for mode in status restore; do
+      : > "$host/log"
+      expect_failure "${run[@]}" bash "$script" "$mode"
+      assert_contains "$scratch/failure-output" "$setting is not set"
+      [[ ! -s "$host/log" ]] || fail "$mode went on without $setting"
+    done
+  done
+  # Two places under one label would delete each other's files.
+  sed 's/ workspaces=/ documents=/' "$host/complete.env" > "$host/app.env"
+  expect_failure "${run[@]}" bash "$script" status
+  assert_contains "$scratch/failure-output" "is there twice"
+}
+
 # What "catalyst-deploy check" requires from the files a deployment repo owns.
 test_deployment_policy() {
   local root="$scratch/policy-fixture" deployment="$scratch/policy-fixture/deployment.fixture"
@@ -1381,6 +1425,7 @@ test_remote_upload_readiness
 test_remote_upload_progress
 test_upload_check
 test_host_backup_scripts
+test_continuous_backup_settings
 test_deployment_policy
 test_worker_isolation_guards
 test_digit_leading_instance

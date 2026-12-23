@@ -219,6 +219,13 @@ the application only. Migrations only move forward, so a release keeps working o
 the release after it; read the rollback notes of the platform changelog for the releases in
 between before rolling back. To go back to an earlier database, restore a backup.
 
+With the [continuous backup](#continuous-backup) on, compare the Postgres image of the earlier
+release first. If it has no pgBackRest, run `sudo ./continuous-backup.sh disable` on the host before
+the rollback and `sudo ./continuous-backup.sh enable` after the next deploy that has it. Until then
+the instance has the nightly backup only. Forgotten, it does no harm to the instance: the backup's
+unit fails, Postgres keeps up to 4.5 GiB of WAL and drops the rest, and once pgBackRest is back the
+next check takes a new base backup.
+
 ### The release gate
 
 `pnpm release:check` runs the installed `catalyst-deploy check`. It checks exact, equal package
@@ -377,12 +384,16 @@ it. The kit README says how it works.
 It needs:
 
 - The platform's Postgres image with pgBackRest, pinned in the instance's `docker-compose.prod.yml`.
+- About 5 GiB of free disk on the server, for the WAL that waits while a storage is down. `enable`
+  warns when there is less.
 - A bucket of its own at any S3-compatible provider, with an access key that can read, write and
   delete there. Put it in another location than the server. Keep the bucket versioned, with a
   rule that removes noncurrent versions after a few days, so that someone who takes over the
   server cannot erase the backup for good.
 - A key: `openssl rand -hex 32`. Store it in the password manager before you turn the backup on.
-  Without it nobody can restore anything, and with it anybody who reads the bucket can.
+  Without it nobody can restore anything, and with it anybody who reads the bucket can. The
+  server needs it too, in the env file and in the Postgres data volume. The storage provider
+  never gets it.
 - For a second copy, another bucket at another place or provider.
 
 Add the settings to the env file on the VM:
@@ -425,10 +436,11 @@ until you delete it.
 
 ### When it fails
 
-Every two minutes `vivd-catalyst-<instance>-continuous-backup.service` copies the files and checks the
-whole backup in every storage: that Postgres archives, that no WAL is waiting or missing, and how
-old the base backup and the files are. When the last good check is more than 10 minutes old, the
-unit fails, and it is well again with the next good check. The daily base backup is
+Every two minutes `vivd-catalyst-<instance>-continuous-backup.service` copies the files and checks
+every storage: that Postgres archives, that no WAL is waiting or missing, and how old the base
+backup and the files are. It does not read back what is stored: only a restore proves that. When
+WAL is missing, it takes a base backup at once. When the last good check is more than 10 minutes
+old, the unit fails, and it is well again with the next good check. The daily base backup is
 `vivd-catalyst-<instance>-base-backup.service`. The host's monitoring has to watch both: alert on
 failed units, and on the first timer not having run for 15 minutes. The reasons are in
 `journalctl -u vivd-catalyst-<instance>-continuous-backup`.

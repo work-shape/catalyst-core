@@ -5,9 +5,11 @@
 #
 # Servers, each a container with systemd and a Docker engine of its own, two storages and the
 # instance's own object store. Server one runs the backup and writes until it is killed.
-# Server two is rebuilt from the first storage and takes over. Server three is rebuilt from the
-# copy after the first storage and server two are gone. In between: a storage that is down, a
-# wrong key, missing WAL, turning it off and on, and a look at every byte the storages hold.
+# Server two is rebuilt from the first storage and takes over. Server three is rebuilt up to a gap
+# and takes over, so that the storages hold later WAL of an abandoned timeline. Server four is
+# rebuilt from the copy after the first storage is gone. In between: a storage that is down for so
+# long that WAL is dropped, a rollback to an image without pgBackRest, a wrong key, turning it off
+# and on, and a look at every byte the storages hold.
 #
 # REHEARSAL_ROWS (default 400000, about 200 MB) sizes the database.
 # REHEARSAL_WAL_SEGMENTS (default 0) forces that many segments since the base backup.
@@ -22,6 +24,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 kit_dir="$(cd "$here/../.." && pwd)"
 s3_image=versity/versitygw:v1.12.0
 rclone_image="$(sed -n 's/^rclone_image=.*:-\(.*\)}"$/\1/p' "$kit_dir/host/continuous-backup.sh")"
+# Instead of 4 GiB, so that a few segments fill the queue.
+queue_max_mib=160
 id="rehearsal-$$"
 scratch="$(mktemp -d)"
 app=/opt/vivd-catalyst/rehearsal
@@ -39,7 +43,7 @@ cleanup() {
   docker ps -aq --filter "label=rehearsal=$id" | xargs docker rm --force --volumes > /dev/null 2>&1 || true
   docker volume ls -q --filter "label=rehearsal=$id" | xargs docker volume rm > /dev/null 2>&1 || true
   docker network rm "$id" > /dev/null 2>&1 || true
-  docker rmi "$id-host" "$id-postgres" "$id-rclone" > /dev/null 2>&1 || true
+  docker rmi "$id-host" "$id-postgres" "$id-old" "$id-rclone" > /dev/null 2>&1 || true
   rm -rf "$scratch"
   exit "$status"
 }
@@ -75,6 +79,10 @@ FROM $postgres_image
 COPY ca.crt /usr/local/share/ca-certificates/rehearsal.crt
 RUN update-ca-certificates
 DOCKER
+docker build -q -t "$id-old" - > /dev/null <<DOCKER
+FROM $id-postgres
+RUN rm /usr/bin/pgbackrest
+DOCKER
 docker build -q -t "$id-rclone" -f - "$scratch" > /dev/null <<DOCKER
 FROM $rclone_image
 COPY ca.crt /tmp/ca.crt
@@ -103,7 +111,7 @@ in_storage() {
   docker run --rm --entrypoint sh -v "$(storage_volume "$1"):/data" "$id-rclone" -euc "$2"
 }
 for storage in storage-one storage-two; do in_storage "$storage" 'mkdir -p /data/backup'; done
-in_storage files 'mkdir -p /data/documents /data/documents-gap /data/documents-rebuilt /data/documents-third'
+in_storage files 'mkdir -p /data/documents /data/documents-rebuilt /data/documents-gap /data/documents-copy'
 
 key="$(openssl rand -hex 32)"
 on() {
@@ -129,7 +137,8 @@ start_server() {
   for file in continuous-backup.sh systemd/continuous-backup.{service,timer} systemd/base-backup.{service,timer}; do
     name="$app/${file/systemd\//deploy/systemd/vivd-catalyst-rehearsal-}"
     sed -e 's/@INSTANCE@/rehearsal/g' -e 's/@INSTANCE_TITLE@/Rehearsal/g' \
-      -e "s#^rclone_image=.*#rclone_image=$id-rclone#" "$kit_dir/host/$file" \
+      -e "s#^rclone_image=.*#rclone_image=$id-rclone#" \
+      -e "s#^queue_max_mib=.*#queue_max_mib=$queue_max_mib#" "$kit_dir/host/$file" \
       | on "$server" sh -c "cat > $name"
   done
   on "$server" chmod +x "$app/continuous-backup.sh" < /dev/null
@@ -163,6 +172,23 @@ backup() {
 }
 sql() {
   on "$1" docker exec -i rehearsal-postgres-1 psql -X -q -At -v ON_ERROR_STOP=1 -U agent_chat -d "$2"
+}
+compose() {
+  local server="$1"
+  shift
+  on "$server" docker compose --env-file "$env_file" -f "$app/docker-compose.prod.yml" "$@" < /dev/null
+}
+# How many segments Postgres still has to hand over.
+waiting_wal() {
+  sql "$1" agent_chat <<< "select count(*) from pg_ls_archive_statusdir() where name like '%.ready'"
+}
+# wal_segments SERVER COUNT: that many segments with a row in each, all at once.
+wal_segments() {
+  sql "$1" agent_chat <<SQL
+do \$\$ begin for n in 1..$2 loop
+  insert into segments values (repeat(md5(n::text), 100)); perform pg_switch_wal(); commit;
+end loop; end \$\$;
+SQL
 }
 # What must be the same after a rebuild: roles, and every database but the running marks.
 fingerprint() {
@@ -212,9 +238,10 @@ power_off() {
 
 say "Server one: an instance with invented data"
 start_server one documents
-on one docker compose --env-file "$env_file" -f "$app/docker-compose.prod.yml" up -d --wait --quiet-pull postgres < /dev/null
+compose one up -d --wait --quiet-pull postgres
 sql one agent_chat <<SQL
 create table marks (id bigserial primary key, at timestamptz not null default clock_timestamp());
+create table segments (body text not null);
 create table messages (id bigint primary key, body text not null);
 insert into messages select n, 'PLAINTEXT-MARKER message ' || n || ' ' || repeat(md5(n::text), 10) from generate_series(1, $rows) n;
 create role catalyst_ds_one_owner login password 'invented-store-password' nosuperuser;
@@ -252,6 +279,7 @@ start_writer one documents
 
 say "One storage is down: the host's own unit must fail, and recover"
 docker stop "$id-storage-two" > /dev/null
+wal_segments one 15
 unit=vivd-catalyst-rehearsal-continuous-backup
 down=$SECONDS
 until [[ "$(on one systemctl show -p ActiveState --value "$unit.service" < /dev/null)" == failed ]]; do
@@ -260,12 +288,26 @@ until [[ "$(on one systemctl show -p ActiveState --value "$unit.service" < /dev/
 done
 echo "measured: the unit failed $((SECONDS - down)) s after the storage went away"
 on one journalctl -u "$unit.service" -n 6 -o cat --no-pager < /dev/null
+on one docker logs rehearsal-postgres-1 < /dev/null > "$scratch/postgres.log" 2>&1
+grep -q "archive queue exceeded" "$scratch/postgres.log" \
+  || fail "the queue did not overflow, so what follows proves nothing"
+until on one journalctl -u "$unit.service" -o cat --no-pager < /dev/null \
+  | grep "^storage 1: WAL is missing .* Taking a base backup" > "$scratch/closed"; do
+  ((SECONDS - down < 900)) || fail "WAL was dropped for both storages, and the gap in the healthy one stays"
+  sleep 2
+done
+until ! backup one status 2>&1 | grep "^storage 1: WAL" > "$scratch/status"; do
+  ((SECONDS - down < 900)) || fail "the healthy storage still lacks WAL: $(cat "$scratch/status")"
+  sleep 5
+done
+ok "the queue overflowed, and the healthy storage lacks nothing again after $((SECONDS - down)) s: $(tail -n 1 "$scratch/closed")"
 [[ -n "$(in_storage storage-one 'find /data/backup/continuous/postgres/archive -name "0000000*-*" -mmin -2')" ]] \
   || fail "with one storage down, the other one gets no WAL either"
 ok "the other storage still gets every WAL segment"
 docker start "$id-storage-two" > /dev/null
 up=$SECONDS
-until [[ "$(on one systemctl show -p Result --value "$unit.service" < /dev/null)" == success ]]; do
+# While it runs, the unit is "activating", and its result is "success" already.
+until [[ "$(on one systemctl show -p ActiveState --value "$unit.service" < /dev/null)" == inactive ]]; do
   ((SECONDS - up < 900)) || fail "the unit did not recover"
   sleep 2
 done
@@ -275,14 +317,10 @@ ok "status: $(tail -n 1 "$scratch/status")"
 
 if [[ "${REHEARSAL_WAL_SEGMENTS:-0}" != 0 ]]; then
   say "A day's worth of WAL segments since the base backup"
-  # A hundred at a time: a queue over archive-push-queue-max would be dropped.
-  for ((n = 0; n < REHEARSAL_WAL_SEGMENTS; n += 100)); do
-    sql one agent_chat <<SQL
-do \$\$ begin for n in $n + 1..$n + 100 loop
-  insert into messages values (-n, repeat(md5(n::text), 100)); perform pg_switch_wal(); commit;
-end loop; end \$\$;
-SQL
-    until [[ "$(sql one agent_chat <<< "select count(*) < 3 from pg_ls_archive_statusdir() where name like '%.ready'")" == t ]]; do sleep 2; done
+  # A few at a time, or the queue overflows.
+  for ((n = 0; n < REHEARSAL_WAL_SEGMENTS; n += 8)); do
+    wal_segments one 8
+    until (($(waiting_wal one) < 2)); do sleep 0.5; done
   done
 fi
 fingerprint one > "$scratch/before"
@@ -353,12 +391,6 @@ on two sed -i "s/^CONTINUOUS_BACKUP_KEY=.*/CONTINUOUS_BACKUP_KEY=$key/" "$env_fi
 segment="$(in_storage storage-one 'cd /data/backup/continuous/postgres/archive/main && find . -type f -name "0000000*-*" | sort | tail -n 3 | head -n 1')"
 in_storage storage-one "cd /data/backup/continuous/postgres/archive/main && cp -a '$segment' /data/aside && rm '$segment'"
 expect_refusal two "a missing WAL segment" "WAL is missing from segment"
-start_server gap documents-gap
-backup gap restore --accept-gap > "$scratch/accepted" 2>&1 || { cat "$scratch/accepted"; fail "--accept-gap"; }
-check_marks gap
-((lost > 60)) || fail "the restore up to a gap does not lack the rows after it"
-ok "--accept-gap restores up to the missing segment"
-docker rm --force --volumes "$id-gap" > /dev/null
 in_storage storage-one "mv /data/aside '/data/backup/continuous/postgres/archive/main/$segment'"
 
 # check_rebuilt SERVER BUCKET: compares with the server that died and measures what is lost.
@@ -398,25 +430,84 @@ backup two disable
 same "timers after disable" "$(on two systemctl list-timers --no-legend 'vivd-catalyst-*' < /dev/null)" ""
 sql two agent_chat <<< "select pg_switch_wal()" > /dev/null
 sleep 3
-same "WAL waiting after disable" "$(sql two agent_chat <<< "select count(*) from pg_ls_archive_statusdir() where name like '%.ready'")" 0
+same "WAL waiting after disable" "$(waiting_wal two)" 0
 backup two enable
+
+say "Server two: a rollback to an image without pgBackRest, and back"
+docker save "$id-old" | on two docker load > /dev/null
+on two docker tag "$id-old" rehearsal-postgres < /dev/null
+compose two up -d --wait postgres
+started=$SECONDS
+wal_segments two 80
+until (($(waiting_wal two) <= queue_max_mib / 16 + 33)); do
+  ((SECONDS - started < 180)) || fail "nothing caps the WAL: $(waiting_wal two) segments wait"
+  sleep 2
+done
+ok "80 segments later, $(waiting_wal two) wait and the rest is dropped"
+if backup two status > "$scratch/status" 2>&1; then fail "status is well without pgBackRest"; fi
+ok "status fails: $(tail -n 1 "$scratch/status")"
+on two docker tag "$id-postgres" rehearsal-postgres < /dev/null
+compose two up -d --wait postgres
+started=$SECONDS
+until backup two status > "$scratch/status" 2>&1; do
+  ((SECONDS - started < 600)) || { cat "$scratch/status"; fail "the backup did not recover from the rollback"; }
+  sleep 5
+done
+ok "the backup is in order again $((SECONDS - started)) s after the way back"
 fingerprint two > "$scratch/before"
 file_list two documents-rebuilt > "$scratch/files-before"
 : > "$scratch/marks"
 start_writer two documents-rebuilt
-sleep 200
+sleep 130
 backup two status | tail -n 1
+for _ in $(seq 20); do
+  wal_segments two 1
+  until (($(waiting_wal two) < 2)); do sleep 0.5; done
+done
 power_off two
 last_mark="$(grep -E '^[0-9]+\|' "$scratch/marks" | tail -n 1)"
 
-say "Server three: rebuild from the copy, with the first storage gone too"
+say "Server three: rebuild up to a gap, and take over"
+archive=/data/backup/continuous/postgres/archive/main
+segment_of() { in_storage storage-one "cd $archive && find . -type f -name '$1*-*' | sort | tail -n $2 | head -n 1"; }
+in_storage storage-one "rm '$archive/$(segment_of 00000002 18)'"
+start_server three documents-gap
+expect_refusal three "a gap" "WAL is missing from segment 00000002"
+backup three restore --accept-gap
+check_marks three
+((lost > 5)) || fail "the restore up to a gap does not lack the rows after it"
+ok "--accept-gap restores up to the missing segment"
+backup three enable --take-over
+on three systemctl stop "$unit.timer" < /dev/null
+wal_segments three 3
+until (($(waiting_wal three) == 0)); do sleep 0.5; done
+abandoned="$(segment_of 00000002 1)" current="$(segment_of 00000003 2)"
+echo "abandoned timeline up to ${abandoned##*/}, current one near ${current##*/}"
+[[ "$(basename "$abandoned" | cut -c9-24)" > "$(basename "$current" | cut -c9-24)" ]] \
+  || fail "the abandoned timeline does not reach further, so what follows proves nothing"
+backup three status | tail -n 1
+in_storage storage-one "mv '$archive/$current' /data/aside"
+if backup three status > "$scratch/status" 2>&1; then fail "a segment of the current timeline is missing, and status is well"; fi
+grep "WAL is missing from segment 00000003" "$scratch/status" || { cat "$scratch/status"; fail "another message"; }
+ok "status misses a segment whose number an abandoned timeline has too"
+in_storage storage-one "mv /data/aside '$archive/$current'"
+on three systemctl start "$unit.timer" < /dev/null
+fingerprint three > "$scratch/before"
+file_list three documents-gap > "$scratch/files-before"
+: > "$scratch/marks"
+start_writer three documents-gap
+sleep 130
+power_off three
+last_mark="$(grep -E '^[0-9]+\|' "$scratch/marks" | tail -n 1)"
+
+say "Server four: rebuild from the copy, with the first storage gone too"
 docker rm --force "$id-storage-one" > /dev/null
-start_server three documents-third
-if backup three restore > "$scratch/refusal" 2>&1; then fail "a restore from a storage that is gone succeeded"; fi
+start_server four documents-copy
+if backup four restore > "$scratch/refusal" 2>&1; then fail "a restore from a storage that is gone succeeded"; fi
 ok "the first storage is gone: $(tail -n 1 "$scratch/refusal")"
 started=$SECONDS
-backup three restore --from-copy
+backup four restore --from-copy
 echo "measured: rebuild from the copy took $((SECONDS - started)) s"
-check_rebuilt three documents-third
+check_rebuilt four documents-copy
 
 say "Rehearsal passed"

@@ -27,8 +27,9 @@ CONTINUOUS_BACKUP_KEY, so the storage provider holds ciphertext only.
            --from-copy: from the second storage.
            --accept-gap: restore although WAL is missing, up to the gap.
   disable  Turns it off without a restart. What is in the storage stays there.
-  run      Copies changed files and checks the backup. Fails once the last good run is older
-           than CONTINUOUS_BACKUP_MAX_AGE_MINUTES, so the host's monitoring sees a failed unit.
+  run      Copies changed files and checks the backup, and takes a base backup when WAL is
+           missing. Fails once the last good run is older than
+           CONTINUOUS_BACKUP_MAX_AGE_MINUTES, so the host's monitoring sees a failed unit.
   base     Takes the daily base backup and compares every file.
 USAGE
 }
@@ -49,6 +50,9 @@ config="$own_dir/pgbackrest.conf"
 stanza=main
 # initdb's default. "enable" refuses another one: the search for gaps counts in this size.
 wal_segment_bytes=16777216
+# How much WAL Postgres keeps while a storage does not take it. Beyond that it is dropped,
+# because a full disk would stop the instance.
+queue_max_mib=4096
 base_max_age_hours=30
 
 mode="${1:-}"
@@ -110,6 +114,8 @@ read_env_file_value() {
   ' "$env_file"
 }
 
+# Only in a plain assignment: anywhere else, such as in a loop's list or an argument, bash goes on
+# after its failure.
 required() {
   local value
   value="$(read_env_file_value "$1")"
@@ -152,12 +158,21 @@ done
 # "<label>=<absolute directory>". A label is the place in the backup, so it stays when the
 # bucket or the directory changes.
 labels=() sources=()
-for entry in $(required CONTINUOUS_BACKUP_FILES); do
+files_setting="$(required CONTINUOUS_BACKUP_FILES)"
+for entry in $files_setting; do
   [[ "$entry" =~ ^[a-z0-9-]+=(s3:[A-Za-z0-9.-]+|/[A-Za-z0-9._/-]+)$ ]] ||
     fail "CONTINUOUS_BACKUP_FILES: \"$entry\" is not <label>=s3:<bucket> or <label>=/<directory>"
+  [[ " ${labels[*]-} " != *" ${entry%%=*} "* ]] ||
+    fail "CONTINUOUS_BACKUP_FILES: the label \"${entry%%=*}\" is there twice"
   labels+=("${entry%%=*}")
   sources+=("${entry#*=}")
 done
+if [[ " ${sources[*]}" == *" s3:"* ]]; then
+  source_endpoint="$(required DOCUMENT_OBJECT_STORE_ENDPOINT)"
+  source_region="$(required DOCUMENT_OBJECT_STORE_REGION)"
+  source_access_key="$(required AWS_ACCESS_KEY_ID)"
+  source_secret_key="$(required AWS_SECRET_ACCESS_KEY)"
+fi
 
 compose() {
   docker compose --env-file "$env_file" -f "$app_dir/docker-compose.prod.yml" "$@"
@@ -189,22 +204,26 @@ repo$repo-retention-history=0
 CONF
   done
   # Asynchronous archiving, because with one storage gone the other one still gets each segment.
-  # The queue limit: with a storage gone for long, Postgres drops WAL instead of filling the
-  # disk and stopping the instance. "status" and "run" then report the gap, also after the
-  # storage is back, until the next base backup.
+  # Both share one queue, though: when it is full, pgBackRest drops segments that neither has
+  # yet. "run" then takes a base backup in each storage that answers.
+  # With one storage gone, a segment can take minutes to the other one, and a base backup waits
+  # for its last segment: hence its longer timeout.
   cat <<CONF
 compress-type=zst
 process-max=2
 start-fast=y
 io-timeout=20
 archive-async=y
-archive-push-queue-max=4GiB
+archive-push-queue-max=${queue_max_mib}MiB
 exclude=continuous-backup/
 log-level-console=warn
 log-level-file=off
 
 [global:archive-get]
 process-max=4
+
+[global:backup]
+archive-timeout=300
 
 [$stanza]
 pg1-path=$data_dir
@@ -231,12 +250,22 @@ pgbackrest() {
   fi
 }
 
-# Looks at one storage's WAL from its newest base backup on. Sets base_stop (when that backup
-# ended), wal_last (the number of the last segment) and wal_gap (the first missing number, or
-# empty). Postgres ends a recovery at a missing segment as if nothing came after it, and
-# pgBackRest's verify does not call a gap an error, so nothing else would tell.
+# What Postgres runs for each segment. pgBackRest keeps the queue below its limit itself, but only
+# where it runs at all: after a rollback to an image without it, or with a config it cannot read,
+# the test behind it lets segments go once the queue is half a GiB over that limit.
+archive_command() {
+  echo "pgbackrest --config=$config --stanza=$stanza archive-push %p" \
+    "|| test \"\$(ls pg_wal/archive_status | grep -c \"[.]ready\$\")\" -gt $((queue_max_mib / 16 + 32))"
+}
+
+# Looks at one storage's WAL from its newest base backup on, on that backup's timeline: segments
+# of an older timeline, from before a restore, can have the same or higher numbers. Sets
+# base_stop (when that backup ended), wal_timeline, wal_last (the number of the last segment) and
+# wal_gap (the first missing number, or empty). ARCHIVED, where a server runs, is the last
+# segment it has handed over. Postgres ends a recovery at a missing segment as if nothing came
+# after it, and pgBackRest's verify does not call a gap an error, so nothing else would tell.
 inspect_wal() {
-  local repo="$1" info start name numbers
+  local repo="$1" archived="${2:-}" info start name numbers handed_over=0
   info="$(pgbackrest --repo="$repo" info)" || return 1
   start="$(awk '/wal start\/stop:/ { start = $3 } END { print start }' <<< "$info")"
   base_stop="$(awk '/timestamp start\/stop:/ { stop = $6 " " $7 } END { print stop }' <<< "$info")"
@@ -245,20 +274,43 @@ inspect_wal() {
     echo "continuous-backup: storage $repo holds no base backup that this key opens" >&2
     return 1
   fi
+  wal_timeline="${start:0:8}"
   numbers="$(pgbackrest --repo="$repo" repo-ls --recurse "archive/$stanza" |
-    { grep -oE '[0-9A-F]{24}-[0-9a-f]{40}' || true; } |
+    { grep -oE "${wal_timeline}[0-9A-F]{16}-[0-9a-f]{40}" || true; } |
     while IFS= read -r name; do
-      echo $((16#${name:8:8} * 256 + 16#${name:16:8}))
+      segment_number "$name"
     done | sort -nu)" || return 1
-  read -r wal_last wal_gap < <(awk -v next_one=$((16#${start:8:8} * 256 + 16#${start:16:8})) '
+  [[ -z "$archived" ]] || handed_over="$(segment_number "$archived")"
+  read -r wal_last wal_gap < <(awk -v next_one="$(segment_number "$start")" -v handed_over="$handed_over" '
     $1 < next_one { next }
     $1 > next_one && gap == "" { gap = next_one }
     { last = $1; next_one = $1 + 1 }
-    END { if (last == "") gap = next_one; print last + 0, gap }' <<< "$numbers")
+    END {
+      if (last == "" || (gap == "" && handed_over > last)) gap = next_one
+      print last + 0, gap
+    }' <<< "$numbers")
+  # The server is on a later timeline than the newest base backup.
+  if [[ -n "$archived" && "${archived:0:8}" != "$wal_timeline" && -z "$wal_gap" ]]; then
+    wal_gap=$((wal_last + 1))
+  fi
 }
 
+segment_number() {
+  echo $((16#${1:8:8} * 256 + 16#${1:16:8}))
+}
 segment_name() {
-  printf '%08X%08X' $(($1 / 256)) $(($1 % 256))
+  printf '%s%08X%08X' "$wal_timeline" $(($1 / 256)) $(($1 % 256))
+}
+
+# Makes missing WAL irrelevant: after a new base backup no restore needs it. Not while the
+# segment still waits in the queue.
+close_gap() {
+  local waiting
+  waiting="$(psql_value "select count(*) from pg_catalog.pg_ls_archive_statusdir()
+    where name = '$(segment_name "$wal_gap").ready'")"
+  [[ "$waiting" == 0 ]] || return 1
+  echo "storage $1: WAL is missing from segment $(segment_name "$wal_gap") on. Taking a base backup."
+  pgbackrest --repo="$1" --type=incr backup
 }
 
 # --- Files ----------------------------------------------------------------------------------
@@ -288,9 +340,7 @@ configure_rclone() {
   # Not encryption: the form in which rclone takes a password.
   obscured="$(printf '%s' "$key" | docker run --rm -i "${rclone_env[@]}" "$rclone_image" obscure -)"
   if [[ " ${sources[*]}" == *" s3:"* ]]; then
-    s3_remote SOURCE "$(required DOCUMENT_OBJECT_STORE_ENDPOINT)" \
-      "$(required DOCUMENT_OBJECT_STORE_REGION)" "$(required AWS_ACCESS_KEY_ID)" \
-      "$(required AWS_SECRET_ACCESS_KEY)"
+    s3_remote SOURCE "$source_endpoint" "$source_region" "$source_access_key" "$source_secret_key"
   fi
   for repo in "${repos[@]}"; do
     s3_remote "STORAGE$repo" "${endpoints[repo]}" "${regions[repo]}" "${access_keys[repo]}" \
@@ -370,7 +420,7 @@ forget_removed_files() {
 
 # Prints what is wrong with the backup, one line per problem, and nothing when all is well.
 find_problems() {
-  local setting waiting repo index copied age
+  local setting waiting archived repo index copied age
   setting="$(psql_value "select current_setting('archive_mode') || ' ' || current_setting('archive_command')")" || {
     echo "Postgres does not answer"
     return
@@ -379,10 +429,15 @@ find_problems() {
   waiting="$(psql_value "select count(*) from pg_catalog.pg_ls_archive_statusdir()
     where name like '%.ready' and modification < now() - interval '$max_age_minutes minutes'")"
   [[ "$waiting" == 0 ]] || echo "$waiting WAL segments have waited over $max_age_minutes minutes for a storage"
+  # Read before the storages are, so every one of them must have it.
+  archived="$(psql_value "select substring(last_archived_wal from '^[0-9A-F]{24}') from pg_catalog.pg_stat_archiver")"
   for repo in "${repos[@]}"; do
-    if ! inspect_wal "$repo"; then
+    if ! inspect_wal "$repo" "$archived"; then
       echo "storage $repo cannot be read"
       continue
+    fi
+    if [[ -n "$wal_gap" && "$mode" == run ]] && close_gap "$repo" >&2; then
+      inspect_wal "$repo" "$archived" || true
     fi
     if [[ -n "$wal_gap" ]]; then
       echo "storage $repo: WAL is missing from segment $(segment_name "$wal_gap") on; a restore ends there until the next base backup"
@@ -465,7 +520,7 @@ wait_for_postgres() {
 }
 
 enable() {
-  local index
+  local index free_mib
   compose exec -T postgres sh -c 'command -v pgbackrest' < /dev/null > /dev/null ||
     fail "the Postgres image of this instance has no pgBackRest: use the platform's catalyst-postgres image"
   if compose exec -T postgres test -e "$own_dir/restored" < /dev/null && [[ -z "$take_over" ]]; then
@@ -473,6 +528,9 @@ enable() {
   fi
   [[ "$(psql_value "select setting::bigint * case unit when 'B' then 1 else 0 end from pg_settings where name = 'wal_segment_size'")" == "$wal_segment_bytes" ]] ||
     fail "WAL segments of this server are not 16 MB"
+  free_mib="$(compose exec -T postgres df -Pm "$data_dir" < /dev/null | awk 'NR == 2 { print $4 }')"
+  ((free_mib > queue_max_mib + 1024)) ||
+    echo "Warning: $free_mib MiB are free. While a storage is gone, Postgres keeps up to $((queue_max_mib + 512)) MiB of WAL here." >&2
   for index in "${!sources[@]}"; do
     [[ "${sources[index]}" != /* || -d "${sources[index]}" ]] || fail "no directory ${sources[index]}"
   done
@@ -487,7 +545,7 @@ enable() {
     fail "a storage does not take the backup of this server with these settings; nothing was changed"
   compose exec -T postgres mv "$config.new" "$config" < /dev/null
   psql_value "alter system set archive_mode = 'on'"
-  psql_value "alter system set archive_command = 'pgbackrest --config=$config --stanza=$stanza archive-push %p'"
+  psql_value "alter system set archive_command = '$(archive_command)'"
   psql_value "alter system set archive_timeout = '60s'"
   psql_value "select pg_reload_conf()" > /dev/null
   if [[ "$(psql_value "show archive_mode")" != on ]]; then
@@ -538,7 +596,7 @@ status() {
     printf '%s\n' "$problems" >&2
     fail "the backup is not in order"
   fi
-  echo "The backup is complete and current."
+  echo "In order: every storage has all WAL since its last base backup, and recent files. Only a restore proves the content."
 }
 
 restore() {
