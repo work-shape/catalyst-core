@@ -174,7 +174,7 @@ export CATALYST_API_KEY='the-one-time-value-from-api-access'
 catalyst config diff --instance production
 ```
 
-Create the key for automation once, as a superadmin, under **Settings > Instance > API access**:
+Create the key for automation once, as a superadmin, under **Settings > All workspaces > API access**:
 
 1. Create a service principal such as `Catalyst CLI` with `config_assets.read` and `config_assets.release`.
 2. Create a key restricted to `config_assets:read` and `config_assets:release`. A push is a release only with both: the right on the principal and the release scope on the key. Under a key with `config_assets:write` instead, the same principal syncs as any writer does, within its rights and the editing limits.

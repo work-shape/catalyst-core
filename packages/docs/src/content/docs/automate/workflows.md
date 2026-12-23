@@ -64,7 +64,7 @@ A start can carry a run key, such as `2026-09/1402`: a repeat of the start with 
 
 ## Who may do what
 
-An administrator gives these rights under **Settings > Instance > Access** ("Einstellungen › Instanz › Zugriff"), for one Workflow:
+An administrator gives these rights under **Settings > All workspaces > Access** ("Einstellungen › Alle Arbeitsbereiche › Zugriff"), for one Workflow:
 
 | Right             | What the Access page says                                                                                            |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------- |

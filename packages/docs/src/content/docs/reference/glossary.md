@@ -41,7 +41,7 @@ Version-controlled configuration deployed with the client assembly app. It sets 
 
 ## Module
 
-One optional feature of the product with one switch in release config, `modules.<name>.enabled`, such as `apps`, `workflows` or `connections`. The interface lists them under **Settings > Instance > Modules** (German: **Module**). See [Modules](/configure/modules/).
+One optional feature of the product with one switch in release config, `modules.<name>.enabled`, such as `apps`, `workflows` or `connections`. The interface lists them under **Settings > All workspaces > Modules** (German: **Module**). See [Modules](/configure/modules/).
 
 ## Workspace
 
