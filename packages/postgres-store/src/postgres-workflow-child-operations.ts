@@ -1,6 +1,6 @@
 import { countWorkflowFailures } from "./postgres-workflow-failure-counts";
 import { and, asc, eq, sql } from "drizzle-orm";
-import type { WorkflowRunsStore } from "@work-shape/catalyst-core";
+import type { WorkflowRunId, WorkflowRunsStore } from "@work-shape/catalyst-core";
 import type { StoreOperations } from "./bind-operations";
 import { operationRuns } from "./schema/operationRuns";
 import { workflowRuns, workflowStepRuns } from "./schema/workflowRuns";
@@ -90,6 +90,64 @@ export const childWorkflowRunOperations = {
       failedDescendantCount: counts.get(row.id) ?? 0
     }));
   },
+  async listHeldRuns(db, ref) {
+    const rows = await db.execute<{
+      id: WorkflowRunId;
+      workflow: string;
+      revision: string;
+      starter_run_id: WorkflowRunId | null;
+      starter_app_name: string | null;
+      starter_app_revision_id: string | null;
+      outer_parent: WorkflowRunId | null;
+    }>(sql`
+      with recursive held(id) as (
+        select ${ref.id}::text
+        union
+        select next.id
+        from held
+        cross join lateral (
+          select child.id
+          from ${workflowRuns} as child
+          where child.client_instance_id = ${ref.clientInstanceId} and child.parent_run_id = held.id
+          union all
+          select step.linked_run_id
+          from ${workflowStepRuns} as step
+          where step.run_id = held.id and step.linked_run_id is not null
+          union all
+          select earlier.id
+          from ${workflowRuns} as run
+          cross join lateral (
+            values (run.continuation->>'previousRunId'), (run.rerun_of->>'runId')
+          ) as earlier(id)
+          where run.client_instance_id = ${ref.clientInstanceId}
+            and run.id = held.id
+            and earlier.id is not null
+        ) as next
+      )
+      select min(run.id) as id, run.workflow, run.definition_revision_id as revision,
+        run.starter_run_id, run.starter_app_name, run.starter_app_revision_id,
+        case when parent.id is null then run.parent_run_id end as outer_parent
+      from held
+      join ${workflowRuns} as run
+        on run.client_instance_id = ${ref.clientInstanceId} and run.id = held.id
+      left join held as parent on parent.id = run.parent_run_id
+      group by 2, 3, 4, 5, 6, 7`);
+    return [...rows].map((row) => ({
+      id: row.id,
+      workflow: row.workflow,
+      definitionRevisionId: row.revision,
+      ...(row.starter_run_id === null ? {} : { starterRunId: row.starter_run_id }),
+      ...(row.starter_app_revision_id === null
+        ? {}
+        : {
+            starterApp: {
+              name: row.starter_app_name ?? undefined,
+              revisionId: row.starter_app_revision_id
+            }
+          }),
+      ...(row.outer_parent === null ? {} : { parentRunId: row.outer_parent })
+    }));
+  },
   async readRunOutput(db, ref) {
     const [row] = await db
       .select({ output: workflowRuns.output })
@@ -150,6 +208,7 @@ export const childWorkflowRunOperations = {
     | "findRunByOperation"
     | "findChildRun"
     | "listChildRuns"
+    | "listHeldRuns"
     | "readRunOutput"
     | "markChildWaiting"
     | "markApprovalWaiting"

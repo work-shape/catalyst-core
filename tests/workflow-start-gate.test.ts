@@ -155,7 +155,15 @@ function deps(credential: boolean) {
     workflowRuns: {
       ...unusedWorkflowRunsStore,
       readRun: ({ id }) => Promise.resolve(runs.get(id)?.[0]),
-      readRunDefinition: ({ id }) => Promise.resolve(runs.get(id)?.[1])
+      readRunDefinition: ({ id }) => Promise.resolve(runs.get(id)?.[1]),
+      // A run alone and the runs it re-runs: child, linked and earlier runs are held in
+      // workflow-credential-publication-starts.test.ts, on Postgres.
+      listHeldRuns: ({ id }) => {
+        const held: WorkflowRun[] = [];
+        for (let next = runs.get(id)?.[0]; next; next = runs.get(next.rerunOf?.runId ?? "")?.[0])
+          held.push(next);
+        return Promise.resolve(held);
+      }
     }
   };
   const stores = new Proxy(unusedPlatformStores, {

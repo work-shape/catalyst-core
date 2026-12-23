@@ -26,7 +26,7 @@ import type { RunOrigin } from "./scheduled-start";
 import { assertRunLinkIsAcyclic } from "./child-run-links";
 import { workflowResource } from "./workflow-resource";
 import { childDefinition } from "./child-definition";
-import { workflowRunLinkRefusal } from "./outside-reach";
+import { workflowRunLinkRefusal, type AppReachReader } from "./outside-reach";
 
 /** A start must record its durable run promptly; overdue Operation Runs can be recovered. */
 const WORKFLOW_START_OPERATION_TIMEOUT_MS = 30_000;
@@ -73,6 +73,7 @@ export function createWorkflowStartSource(options: {
   now(): Date;
   start(input: StartWorkflowRunInput, mode: WorkflowRun["mode"]): Promise<WorkflowRun>;
   prepare: PrepareStart;
+  appReach?: AppReachReader;
   open(
     tx: PlatformStores,
     prepared: PreparedStart,
@@ -259,7 +260,9 @@ export function createWorkflowStartSource(options: {
           if (run && run.parentStepRunId !== step.id) {
             const refused = await workflowRunLinkRefusal(parent, run, {
               clientInstanceId,
-              workflowRuns: tx.workflowRuns
+              stores: tx,
+              definitions,
+              appReach: options.appReach
             });
             if (refused) throw refused;
             await assertRunLinkIsAcyclic(tx.workflowRuns, parent, run);

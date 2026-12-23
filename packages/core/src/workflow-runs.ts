@@ -247,6 +247,12 @@ export type WorkflowPendingContinuation = {
   before?: string;
 };
 
+/** A run whose data another holds. `parentRunId` only where the other holds none of the parent's. */
+export type WorkflowHeldRun = Pick<
+  WorkflowRun,
+  "id" | "workflow" | "definitionRevisionId" | "starterRunId" | "starterApp" | "parentRunId"
+>;
+
 export type NewWorkflowRun = Pick<
   WorkflowRun,
   | "id"
@@ -501,6 +507,12 @@ export interface WorkflowRunsStore {
   }): Promise<WorkflowRunView | undefined>;
   findChildRun(ref: WorkflowStepRunRef): Promise<WorkflowRunView | undefined>;
   listChildRuns(ref: WorkflowRunRef): Promise<WorkflowRunView[]>;
+  /**
+   * The runs whose data a run may hold, itself among them: its child runs and those its keyed
+   * steps linked to, the history before it and the run it re-runs, and theirs in turn. One run
+   * stands for all of the same revision and starter.
+   */
+  listHeldRuns(ref: WorkflowRunRef): Promise<WorkflowHeldRun[]>;
   readRunOutput(ref: WorkflowRunRef): Promise<{ value: JsonValue } | undefined>;
   markChildWaiting(
     ref: WorkflowStepRunRef & { operationRunId?: OperationRunId; call?: WorkflowStepRunCall }
