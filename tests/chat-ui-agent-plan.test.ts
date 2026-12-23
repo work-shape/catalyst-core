@@ -7,6 +7,7 @@ import { useChatRuntime } from "@assistant-ui/react-ai-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentRunProjection, Message } from "@work-shape/catalyst-api-client";
 import {
+  createAssistantFinalMetadata,
   createAssistantToolCallsMetadata,
   createToolResultMetadata,
   UPDATE_PLAN_TOOL_NAME
@@ -303,6 +304,73 @@ describe("a run its person steered", () => {
     expect(
       [...host.querySelectorAll("[data-plan-step]")].map((row) => row.textContent?.includes("New"))
     ).toEqual([false, true, false, false]);
+  });
+
+  it("keeps the plan where the run was stopped before anything followed the steer", async () => {
+    const steered: ProjectionPart[] = [
+      called("call_plan_1", UPDATE_PLAN_TOOL_NAME, firstPlan),
+      called("call_plan_2", UPDATE_PLAN_TOOL_NAME, lastPlan),
+      { type: "user_message", messageId: "msg_steer", text: "Leave out the third offer." }
+    ];
+    await show({ activeRun: run("cancelled", steered) });
+
+    // The empty last piece gets no row, so the piece before it draws the plan and says the end.
+    expect(host.querySelectorAll('[data-testid="agent-plan"]')).toHaveLength(1);
+    expect(stepStates()).toEqual(["done", "stopped", "open", "open"]);
+  });
+});
+
+describe("a stopped run whose steps were all done", () => {
+  it("still does not read as done after the next message, when only its stored end is left", async () => {
+    const base = { conversationId: "conv_plan", clientInstanceId: "client_test" } as const;
+    const toolCall = {
+      toolCallId: "call_plan",
+      toolName: UPDATE_PLAN_TOOL_NAME,
+      input: { steps: ["a", "b", "c"].map((id) => step(id, "completed")) }
+    };
+    const messages: Message[] = [
+      {
+        ...base,
+        id: "msg_calls",
+        role: "assistant",
+        text: "",
+        createdAt: "2026-12-23T09:00:01.000Z",
+        metadata: createAssistantToolCallsMetadata({ runId, toolCalls: [toolCall] })
+      },
+      {
+        ...base,
+        id: "msg_result",
+        role: "tool",
+        text: "{}",
+        createdAt: "2026-12-23T09:00:02.000Z",
+        metadata: createToolResultMetadata({
+          runId,
+          toolCall,
+          result: { status: "success", output: { steps: 3 } },
+          modelOutput: { text: "{}" }
+        })
+      },
+      {
+        ...base,
+        id: "msg_final",
+        role: "assistant",
+        text: "I had started the summary.",
+        createdAt: "2026-12-23T09:00:03.000Z",
+        metadata: createAssistantFinalMetadata({ runId, finishStatus: "cancelled" })
+      },
+      {
+        ...base,
+        id: "msg_next",
+        role: "user",
+        text: "Thanks.",
+        createdAt: "2026-12-23T09:01:00.000Z",
+        metadata: {}
+      }
+    ];
+    await show({ messages });
+
+    expect(plan()?.textContent).toContain("Plan · 3 of 3 done");
+    expect(host.textContent).not.toContain("Plan done");
   });
 });
 

@@ -1,5 +1,5 @@
 import type { AgentRunProjection, Message } from "@work-shape/catalyst-api-client";
-import { readAssistantModelFallback } from "@work-shape/catalyst-core";
+import { readAssistantFinalMetadata, readAssistantModelFallback } from "@work-shape/catalyst-core";
 import type { UIMessage } from "ai";
 import { readToolDisplayPayloadFromToolResult } from "../../shared/domain-ui-widgets";
 import {
@@ -36,8 +36,11 @@ import {
   appendWorkspacePromotedSurfacesPart,
   waitsForPerson,
   splitProjectionAtSteers,
+  planPieceOf,
+  runEndOf,
   statedPlanInputs,
   withOnePlan,
+  withPlanDrawnOnce,
   toActiveRunUiMessages,
   toProjectionUiMessageParts,
   toSteeredUiMessage,
@@ -127,7 +130,7 @@ export function toUiMessages(
     !activeRunMessage || leftNothingToShow(activeRun, activeRunMessage)
       ? activeRunMessages.slice(0, -1)
       : activeRunMessages;
-  return withPrivatePartsApart(runsApart(projectedMessages, shownActiveRun));
+  return withPlanDrawnOnce(withPrivatePartsApart(runsApart(projectedMessages, shownActiveRun)));
 }
 
 /**
@@ -455,23 +458,21 @@ function toCombinedAssistantRunUiMessage(
       }
     );
   const parts = messages.flatMap(partsOf);
-  // A steered run shows one plan, in its last piece, which goes on from the plan before it.
-  const firstOfPiece = group.messages.findIndex((message) => inSegment.has(message.id));
-  const plansBefore = statedPlanInputs(group.messages.slice(0, firstOfPiece).flatMap(partsOf));
-  const plan: AssistantUiMessageCustomMetadata | undefined = !isFinal
-    ? statedPlanInputs(parts).length > 0 || plansBefore.length > 0
-      ? { planElsewhere: true }
-      : undefined
-    : plansBefore.length > 0
-      ? { planBefore: { first: plansBefore[0], last: plansBefore.at(-1) } }
-      : undefined;
   const runMetadata = isFinal
     ? createPersistedUiMessageMetadata(group.finalMessage, group.messages, group.runId)
     : undefined;
+  // A steered run shows one plan, in the last piece the thread shows (`withPlanDrawnOnce`).
+  const firstOfPiece = group.messages.findIndex((message) => inSegment.has(message.id));
+  const plansBefore = statedPlanInputs(group.messages.slice(0, firstOfPiece).flatMap(partsOf));
+  const planPiece =
+    group.segmentsByLastId.size > 1 &&
+    (plansBefore.length > 0 || statedPlanInputs(parts).length > 0)
+      ? planPieceOf({ id: group.runId, end: finalRunEnd(group.finalMessage) }, plansBefore)
+      : undefined;
   const metadata =
-    plan === undefined
+    planPiece === undefined
       ? runMetadata
-      : { ...runMetadata, custom: { ...runMetadata?.custom, ...plan } };
+      : { ...runMetadata, custom: { ...runMetadata?.custom, planPiece } };
   return {
     id: last.id,
     role: "assistant",
@@ -543,7 +544,8 @@ function toCompletedRunProjectionUiMessages(
                 parts: toProjectionUiMessageParts(segment.projection)
               };
         return { message, inPrivatePart: segment.inPrivatePart === true };
-      })
+      }),
+      { id: projection.runId, end: runEndOf(projection.status) }
     ),
     partId === undefined ? undefined : shownPrivatePart(privateParts, partId)
   );
@@ -599,6 +601,8 @@ function toCompletedRunProjectionUiMessage(
   const metadata = {
     custom: {
       ...persistedMetadata?.custom,
+      // The projection knows a failed run too, which the final message does not say.
+      ...(runEndOf(projection.status) ? { runEnd: runEndOf(projection.status) } : {}),
       ...(projection.durationMs !== undefined ? { runDurationMs: projection.durationMs } : {})
     }
   } satisfies AssistantUiMessageMetadata;
@@ -771,14 +775,24 @@ function createPersistedUiMessageMetadata(
   const contextCompacted = runMessages.some(readCompatibleAssistantContextCompacted);
   const modelFallback =
     message.role === "assistant" ? readAssistantModelFallback(message.metadata) : undefined;
-  return completedRunId || contextCompacted || modelFallback
+  const runEnd = finalRunEnd(message);
+  return completedRunId || contextCompacted || modelFallback || runEnd
     ? {
         custom: {
           ...(completedRunId ? { completedRunId } : {}),
+          ...(runEnd ? { runEnd } : {}),
           ...(contextCompacted ? { contextCompacted: true } : {}),
           ...(modelFallback ? { modelFallback } : {})
         }
       }
+    : undefined;
+}
+
+/** A stored run its person stopped says so in its final message. */
+function finalRunEnd(message: Message): "cancelled" | undefined {
+  return message.role === "assistant" &&
+    readAssistantFinalMetadata(message.metadata)?.finishStatus === "cancelled"
+    ? "cancelled"
     : undefined;
 }
 

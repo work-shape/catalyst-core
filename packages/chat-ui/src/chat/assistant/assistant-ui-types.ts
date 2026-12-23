@@ -11,17 +11,30 @@ export interface AssistantUiActiveRun {
   projection: AgentRunProjection;
 }
 
+/** How a run ended without finishing: its person stopped it, or it failed. */
+export type RunEnd = "cancelled" | "failed";
+
 export interface AssistantUiMessageCustomMetadata {
   source?: "active-run";
   activeRunCompleted?: boolean;
-  /** The live run ended without an answer: stopped, or failed. Its plan shows which (agentPlan). */
-  activeRunEnd?: "cancelled" | "failed";
   /**
-   * An earlier piece of a run its person steered: the run's plan stands in its last piece alone.
+   * The run ended without finishing: stopped, or failed. Read from the live run, from a stored
+   * run's projection or from its final message, so a later message does not turn it into a
+   * finished run. Its plan shows which, and never reads as done (agentPlan).
    */
+  runEnd?: RunEnd;
+  /**
+   * A piece of a run that is shown in pieces and stated a plan: the run, the inputs of the first
+   * and the last plan stated before this piece, and how the run ended. The thread draws the
+   * plan once, in the last piece it shows (`withPlanDrawnOnce`).
+   */
+  planPiece?: {
+    run: string;
+    before?: { first: unknown; last: unknown };
+    end?: RunEnd;
+  };
+  /** A piece of such a run that is not the last one shown: it draws no plan. */
   planElsewhere?: true;
-  /** The inputs of the first and the last plan the run stated before this, its last piece. */
-  planBefore?: { first: unknown; last: unknown };
   completedRunId?: string;
   runDurationMs?: number;
   contextCompacted?: boolean;
