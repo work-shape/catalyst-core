@@ -477,7 +477,8 @@ export const draftAttachmentUploadResponseSchema = z.object({
   attachments: z.array(draftAttachmentSchema),
   outcome: z.enum(ATTACHMENT_CREATE_OUTCOMES).optional(),
   /**
-   * @deprecated Only older servers returned this. A draft stays private until sent.
+   * In a chat of a project, where an upload of bytes this chat already sent landed in the
+   * project's folder. A new draft stays private and lands when its message is accepted.
    */
   projectFile: projectFileChangeSchema.optional()
 });

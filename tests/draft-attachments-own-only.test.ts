@@ -324,3 +324,120 @@ describe("device uploads in a shared project chat", () => {
     expect(await f.paths()).toEqual(["one.txt", "two.txt"]);
   });
 });
+
+/**
+ * The document capability finds an earlier attachment of the same bytes in the chat, and brings
+ * back a removed draft, before it stores a new one. The platform handler never does: this
+ * mimics it, so the routes meet the attachments a person meets with that capability.
+ */
+function withChecksumDedup(f: Awaited<ReturnType<typeof projectChat>>) {
+  const files = f.app.stores.files;
+  const create = files.createConversationAttachment.bind(files);
+  return vi.spyOn(files, "createConversationAttachment").mockImplementation(async (input) => {
+    const existing = await files.findConversationAttachmentByChecksum({
+      clientInstanceId: input.clientInstanceId,
+      conversationId: input.conversationId,
+      checksum: input.checksum
+    });
+    if (existing?.messageId !== undefined || (existing && existing.status !== "deleted")) {
+      return required(existing);
+    }
+    if (existing) {
+      return files.reactivateDraftAttachment({
+        clientInstanceId: input.clientInstanceId,
+        conversationId: input.conversationId,
+        attachmentId: existing.id,
+        status: "ready"
+      });
+    }
+    return create(input);
+  });
+}
+
+describe("device uploads in a project chat that deduplicates by content", () => {
+  it("lands bytes already sent in the chat again when the folder lost them", async () => {
+    const f = await projectChat();
+    const dedup = withChecksumDedup(f);
+    try {
+      await f.complete();
+      const first = await f.upload("plan.txt", "same bytes");
+      const sent = await f.send();
+      expect(sent.statusCode, sent.body).toBe(200);
+      await f.complete(sent.json<{ runId: string }>().runId, 1);
+      expect(await f.paths()).toEqual(["plan.txt"]);
+      const deleted = await f.app.call(
+        "projects.files.delete",
+        { params: { projectId: f.projectId }, payload: { path: "plan.txt" } },
+        "author"
+      );
+      expect(deleted.statusCode, deleted.body).toBe(200);
+      expect(await f.paths()).toEqual([]);
+      const again = await f.upload("plan.txt", "same bytes");
+      expect(again.id).toBe(first.id);
+      expect(await f.paths()).toEqual(["plan.txt"]);
+    } finally {
+      dedup.mockRestore();
+    }
+  });
+
+  it("copies nothing to the root when a removed device draft comes back from a subfolder", async () => {
+    const f = await projectChat();
+    const dedup = withChecksumDedup(f);
+    try {
+      await f.complete();
+      const draft = await f.upload("kept.txt", "same");
+      const removed = await f.app.call(
+        "conversations.draft_attachments.delete",
+        { params: { ...f.params, attachmentId: draft.id } },
+        "author"
+      );
+      expect(removed.statusCode, removed.body).toBe(200);
+      const body = createMultipartFilePayload({
+        fieldName: "file",
+        filename: "kept.txt",
+        contentType: "text/plain",
+        content: "same"
+      });
+      const saved = await f.app.call("projects.files.upload", {
+        params: { projectId: f.projectId },
+        query: { path: "folder/kept.txt" },
+        headers: { ...body.headers, "x-dev-user-id": "author" },
+        payload: body.payload
+      });
+      expect(saved.statusCode, saved.body).toBe(200);
+      const added = await f.app.call(
+        "conversations.draft_attachments.add_from_project",
+        { params: f.params, payload: { projectId: f.projectId, path: "folder/kept.txt" } },
+        "author"
+      );
+      expect(added.statusCode, added.body).toBe(200);
+      expect(added.json<{ attachment: { id: string } }>().attachment.id).toBe(draft.id);
+      const result = await f.send();
+      expect(result.statusCode, result.body).toBe(200);
+      expect(await f.paths()).toEqual(["folder/kept.txt"]);
+    } finally {
+      dedup.mockRestore();
+    }
+  });
+
+  it("lands a removed device draft attached again from the device", async () => {
+    const f = await projectChat();
+    const dedup = withChecksumDedup(f);
+    try {
+      await f.complete();
+      const draft = await f.upload("again.txt", "same");
+      const removed = await f.app.call(
+        "conversations.draft_attachments.delete",
+        { params: { ...f.params, attachmentId: draft.id } },
+        "author"
+      );
+      expect(removed.statusCode, removed.body).toBe(200);
+      expect((await f.upload("again.txt", "same")).id).toBe(draft.id);
+      const result = await f.send();
+      expect(result.statusCode, result.body).toBe(200);
+      expect(await f.paths()).toEqual(["again.txt"]);
+    } finally {
+      dedup.mockRestore();
+    }
+  });
+});
