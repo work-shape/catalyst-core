@@ -950,3 +950,108 @@ describe("a run an operation step started, after its start call is gone", () => 
     ).toEqual([]);
   }, 60_000);
 });
+
+describe("a re-run of a Workflow a credential published", () => {
+  /** What a key publishes: a person starts it too, and it keeps its input. */
+  const keeper = {
+    ...KEEPER,
+    steps: KEEPER.steps.map((step) =>
+      step.id === "start" ? { ...step, triggers: [{ kind: "manual" }] } : step
+    )
+  };
+  const CLIENTS_INPUT = { clients: [{ id: "client-1" }] };
+
+  const start = async (t: WorkflowFixture, workflow: string, input: JsonValue) => {
+    const started = await t.call(t.root.id, "workflows.start", {
+      params: { workflow },
+      payload: { input }
+    });
+    ok(started);
+    const run = await t.finish(runSchema.parse(started.json()).id);
+    expect(run.status, JSON.stringify(run.error)).toBe("done");
+    return run.id;
+  };
+
+  const rerun = (t: WorkflowFixture, runId: string) =>
+    t.call(t.root.id, "workflows.rerun", { params: { runId }, payload: { fromStep: "result" } });
+
+  const expectRerunRefused = (response: { statusCode: number; body: string; json(): unknown }) => {
+    expect(response.statusCode, response.body).toBe(409);
+    expect(errorSchema.parse(response.json()).error.details).toEqual({
+      reason: "reach_person_only",
+      workflow: "keep-clients"
+    });
+    expect(response.body).toContain("so it is not re-run");
+    expect(response.body).not.toContain("crm");
+    expect(response.body).not.toContain("hr");
+  };
+
+  it("asks the run that started the original, as the original's start did", async () => {
+    const { t, key } = await ready();
+    await expose(t, "crm", true);
+    await published(t, keeper, key);
+    const base = reader("read-then-start", "crm", [{ kind: "manual" }]);
+    await published(t, {
+      ...base,
+      steps: [
+        ...z.array(z.json()).parse(base.steps).slice(0, 2),
+        {
+          id: "go",
+          name: "Start keep-clients",
+          type: "operation",
+          operation: "workflow.keep-clients.start",
+          input: { clients: ref("clients", "clients") }
+        },
+        { id: "result", name: "Result", type: "output", input: {} }
+      ]
+    });
+    await start(t, "read-then-start", {});
+    const [original] = await t.stores.workflowRuns.listRuns({
+      clientInstanceId,
+      workflow: "keep-clients"
+    });
+    if (!original) throw new Error("The operation step started no run");
+    expect((await t.finish(original.id)).status).toBe("done");
+    // The run that started it reads crm, open to outside clients: a person re-runs it.
+    const first = await rerun(t, original.id);
+    ok(first);
+    const again = await t.finish(runSchema.parse(first.json()).id);
+    expect(again.status, JSON.stringify(again.error)).toBe("done");
+
+    // crm's admin takes outside back: neither the original nor its re-run is re-run.
+    await expose(t, "crm", false);
+    expectRerunRefused(await rerun(t, original.id));
+    expectRerunRefused(await rerun(t, again.id));
+    // A person's own start hands on nothing but what the person gives.
+    await start(t, "keep-clients", CLIENTS_INPUT);
+
+    // A person publishes the revision: it is the person's now, and it is re-run.
+    await published(t, keeper);
+    ok(await rerun(t, original.id));
+  });
+
+  it("refuses the data of a run of an earlier revision that read a closed Connection", async () => {
+    const { t, key } = await ready();
+    await expose(t, "hr", false);
+    // A person's revision reads hr, kept from outside clients; the key's keeps only the input.
+    const { result, start: trigger } = Object.fromEntries(
+      keeper.steps.map((step) => [step.id, step])
+    );
+    await published(t, {
+      ...keeper,
+      steps: [
+        trigger,
+        ...z
+          .array(z.json())
+          .parse(reader("any", "hr", []).steps)
+          .slice(1, 2),
+        result
+      ]
+    });
+    const original = await start(t, "keep-clients", CLIENTS_INPUT);
+    await published(t, keeper, key);
+    expectRerunRefused(await rerun(t, original));
+    // A run of the key's own revision is re-run.
+    ok(await rerun(t, await start(t, "keep-clients", CLIENTS_INPUT)));
+  });
+});

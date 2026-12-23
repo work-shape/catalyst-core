@@ -346,7 +346,10 @@ export function createRunOpening(options: {
           ? { kind: "run", runId: starterRunId, ...test }
           : { kind: "person", ...test };
     }
-    const prepared = await options.prepareStart(revision, input.input, starter);
+    const prepared = await options.prepareStart(revision, input.input, {
+      ...starter,
+      ...(input.rerunOf ? { rerunOf: input.rerunOf.runId } : {})
+    });
     const scripts = await codeStepIssues(revision, options.stepFiles);
     if (scripts.length > 0) throw workflowStepFilesRefusal(revision.manifest.id, scripts);
     const { startedBy } = input;
