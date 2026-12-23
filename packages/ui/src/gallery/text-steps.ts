@@ -3,6 +3,18 @@ export interface StepsGalleryText {
   stepsDescribed: string;
   stepsStates: string;
   stepsNarrow: string;
+  stepsCompact: string;
+  stepsCompactStopped: string;
+  stepsPlanLabel: string;
+  stepPlanRead: string;
+  stepPlanTable: string;
+  stepPlanCompare: string;
+  stepPlanAsk: string;
+  stepPlanProject: string;
+  stepPlanWrite: string;
+  stepPlanStoppedNote: string;
+  stepPlanFailedNote: string;
+  stepBadgeSkipped: string;
   stepsListLabel: string;
   stepsInnerLabel: string;
   stepKindStart: string;
@@ -47,6 +59,18 @@ export const stepsGalleryText: Record<"en" | "de", StepsGalleryText> = {
     stepsDescribed: "Described: numbers, a nested list with letters, badges",
     stepsStates: "With states: every state, a body that unfolds, a failed step open",
     stepsNarrow: "In a narrow column",
+    stepsCompact: "Compact: a plan among running text, the running step as a still dot",
+    stepsCompactStopped: "Compact: waiting, stopped and failed",
+    stepsPlanLabel: "Plan",
+    stepPlanRead: "Read the offers from the project folder",
+    stepPlanTable: "Put prices and terms into a table",
+    stepPlanCompare: "Compare the scope of service and the response times",
+    stepPlanAsk: "Ask the second supplier about the open points",
+    stepPlanProject: "Project the costs over five years",
+    stepPlanWrite: "Write the recommendation for the management",
+    stepPlanStoppedNote: "Stopped by you",
+    stepPlanFailedNote: "Failed",
+    stepBadgeSkipped: "Skipped",
     stepsListLabel: "What it does",
     stepsInnerLabel: "For each customer",
     stepKindStart: "Starts",
@@ -90,6 +114,18 @@ export const stepsGalleryText: Record<"en" | "de", StepsGalleryText> = {
     stepsDescribed: "Beschrieben: Nummern, eine eingerückte Liste mit Buchstaben, Badges",
     stepsStates: "Mit Zuständen: jeder Zustand, ein aufklappbarer Inhalt, ein offener Fehler",
     stepsNarrow: "In einer schmalen Spalte",
+    stepsCompact: "Kompakt: ein Plan im Fließtext, der laufende Schritt als ruhender Punkt",
+    stepsCompactStopped: "Kompakt: wartet, angehalten und fehlgeschlagen",
+    stepsPlanLabel: "Plan",
+    stepPlanRead: "Angebote aus dem Projektordner lesen",
+    stepPlanTable: "Preise und Laufzeiten in eine Tabelle übertragen",
+    stepPlanCompare: "Leistungsumfang und Reaktionszeiten vergleichen",
+    stepPlanAsk: "Offene Punkte beim zweiten Anbieter nachfragen",
+    stepPlanProject: "Kosten über fünf Jahre hochrechnen",
+    stepPlanWrite: "Empfehlung für die Geschäftsleitung schreiben",
+    stepPlanStoppedNote: "Von dir angehalten",
+    stepPlanFailedNote: "Fehlgeschlagen",
+    stepBadgeSkipped: "Übersprungen",
     stepsListLabel: "Was er tut",
     stepsInnerLabel: "Für jeden Kunden",
     stepKindStart: "Startet",

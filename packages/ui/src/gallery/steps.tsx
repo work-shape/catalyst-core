@@ -161,6 +161,43 @@ function StateSteps({ text }: { text: GalleryText }) {
   );
 }
 
+/** A plan among running text: small markers, body text, the running step as a still dot. */
+function CompactSteps({ text }: { text: GalleryText }) {
+  return (
+    <Steps size="compact" label={text.stepsPlanLabel} data-gallery-sample="steps-compact">
+      <Step state="done" muted title={text.stepPlanRead} />
+      <Step state="done" muted title={text.stepPlanTable} />
+      <Step
+        state="skipped"
+        title={text.stepPlanAsk}
+        badge={<Badge size="sm">{text.stepBadgeSkipped}</Badge>}
+      />
+      <Step
+        still
+        state="running"
+        tone="accent"
+        title={text.stepPlanProject}
+        badge={<Badge size="sm">{text.stepBadgeNew}</Badge>}
+      />
+      <Step state="queued" muted={false} title={text.stepPlanCompare} />
+      <Step state="queued" muted={false} title={text.stepPlanWrite} />
+    </Steps>
+  );
+}
+
+/** The ends of a compact list that did not finish, and the step it waits on. */
+function CompactEndedSteps({ text }: { text: GalleryText }) {
+  return (
+    <Steps size="compact" label={text.stepsPlanLabel} data-gallery-sample="steps-compact-ended">
+      <Step state="done" muted title={text.stepPlanRead} />
+      <Step state="waiting" title={text.stepPlanAsk} />
+      <Step state="stopped" title={text.stepPlanCompare} note={text.stepPlanStoppedNote} />
+      <Step state="failed" title={text.stepPlanProject} note={text.stepPlanFailedNote} />
+      <Step state="queued" muted={false} title={text.stepPlanWrite} />
+    </Steps>
+  );
+}
+
 export const stepsGalleryEntry: GalleryEntry = {
   name: "Steps",
   components: ["Steps", "Step"],
@@ -179,6 +216,16 @@ export const stepsGalleryEntry: GalleryEntry = {
       <Samples label={text.stepsNarrow}>
         <div className="w-full max-w-80 min-w-0">
           <DescribedSteps text={text} />
+        </div>
+      </Samples>
+      <Samples label={text.stepsCompact}>
+        <div className="w-full max-w-xl min-w-0">
+          <CompactSteps text={text} />
+        </div>
+      </Samples>
+      <Samples label={text.stepsCompactStopped}>
+        <div className="w-full max-w-80 min-w-0">
+          <CompactEndedSteps text={text} />
         </div>
       </Samples>
     </>
