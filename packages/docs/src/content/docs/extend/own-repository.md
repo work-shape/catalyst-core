@@ -473,7 +473,7 @@ completedOutput(await client.assets.put({
 }));
 ```
 
-Reload, start a new chat with **Assistant** and send `/tool orders.statuses {}`. Look for `open` and `done` in the reply. The deterministic provider accepts `/tool <tool.name> <json>`. In a [Workflow](/automate/workflow-file/) it answers an agent step with fixed values that fit the step's `outputSchema`, so a run gets to its end without a model key. A field of type `dataset` needs a real model. Edit the agent in **Studio** (`/build/agents`).
+Reload, start a new chat with **Assistant** and send `/tool orders.statuses {}`. Look for `open` and `done` in the reply. The deterministic provider accepts `/tool <tool.name> <json>`. In a [Workflow](/automate/workflow-file/) it answers an agent step with fixed values that fit the step's `outputSchema`, so a run gets to its end without a model key. It takes the first value of an `enum`, so a step that may answer `["approve", "reject"]` always approves: never let it decide about real records. A field of type `dataset` needs a real model. Edit the agent in **Studio** (`/build/agents`).
 
 ## Serve the build
 
