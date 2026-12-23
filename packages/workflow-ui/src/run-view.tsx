@@ -160,6 +160,7 @@ export function RunView({
       {run === undefined ? null : (
         <RunNotices
           run={run}
+          now={now}
           awaited={awaitedApproval([...(stepRuns ?? []), ...(read.entryLoops ?? [])])}
           silentFor={
             read.silentSince === undefined
@@ -249,6 +250,7 @@ export function RunView({
  */
 function RunNotices({
   run,
+  now,
   awaited,
   silentFor,
   showFailure,
@@ -259,6 +261,7 @@ function RunNotices({
   rerunOf
 }: {
   run: WorkflowRunView;
+  now: Date;
   /** The decision a waiting run waits for: whose, and since when. */
   awaited: WorkflowApprovalWaitView | undefined;
   silentFor: number | undefined;
@@ -287,7 +290,7 @@ function RunNotices({
         : run.status === "waiting"
           ? awaited === undefined
             ? t("workflows.run.waitingLine")
-            : `${waitingWords(awaited, { t, locale })} ${t("workflows.approval.where")}`
+            : `${waitingWords(awaited, now, { t, locale })}. ${t("workflows.approval.where")}`
           : run.status === "cancelled" && run.finishedAt !== undefined
             ? t("workflows.run.cancelledLine", { time: formatTime(run.finishedAt, locale) })
             : undefined;

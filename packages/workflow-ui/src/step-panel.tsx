@@ -547,7 +547,7 @@ function StepRunDetails({
       </KeyValueList>
       {stepRun.status === "waiting" && stepRun.approval !== undefined ? (
         <p data-step-waits="">
-          {waitingWords(stepRun.approval, translation)} {t("workflows.approval.where")}
+          {waitingWords(stepRun.approval, run.now, translation)}. {t("workflows.approval.where")}
         </p>
       ) : null}
       {stepRun.agent ? (

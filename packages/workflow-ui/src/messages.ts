@@ -319,10 +319,10 @@ export const workflowMessages = inBothLanguages({
     "workflows.run.waitingLine":
       "Waiting for an approval. Whoever is asked decides in their Inbox.",
     "workflows.approval.holders": "Anyone with the right “{right}”",
-    "workflows.approval.waitingFor": "Waiting for {person} since {time}.",
+    "workflows.approval.waitingFor": "Waiting for {person} since {time}",
     "workflows.approval.waitingForHolders":
-      "Waiting for someone with the right “{right}” since {time}.",
-    "workflows.approval.waitingSince": "Waiting for a decision since {time}.",
+      "Waiting for someone with the right “{right}” since {time}",
+    "workflows.approval.waitingSince": "Waiting for a decision since {time}",
     "workflows.approval.where": "It is decided in the Inbox.",
     "workflows.schedule.custom": "On a schedule",
     "workflows.schedule.daily": "Every day, {time}",
@@ -725,10 +725,10 @@ export const workflowMessages = inBothLanguages({
     "workflows.run.waitingLine":
       "Wartet auf eine Freigabe. Wer gefragt ist, entscheidet in seiner Inbox.",
     "workflows.approval.holders": "Alle mit dem Recht „{right}“",
-    "workflows.approval.waitingFor": "Wartet seit {time} auf {person}.",
+    "workflows.approval.waitingFor": "Wartet seit {time} auf {person}",
     "workflows.approval.waitingForHolders":
-      "Wartet seit {time} auf eine Person mit dem Recht „{right}“.",
-    "workflows.approval.waitingSince": "Wartet seit {time} auf eine Entscheidung.",
+      "Wartet seit {time} auf eine Person mit dem Recht „{right}“",
+    "workflows.approval.waitingSince": "Wartet seit {time} auf eine Entscheidung",
     "workflows.approval.where": "Entschieden wird im Eingang.",
     "workflows.schedule.custom": "Nach Zeitplan",
     "workflows.schedule.daily": "Jeden Tag, {time}",

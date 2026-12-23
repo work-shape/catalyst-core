@@ -525,7 +525,7 @@ export function workflowGraph(
       step.mail !== undefined && stepRun.status === "done" && stepRun.failure === undefined
         ? mailFooter(stepRun, text)
         : stepRun.status === "waiting" && stepRun.approval !== undefined
-          ? waitingWords(stepRun.approval, text)
+          ? waitingWords(stepRun.approval, run.now, text)
           : undefined;
     return {
       status,

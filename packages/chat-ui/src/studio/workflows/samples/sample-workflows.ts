@@ -482,6 +482,70 @@ function sendReminders(locale: LocaleCode): SampleWorkflow {
   };
 }
 
+/** "New client": a person decides whether the details hold, and each decision has its path. */
+function newClient(locale: LocaleCode): SampleWorkflow {
+  return {
+    manifest: {
+      ...base(
+        locale,
+        "new-client",
+        { en: "New client", de: "Neuer Mandant" },
+        {
+          en: "Checks the details of a new client and asks whoever is responsible to release them.",
+          de: "Prüft die Angaben eines neuen Mandanten und bittet die zuständige Person um die Freigabe."
+        }
+      ),
+      steps: [
+        trigger(locale),
+        {
+          id: "details",
+          type: "operation",
+          name: say(locale, { en: "Read the details", de: "Angaben lesen" }),
+          operation: "data_store.clients.query",
+          input: {}
+        },
+        {
+          id: "release",
+          type: "approval",
+          name: say(locale, { en: "Release the client", de: "Mandanten freigeben" }),
+          to: { user: { ref: { step: "details", path: "responsible" } } },
+          about: { dataStore: "clients" },
+          text: {
+            value: say(locale, { en: "Are the details right?", de: "Stimmen die Angaben?" })
+          },
+          input: { Name: { ref: { step: "details", path: "name" } } }
+        },
+        {
+          id: "released",
+          type: "condition",
+          name: say(locale, { en: "Released?", de: "Freigegeben?" }),
+          when: { ref: { step: "release", path: "decision" }, op: "equals", value: "approved" },
+          then: [
+            {
+              id: "open",
+              type: "operation",
+              name: say(locale, { en: "Open the client file", de: "Mandantenakte anlegen" }),
+              operation: "data_store.clients.insert",
+              input: {}
+            }
+          ],
+          else: [tell(locale, "ask_again", { en: "Ask for corrections", de: "Rückfrage stellen" })]
+        },
+        {
+          id: "result",
+          type: "output",
+          name: say(locale, { en: "Client released", de: "Mandant freigegeben" }),
+          input: {}
+        }
+      ]
+    },
+    readings: {
+      details: { effect: "reading", source: "Clients" },
+      open: { effect: "changing", source: "Clients" }
+    }
+  };
+}
+
 /** A Workflow without a step: what a builder has just created. */
 function emptyDraft(locale: LocaleCode): SampleWorkflow {
   return {
@@ -505,6 +569,7 @@ export function sampleWorkflows(locale: LocaleCode): readonly SampleWorkflow[] {
     quarterClose(locale),
     monthlyAnalysis(locale),
     sendReminders(locale),
+    newClient(locale),
     emptyDraft(locale)
   ];
 }
