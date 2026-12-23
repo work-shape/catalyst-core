@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { roleSchema } from "@work-shape/catalyst-api-contract";
 import { runCli } from "@work-shape/catalyst-cli";
-import { ROLE_DEFAULT_ACTIONS } from "@work-shape/catalyst-core";
+import {
+  MODULE_USE,
+  ROLE_DEFAULT_ACTIONS,
+  moduleRightId,
+  type RoleGrant
+} from "@work-shape/catalyst-core";
 import { migrateDatabase } from "@work-shape/catalyst-postgres-store";
 import {
   clientInstanceId,
@@ -1130,6 +1135,142 @@ describe("a role that denies", () => {
       params: { userId: t.kai.id },
       payload: { roles: ["user"] }
     });
+  });
+});
+
+describe("module grants across releases", () => {
+  const grant = (workspaceId: string, effect: RoleGrant["effect"] = "allow"): RoleGrant => ({
+    action: MODULE_USE,
+    scopeKind: "asset",
+    scopeId: moduleRightId("orders", effect === "allow" ? "read" : "change", workspaceId),
+    effect
+  });
+
+  // Rows written by a release that shipped the module. This instance has no such code.
+  const save = (t: AccessInstance, grants: RoleGrant[], id = "readers") =>
+    t.stores.roles.saveRole({
+      clientInstanceId,
+      id,
+      name: id,
+      builtIn: id === "user",
+      ...(id === "user" ? { defaultActions: [] } : {}),
+      grants,
+      pendingActions: [],
+      grantedBy: t.root.id
+    });
+
+  it("reconciles platform defaults without retiring module allows or denies on any role", async () => {
+    const t = await setup();
+    const team = await t.sharedWorkspace("Team");
+    const grants = [grant(team), grant(team, "deny")];
+    await save(t, grants, "user");
+    await save(t, [...grants, { action: "retired.read", scopeKind: "instance", effect: "allow" }]);
+    await migrateDatabase({ databaseUrl: await fileTestDatabaseUrl(), log: () => {} });
+    for (const id of ["user", "readers"]) {
+      const current = await role(t, id);
+      expect(current.grants).toHaveLength(2);
+      expect(current.grants).toEqual(expect.arrayContaining(grants));
+    }
+    expect((await role(t, "user")).pendingActions).toEqual(
+      ROLE_DEFAULT_ACTIONS.user.map((action) => ({ action, change: "added" }))
+    );
+    const events = await auditOf(t, "role.reconciled");
+    expect(events.flatMap((event) => event.metadata?.removedFromProduct ?? [])).toEqual([
+      "retired.read"
+    ]);
+  });
+
+  it.each(["user", "role"])(
+    "lets a superadmin manage a person with an inert %s grant",
+    async (source) => {
+      const t = await setup();
+      const params = { userId: t.kai.id };
+      const row = grant(await t.sharedWorkspace("Team"));
+      if (source === "role") {
+        const saved = await save(t, [row]);
+        await t.stores.users.updateUser({ clientInstanceId, ...params, roles: ["user", saved.id] });
+      } else {
+        await t.stores.access.createGrant({
+          ...row,
+          clientInstanceId,
+          holderKind: "user",
+          holderId: t.kai.id,
+          grantedBy: t.root.id
+        });
+        // Even a direct deny on the administrator cannot lock out account repair.
+        await t.stores.access.createGrant({
+          ...row,
+          clientInstanceId,
+          holderKind: "user",
+          holderId: t.root.id,
+          effect: "deny",
+          grantedBy: t.admin.id
+        });
+      }
+      await t.expectOk(t.root.id, "users.update", { params, payload: { displayLabel: "Renamed" } });
+      await t.expectOk(t.root.id, "users.update", { params, payload: { status: "disabled" } });
+      await t.expectOk(t.root.id, "users.delete", { params });
+    }
+  );
+
+  it("requires the same dormant right to give a role or change its holder", async () => {
+    const t = await setup();
+    const team = await t.sharedWorkspace("Team");
+    const saved = await save(t, [grant(team)]);
+    const params = { userId: t.kai.id };
+    const assign = { params, payload: { roles: ["user", saved.id] } };
+    const edit = { params, payload: { displayLabel: "Renamed" } };
+    const giveAdmin = (id: string) =>
+      t.stores.access.createGrant({
+        ...grant(id),
+        clientInstanceId,
+        holderKind: "user",
+        holderId: t.admin.id,
+        grantedBy: t.root.id
+      });
+    await giveAdmin(await t.sharedWorkspace("Other"));
+    await t.expectRefused(t.admin.id, "users.update", assign, t.forbidden(MODULE_USE, "no_grant"));
+    await t.expectOk(t.root.id, "users.update", assign);
+    await t.expectRefused(t.admin.id, "users.update", edit, t.forbidden(MODULE_USE, "no_grant"));
+    await giveAdmin(team);
+    await t.expectOk(t.admin.id, "users.update", edit);
+    await t.expectOk(t.admin.id, "users.update", { ...assign, params: { userId: t.lena.id } });
+  });
+
+  it("ignores an orphaned workspace grant when administering an account", async () => {
+    const t = await setup();
+    const saved = await save(t, [grant("deleted")]);
+    const params = { userId: t.kai.id };
+    await t.stores.users.updateUser({ clientInstanceId, ...params, roles: ["user", saved.id] });
+    await t.expectOk(t.admin.id, "users.update", { params, payload: { status: "disabled" } });
+  });
+
+  it("checks a dormant deny before lifting it and refuses to recreate it", async () => {
+    const t = await setup();
+    const row = grant(await t.sharedWorkspace("Team"), "deny");
+    const stored = await t.stores.access.createGrant({
+      ...row,
+      clientInstanceId,
+      holderKind: "user",
+      holderId: t.kai.id,
+      grantedBy: t.root.id
+    });
+    const remove = { params: { grantId: stored.id } };
+    await t.expectRefused(
+      t.admin.id,
+      "permissions.revoke",
+      remove,
+      t.forbidden(MODULE_USE, "no_grant")
+    );
+    await t.expectOk(t.root.id, "permissions.revoke", remove);
+    await t.expectRefused(
+      t.root.id,
+      "permissions.grant",
+      {
+        payload: { ...row, holderKind: "user", holderId: t.kai.id }
+      },
+      { status: 422, code: "VALIDATION_FAILED", details: { reason: "invalid_scope" } }
+    );
   });
 });
 

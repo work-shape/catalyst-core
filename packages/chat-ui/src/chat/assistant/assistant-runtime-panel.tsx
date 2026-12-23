@@ -35,14 +35,16 @@ import {
   PrivateBuildOffer
 } from "../conversation/conversation-subject";
 import { refusedRequest } from "../conversation/subject-run";
+import { RecordOriginLine } from "../conversation/record-origin";
+import { apiErrorReason } from "../../shared/workspace-utils";
 import { readCompatibleMessageRunId } from "./assistant-message-compat";
+import { useWorkspaceStay } from "../workspace/workspace-stay";
 import { useTranslation } from "../../shared/i18n";
 import { apiErrorMessage } from "../../shared/workspace-utils";
 import { useAutoOpenPageSurface } from "../../studio/pages/page-card";
 import { useOpenConversationFile } from "../files/conversation-file-presentation";
 import {
   createRunIdempotencyKey,
-  newConversationKeys,
   ProductConversationRunTransport,
   startProductConversationRun
 } from "./product-run-transport";
@@ -55,9 +57,12 @@ import {
   type QueuedSend,
   type SendRefusal
 } from "./send-block";
+import { draftBridgeStep, type DraftBridgeSeen } from "./draft-bridge";
 import { QueuedSendBridge } from "./queued-send-bridge";
+import { promisedConversation } from "./send-promise";
 
 export function AssistantRuntimePanel({ chat }: { chat: SelectedChatModel }) {
+  const stay = useWorkspaceStay();
   const { activeRun, completedRunProjections, messages, selectedConversationId } = chat;
   const viewerId = chat.followUpSource.currentUserId;
   const runOwner = activeRun?.run.ownerUserId;
@@ -91,7 +96,7 @@ export function AssistantRuntimePanel({ chat }: { chat: SelectedChatModel }) {
       createMessageSnapshotKey(messages ?? [], activeRun, completedRunProjections, privateParts),
     [activeRun, completedRunProjections, messages, privateParts]
   );
-  const runtimeKey = selectedConversationId ?? "new";
+  const runtimeKey = selectedConversationId ?? stay.key;
   // Outlives the keyed pane so the composer can settle from its start page position.
   const startComposerRef = useRef<StartComposerPosition | undefined>(undefined);
 
@@ -156,6 +161,10 @@ function AssistantRuntimePane({
     noticeContinue: continueOffer,
     noticeRetry: retryOffer,
     draft,
+    draftEnds,
+    firstMessageKey,
+    firstMessageAnswered,
+    keepUnsent,
     composerFocusRequestId,
     locale,
     selectedAgentName,
@@ -187,8 +196,7 @@ function AssistantRuntimePane({
     streamError: onStreamError,
     cancelSelectedRun: onCancelRun,
     continuePrivately,
-    startsPrivate,
-    startProjectId,
+    sendPromise,
     followUpSource
   } = chat;
   const { t } = useTranslation();
@@ -253,8 +261,8 @@ function AssistantRuntimePane({
     [draftAttachments, localUploadingAttachments]
   );
   const queueSend = useCallback(
-    (text: string) => setQueuedSend({ text, collaborationWorkspaceId, attachmentsKey }),
-    [attachmentsKey, collaborationWorkspaceId]
+    (text: string) => setQueuedSend({ text, promise: sendPromise, attachmentsKey }),
+    [attachmentsKey, sendPromise]
   );
   const settleQueuedSend = useCallback(() => setQueuedSend(undefined), []);
   const visibleNotice = visibleSendRefusal(rootSubmitError, attachmentsKey) ?? notice;
@@ -309,37 +317,35 @@ function AssistantRuntimePane({
 
       setRootSubmitPendingIfActive(true);
       setRootSubmitError(undefined);
-      const startVisibility = startProjectId || !startsPrivate || docked ? undefined : "private";
+      const { recordRef, ...conversation } = promisedConversation(sendPromise);
       // One key per draft: a repeated send of it answers with the conversation the first made.
-      const idempotencyKey = newConversationKeys.keyFor({
-        collaborationWorkspaceId,
-        projectId: startProjectId,
-        visibility: startVisibility,
+      const idempotencyKey = firstMessageKey({
+        ...conversation,
         text: trimmedText,
         attachmentsKey
       });
       // Files waiting in the composer go to the conversation made for them as the message is sent.
-      void sendStagedFiles(idempotencyKey)
+      void sendStagedFiles(idempotencyKey, sendPromise)
         .then((conversationId) =>
           startProductConversationRun({
             agentName: selectedAgentName,
             modelBindingId: selectedModelBindingId,
             reasoningEffort: requestedReasoningEffort,
             client,
-            collaborationWorkspaceId,
             conversationId,
             idempotencyKey,
             locale,
             text: trimmedText,
             ...(acceptsGuardrailWarnings(trimmedText) ? { acceptGuardrailWarnings: true } : {}),
-            // A chat started in a project takes the project's audience.
-            ...(startProjectId ? { projectId: startProjectId } : {}),
-            ...(startVisibility ? { visibility: startVisibility } : {})
+            ...conversation,
+            ...(recordRef ? { recordRef } : {})
           })
         )
         .then((response) => {
-          newConversationKeys.answered(idempotencyKey);
+          // Sent is sent, wherever the person went meanwhile: its text is no draft any more.
+          firstMessageAnswered(idempotencyKey);
           if (!activeRef.current) {
+            onMessageSubmitted(response.conversation.id);
             return;
           }
           // The conversation this start page began is the one whose composer settles from it.
@@ -359,7 +365,12 @@ function AssistantRuntimePane({
           // The guardrails refused it: the composer says why, and the draft stays.
           if (chatInputRefused(error, trimmedText, undefined)) return;
           setRootSubmitError({
-            message: error instanceof Error ? error.message : "Message send failed",
+            message:
+              apiErrorReason(error) === "record_unavailable"
+                ? t("recordChat.unavailable")
+                : error instanceof Error
+                  ? error.message
+                  : "Message send failed",
             attachmentsKey
           });
         })
@@ -374,8 +385,8 @@ function AssistantRuntimePane({
       attachmentsKey,
       chatInputRefused,
       client,
-      collaborationWorkspaceId,
-      docked,
+      firstMessageAnswered,
+      firstMessageKey,
       holdsLocalFiles,
       locale,
       onMessageSubmitted,
@@ -385,11 +396,11 @@ function AssistantRuntimePane({
       selectedModelBindingId,
       selectedConversationId,
       sendDisabledReason,
+      sendPromise,
       sendStagedFiles,
       setRootSubmitPendingIfActive,
       startComposerRef,
-      startProjectId,
-      startsPrivate
+      t
     ]
   );
 
@@ -455,6 +466,7 @@ function AssistantRuntimePane({
           refusedTextRef.current = text;
           return true;
         },
+        keepUnsent,
         // A run this page did not know of was going: the thread names it and the queue.
         onFollowUpQueued: (followUp) => {
           refreshThread(followUp.conversationId).catch(() => undefined);
@@ -465,6 +477,7 @@ function AssistantRuntimePane({
       chatInputRefused,
       client,
       collaborationWorkspaceId,
+      keepUnsent,
       locale,
       onMessageSubmitted,
       runStartedWithChatInput,
@@ -490,7 +503,10 @@ function AssistantRuntimePane({
       // The guardrails refused it and nothing was stored: the message leaves the thread and
       // goes back to the composer.
       runtime.thread.importExternalState(toAiSdkMessageRepository(initialMessages));
-      runtime.thread.composer.setText(refused);
+      // What was typed since stays.
+      if (runtime.thread.composer.getState().text === "") {
+        runtime.thread.composer.setText(refused);
+      }
     },
     onError(error) {
       const viewed = activeRef.current;
@@ -608,13 +624,14 @@ function AssistantRuntimePane({
               <DraftBridge
                 draftKey={selectedConversationId ?? "new"}
                 draft={draft}
+                ends={draftEnds}
                 onDraftChange={onDraftChange}
               />
               <QueuedSendBridge
                 queuedSend={queuedSend}
                 sendBlock={sendBlock}
                 attachmentsKey={attachmentsKey}
-                collaborationWorkspaceId={collaborationWorkspaceId}
+                promise={sendPromise}
                 onSettled={settleQueuedSend}
                 onSubmitMessage={selectedConversationId ? undefined : submitRootDraftMessage}
               />
@@ -646,8 +663,12 @@ function AssistantRuntimePane({
                 subjectLine={
                   conversationSubject === undefined &&
                   pendingOpen === undefined &&
-                  privateBuild === undefined ? undefined : (
+                  privateBuild === undefined &&
+                  (chat.recordOrigin === undefined || docked) ? undefined : (
                     <>
+                      {chat.recordOrigin === undefined || docked ? null : (
+                        <RecordOriginLine origin={chat.recordOrigin} onOpenRoute={openRoute} />
+                      )}
                       {privateBuild}
                       {pendingOpen === undefined ? null : (
                         <AssetOpenedChip open={pendingOpen} onGoTo={agentOpens.goTo} />
@@ -848,29 +869,30 @@ function isAbortLikeError(error: Error): boolean {
 function DraftBridge({
   draftKey,
   draft,
+  ends,
   onDraftChange
 }: {
   draftKey: string;
   draft: string;
+  /** How often the draft was sent or dropped. */
+  ends: number;
   onDraftChange: (value: string) => void;
 }) {
   const composer = useComposerRuntime();
   const currentText = useComposer((state) => state.text);
-  const restoredDraftKeyRef = useRef<string | undefined>(undefined);
+  const seenRef = useRef<DraftBridgeSeen | undefined>(undefined);
 
   useEffect(() => {
-    if (restoredDraftKeyRef.current === draftKey) {
-      return;
-    }
-    restoredDraftKeyRef.current = draftKey;
-    composer.setText(draft);
-  }, [composer, draft, draftKey]);
-
-  useEffect(() => {
-    if (currentText !== draft) {
-      onDraftChange(currentText);
-    }
-  }, [currentText, draft, onDraftChange]);
+    const { step, seen } = draftBridgeStep(seenRef.current, {
+      draftKey,
+      draft,
+      ends,
+      text: currentText
+    });
+    seenRef.current = seen;
+    if (step && "show" in step) composer.setText(step.show);
+    else if (step) onDraftChange(step.keep);
+  }, [composer, currentText, draft, draftKey, ends, onDraftChange]);
 
   return null;
 }

@@ -121,6 +121,8 @@ export interface OperationCall<TInput = unknown> {
   workspaceId?: CollaborationWorkspaceId;
   idempotencyKey?: string;
   correlationId: string;
+  /** Binds a direct module call to its credential and workspace, also across approval. */
+  moduleCallBinding?: string;
   /** Set where a draft makes the call. A call without it is a call of what is live. */
   draft?: OperationDraftContext;
   /**

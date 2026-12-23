@@ -1,3 +1,4 @@
+import { ASSET_OWNER_KINDS } from "@work-shape/catalyst-asset-schemas";
 import { z } from "zod";
 import {
   createRoleRequestSchema,
@@ -24,7 +25,25 @@ export const roleOperations = {
     scope: "user_admin:read",
     requires: ["users.manage"],
     effect: "reading",
-    response: json(z.object({ items: z.array(roleSchema) })),
+    response: json(
+      z.object({
+        items: z.array(roleSchema),
+        moduleRights: z
+          .array(
+            z.object({
+              module: z.string(),
+              right: z.string(),
+              name: z.string(),
+              scope: z.enum(ASSET_OWNER_KINDS),
+              /** Whether the caller may give the right in a role, in any workspace at all. */
+              mayGive: z.boolean(),
+              /** For a workspace right: every Shared Workspace the caller may give it for. */
+              workspaces: z.array(z.object({ id: z.string(), name: z.string() })).optional()
+            })
+          )
+          .optional()
+      })
+    ),
     errors: [],
     rateClass: "read"
   }),
@@ -64,7 +83,7 @@ export const roleOperations = {
     method: "PATCH",
     path: "/api/v1/instance/access/roles/:roleId",
     summary:
-      "Change a role's name, description or grants. Editing `user` and `admin` also needs `roles.edit_built_in`; `superadmin` is never edited.",
+      "Change a role's name, description or grants. Editing `user` and `admin` also needs `roles.edit_built_in`; `superadmin` is never edited. With `baseGrants`, a role that holds other grants by now is not changed.",
     tag: "Access",
     auth: "user",
     scope: "user_admin:write",

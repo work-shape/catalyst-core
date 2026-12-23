@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { PanelRight } from "lucide-react";
+import { PanelLeft, PanelRight } from "lucide-react";
 import { Avatar, PageHeaderShellAction, SplitHandle } from "@work-shape/catalyst-ui";
 import { conversationTitle } from "../../shared/conversation-title";
 import { useTranslation } from "../../shared/i18n";
@@ -14,7 +14,8 @@ import {
   DockPage,
   DockPageAction,
   DockTabs,
-  type ChatColumnMode
+  type ChatColumnMode,
+  type DockSide
 } from "./chat-dock";
 import { DockRunContext, DockSubjectContext, type DockAgentWork } from "./dock-subject";
 import { useDockArrival, useDockWidth } from "./use-dock-layout";
@@ -23,6 +24,10 @@ import { useDockArrival, useDockWidth } from "./use-dock-layout";
 export interface ChatDockView {
   /** Where the conversation stands; nothing to show on a page without a dock. */
   mode: ChatColumnMode | undefined;
+  /** The side of the page the dock stands on; on the chat route, that of the page before. */
+  side: DockSide;
+  /** The dock's head is no band: beside a page of a business area. */
+  headFloats: boolean;
   layout: ReturnType<typeof useDockWidth>;
   arrival: ReturnType<typeof useDockArrival>["arrival"];
   arrived(): void;
@@ -37,11 +42,14 @@ export interface ChatDockView {
 export function useChatDockView({
   dock,
   route,
+  areaSide,
   onChatRoute,
   viewTransitions
 }: {
   dock: WorkspaceDock;
   route: WorkspaceRoute;
+  /** The side a page of a business area has its chat on; every other page has it on the left. */
+  areaSide: DockSide | undefined;
   onChatRoute: boolean;
   /** The host plays the dock's movement as a view transition. */
   viewTransitions: boolean;
@@ -59,7 +67,34 @@ export function useChatDockView({
     { route, chat: dock.open ? dock.conversationId : undefined },
     viewTransitions
   );
-  return { mode, layout, arrival, arrived, measure };
+  // The conversation that leaves the dock for its own route widens out of the side it stood on.
+  const [pageSide, setPageSide] = useState<DockSide>("left");
+  const side = onChatRoute ? pageSide : (areaSide ?? "left");
+  if (side !== pageSide) setPageSide(side);
+  const headFloats = areaSide !== undefined && !layout.over;
+  return { mode, side, headFloats, layout, arrival, arrived, measure };
+}
+
+/**
+ * The conversation and the page in the order they are seen, which is the order of the tab key.
+ * The page changes its place, never the conversation: one that is moved in the document loses
+ * its focus and its scroll position, and an App in it starts again. Pages of the two sides are
+ * different pages, so none is lost by it.
+ */
+export function DockSides({
+  side,
+  children: [chat, page]
+}: {
+  side: DockSide;
+  children: [chat: ReactNode, page: ReactNode];
+}) {
+  return (
+    <>
+      {side === "right" ? page : null}
+      {chat}
+      {side === "left" ? page : null}
+    </>
+  );
 }
 
 /**
@@ -75,6 +110,8 @@ export function DockedChat({
   agentTry,
   onOpenFullChat,
   onNewChat,
+  origin,
+  others,
   onAgentWork,
   children
 }: {
@@ -90,12 +127,16 @@ export function DockedChat({
   onOpenFullChat?: () => void;
   /** The dock's "New chat": a new conversation for the page. */
   onNewChat?: () => void;
+  /** The record the conversation is about, which its head names. */
+  origin?: ReactNode;
+  /** The way to the other conversations about that record. */
+  others?: ReactNode;
   /** Takes the asset the agent works on while its run goes, and nothing once it stops. */
   onAgentWork?: (work: DockAgentWork | undefined) => void;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { layout } = view;
+  const { layout, side } = view;
   const [subject, reportSubject] = useState<ConversationSubjectState>();
   const [running, reportRunning] = useState(false);
   const workKind = running ? subject?.subject.kind : undefined;
@@ -115,6 +156,8 @@ export function DockedChat({
   return (
     <ChatColumn
       mode={view.mode}
+      side={side}
+      headFloats={view.headFloats}
       over={layout.over}
       inFront={dock.inFront}
       width={layout.width}
@@ -135,9 +178,10 @@ export function DockedChat({
         ) : (
           <DockHead
             tabs={tabs}
+            floats={view.headFloats}
             title={
               subjectAgent ??
-              (dock.conversationId === undefined
+              (dock.conversationId === undefined && !dock.seeksRecordChat
                 ? t("nav.newChat")
                 : title
                   ? conversationTitle(title, t)
@@ -149,10 +193,12 @@ export function DockedChat({
               )
             }
             subtitle={
-              subjectAgent === undefined || subject === undefined
+              origin ??
+              (subjectAgent === undefined || subject === undefined
                 ? undefined
-                : `${t("conversationSubjectWorkingOn")} ${subject.title}`
+                : `${t("conversationSubjectWorkingOn")} ${subject.title}`)
             }
+            others={others}
             subjectKind={subjectAgent === undefined ? undefined : subject?.subject.kind}
             over={layout.over}
             onShowPage={dock.showPage}
@@ -165,10 +211,20 @@ export function DockedChat({
       handle={
         <SplitHandle
           label={t("dock.resize")}
-          edge="right"
+          edge={side === "right" ? "left" : "right"}
           width={layout.width}
           min={layout.min}
           max={layout.max}
+          // A separator stands at the width of what is before it: at the right, the page's.
+          {...(side === "right"
+            ? {
+                value: {
+                  now: layout.min + layout.max - layout.width,
+                  min: layout.min,
+                  max: layout.max
+                }
+              }
+            : {})}
           onResize={layout.choose}
           onResizeEnd={layout.keep}
         />
@@ -231,7 +287,7 @@ export function DockedPage({
         onArrived={view.arrived}
       >
         {children}
-        <DockedPageSurface />
+        <DockedPageSurface pageAtLeft={view.side === "right" && !view.layout.over} />
       </DockPage>
     </PageHeaderShellAction>
   );
@@ -241,12 +297,10 @@ export function DockedPage({
  * What the dock's conversation opens to look at, such as a file's preview, covers the page
  * beside the dock and leaves the conversation in view; closing it shows the page as it was.
  */
-function DockedPageSurface() {
+function DockedPageSurface({ pageAtLeft }: { pageAtLeft: boolean }) {
   const { t } = useTranslation();
+  const Icon = pageAtLeft ? PanelLeft : PanelRight;
   return (
-    <SurfaceSlot
-      covers
-      under={{ label: t("dock.showPage"), icon: <PanelRight aria-hidden="true" /> }}
-    />
+    <SurfaceSlot covers under={{ label: t("dock.showPage"), icon: <Icon aria-hidden="true" /> }} />
   );
 }

@@ -34,7 +34,8 @@
         "@ai-sdk/react",
         "@assistant-ui/core",
         "@assistant-ui/store",
-        "@assistant-ui/tap"
+        "@assistant-ui/tap",
+        "assistant-cloud"
       ],
       "vite": false
     },
@@ -71,6 +72,11 @@
     },
     "packages/ui": {
       "entry": ["src/index.ts", "src/theme/index.ts", "src/gallery/index.tsx"],
+      "project": ["src/**/*.{ts,tsx}"],
+      "vite": false
+    },
+    "packages/workflow-ui": {
+      "entry": ["src/index.ts", "src/internal.ts"],
       "project": ["src/**/*.{ts,tsx}"],
       "vite": false
     },

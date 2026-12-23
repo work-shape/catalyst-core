@@ -3,6 +3,7 @@ import { OPERATION_EFFECTS } from "@work-shape/catalyst-core";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useMyConnectionsForToolCalls } from "../../shared/api/personal-connections";
 import { useEmbeddedSession } from "../../shared/embedded-session";
+import { useTranslation } from "../../shared/i18n";
 import {
   connectionCategory,
   connectionNameOfTool,
@@ -23,21 +24,32 @@ type Agents = readonly Pick<SafeConfig["agents"][number], "connections">[];
 
 const ToolSubjectsContext = createContext<ReadonlyMap<string, ConnectionToolSubject>>(new Map());
 
+type Modules = SafeConfig["modules"];
+
+const NO_MODULES: Modules = {};
+const ModulesContext = createContext(NO_MODULES);
+
 /**
  * Tells the tool calls below it what they touch: the Connections the listed agents' tools
  * reach, by tool name, as the instance names them for those agents, and the person's own
- * Connections, which reach their runs without an agent listing them.
+ * Connections, which reach their runs without an agent listing them. The instance's modules
+ * name the functions of a business module.
  */
 export function ToolSubjectsProvider({
   agents,
+  ownConnections = true,
+  modules = NO_MODULES,
   children
 }: {
   agents: Agents;
+  /** False while the instance has the Module `connections` off: nobody has one to ask for. */
+  ownConnections?: boolean;
+  modules?: Modules | undefined;
   children: ReactNode;
 }) {
   // An embedding host's session has no own Connections to ask for.
   const embedded = useEmbeddedSession();
-  const mine = useMyConnectionsForToolCalls(!embedded);
+  const mine = useMyConnectionsForToolCalls(ownConnections && !embedded);
   const subjects = useMemo(() => {
     const byToolName = new Map<string, ConnectionToolSubject>();
     const connections = [
@@ -53,7 +65,19 @@ export function ToolSubjectsProvider({
     }
     return byToolName;
   }, [agents, mine]);
-  return <ToolSubjectsContext value={subjects}>{children}</ToolSubjectsContext>;
+  return (
+    <ToolSubjectsContext value={subjects}>
+      <ModulesContext value={modules}>{children}</ModulesContext>
+    </ToolSubjectsContext>
+  );
+}
+
+/** The title a business module gives the function a tool call names, in the person's language. */
+export function useModuleFunctionTitle(toolName: string): string | undefined {
+  const { locale } = useTranslation();
+  return Object.values(useContext(ModulesContext))
+    .flatMap(({ functions }) => functions ?? [])
+    .find(({ name }) => name === toolName)?.title?.[locale];
 }
 
 /**

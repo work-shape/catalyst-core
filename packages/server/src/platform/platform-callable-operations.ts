@@ -1,5 +1,9 @@
 import {
   CONNECTION_OPERATION_PREFIX,
+  canDiscoverModuleOperation,
+  isAuthenticatedServicePrincipal,
+  asUserId,
+  asCollaborationWorkspaceId,
   DATA_STORE_OPERATION_PREFIX,
   KNOWLEDGE_OPERATION_PREFIX,
   MAIL_SEND_OPERATION,
@@ -128,28 +132,60 @@ export async function listCallableOperations(
           Buffer.compare(Buffer.from(definition.name), Buffer.from(after)) > 0)
     )
     .sort((left, right) => Buffer.compare(Buffer.from(left.name), Buffer.from(right.name)));
+  let memberships: string[] | undefined;
   const visible: OperationDefinition[] = [];
   for (const definition of candidates) {
     try {
-      const { resource, resourceNotFound } = await resolveOperationResource(
-        options,
-        definition.resource({})
-      );
-      if (resourceNotFound) continue;
-      const decision =
-        definition.action !== null
-          ? call.access.authorize(definition.action, resource)
-          : await definition.authorize(
-              {},
-              {
-                actor: call.actor,
-                origin: listingOrigin(audience),
-                correlationId: call.correlationId,
-                access: call.access,
-                resource
-              }
-            );
-      if (!decision.allowed) continue;
+      if (definition.moduleRule) {
+        const { actor, access } = call;
+        if (
+          !definition.moduleRule.right ||
+          !definition.workflowStep ||
+          definition.auth !== "principal" ||
+          definition.available === false ||
+          isAuthenticatedServicePrincipal(actor) ||
+          !options.operationCalls?.deps.moduleOperations?.has(definition.name)
+        )
+          continue;
+        const workspaces =
+          definition.moduleRule.scope === "instance"
+            ? [undefined]
+            : (memberships ??= (
+                await options.stores.workspaces.listWorkspacesForUser({
+                  clientInstanceId: options.clientInstanceId,
+                  userId: asUserId(actor.id)
+                })
+              ).map(({ id }) => id));
+        let allowed = false;
+        for (const id of workspaces) {
+          const workspaceId = id === undefined ? undefined : asCollaborationWorkspaceId(id);
+          if (await canDiscoverModuleOperation(definition, actor, access, workspaceId)) {
+            allowed = true;
+            break;
+          }
+        }
+        if (!allowed) continue;
+      } else {
+        const { resource, resourceNotFound } = await resolveOperationResource(
+          options,
+          definition.resource({})
+        );
+        if (resourceNotFound) continue;
+        const decision =
+          definition.action !== null
+            ? call.access.authorize(definition.action, resource)
+            : await definition.authorize(
+                {},
+                {
+                  actor: call.actor,
+                  origin: listingOrigin(audience),
+                  correlationId: call.correlationId,
+                  access: call.access,
+                  resource
+                }
+              );
+        if (!decision.allowed) continue;
+      }
     } catch (error) {
       // Left out like a refused one. Logged by name only: never the input or the error's text,
       // which may carry a value of the source.

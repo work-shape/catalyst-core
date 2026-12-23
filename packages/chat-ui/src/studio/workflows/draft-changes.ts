@@ -1,5 +1,5 @@
+import type { WorkflowStepView } from "@work-shape/catalyst-workflow-ui/internal";
 import { sameValue, type WorkflowManifest } from "./step-edits";
-import type { WorkflowStepView } from "./workflow-views";
 
 // What a draft changes against the published revision, step by step (workflow-canvas 9.5):
 // the canvas marks it, the Settings tab shows the published value under a changed field, and

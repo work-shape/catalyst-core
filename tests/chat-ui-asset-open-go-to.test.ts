@@ -66,6 +66,9 @@ async function mountChip() {
     tryAgent: undefined,
     showTry: vi.fn(),
     showBuild: vi.fn(),
+    seeksRecordChat: false,
+    placeUnknown: false,
+    settle: vi.fn(),
     open: true,
     inFront: false
   };

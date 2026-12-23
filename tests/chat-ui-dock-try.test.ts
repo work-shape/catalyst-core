@@ -29,6 +29,7 @@ import {
   useOfferAgentTry,
   useUnreadableDockConversation,
   useWorkspaceCacheActions,
+  useStayIn,
   useWorkspaceDock,
   createQueryKeys,
   type AgentTryTarget,
@@ -195,6 +196,7 @@ function mountShell(input: {
     const { dock } = useWorkspaceDock({
       route,
       chat,
+      stay: useStayIn("cw_1"),
       onRouteChange: (next, options) => routeChanges.push({ route: next, chat: options?.chat })
     });
     seen.openPage = dock.openPage;
@@ -413,6 +415,7 @@ describe("Try's conversation outside the lists", () => {
         const { dock } = useWorkspaceDock({
           route,
           chat: "conv_build",
+          stay: useStayIn("cw_1"),
           onRouteChange: (next, options) => routeChanges.push({ route: next, chat: options?.chat })
         });
         seen.dock = dock;
@@ -504,6 +507,7 @@ describe("Try's conversation outside the lists", () => {
       const { dock } = useWorkspaceDock({
         route: AGENT_PAGE,
         chat: "conv_build",
+        stay: useStayIn("cw_1"),
         onRouteChange: noop
       });
       seen.dock = dock;
@@ -589,7 +593,10 @@ describe("Try's conversation outside the lists", () => {
           showPage: noop,
           showChat: noop,
           showTry,
-          showBuild: noop
+          showBuild: noop,
+          seeksRecordChat: false,
+          placeUnknown: false,
+          settle: noop
         },
         docked: true,
         error: gone,
@@ -661,6 +668,8 @@ describe("the revision each Try turn ran", () => {
 describe("the dock's head on an agent's page", () => {
   const view = {
     mode: "dock" as const,
+    side: "left" as const,
+    headFloats: false,
     layout: { over: false, width: 420, min: 380, max: 760, choose: noop, keep: noop },
     arrival: undefined,
     arrived: noop,
@@ -683,7 +692,10 @@ describe("the dock's head on an agent's page", () => {
     showPage: noop,
     showChat: noop,
     showTry: noop,
-    showBuild: noop
+    showBuild: noop,
+    seeksRecordChat: false,
+    placeUnknown: false,
+    settle: noop
   });
   const head = (tab: Dock["tab"]) =>
     renderToStaticMarkup(

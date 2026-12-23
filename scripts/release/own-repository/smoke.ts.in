@@ -1,0 +1,17 @@
+// Runs in the guide's src/ folder, typechecked against the installed packages.
+import assert from "node:assert/strict";
+import { completedOutput } from "@work-shape/catalyst-api-client";
+import { listOrders, statuses } from "../modules/orders/contract.ts";
+import { server } from "./server.ts";
+
+try {
+  const { client } = await import("./agent.ts");
+  const { id } = completedOutput(await client.workspaces.create({ body: { name: "Workshop" } }));
+  const { orders } = await client.callModuleRoute(listOrders, { workspaceId: id, input: {} });
+  assert.equal(orders[0]?.title, "Repair the pump");
+  assert.deepEqual(completedOutput(await client.callModuleOperation(statuses, { input: {} })), {
+    statuses: ["open", "done"]
+  });
+} finally {
+  await server.close();
+}

@@ -8,7 +8,14 @@ import {
   Settings,
   SquarePen
 } from "lucide-react";
-import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ComponentType,
+  type MouseEvent,
+  type ReactNode
+} from "react";
 import type {
   ConversationListItem,
   ProjectView,
@@ -54,10 +61,22 @@ type RailProject = Pick<ProjectView, "id" | "name" | "title" | "audience">;
 
 export { railSections, shownRailSections, type RailSection };
 
+/** A business area as the rail shows it. */
+interface RailArea {
+  id: string;
+  label: string;
+  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+}
+
 interface WorkspaceRailProps {
   config: SafeConfig;
   /** Absent for embedded token sessions, which show the client's branding in its place. */
   collaborationWorkspaceSelector?: ReactNode;
+  /** The open areas of business modules, one row each under New chat (ADR-0036). */
+  areas?: readonly RailArea[];
+  /** The area on screen: its row is the current one. */
+  openAreaId?: string;
+  onOpenArea?: (areaId: string) => void;
   /** The section rows. */
   sections?: readonly RailSection[];
   /** The conversations of the workspace that are loaded, latest activity first. */
@@ -209,6 +228,9 @@ export function WorkspaceRail(props: WorkspaceRailProps) {
 function RailHeader({
   config,
   collaborationWorkspaceSelector,
+  areas = [],
+  openAreaId,
+  onOpenArea,
   sections,
   inbox,
   publishedApps = [],
@@ -337,15 +359,43 @@ function RailHeader({
   });
 
   // New chat and the sections are one group of rows, in the strip as in the open rail: the
-  // wider space stands only before "Recent".
-  if (iconsOnly) {
-    return (
-      <NavGroup>
-        <div className="grid h-(--layout-header) place-items-center">{collapse}</div>
-        {search}
+  // wider space stands only before "Recent". Where the client has business areas, they stand
+  // with New chat and the sections follow as a group of their own.
+  const rows =
+    areas.length === 0 ? (
+      <>
         {newChat}
         {sectionRows}
-      </NavGroup>
+      </>
+    ) : (
+      <>
+        {newChat}
+        {areas.map(({ id, label, icon: Icon }) => (
+          <NavItem
+            key={id}
+            icon={<Icon aria-hidden={true} />}
+            selected={id === openAreaId}
+            onClick={() => onOpenArea?.(id)}
+          >
+            {label}
+          </NavItem>
+        ))}
+      </>
+    );
+  const sectionGroup =
+    areas.length > 0 && sectionRows.length > 0 ? (
+      <NavGroup className="mt-4">{sectionRows}</NavGroup>
+    ) : null;
+  if (iconsOnly) {
+    return (
+      <>
+        <NavGroup>
+          <div className="grid h-(--layout-header) place-items-center">{collapse}</div>
+          {search}
+          {rows}
+        </NavGroup>
+        {sectionGroup}
+      </>
     );
   }
   return (
@@ -357,10 +407,8 @@ function RailHeader({
         {search}
         {collapse}
       </div>
-      <NavGroup>
-        {newChat}
-        {sectionRows}
-      </NavGroup>
+      <NavGroup>{rows}</NavGroup>
+      {sectionGroup}
     </>
   );
 }
@@ -539,7 +587,7 @@ function ProjectChats({
           onSelect={() => onSelectConversation(conversation.id)}
           onRename={(title) => onRenameConversation(conversation.id, title)}
           onMove={
-            canMoveConversation
+            canMoveConversation && conversation.recordRef === undefined
               ? () => onMoveConversation(conversation.id, conversation.title)
               : undefined
           }
@@ -568,13 +616,14 @@ function ProjectChats({
   );
 }
 
-/** The creator's private chat outside a project: the one kind shared with single people. */
+/** The creator's private chat outside a project and about no record: what is shared with people. */
 function canShare(conversation: ConversationListItem, viewerId: string | undefined): boolean {
   return (
     viewerId !== undefined &&
     conversation.createdByUserId === viewerId &&
     conversation.visibility === "private" &&
-    conversation.projectId === undefined
+    conversation.projectId === undefined &&
+    conversation.recordRef === undefined
   );
 }
 
@@ -637,7 +686,7 @@ function RecentConversations({
             onSelect={() => onSelectConversation(conversation.id)}
             onRename={(title) => onRenameConversation(conversation.id, title)}
             onMove={
-              canMoveConversation
+              canMoveConversation && conversation.recordRef === undefined
                 ? () => onMoveConversation(conversation.id, conversation.title)
                 : undefined
             }

@@ -156,6 +156,8 @@ export interface WorkflowAssetKind
   readonly useOpensPublishedRevision?: false;
   /** The account label for this revision, including a Workflow's planned own account. No ids or internal names. */
   readRunsAs?(config: JsonObject): Promise<string | undefined>;
+  /** Publishing or withdrawing this revision writes an account. Take the rights lock before any asset lock. */
+  ownsAccount?(config: JsonObject | undefined): boolean;
   /** The Workflow schedule, using the engine's cron and clock. */
   readSchedule?(config: JsonObject): { timeZone: string; nextDueAt?: string };
   /**
@@ -333,6 +335,8 @@ export interface WorkflowAssetKind
     /** The config before the write and its revision, where the asset was active. */
     previous: unknown;
     previousRevision: number | undefined;
+    /** The live revision seen when deciding whether a delete retires an account. */
+    published?: JsonObject;
     /** The config written, or nothing for a delete. */
     config: JsonObject | undefined;
     actor: AuditActor;

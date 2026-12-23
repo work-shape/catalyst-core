@@ -112,6 +112,7 @@ export {
   WORKFLOW_AUTHORING_SKILL_NAME,
   workflowAuthoringSkill,
   createWorkflowAuthoringSkill,
+  renderWorkflowFilePage,
   workflowStepTypesNotRun
 } from "./authoring-skill";
 export { lastDueWithin, nextDueAfter, parseCron } from "./cron";

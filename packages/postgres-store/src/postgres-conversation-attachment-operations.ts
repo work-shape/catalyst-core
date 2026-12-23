@@ -267,6 +267,8 @@ export async function reactivateDraftAttachment(
       .update(conversationAttachments)
       .set({
         status: input.status,
+        // A new draft of the same bytes may have come from "Add from project".
+        uploadProjectId: null,
         deletedAt: null,
         updatedAt: new Date()
       })

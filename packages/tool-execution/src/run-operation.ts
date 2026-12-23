@@ -40,7 +40,9 @@ import {
   endRun,
   executeAdmitted,
   failRun,
+  recordAuthorization,
   requireModuleOn,
+  waitingRestriction,
   type DirectDecision,
   unrecordedRun,
   type OperationEnding,
@@ -53,7 +55,14 @@ import {
   resolveGuardedPolicy,
   operationWorkspace
 } from "./operation-policy-call";
-import { recordedResult } from "./operation-recorded-result";
+import { interruptedRunError, recordedResult } from "./operation-recorded-result";
+import {
+  moduleToolBinding,
+  moduleToolVisible,
+  hiddenModuleOperation,
+  moduleResource
+} from "./module-calls";
+import { moduleOutput } from "./module-output";
 import { hashInput } from "./input-hash";
 import { z } from "zod";
 
@@ -83,7 +92,7 @@ export async function runOperation(
   deps: RunOperationDeps,
   runtime: OperationCallRuntime = {}
 ): Promise<OperationOutcome> {
-  const call = draftCallOf(made, runtime.workflowAgent);
+  let call = draftCallOf(made, runtime.workflowAgent);
   requireModuleOn(call, deps.modules);
   const registered = await deps.registry.resolve(call.operation);
   if (!registered) {
@@ -101,6 +110,12 @@ export async function runOperation(
   // The surface is asked before the input is read: a caller it does not admit learns nothing
   // of the operation's input from a refused input.
   const surface = await authorizeOrigin(call, definition, deps);
+  if (call.origin.kind === "agent" && definition.agentTool) {
+    if (!surface.allowed || !(await moduleToolVisible(call, definition, deps)))
+      throw hiddenModuleOperation();
+    call = { ...call, moduleCallBinding: moduleToolBinding(call) };
+  }
+  if (definition.moduleRule && !surface.allowed) throw hiddenModuleOperation();
   const input = await parseInput(call, definition, runtime, surface);
   const readPages = runtime.readPages;
   if (readPages) {
@@ -132,12 +147,14 @@ export async function runOperation(
               "VALIDATION_FAILED",
               "The operation no longer supports a paged read"
             );
-          const declared = current.resource(parsed.data);
-          const resolved =
-            current.action === null ? { resource: declared } : await deps.resolveResource(declared);
+          const resolved = current.moduleRule
+            ? await moduleResource(current, pageCall, deps)
+            : current.action === null
+              ? { resource: current.resource(parsed.data) }
+              : await deps.resolveResource(current.resource(parsed.data));
           const right = await authorizeRights(
             { definition: current, call: pageCall, ...resolved, runtime },
-            await rightsOf(pageCall, deps)
+            await rightsOf(pageCall, current, deps)
           );
           if (!right.allowed) throw operationDenialError({ kind: "forbidden", ...right });
           return current.execute(parsed.data, {
@@ -160,29 +177,48 @@ export async function runOperation(
     };
   }
   const idempotencyKey = readIdempotencyKey(call, definition);
-  const declared = definition.resource(input);
   // A self-checked write may create the asset: its declared scope governs creation guardrails.
   const resolved =
-    definition.action === null && definition.effect === "changing"
-      ? { resource: declared }
-      : await deps.resolveResource(declared);
+    definition.moduleRule || call.moduleCallBinding
+      ? await moduleResource(definition, { ...call, input }, deps)
+      : definition.action === null && definition.effect === "changing"
+        ? { resource: definition.resource(input) }
+        : await deps.resolveResource(definition.resource(input));
   const { resource } = resolved;
   const now = deps.now ?? (() => new Date());
   const actor = runActor(call);
   const frozen: OperationCall = {
     ...call,
     input,
-    workspaceId: operationWorkspace(call, resource) ?? runtime.fallbackWorkspaceId
+    workspaceId:
+      definition.moduleRule || call.moduleCallBinding
+        ? (call.workspaceId ?? resource?.workspaceId)
+        : (operationWorkspace(call, resource) ?? runtime.fallbackWorkspaceId)
   };
   // The hash is kept and shown with the run, so it is never taken over a secret of the input.
   const withoutSecrets = definition.inputWithoutSecrets?.(input);
-  const inputHash = hashInput(withoutSecrets === undefined ? input : withoutSecrets);
+  const inputHash = hashInput(
+    withoutSecrets === undefined ? input : withoutSecrets,
+    call.moduleCallBinding
+  );
   if (withoutSecrets !== undefined && !definition.secret) {
     // This call's input holds a secret. A held call would keep it, so the call is one that
     // never waits and keeps no answer, like an operation whose answer is the secret.
     definition = { ...definition, secret: true };
   }
   const secretInput = withoutSecrets !== undefined;
+  // A module write with an unverifiable answer also holds an interrupted run. Even a
+  // handler that normally retries interruptions must not be called again for that key.
+  const takesInterrupted =
+    definition.repeatsUnderKey === true && !definition.moduleRule && !call.moduleCallBinding;
+  const admitted = async () =>
+    surface.allowed &&
+    (
+      await authorizeRights(
+        { definition, call: frozen, ...resolved, runtime },
+        await rightsOf(frozen, definition, deps)
+      )
+    ).allowed;
   if (call.draft && definition.effect !== "reading" && idempotencyKey !== undefined) {
     // A changing call of a draft sent again under the key of a call that went live or to a
     // test target is answered by that call's run. It never carries that run out again: a
@@ -194,23 +230,12 @@ export async function runOperation(
         idempotencyKey: key
       });
     const held = (await find(idempotencyKey)) ?? (await find(testTargetKey(idempotencyKey)));
-    if (held && !runsAgain(held, definition)) {
+    if (held && !runsAgain(held, takesInterrupted)) {
+      if (definition.moduleRule && !(await admitted())) throw hiddenModuleOperation();
       return replay(held, definition, actor, inputHash, secretInput, deps);
     }
   }
-  const target = await decideTarget({
-    call,
-    definition,
-    deps,
-    admitted: async () =>
-      surface.allowed &&
-      (
-        await authorizeRights(
-          { definition, call: frozen, ...resolved, runtime },
-          await rightsOf(frozen, deps)
-        )
-      ).allowed
-  });
+  const target = await decideTarget({ call, definition, deps, admitted });
   // A dry run holds no key: it would only ever answer a simulation again, and the same key
   // stays free for the live call (ADR-0031). A call sent to a test target holds the key apart
   // from a live call's: a live call under the same key is carried out live, never answered
@@ -239,9 +264,7 @@ export async function runOperation(
       correlationId: call.correlationId,
       startedAt: now().toISOString(),
       // What carries the call out is handed its key and carries out one call per key.
-      ...(definition.repeatsUnderKey && heldKey !== undefined
-        ? { takesInterrupted: true as const }
-        : {})
+      ...(takesInterrupted && heldKey !== undefined ? { takesInterrupted: true as const } : {})
     };
     // Every agent call leaves a trace, including tools that project native API operations.
     // Other allowed reads leave none unless the definition records every call; refusals and
@@ -268,7 +291,7 @@ export async function runOperation(
       if (held.status === "done") {
         const right = await authorizeRights(
           { definition, call: frozen, ...resolved, runtime },
-          await rightsOf(frozen, deps)
+          await rightsOf(frozen, definition, deps)
         );
         if (!surface.allowed || !right.allowed)
           throw new AppError("FORBIDDEN", "The paged call is no longer allowed");
@@ -291,6 +314,12 @@ export async function runOperation(
         runtime
       });
       const ending = await admitAndExecute(context, surface);
+      if (
+        call.moduleCallBinding &&
+        call.origin.kind !== "agent" &&
+        ending.run.error?.code === INTERRUPTED_RUN_ERROR.code
+      )
+        throw interruptedRunError(ending.run);
       return {
         ...ending,
         replayed: false,
@@ -304,12 +333,16 @@ export async function runOperation(
       actor,
       idempotencyKey: heldKey
     });
+    // A direct module call must still have access to the record before even a
+    // conflict or a stored answer can reveal it. Other callers keep their replay rule.
+    if (held && (definition.moduleRule || call.moduleCallBinding) && !(await admitted()))
+      throw hiddenModuleOperation();
     // A run that may be run again is taken by the next `create`; a run that is gone frees the
     // key. Every other run answers again what it answered, to the actor that holds its key and
     // without asking for the right again: the actor had it when the call ran, and a refusal
     // now would hide an outcome that happened and invite the same change under a new key.
-    if (held && !runsAgain(held, definition)) {
-      return replay(held, definition, actor, inputHash, secretInput, deps);
+    if (held && !runsAgain(held, takesInterrupted)) {
+      return replay(held, definition, actor, inputHash, secretInput, deps, call.moduleCallBinding);
     }
     if (held && !sameCall(held, definition, actor, inputHash)) {
       throw keyReused();
@@ -461,10 +494,10 @@ function sameCall(
  * the same where its operation says so (`repeatsUnderKey`): what carries it out is handed
  * the key and carries out one call per key.
  */
-function runsAgain(run: OperationRun, definition: OperationDefinition): boolean {
+function runsAgain(run: OperationRun, takesInterrupted: boolean): boolean {
   if (run.status !== "failed") return false;
   if (run.effect === "reading" || run.error?.unexecuted === true) return true;
-  return definition.repeatsUnderKey === true && run.error?.code === INTERRUPTED_RUN_ERROR.code;
+  return takesInterrupted && run.error?.code === INTERRUPTED_RUN_ERROR.code;
 }
 
 function keyReused(): AppError {
@@ -472,6 +505,39 @@ function keyReused(): AppError {
     "IDEMPOTENCY_KEY_REUSED",
     "This Idempotency-Key was used for another call. Send a new key."
   );
+}
+
+/** Recheck a stored module answer without starting another run. Other tools and
+ * interrupted synchronous calls keep their ordinary recovery path. */
+export async function replayModuleTool(
+  run: OperationRun,
+  call: OperationCall,
+  deps: RunOperationDeps,
+  runtime: OperationCallRuntime
+): Promise<OperationOutcome | undefined> {
+  // A withdrawn tool is no longer listed. Only ordinary tools have an unbound input hash.
+  if (!deps.moduleAgentTools?.has(run.operation) && hashInput(call.input) === run.inputHash)
+    return undefined;
+  requireModuleOn(call, deps.modules);
+  const definition = await deps.registry.resolve(run.operation);
+  const binding = moduleToolBinding(call);
+  const inputHash = hashInput(call.input, binding);
+  if (!definition?.agentTool || !binding || inputHash !== run.inputHash)
+    throw hiddenModuleOperation();
+  if (run.status === "running" && !definition.completion) return undefined;
+  call = { ...call, moduleCallBinding: binding };
+  if (
+    (await waitingRestriction(call, definition, deps)) ||
+    !(await authorizeOrigin(call, definition, deps)).allowed
+  )
+    throw hiddenModuleOperation();
+  const resolved = await moduleResource(definition, call, deps, true);
+  const right = await authorizeRights(
+    { call, definition, runtime, ...resolved },
+    await rightsOf(call, definition, deps)
+  );
+  if (!right.allowed) throw hiddenModuleOperation();
+  return replay(run, definition, runActor(call), inputHash, false, deps, binding);
 }
 
 /** What the same call answers again, read from the run that holds its key. */
@@ -482,7 +548,8 @@ async function replay(
   inputHash: string,
   /** The call's input held a secret, so no answer was kept whatever the answer was. */
   secretInput: boolean,
-  deps: RunOperationDeps
+  deps: RunOperationDeps,
+  moduleCallBinding?: string
 ): Promise<OperationOutcome> {
   if (!sameCall(held, definition, actor, inputHash)) throw keyReused();
   let run = held;
@@ -491,11 +558,19 @@ async function replay(
       clientInstanceId: deps.clientInstanceId,
       id: held.resultRef.slice("operation_run:".length)
     });
-    if (!joined || joined.operation !== definition.name)
+    if (
+      !joined ||
+      joined.operation !== definition.name ||
+      (moduleCallBinding && joined.inputHash !== inputHash)
+    )
       throw new AppError("INTERNAL", "The joined operation run is unavailable");
     run = joined;
   }
-  return { result: recordedResult(run, definition, secretInput), run, replayed: true };
+  const result = recordedResult(run, definition, secretInput);
+  // Only an async worker stores a result outside executeAdmitted's output validation.
+  if (moduleCallBinding && definition.completion && result.status === "done")
+    result.output = await moduleOutput(definition, result.output, run.id);
+  return { result, run, replayed: true };
 }
 
 async function admitAndExecute(
@@ -519,15 +594,13 @@ type Admission = { ending: OperationEnding } | { access: ActorAccess; decision?:
 
 async function admit(context: RunContext, surface: OperationAuthorization): Promise<Admission> {
   const { run, definition, call, deps, now } = context;
-  const rights = await rightsOf(call, deps);
+  const rights = await rightsOf(call, definition, deps);
   // The surface and the right are asked here for every operation, so nobody without them
   // learns what the policy says or receives an approval.
-  const right = surface.allowed ? await authorizeRights(context, rights) : surface;
-  await context.emit("operation.authorization_checked", "after", {
-    ...(definition.action === null ? {} : { action: definition.action }),
-    status: right.allowed ? "success" : "denied",
-    ...(right.allowed ? {} : { action: right.action, reason: right.reason })
-  });
+  const right = await recordAuthorization(
+    context,
+    surface.allowed ? await authorizeRights(context, rights) : surface
+  );
   if (!right.allowed) {
     return {
       ending: await denyRun(context, {

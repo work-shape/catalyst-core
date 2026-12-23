@@ -1,16 +1,20 @@
 import {
+  MODULE_USE,
   createActorAccess,
+  explainAccessEntries,
   isMembershipOnlyAction,
   listAccessEntries,
+  parseModuleRightId,
   type AccessEntry,
   type AccessHolder,
   type CollaborationWorkspaceStore,
   type GrantScopeAsset,
   type HeldRight,
   type PermissionGrant,
+  type StoredModuleGrantSource,
   type UserRecord
 } from "@work-shape/catalyst-core";
-import { assetRight, type PrincipalRightsOptions } from "./principal-rights";
+import { assetRight, storedModuleRight, type PrincipalRightsOptions } from "./principal-rights";
 
 /** What a person's rights are read from: the rows, and the workspaces to tell their own one. */
 export interface PersonRightsOptions extends PrincipalRightsOptions {
@@ -65,17 +69,26 @@ export async function personRights(
     roles: person.roles,
     permissionRefs: person.permissionRefs
   };
-  const allows = listAccessEntries(holder, persisted).filter(
+  const entries = listAccessEntries(holder, persisted);
+  const allows = entries.filter(
     (entry) => entry.effect === "allow" && !isMembershipOnlyAction(entry.action)
   );
   const assets = await scopeAssets(options, allows);
   const held = createActorAccess(holder, persisted);
   const rights = new Map<string, HeldRight>();
   for (const entry of allows) {
-    const right = rightAtScope(entry, assets);
-    if (held.authorize(right.action, right.resource).allowed) {
-      rights.set(JSON.stringify(right), right);
-    }
+    const right = rightAtScope(entry, assets, "account");
+    if (right.action === MODULE_USE) {
+      const target = parseModuleRightId(entry.scopeId ?? "");
+      if (
+        !target ||
+        (target.workspaceId !== undefined &&
+          persisted.liveSharedWorkspaceIds?.includes(target.workspaceId) === false)
+      )
+        continue;
+      if (!explainAccessEntries(entries, right.action, right.resource).decision.allowed) continue;
+    } else if (!held.authorize(right.action, right.resource).allowed) continue;
+    rights.set(JSON.stringify(right), right);
   }
   return [...rights.values()];
 }
@@ -87,11 +100,14 @@ export async function personRights(
  */
 export function rightAtScope(
   row: ScopedRight,
-  assets: ReadonlyMap<string, Pick<GrantScopeAsset, "id" | "kind" | "name" | "workspaceId">>
+  assets: ReadonlyMap<string, Pick<GrantScopeAsset, "id" | "kind" | "name" | "workspaceId">>,
+  source: StoredModuleGrantSource | "new" = "grant"
 ): HeldRight {
   const { action, scopeId } = row;
   switch (row.scopeKind) {
     case "asset": {
+      if (action === MODULE_USE && source !== "new")
+        return storedModuleRight(scopeId ?? "", source);
       const asset = scopeId === undefined ? undefined : assets.get(scopeId);
       if (asset) return assetRight(action, asset);
       return { action, resource: { assetId: scopeId ?? "" } };

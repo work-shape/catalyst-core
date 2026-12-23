@@ -44,7 +44,7 @@ export { QueuedSendBridge } from "../../../packages/chat-ui/src/chat/assistant/q
 export { resolveContextUsage } from "../../../packages/chat-ui/src/chat/assistant/context-usage";
 export { ModelCard, ModelPicker } from "../../../packages/chat-ui/src/chat/assistant/model-picker";
 export {
-  createNewConversationKeys,
+  firstMessageToSend,
   ProductConversationRunTransport,
   startProductConversationRun
 } from "../../../packages/chat-ui/src/chat/assistant/product-run-transport";
@@ -85,3 +85,4 @@ export {
   RunContinueAction,
   secondsUntil
 } from "../../../packages/chat-ui/src/chat/assistant/run-continue-action";
+export { draftBridgeStep } from "../../../packages/chat-ui/src/chat/assistant/draft-bridge";

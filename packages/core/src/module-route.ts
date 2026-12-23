@@ -10,7 +10,7 @@ export type { ModuleRouteContract };
 export interface ModuleRouteContext {
   readonly userId: UserId;
   readonly workspaceId: CollaborationWorkspaceId;
-  readonly access: Pick<ActorAccess, "authorize" | "require">;
+  readonly access: Pick<ActorAccess, "authorize" | "require" | "isMember">;
   /**
    * Choose names in server code, never from page input. Call in stable order across retries.
    * A refusal or failure throws. A call waiting for approval or completion returns its status.
@@ -26,10 +26,42 @@ export interface ModuleRouteContext {
   >;
 }
 
+/** The same checked reader as a page read. No Operation calls or page-supplied policy. */
+export type ModuleRecordContext = Omit<ModuleRouteContext, "runOperation"> & {
+  /** Pass this to downstream reads so they can stop when the server's deadline expires. */
+  readonly signal: AbortSignal;
+};
+
+export interface ModuleRecord {
+  title: string;
+  /** A short, untrusted description for the chat model. */
+  text: string;
+  /** The path of its page within the area of the module, such as `/orders/142`. */
+  page: string;
+}
+
+export interface ModuleRecordResolver {
+  readonly module: string;
+  readonly type: string;
+  readonly right?: string;
+  workspaceOf?(
+    id: string
+  ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
+  /** Return nothing unless this reader may see the record now. */
+  resolve(
+    id: string,
+    context: ModuleRecordContext
+  ): ModuleRecord | undefined | Promise<ModuleRecord | undefined>;
+}
+
 export interface ModuleRoute<Input = unknown, Output = unknown> extends ModuleRouteContract<
   Input,
   Output
 > {
   readonly module: ModuleName;
+  readonly right?: string;
+  workspaceOf?(
+    input: Input
+  ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
   handle(input: Input, context: ModuleRouteContext): Output | Promise<Output>;
 }

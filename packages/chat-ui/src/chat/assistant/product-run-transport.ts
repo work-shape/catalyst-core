@@ -7,6 +7,7 @@ import type {
   LocaleCode,
   StartConversationRunResponse
 } from "@work-shape/catalyst-api-client";
+import type { AreaRecord } from "@work-shape/catalyst-frame";
 import { NEW_CONVERSATION_TITLE } from "../../shared/conversation-title";
 import type { ReasoningEffort } from "../workspace/agent-model-selection";
 
@@ -38,6 +39,11 @@ export interface ProductRunTransportOptions {
    * answer: the caller puts the text back into the composer once it has finished.
    */
   onSendRefused?: (error: unknown, text: string) => boolean;
+  /**
+   * The text of a refused message goes back to the draft of its conversation, which outlasts
+   * this page: the person may have left it before the answer came.
+   */
+  keepUnsent?: (conversationId: string, text: string) => void;
 }
 
 /** The answer to a message for a conversation whose run is still going. */
@@ -97,7 +103,10 @@ export class ProductConversationRunTransport implements ChatTransport<UIMessage>
             collaborationWorkspaceId: this.options.collaborationWorkspaceId
           });
     } catch (error) {
-      if (this.options.onSendRefused?.(error, text)) return emptyUiMessageChunkStream();
+      if (this.options.onSendRefused?.(error, text)) {
+        if (conversationId) this.options.keepUnsent?.(conversationId, text);
+        return emptyUiMessageChunkStream();
+      }
       throw error;
     }
     if ("followUp" in response) {
@@ -143,6 +152,7 @@ export async function startProductConversationRun({
   text,
   visibility,
   projectId,
+  recordRef,
   acceptGuardrailWarnings
 }: {
   agentName?: string;
@@ -158,6 +168,8 @@ export async function startProductConversationRun({
   visibility?: "private";
   /** A new conversation that starts in this project, with the project's audience (PRJ-1). */
   projectId?: string;
+  /** The record of a business area a new conversation is about: it is private to its creator. */
+  recordRef?: AreaRecord;
   /** The person sends the message despite the guardrails' warnings on it (GR-4). */
   acceptGuardrailWarnings?: boolean;
 }): Promise<StartConversationRunResponse> {
@@ -188,7 +200,8 @@ export async function startProductConversationRun({
         locale,
         ...(collaborationWorkspaceId ? { collaborationWorkspaceId } : {}),
         ...(visibility ? { visibility } : {}),
-        ...(projectId ? { projectId } : {})
+        ...(projectId ? { projectId } : {}),
+        ...(recordRef ? { recordRef } : {})
       }
     }
   });
@@ -265,51 +278,42 @@ export interface NewConversationDraft {
 /** How long a send that was answered still answers a repeat of the same draft. */
 const ANSWERED_DRAFT_REUSE_MS = 60_000;
 
-/**
- * The idempotency key of the first message of a new conversation, one per draft, not one per
- * send. A repeated send of the same draft carries the same key, so the server answers it with
- * the conversation the first send created instead of creating a second one with the same
- * title. Repeats include an Enter after a click, a send again after an answer that never
- * arrived, and a send from a pane mounted again while the first was on its way. Another draft
- * takes a new key. An answered send still holds its key for a short while, until the page
- * has moved on to its conversation.
- */
-export function createNewConversationKeys({
-  createKey = createRunIdempotencyKey,
-  now = Date.now
-}: { createKey?: () => string; now?: () => number } = {}) {
-  let held: { draft: string; files: string; key: string; answeredAt?: number } | undefined;
-  return {
-    keyFor(draft: NewConversationDraft): string {
-      const identity = JSON.stringify([
-        draft.collaborationWorkspaceId ?? null,
-        draft.projectId ?? null,
-        draft.visibility ?? null,
-        draft.text.trim()
-      ]);
-      const files = draft.attachmentsKey ?? "";
-      // The files of a draft leave the composer once its send has taken them into the
-      // conversation: a repeat without them is still the same draft.
-      const sameFiles = files === held?.files || files === "";
-      const reusable =
-        held?.draft === identity &&
-        sameFiles &&
-        (held.answeredAt === undefined || now() - held.answeredAt < ANSWERED_DRAFT_REUSE_MS);
-      if (!reusable || !held) held = { draft: identity, files, key: createKey() };
-      return held.key;
-    },
-    /** The server answered the send under this key with its conversation. */
-    answered(key: string): void {
-      if (held?.key === key && held.answeredAt === undefined) held.answeredAt = now();
-    }
-  };
+/** The first message last sent from a draft, and the key it went under. */
+export interface SentFirstMessage {
+  message: string;
+  files: string;
+  key: string;
+  answeredAt?: number;
 }
 
 /**
- * The start page's keys. They live outside the pane, which a new chat mounts again, so a send
- * repeated after the remount still finds the first send's key.
+ * The first message of a new conversation as it is sent now, with its idempotency key: one per
+ * draft, not one per send. A repeated send of the same draft carries the same key, so the
+ * server answers it with the conversation the first send created instead of creating a second
+ * one with the same title. Repeats include an Enter after a click, a send again after an answer
+ * that never arrived, and a send from a pane mounted again while the first was on its way.
+ * Another message takes a new key. An answered send still holds its key for a short while,
+ * until the page has moved on to its conversation. `sent` is what the draft holds of the send
+ * before.
  */
-export const newConversationKeys = createNewConversationKeys();
+export function firstMessageToSend(
+  sent: SentFirstMessage | undefined,
+  draft: NewConversationDraft,
+  { createKey = createRunIdempotencyKey, now = Date.now } = {}
+): SentFirstMessage {
+  const message = JSON.stringify([
+    draft.collaborationWorkspaceId ?? null,
+    draft.projectId ?? null,
+    draft.visibility ?? null,
+    draft.text.trim()
+  ]);
+  const files = draft.attachmentsKey ?? "";
+  const reusable =
+    sent?.message === message &&
+    sent.files === files &&
+    (sent.answeredAt === undefined || now() - sent.answeredAt < ANSWERED_DRAFT_REUSE_MS);
+  return reusable ? sent : { message, files, key: createKey() };
+}
 
 export function createRunIdempotencyKey(): string {
   const cryptoApi = globalThis.crypto;

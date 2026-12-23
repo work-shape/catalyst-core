@@ -162,31 +162,38 @@ const sides: Record<Position, FlowEdgeEnd["side"]> = {
   [Position.Bottom]: "bottom"
 };
 
+/**
+ * The engine measures a node's handles after it is drawn, and draws an edge only between handles
+ * it has measured. So a node has every handle from the start, unseen where no edge meets it: an
+ * edge that arrives later, or turns with the direction of the graph, finds its ends.
+ */
+const handleClassName = (state: FlowEdgeState | undefined, className?: string) =>
+  cn(flowHandleClassName(state), state === undefined && "invisible", className);
+
 /** The handles of the edges that meet a node on its frame, per axis. */
 function FrameHandles({ ends }: { ends: NodeEnds }) {
   const handle = (
     type: "source" | "target",
     axis: FlowDirection,
     state: FlowEdgeState | undefined
-  ) =>
-    state === undefined ? null : (
-      <Handle
-        key={`${type}-${axis}`}
-        type={type}
-        id={`${type === "source" ? "out" : "in"}-${axis}`}
-        position={
-          axis === "horizontal"
-            ? type === "source"
-              ? Position.Right
-              : Position.Left
-            : type === "source"
-              ? Position.Bottom
-              : Position.Top
-        }
-        isConnectable={false}
-        className={flowHandleClassName(state)}
-      />
-    );
+  ) => (
+    <Handle
+      key={`${type}-${axis}`}
+      type={type}
+      id={`${type === "source" ? "out" : "in"}-${axis}`}
+      position={
+        axis === "horizontal"
+          ? type === "source"
+            ? Position.Right
+            : Position.Left
+          : type === "source"
+            ? Position.Bottom
+            : Position.Top
+      }
+      isConnectable={false}
+      className={handleClassName(state)}
+    />
+  );
   return (
     <>
       {handle("target", "horizontal", ends.in.horizontal)}
@@ -265,16 +272,15 @@ function StepNode({ id, data }: NodeProps<StepRfNode>) {
           engine.insert === undefined ? undefined : (
             <PlacePoint place={{ kind: "exit", nodeId: id, exitId: exit.id }} className="size-6" />
           ),
-        handle:
-          ends.exits[exit.id] === undefined ? undefined : (
-            <Handle
-              type="source"
-              id={`exit:${exit.id}`}
-              position={Position.Right}
-              isConnectable={false}
-              className={cn(flowHandleClassName(ends.exits[exit.id]), "-right-px")}
-            />
-          )
+        handle: (
+          <Handle
+            type="source"
+            id={`exit:${exit.id}`}
+            position={Position.Right}
+            isConnectable={false}
+            className={handleClassName(ends.exits[exit.id], "-right-px")}
+          />
+        )
       }))}
       footer={item.footer}
       meta={item.meta}

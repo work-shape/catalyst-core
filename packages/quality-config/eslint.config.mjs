@@ -209,7 +209,7 @@ const isServerSource = (filename) => {
   return (
     directory !== undefined &&
     /^packages\/[^/]+\/src\//.test(relative(root, filename).replaceAll("\\", "/")) &&
-    !["config-cli", "chat-ui", "ui"].some((name) => directory === `packages/${name}`)
+    !["config-cli", "chat-ui", "ui", "workflow-ui"].some((name) => directory === `packages/${name}`)
   );
 };
 

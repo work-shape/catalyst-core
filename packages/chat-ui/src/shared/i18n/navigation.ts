@@ -8,6 +8,8 @@ export const navigation = defineTranslations({
     "nav.apps": "Apps",
     "nav.appsHide": "Hide apps",
     "nav.appsShow": "Show apps",
+    "nav.areaNoAccess":
+      "You have no access to {area} in this workspace. An admin can give you the right.",
     "nav.collapse": "Collapse sidebar",
     "nav.expand": "Expand sidebar",
     "nav.inbox": "Inbox",
@@ -17,6 +19,7 @@ export const navigation = defineTranslations({
     "nav.loadingMore": "Loading",
     "nav.newChat": "New chat",
     "nav.notFound": "There is no page at this address.",
+    "nav.pageFailed": "This page could not be shown.",
     "nav.paletteConversations": "Conversations",
     "nav.paletteFailed": "Search is not available right now.",
     "nav.paletteNoMatch": 'No results for "{query}".',
@@ -40,6 +43,8 @@ export const navigation = defineTranslations({
     "nav.apps": "Apps",
     "nav.appsHide": "Apps ausblenden",
     "nav.appsShow": "Apps anzeigen",
+    "nav.areaNoAccess":
+      "Du hast in diesem Arbeitsbereich keinen Zugriff auf „{area}“. Ein Admin kann dir das Recht geben.",
     "nav.collapse": "Seitenleiste einklappen",
     "nav.expand": "Seitenleiste ausklappen",
     "nav.inbox": "Eingang",
@@ -49,6 +54,7 @@ export const navigation = defineTranslations({
     "nav.loadingMore": "Wird geladen",
     "nav.newChat": "Neuer Chat",
     "nav.notFound": "Unter dieser Adresse gibt es keine Seite.",
+    "nav.pageFailed": "Diese Seite konnte nicht angezeigt werden.",
     "nav.paletteConversations": "Unterhaltungen",
     "nav.paletteFailed": "Die Suche ist gerade nicht verfügbar.",
     "nav.paletteNoMatch": "Keine Treffer für „{query}“.",

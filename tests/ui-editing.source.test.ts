@@ -305,6 +305,78 @@ describe("insert points on the canvas", () => {
     });
     expect(cancelled).toBe(1);
   });
+
+  // The step's menu starts the move and closes: the focus is outside the canvas then.
+  it("ends a move on Escape with the focus outside the canvas, but not in a dialog", async () => {
+    let cancelled = 0;
+    await renderCanvas({
+      insertPoints: {
+        mode: "move",
+        label: (place) => place.kind,
+        onPress: () => {},
+        onCancel: () => cancelled++
+      }
+    });
+    const escape = (target: EventTarget) =>
+      act(() => {
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+        );
+      });
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const field = document.createElement("input");
+    dialog.append(field);
+    const native = document.createElement("dialog");
+    native.setAttribute("open", "");
+    const nativeField = document.createElement("input");
+    native.append(nativeField);
+    document.body.append(dialog, native);
+    try {
+      escape(field);
+      escape(nativeField);
+      expect(cancelled).toBe(0);
+      // A key another handler took, such as a menu closing, is left to it.
+      const taken = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true
+      });
+      taken.preventDefault();
+      act(() => {
+        document.body.dispatchEvent(taken);
+      });
+      expect(cancelled).toBe(0);
+      escape(document.body);
+      expect(cancelled).toBe(1);
+    } finally {
+      dialog.remove();
+      native.remove();
+    }
+
+    // Once the move ends, Escape is the page's again, though the same cancel is still given.
+    await act(async () =>
+      root?.render(
+        createElement(
+          UiRoot,
+          { mode: "light", labels: uiLabelsEn },
+          createElement(FlowCanvas, {
+            graph: draftGraph,
+            label: "Draft",
+            emptyLabel: "Nothing",
+            insertPoints: {
+              mode: "add",
+              label: (place) => place.kind,
+              onPress: () => {},
+              onCancel: () => cancelled++
+            }
+          })
+        )
+      )
+    );
+    escape(document.body);
+    expect(cancelled).toBe(1);
+  });
 });
 
 describe("where insert points stand", () => {

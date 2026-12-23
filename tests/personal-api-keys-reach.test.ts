@@ -37,7 +37,8 @@ const KEY_OPERATION_SCOPES = new Set([
   "account:manage",
   "workspaces:manage",
   // The conversations of a key (RUN-OUT): chats it starts, and reads back only its own.
-  "conversation_runs:start"
+  "conversation_runs:start",
+  "module_operations:call"
 ]);
 
 function isTestOperation(name: string): name is TestOperationName {

@@ -23,7 +23,7 @@ The agent reads with your rights, through the same operations as the run page. V
 
 ## Make or change a Workflow
 
-A new Workflow is created with the CLI (`catalyst workflow put <name> --from … --if-revision new`); see [the CLI](/configure/cli/). After that, change it with **Edit with the agent** ("Mit dem Agenten bearbeiten") on its page. A chat opens that is about this Workflow: describe what should change, and every change the agent saves becomes the next draft.
+A new Workflow is created with the CLI (`catalyst workflow put <name> --from … --if-revision new`); see [the CLI](/configure/cli/). [The Workflow file](/automate/workflow-file/) says what it holds. After that, change it with **Edit with the agent** ("Mit dem Agenten bearbeiten") on its page. A chat opens that is about this Workflow: describe what should change, and every change the agent saves becomes the next draft.
 
 A change is always a **draft** first. The banner over the canvas says **Draft · reads live data · changes are simulated** ("Entwurf · liest Live-Daten · Änderungen werden simuliert"). Where the draft writes to a Data Store's test copy, the banner names it, for example **Invoices: test copy**, with a link to the copy. Under that it names the live version, for example **Live: version 4, published by Anna on Oct 12**, or **Not published yet**, and counts the steps the draft adds, changes or removes. Runs keep using the published version until the draft is published. The publish dialog lists each step that changes something, marked **New** or **Changed**, and any outside host the Workflow calls for the first time.
 

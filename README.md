@@ -9,7 +9,7 @@ live in other repositories and consume these packages.
 - `clients/demo/`: the reference client. Tests, the browser suite and the docs use it; it is never
   deployed.
 - `clients/chat-standalone/`: the standalone chat client.
-- [`clients/frame-starter/`](clients/frame-starter/README.md): the local page development client.
+- [`clients/frame-starter/`](clients/frame-starter/README.md): the shell without a server, to develop pages in.
 - `tests/`: the Vitest suite. `e2e/`: the Playwright suite.
 - `scripts/`: checks, the browser test runner, migrations and release tooling.
 - `docker/`: the client image and the instance's Postgres image.
@@ -19,7 +19,8 @@ live in other repositories and consume these packages.
 
 | Task | Start here |
 | --- | --- |
-| Add a trusted React page to a client | [Frame starter](packages/docs/src/content/docs/extend/frame-starter.md) · [Register pages](clients/frame-starter/src/app.tsx) · [Page contract](packages/frame/src/index.ts) |
+| Add a module's own pages to the interface | [Business areas](packages/docs/src/content/docs/extend/frame-starter.md) · [Sample area](clients/frame-starter/src/area.tsx) · [Page contract](packages/frame/src/index.ts) |
+| Show a Workflow run on such a page | [Workflow run on your page](packages/docs/src/content/docs/extend/workflow-run.md) · [Exports](packages/workflow-ui/src/index.ts) |
 | Build an App in a conversation | [Sandboxed Apps](packages/docs/src/content/docs/apps/build.md) · [App bridge](packages/docs/src/content/docs/reference/app-bridge.md) |
 | Assemble an instance | [Client assembly](packages/docs/src/content/docs/configure/client-assembly.md) · [Modules](packages/docs/src/content/docs/configure/modules.md) |
 | Add a tool for agents | [Custom tools](packages/docs/src/content/docs/extend/custom-tools.md) |

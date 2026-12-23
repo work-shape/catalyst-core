@@ -18,16 +18,18 @@ import { projectsModule } from "./platform-modules/projects";
 import { resourcesModule } from "./platform-modules/resources";
 import { userInvitationsModule } from "./platform-modules/user-invitations";
 import { workshaperModule } from "./platform-modules/workshaper";
+import { agentListableToolNames } from "./platform-orientation";
 import { assembleToolAssets } from "./tool-assets";
 import { assembleWorkflows, workflowsModule } from "./workflows";
+import { apiOperations } from "@work-shape/catalyst-api-contract";
 import {
   type ClientInstanceConfig,
   resolveModuleSwitches
 } from "@work-shape/catalyst-config-schema";
 import {
   AppError,
+  AUDIT_ASSET_KINDS,
   createModuleRegistry,
-  isModuleName,
   type KnowledgeHitDocuments,
   moduleConfigKey,
   type ModuleRegistry,
@@ -126,21 +128,28 @@ export function resolveInstanceModules(
     shippedOnly?: boolean;
   } = {}
 ): InstanceModules {
-  const registry = createModuleRegistry([
-    ...platformModules,
-    // The built-in capabilities ship their modules as any other capability does.
-    ...withBuiltInCapabilities(config, capabilities).flatMap(
-      (capability) => capability.modules ?? []
-    )
-  ]);
+  const registry = createModuleRegistry(
+    [
+      ...platformModules,
+      ...withBuiltInCapabilities(config, capabilities).flatMap(
+        (capability) => capability.modules ?? []
+      )
+    ],
+    // What the platform owns without a module, or in one this build does not ship.
+    {
+      operations: Object.keys(apiOperations),
+      tools: agentListableToolNames([]),
+      kinds: AUDIT_ASSET_KINDS
+    }
+  );
   const switches = resolveModuleSwitches(config);
   return {
     registry,
     snapshot: registry.snapshot(
       options.shippedOnly
         ? Object.fromEntries(
-            Object.entries(switches).filter(
-              ([name]) => isModuleName(name) && registry.get(name) !== undefined
+            Object.entries(switches).filter(([name]) =>
+              registry.modules.some((module) => module.name === name)
             )
           )
         : switches

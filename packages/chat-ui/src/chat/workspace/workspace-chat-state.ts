@@ -76,38 +76,25 @@ export function isOwnChat(input: {
     { collaborationWorkspaceId: string; createdByUserId: string; visibility: string } | undefined;
   /** A conversation is open, whether or not it has arrived. */
   conversationOpen: boolean;
+  /** The new chat is about a record, which only its creator ever reads. */
+  aboutRecord?: boolean;
   /** An embedding host's session is never the person in their own chat. */
   embedded?: boolean;
 }): boolean {
   const { userId, workspace, conversation } = input;
   if (input.embedded || userId === undefined || workspace === undefined) return false;
   if (!input.conversationOpen) {
-    return workspace.kind === "personal" || workspace.defaultConversationVisibility === "private";
+    return (
+      workspace.kind === "personal" ||
+      workspace.defaultConversationVisibility === "private" ||
+      input.aboutRecord === true
+    );
   }
   return (
     conversation !== undefined &&
     conversation.collaborationWorkspaceId === workspace.id &&
     conversation.createdByUserId === userId &&
     (workspace.kind === "personal" || conversation.visibility === "private")
-  );
-}
-
-/**
- * Whether the conversation on screen holds nothing the user would lose: it is the selected one,
- * its thread is loaded and empty, and no run is underway.
- */
-export function isAbandonedDraftConversation(input: {
-  conversationId: string;
-  selectedConversationId: string | undefined;
-  messagesLoaded: boolean;
-  messageCount: number;
-  running: boolean;
-}): boolean {
-  return (
-    input.conversationId === input.selectedConversationId &&
-    input.messagesLoaded &&
-    input.messageCount === 0 &&
-    !input.running
   );
 }
 

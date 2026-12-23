@@ -26,10 +26,8 @@ export interface ChatSendInput {
   /** The address is the start page of a new conversation: the one made replaces it. */
   onNewConversationRoute: boolean;
   selectedConversationId: string | undefined;
-  /** Empties the composer on screen. */
-  clearActiveDraft: () => void;
-  /** Forgets the draft kept for a conversation. */
-  clearDraft: (conversationId: string) => void;
+  /** Ends the draft on screen as it was sent; what was typed since stays. */
+  draftSent: () => void;
   /** Forgets the uploads this tab holds for a conversation. */
   clearConversationUploads: (conversationId: string) => void;
   workspaceCache: Pick<
@@ -45,7 +43,7 @@ export interface ChatSendInput {
   takeNewStartedFrom: () => string | undefined;
   showConversation: ConversationActions["showConversationInActiveCollaborationWorkspace"];
   showCreatedConversation: ConversationActions["showCreatedConversation"];
-  /** The message is on its way: no notice of an earlier one, no pending private start. */
+  /** The message is on its way: no notice of an earlier one. */
   onSent: () => void;
 }
 
@@ -62,8 +60,7 @@ export function createChatSend(input: ChatSendInput) {
 
   /** The server took the message: its draft and the files it carried are no draft any more. */
   function messageSubmitted(conversationId: string) {
-    input.clearActiveDraft();
-    input.clearDraft(conversationId);
+    input.draftSent();
     workspaceCache.clearDraftAttachments(conversationId);
     input.clearConversationUploads(conversationId);
     workspaceCache.invalidateConversationResources(conversationId);

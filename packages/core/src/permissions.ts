@@ -17,10 +17,24 @@ import { resolveDataScope, type DataScope, type ScopeAssignmentInput } from "./d
 import { AppError } from "./errors";
 import { GRANTABLE_ACTION_SCOPES } from "./grantable-action-scopes";
 import { isAuthenticatedServicePrincipal, type AuthenticatedIdentity } from "./identity";
-import type { ClientInstanceId, UserId } from "./ids";
+import {
+  MODULE_USE,
+  moduleGrantAsset,
+  moduleRightCatalog,
+  moduleRightId,
+  parseModuleRightId,
+  type ModuleRule
+} from "./module-rights";
+import { isModuleName, type ModuleSnapshot } from "./modules";
+import type { CollaborationWorkspaceId, ClientInstanceId, UserId } from "./ids";
 import type { JsonObject } from "./json";
 import { operationDenialError } from "./operation-denial";
-import { personalApiKeyCovers, personalApiKeyNamesAction } from "./personal-api-keys";
+import {
+  PERSONAL_API_KEY_MODULE_OPERATION_ACTION,
+  personalApiKeyLacksAction,
+  personalApiKeyCovers,
+  personalApiKeyNamesAction
+} from "./personal-api-keys";
 import { ROLE_DEFAULT_ACTIONS, isEditableBuiltInRole } from "./roles";
 import type { ISODateString } from "./time";
 
@@ -290,6 +304,10 @@ export interface PersistedAccess {
    * runs beside it. A service principal is a member of none.
    */
   memberWorkspaceIds?: readonly string[];
+  /** Active workspaces only. Pending deletion leaves existing platform rights unchanged. */
+  liveMemberWorkspaceIds?: readonly string[];
+  liveSharedWorkspaceIds?: readonly string[];
+  modules?: ModuleSnapshot;
   /**
    * The holder's roles that are stored: a custom role, or a built-in one a superadmin edited.
    * Their rights are the role's rows among `grants`. A built-in role not among them holds its
@@ -323,12 +341,21 @@ export interface AccessStore {
   }): Promise<PersistedAccess>;
 }
 
+export type StoredModuleGrantSource = "account" | "grant";
+
+/** Only comparison of a stored grant may look beyond this release's module catalog. */
+export interface TransferResource extends AccessResource {
+  storedModuleGrant?: StoredModuleGrantSource;
+}
+
 export interface ActorAccess {
+  /** An active person’s actual membership, independent of roles and credential scopes. */
+  isMember(workspaceId: CollaborationWorkspaceId): boolean;
   /** No implicit all for an administrator: data assignments are independent of rights. */
   scopeOf(dimension: string): DataScope;
   authorize(action: string, resource?: AccessResource): AccessDecision;
   /** Rights that may be handed on: excludes membership and availability, preserving denies and key scopes. */
-  authorizeTransfer(action: string, resource?: AccessResource): AccessDecision;
+  authorizeTransfer(action: string, resource?: TransferResource): AccessDecision;
   /**
    * A right a held request asks of who decides it beside its deciding right, read as that
    * deciding right is read (`decidesUnsealed`): an instance-wide allow also counts inside another
@@ -414,6 +441,11 @@ export interface AccessHolder {
    * (`tokenRights`). Absent for every other holder.
    */
   tokenKeys?: readonly string[];
+}
+
+/** Only a person can hold the superadmin floor, including on module rights. */
+function hasSuperadminFloor(holder: AccessHolder): boolean {
+  return holder.kind === "user" && isSuperadmin(holder);
 }
 
 /** One thing a holder is allowed or denied, with the source that says so. */
@@ -534,7 +566,9 @@ export function listAccessEntries(holder: AccessHolder, persisted: PersistedAcce
     if (grant.holderKind === "role" && !holdsStoredRole(holder, persisted, grant.holderId)) {
       continue;
     }
-    if (!isPlatformAction(grant.action)) {
+    if (
+      grant.action === MODULE_USE ? grant.scopeKind !== "asset" : !isPlatformAction(grant.action)
+    ) {
       continue;
     }
     // A superadmin is the floor (ADR-0028, amended 2026-10-21). A deny held through a role or
@@ -544,7 +578,7 @@ export function listAccessEntries(holder: AccessHolder, persisted: PersistedAcce
     // never takes `users.manage` on the instance, the right that repairs every other one.
     if (
       grant.effect === "deny" &&
-      holder.roles.includes("superadmin") &&
+      hasSuperadminFloor(holder) &&
       (grant.holderKind === "role" ||
         grant.holderKind === "group" ||
         (grant.action === "users.manage" && grant.scopeKind === "instance"))
@@ -702,7 +736,8 @@ export function transferableAccessEntries(entries: readonly AccessEntry[]): Acce
 
 function evaluateAccessEntries(
   input: AccessEvaluationInput,
-  entries: readonly AccessEntry[]
+  entries: readonly AccessEntry[],
+  storedModuleGrant?: ReturnType<typeof parseModuleRightId>
 ): AccessDecision {
   if (!input.persisted.holderActive) {
     return { allowed: false, reason: "holder_inactive" };
@@ -728,6 +763,24 @@ function evaluateAccessEntries(
       }
     }
     return refused ?? allowed ?? { allowed: false, reason: "no_grant" };
+  }
+  if (input.action === MODULE_USE) {
+    const { modules, liveSharedWorkspaceIds } = input.persisted;
+    const id = input.resource?.assetId;
+    // A module can return with its grants. Compare stored rights exactly as if it were on.
+    const asset = storedModuleGrant ?? (id && modules ? moduleGrantAsset(modules, id) : undefined);
+    if (
+      !asset ||
+      (input.resource?.workspaceId !== undefined &&
+        input.resource.workspaceId !== asset.workspaceId) ||
+      (asset.workspaceId !== undefined && !liveSharedWorkspaceIds?.includes(asset.workspaceId))
+    )
+      return { allowed: false, reason: "no_grant" };
+    // Compute the floor only for this target. It creates no global action or row.
+    const decision = evaluateRegisteredAction(granting, MODULE_USE, input.resource);
+    return !decision.allowed && decision.reason === "no_grant" && hasSuperadminFloor(input.holder)
+      ? { allowed: true, source: "role" }
+      : decision;
   }
   if (isPlatformAction(input.action)) {
     const held = sealsInstanceAllows(input)
@@ -858,6 +911,12 @@ export function createActorAccess(
   const authorize: ActorAccess["authorize"] = (action, resource) =>
     decide(evaluateAccess({ holder, persisted, action, resource }), action, resource);
   return {
+    isMember: (workspaceId) =>
+      holder.kind === "user" &&
+      persisted.holderActive &&
+      (persisted.liveMemberWorkspaceIds ?? persisted.memberWorkspaceIds ?? []).includes(
+        workspaceId
+      ),
     scopeOf: (dimension) =>
       persisted.holderActive ? resolveDataScope(persisted.scopeAssignments ?? [], dimension) : [],
     authorize,
@@ -868,13 +927,38 @@ export function createActorAccess(
         resource
       ),
     authorizeTransfer(action, resource) {
+      const stored =
+        action === MODULE_USE && resource?.storedModuleGrant
+          ? parseModuleRightId(resource.assetId ?? "")
+          : undefined;
+      // A deleted workspace leaves nothing to hand on when assigning a role or lifting a deny.
+      if (
+        persisted.holderActive &&
+        stored?.workspaceId !== undefined &&
+        persisted.liveSharedWorkspaceIds?.includes(stored.workspaceId) === false
+      )
+        return { allowed: true, source: "grant" };
+      // A call scope lets a key use a right. It carries no authority to delegate it.
+      if (action === MODULE_USE && keyScopes)
+        return { allowed: false, reason: "outside_key_scope" };
+      // An unavailable function cannot lock a superadmin out of account maintenance.
+      // A direct deny still applies to execution and to giving or lending the right.
+      if (
+        stored &&
+        resource?.storedModuleGrant === "account" &&
+        persisted.holderActive &&
+        hasSuperadminFloor(holder) &&
+        (!persisted.modules || !moduleGrantAsset(persisted.modules, resource.assetId ?? ""))
+      )
+        return { allowed: true, source: "role" };
       const transferable = transferableAccessEntries(listAccessEntries(holder, persisted));
       // Availability is permission to use here, never authority to give a lasting right away.
       const { appAvailability: _availability, ...target } = resource ?? {};
       return decide(
         evaluateAccessEntries(
           { holder, persisted, action, resource: resource === undefined ? undefined : target },
-          transferable
+          transferable,
+          stored
         ),
         action,
         resource
@@ -917,7 +1001,7 @@ export function createActorAccess(
  * store the holder's own record is the only source: no grant row applies and nothing reports
  * the holder inactive.
  */
-export function createAuthorizer(accessStore?: AccessStore): Authorizer {
+export function createAuthorizer(accessStore?: AccessStore, modules?: ModuleSnapshot): Authorizer {
   return {
     async forActor(actor, scope) {
       const holder = accessHolderFromIdentity(actor);
@@ -930,7 +1014,7 @@ export function createAuthorizer(accessStore?: AccessStore): Authorizer {
         : { holderActive: true, grants: [] };
       return createActorAccess(
         holder,
-        persisted,
+        modules ? { ...persisted, modules } : persisted,
         isAuthenticatedServicePrincipal(actor) ? undefined : actor.keyScopes
       );
     }
@@ -973,4 +1057,56 @@ export function authScopeForPermission(permission: Permission): string | undefin
 
 export function permissionForAuthScope(scope: string): Permission | undefined {
   return PERMISSIONS.find((permission) => PERMISSION_AUTH_SCOPES[permission] === scope);
+}
+
+export function allowsModuleRight(
+  rule: ModuleRule,
+  access: ActorAccess,
+  actor: AuthenticatedIdentity,
+  workspaceId?: CollaborationWorkspaceId
+): boolean {
+  if (
+    (rule.scope === "workspace") !== (workspaceId !== undefined) ||
+    personalApiKeyLacksAction(actor, PERSONAL_API_KEY_MODULE_OPERATION_ACTION, { workspaceId })
+  )
+    return false;
+  const principal = isAuthenticatedServicePrincipal(actor);
+  if (workspaceId && !principal && !access.isMember(workspaceId)) return false;
+  if (!rule.right) return !!workspaceId && !principal;
+  return access.authorize(MODULE_USE, {
+    kind: "module_operation",
+    assetId: moduleRightId(rule.module, rule.right, workspaceId),
+    workspaceId
+  }).allowed;
+}
+
+/**
+ * The business modules open to the actor in one workspace, each with the named rights they hold
+ * there, instance rights included. A module without named rights is open to the members of the
+ * workspace, with none to name; one with named rights of which the actor holds none is left out.
+ * Undefined where no business module is on. It only says what to show: each call asks for its
+ * right again.
+ */
+export function heldModuleRights(
+  modules: ModuleSnapshot,
+  access: ActorAccess,
+  actor: AuthenticatedIdentity,
+  workspaceId: CollaborationWorkspaceId
+): Record<string, string[]> | undefined {
+  const own = modules.modules.filter(({ name, enabled }) => enabled && !isModuleName(name));
+  if (own.length === 0) return undefined;
+  const catalog = moduleRightCatalog(modules);
+  return Object.fromEntries(
+    own.flatMap(({ name }): [string, string[]][] => {
+      const named = catalog.filter(({ module }) => module === name);
+      const held = named.filter((rule) =>
+        allowsModuleRight(rule, access, actor, rule.scope === "workspace" ? workspaceId : undefined)
+      );
+      const open =
+        named.length > 0
+          ? held.length > 0
+          : allowsModuleRight({ module: name, scope: "workspace" }, access, actor, workspaceId);
+      return open ? [[name, held.map(({ right }) => right)]] : [];
+    })
+  );
 }

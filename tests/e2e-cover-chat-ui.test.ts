@@ -22,6 +22,7 @@ import {
   useControlPlaneModel,
   useConversationListRefresh,
   useUnreadableDockConversation,
+  useStayIn,
   useWorkspaceDock,
   createQueryKeys,
   InstanceProvider
@@ -295,13 +296,14 @@ it("replaces an unreadable conversation with an empty open dock and forgets its 
   const keepDraft = vi.fn();
   const routes = vi.fn();
   const gone = Object.assign(new Error("Not found"), { status: 404 });
-  storeLastDockConversation("conv_foreign");
+  storeLastDockConversation({ conversationId: "conv_foreign", workspaceId: "cw_1" });
   let seen: ReturnType<typeof useWorkspaceDock>["dock"] | undefined;
   function Shell() {
     const [chat, setChat] = useState<string | undefined>("conv_foreign");
     const { dock } = useWorkspaceDock({
       route: { kind: "build-kind", assetKind: "agents" },
       chat,
+      stay: useStayIn("cw_1"),
       onRouteChange: (route, options) => {
         routes(route, options);
         setChat(options?.chat);

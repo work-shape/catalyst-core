@@ -22,6 +22,7 @@ import {
   TabsTrigger
 } from "@work-shape/catalyst-ui";
 import { CheckTab, GrantsTab, RolesTab, roleName, rolesWithPending } from "../../access";
+import { moduleWorkspaceName } from "../../access/module-rights-model";
 import { useRoleMutations, useRolesQuery } from "../../access/role-queries";
 import {
   listGrantChoiceAssets,
@@ -156,14 +157,15 @@ export function AccessPage() {
   // asset by the title its kind's list gives it.
   const scopeNames = {
     workspace: (workspaceId: string) =>
-      contextQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId)?.name,
+      contextQuery.data?.workspaces.find((workspace) => workspace.id === workspaceId)?.name ??
+      moduleWorkspaceName(rolesQuery.data?.moduleRights, workspaceId),
     asset: (assetId: string) =>
       Object.values(assetChoices)
         .flatMap((choices) => choices.items ?? [])
         .find((asset) => asset.id === assetId)?.name ??
       overviewQuery.data?.assets.find((asset) => asset.id === assetId)?.name
   };
-  const pendingRoles = rolesWithPending(rolesQuery.data);
+  const pendingRoles = rolesWithPending(rolesQuery.data?.items);
   const namesWorkspaces = grantsNameWorkspaces(furtherKinds, grantsQuery.data ?? []);
   // The Check tab asks about every kind the instance has. Agents and skills come with the
   // agent configuration; the assets of any other kind are listed once the kind is chosen.
@@ -270,7 +272,7 @@ export function AccessPage() {
           <TabsTrigger value="grants" count={grantRowCount(grantsQuery.data)}>
             {t("access.tabGrants")}
           </TabsTrigger>
-          <TabsTrigger value="roles" count={rolesQuery.data?.length}>
+          <TabsTrigger value="roles" count={rolesQuery.data?.items.length}>
             {t("access.tabRoles")}
           </TabsTrigger>
           {dataScope ? <TabsTrigger value="data-scopes">{t("access.scopeTab")}</TabsTrigger> : null}
@@ -295,7 +297,7 @@ export function AccessPage() {
         </TabsContent>
         <TabsContent value="roles" className="pt-5">
           <RolesTab
-            roles={rolesQuery.data}
+            roles={rolesQuery.data?.items}
             loadFailed={Boolean(rolesQuery.error)}
             onRetry={retry(rolesQuery)}
             editor={{
@@ -318,6 +320,11 @@ export function AccessPage() {
               assetsFailure: overviewFailure,
               kindAssets,
               workspaces: grantWorkspaces
+            }}
+            moduleRights={rolesQuery.data?.moduleRights}
+            onReadModuleRights={async () => {
+              const { data } = await rolesQuery.refetch({ throwOnError: true });
+              return data?.moduleRights ?? [];
             }}
             people={{
               users: usersQuery.data,

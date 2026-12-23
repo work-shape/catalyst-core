@@ -128,6 +128,7 @@ export async function validateAssetDefinition(
               name: name ?? "",
               definition: findDefinition(found.accepted, kind.kind, name ?? "") ?? prepared,
               stores: options.stores,
+              diagnostics: call.access,
               actor: call.actor
             }) ?? Promise.resolve()
         );

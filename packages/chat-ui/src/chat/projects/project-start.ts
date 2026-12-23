@@ -7,6 +7,8 @@ import { projectStartAgent } from "./project-setup";
 export interface ProjectStart {
   /** The project of the page, once it has been read. */
   project: ProjectView | undefined;
+  /** The page is a project's that has not been read, or could not be. */
+  unread: "loading" | "failed" | undefined;
   /** The agent a new chat in the project starts with until the person picks another. */
   startAgentName: string | undefined;
   /**
@@ -31,5 +33,7 @@ export function useProjectStart(projectName: string | undefined): ProjectStart {
         : undefined,
     [setup]
   );
-  return { project, startAgentName: projectStartAgent(setup)?.name, agentNames };
+  const unread =
+    projectName === undefined || project ? undefined : query.isError ? "failed" : "loading";
+  return { project, unread, startAgentName: projectStartAgent(setup)?.name, agentNames };
 }

@@ -1,8 +1,8 @@
 import { useState, type ReactElement } from "react";
 import { WORKFLOW_EXECUTED_STEP_TYPES } from "@work-shape/catalyst-core";
 import { Picker, type PickerOption, type PickerOptionGroup } from "@work-shape/catalyst-ui";
+import { MAIL_OPERATION, MAIL_SYSTEM_SENDER } from "@work-shape/catalyst-workflow-ui/internal";
 import { useTranslation } from "../../shared/i18n";
-import { MAIL_OPERATION, MAIL_SYSTEM_SENDER } from "./mail-step";
 import { noteOf, operationWords } from "./operation-picker";
 import { fieldsSchema } from "./schema-fields";
 import { SCRIPT_FIELD } from "./step-edits";

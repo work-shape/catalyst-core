@@ -43,6 +43,7 @@ async function searchWorkspaceFiles(
     {
       clientInstanceId: input.clientInstanceId,
       collaborationWorkspaceId: input.collaborationWorkspaceId,
+      excludeRecordChats: input.excludeRecordChats,
       scope: { kind: "viewer", userId: input.viewerUserId }
     }
   )}`;

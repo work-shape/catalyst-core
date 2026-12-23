@@ -34,12 +34,13 @@ import {
   type ManagedObjectDeletionResult,
   type ModelSystemPurpose,
   type ModuleDefinition,
+  type ModuleRecordResolver,
   type ModuleRoute,
   type ModuleRouteContext,
   type ModuleRouteContract,
   type ModuleSnapshot,
   type ObjectStorage,
-  type OperationDefinition,
+  type OperationRegistration,
   type OperationRun,
   type OperationRunEnd,
   type OperationRunId,
@@ -78,11 +79,13 @@ import { createHash } from "node:crypto";
 
 export { defineConfiguredTool, defineTool, toolFailed, toolSuccess };
 export type { CapabilityAssetKind };
-export type { ModuleRoute, ModuleRouteContext, ModuleRouteContract };
+export type { ModuleRecord, ModuleRecordContext } from "@work-shape/catalyst-core";
+export type { ModuleRecordResolver, ModuleRoute, ModuleRouteContext, ModuleRouteContract };
 
 /** Bind the page's contract to its server implementation, with both schemas checked by the host. */
 export function defineModuleRoute<Input, Output>(
-  contract: ModuleRouteContract<Input, Output> & Pick<ModuleRoute, "module">,
+  contract: ModuleRouteContract<Input, Output> &
+    Pick<ModuleRoute<Input, Output>, "module" | "right" | "workspaceOf">,
   handle: ModuleRoute<NoInfer<Input>, NoInfer<Output>>["handle"]
 ): ModuleRoute<Input, Output> {
   return { ...contract, handle };
@@ -461,9 +464,11 @@ export interface ClientInstanceCapabilityContribution {
    * same policy and audit. One with `completion: async` is ended through
    * `stores.operationRuns.finish`. A module that lists them in `operations` turns them off.
    */
-  operations?: readonly OperationDefinition[];
+  operations?: readonly OperationRegistration[];
   /** Signed-in page calls, mounted only for enabled modules this capability declares. */
   routes?: readonly ModuleRoute[];
+  /** One reader per declared module and record type, in the API and run workers. */
+  recordResolvers?: readonly ModuleRecordResolver[];
   /**
    * Work that runs in the API process alone while it serves, such as a poll of the
    * capability's records. Started after the server listens and stopped before it closes.

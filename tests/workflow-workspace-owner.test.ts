@@ -5,8 +5,11 @@ import {
   WORKFLOW_ASSET_KIND,
   type OperationAuthorizeContext
 } from "@work-shape/catalyst-core";
-import { clientInstanceId } from "./support/access-instance";
+import { clientInstanceId, skill } from "./support/access-instance";
 import { identityOf } from "./support/connection-operations";
+import { settled } from "./support/postgres-concurrency-harness";
+import { testServerOptions } from "./support/test-instance";
+import { withTestSql } from "./support/test-sql";
 import { runSchema, type WorkflowFixture } from "./support/workflow-instance";
 import { NOTE, notifyClients, readyWorkflows } from "./support/workflow-runs";
 
@@ -316,25 +319,92 @@ describe("a Workflow a workspace owns", () => {
     }
   );
 
-  it("goes with its workspace by its own delete: the name stays taken, the principal is retired and open runs end", async () => {
-    const { t, nordlicht, other } = await ready();
+  async function publishOwned(t: WorkflowFixture, workspaceId: string, name: string) {
     // Without `runAs` the publish gives the Workflow an account of its own (AP-10).
-    const { runAs: _runAs, ...ownAccount } = { ...notifyClients(), id: OWN };
-    const revision = await put(t, t.admin.id, OWN, nordlicht, null, ownAccount);
+    const { runAs: _runAs, ...ownAccount } = { ...notifyClients(), id: name };
+    const revision = await put(t, t.admin.id, name, workspaceId, null, ownAccount);
     await t.expectOk(t.root.id, "assets.publish", {
-      params: { kind: WORKFLOW_ASSET_KIND, name: OWN },
-      payload: { revision, workspaceId: nordlicht }
+      params: { kind: WORKFLOW_ASSET_KIND, name },
+      payload: { revision, workspaceId }
     });
     const asset = await t.stores.configAssets.getConfigAsset({
       clientInstanceId,
       kind: WORKFLOW_ASSET_KIND,
-      name: OWN
+      name
     });
     if (!asset) throw new Error("The Workflow is not stored");
     const owner = { kind: WORKFLOW_ASSET_KIND, assetId: asset.id };
     expect(
       await t.stores.apiAccess.findServicePrincipalByOwner({ clientInstanceId, owner })
     ).toBeDefined();
+    return { asset, owner };
+  }
+
+  it("serializes Workflow retirement and workspace deletion in either order without 40P01", async () => {
+    const { t, nordlicht } = await ready();
+    const kind = testServerOptions(t.instance)?.configAssets.kinds.require(WORKFLOW_ASSET_KIND);
+    const retire = kind?.retireWithWorkspace?.bind(kind);
+    if (!retire) throw new Error("Missing Workflow retirement");
+    for (const first of ["workflow", "workspace"]) {
+      const { asset, owner } = await publishOwned(t, nordlicht, `retire-${first}`);
+      const workspaceId = await t.sharedWorkspace(`Delete ${first}`);
+      // Hard deletion only locks config_asset_state if the workspace owns an asset.
+      const name = `notes-${first}`;
+      await t.expectOk(t.root.id, "assets.put", {
+        params: { kind: "skill", name },
+        payload: { config: skill(name), workspaceId, expectedRevision: null }
+      });
+      const workflow = () =>
+        retire({
+          clientInstanceId,
+          assets: [asset],
+          stores: t.stores,
+          actor: { userId: t.root.id, displayLabel: t.root.displayLabel, roles: t.root.roles },
+          correlationId: "retire-workflow"
+        });
+      const workspace = () =>
+        t.stores.workspaces.deleteWorkspace({
+          clientInstanceId,
+          collaborationWorkspaceId: workspaceId
+        });
+      const writers = first === "workflow" ? [workflow, workspace] : [workspace, workflow];
+      const pending: Promise<PromiseSettledResult<unknown>>[] = [];
+      try {
+        await withTestSql((sql) =>
+          sql.begin(async (tx) => {
+            // Queue the first writer on the state row. With the old order, retirement gets
+            // that row on release while hard deletion holds rights and waits for the row.
+            await tx`select version from config_asset_state
+              where client_instance_id = ${clientInstanceId} for update`;
+            const blocked = async () => {
+              const rows = await tx`
+                select distinct pid from pg_locks
+                where database = (select oid from pg_database where datname = current_database())
+                  and cardinality(pg_blocking_pids(pid)) > 0`;
+              return rows.length;
+            };
+            for (const write of writers) {
+              pending.push(settled<unknown>(write()));
+              await expect.poll(blocked, { timeout: 5000 }).toBe(pending.length);
+            }
+          })
+        );
+      } catch (error) {
+        await Promise.all(pending);
+        throw error;
+      }
+      for (const result of await Promise.all(pending))
+        if (result.status === "rejected") throw result.reason;
+      expect(
+        await t.stores.apiAccess.findServicePrincipalByOwner({ clientInstanceId, owner })
+      ).toBeUndefined();
+      expect(await t.stores.workspaces.getWorkspace(clientInstanceId, workspaceId)).toBeUndefined();
+    }
+  });
+
+  it("goes with its workspace by its own delete: the name stays taken, the principal is retired and open runs end", async () => {
+    const { t, nordlicht, other } = await ready();
+    const { asset, owner } = await publishOwned(t, nordlicht, OWN);
     // A run that has not ended when the workspace goes.
     const open = runSchema.parse(
       (await t.expectOk(t.root.id, "workflows.start", startOf(OWN))).json()

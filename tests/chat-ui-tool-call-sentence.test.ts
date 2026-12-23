@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
+import type { SafeConfig } from "@work-shape/catalyst-api-client";
 import { ToolCallPart, ToolSubjectsProvider } from "@work-shape/catalyst-chat-ui/tool-call";
 import { ToolDisplayPanelProvider } from "@work-shape/catalyst-chat-ui/tool-display-panel";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
@@ -32,19 +33,26 @@ const agents = [
 
 function render(
   toolName: string,
-  props: { result?: unknown; isError?: boolean; running?: boolean; known?: boolean } = {}
+  props: {
+    result?: unknown;
+    isError?: boolean;
+    running?: boolean;
+    known?: boolean;
+    locale?: "de" | "en";
+    modules?: SafeConfig["modules"];
+  } = {}
 ): string {
-  const { running = false, known = true, ...call } = props;
+  const { running = false, known = true, locale = "en", modules, ...call } = props;
   return renderToStaticMarkup(
     createElement(
       TranslationProvider,
-      { children: null, locale: "en" },
+      { children: null, locale },
       createElement(
         ToolDisplayPanelProvider,
         null,
         createElement(
           ToolSubjectsProvider,
-          { agents: known ? agents : [], children: null },
+          { agents: known ? agents : [], modules, children: null },
           createElement(ToolCallPart, {
             toolName,
             toolCallId: "call_1",
@@ -68,6 +76,27 @@ const sentence = (markup: string) =>
   /data-testid="tool-call-sentence"[^>]*>((?:[^<]|<span[^>]*>[^<]*<\/span>)*)<\/span>/u
     .exec(markup)?.[1]
     ?.replace(/<[^>]+>/gu, "");
+
+describe("a call of a business module's function", () => {
+  it("reads by the title the module gives it, in the person's language", () => {
+    const modules = {
+      orders: {
+        enabled: true,
+        functions: [
+          { name: "orders.set_status", title: { en: "Change the status", de: "Status ändern" } }
+        ]
+      }
+    };
+    for (const [locale, title] of [
+      ["en", "Change the status"],
+      ["de", "Status ändern"]
+    ] as const) {
+      const markup = render("orders.set_status", { locale, modules });
+      expect(markup).toContain(title);
+      expect(markup).not.toContain("Set Status");
+    }
+  });
+});
 
 describe("a tool call of a Connection in a conversation", () => {
   it("says what was done with the Connection, by the name people read", () => {

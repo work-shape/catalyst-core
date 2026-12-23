@@ -19,10 +19,6 @@ const SURFACE_WIDTH_STORAGE_PREFIX = "vivd-catalyst:surface-width";
 
 export type ResourcesPanelPreference = "open" | "closed";
 
-export function createDraftKey(conversationId: string | undefined): string {
-  return conversationId ?? "new";
-}
-
 export function apiErrorStatus(error: unknown): number | undefined {
   if (!error || typeof error !== "object" || Array.isArray(error) || !("status" in error)) {
     return undefined;

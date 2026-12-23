@@ -1,9 +1,13 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
+import {
+  NO_RECIPIENT_NAMES,
+  type InstanceTimeZone,
+  type RecipientNames
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { useWorkspaceUsersQuery } from "../../shared/api/workspace-queries";
 import type { WorkspaceRoute, WorkspaceRouteChangeOptions } from "../../shared/workspace-route";
-import { NO_RECIPIENT_NAMES, type RecipientNames } from "./recipient-names";
 import type { BuildWorkspace } from "../../shared/build-rights";
-import type { InstanceTimeZone, WorkflowRights } from "./workflow-model";
+import type { WorkflowRights } from "./workflow-model";
 
 /**
  * What the workspace shell tells the Workflows area: what the reader may do, who the reader

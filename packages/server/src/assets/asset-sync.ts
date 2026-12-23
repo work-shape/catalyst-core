@@ -503,6 +503,8 @@ async function applyBatch(options: AssetWorkflowOptions, call: AssetCall, checke
     removes.length === 0 && !call.handover?.length && filings.size === 0
       ? apply(options)
       : options.stores.transaction(async (stores) => {
+          if (removes.some(({ kind, asset }) => kind.ownsAccount?.(asset?.publishedConfig)))
+            await stores.access.lockRights({ clientInstanceId: options.clientInstanceId });
           const within = {
             ...options,
             stores,
@@ -532,6 +534,7 @@ async function applyBatch(options: AssetWorkflowOptions, call: AssetCall, checke
               assetId: entry.asset?.id,
               previous: entry.asset?.config,
               previousRevision: entry.asset?.revision,
+              ...(entry.asset?.publishedConfig && { published: entry.asset.publishedConfig }),
               config: undefined,
               actor: auditActorFromIdentity(call.actor),
               correlationId: call.correlationId,

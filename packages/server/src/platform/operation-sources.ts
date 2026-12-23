@@ -1,8 +1,9 @@
-import type {
-  ActorAccess,
-  OperationDefinition,
-  OperationSourceKind,
-  OperationSourceView
+import {
+  operationTitles,
+  type ActorAccess,
+  type OperationDefinition,
+  type OperationSourceKind,
+  type OperationSourceView
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import { accessResource } from "../assets/asset-access";
@@ -84,6 +85,7 @@ export async function readOperationSource(
 
 /** An operation's title: its own, else its last name part in words. */
 export function operationTitle(definition: Pick<OperationDefinition, "name" | "title">): string {
-  const name = definition.name;
-  return definition.title ?? name.split(".").at(-1)?.replaceAll("_", " ") ?? name;
+  const { name, title } = definition;
+  if (title) return operationTitles(title).en;
+  return name.split(".").at(-1)?.replaceAll("_", " ") ?? name;
 }

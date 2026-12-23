@@ -11,17 +11,171 @@ A tool that only hands the agent's finished result to the panel beside the chat 
 
 For larger reusable behavior, author a capability package with `@work-shape/catalyst-capability-sdk`. Capabilities can contribute tools, attachment handlers, managed object readers, and lifecycle cleanup while consuming platform-owned services such as the datasource registry and Managed Object Access.
 
-## Authenticated module routes
+## Business module functions
 
-Share a contract with the page. Keep the handler in the capability. For example, a capability
-that declares the `documents` module can return `routes: [lookup]` from `create`.
+For a workspace module open to all its members, declare `rights: "members"` in
+`defineModule`. Omit `right` on its routes, Operations and record resolvers. The
+server checks live membership on each call. A superadmin needs membership too.
+
+When readers and editors differ, give each right a stable key and a display name.
+
+```ts
+import { defineModule, ownModuleName } from "@work-shape/catalyst-core";
+
+const ordersModule = defineModule({
+  name: ownModuleName("orders"),
+  rights: { read: "Read orders", change: "Change orders" },
+  operations: ["orders.save", "orders.create"]
+});
+```
+
+Set `right: "read"` or `right: "change"` on each route, Operation and record resolver
+in the same capability. A missing or unknown right stops startup. A module that
+also serves instance functions can declare a separate right such as
+`info: { scope: "instance", name: "Read catalog" }` and use
+`moduleCall: { scope: "instance" }`. Those functions receive no workspace.
+
+:::caution[Shared chats]
+`right` controls who can call the function. Anyone who can open a shared chat can
+read what an agent writes in its reply, even without that right. A
+[chat started from a record](#private-chat-about-a-record) is private to its creator.
+:::
+
+Administrators give these rights under Settings > Access > Roles, in the group Business
+modules, for one shared workspace or all they may give them for. Through the API, read the
+enabled rights and their labels from
+`(await client.roles.list()).moduleRights`. Each entry says in `mayGive` whether the caller may give
+the right, and for a workspace right lists the shared `workspaces` they may give it for. Use the usual role grants with action `module_operation.use`,
+scope kind `asset` and scope ID `module:orders:change:<workspaceId>` for one shared
+workspace or `module:orders:info` for the instance. A superadmin can delegate a
+registered right. Other administrators must hold what they give. A deny can
+remove access even when a role grants it. Keep keys stable when renaming a label.
+
+List a page or key function in `operations` and supply its `module`, `right`, title,
+description, input and output schemas and `moduleCall` in the Operation registration.
+A [personal key](/configure/cli/operations/#business-module-functions) also needs
+`module_operation.call` covering the workspace. It can
+only use rights its owner holds now. An `outside_key_scope` refusal ends the call.
+Use `access.isMember(workspaceId)` for the person's actual membership, including
+the owner of a key or the actor of an agent run. It returns false for a service account.
+
+For a workspace function, check **every record** named in the input. Return the workspace they share from storage, or `undefined` if any record is missing or belongs elsewhere.
+
+```ts
+import type { OperationRegistration } from "@work-shape/catalyst-core";
+import { z } from "zod";
+
+const save = {
+  module: ordersModule.name,
+  name: "orders.save",
+  right: "change",
+  title: "Save order",
+  description: "Change the note on an order.",
+  auth: "user",
+  scope: null,
+  effect: "changing",
+  inputSchema: z.object({ id: z.string(), note: z.string() }),
+  outputSchema: z.object({ saved: z.boolean() }),
+  moduleCall: {
+    scope: "workspace",
+    workspaceOf: async ({ id }) => (await orders.get(id))?.workspaceId
+  },
+  resource: ({ id }) => ({ kind: "order", id }),
+  timeoutMs: 5000,
+  execute: ({ id, note }, { workspaceId }) => orders.save(workspaceId, id, note)
+} satisfies OperationRegistration<{ id: string; note: string }, { saved: boolean }>;
+```
+
+Use `creates: true` only when there are no existing records to check. For a create
+that refers to another record, use `workspaceOf` to check that record. For extra
+restrictions, add `action: null`, `authorize` and `moduleCall.visible` together.
+The server derives visibility from the declared right when no extra check is needed.
+Set `direct: false` inside `moduleCall` to withhold direct page and key calls.
+
+`title` is what people read: in Studio, on the card that asks before a call and in the chat. For
+both languages of the interface write `title: { en: "Save order", de: "Auftrag speichern" }`.
+Lists that carry one text, such as `list_module`, use the English one. The technical name stays
+in the technical details.
+
+To hide a button from a person without the right, read
+[`rights`](/extend/frame-starter/#show-what-the-person-may-do) in the page's props.
+
+Listing without a workspace shows instance functions. Use `--workspace <id>` in
+the CLI or pass `workspaceId` to list workspace functions.
+
+For a single write, call the Operation directly with the page session. `client` is a [prop of the page](/extend/frame-starter/#write-a-page). Share the name and the two schemas with the page, as with a route:
 
 ```ts
 // Shared contract
+export const saveOrder = {
+  name: "orders.save",
+  input: z.object({ id: z.string(), note: z.string() }),
+  output: z.object({ saved: z.boolean() })
+};
+
+// Page
+const result = await client.callModuleOperation(saveOrder, { workspaceId, input: { id, note }, idempotencyKey });
+if (result.status === "done") showSaved(result.output.saved);
+else showRun(result.run);
+```
+
+`client.operations.list_module({ query: { module: "orders", workspaceId } })` lists the functions the person may call in that workspace.
+
+### The two forms of an answer
+
+A module route answers with the object itself. An Operation answers with its status around the output, because a call may have to wait.
+
+| You call | You get |
+| --- | --- |
+| `client.callModuleRoute(contract, …)` | The output. |
+| `client.callModuleOperation(contract, …)` | `{ status: "done", output }`, or the status and the `run` of a call that has not ended. |
+
+A call that has not ended has one of three `status` values:
+
+- `pending_approval`: another person has to approve it. It has changed nothing yet.
+- `pending_confirmation`: the person has to confirm it. It has changed nothing yet.
+- `running`: it has started and may have changed something already. Do not send it again, because that could do the work twice. Read `result.run` again until it ends.
+
+Do not show the change as saved in any of them.
+
+Where a page has nothing to show for such a call, `completedOutput(result)` from `@work-shape/catalyst-api-client` returns the output and throws in every other case. Both kinds of call throw when the server refuses or fails.
+
+The platform's own functions under `client.operations` have the same two forms. The type of each says which one it has.
+
+Keep ordinary reads and handlers that combine several calls on authenticated module routes.
+
+### Assign a function to a chat agent
+
+Add `agentTool: true` beside `moduleCall` to share the same record check with chat.
+For chat alone, omit `moduleCall` and set `agentTool: save.moduleCall` using the target above.
+The Operation supplies the tool’s name, title, description, schema and handler.
+
+List the name in the module’s `operations` and `tools`, enable it in the release’s
+`tools`, then assign it to the agent in Studio. Opening a chat about a record grants
+no tools. A workspace function uses the conversation’s workspace. When policy asks
+for confirmation, the person decides in chat and the Operation checks access again
+before writing.
+
+### Call a function from a Workflow
+
+Set `workflowStep: true` and `auth: "principal"` and choose a named right. Give
+the account named by `runAs` the right on the Workflow's shared workspace or
+the instance right for an instance function. A members-only module cannot run
+unattended. Validation and publication name each step and function the Workflow
+cannot call. Execution checks the account and stored record owner again.
+
+## Authenticated module routes
+
+Share a contract with the page. Keep the handler in the capability. For example, a capability
+that declares the `orders` module can return `routes: [lookup]` from `create`.
+
+```ts
+// Shared contract
+import { ownModuleName } from "@work-shape/catalyst-core";
 import { z } from "zod";
 
-export const record = {
-  module: "documents",
+export const lookupOrder = {
+  module: ownModuleName("orders"),
   path: "records/lookup",
   effect: "reading",
   input: z.object({ id: z.string() }),
@@ -31,19 +185,25 @@ export const record = {
 // Server
 import { defineModuleRoute } from "@work-shape/catalyst-capability-sdk";
 
-const lookup = defineModuleRoute(record, ({ id }, { userId, workspaceId, access }) => {
-  access.require("project.read", { workspaceId });
-  return readVisibleProjectDocument({ id, userId, workspaceId });
-});
+const lookup = defineModuleRoute(
+  {
+    ...lookupOrder,
+    right: "read",
+    workspaceOf: async ({ id }) => (await orders.get(id))?.workspaceId
+  },
+  ({ id }, reader) => readVisibleOrder(id, reader)
+);
 
 // Page
-const { title } = await client.callModuleRoute(record, { workspaceId, input: { id } });
+const { title } = await client.callModuleRoute(lookupOrder, { workspaceId, input: { id } });
 ```
 
-The client uses its current session. Catalyst serves JSON POST requests at
-`/api/v1/m/documents/records/lookup` only while the module is on. Paths use literal segments.
+`ownModuleName` marks the name as one of a module of your own. It refuses a name the product uses,
+such as `documents`. The client uses its current session. Catalyst serves JSON POST requests at
+`/api/v1/m/orders/records/lookup` only while the module is on. Paths use literal segments.
 The server checks the person's own session before validating input and checks workspace access
-before calling the handler. Use the verified context for record checks. Module contracts stay
+before calling the handler. For routes that reference records, return their shared
+stored owner from `workspaceOf`. Return `undefined` for missing or mixed owners. Module contracts stay
 out of public OpenAPI.
 
 Set `effect: "reading"` for a lookup. It uses the read rate limit, sends no idempotency key and
@@ -57,6 +217,72 @@ guardrails and the run, falling back to the page workspace when the resource has
 
 Retry a change with the same `idempotencyKey` and call Operations in a stable order. Each call's
 key depends on the route, page workspace, page key and position in the handler.
+
+## Private chat about a record
+
+The chat belongs to its record. It stays there when you [open another page](/extend/frame-starter/#chat-about-a-record).
+
+A capability can return `recordResolvers` beside `routes`. Register one resolver per
+declared module and type. Use the same read policy as the page, including any
+record-specific checks. Only the server supplies the person, workspace and access.
+Look up ownership from the record itself. The chat workspace only identifies where
+the reader is working. Return the page as a path within the module's
+[area](/extend/frame-starter/), such as `/orders/142`, and up to 8,000
+characters of model text. Keep the display title (up to 512 characters) separate.
+Pass `reader.signal` to downstream reads. The server allows two seconds per lookup.
+Lists resolve up to eight distinct records at a time and share a 500 ms deadline
+across the page. A timeout makes the record unavailable for that read.
+
+```ts
+import type { ModuleRecordResolver } from "@work-shape/catalyst-capability-sdk";
+
+const resolver: ModuleRecordResolver = {
+  module: "orders",
+  type: "order",
+  right: "read",
+  workspaceOf: async (id) => (await orders.get(id))?.workspaceId,
+  async resolve(id, reader) {
+    const row = await readVisibleOrder(id, reader);
+    if (!row) return undefined;
+    return { title: row.title, text: row.summary, page: row.path };
+  }
+};
+
+const recordRef = { module: "orders", type: "order", id: "142" };
+const conversation = await client.conversations.create({
+  body: { collaborationWorkspaceId, recordRef }
+});
+const chats = await client.conversations.list({
+  query: {
+    collaborationWorkspaceId,
+    recordModule: "orders",
+    recordType: "order",
+    recordId: "142"
+  }
+});
+```
+
+The creator alone reads the chat in its original workspace. It cannot move, join
+a project or name other readers. The record pointer is independent of the editable
+asset subject. Use opaque, stable IDs and never reuse one for a different record.
+The pointer travels with the conversation in authorized reads and exports, stays
+in the instance region under chat retention and is cleared on deletion or expiry.
+Keep record contents, titles and addresses out of audit, logs and chat titles.
+
+Creation requires a readable record. Listing chats or opening a single thread
+resolves the optional `recordTitle` and `recordPage` for the current reader.
+If the record is missing, access is lost or the module is disabled, the server
+omits both fields and keeps the pointer and private history intact.
+On each run or resume the worker checks again. If unavailable it answers directly
+without sending history to the model. Otherwise only the resolver's short text
+goes to the configured chat model as untrusted data. Only enable a module where
+the instance's model routes and regions may receive that data.
+
+Losing access does not erase data already copied into the chat. Earlier replies,
+reasoning summaries, tool inputs and results, subagent threads, created files and
+a chat title set by the agent can still reveal record data to the creator.
+Subagent threads inherit the private audience only. Scheduled starts use independent
+chats. Neither inherits a pointer or receives an automatic copy of the record.
 
 ## Configured Tool Shape
 
@@ -267,6 +493,6 @@ Every tool should have an explicit permission expectation:
 - external communication
 - destructive action
 
-A tool declares its `effect` as `reading` or `changing`; an instance with a tool that declares none does not start, and the message names the tool. A tool declares `permission.mode` as `allow`, `deny` or `approval_required`. A tool that declares no mode takes the instance default of its effect from `policy.defaults`: reading calls are allowed, and changing calls default to `confirm`, which an agent's call cannot wait for, so an instance with an enabled changing tool without a mode does not start either. Declare `allow` on a changing tool an agent may call on its own. This release runs `allow` and `deny`. It cannot pause an agent run for a person's decision and continue it afterwards, so an instance with an enabled `approval_required` tool does not start: startup validation names the tool. The API reference lists the operation `conversations.runs.command` for continuing a waiting run; in this release it answers `CONFLICT`.
+Declare `effect` as `reading` or `changing`. A missing effect stops the instance at startup. A code tool can set `permission.mode` to `allow`, `deny` or `approval_required`. Without a mode, the instance policy for its effect applies. By default, reads are allowed and writes ask for confirmation. A chat run can pause for a decision and resume after the person confirms or declines. A policy can also require another person’s approval.
 
-What a person can approve today is a skill change. An agent with the tool `propose_skill_change` files an approval request and its run goes on without waiting; the change applies when a reviewer approves it, see [Agent skill changes](/configure/config-assets/#agent-skill-changes). `skill_change` is the only kind of approval request in this release.
+The `propose_skill_change` tool files a separate approval request and the agent continues its run. A reviewer’s approval applies the change. See [Agent skill changes](/configure/config-assets/#agent-skill-changes).

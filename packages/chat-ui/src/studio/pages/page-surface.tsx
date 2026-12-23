@@ -560,38 +560,63 @@ export function LivePagePreview({
   // What the preview does is reported for the conversation's agent (PREVIEW-STATUS-1): one
   // reporter per address, which is one mount of the frame. The instance decides which
   // conversation a report counts for: a Page's own, or for the draft of an App the open
-  // conversation when it is about that App.
+  // conversation when it is about that App. The draft stays mounted when the person opens or
+  // changes the chat beside it, so the reporter keeps what it saw and sends it again for the
+  // conversation that is open now.
   const reporterRef = useRef<PreviewReporter | undefined>(undefined);
   const conversationId = usePageConversationId();
+  const conversationRef = useRef(conversationId);
   const reportUrl = address?.url;
   const reportFileSetId = address?.fileSetId;
   const reportSession = address?.pageSessionId;
-  useEffect(() => {
-    const proof =
+  const proof = useMemo(
+    () =>
       reportUrl === undefined || reportFileSetId === undefined || reportSession === undefined
         ? undefined
         : frameSessionProof({
             url: reportUrl,
             fileSetId: reportFileSetId,
             pageSessionId: reportSession
-          });
+          }),
+    [reportUrl, reportFileSetId, reportSession]
+  );
+  useEffect(() => {
+    if (conversationRef.current === conversationId) return;
+    conversationRef.current = conversationId;
+    reporterRef.current?.resend();
+  }, [conversationId]);
+  useEffect(() => {
     if (!proof) {
       return undefined;
     }
-    const reporter = createPreviewReporter((report) =>
-      client.apps.sessions.report({
+    const reporter = createPreviewReporter((report) => {
+      const conversation = conversationRef.current;
+      return client.apps.sessions.report({
         params: { pageSessionId: proof.pageSessionId },
         body: {
           fileSetId: proof.fileSetId,
           token: proof.token,
-          ...(conversationId === undefined ? {} : { conversationId }),
+          ...(conversation === undefined ? {} : { conversationId: conversation }),
           report
         }
-      })
-    );
+      });
+    });
     reporterRef.current = reporter;
+    const frame = frameRef.current;
+    const onLoad = () => reporter.frameLoaded();
+    frame?.addEventListener("load", onLoad);
+    return () => {
+      frame?.removeEventListener("load", onLoad);
+      reporter.stop();
+      if (reporterRef.current === reporter) reporterRef.current = undefined;
+    };
+  }, [client, proof]);
+  useEffect(() => {
+    if (!proof) {
+      return undefined;
+    }
     // The same frame answers a run that asks for a picture of it (PREVIEW-SEE-1).
-    const unregister = registerPreviewCaptureTarget({
+    return registerPreviewCaptureTarget({
       conversationId,
       fileSetId: proof.fileSetId,
       capture: (requestId) =>
@@ -610,16 +635,7 @@ export function LivePagePreview({
         }),
       ended: () => onAddressEndedRef.current?.()
     });
-    const frame = frameRef.current;
-    const onLoad = () => reporter.frameLoaded();
-    frame?.addEventListener("load", onLoad);
-    return () => {
-      unregister();
-      frame?.removeEventListener("load", onLoad);
-      reporter.stop();
-      if (reporterRef.current === reporter) reporterRef.current = undefined;
-    };
-  }, [client, conversationId, reportUrl, reportFileSetId, reportSession]);
+  }, [client, conversationId, proof]);
 
   useEffect(() => {
     if (!hosted) {

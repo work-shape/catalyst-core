@@ -83,7 +83,7 @@ export async function requestAgentRunCancellation(
     if (run.status === "running" || run.status === "cancelling") {
       // A resumed worker may have claimed the run without taking its approved call yet.
       // The call's row lock decides whether Stop or execution won; never end a taken call.
-      await cancelWaitingCalls(tx, run, input, false);
+      await cancelWaitingCalls(tx, run, input, "cancelled");
       const [cancelling] = await tx
         .update(agentRuns)
         .set({
@@ -102,11 +102,12 @@ export async function requestAgentRunCancellation(
   });
 }
 
-async function cancelWaitingCalls(
+/** Under the run lock, end only calls still waiting for this run to take them. */
+export async function cancelWaitingCalls(
   tx: PostgresTransaction,
   run: typeof agentRuns.$inferSelect,
   input: RequestAgentRunCancellationInput,
-  recordDecision = true
+  workerReason?: "cancelled" | "record_unavailable"
 ): Promise<AgentRuntimeEvent[]> {
   const events: AgentRuntimeEvent[] = [];
   for (const waiting of run.resumeState?.waiting ?? []) {
@@ -131,8 +132,11 @@ async function cancelWaitingCalls(
         updatedAt: new Date(input.requestedAt),
         error: {
           code: "POLICY_DENIED",
-          reason: "cancelled",
-          message: "The run was cancelled. Nothing ran.",
+          reason: workerReason ?? "cancelled",
+          message:
+            workerReason === "record_unavailable"
+              ? "The record is not available. Nothing ran."
+              : "The run was cancelled. Nothing ran.",
           denial: { kind: "policy", operation: call.operation }
         }
       })
@@ -143,8 +147,8 @@ async function cancelWaitingCalls(
         )
       );
     await withdrawStoppedOperationApproval(tx, call, new Date(input.requestedAt));
-    // An owned worker allocates its own observation sequence and records cancellation.
-    if (!recordDecision) continue;
+    // A worker owns the observation sequence. On resume the decision is already recorded.
+    if (workerReason) continue;
     events.push({
       type: "tool_decision_recorded",
       runId: input.runId,

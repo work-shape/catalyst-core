@@ -44,6 +44,9 @@ import {
   type AccessResource,
   type Authorizer,
   type Conversation,
+  type ConversationRecordRef,
+  type AuthenticatedUser,
+  type CollaborationWorkspaceId,
   type ConversationOfferSource,
   CONNECTION_ACTIONS,
   type ModuleSnapshot,
@@ -96,6 +99,8 @@ import {
   createWorkflowTestTools,
   WORKFLOW_TEST_TOOL_NAMES,
   ToolRegistry,
+  visibleModuleOperations,
+  type RunOperationDeps,
   type PlatformAssetBinding
 } from "@work-shape/catalyst-tool-execution";
 import type { AnyToolDefinition } from "@work-shape/catalyst-tool-sdk";
@@ -161,6 +166,11 @@ function appToolNames(hasTool: (toolName: string) => boolean): string[] {
 }
 
 interface ConversationOfferInput {
+  readRecordText?: (
+    user: AuthenticatedUser,
+    workspaceId: CollaborationWorkspaceId,
+    ref: ConversationRecordRef
+  ) => Promise<string | undefined>;
   stores: {
     conversations: Pick<PlatformStores["conversations"], "getConversation"> &
       Partial<Pick<PlatformStores["conversations"], "listConversationDataStores">>;
@@ -227,6 +237,7 @@ interface ConversationOfferInput {
    */
   toolRights?: Readonly<Record<string, { action: string; resource: AccessResource }>>;
   authorizer?: () => Authorizer | undefined;
+  moduleCalls?: () => RunOperationDeps | undefined;
 }
 
 /**
@@ -270,9 +281,28 @@ async function withheldToolNames(
     connectionTools !== undefined &&
     agentToolNames.some((toolName) => parseConnectionOperationName(toolName) !== undefined);
   const authorizer = input.authorizer?.();
-  if ((listed.length === 0 && !listsConnectionTool) || !user || !authorizer) return [];
+  const deps = input.moduleCalls?.();
+  const moduleTools = agentToolNames.filter((name) => deps?.moduleAgentTools?.has(name));
+  const hidden = [];
+  if (deps)
+    for (const name of moduleTools) {
+      const operation = await deps.registry.resolve(name);
+      const workspace =
+        operation?.moduleRule?.scope === "instance"
+          ? undefined
+          : asCollaborationWorkspaceId(workspaceId);
+      if (
+        !user ||
+        (!operation?.moduleCall && callerPresence(user) === "personal_key") ||
+        !(await visibleModuleOperations(deps, user, { name, workspaceId: workspace }, "agent"))
+          .length
+      )
+        hidden.push(name);
+    }
+  if ((listed.length === 0 && !listsConnectionTool) || !user || !authorizer) return hidden;
   const access = await authorizer.forActor(user, { workspaceId });
   return [
+    ...hidden,
     ...listed.filter((toolName) => {
       const right = rights[toolName];
       return right !== undefined && !access.authorize(right.action, right.resource).allowed;
@@ -597,7 +627,7 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         conversationId
       );
       if (!conversation) return undefined;
-      const { subject } = conversation;
+      const { subject, recordRef } = conversation;
       const holds = holdsPlatformTools(agentToolNames);
       // A skill nobody can read is not listed: it would promise what no tool answers.
       const readsSkills = input.hasTool(READ_SKILL_TOOL);
@@ -759,6 +789,25 @@ function createConversationOffer(input: ConversationOfferInput): ConversationOff
         ))
       ];
       return {
+        ...(recordRef
+          ? {
+              readRecordText: async () => {
+                if (
+                  !user ||
+                  !actsAsThemselfInChat(user, conversation) ||
+                  conversation.createdByUserId !== getSubjectUserId(user) ||
+                  conversation.visibility !== "private" ||
+                  conversation.people.length
+                )
+                  return undefined;
+                return input.readRecordText?.(
+                  user,
+                  conversation.collaborationWorkspaceId,
+                  recordRef
+                );
+              }
+            }
+          : {}),
         ...(subject ? { subject } : {}),
         ...(withheld.length > 0 ? { withheldToolNames: withheld } : {}),
         ...(refused.length > 0 ? { refusedToolNames: refused } : {}),
@@ -1087,6 +1136,7 @@ export function createPlatformTools(
     ConversationOfferInput,
     | "stores"
     | "modules"
+    | "readRecordText"
     | "dataTools"
     | "dataToolDescribeTimeoutMs"
     | "policy"
@@ -1127,7 +1177,7 @@ export function createPlatformTools(
     authorizer?: Authorizer;
   }
 ) {
-  const attached: { tools?: ToolRegistry; authorizer?: Authorizer } = {
+  const attached: { tools?: ToolRegistry; authorizer?: Authorizer; deps?: RunOperationDeps } = {
     ...(input.authorizer ? { authorizer: input.authorizer } : {})
   };
   const catalogue =
@@ -1141,6 +1191,7 @@ export function createPlatformTools(
       : undefined;
   const platformAssets: PlatformAssetBinding = createPlatformAssetBinding();
   const offerInput: ConversationOfferInput = {
+    readRecordText: input.readRecordText,
     stores: input.stores,
     ...(input.connections?.ownServerTools
       ? { ownServerTools: input.connections.ownServerTools }
@@ -1162,6 +1213,7 @@ export function createPlatformTools(
     ...(input.projectSkills ? { projectSkills: input.projectSkills } : {}),
     ...(input.audit ? { audit: input.audit } : {}),
     authorizer: () => attached.authorizer,
+    moduleCalls: () => attached.deps,
     hasTool: (toolName) => attached.tools?.has(toolName) ?? false
   };
   return {
@@ -1172,6 +1224,7 @@ export function createPlatformTools(
      */
     bind(options: AssetWorkflowOptions): void {
       attached.authorizer = options.authorizer;
+      attached.deps = options.operationCalls?.deps;
       platformAssets.bind(createPlatformAssetCalls(options, input.workspaceObjects));
     },
     /** What `read_skill` says of a save of the skill it reads, for the person of the call. */

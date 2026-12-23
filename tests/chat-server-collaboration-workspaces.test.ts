@@ -424,7 +424,7 @@ describe("Collaboration Workspace API", () => {
       );
       expect(response.statusCode).toBe(422);
       expect(response.json()).toMatchObject({
-        error: { message: expect.stringContaining("Invitations") }
+        error: { message: expect.stringContaining("sign in once") }
       });
     }
 

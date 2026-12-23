@@ -4,6 +4,7 @@ import {
   WORKFLOW_ASSET_KIND,
   asUserId,
   isAuthenticatedServicePrincipal,
+  isJsonObject,
   isPrincipalGrantableAction,
   moduleOffError,
   requireHeldRights,
@@ -11,6 +12,7 @@ import {
   type ActorAccess,
   type AuthenticatedIdentity,
   type ClientInstanceId,
+  type JsonObject,
   type ModuleSnapshot,
   type PlatformStores,
   type WorkflowManifest,
@@ -75,12 +77,42 @@ export function checkWorkflowOwnRights(
   );
 }
 
+/** A published Workflow owns its account unless it names a shared one. Drafts have none. */
+export function ownsAccount(config: JsonObject | undefined): boolean {
+  const manifest = config?.manifest;
+  return isJsonObject(manifest) && manifest.runAs === undefined;
+}
+
+/**
+ * Recheck under the asset lock. A concurrent publish can create an account without changing
+ * the draft revision. In that case roll back instead of acquiring the rights lock second.
+ */
+export async function retireWorkflowOwnAccount(
+  stores: PlatformStores,
+  clientInstanceId: ClientInstanceId,
+  assetId: string,
+  published: JsonObject | undefined
+): Promise<void> {
+  const principal = await stores.apiAccess.findServicePrincipalByOwner({
+    clientInstanceId,
+    owner: { kind: WORKFLOW_ASSET_KIND, assetId }
+  });
+  if (!principal) return;
+  if (!ownsAccount(published))
+    throw new AppError("CONFLICT", "The published Workflow account changed. Try again.");
+  await stores.apiAccess.deleteServicePrincipal({
+    clientInstanceId,
+    servicePrincipalId: principal.id
+  });
+}
+
 /** Called inside the publish transaction: no identity or grant survives a refused publish. */
 export async function publishWorkflowOwnAccount(
   stores: PlatformStores,
   input: {
     clientInstanceId: ClientInstanceId;
     assetId: string;
+    replaced: JsonObject | undefined;
     manifest: WorkflowManifest;
     rights: readonly WorkflowNeededRight[];
     actor: AuthenticatedIdentity;
@@ -89,16 +121,10 @@ export async function publishWorkflowOwnAccount(
   }
 ): Promise<void> {
   const { clientInstanceId, assetId, manifest, rights } = input;
+  if (manifest.runAs !== undefined)
+    return retireWorkflowOwnAccount(stores, clientInstanceId, assetId, input.replaced);
   const owner = { kind: WORKFLOW_ASSET_KIND, assetId };
   const existing = await stores.apiAccess.findServicePrincipalByOwner({ clientInstanceId, owner });
-  if (manifest.runAs !== undefined) {
-    if (existing)
-      await stores.apiAccess.deleteServicePrincipal({
-        clientInstanceId,
-        servicePrincipalId: existing.id
-      });
-    return;
-  }
   checkWorkflowOwnRights(manifest, rights, input, input.modules);
   const principal =
     existing ??

@@ -1,3 +1,4 @@
+import { MAIL_SEND_OPERATION } from "@work-shape/catalyst-asset-schemas";
 import { AppError } from "./errors";
 
 /**
@@ -24,15 +25,67 @@ export const MODULE_NAMES = [
   "agentWorkspaces"
 ] as const;
 
-export type ModuleName = (typeof MODULE_NAMES)[number];
+type ProductModuleName = (typeof MODULE_NAMES)[number];
 
-export function isModuleName(value: string): value is ModuleName {
+declare const ownModule: unique symbol;
+
+/** The name of a module one client brings itself, made by `ownModuleName`. */
+export type OwnModuleName = string & { readonly [ownModule]: true };
+
+export type ModuleName = ProductModuleName | OwnModuleName;
+
+/** Whether the product itself knows the module. */
+export function isModuleName(value: string): value is ProductModuleName {
   return MODULE_NAMES.some((name) => name === value);
+}
+
+/**
+ * Names a module of one client's assembly, such as a business area. A capability of that
+ * assembly registers it with `defineModule`; until it does, release config that names it is
+ * refused like any unknown module.
+ */
+export function ownModuleName(name: string): OwnModuleName {
+  if (!isOwnModuleName(name)) {
+    throw new AppError(
+      "VALIDATION_FAILED",
+      `'${name}' cannot name a module of an assembly. Use letters and digits, starting with a small letter, and no name the product uses`
+    );
+  }
+  return name;
+}
+
+function isOwnModuleName(name: string): name is OwnModuleName {
+  return /^[a-z][a-zA-Z0-9]*$/u.test(name) && !isModuleName(name);
+}
+
+/** A string names a workspace right. Instance functions need a separate, explicit grant. */
+export type ModuleRights =
+  | "members"
+  | Readonly<Record<string, string | { readonly scope: "instance"; readonly name: string }>>;
+
+function checkedRights(module: string, rights: ModuleRights): ModuleRights {
+  if (rights === "members") return rights;
+  if (!rights || typeof rights !== "object" || !Object.keys(rights).length)
+    throw new AppError("VALIDATION_FAILED", `Module '${module}' needs rights`);
+  for (const [key, value] of Object.entries(rights)) {
+    const name = typeof value === "string" ? value : value?.scope === "instance" && value.name;
+    if (!/^[a-z][a-zA-Z0-9_-]*$/u.test(key) || typeof name !== "string" || !name.trim())
+      throw new AppError("VALIDATION_FAILED", `Invalid rights.${key} in module '${module}'`);
+  }
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(rights).map(([key, value]) => [
+        key,
+        typeof value === "string" ? value : Object.freeze({ ...value })
+      ])
+    )
+  );
 }
 
 /** What one module contributes. Everything listed here is off when the module is off. */
 export interface ModuleDefinition {
   readonly name: ModuleName;
+  readonly rights?: ModuleRights;
   /** Modules that must be on for this one to be on. Nothing turns them on implicitly. */
   readonly requires?: readonly ModuleName[];
   /** Asset kinds. */
@@ -61,6 +114,9 @@ export interface ModuleDefinition {
 export function defineModule(definition: ModuleDefinition): ModuleDefinition {
   return Object.freeze({
     name: definition.name,
+    ...(definition.rights === undefined
+      ? {}
+      : { rights: checkedRights(definition.name, definition.rights) }),
     requires: frozenList(definition.requires),
     kinds: frozenList(definition.kinds),
     operations: frozenList(definition.operations),
@@ -80,8 +136,10 @@ export type ModuleSwitches = Readonly<Record<string, { readonly enabled: boolean
  * this and nothing else to decide whether a module is on.
  */
 export interface ModuleSnapshot {
-  /** Every known module with its state, in the order of `MODULE_NAMES`. */
+  /** Every known module with its state: `MODULE_NAMES` in order, then the assembly's own. */
   readonly modules: readonly ModuleState[];
+  /** Exact platform operations and tools, including those with no module switch. */
+  isPlatformOperation?(name: string): boolean;
   isEnabled(name: ModuleName): boolean;
   /**
    * The module that owns the named contribution, when that module is off. Nothing for a
@@ -109,6 +167,18 @@ const contributionLists = {
   jobKind: "jobKinds",
   kind: "kinds"
 } as const satisfies Record<ModuleContribution, keyof ModuleDefinition>;
+
+/** Also recognize a removed function under the module's prefix without exposing its existence. */
+export function businessModuleOfOperation(modules: ModuleSnapshot | undefined, operation: string) {
+  if (!modules || modules.isPlatformOperation?.(operation)) return undefined;
+  const owner = modules.modules.find(({ definition }) =>
+    definition?.operations?.includes(operation)
+  );
+  if (owner) return isModuleName(owner.name) ? undefined : owner;
+  return modules.modules.find(
+    ({ name }) => !isModuleName(name) && operation.startsWith(name + ".")
+  );
+}
 
 /** The release config key that switches a module. */
 export function moduleConfigKey(name: ModuleName): string {
@@ -146,7 +216,10 @@ export interface ModuleRegistry {
   snapshot(switches: ModuleSwitches): ModuleSnapshot;
 }
 
-export function createModuleRegistry(definitions: readonly ModuleDefinition[]): ModuleRegistry {
+export function createModuleRegistry(
+  definitions: readonly ModuleDefinition[],
+  platform: Omit<ModuleDefinition, "name"> = {}
+): ModuleRegistry {
   const byName = new Map<ModuleName, ModuleDefinition>();
   for (const definition of definitions) {
     if (byName.has(definition.name)) {
@@ -158,19 +231,38 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
     byName.set(definition.name, defineModule(definition));
   }
   const modules = Object.freeze([...byName.values()]);
+  const product = [
+    platform,
+    { operations: [MAIL_SEND_OPERATION], tools: [MAIL_SEND_OPERATION] },
+    ...modules.filter((definition) => isModuleName(definition.name))
+  ];
+  assertOwnModulesAddOnly(modules, product);
+  const platformNames = new Set(
+    product.flatMap(({ operations, selfCheckedOperations, tools }) => [
+      ...(operations ?? []),
+      ...(selfCheckedOperations ?? []),
+      ...(tools ?? [])
+    ])
+  );
+  const known: readonly ModuleName[] = [
+    ...MODULE_NAMES,
+    ...[...byName.keys()].filter((name) => !isModuleName(name))
+  ];
 
   return Object.freeze({
     modules,
     get: (name: ModuleName) => byName.get(name),
     snapshot(switches: ModuleSwitches): ModuleSnapshot {
-      const unknown = Object.keys(switches).find((name) => !isModuleName(name));
+      const unknown = Object.keys(switches).find(
+        (name) => !known.some((module) => module === name)
+      );
       if (unknown !== undefined) {
         throw new AppError(
           "VALIDATION_FAILED",
-          `Unknown module '${unknown}' under 'modules'. Known modules: ${MODULE_NAMES.join(", ")}`
+          `Unknown module '${unknown}' under 'modules'. Known modules: ${known.join(", ")}`
         );
       }
-      const enabled = new Set(MODULE_NAMES.filter((name) => switches[name]?.enabled === true));
+      const enabled = new Set(known.filter((name) => switches[name]?.enabled === true));
       for (const name of enabled) {
         const definition = byName.get(name);
         if (!definition) {
@@ -196,10 +288,11 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
       ) => definition[contributionLists[contribution]]?.includes(name) === true;
       return Object.freeze({
         modules: Object.freeze(
-          MODULE_NAMES.map((name) =>
+          known.map((name) =>
             Object.freeze({ name, enabled: enabled.has(name), definition: byName.get(name) })
           )
         ),
+        isPlatformOperation: (name: string) => platformNames.has(name),
         isEnabled: (name: ModuleName) => enabled.has(name),
         offModuleOf: (contribution: ModuleContribution, name: string) =>
           on.some((definition) => lists(definition, contribution, name))
@@ -208,6 +301,42 @@ export function createModuleRegistry(definitions: readonly ModuleDefinition[]): 
       });
     }
   });
+}
+
+/**
+ * Refuses a module of an assembly that lists what the product owns. A contribution two modules
+ * list is on while either is, so a module of the assembly would answer for one that is off.
+ * Modules of the product share contributions among themselves.
+ */
+export function assertOwnModulesAddOnly(
+  modules: readonly ModuleDefinition[],
+  product: readonly Omit<ModuleDefinition, "name">[]
+): void {
+  const contributionsOf = (definition: Omit<ModuleDefinition, "name">) => ({
+    operation: [...(definition.operations ?? []), ...(definition.selfCheckedOperations ?? [])],
+    tool: definition.tools ?? [],
+    "job kind": [...(definition.jobKinds ?? []), ...(definition.commandWorkerJobKinds ?? [])],
+    kind: definition.kinds ?? []
+  });
+  const owned = new Set(
+    product.flatMap((definition) =>
+      Object.entries(contributionsOf(definition)).flatMap(([type, names]) =>
+        names.map((name) => `${type} '${name}'`)
+      )
+    )
+  );
+  for (const module of modules) {
+    if (isModuleName(module.name)) continue;
+    for (const [type, names] of Object.entries(contributionsOf(module))) {
+      const claimed = names.find((name) => owned.has(`${type} '${name}'`));
+      if (claimed !== undefined) {
+        throw new AppError(
+          "VALIDATION_FAILED",
+          `Module '${module.name}' of this assembly lists the ${type} '${claimed}', which the product owns`
+        );
+      }
+    }
+  }
 }
 
 function frozenList<T>(values: readonly T[] | undefined): readonly T[] {

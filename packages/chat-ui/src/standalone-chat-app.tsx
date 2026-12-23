@@ -10,6 +10,11 @@ import {
   useLocation,
   useRouter
 } from "@tanstack/react-router";
+import {
+  createAreaRegistry,
+  type AreaRegistry,
+  type BusinessArea
+} from "@work-shape/catalyst-frame";
 import type { ClientLabelOverrides } from "./shared/i18n";
 import { ChatShell } from "./chat-shell";
 import type { ChatShellAdministration } from "./shared/page-definition";
@@ -43,6 +48,12 @@ export interface StandaloneChatAppOptions {
   displayWidgets?: ToolDisplayWidgetRegistry;
   labelOverrides?: ClientLabelOverrides;
   toolActivityLabels?: ToolActivityLabels;
+  /**
+   * The areas of the client's business modules, in the order of the sidebar. Each exists only
+   * while its Module is on in the release config. Areas that conflict fail here, before
+   * anything is shown.
+   */
+  areas?: readonly BusinessArea[];
   rootElement?: HTMLElement | null;
 }
 
@@ -53,6 +64,7 @@ export function renderStandaloneChatApp({
   displayWidgets,
   labelOverrides,
   toolActivityLabels,
+  areas = [],
   rootElement = document.getElementById("root")
 }: StandaloneChatAppOptions): void {
   if (!rootElement) {
@@ -66,7 +78,8 @@ export function renderStandaloneChatApp({
     administration,
     displayWidgets,
     labelOverrides,
-    toolActivityLabels
+    toolActivityLabels,
+    areas: createAreaRegistry(areas)
   });
 
   createRoot(rootElement).render(
@@ -82,15 +95,16 @@ interface StandaloneChatRouterOptions {
   displayWidgets?: ToolDisplayWidgetRegistry;
   labelOverrides?: ClientLabelOverrides;
   toolActivityLabels?: ToolActivityLabels;
+  areas: AreaRegistry;
 }
 
-/** The router of the standalone app: one route per address of the area route table. */
+/** The router of the standalone app: one route per address of the area route table and the areas. */
 function createStandaloneChatRouter(options: StandaloneChatRouterOptions) {
   const rootRoute = createRootRoute({
     component: () => <StandaloneChatRouteBridge options={options} />
   });
   const routeTree = rootRoute.addChildren(
-    areaRoutePaths().map(({ path, redirectTo }) =>
+    areaRoutePaths(options.areas).map(({ path, redirectTo }) =>
       createRoute({
         getParentRoute: () => rootRoute,
         path,
@@ -111,7 +125,7 @@ function createStandaloneChatRouter(options: StandaloneChatRouterOptions) {
 function StandaloneChatRouteBridge({ options }: { options: StandaloneChatRouterOptions }) {
   const router = useRouter();
   const location = useLocation();
-  const route = workspaceRouteFromPath(location.pathname);
+  const route = workspaceRouteFromPath(location.pathname, options.areas);
   // The dock's conversation rides in the search; the chat route has no dock and ignores it.
   const chat = dockConversationOfSearch(location.search);
   const [viewTransitions] = useState(dockViewTransitionsSupported);
@@ -153,6 +167,7 @@ function StandaloneChatRouteBridge({ options }: { options: StandaloneChatRouterO
         administration={options.administration}
         displayWidgets={options.displayWidgets}
         labelOverrides={options.labelOverrides}
+        areas={options.areas}
         manageDocumentTitle
         onThemeModeChange={applyDocumentThemeMode}
         route={route}

@@ -1,6 +1,6 @@
 {
   "name": "@work-shape/catalyst-frame-starter",
-  "version": "0.8.0-rc.72",
+  "version": "0.8.0-rc.73",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@work-shape/catalyst-api-contract": "workspace:*",
+    "@work-shape/catalyst-chat-ui": "workspace:*",
     "@work-shape/catalyst-frame": "workspace:*",
     "@work-shape/catalyst-ui": "workspace:*",
     "lucide-react": "^1.17.0",

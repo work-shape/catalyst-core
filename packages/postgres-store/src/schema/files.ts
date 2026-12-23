@@ -55,6 +55,8 @@ export const conversationAttachments = pgTable(
     conversationId: text("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
+    // Only device uploads in a project chat carry a destination on send.
+    uploadProjectId: text("upload_project_id"),
     followUpId: text("follow_up_id").references(() => conversationFollowUps.id, {
       onDelete: "set null"
     }),

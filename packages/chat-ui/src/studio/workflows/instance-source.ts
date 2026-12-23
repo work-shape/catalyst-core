@@ -1,6 +1,12 @@
 import { ApiError, type ApiClient } from "@work-shape/catalyst-api-client";
 import type { Asset } from "@work-shape/catalyst-api-client";
 import { WORKFLOW_ACTIONS, WORKFLOW_ASSET_KIND } from "@work-shape/catalyst-core";
+import {
+  findWorkflowSummary,
+  frameOf,
+  toWorkflowRun,
+  toWorkflowStepRun
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { principalGrantRequest } from "../../admin/access/principal-grants-model";
 import { made as done } from "../asset-lifecycle";
 import {
@@ -8,20 +14,14 @@ import {
   listedOf,
   toAssetWorkflowListItem,
   toWorkflow,
-  toWorkflowListItem,
-  toWorkflowRun,
-  toWorkflowStepRun
+  toWorkflowListItem
 } from "./workflow-mapping";
 import type {
   WorkflowRunsSource,
   WorkflowStepChoicesSource,
   WorkflowsSource
 } from "./source-shapes";
-import type {
-  WorkflowDefinitionView,
-  WorkflowListItem,
-  WorkflowStepRunView
-} from "./workflow-views";
+import type { WorkflowDefinitionView, WorkflowListItem } from "./workflow-views";
 
 // The Workflow screens over the instance: the operations of the Workflows module and, for a
 // definition, the read of an asset.
@@ -120,18 +120,7 @@ function runsSource(client: WorkflowsClient): WorkflowRunsSource {
         query: { limit: FRAME_PAGE_SIZE, cursor },
         signal
       });
-      const stepRuns: WorkflowStepRunView[] = [];
-      const entryLoops: WorkflowStepRunView[] = [];
-      for (const stepRun of page.items) {
-        // A step run of an item of a loop is one of many: the loop's counts stand for them.
-        // A loop in an item is kept apart: its counts say what failed inside it.
-        if (stepRun.iteration === undefined) {
-          stepRuns.push(toWorkflowStepRun(stepRun));
-        } else if (stepRun.loop !== undefined) {
-          entryLoops.push(toWorkflowStepRun(stepRun));
-        }
-      }
-      return { stepRuns, entryLoops, nextCursor: page.nextCursor };
+      return { ...frameOf(page.items.map(toWorkflowStepRun)), nextCursor: page.nextCursor };
     },
     listEntryStepRuns: async (runId, query, signal) => {
       const page = await client.workflows.list_step_runs({
@@ -298,21 +287,6 @@ function mergedReader<Row>(
   };
 }
 
-/** The engine's summary of one published Workflow, read page after page until it is found. */
-async function findSummary(client: WorkflowsClient, workflow: string, signal: AbortSignal) {
-  let cursor: string | undefined;
-  do {
-    const page = await client.workflows.list({
-      query: { limit: WORKFLOW_SUMMARY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) },
-      signal
-    });
-    const summary = page.items.find((entry) => entry.id === workflow);
-    if (summary !== undefined) return summary;
-    cursor = page.nextCursor;
-  } while (cursor !== undefined);
-  return undefined;
-}
-
 /** The owners of the Workflows read so far, per client of an instance (see `createInstanceSource`). */
 const knownOwners = new WeakMap<WorkflowsClient, Map<string, string | undefined>>();
 function ownersOf(client: WorkflowsClient): Map<string, string | undefined> {
@@ -464,7 +438,7 @@ export function createInstanceSource(client: WorkflowsClient, key: string): Work
     getWorkflow: async (workspaceId, workflow, signal) => {
       const [asset, summary] = await Promise.all([
         readAsset(workflow, workspaceId, signal),
-        findSummary(client, workflow, signal)
+        findWorkflowSummary(client, workflow, signal)
       ]);
       learn(workflow, asset.scope);
       const definition = definitionOf(asset);

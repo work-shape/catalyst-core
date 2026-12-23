@@ -4,7 +4,8 @@ import { createTranslationContext } from "../../shared/i18n";
 
 /**
  * A first message needs a workspace so the page can open the conversation it creates. Only the
- * wait for that workspace is a loading block; attachments and a failed load refuse the send.
+ * wait for that workspace is a loading block; attachments and a failed load refuse the send, and
+ * so does a project whose readers are not known yet: nobody could say to whom the send goes.
  */
 export function workspaceSendBlock(input: {
   attachmentBlockedReason: string | undefined;
@@ -15,6 +16,8 @@ export function workspaceSendBlock(input: {
   loadFailed: boolean;
   /** The list arrived with a workspace in it; the page opens one right after. */
   workspacesListed: boolean;
+  /** A project's page whose project is not known: its first message has nowhere to go yet. */
+  projectUnread?: "loading" | "failed" | undefined;
   locale: LocaleCode;
   /** The sentence of a spend limit that stops the person here, until it resets or is raised. */
   usageLimitReason?: string;
@@ -32,6 +35,14 @@ export function workspaceSendBlock(input: {
   }
   if (input.usageLimitReason !== undefined) {
     return { reason: input.usageLimitReason, loading: false };
+  }
+  if (input.projectUnread !== undefined && !input.selectedConversationId) {
+    return {
+      reason: createTranslationContext(input.locale).t(
+        input.projectUnread === "failed" ? "projects.loadFailed" : "projects.loading"
+      ),
+      loading: false
+    };
   }
   if (
     input.selectedConversationId ||

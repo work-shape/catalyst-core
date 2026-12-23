@@ -2,16 +2,19 @@ import {
   KNOWLEDGE_ADD_FILES_TOOL_NAME,
   isKnowledgeAddFilesOperation
 } from "./knowledge-add-files-tool";
+import { moduleOutput, UnverifiedModuleWrite } from "./module-output";
 import { recordedResult } from "./operation-recorded-result";
 import { retainedOutput } from "./operation-run-recording";
 import {
   AGENT_TOOL_ACTION_PREFIX,
   AppError,
+  allowsModuleRight,
   OperationExecutionStop,
   JobDeferredError,
   INTERRUPTED_RUN_ERROR,
   OPERATION_DENIAL_REASONS,
   PLATFORM_EVENT_ALLOW,
+  PERSONAL_API_KEY_MODULE_OPERATION_ACTION,
   connectionCallReasonOf,
   dataStoreRefusalOf,
   mailSendReasonOf,
@@ -122,6 +125,14 @@ export function isUseRightAction(action: string | undefined): action is UseRight
 export interface RunOperationDeps {
   clientInstanceId: ClientInstanceId;
   registry: OperationRegistry;
+  /** Only operations explicitly listed by the contributing capability's enabled module. */
+  moduleOperations?: ReadonlySet<string>;
+  /** The subset projected into the instance's enabled tool registry. */
+  moduleAgentTools?: ReadonlySet<string>;
+  requireModuleWorkspace?(
+    actor: AuthenticatedUser,
+    workspaceId: CollaborationWorkspaceId
+  ): Promise<void>;
   /** One active administrator the person can ask after a refused call. */
   instanceAdminName?(): Promise<string | undefined>;
   /** Resolves a declared resource to its retained asset identity and owner before authorization. */
@@ -362,9 +373,8 @@ export function createRunContext(
   }
 ): RunContext {
   const { run, definition, call, resource, deps } = input;
-  const subject = resource
-    ? { kind: resource.kind, id: resource.id }
-    : { kind: "operation", id: definition.name };
+  const operationSubject = { kind: "operation", id: definition.name };
+  const subject = resource ? { kind: resource.kind, id: resource.id } : operationSubject;
   // An agent's call names where it came from, so its audit rows lead back to the conversation.
   const origin: JsonObject =
     call.origin.kind === "agent"
@@ -399,7 +409,7 @@ export function createRunContext(
             origin: call.origin,
             workspaceId: call.workspaceId,
             correlationId: call.correlationId,
-            subject: about ?? subject,
+            subject: about ?? (context.resource ? subject : operationSubject),
             phase,
             // What a before-event's guardrails read and narrow by, as its caller handed it.
             ...asked,
@@ -440,6 +450,17 @@ export async function authorizeOrigin(
   definition: OperationDefinition,
   deps: RunOperationDeps
 ): Promise<OperationAuthorization> {
+  if (
+    definition.moduleRule &&
+    (!deps.moduleOperations?.has(definition.name) ||
+      definition.available === false ||
+      (call.origin.kind === "workflow" &&
+        (!definition.workflowStep ||
+          definition.auth !== "principal" ||
+          !definition.moduleRule.right)) ||
+      (call.origin.kind === "agent" && !definition.agentTool))
+  )
+    return { allowed: false, reason: "no_grant" };
   if (definition.auth === "user" && isAuthenticatedServicePrincipal(call.actor)) {
     return {
       allowed: false,
@@ -507,13 +528,131 @@ export async function authorizeOrigin(
     : { allowed: false, action: `${AGENT_TOOL_ACTION_PREFIX}${toolName}`, reason: "no_grant" };
 }
 
+/** A held call and a replay both require current membership and a still available agent. */
+export async function waitingRestriction(
+  call: OperationCall,
+  definition: OperationDefinition,
+  deps: RunOperationDeps
+): Promise<{ denial: OperationDenial; message: string } | undefined> {
+  // A self-checked direct call may itself be a request to join a workspace.
+  const membershipIsTheRule =
+    call.origin.kind === "agent" || (!call.moduleCallBinding && definition.action !== null);
+  if (
+    membershipIsTheRule &&
+    call.workspaceId !== undefined &&
+    deps.worksInWorkspace &&
+    !(await deps.worksInWorkspace({
+      actor: call.actor,
+      workspaceId: call.workspaceId,
+      ...(call.origin.kind === "agent" ? { conversationId: call.origin.conversationId } : {})
+    }))
+  ) {
+    return {
+      denial: {
+        kind: "forbidden",
+        action: definition.action ?? definition.name,
+        reason: "no_grant"
+      },
+      message: "The person who made this call is no longer a member of its workspace."
+    };
+  }
+  if (
+    call.origin.kind === "agent" &&
+    call.workspaceId !== undefined &&
+    deps.agentAvailable &&
+    !(await deps.agentAvailable({
+      agentName: call.origin.agentName,
+      workspaceId: call.workspaceId,
+      actor: call.actor,
+      conversationId: call.origin.conversationId,
+      chatId: call.origin.conversationId
+    }))
+  ) {
+    return {
+      denial: {
+        kind: "forbidden",
+        action: `${AGENT_TOOL_ACTION_PREFIX}${call.origin.toolName}`,
+        reason: "no_grant"
+      },
+      message: "The agent that made this call is no longer available in its workspace."
+    };
+  }
+  return undefined;
+}
+
+export type ModuleSurface = "direct" | "agent";
+
+export function moduleTarget(definition: OperationDefinition, surface: ModuleSurface) {
+  return surface === "direct" || definition.agentTool === true
+    ? definition.moduleCall
+    : definition.agentTool;
+}
+
+/** An instance function has no record workspace. Its agent run still belongs to the chat. */
+export function moduleWorkspace(definition: OperationDefinition, call: OperationCall) {
+  return definition.moduleRule?.scope === "instance" ? undefined : call.workspaceId;
+}
+
+export function actorAccessForCall(
+  call: OperationCall,
+  definition: OperationDefinition,
+  deps: RunOperationDeps
+) {
+  return deps.authorizer.forActor(call.actor, {
+    workspaceId: moduleWorkspace(definition, call) ?? null
+  });
+}
+
+/** First calls and resumed calls must leave the same trace for hidden records. */
+export async function recordAuthorization(
+  context: RunContext,
+  right: OperationAuthorization
+): Promise<OperationAuthorization> {
+  const { definition, call } = context;
+  if ((definition.moduleRule || call.moduleCallBinding) && !right.allowed) {
+    // Neither the record as audit subject nor a custom denial may disclose its existence.
+    context.resource = undefined;
+    right = { allowed: false, reason: "no_grant" };
+  }
+  await context.emit("operation.authorization_checked", "after", {
+    ...(definition.action === null ? {} : { action: definition.action }),
+    status: right.allowed ? "success" : "denied",
+    ...(right.allowed ? {} : { action: right.action, reason: right.reason })
+  });
+  return right;
+}
+
 /** Asks the actor's right: the one the operation names, or the operation's own check. */
 export async function authorizeActor(
   context: Pick<RunContext, "definition" | "call" | "resource" | "resourceNotFound" | "runtime">,
   access: ActorAccess
 ): Promise<OperationAuthorization> {
-  const decision = await askActorsRight(context, access);
   const { definition, call, resource } = context;
+  if (
+    (definition.moduleRule || call.moduleCallBinding) &&
+    (context.resourceNotFound ||
+      resource?.workspaceId !== moduleWorkspace(definition, call) ||
+      personalApiKeyLacksAction(call.actor, PERSONAL_API_KEY_MODULE_OPERATION_ACTION, resource))
+  )
+    return { allowed: false, reason: "no_grant" };
+  let decision;
+  try {
+    if (definition.moduleRule) {
+      const workspaceId = moduleWorkspace(definition, call);
+      const target =
+        definition.moduleCall ?? (definition.agentTool === true ? undefined : definition.agentTool);
+      if (
+        !allowsModuleRight(definition.moduleRule, access, call.actor, workspaceId) ||
+        (target?.visible && !(await target.visible({ actor: call.actor, access, workspaceId })))
+      )
+        return { allowed: false, reason: "no_grant" };
+    }
+    decision = await askActorsRight(context, access);
+  } catch (error) {
+    if ((definition.moduleRule || call.moduleCallBinding) && isAppError(error))
+      return { allowed: false, reason: "no_grant" };
+    throw error;
+  }
   // A personal key names the action itself as well, narrowed to the resource it calls, where
   // the operation says so: a scope of the key that is wider than that action opens nothing.
   if (
@@ -541,7 +680,7 @@ async function askActorsRight(
     ...(context.runtime.workflowAgent ? { workflowAgent: true as const } : {}),
     actor: call.actor,
     origin: call.origin,
-    workspaceId: call.workspaceId,
+    workspaceId: moduleWorkspace(definition, call),
     correlationId: call.correlationId,
     access,
     resource
@@ -666,6 +805,29 @@ export async function denyRun(
   return { result: { status: "denied", runId: context.run.id, reason: denial }, run: denied };
 }
 
+/** Keep the key and no output when a change may have happened. */
+async function interruptRun(
+  context: RunContext,
+  invalidOutput?: UnverifiedModuleWrite
+): Promise<OperationEnding> {
+  const error = invalidOutput
+    ? {
+        ...INTERRUPTED_RUN_ERROR,
+        message: invalidOutput.message,
+        reason: UnverifiedModuleWrite.reason
+      }
+    : INTERRUPTED_RUN_ERROR;
+  const run = await endRun(context, {
+    status: "failed",
+    finishedAt: context.now().toISOString(),
+    error
+  });
+  if (context.overtaken) return storedEnding(context, run);
+  if (invalidOutput)
+    await context.emit("operation.failed", "after", { status: "failed", reason: error.code });
+  return { result: { status: "failed", runId: run.id, error }, run };
+}
+
 export type { DirectDecision } from "./operation-call";
 
 /**
@@ -700,7 +862,7 @@ export async function executeAdmitted(
       runId: run.id,
       actor: call.actor,
       origin: call.origin,
-      workspaceId: call.workspaceId,
+      workspaceId: moduleWorkspace(definition, call),
       correlationId: call.correlationId,
       ...(run.idempotencyKey === undefined ? {} : { idempotencyKey: run.idempotencyKey }),
       runtime: context.runtime,
@@ -733,7 +895,11 @@ export async function executeAdmitted(
           clientInstanceId: run.clientInstanceId,
           id: joinedRunId
         });
-        if (!joined || joined.operation !== definition.name)
+        if (
+          !joined ||
+          joined.operation !== definition.name ||
+          (call.moduleCallBinding && joined.inputHash !== run.inputHash)
+        )
           throw new AppError("INTERNAL", "The joined operation run is unavailable");
         const ended = await endRun(context, {
           status: "done",
@@ -744,7 +910,13 @@ export async function executeAdmitted(
         await context.emit("operation.completed", "after", { status: "success" });
         const result: OperationResult =
           joined.status === "done"
-            ? { status: "done", runId: joined.id, output: joined.output?.value }
+            ? {
+                status: "done",
+                runId: joined.id,
+                output: call.moduleCallBinding
+                  ? await moduleOutput(definition, joined.output?.value, joined.id)
+                  : joined.output?.value
+              }
             : joined.status === "failed"
               ? {
                   status: "failed",
@@ -761,13 +933,22 @@ export async function executeAdmitted(
       // which an operation that finished its work at once has done already: the answer shows
       // the run as it stands.
       const current = await deps.runs.get({ clientInstanceId: run.clientInstanceId, id: run.id });
+      if (call.moduleCallBinding && current && current.status !== "running") {
+        const result = recordedResult(current, definition, false);
+        if (result.status === "done")
+          result.output = await moduleOutput(definition, result.output, current.id);
+        return { result, run: current };
+      }
       return { result: { status: "running", runId: run.id }, run: current ?? run };
     }
     if (isToolOperationAnswer(answer) && answer.result.status !== "success") {
       return await endToolFailure(context, answer.result);
     }
     const tool = isToolOperationAnswer(answer) ? answer : undefined;
-    const answered: unknown = tool ? toolOutput(tool.result) : answer;
+    const raw = tool ? toolOutput(tool.result) : answer;
+    const answered = call.moduleCallBinding
+      ? await executing.wait(moduleOutput(definition, raw, run.id))
+      : raw;
     const output = context.runtime.captureOutput
       ? await executing.wait(context.runtime.captureOutput(answered))
       : answered;
@@ -822,6 +1003,11 @@ export async function executeAdmitted(
   } catch (error) {
     if (context.overtaken) throw error;
     if (error instanceof OperationNotBegunError) throw error;
+    if (call.moduleCallBinding && error instanceof UnverifiedModuleWrite) {
+      // A worker or joined run has already ended. Only this call's own run is ours to finish.
+      if (definition.completion) throw error;
+      return await interruptRun(context, error);
+    }
     if (error instanceof OperationCallStoppedError) {
       const stop = new OperationExecutionStop(error.kind, error.reason);
       let ending: OperationEnding;
@@ -830,16 +1016,7 @@ export async function executeAdmitted(
         if (error.kind === "aborted") {
           // A lost paging lease leaves its checkpoint open for the next worker.
           if (context.runtime.readPages) throw context.runtime.signal?.reason;
-          const interrupted = await endRun(context, {
-            status: "failed",
-            finishedAt: now().toISOString(),
-            error: INTERRUPTED_RUN_ERROR
-          });
-          if (context.overtaken) return storedEnding(context, interrupted);
-          return {
-            result: { status: "failed", runId: run.id, error: INTERRUPTED_RUN_ERROR },
-            run: interrupted
-          };
+          return await interruptRun(context);
         }
         ending = await failRun(context, error.reason, !started);
       } finally {

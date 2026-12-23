@@ -17,7 +17,9 @@ import {
   skill,
   type AccessInstance
 } from "./support/access-instance";
+import { settled } from "./support/postgres-concurrency-harness";
 import { fileTestDatabaseUrl } from "./support/test-database";
+import { withTestSql } from "./support/test-sql";
 
 // "Teilen mit…" (SHARE-1): `assets.move` moves an asset up the ladder Nur ich → Team → Alle with
 // what it uses, at once with the right at the target, otherwise as a request an admin decides.
@@ -712,6 +714,41 @@ describe("edit rights follow the new place", () => {
       droppedGrantIds: expect.arrayContaining([lenaReads, lenaWrites])
     });
   });
+});
+
+it("drops the grants of a moved agent beside a workspace deletion without 40P01", async () => {
+  const { t, mine, team, other } = await places();
+  for (const action of ["agent.read", "agent.write"])
+    await t.grant(t.kai.id, action, { workspaceId: team });
+  await own(t, mine, "agent", "kai-agent");
+  // Hard deletion only locks config_asset_state if the workspace owns an asset.
+  await put(t, t.root.id, "skill", "other-skill", other);
+  const writers = [
+    async () => {
+      const moved = await move(t, t.kai.id, "agent", "kai-agent", mine, toTeam(team));
+      expect(moved.statusCode, moved.body).toBe(200);
+    },
+    () => t.stores.workspaces.deleteWorkspace({ clientInstanceId, collaborationWorkspaceId: other })
+  ];
+  const pending: Promise<PromiseSettledResult<unknown>>[] = [];
+  await withTestSql((sql) =>
+    sql.begin(async (tx) => {
+      await tx`select version from config_asset_state
+        where client_instance_id = ${clientInstanceId} for update`;
+      const blocked = async () =>
+        (
+          await tx`select distinct pid from pg_locks
+            where database = (select oid from pg_database where datname = current_database())
+              and cardinality(pg_blocking_pids(pid)) > 0`
+        ).length;
+      for (const write of writers) {
+        pending.push(settled<unknown>(write()));
+        await expect.poll(blocked, { timeout: 5000 }).toBe(pending.length);
+      }
+    })
+  );
+  for (const result of await Promise.all(pending))
+    if (result.status === "rejected") throw result.reason;
 });
 
 describe("a second request for the same asset", () => {

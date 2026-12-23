@@ -8,6 +8,7 @@ import {
   chatReadOnlyBy,
   personalConnectionContextError,
   personalConversationPrivateError,
+  recordConversationPrivateError,
   dataStoreConversationPrivateError,
   createApprovalDecisionMessage,
   createPlatformId,
@@ -142,6 +143,7 @@ async function insertConversation(
       createdAt: now,
       updatedAt: now,
       retainedUntil: new Date(input.retainedUntil),
+      ...(input.recordRef ? { recordRef: input.recordRef } : {}),
       ...(input.subject
         ? { subjectKind: input.subject.kind, subjectName: input.subject.name }
         : {}),
@@ -261,6 +263,7 @@ async function moveConversation(
       throw new AppError("CONFLICT", "Conversation workspace changed during the move");
     }
     const conversation = await getConversation(tx, input.clientInstanceId, input.conversationId);
+    if (conversation?.recordRef) throw recordConversationPrivateError();
     const [destination] = await tx
       .select()
       .from(collaborationWorkspaces)
@@ -357,6 +360,7 @@ async function setConversationProject(
     if (!conversation || conversation.kind !== "chat") {
       throw new AppError("NOT_FOUND", "Conversation is not available");
     }
+    if (conversation.recordRef) throw recordConversationPrivateError();
     if ((conversation.projectId ?? null) !== input.expectedProjectId) {
       throw new AppError("CONFLICT", "The conversation's project changed meanwhile");
     }
@@ -917,6 +921,7 @@ async function listMessages(
     if (!(await lockActiveConversation(tx, input.clientInstanceId, rootId)))
       throw new AppError("NOT_FOUND", "Conversation is not available");
     const root = await getConversation(tx, input.clientInstanceId, rootId);
+    if (root?.recordRef) throw recordConversationPrivateError();
     if (root?.personalDataAt) throw personalConversationPrivateError();
     return readMessages(tx, input);
   });

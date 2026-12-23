@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { WORKFLOW_PINNABLE_STEP_TYPES } from "@work-shape/catalyst-core";
 import { Button, InlineError } from "@work-shape/catalyst-ui";
+import type {
+  WorkflowStepRunView,
+  WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { instanceSentence, readRefusalDetails } from "../build-area/build-refusals";
 import { formatMoment } from "../../shared/locale-format";
 import { useTranslation } from "../../shared/i18n";
 import { useStepPinList, useStepPinWrites, workflowWriteRefusal } from "./workflow-data";
 import { editOffered } from "./workflow-model";
-import type { WorkflowStepRunView, WorkflowStepView, WorkflowView } from "./workflow-views";
+import type { WorkflowView } from "./workflow-views";
 import { useWorkflowsHost } from "./workflows-host";
 
 // Pinned step outputs (EW-10): a person who may write a Workflow pins the output a step had in

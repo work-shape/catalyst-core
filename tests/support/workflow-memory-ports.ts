@@ -107,6 +107,7 @@ export const unusedJobsStore: JobsStore = {
 export const unusedActorAccess: ActorAccess = {
   scopeOf: unsupported,
   authorize: unsupported,
+  isMember: () => false,
   authorizeTransfer: unsupported,
   authorizeDeciding: unsupported,
   require: unsupported,
@@ -147,8 +148,33 @@ export const unusedPlatformStores: PlatformStores = {
   get audit() {
     return unsupported();
   },
-  get usage() {
-    return unsupported();
+  usage: {
+    appendModelUsageEvent: unsupported,
+    admitModelUsageEvent: unsupported,
+    settleModelUsageEvent: unsupported,
+    listPendingModelUsageEvents: unsupported,
+    summarizeModelUsageHistory: unsupported,
+    summarizeModelUsageBudget: unsupported,
+    summarizeRecentModelUsage: unsupported,
+    summarizeModelUsageBreakdown: unsupported,
+    summarizeWorkspaceMemberUsage: unsupported,
+    summarizeConversationUsage: unsupported,
+    countUsageActivity: unsupported,
+    listUserMonthSpend: unsupported,
+    reconcileModelUsage: unsupported,
+    readModelUsageMaintenance: unsupported,
+    writeModelUsageMaintenance: unsupported,
+    listModelUsageEvents: unsupported,
+    clearUserFromModelUsageEvents: unsupported,
+    clearWorkspaceFromModelUsageEvents: unsupported,
+    backfillModelUsageAttribution: unsupported,
+    readSpendLimits: unsupported,
+    listSpendLimits: unsupported,
+    setSpendLimit: unsupported,
+    readSpendCounters: unsupported,
+    addUsageCostCorrection: unsupported,
+    voidUsageCostCorrection: unsupported,
+    listUsageCostCorrections: unsupported
   },
   get users() {
     return unsupported();

@@ -448,6 +448,27 @@ describe("a plain HTML Page", () => {
     expect([...built(fixed).keys()].sort()).toEqual(["index.html", "main.js"]);
   });
 
+  it("reads a document nested far deeper than a call stack reaches", async () => {
+    const deep = (inner: string) =>
+      `<!doctype html>\n<body>${"<div>".repeat(20_000)}${inner}</body>\n`;
+
+    const refused = await buildPage({ files: page(deep(`<button onclick="x()">Go</button>`)) });
+    expect(errorsOf(refused)).toEqual([
+      expect.objectContaining({
+        code: "inline_event_handler",
+        file: "index.html",
+        element: "button",
+        attribute: "onclick"
+      })
+    ]);
+
+    const files = built(
+      await buildPage({ files: page(deep(`<script>document.title = "deep";</script>`)) })
+    );
+    expect([...files.keys()].sort()).toEqual(["index.html", "index.inline-1.js"]);
+    expect(files.get("index.inline-1.js")).toContain('document.title = "deep"');
+  });
+
   it("bundles a module script and reports an error in an inline one at its line of the HTML", async () => {
     const result = await buildPage({
       files: page(

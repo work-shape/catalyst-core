@@ -1,4 +1,11 @@
 import { Banner, Breadcrumb, Button, LoadError, NotFound } from "@work-shape/catalyst-ui";
+import {
+  doneWithFailedRuns,
+  type WorkflowReadProblem,
+  type WorkflowRunView,
+  type WorkflowStepRunView,
+  type WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { useTranslation, type TranslationKey } from "../../shared/i18n";
 import { workspaceRoutePath, type WorkspaceRoute } from "../../shared/routes";
 import { ConnectorEventStatus } from "./connector-event-status";
@@ -10,8 +17,7 @@ import {
   useWorkflow,
   useWorkflowNames,
   useNewestRuns,
-  type WorkflowRead,
-  type WorkflowReadProblem
+  type WorkflowRead
 } from "./workflow-data";
 import {
   EditRefusedBanner,
@@ -25,13 +31,8 @@ import { useWorkflowEditing, type WorkflowEditing } from "./workflow-editing";
 import { WorkflowHead } from "./workflow-head";
 import { useTestRun } from "./test-run";
 import { useStepPins, type StepPinControl } from "./step-pin";
-import { doneWithFailedRuns, editOffered, runsReadable, startOffered } from "./workflow-model";
-import type {
-  WorkflowRunView,
-  WorkflowStartIssue,
-  WorkflowStepRunView,
-  WorkflowStepView
-} from "./workflow-views";
+import { editOffered, runsReadable, startOffered } from "./workflow-model";
+import type { WorkflowStartIssue } from "./workflow-views";
 import { WorkflowsFrame, routeLink, type OpenRoute } from "./workflows-frame";
 import { useWorkflowsHost } from "./workflows-host";
 

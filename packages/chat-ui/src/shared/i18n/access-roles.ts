@@ -39,6 +39,8 @@ export const accessRoles = defineTranslations({
     "access.roleNameMissing": "Give the role a name.",
     "access.roleNameTaken": "Another role already has this name.",
     "access.roleInUse": "People still hold this role. Take it from them under People first.",
+    "access.roleChangedMeanwhile":
+      "The role was changed meanwhile, so nothing was saved. The page now shows its current rights. Check them and save again.",
     "access.roleNeedsRight": "This change needs the right “{right}”, which you do not hold.",
     "access.roleSuperadminOnly": "Only a Superadmin gives or takes this right.",
     "access.roleWriteFailed": "The role could not be saved.",
@@ -75,6 +77,26 @@ export const accessRoles = defineTranslations({
     "access.roleRevokeAllowDescription":
       "Everybody who holds {name} loses this right at once, unless another role or right gives it: {action}, {scope}.",
     "access.roleRevokeDenyDescription": "{name} no longer refuses this: {action}, {scope}.",
+
+    "access.areaModules": "Business modules",
+    "access.areaModulesAll": "Every right of the business modules.",
+    "access.moduleAddLabel": "Add a right for business modules",
+    "access.moduleGrantDescription":
+      "Gives everybody who holds the role the rights you tick. A right in a workspace works only for members of that workspace.",
+    "access.moduleRights": "Rights",
+    "access.moduleRightInstance": "Applies everywhere, not to one workspace.",
+    "access.moduleInAllWorkspaces": "In all shared workspaces you may give it for",
+    "access.moduleInAllWorkspacesDescription":
+      "Applies to the workspaces there are today. For a later workspace, add the right again.",
+    "access.moduleNoCommonWorkspace": "There is no workspace you may give all chosen rights for.",
+    "access.rightsLost":
+      "Nothing was saved, because you may not give {rights}. Change your choice and save again.",
+    "access.rightQuoted": "“{right}”",
+    "access.moduleGrantIncomplete": "Choose a right and where it applies.",
+    "access.moduleDenyChoice": "Refuse the chosen rights",
+    "access.moduleDenyDescription":
+      "The role then refuses these rights here, even where another role gives them.",
+    "access.moduleRightGone": "Right “{right}” of “{module}”, not available at the moment",
 
     "access.pendingAddedOne": "1 right is new in this release and not in this role",
     "access.pendingAddedOther": "{count} rights are new in this release and not in this role",
@@ -142,6 +164,8 @@ export const accessRoles = defineTranslations({
     "access.roleNameMissing": "Gib der Rolle einen Namen.",
     "access.roleNameTaken": "Eine andere Rolle hat schon diesen Namen.",
     "access.roleInUse": "Personen haben diese Rolle noch. Nimm sie ihnen zuerst unter Personen.",
+    "access.roleChangedMeanwhile":
+      "Die Rolle wurde inzwischen geändert, daher wurde nichts gespeichert. Die Seite zeigt jetzt die aktuellen Rechte. Prüfe sie und speichere erneut.",
     "access.roleNeedsRight": "Dafür brauchst du das Recht „{right}“, das du nicht hast.",
     "access.roleSuperadminOnly": "Nur Superadmins vergeben oder entziehen dieses Recht.",
     "access.roleWriteFailed": "Die Rolle konnte nicht gespeichert werden.",
@@ -182,6 +206,28 @@ export const accessRoles = defineTranslations({
     "access.roleRevokeAllowDescription":
       "Alle mit der Rolle {name} verlieren dieses Recht sofort, sofern keine andere Rolle und kein anderes Recht es ihnen gibt: {action}, {scope}.",
     "access.roleRevokeDenyDescription": "{name} verweigert das nicht mehr: {action}, {scope}.",
+
+    "access.areaModules": "Fachmodule",
+    "access.areaModulesAll": "Jedes Recht der Fachmodule.",
+    "access.moduleAddLabel": "Ein Recht für Fachmodule hinzufügen",
+    "access.moduleGrantDescription":
+      "Gibt allen mit der Rolle die Rechte, die du ankreuzt. Ein Recht in einem Arbeitsbereich wirkt nur für dessen Mitglieder.",
+    "access.moduleRights": "Rechte",
+    "access.moduleRightInstance": "Gilt überall, nicht für einen einzelnen Arbeitsbereich.",
+    "access.moduleInAllWorkspaces":
+      "In allen geteilten Arbeitsbereichen, für die du es vergeben darfst",
+    "access.moduleInAllWorkspacesDescription":
+      "Gilt für die heutigen Arbeitsbereiche. Für einen späteren fügst du das Recht erneut hinzu.",
+    "access.moduleNoCommonWorkspace":
+      "Es gibt keinen Arbeitsbereich, für den du alle gewählten Rechte vergeben darfst.",
+    "access.rightsLost":
+      "Nichts wurde gespeichert, denn du darfst {rights} nicht vergeben. Ändere deine Auswahl und speichere erneut.",
+    "access.rightQuoted": "„{right}“",
+    "access.moduleGrantIncomplete": "Wähle ein Recht und wo es gilt.",
+    "access.moduleDenyChoice": "Die gewählten Rechte verweigern",
+    "access.moduleDenyDescription":
+      "Die Rolle verweigert diese Rechte hier, auch wenn eine andere Rolle sie gibt.",
+    "access.moduleRightGone": "Recht „{right}“ von „{module}“, zurzeit nicht verfügbar",
 
     "access.pendingAddedOne": "1 Recht ist neu in diesem Release und nicht in dieser Rolle",
     "access.pendingAddedOther":

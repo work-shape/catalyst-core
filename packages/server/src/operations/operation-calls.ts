@@ -35,7 +35,7 @@ import type { ChatServerOptions, OperationCalls, ResolvedChatServerOptions } fro
 import { resolveOperationResource } from "./operation-resource";
 import { readAlwaysAllowLocks, readCentralPolicySettings } from "./central-policy";
 import { createAuditingEventEmitter } from "./event-emitter";
-import { worksInWorkspace } from "../workspaces/workspace-access";
+import { requireWorkspaceAccess, worksInWorkspace } from "../workspaces/workspace-access";
 import { readsChatFromOutside } from "../conversations/conversation-access";
 import {
   agentUseRefusal,
@@ -100,7 +100,7 @@ function mailSenderOf(
 
 /** Builds the call path of one process. See `OperationCalls`. */
 export function createOperationCalls(options: OperationCallsOptions): OperationCalls {
-  const registry = createOperationRegistry();
+  const registry = createOperationRegistry(options.modules);
   const checkAppReach = appReachCheck(options);
   const { clientInstanceId } = options;
   const handlerOptions = {
@@ -233,6 +233,9 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
       modules: options.modules
     }),
     resolveResource: (resource) => resolveOperationResource(options, resource),
+    async requireModuleWorkspace(actor, workspaceId) {
+      await requireWorkspaceAccess(options, actor, workspaceId);
+    },
     runs: options.stores.operationRuns,
     authorizer: options.authorizer,
     events:

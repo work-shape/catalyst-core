@@ -1,12 +1,16 @@
 import {
   INTERRUPTED_RUN_ERROR,
+  isAppError,
+  type OperationRun,
   operationCallFromToolRequest,
   operationDenialError,
   type ToolDecisionRunner,
   type ToolExecutionResult
 } from "@work-shape/catalyst-core";
 import { previewToolDeps } from "./agent-preview";
+import { hiddenModuleToolResult } from "./module-calls";
 import { isUseRightAction, type RunOperationDeps } from "./operation-execution";
+import { replayModuleTool } from "./run-operation";
 import { toolResultFromOperationResult } from "./tool-operation";
 import { failed } from "./tool-results";
 import {
@@ -86,6 +90,28 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
       ...(context.workflowAgent ? { workflowAgent: true as const } : {}),
       signal: context.signal
     };
+    const names = {
+      toolName: request.toolName,
+      agentName: request.agentName,
+      correlationId: context.correlationId
+    };
+    const storedResult = async (stored: OperationRun) => {
+      try {
+        const outcome = await replayModuleTool(stored, call, callDeps, runtime);
+        return outcome && toolResultFromOperationResult(outcome, names);
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        // A missing definition cannot tell us whether this write ran or still owns a job.
+        // Warn without marking a possibly live background job interrupted.
+        if (stored.status === "running" && stored.effect !== "reading") return unknownOutcome();
+        return hiddenModuleToolResult({ error }) ?? failed("handler_failed", error.message);
+      }
+    };
+    // A module owns its background job. Never mark it interrupted on worker replacement.
+    if (run.status === "running") {
+      const result = await storedResult(run);
+      if (result) return result;
+    }
     const end =
       run.status === "pending_approval" && run.decision?.mode === "approved"
         ? await callDeps.approvedToolCall?.(run, runtime)
@@ -98,17 +124,21 @@ export function createDecidedToolCallRunner(baseDeps: RunOperationDeps): ToolDec
             }
           });
     if (!end) return failed("handler_failed", "The approved call is not available. Nothing ran.");
+    if (!end.outcome && (end.execution === "done" || end.execution === "failed") && end.run) {
+      const result = await storedResult(end.run);
+      if (result) return result;
+    }
+    if (callDeps.moduleAgentTools?.has(run.operation) && end.run) {
+      const hidden = hiddenModuleToolResult(end.run);
+      if (hidden) return hidden;
+    }
     const denial =
       end.outcome?.result.status === "denied" ? end.outcome.result.reason : end.run?.denial;
     if (denial?.kind === "forbidden" && isUseRightAction(denial.action)) {
       const message = await callDeps.useRightRefusal?.(denial.action, context.locale);
       if (message) return failed("permission_missing", message);
     }
-    return decidedToolResult(end, {
-      toolName: request.toolName,
-      agentName: request.agentName,
-      correlationId: context.correlationId
-    });
+    return decidedToolResult(end, names);
   };
 }
 
@@ -136,14 +166,18 @@ function decidedToolResult(
           : `${end.error.message} Nothing ran.`
       );
     case "interrupted":
-      return failed(
-        "handler_failed",
-        `${INTERRUPTED_RUN_ERROR.message}. Its outcome is not known; check before calling again.`
-      );
+      return unknownOutcome();
     case "failed":
       return failed("handler_failed", end.error.message);
     case "held":
       // Only a direct call confirmed in the Inbox moves on to an approval; an agent's never.
       return failed("not_allowed", "This call now waits for an approval. Nothing ran yet.");
   }
+}
+
+function unknownOutcome() {
+  return failed(
+    "handler_failed",
+    `${INTERRUPTED_RUN_ERROR.message}. Its outcome is not known; check before calling again.`
+  );
 }

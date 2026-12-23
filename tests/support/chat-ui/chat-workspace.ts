@@ -7,7 +7,14 @@ export {
   storeLastDockConversation
 } from "../../../packages/chat-ui/src/chat/workspace/dock-last";
 
-export { WorkspaceDraftsProvider } from "../../../packages/chat-ui/src/chat/workspace/workspace-drafts";
+export {
+  useStayIn,
+  WorkspaceStayContext
+} from "../../../packages/chat-ui/src/chat/workspace/workspace-stay";
+export {
+  useWorkspaceDraft,
+  WorkspaceDraftsProvider
+} from "../../../packages/chat-ui/src/chat/workspace/workspace-drafts";
 export {
   chosenLocale,
   latestSavingLocale,
@@ -46,7 +53,6 @@ export {
   activeAgentNameFor,
   composerAgentFor,
   conversationAgentPickFor,
-  isAbandonedDraftConversation,
   isOwnChat,
   terminalRunNotice,
   withRunUnderway,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MODULE_USE, moduleRightId } from "@work-shape/catalyst-core";
 import { clientInstanceId } from "./support/access-instance";
 import { applyAtCurrentRevisions } from "./support/asset-revisions";
 import { denied, forWorkflows, setup, type Setup } from "./support/principal-grants";
@@ -87,6 +88,70 @@ describe("a grant write and the deletion of the asset it names", () => {
       expect((await s.step(name)).result).toMatchObject(denied("connection.use", "no_grant"));
     }
   });
+});
+
+it("deletes only the workspace's module grants for all holders in the deletion transaction", async () => {
+  const { t, principal } = await setup();
+  const collaborationWorkspaceId = await t.sharedWorkspace("Team");
+  const scope = { clientInstanceId, collaborationWorkspaceId };
+  const filter = { clientInstanceId, action: MODULE_USE };
+  const holders = [
+    ["service_principal", principal.id],
+    ["user", t.kai.id],
+    ["role", "readers"],
+    ["group", "groups"]
+  ] as const;
+  for (const [holderKind, holderId] of holders) {
+    for (const effect of ["allow", "deny"] as const) {
+      await t.stores.access.createGrant({
+        ...filter,
+        holderKind,
+        holderId,
+        effect,
+        scopeKind: "asset",
+        scopeId: moduleRightId(
+          "orders",
+          effect === "allow" ? "read" : "write",
+          collaborationWorkspaceId
+        ),
+        grantedBy: t.root.id
+      });
+    }
+  }
+  const other = await t.sharedWorkspace("Other");
+  const kept = [
+    moduleRightId("orders", "read", other),
+    moduleRightId("orders", "info"),
+    moduleRightId("orders", "read", "prefix:" + collaborationWorkspaceId)
+  ];
+  await t.stores.roles.saveRole({
+    clientInstanceId,
+    id: "other",
+    name: "Other",
+    builtIn: false,
+    pendingActions: [],
+    grants: kept.map((scopeId) => ({
+      action: MODULE_USE,
+      scopeKind: "asset",
+      scopeId,
+      effect: "allow"
+    })),
+    grantedBy: t.root.id
+  });
+  await expect(
+    t.stores.transaction(async (stores) => {
+      await stores.workspaces.deleteWorkspace(scope);
+      expect((await stores.access.listGrants(filter)).map((row) => row.scopeId).sort()).toEqual(
+        [...kept].sort()
+      );
+      throw new Error("rollback");
+    })
+  ).rejects.toThrow("rollback");
+  expect(await t.stores.access.listGrants(filter)).toHaveLength(8 + kept.length);
+  await t.stores.workspaces.deleteWorkspace(scope);
+  expect((await t.stores.access.listGrants(filter)).map((row) => row.scopeId).sort()).toEqual(
+    [...kept].sort()
+  );
 });
 
 describe("an input no row can hold", () => {

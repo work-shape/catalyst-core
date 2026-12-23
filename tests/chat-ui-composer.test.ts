@@ -38,6 +38,7 @@ import {
   useCatalystChatRuntime,
   useComposerFocusRequest,
   useDraftAttachmentController,
+  WorkspaceDraftsProvider,
   visibleSendRefusal,
   type ConversationStart,
   type QueuedSendState,
@@ -678,11 +679,11 @@ describe("composer send during a block", () => {
 
   function waiting(overrides: Partial<QueuedSendState> = {}): QueuedSendState {
     return {
-      queued: { text: "Hello", collaborationWorkspaceId: undefined, attachmentsKey: "" },
+      queued: { text: "Hello", promise: {}, attachmentsKey: "" },
       block: loading,
       composerText: "Hello",
       attachmentsKey: "",
-      collaborationWorkspaceId: undefined,
+      promise: {},
       runtimeReady: true,
       ...overrides
     };
@@ -723,7 +724,11 @@ describe("composer send during a block", () => {
   it("sends a queued message exactly once, after loading and the runtime taking it up", () => {
     const settle = createQueuedSendSettler();
     const state = waiting();
-    const loaded = { ...state, block: undefined, collaborationWorkspaceId: "workspace_personal" };
+    const loaded = {
+      ...state,
+      block: undefined,
+      promise: { collaborationWorkspaceId: "workspace_personal", personal: true }
+    };
 
     expect([
       settle(state),
@@ -760,22 +765,27 @@ describe("composer send during a block", () => {
     expect(shouldQueueSend({ ...ask, sendBlock: failed.block })).toBe(false);
   });
 
-  it("drops the queued message when the user edits the text, or the workspace changes", () => {
+  it("drops the queued message when the user edits the text, or its place or readers change", () => {
     const edited = createQueuedSendSettler();
     const written = waiting();
     expect(edited({ ...written, composerText: "Hello!" })).toBe("drop");
     // Also when the text is back to what was queued.
     expect(edited({ ...written, block: undefined })).toBe("wait");
 
-    const moved = createQueuedSendSettler();
-    const state = waiting({
-      queued: { text: "Hello", collaborationWorkspaceId: "workspace_a", attachmentsKey: "" },
-      collaborationWorkspaceId: "workspace_a"
-    });
-    expect(moved(state)).toBe("wait");
-    expect(moved({ ...state, block: undefined, collaborationWorkspaceId: "workspace_b" })).toBe(
-      "drop"
-    );
+    const here = { collaborationWorkspaceId: "workspace_a", onlyMe: true };
+    const state = waiting({ queued: { text: "Hello", promise: here, attachmentsKey: "" } });
+    // Another workspace, a project, more readers, or a workspace that others read after all.
+    for (const [asked, now] of [
+      [here, { collaborationWorkspaceId: "workspace_b", onlyMe: true }],
+      [here, { ...here, projectId: "project_1" }],
+      [here, { ...here, onlyMe: false }],
+      [{}, { collaborationWorkspaceId: "workspace_a" }]
+    ]) {
+      const settle = createQueuedSendSettler();
+      const queued = { text: "Hello", promise: asked ?? {}, attachmentsKey: "" };
+      expect(settle({ ...state, queued, promise: asked ?? {} })).toBe("wait");
+      expect(settle({ ...state, queued, block: undefined, promise: now ?? {} })).toBe("drop");
+    }
   });
 
   it("drops the queued message, not the text, when an attachment is added or removed", () => {
@@ -786,7 +796,7 @@ describe("composer send during a block", () => {
 
     const removed = createQueuedSendSettler();
     const queuedWithFile = waiting({
-      queued: { text: "Hello", collaborationWorkspaceId: undefined, attachmentsKey: withFile },
+      queued: { text: "Hello", promise: {}, attachmentsKey: withFile },
       attachmentsKey: withFile
     });
     expect(removed(queuedWithFile)).toBe("wait");
@@ -806,7 +816,7 @@ describe("composer send during a block", () => {
     const settle = createQueuedSendSettler();
     const edited = () => ({
       text: "Edited",
-      collaborationWorkspaceId: undefined,
+      promise: {},
       attachmentsKey: ""
     });
 
@@ -1064,7 +1074,6 @@ describe("a .zip in the composer", () => {
         collaborationWorkspaceId: "cw_1",
         isAuthenticated: true,
         createConversationForFiles: () => Promise.reject(new Error("no conversation is made")),
-        showConversationForFiles: () => undefined,
         onError: (message) => errors.push(message)
       });
       return null;
@@ -1077,7 +1086,10 @@ describe("a .zip in the composer", () => {
           createElement(
             InstanceProvider,
             { apiBaseUrl: "https://chat.example.com", client },
-            createElement(TranslationProvider, { locale: "de", children: createElement(Probe) })
+            createElement(TranslationProvider, {
+              locale: "de",
+              children: createElement(WorkspaceDraftsProvider, { children: createElement(Probe) })
+            })
           )
         )
       );

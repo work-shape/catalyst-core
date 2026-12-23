@@ -46,7 +46,6 @@ import {
   SCRIPT_FIELD,
   startFormOf,
   startRefusalByField,
-  StepPanel,
   stepIdFrom,
   stepOutputRows,
   stepPlaceOf,
@@ -70,6 +69,7 @@ import {
   type StepPinControl,
   type WorkflowsHost
 } from "@work-shape/catalyst-chat-ui/workflows";
+import { InterfaceStepPanel } from "./support/chat-ui/studio-workflows";
 import { renderToStaticMarkup, TranslationProvider } from "./chat-ui-render-harness";
 import { required } from "./support/assertions";
 import {
@@ -2049,7 +2049,7 @@ describe("pinned step outputs (EW-10)", () => {
       return renderToStaticMarkup(
         createElement(TranslationProvider, {
           locale: "en",
-          children: createElement(StepPanel, {
+          children: createElement(InterfaceStepPanel, {
             step,
             part,
             run:
@@ -2075,7 +2075,7 @@ describe("pinned step outputs (EW-10)", () => {
             onTabChange: noop,
             entries: null,
             onClose: noop,
-            ...(options.pin === undefined ? {} : { pin: options.pin })
+            pin: options.pin
           })
         })
       );
@@ -2181,7 +2181,7 @@ describe("the recipients of a Notify step (ACCEPT-1c C9)", () => {
     const part = required(
       workflowGraph(workflow.steps, en, undefined, names).nodes.find((node) => node.id === id)
     );
-    return createElement(StepPanel, {
+    return createElement(InterfaceStepPanel, {
       step,
       part,
       run: undefined,
@@ -2348,7 +2348,7 @@ describe("a Send email step (MAIL-3)", () => {
         locale: "en",
         children: createElement(WorkflowsHostProvider, {
           value: host,
-          children: createElement(StepPanel, {
+          children: createElement(InterfaceStepPanel, {
             step,
             part,
             run: { stepRun: toWorkflowStepRun(run), counts: undefined, now: new Date() },

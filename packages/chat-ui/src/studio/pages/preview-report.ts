@@ -37,6 +37,8 @@ export interface PreviewReporter {
   greeted(): void;
   guardReport(report: AppBridgeGuardReport): void;
   callFailed(name: string, code: string): void;
+  /** The conversation the report counts for changed: the report as it stands goes out now. */
+  resend(): void;
   /** The preview was unmounted: nothing more is sent. */
   stop(): void;
 }
@@ -215,6 +217,11 @@ export function createPreviewReporter(
         moreCalls += 1;
       }
       changed();
+    },
+    resend() {
+      if (stopped) return;
+      cancelQueued?.();
+      sendNow();
     },
     stop
   };

@@ -13,26 +13,27 @@ import {
 } from "@work-shape/catalyst-api-client";
 import type { FollowUpSource } from "../conversation/use-follow-up-queue";
 import type { ThemeInputs } from "@work-shape/catalyst-ui/theme";
+import type { InstanceTimeZone } from "@work-shape/catalyst-workflow-ui/internal";
 import { type ControlPlaneModel } from "../../admin/control-plane/control-plane-model";
 import { type CollaborationWorkspaceModel } from "../../shared/collaboration-workspace/collaboration-workspace-model";
+import type { AreaRegistry } from "@work-shape/catalyst-frame";
 import type { ChatShellAdministration } from "../../shared/page-definition";
 import type { ResolvedThemeMode, ThemeModePreference } from "../../shared/theme";
 import type { WorkspaceRoute } from "../../shared/workspace-route";
 import { type AgentListStatus } from "../../studio/agents/agents-model";
 import type { BuildWorkspace } from "../../shared/build-rights";
 import { type AppRights } from "../../studio/apps/app-model";
-import {
-  type InstanceTimeZone,
-  type WorkflowRights,
-  type WorkflowsAccess
-} from "../../studio/workflows/workflow-model";
+import { type WorkflowRights, type WorkflowsAccess } from "../../studio/workflows/workflow-model";
+import type { NewConversationDraft } from "../assistant/product-run-transport";
 import { type ApprovalRevisionHost } from "../approvals/approval-revision-host";
 import type { LocalUploadingAttachment } from "../assistant/assistant-composer";
 import type { SendBlock } from "../assistant/send-block";
+import type { SendPromise } from "../assistant/send-promise";
 import { type ConversationControllerState } from "../conversation/conversation-controller-state";
 import { type AgentOpens } from "../conversation/use-agent-opens";
 import type { ChatFileDropzoneController } from "../files/chat-file-dropzone";
 import { type AgentSelectableModel, type ReasoningEffort } from "./agent-model-selection";
+import type { RecordOrigin } from "./record-chats";
 import { type WorkspaceDock } from "./use-workspace-dock";
 import type { WorkspaceView } from "./workspace-rail";
 import type { PlatformFailure } from "../platform-report/platform-report";
@@ -45,9 +46,13 @@ export interface WorkspaceChatModelInput {
   manageDocumentTitle: boolean | undefined;
   /** False for embedded token sessions, which stay fixed-context. */
   collaborationWorkspacesAvailable: boolean;
+  /** The areas of business modules this client was assembled with. */
+  areas?: AreaRegistry | undefined;
 }
 
 export interface WorkspaceChatModel {
+  /** The areas of business modules that are open to this session (ADR-0036). */
+  openAreas: AreaRegistry;
   dockChat: DockChatModel;
   auth: WorkspaceAuthModel;
   config: WorkspaceConfigModel;
@@ -85,6 +90,10 @@ interface DockChatModel {
   startPageChat: (() => void) | undefined;
   /** Where the page on screen offers its own conversation, such as about its asset. */
   offerPageChat(chat: DockPageChat | undefined): void;
+  /** The person's chats about the record on screen, the newest first. */
+  recordChats: readonly ConversationListItem[];
+  /** Looks for them again, where that failed while the dock waits for it. */
+  retryRecordChats: (() => void) | undefined;
   /** Where the page on screen builds: the owner Studio is set to. */
   offerCreationScope(scope: DockCreationScope | undefined): void;
 }
@@ -298,6 +307,8 @@ export interface SelectedChatModel {
   selectedConversationOwnerId: string | undefined;
   /** The open conversation as its thread holds it, with the people its creator named. */
   selectedConversation: Conversation | undefined;
+  /** The record the open conversation is about, or the new chat beside the record's page. */
+  recordOrigin: RecordOrigin | undefined;
   /** The person signed in. */
   viewerId: string | undefined;
   /**
@@ -341,6 +352,14 @@ export interface SelectedChatModel {
   /** Where the notice is of the person's own failed run that can be tried again: the run. */
   noticeRetry?: RunRetryOffer;
   draft: string;
+  /** How often the draft was sent or dropped: its composer lets go of that text. */
+  draftEnds: number;
+  /** The draft goes out as a first message: its idempotency key, the same for a repeat. */
+  firstMessageKey(message: NewConversationDraft): string;
+  /** The server took it: the draft ends as it was sent, and what was typed since stays. */
+  firstMessageAnswered(key: string): void;
+  /** A message that did not go out goes back to its conversation's draft, if nothing was typed. */
+  keepUnsent(conversationId: string, text: string): void;
   composerFocusRequestId: number;
   locale: LocaleCode;
   selectedAgentName: string | undefined;
@@ -390,7 +409,7 @@ export interface SelectedChatModel {
   changeDraft(value: string): void;
   selectFiles(files: File[]): void;
   /** Uploads the files a new conversation's first message carries; answers that conversation. */
-  sendStagedFiles(idempotencyKey?: string): Promise<string | undefined>;
+  sendStagedFiles(idempotencyKey: string, promise: SendPromise): Promise<string | undefined>;
   removeDraftAttachment(attachmentId: string): void;
   retryDraftAttachment(attachmentId: string): void;
   conversationStarted(conversationId: string): void;
@@ -409,10 +428,8 @@ export interface SelectedChatModel {
    * outside the workspace.
    */
   startPrivateChat?(agentName: string | undefined): void;
-  /** The first message on the start page makes a private conversation: "Continue privately". */
-  startsPrivate?: boolean;
-  /** The project the start page's first message starts its chat in, on the project's page. */
-  startProjectId?: string;
+  /** What the composer shows of where the message goes and who reads it. */
+  sendPromise: SendPromise;
   /**
    * The line above the composer of a chat read from outside its workspace (CHAT-SHARE-6): the
    * agent the reader's turns use instead of the chat's, or, where `blocksSend`, that no agent is

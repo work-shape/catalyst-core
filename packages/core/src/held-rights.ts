@@ -5,7 +5,8 @@ import {
   type AccessEntry,
   type AccessResource,
   type ActorAccess,
-  type GrantScopeAsset
+  type GrantScopeAsset,
+  type TransferResource
 } from "./permissions";
 
 /** The resolver answers the lending rule reads. */
@@ -17,7 +18,7 @@ type HeldRightsAccess = Pick<ActorAccess, "authorize" | "authorizeTransfer" | "d
  */
 export interface HeldRight {
   action: string;
-  resource?: AccessResource;
+  resource?: TransferResource;
 }
 
 /** Whom a right is given or lent to, or whose account is changed, as a refusal names them. */

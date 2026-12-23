@@ -638,7 +638,10 @@ export class AssetDraftWorkflow {
       withDefinition(stored.set, kind.kind, name, revision.config),
       withoutDefinition(stored.set, kind.kind, name)
     );
-    return { target, asset, audience, personalWorkspace, revision };
+    // Switching to a shared account retires the one owned by the previous live revision.
+    const changesAccount =
+      kind.ownsAccount?.(asset.publishedConfig) || kind.ownsAccount?.(revision.config);
+    return { target, asset, audience, personalWorkspace, revision, changesAccount };
   }
 
   /**
@@ -650,14 +653,12 @@ export class AssetDraftWorkflow {
     call: AssetCall,
     input: AssetAddress & { revision: number; confirmProcessing?: string; audience?: AppAudience }
   ) {
-    const { target, asset, audience, personalWorkspace, revision } = await this.checkPublish(
-      call,
-      input
-    );
+    const { target, asset, audience, personalWorkspace, revision, changesAccount } =
+      await this.checkPublish(call, input);
     const { kind, name } = target;
     const { config } = revision;
     // What asks an outside system is asked before the transaction opens, never inside it.
-    if (!call.outsideChecked?.includes(asset.id))
+    if (!call.jointPublish?.outsideChecked.includes(asset.id))
       await kind.checkOutsideBeforePublish?.({
         clientInstanceId: this.options.clientInstanceId,
         config,
@@ -695,6 +696,12 @@ export class AssetDraftWorkflow {
     const published =
       onPublish || call.handover?.length
         ? await this.options.stores.transaction(async (stores) => {
+            if (changesAccount) {
+              if (!call.jointPublish)
+                await stores.access.lockRights({ clientInstanceId: this.options.clientInstanceId });
+              else if (!call.jointPublish.rightsHeld)
+                throw new AppError("CONFLICT", "The published account changed. Publish again.");
+            }
             const moved = await move(stores.configAssets);
             await recordHandover(
               transactionalAssetCall(call, this.options.clientInstanceId, stores.audit)
@@ -781,6 +788,8 @@ export class AssetDraftWorkflow {
         access: call.access
       })) ?? [];
     const unpublished = await this.options.stores.transaction(async (stores) => {
+      if (kind.ownsAccount?.(asset.publishedConfig))
+        await stores.access.lockRights({ clientInstanceId: this.options.clientInstanceId });
       const moved = await stores.configAssets.unpublishConfigAsset({
         clientInstanceId: this.options.clientInstanceId,
         kind: kind.kind,

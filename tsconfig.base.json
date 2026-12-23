@@ -131,6 +131,9 @@
       "@work-shape/catalyst-ui/theme": ["packages/ui/src/theme/index.ts"],
       "@work-shape/catalyst-usage-governance": ["packages/usage-governance/src/index.ts"],
       "@work-shape/catalyst-web-access": ["packages/web-access/src/index.ts"],
+      "@work-shape/catalyst-workflow-ui": ["packages/workflow-ui/src/index.ts"],
+      "@work-shape/catalyst-workflow-ui/internal": ["packages/workflow-ui/src/internal.ts"],
+      "@work-shape/catalyst-workflow-ui/styles.css": ["packages/workflow-ui/src/styles.css"],
       "@work-shape/catalyst-workflows": ["packages/workflows/src/index.ts"]
     },
     "target": "ES2023",

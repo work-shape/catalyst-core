@@ -380,6 +380,15 @@ services:
           target: /app/packages/ui/src
           ignore: *watch-ignore
         - action: sync
+          path: ../../packages/workflow-ui/src
+          target: /app/packages/workflow-ui/src
+          ignore: *watch-ignore
+        - action: sync
+          path: ../../packages/frame/src
+          target: /app/packages/frame/src
+          initial_sync: true
+          ignore: *watch-ignore
+        - action: sync
           path: ../../packages/api-client/src
           target: /app/packages/api-client/src
           initial_sync: true

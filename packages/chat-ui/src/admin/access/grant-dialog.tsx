@@ -49,10 +49,10 @@ import {
 } from "./access-model";
 import { grantKinds, rightAllowNoteKeys, rightSentenceKeys, scopeChoice } from "./grant-words";
 import { grantOptions, type GrantChoices } from "./grant-options";
-import { actionLabel, rightVerb, verbKeys, verbLabel } from "./right-words";
+import { actionLabel, rightVerb, rightsLostText, verbKeys, verbLabel } from "./right-words";
 
 /** From this many entries on, a picker of the grant dialog shows its search field. */
-const PICKER_SEARCH_FROM_COUNT = 8;
+export const PICKER_SEARCH_FROM_COUNT = 8;
 
 type Translate = TranslationContextValue["t"];
 
@@ -150,7 +150,11 @@ export function GrantDialog({
   const kinds = options.kinds.filter(
     (candidate) => onlyKind === undefined || candidate === onlyKind
   );
-  const kind = kinds.includes(form.kind) ? form.kind : (kinds[0] ?? form.kind);
+  // A kind with something chosen stays, also once the giver may give none of it any more.
+  const kind =
+    kinds.includes(form.kind) || grantFormVerbs(form).length > 0
+      ? form.kind
+      : (kinds[0] ?? form.kind);
   const requestedVerbs = grantFormVerbs({ ...form, kind }).filter(
     (verb) => options.places(kind, [verb]).length > 0
   );
@@ -227,6 +231,16 @@ export function GrantDialog({
   const level = levels.find((candidate) => candidate === form.level);
   const extras = grantExtras(kind).filter((verb) => verbs.includes(verb));
   const selectedExtras = form.extras.filter((verb) => extras.includes(verb));
+  // What was chosen and can no longer be given stays in sight and is said, never left out.
+  const lost = [...(form.level === undefined ? [] : [form.level]), ...form.extras].filter(
+    (verb) => verb !== level && !selectedExtras.includes(verb)
+  );
+  const shownLevels = grantLevels(kind).filter(
+    (candidate) => levels.includes(candidate) || lost.includes(candidate)
+  );
+  const shownExtras = grantExtras(kind).filter(
+    (verb) => extras.includes(verb) || lost.includes(verb)
+  );
   const requests = grantRequests(
     {
       ...form,
@@ -244,6 +258,10 @@ export function GrantDialog({
     event.preventDefault();
     setSubmitted(true);
     setFailure(undefined);
+    if (lost.length > 0) {
+      setFailure(rightsLostText(lost.map(rightLabel), t, locale));
+      return;
+    }
     if (!requests) {
       return;
     }
@@ -321,38 +339,57 @@ export function GrantDialog({
             }))}
             value={kind}
             // An asset belongs to its kind, and a kind has its own actions and places.
-            onValueChange={(kind) => setForm((current) => withGrantKind(current, kind))}
+            onValueChange={(kind) =>
+              setForm((current) => {
+                const next = withGrantKind(current, kind);
+                const held = (verb: GrantVerb) => options.places(kind, [verb]).length > 0;
+                return {
+                  ...next,
+                  level: levelVerbs(kind, next.level, next.effect).every(held)
+                    ? next.level
+                    : undefined,
+                  extras: next.extras.filter(held)
+                };
+              })
+            }
           />
         ) : null}
-        {levels.length > 0 ? (
+        {shownLevels.length > 0 ? (
           <RadioGroup<string>
             label={t("access.grantLevel")}
-            options={levels.map((candidate) => {
-              const description = levelDescription(candidate);
+            options={shownLevels.map((candidate) => {
+              const description = lost.includes(candidate)
+                ? t("access.rightNotHeld")
+                : levelDescription(candidate);
               return {
                 value: candidate,
                 label: rightLabel(candidate),
                 ...(description === undefined ? {} : { description })
               };
             })}
-            value={level ?? ""}
-            onValueChange={(level) => change({ level: levels.find((other) => other === level) })}
+            value={form.level ?? ""}
+            onValueChange={(level) =>
+              change({ kind, level: shownLevels.find((other) => other === level) })
+            }
           />
         ) : null}
-        {extras.length > 0 ? (
+        {shownExtras.length > 0 ? (
           <fieldset className="grid gap-2.5">
             <legend className="mb-2.5 text-label">{t("access.grantExtras")}</legend>
-            {extras.map((verb) => (
+            {shownExtras.map((verb) => (
               <Checkbox
                 key={verb}
                 label={rightLabel(verb)}
-                description={rightDescription(verb)}
-                checked={selectedExtras.includes(verb)}
+                description={
+                  lost.includes(verb) ? t("access.rightNotHeld") : rightDescription(verb)
+                }
+                checked={form.extras.includes(verb)}
                 onCheckedChange={(checked) =>
                   change({
+                    kind,
                     extras: checked
-                      ? [...selectedExtras, verb]
-                      : selectedExtras.filter((other) => other !== verb)
+                      ? [...form.extras, verb]
+                      : form.extras.filter((other) => other !== verb)
                   })
                 }
               />
@@ -425,23 +462,45 @@ export function GrantDialog({
             </Picker>
           </Field>
         ) : null}
-        {/* A deny is the exception: it is folded away, and open from the start once chosen. */}
-        <Disclosure defaultOpen={form.effect === "deny"}>
-          <DisclosureTrigger>{t("access.denyToggle")}</DisclosureTrigger>
-          <DisclosureContent className="pt-2">
-            <Checkbox
-              label={t("access.denyChoice")}
-              description={
-                <>
-                  {t("access.effectDenyDescription")} <DocsReference to="rightDenied" />
-                </>
-              }
-              checked={form.effect === "deny"}
-              onCheckedChange={(checked) => change({ effect: checked ? "deny" : "allow" })}
-            />
-          </DisclosureContent>
-        </Disclosure>
+        <DenyChoice
+          label={t("access.denyChoice")}
+          description={t("access.effectDenyDescription")}
+          effect={form.effect}
+          onChange={(effect) => change({ effect })}
+        />
       </form>
     </Dialog>
+  );
+}
+
+/** A deny is the exception: it is folded away, and open from the start once chosen. */
+export function DenyChoice({
+  label,
+  description,
+  effect,
+  onChange
+}: {
+  label: string;
+  description: string;
+  effect: GrantForm["effect"];
+  onChange(effect: GrantForm["effect"]): void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Disclosure defaultOpen={effect === "deny"}>
+      <DisclosureTrigger>{t("access.denyToggle")}</DisclosureTrigger>
+      <DisclosureContent className="pt-2">
+        <Checkbox
+          label={label}
+          description={
+            <>
+              {description} <DocsReference to="rightDenied" />
+            </>
+          }
+          checked={effect === "deny"}
+          onCheckedChange={(checked) => onChange(checked ? "deny" : "allow")}
+        />
+      </DisclosureContent>
+    </Disclosure>
   );
 }

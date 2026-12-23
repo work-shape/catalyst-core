@@ -1,5 +1,6 @@
 import {
   ACTIONS,
+  MODULE_USE,
   ROLE_DEFAULT_ACTIONS,
   createPlatformId,
   isEditableBuiltInRole,
@@ -27,7 +28,8 @@ interface RoleRow {
  * transaction; it takes each instance's rights lock first. A release never changes an edited role by itself and never hides that
  * it did not:
  *
- * - An action the release no longer knows leaves every role, as an audit event.
+ * - A retired platform action leaves every role, as an audit event. Module grants survive
+ *   releases without the module and never enter the instance-wide defaults or pending list.
  * - A stored built-in role whose rows still equal the default it was reconciled with was never
  *   edited in effect: its row goes, and it holds the release's default as a role nobody edited.
  * - An edited one keeps its rows. Each action the release added to its default, or took out of
@@ -55,7 +57,7 @@ export async function reconcileBuiltInRoles(session: Queries): Promise<void> {
   >(
     `delete from permission_grants where holder_kind = 'role' and not (action = any($1::text[]))
      returning client_instance_id, holder_id, action`,
-    [known]
+    [[...known, MODULE_USE]]
   );
   for (const row of retired) {
     await appendAuditEvent(

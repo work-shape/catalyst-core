@@ -6,16 +6,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ConfirmDialog,
   FormDialog,
+  ReadAgainProvider,
   ReadView,
   SaveNote,
   UiRoot,
   pagesOf,
   readOf,
   uiLabelsEn,
+  useRead,
   useRowSave,
   type Read,
   type RowSave
 } from "@work-shape/catalyst-ui";
+import { required } from "./support/assertions";
 
 // The three homes of what every screen used to write by hand: the states of a read, the
 // waiting and the failure of a dialog's action, and the answer of a row that saves by itself.
@@ -40,6 +43,117 @@ function render(node: ReactNode): void {
 const button = (name: string) =>
   [...container.querySelectorAll("button")].find((entry) => entry.textContent === name);
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+describe("useRead", () => {
+  /** One read of the screen: whether it was given up, and its answer. */
+  const reads: {
+    signal: AbortSignal;
+    answer(data: string): void;
+    fail(): void;
+  }[] = [];
+  let reload: () => void = () => undefined;
+  function Screen({ filter }: { filter: string | number | null | undefined }) {
+    const [read, again] = useRead(
+      [filter],
+      (signal) =>
+        new Promise<string>((answer, fail) => {
+          reads.push({ signal, answer, fail: () => fail(new Error("Offline")) });
+        })
+    );
+    reload = again;
+    return createElement(ReadView<string>, {
+      read,
+      loading: "Loading",
+      error: "Not loaded.",
+      children: (data) => data
+    });
+  }
+  const show = (filter: string | number | null | undefined) =>
+    render(createElement(Screen, { filter }));
+  const last = () => required(reads.at(-1));
+
+  it("shows nothing of an older key, also when its answer arrives last", async () => {
+    show("open");
+    const open = last();
+    await act(async () => open.answer("open orders"));
+    expect(container.textContent).toBe("open orders");
+
+    show("done");
+    expect(container.textContent).toBe("Loading");
+    const done = last();
+    show("late");
+    expect(done.signal.aborted).toBe(true);
+    await act(async () => last().answer("late orders"));
+    await act(async () => done.answer("done orders"));
+    expect(container.textContent).toBe("late orders");
+  });
+
+  it("tells keys apart that JSON writes alike, and reads once for the same key", async () => {
+    const before = reads.length;
+    for (const filter of [undefined, null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      show(filter);
+      expect(container.textContent).toBe("Loading");
+      await act(async () => last().answer(String(filter)));
+      show(filter);
+      expect(container.textContent).toBe(String(filter));
+    }
+    expect(reads).toHaveLength(before + 4);
+  });
+
+  it("keeps what was read while it reads again, and a failure takes its place", async () => {
+    show("open");
+    await act(async () => last().answer("one order"));
+    act(() => reload());
+    expect(container.textContent).toBe("one order");
+    await act(async () => last().fail());
+    expect(container.textContent).toContain("Not loaded.");
+
+    act(() => button("Try again")?.click());
+    expect(container.textContent).toBe("Loading");
+    await act(async () => last().answer("two orders"));
+    expect(container.textContent).toBe("two orders");
+  });
+
+  it("keeps what somebody is writing when a read nobody asked for runs and fails", async () => {
+    function Editor() {
+      const [read] = useRead(
+        [],
+        () =>
+          new Promise<string>((answer, fail) => {
+            reads.push({ signal: AbortSignal.any([]), answer, fail: () => fail(new Error()) });
+          })
+      );
+      return createElement(ReadView<string>, {
+        read,
+        loading: "Loading",
+        error: "Not loaded.",
+        children: (label) => createElement("label", null, label, createElement("input"))
+      });
+    }
+    const runsEnded = (value: number) =>
+      render(createElement(ReadAgainProvider, { value }, createElement(Editor)));
+    runsEnded(0);
+    // Takes the place of the first read, which the screen still waits for: its failure shows.
+    runsEnded(1);
+    await act(async () => last().fail());
+    act(() => button("Try again")?.click());
+    await act(async () => last().answer("Note"));
+    const input = required(container.querySelector("input"));
+    input.value = "Unsaved";
+
+    const before = reads.length;
+    runsEnded(2);
+    expect(reads).toHaveLength(before + 1);
+    expect(container.querySelector("input")).toBe(input);
+    await act(async () => last().fail());
+    expect(container.querySelector("input")).toBe(input);
+    expect(input.value).toBe("Unsaved");
+    runsEnded(3);
+    await act(async () => last().answer("New note"));
+    expect(container.textContent).toBe("New note");
+    expect(container.querySelector("input")).toBe(input);
+  });
+});
 
 describe("ReadView", () => {
   const view = (read: Read<string[]>) =>

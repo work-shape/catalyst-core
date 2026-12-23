@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import type { OPERATION_CHANGE_CLASSES } from "@work-shape/catalyst-asset-schemas";
 import type { ConfigAssetStore } from "./config-assets";
 import type { ConnectionsStore } from "./connections";
@@ -9,7 +9,12 @@ import { DATA_STORE_OPERATION_PREFIX, type DataStoreRecordsStore } from "./data-
 import { KNOWLEDGE_OPERATION_PREFIX } from "./knowledge";
 import { dataToolPrefixOf } from "./data-tool-names";
 import type { DraftTestTarget } from "./draft-calls";
-import { AppError } from "./errors";
+import { requireModuleRule, type ModuleRule } from "./module-rights";
+import { isModuleName, type ModuleSnapshot } from "./modules";
+import { AppError, isAppError } from "./errors";
+import { hasAuthScope } from "./identity";
+import { personalApiKeyLacksAction } from "./personal-api-keys";
+import { allowsModuleRight } from "./permissions";
 import type { PlatformEventName } from "./events";
 import type { OperationBeforeEvent } from "./guardrail-events";
 import type { AuthenticatedIdentity, OperationScope } from "./identity";
@@ -24,8 +29,10 @@ import type {
 } from "./operations";
 import type { OperationRunUsage, OperationTarget } from "./operation-runs";
 import type { AccessResource, ActorAccess } from "./permissions";
-import type { ToolHandlerResult } from "./tool-execution";
+import type { ToolHandlerResult, ToolText } from "./tool-execution";
 import { WORKFLOW_OPERATION_PREFIX } from "./workflows";
+
+const jsonSchema = z.record(z.string(), z.json());
 
 /**
  * How an operation whose work outlives its call ends (`completion` of the definition). The
@@ -181,6 +188,15 @@ export type OperationDefinition<Input = unknown, Output = unknown> = OperationDe
 > &
   OperationRightsCheck<Input>;
 
+/** Business functions need no second action or callback beside the module declaration. */
+export type OperationRegistration<Input = unknown, Output = unknown> =
+  | OperationDefinition<Input, Output>
+  | (OperationDefinitionBase<Input, Output> & {
+      module: string;
+      action?: never;
+      authorize?: never;
+    });
+
 /**
  * Refuses an operation nobody checks the caller's right for. The types refuse it already; this
  * stops one that reached the registry around them, from a release or from a source.
@@ -237,11 +253,32 @@ export function recordsAllowedCalls(
   return definition.effect === "changing" || definition.recordsEveryCall === true;
 }
 
+type ModuleTarget<Input> = {
+  visible?(
+    context: Pick<OperationAuthorizeContext, "actor" | "access" | "workspaceId">
+  ): boolean | Promise<boolean>;
+} & (
+  | { scope: "instance"; creates?: never; workspaceOf?: never }
+  | { scope: "workspace"; creates: true; workspaceOf?: never }
+  | {
+      scope: "workspace";
+      creates?: never;
+      /** Return the stored owner shared by every named record, or undefined if any
+       * record is missing or belongs elsewhere. Only creation targets the call's workspace. */
+      workspaceOf(
+        input: Input
+      ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
+    }
+);
+
 interface OperationDefinitionBase<Input, Output> {
   /** `<resource>.<verb>`. Over HTTP it is the operation id of the API contract. */
   name: string;
-  /** Human wording from the accepted operation descriptor, where available. */
-  title?: string;
+  /**
+   * Human wording from the accepted operation descriptor, where available. One text stands for
+   * both languages of the interface; a list that carries one text only takes the English one.
+   */
+  title?: string | ToolText;
   description?: string;
   /** A sourced operation may exist so calls can explain why it is currently unavailable. */
   available?: boolean;
@@ -379,6 +416,15 @@ interface OperationDefinitionBase<Input, Output> {
    * their prefix without it.
    */
   workflowStep?: true;
+  /** A key from the module's rights. Omit for a members-only module. */
+  right?: string;
+  /** Set by the registry after validating the owning module, even when switched off. */
+  moduleRule?: ModuleRule;
+  /** A custom authorization check also needs visible, before any input is supplied. */
+  moduleCall?: ModuleTarget<Input> & { direct?: false };
+  /** Offer the Operation for explicit assignment to agents. Use true to share moduleCall's
+   * target, or supply the target here for a tool without page or personal key exposure. */
+  agentTool?: true | ModuleTarget<Input>;
   /** The release's own policy value. Without one the instance default of the effect applies. */
   defaultPolicy?: PolicyValue;
   /**
@@ -576,7 +622,7 @@ export interface OperationListing {
 
 export interface OperationRegistry {
   /** Registers an operation of the release. A name is registered once. */
-  register<Input, Output>(definition: OperationDefinition<Input, Output>): void;
+  register<Input, Output>(definition: OperationRegistration<Input, Output>): void;
   addSource(source: OperationSource): void;
   resolve(
     name: string,
@@ -688,11 +734,99 @@ export function namesKnownOperations(
     : releaseNames.includes(entry) || namesDataOperations(entry, false);
 }
 
-export function createOperationRegistry(): OperationRegistry {
+/** Discovery has no record input. Execution checks the stored resource separately. */
+export async function canDiscoverModuleOperation(
+  definition: OperationDefinition,
+  actor: AuthenticatedIdentity,
+  access: ActorAccess,
+  workspaceId?: CollaborationWorkspaceId
+): Promise<boolean> {
+  const target =
+    definition.moduleCall ?? (definition.agentTool === true ? undefined : definition.agentTool);
+  if (
+    !target ||
+    !definition.moduleRule ||
+    definition.available === false ||
+    (definition.scope !== null && !hasAuthScope(actor, definition.scope)) ||
+    (definition.personalKeyAction &&
+      personalApiKeyLacksAction(actor, definition.personalKeyAction, { workspaceId })) ||
+    !allowsModuleRight(definition.moduleRule, access, actor, workspaceId)
+  )
+    return false;
+  try {
+    return (
+      (definition.action === null ||
+        access.authorize(definition.action, { workspaceId }).allowed) &&
+      (!target.visible || (await target.visible({ actor, access, workspaceId })))
+    );
+  } catch (error) {
+    if (isAppError(error)) return false;
+    throw error;
+  }
+}
+
+/** Check untyped contributions against the same exclusive choices as the definition. */
+function validModuleTarget({
+  scope,
+  creates,
+  workspaceOf
+}: NonNullable<OperationDefinition["moduleCall"]>) {
+  if (scope === "instance") return creates === undefined && workspaceOf === undefined;
+  return (
+    scope === "workspace" &&
+    (creates === true
+      ? workspaceOf === undefined
+      : creates === undefined && typeof workspaceOf === "function")
+  );
+}
+
+/** The title of an operation in each language of the interface. */
+export function operationTitles(title: string | ToolText): ToolText {
+  return typeof title === "string" ? { en: title, de: title } : title;
+}
+
+export function createOperationRegistry(modules?: ModuleSnapshot): OperationRegistry {
   const registered = new Map<string, OperationDefinition>();
   const sources: OperationSource[] = [];
   return {
-    register(definition) {
+    register(input) {
+      const owner = modules?.modules.find(
+        ({ name }) => name === input.module && !isModuleName(name)
+      );
+      const target =
+        input.agentTool === true ? input.moduleCall : (input.agentTool ?? input.moduleCall);
+      const invalid = (field: string): never => {
+        throw new AppError("VALIDATION_FAILED", `Operation '${input.name}' needs ${field}`);
+      };
+      if (input.moduleCall || input.agentTool !== undefined || owner || input.right !== undefined) {
+        if (!input.module) invalid("module");
+        if (!owner?.definition) invalid("a registered business module");
+        // A module in JavaScript can leave a language out, which no client could read.
+        const titles: { en?: unknown; de?: unknown } = operationTitles(input.title ?? "");
+        if ([titles.en, titles.de].some((text) => typeof text !== "string" || !text.trim()))
+          invalid("a title, as one text or as { en, de } with both");
+        if (!input.description?.trim()) invalid("description");
+        if (input.moduleCall && input.agentTool !== undefined && input.agentTool !== true)
+          invalid("agentTool: true to share moduleCall");
+        const field = input.moduleCall || input.agentTool === true ? "moduleCall" : "agentTool";
+        if (!target || !validModuleTarget(target))
+          invalid(field + " scope and workspaceOf or creates");
+        if (input.action === undefined && input.authorize !== undefined)
+          invalid("action: null for authorize");
+        if (input.action === null && typeof target?.visible !== "function")
+          invalid(field + ".visible");
+      }
+      const rule =
+        owner?.definition && target
+          ? requireModuleRule(owner.definition, input.name, input.right, target.scope)
+          : undefined;
+      if (input.action === undefined && !rule) invalid("an action or authorize");
+      const definition: OperationDefinition =
+        input.action === undefined
+          ? { ...input, moduleRule: rule, action: null, authorize: () => ({ allowed: true }) }
+          : rule
+            ? { ...input, moduleRule: rule }
+            : input;
       const dataPrefix = sourcePrefixOf(definition.name);
       if (dataPrefix !== undefined) {
         throw new AppError(
@@ -706,7 +840,18 @@ export function createOperationRegistry(): OperationRegistry {
       assertOperationChecksRights(definition);
       assertOperationRecordingMark(definition);
       assertSecretOperationIsNotHeld(definition);
-      registered.set(definition.name, definition);
+      if (rule) {
+        // Do not substitute an unconstrained schema for an unrepresentable type.
+        registered.set(definition.name, {
+          ...definition,
+          inputJsonSchema: jsonSchema.parse(
+            definition.inputJsonSchema ?? z.toJSONSchema(definition.inputSchema, { io: "input" })
+          ),
+          outputJsonSchema: jsonSchema.parse(
+            definition.outputJsonSchema ?? z.toJSONSchema(definition.outputSchema)
+          )
+        });
+      } else registered.set(definition.name, definition);
     },
     addSource(source) {
       sources.push(source);

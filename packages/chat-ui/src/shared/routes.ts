@@ -1,4 +1,5 @@
 import { appInterfacePath, type AppMode } from "@work-shape/catalyst-api-client";
+import type { AreaRecord, AreaRegistry } from "@work-shape/catalyst-frame";
 
 /** The areas of the interface: what a route shows. */
 export type WorkspaceRouteView =
@@ -12,6 +13,7 @@ export type WorkspaceRouteView =
   | "inbox"
   | "build"
   | "ui-library"
+  | "business"
   | "not-found";
 
 /**
@@ -84,6 +86,19 @@ export type WorkspaceRoute =
   | { kind: "ui-library" }
   /** The Workflow screens on sample data, beside the UI library and for the same readers. */
   | { kind: "workflow-samples" }
+  /**
+   * A page of an area a business module brings (ADR-0036). `page` is the path pattern of the
+   * page within its area and `params` what its parameters read.
+   */
+  | {
+      kind: "business-page";
+      collaborationWorkspaceId: string;
+      area: string;
+      page: string;
+      params: Readonly<Record<string, string>>;
+      /** The record the page shows, where its area names one: the chat beside it is about it. */
+      record?: AreaRecord;
+    }
   /** An address no row resolves. It stays in the address bar and says so. */
   | { kind: "not-found" };
 
@@ -220,15 +235,52 @@ export const areaRoutes: readonly AreaRoute[] = [
   }
 ];
 
-/** Every address of the table, in the order of its rows. */
-export function areaRoutePaths(): AreaRoutePath[] {
-  return areaRoutes.flatMap((row) => row.paths);
+/** Every address of the table, in the order of its rows, and those of the business areas. */
+export function areaRoutePaths(areas?: AreaRegistry): AreaRoutePath[] {
+  return [
+    ...areaRoutes.flatMap((row) => row.paths),
+    ...(areas?.areas.flatMap(({ id, pages }) =>
+      pages.map((page) => ({ path: businessPagePattern(id, page.path) }))
+    ) ?? [])
+  ];
+}
+
+/** The parameters of a page keep clear of the shell's own, such as the workspace. */
+const PAGE_PARAMETER = "page_";
+
+/** The address of a page of a business area as a pattern: the shell owns what comes before it. */
+function businessPagePattern(area: string, page: string): string {
+  const within = page === "/" ? "" : page.replaceAll("/:", `/$${PAGE_PARAMETER}`);
+  return `/w/$collaborationWorkspaceId/m/${area}${within}`;
+}
+
+/** The page of a business area at a path the table does not know. */
+function businessPageRoute(
+  segments: readonly string[],
+  areas: AreaRegistry
+): WorkspaceRoute | undefined {
+  const [w, workspace, m, area, ...rest] = segments;
+  if (w !== "w" || !workspace || m !== "m" || !area) return undefined;
+  const match = areas.findPage(area, `/${rest.join("/")}`);
+  return (
+    match && {
+      kind: "business-page",
+      collaborationWorkspaceId: decodePathSegment(workspace),
+      area,
+      page: match.page.path,
+      params: match.params,
+      ...(match.record ? { record: match.record } : {})
+    }
+  );
 }
 
 /** The area a route belongs to: the row that holds an address of it. */
 export function areaOfRoute(route: WorkspaceRoute): WorkspaceRouteView {
   if (route.kind === "not-found") {
     return "not-found";
+  }
+  if (route.kind === "business-page") {
+    return "business";
   }
   const row = areaRoutes.find((candidate) =>
     candidate.paths.some((path) => path.route === route.kind)
@@ -238,9 +290,10 @@ export function areaOfRoute(route: WorkspaceRoute): WorkspaceRouteView {
 
 /**
  * The route a path opens. An address that leads elsewhere opens what it leads to, so a shell
- * without a router follows the table too. A path no row resolves is not found.
+ * without a router follows the table too. A path no row and no page of `areas` resolves is not
+ * found.
  */
-export function workspaceRouteFromPath(pathname: string): WorkspaceRoute {
+export function workspaceRouteFromPath(pathname: string, areas?: AreaRegistry): WorkspaceRoute {
   const segments = pathSegments(normalizePathname(pathname));
   for (const { path, route, redirectTo } of areaRoutePaths()) {
     const params = matchPath(pathSegments(path), segments);
@@ -255,7 +308,7 @@ export function workspaceRouteFromPath(pathname: string): WorkspaceRoute {
       return resolved;
     }
   }
-  return { kind: "not-found" };
+  return (areas && businessPageRoute(segments, areas)) ?? { kind: "not-found" };
 }
 
 /** The address of a route, as the router takes it: the row's pattern and the route's fields. */
@@ -263,6 +316,15 @@ export function workspaceRouteNavigation(route: WorkspaceRoute): {
   to: string;
   params?: Record<string, string>;
 } {
+  if (route.kind === "business-page") {
+    const params: Record<string, string> = {
+      collaborationWorkspaceId: route.collaborationWorkspaceId
+    };
+    for (const [name, value] of Object.entries(route.params)) {
+      params[PAGE_PARAMETER + name] = value;
+    }
+    return { to: businessPagePattern(route.area, route.page), params };
+  }
   const splat =
     route.kind === "app"
       ? appSplat(route.appPath)
@@ -394,6 +456,9 @@ function routeOf(
         : undefined;
     case "legacy-conversation":
       return conversationId ? { kind, conversationId } : undefined;
+    // Read by the registry of the areas, never by a row of the table.
+    case "business-page":
+      return undefined;
   }
 }
 

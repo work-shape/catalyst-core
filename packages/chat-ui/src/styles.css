@@ -7,6 +7,7 @@
 
 /* Tailwind, the theme tokens and the default theme come with the shared UI library. */
 @import "@work-shape/catalyst-ui/styles.css";
+@import "@work-shape/catalyst-workflow-ui/styles.css";
 @import "@univerjs/preset-sheets-core/lib/index.css" layer(univer);
 /* The interface's own typeface, served with it, so every machine shows the same text. The
    browser loads only the character sets a page uses. */
@@ -494,6 +495,16 @@ html:active-view-transition-type(dock-in, dock-out) {
     animation: none;
     inline-size: auto;
     block-size: auto;
+  }
+
+  /* The page stands before a dock on the right, so the widening conversation would hide it. */
+  &::view-transition-group(dock-page) {
+    z-index: 1;
+  }
+
+  /* The moving edge of a dock on the right is its left one. */
+  &:has([data-dock-side="right"]) {
+    --dock-page-inset: 0 100% 0 0;
   }
 }
 

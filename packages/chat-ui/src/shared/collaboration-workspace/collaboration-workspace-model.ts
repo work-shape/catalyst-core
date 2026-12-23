@@ -50,6 +50,8 @@ export interface CollaborationWorkspaceModel {
   personalCollaborationWorkspaceId: string | undefined;
   loading: boolean;
   loadFailed: boolean;
+  /** Asks for the person's workspaces again. */
+  retryLoad(): void;
   dialog: CollaborationWorkspaceDialogState;
   canMoveConversation: boolean;
   selectCollaborationWorkspace(collaborationWorkspaceId: string): void;
@@ -344,8 +346,10 @@ export function useCollaborationWorkspaceModel(
       return;
     }
     // The page says why it went elsewhere, and whom to ask: a link from a colleague otherwise
-    // just lands here.
-    setClosedLinkWorkspaceId(activeCollaborationWorkspaceId);
+    // just lands here. A business page opens all the same, in the person's own workspace.
+    if (route.kind !== "business-page") {
+      setClosedLinkWorkspaceId(activeCollaborationWorkspaceId);
+    }
     goToCollaborationWorkspace(fallbackCollaborationWorkspaceId, { replace: true });
   }, [
     activeCollaborationWorkspace,
@@ -354,7 +358,8 @@ export function useCollaborationWorkspaceModel(
     buildingWorkspacesKnown,
     collaborationWorkspacesLoaded,
     fallbackCollaborationWorkspaceId,
-    goToCollaborationWorkspace
+    goToCollaborationWorkspace,
+    route.kind
   ]);
 
   useEffect(() => {
@@ -449,6 +454,10 @@ export function useCollaborationWorkspaceModel(
     personalCollaborationWorkspaceId,
     loading: listLoading,
     loadFailed: Boolean(collaborationWorkspacesQuery.error),
+    // A list that fails again shows in the state of the query.
+    retryLoad: () => {
+      collaborationWorkspacesQuery.refetch().catch(() => undefined);
+    },
     dialog,
     canMoveConversation: enabled && collaborationWorkspaces.length > 1,
     selectCollaborationWorkspace,

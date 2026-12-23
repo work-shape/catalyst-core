@@ -14,7 +14,10 @@ type Translate = TranslationContextValue["t"];
 export type SentencePlace = Pick<PermissionGrantRow, "scopeKind" | "scopeId" | "scopeAsset">;
 
 /** What a row allows or refuses there. */
-export type SentenceGrant = Pick<PermissionGrantRow, "action" | "effect">;
+export type SentenceGrant = Pick<PermissionGrantRow, "action" | "effect"> & {
+  /** The right's own words, where its action does not say them, as for a business module's. */
+  label?: string;
+};
 
 /** The names the page was told, by id: of a workspace, and of an asset beyond agents and skills. */
 export interface ScopeNames {
@@ -73,7 +76,7 @@ export function grantSentences(
       if (verb && wordsOfKind(kind)) {
         byKind.set(kind, [...(byKind.get(kind) ?? []), verb]);
       } else {
-        ownActions.push(actionLabel(grant.action, t));
+        ownActions.push(grant.label ?? actionLabel(grant.action, t));
       }
     }
     const verbs = (list: readonly RightVerb[]) => {

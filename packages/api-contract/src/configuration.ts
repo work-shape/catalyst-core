@@ -89,6 +89,8 @@ export const clientBrandingSchema = clientUiBrandingSchema.extend({
   passwordResetEnabled: z.boolean().default(false)
 });
 
+const toolTextSchema = z.object({ en: z.string(), de: z.string() });
+
 export const safeConfigSchema = z.object({
   clientInstance: z.object({
     id: z.string(),
@@ -124,7 +126,23 @@ export const safeConfigSchema = z.object({
     .object({ allowedLinkHosts: z.array(z.string()) })
     .default(() => ({ allowedLinkHosts: [] })),
   /** Every module of the product with its state on this instance. */
-  modules: z.record(z.string(), z.object({ enabled: z.boolean() })).default({}),
+  modules: z
+    .record(
+      z.string(),
+      z.object({
+        enabled: z.boolean(),
+        /** The functions of a business module that agents may call, as people read them. */
+        functions: z
+          .array(
+            z.object({
+              name: z.string(),
+              title: toolTextSchema.optional()
+            })
+          )
+          .optional()
+      })
+    )
+    .default({}),
   /** Written feedback on agent messages: whether the comment may carry its exchange. */
   feedback: z.object({ exchangeSnapshot: z.boolean() }).optional(),
   /**
@@ -386,8 +404,6 @@ export const configAssetPublicationSchema = z.object({
 
 /** Where the agent page shows a tool among the instance's tools; `instance` is its own tools. */
 export const toolGroupSchema = z.enum(TOOL_GROUPS);
-
-const toolTextSchema = z.object({ en: z.string(), de: z.string() });
 
 /**
  * One tool an agent can be given, with what it tells people. The interface shows the name where

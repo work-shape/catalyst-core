@@ -54,10 +54,14 @@ export function carriesSuperadminGrantedAction(grants: readonly RoleGrant[]): bo
 /** The rights grants name, each at its scope, as the rule of no escalation asks them. */
 export async function rightsOfGrants(
   options: PrincipalRightsOptions,
-  grants: readonly RoleGrant[]
+  grants: readonly RoleGrant[],
+  additions: readonly RoleGrant[] = []
 ): Promise<HeldRight[]> {
-  const assets = await scopeAssets(options, grants);
-  return grants.map((grant) => rightAtScope(grant, assets));
+  const assets = await scopeAssets(options, [...grants, ...additions]);
+  return [
+    ...additions.map((grant) => rightAtScope(grant, assets, "new")),
+    ...grants.map((grant) => rightAtScope(grant, assets))
+  ];
 }
 
 /** A role a person can be given: a built-in one, or a custom role the instance has. */

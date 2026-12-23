@@ -1,3 +1,4 @@
+import { fieldKey, type WorkflowStepFacts } from "@work-shape/catalyst-workflow-ui/internal";
 import {
   Button,
   Input,
@@ -9,7 +10,6 @@ import {
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "../../shared/i18n";
 import { findStep, type WorkflowManifest } from "./step-edits";
-import type { WorkflowStepFacts } from "./workflow-views";
 
 // The values a step takes from earlier steps, as the Settings tab picks them (workflow-canvas
 // 9.4): a field of a result before it, offered by the step's name and the field's. The manifest
@@ -21,9 +21,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const text = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
-
-/** The key of a field among the options of a picker. A step id holds no `#`. */
-export const fieldKey = (field: { step: string; path: string }) => `${field.step}#${field.path}`;
 
 export function fieldOfKey(key: string): { step: string; path: string } | undefined {
   const at = key.indexOf("#");

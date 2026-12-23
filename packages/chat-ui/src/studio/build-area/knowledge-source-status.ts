@@ -1,7 +1,7 @@
 import type { BadgeTone } from "@work-shape/catalyst-ui";
+import { scheduleInWords } from "@work-shape/catalyst-workflow-ui/internal";
 import type { TranslationContextValue, TranslationKey } from "../../shared/i18n";
 import { formatElapsed } from "../../shared/locale-format";
-import { scheduleInWords } from "../workflows/schedule-words";
 import { KNOWLEDGE_DOCUMENT_FAILURES } from "./knowledge-base-model";
 import {
   sourceNextSyncAt,

@@ -3,6 +3,7 @@ import {
   CONNECTION_ACTIONS,
   PERSONAL_API_KEY_ACCOUNT_ACTION,
   PERSONAL_API_KEY_CONVERSATION_ACTION,
+  PERSONAL_API_KEY_MODULE_OPERATION_ACTION,
   PERSONAL_API_KEY_WORKSPACES_ACTION
 } from "@work-shape/catalyst-core";
 import {
@@ -18,6 +19,7 @@ import { useTranslation, type TranslationContextValue } from "../../shared/i18n"
 import { actionLabel } from "../access/right-words";
 import {
   PERSONAL_KEY_EXPIRIES,
+  isPersonalKeyWorkspaceOnlyAction,
   personalKeyActionsKeptIn,
   personalKeyDraftProblem,
   personalKeyExpiryOf,
@@ -38,6 +40,9 @@ export function personalKeyActionLabel(action: string, t: TranslationContextValu
   if (action === PERSONAL_API_KEY_CONVERSATION_ACTION) {
     return t("personalApiKeys.conversationStart");
   }
+  if (action === PERSONAL_API_KEY_MODULE_OPERATION_ACTION) {
+    return t("personalApiKeys.moduleOperationCall");
+  }
   return actionLabel(action, t);
 }
 
@@ -52,7 +57,8 @@ const WORKSPACE_SEARCH_FROM_COUNT = 8;
  * choosing a workspace offers what they hold there and unticks the rest. The instance level is
  * offered only while no workspace is chosen. The account and workspaces level goes the same
  * way, but for the workspaces, which a key limited to a workspace manages there only, and one
- * limited to an asset not at all.
+ * limited to an asset not at all. The functions of business modules go with a workspace, and
+ * not with an asset.
  */
 export function PersonalKeyFields({
   draft,
@@ -60,6 +66,7 @@ export function PersonalKeyFields({
   instanceActions = [],
   accountActions = [],
   conversationActions = [],
+  moduleOperationActions = [],
   workspaces,
   onChange
 }: {
@@ -72,6 +79,8 @@ export function PersonalKeyFields({
   accountActions?: readonly string[];
   /** The conversations offered: `conversation.start`, while no workspace is chosen. */
   conversationActions?: readonly string[];
+  /** The functions of business modules offered: `module_operation.call`, never ticked in advance. */
+  moduleOperationActions?: readonly string[];
   /** The workspaces the key can be limited to, each with what the person holds there. */
   workspaces: readonly PersonalKeyWorkspace[];
   onChange(draft: PersonalKeyDraft): void;
@@ -89,7 +98,8 @@ export function PersonalKeyFields({
     ...useActions,
     ...instanceActions,
     ...accountActions,
-    ...conversationActions
+    ...conversationActions,
+    ...moduleOperationActions
   ];
   const allTicked = actions.every((action) => draft.actions.includes(action));
   const noneTicked = !actions.some((action) => draft.actions.includes(action));
@@ -102,10 +112,12 @@ export function PersonalKeyFields({
     });
   // The account level is of the whole account, and a workspace is the narrowest limit of the
   // workspaces level: an asset limit leaves it out.
+  const assetLimited = Boolean(draft.workspaceId && draft.assetName.trim());
   const accountShown = accountActions.filter((action) =>
-    action === PERSONAL_API_KEY_ACCOUNT_ACTION
-      ? !draft.workspaceId
-      : !(draft.workspaceId && draft.assetName.trim())
+    action === PERSONAL_API_KEY_ACCOUNT_ACTION ? !draft.workspaceId : !assetLimited
+  );
+  const moduleOperationShown = moduleOperationActions.filter(
+    (action) => !(isPersonalKeyWorkspaceOnlyAction(action) && assetLimited)
   );
   const toggle = (action: string) => (checked: boolean) =>
     onChange({
@@ -126,7 +138,9 @@ export function PersonalKeyFields({
             ? { description: t("personalApiKeys.connectionUseCopies") }
             : action === PERSONAL_API_KEY_CONVERSATION_ACTION
               ? { description: t("personalApiKeys.conversationStartCopies") }
-              : {})}
+              : action === PERSONAL_API_KEY_MODULE_OPERATION_ACTION
+                ? { description: t("personalApiKeys.moduleOperationCallHint") }
+                : {})}
           checked={draft.actions.includes(action)}
           onCheckedChange={toggle(action)}
         />
@@ -208,6 +222,7 @@ export function PersonalKeyFields({
           {boxes(conversationActions)}
         </fieldset>
       ) : null}
+      {moduleOperationShown.length > 0 ? boxes(moduleOperationShown) : null}
       <Field label={t("personalApiKeys.workspace")} hint={t("personalApiKeys.workspaceHint")}>
         <Picker
           search={workspaces.length >= WORKSPACE_SEARCH_FROM_COUNT}
@@ -225,7 +240,14 @@ export function PersonalKeyFields({
               workspaceId,
               actions: personalKeyActionsKeptIn(
                 draft.actions,
-                { everywhere, workspaces, instanceActions, accountActions, conversationActions },
+                {
+                  everywhere,
+                  workspaces,
+                  instanceActions,
+                  accountActions,
+                  conversationActions,
+                  moduleOperationActions
+                },
                 workspaceId
               ),
               ...(workspaceId ? {} : { assetName: "" })

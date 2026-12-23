@@ -1,6 +1,8 @@
 import { batchResultError } from "./batch-result";
 import {
   AppError,
+  businessModuleOfOperation,
+  canDiscoverModuleOperation,
   CONNECTION_EXPOSURE_ACTION_PREFIX,
   CONNECTION_TRANSIENT_CALL_REASONS,
   CONNECTION_ACTIONS,
@@ -15,6 +17,7 @@ import {
   WORKFLOW_ERROR_CODES,
   workflowStepIdempotencyKey,
   type AuthenticatedIdentity,
+  type CollaborationWorkspaceId,
   type JsonObject,
   type JsonValue,
   type OperationCall,
@@ -253,6 +256,7 @@ export async function callStepOperation(input: {
   run: WorkflowRun;
   stepRun: WorkflowStepRun;
   operation: string;
+  moduleWorkspace?: () => Promise<CollaborationWorkspaceId | undefined>;
   input: JsonObject;
   actor: AuthenticatedIdentity;
   /** Set on a step of a test run: the draft, the step and the principal that bounds it. */
@@ -274,12 +278,32 @@ export async function callStepOperation(input: {
     throw new OperationStepFailure(notCallable.code, notCallable.message, {}, { systemic: true });
   }
   const definition = await calls.registry.resolve(operation);
+  const unavailable = () =>
+    new OperationStepFailure("operation_not_callable", `The Workflow cannot call '${operation}'`);
   if (!definition) {
+    if (businessModuleOfOperation(calls.deps.modules, operation)) throw unavailable();
     throw new OperationStepFailure(
       "operation_not_found",
       `The operation '${operation}' does not exist on this instance`
     );
   }
+  const workspaceId =
+    definition.moduleRule?.scope === "workspace" ? await input.moduleWorkspace?.() : undefined;
+  if (
+    definition.moduleRule &&
+    (!definition.workflowStep ||
+      definition.auth !== "principal" ||
+      !definition.moduleRule.right ||
+      !calls.deps.moduleOperations?.has(operation) ||
+      (definition.moduleRule.scope === "workspace" && !workspaceId) ||
+      !(await canDiscoverModuleOperation(
+        definition,
+        input.actor,
+        await calls.deps.authorizer.forActor(input.actor, { workspaceId: workspaceId ?? null }),
+        workspaceId
+      )))
+  )
+    throw unavailable();
   // What the call touches is read as the call path reads it: from the input the operation's
   // own schema accepts. An input it refuses names nothing, and the call below says why. The
   // schema of an operation an outside system described is checked in a worker thread, so it
@@ -287,7 +311,9 @@ export async function callStepOperation(input: {
   const accepted = await definition.inputSchema
     .safeParseAsync(input.input)
     .catch(() => ({ success: false as const }));
-  const touched = accepted.success ? definition.resource(accepted.data) : undefined;
+  // A record id or title must not be copied into a step trace before the stored owner is checked.
+  const touched =
+    accepted.success && !definition.moduleRule ? definition.resource(accepted.data) : undefined;
   const source = touched?.name ?? touched?.id;
   const made: WorkflowStepRunCall = {
     effect: definition.effect,
@@ -312,6 +338,7 @@ export async function callStepOperation(input: {
     effect: definition.effect,
     input: input.input,
     actor: input.actor,
+    workspaceId,
     origin: { kind: "workflow", workflowRunId: run.id, stepRunId: stepRun.id },
     correlationId: run.correlationId,
     ...(changing ? { idempotencyKey } : {}),
@@ -355,10 +382,23 @@ export async function callStepOperation(input: {
       ...(capture ? { captureOutput: capture } : {})
     });
   } catch (error) {
+    if (
+      definition.moduleRule &&
+      isAppError(error) &&
+      (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+    )
+      throw unavailable();
     throw refusalOf(error, operation, made, refused) ?? error;
   }
   if (captureFailure) throw captureFailure;
   const { result } = outcome;
+  if (
+    definition.moduleRule &&
+    ((result.status === "denied" && result.reason.kind === "forbidden") ||
+      (result.status === "failed" &&
+        (result.error.code === "FORBIDDEN" || result.error.code === "NOT_FOUND")))
+  )
+    throw unavailable();
   const trace = traceOf(
     outcome.publishedWouldAsk ? { ...made, publishedWouldAsk: outcome.publishedWouldAsk } : made,
     outcome.unrecorded ? undefined : result.runId,

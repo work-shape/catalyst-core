@@ -18,6 +18,11 @@ export interface SurfaceHeaderProps extends Omit<HTMLAttributes<HTMLElement>, "t
   fullscreen?: ReactNode;
   /** The button that closes the surface, always last. */
   close?: ReactNode;
+  /**
+   * No band: the header lies over the content, which scrolls to the top edge under it. The name
+   * stands on a ground of its own; give each control a raised `FloatingControl`.
+   */
+  floating?: boolean;
 }
 
 /**
@@ -33,6 +38,7 @@ export function SurfaceHeader({
   actions,
   fullscreen,
   close,
+  floating = false,
   ...props
 }: SurfaceHeaderProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -55,7 +61,10 @@ export function SurfaceHeader({
   return (
     <header
       className={cn(
-        "flex h-(--layout-header) shrink-0 items-center gap-2 border-b px-3 sm:gap-3 sm:px-4",
+        "flex h-(--layout-header) shrink-0 items-center gap-2 px-3 sm:px-4",
+        floating
+          ? "pointer-events-none absolute inset-x-0 top-0 *:pointer-events-auto"
+          : "border-b sm:gap-3",
         className
       )}
       {...props}
@@ -64,7 +73,14 @@ export function SurfaceHeader({
         <div className="flex shrink-0 items-center gap-2">{leading}</div>
       )}
       {icon === undefined ? null : <div className="flex shrink-0 items-center">{icon}</div>}
-      <div className="grid min-w-0 flex-1 gap-0.5">
+      <div
+        className={cn(
+          "grid min-w-0",
+          floating
+            ? "mr-auto min-h-8 content-center rounded-lg border bg-popover px-3 py-1"
+            : "flex-1 gap-0.5"
+        )}
+      >
         <Tooltip
           open={clipped && tooltipOpen}
           onOpenChange={(open) => setTooltipOpen(clipped && open)}
@@ -73,7 +89,10 @@ export function SurfaceHeader({
             <h2
               ref={titleRef}
               tabIndex={clipped ? 0 : undefined}
-              className="truncate text-heading focus-visible:focus-ring"
+              className={cn(
+                "truncate focus-visible:focus-ring",
+                floating ? "text-body font-medium" : "text-heading"
+              )}
             >
               {title}
             </h2>

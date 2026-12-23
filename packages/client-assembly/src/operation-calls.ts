@@ -80,7 +80,7 @@ export function createInstanceOperationCalls(
   input: InstanceOperationCallsInput
 ): InstanceOperationCalls {
   const { clientInstanceId, config, store, auditRecorder, assetSource } = input;
-  const authorizer = createAuthorizer(store.access);
+  const authorizer = createAuthorizer(store.access, input.modules);
   // One check for every consumer of the process: each capability's, the built-in guardrails
   // first. With none, only policy, floors and rights decide. A check that throws or does not
   // answer in time refuses the action.
@@ -202,7 +202,11 @@ export function createInstanceAgentTools(
   // outstanding and the ceiling on them.
   const dataTools = options.dataTools && createBoundedDataToolSource(options.dataTools);
   const describeTimeoutMs = runtime.dataToolDescribeTimeoutMs;
-  registerToolOperations(operationCalls.registry, tools.list(), {
+  // A module tool already has its Operation, including the module's own rights check.
+  const standalone = tools
+    .list()
+    .filter((tool) => !operationCalls.deps.moduleAgentTools?.has(tool.name));
+  registerToolOperations(operationCalls.registry, standalone, {
     clientInstanceId: toolOptions.clientInstanceId,
     personalConversation: operationCalls.deps.policy.personalConversation,
     logger: toolOptions.logger

@@ -18,10 +18,10 @@ import {
   type SourcedValue
 } from "@work-shape/catalyst-ui";
 import { WORKFLOW_LOOP_MAX_CONCURRENCY } from "@work-shape/catalyst-core";
+import { fieldKey, MAIL_OPERATION } from "@work-shape/catalyst-workflow-ui/internal";
 import { useTranslation } from "../../shared/i18n";
 import {
   earlierFields,
-  fieldKey,
   draftValueOf,
   inputValueOf,
   kindOf,
@@ -39,7 +39,6 @@ import { AgentSettings } from "./step-settings-agent";
 import { CodeSettings } from "./step-settings-code";
 import { ChildWorkflowSettings, missingInputs, OperationSettings } from "./step-settings-operation";
 import { MailSettings } from "./step-settings-mail";
-import { MAIL_OPERATION } from "./mail-step";
 import { useCallableOperations, useChildWorkflows } from "./workflow-data";
 import { routeLink } from "./workflows-frame";
 import { useRecipientNames, useWorkflowsHost } from "./workflows-host";

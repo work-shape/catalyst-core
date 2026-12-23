@@ -1,4 +1,5 @@
 import { CONTRACT_REVISION, RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
+export { recordReader, withRecordOrigins } from "./conversations/record-reader";
 export { skillSecretWarnings } from "./asset-kinds/skill-secret-warnings";
 import { registerWorkflowUnpublishRoute } from "./workflows/workflow-unpublish";
 import { registerScheduledStartRoutes } from "./routes/scheduled-start-routes";
@@ -234,7 +235,7 @@ export async function createChatServer(
   extensions: ChatServerExtensions = {}
 ): Promise<HttpRuntime> {
   const allowedOrigins = normalizeAllowedOrigins(input.allowedOrigins);
-  const authorizer = input.authorizer ?? createAuthorizer(input.stores.access);
+  const authorizer = input.authorizer ?? createAuthorizer(input.stores.access, input.modules);
   // A server without the call path of an assembly checks nothing at its before-events.
   const operationCalls =
     input.operationCalls ??

@@ -60,11 +60,8 @@ export interface AssetCall {
    * against, so a publish the default guardrail let through as widening nothing cannot widen.
    */
   appPublishChecked?: { assetId: string; review: AppPublishReview };
-  /**
-   * The assets whose outside publish checks (`checkOutsideBeforePublish`) already ran before
-   * the transaction this call is made in: a publish inside it does not ask them again there.
-   */
-  outsideChecked?: readonly string[];
+  /** Checks and locks shared by all members of one publish transaction. */
+  jointPublish?: { outsideChecked: readonly string[]; rightsHeld: boolean };
 }
 
 /**

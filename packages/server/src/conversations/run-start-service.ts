@@ -58,11 +58,13 @@ import { createEmptyAttachmentManifest } from "./attachments";
 import { ownDraftAttachments } from "./conversation-access";
 import { checkChatInput } from "./chat-input-check";
 import { monitorRunLifecycle } from "./run-lifecycle-monitor";
+import { requireSameRecord } from "./create-conversation-once";
 import { createConversationTitle } from "./conversation-title";
 import { generateConversationTitleJob } from "../jobs/job-kinds";
 import type { ChatServerOptions } from "../types";
 import { ConversationWorkflow, type CreateConversationCommand } from "./conversation-service";
 import { requireProjectAccess } from "../projects/project-access";
+import { ProjectFileService } from "../projects/project-files";
 import { ProjectSetupService } from "../projects/project-setup";
 
 /** The chat a run is for, as far as whether only its person reads it. */
@@ -91,11 +93,13 @@ function newChatOf(
       createdByUserId: getSubjectUserId(user),
       // A new chat names nobody.
       people: [],
-      visibility: project
-        ? conversationVisibilityInProject(project.audience)
-        : workspace.kind !== "personal" && (command.subject || command.visibility === "private")
-          ? "private"
-          : workspace.defaultConversationVisibility
+      visibility: command.recordRef
+        ? "private"
+        : project
+          ? conversationVisibilityInProject(project.audience)
+          : workspace.kind !== "personal" && (command.subject || command.visibility === "private")
+            ? "private"
+            : workspace.defaultConversationVisibility
     }
   };
 }
@@ -571,6 +575,16 @@ export class RunStartWorkflow {
 
       if ("followUp" in prepared) return prepared;
 
+      // Only the committed claim says which uploads went with this turn. A pending follow-up
+      // returns above and may still be withdrawn.
+      if (prepared.projectUploads) {
+        await new ProjectFileService(this.options).landClaimedUploads(
+          conversation,
+          user,
+          prepared.projectUploads
+        );
+      }
+
       const inputManifest = prepared.acceptedMessages.at(-1)?.attachmentManifest;
       const run = await this.options.agentRuntime.start(
         {
@@ -746,6 +760,7 @@ export class RunStartWorkflow {
           claim.started.run.conversationId,
           user
         );
+        requireSameRecord(conversation, command.recordRef);
         return {
           conversation,
           ...claim.started
@@ -792,6 +807,7 @@ export class RunStartWorkflow {
       const conversation = await this.conversations.createConversation(user, context, {
         title: command.title ?? createConversationTitle(command.text),
         collaborationWorkspaceId: command.collaborationWorkspaceId,
+        ...(command.recordRef ? { recordRef: command.recordRef } : {}),
         ...(command.subject ? { subject: command.subject } : {}),
         ...(command.visibility ? { visibility: command.visibility } : {}),
         ...(command.creationTarget ? { creationTarget: command.creationTarget } : {}),

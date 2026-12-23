@@ -1,5 +1,6 @@
 import type { ConversationSnapshotStatus } from "../conversation/conversation-controller-state";
 import type { TranslationContextValue } from "../../shared/i18n";
+import { stillPromised, type SendPromise } from "./send-promise";
 
 /** Why the composer may not send right now. */
 export interface SendBlock {
@@ -66,8 +67,8 @@ export function shouldQueueSend(input: {
 /** A send the user asked for while a loading block held it back. */
 export interface QueuedSend {
   text: string;
-  /** The workspace the message was written for; undefined while the first one still loads. */
-  collaborationWorkspaceId: string | undefined;
+  /** What the composer showed then of where the message goes and who reads it. */
+  promise: SendPromise;
   /** The draft's attachments when the send was asked for, as `draftAttachmentsKey` names them. */
   attachmentsKey: string;
 }
@@ -101,28 +102,26 @@ export interface QueuedSendState {
   block: SendBlock | undefined;
   composerText: string;
   attachmentsKey: string;
-  collaborationWorkspaceId: string | undefined;
+  promise: SendPromise;
   /** False while the thread runtime has not taken up the lifted block yet. */
   runtimeReady: boolean;
 }
 
 /**
  * What happens to a queued send now. It goes out only as the draft the user confirmed, text and
- * attachments unchanged, into the workspace it was written for, and only when the block lifted without turning into a refusal.
+ * attachments unchanged, as it was promised, and only when the block lifted without turning
+ * into a refusal.
  */
 function queuedSendStep(input: QueuedSendState): QueuedSendStep {
   const { queued, block } = input;
   if (input.composerText !== queued.text || input.attachmentsKey !== queued.attachmentsKey) {
     return "drop";
   }
-  if (
-    queued.collaborationWorkspaceId !== undefined &&
-    queued.collaborationWorkspaceId !== input.collaborationWorkspaceId
-  ) {
-    return "drop";
-  }
   if (block) {
     return block.loading ? "wait" : "drop";
+  }
+  if (!stillPromised(queued.promise, input.promise)) {
+    return "drop";
   }
   return input.runtimeReady ? "send" : "wait";
 }

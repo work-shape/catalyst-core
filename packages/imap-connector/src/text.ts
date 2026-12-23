@@ -50,14 +50,27 @@ const BLOCK_TAGS = new Set([
 
 /** The text of an HTML part. The parser builds a tree only: no image, link or style is loaded. */
 function htmlToText(html: string): string {
-  const visit = (node: DefaultTreeAdapterMap["node"]): string => {
-    if (node.nodeName === "#text" && "value" in node) return node.value;
-    if ("tagName" in node && HIDDEN_TAGS.has(node.tagName)) return "";
-    if ("tagName" in node && node.tagName === "br") return "\n";
-    const inner = "childNodes" in node ? node.childNodes.map(visit).join("") : "";
-    return "tagName" in node && BLOCK_TAGS.has(node.tagName) ? `\n${inner}\n` : inner;
-  };
-  return visit(parseFragment(html))
+  // A stack, not recursion: a mail may nest elements deeper than the call stack reaches.
+  // A string on the stack is a line break to write once the element before it is done.
+  const pending: (DefaultTreeAdapterMap["node"] | string)[] = [parseFragment(html)];
+  let text = "";
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (typeof node === "string") text += node;
+    else if (node.nodeName === "#text" && "value" in node) text += node.value;
+    else if ("tagName" in node && HIDDEN_TAGS.has(node.tagName)) continue;
+    else if ("tagName" in node && node.tagName === "br") text += "\n";
+    else {
+      const block = "tagName" in node && BLOCK_TAGS.has(node.tagName);
+      if (block) {
+        text += "\n";
+        pending.push("\n");
+      }
+      if ("childNodes" in node) {
+        for (const child of node.childNodes.slice().reverse()) pending.push(child);
+      }
+    }
+  }
+  return text
     .replace(/[\t\r ]+/gu, " ")
     .replace(/ *\n */gu, "\n")
     .replace(/\n{3,}/gu, "\n\n")

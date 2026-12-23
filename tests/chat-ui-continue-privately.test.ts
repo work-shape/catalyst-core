@@ -17,7 +17,6 @@ const sharedWorkspace = { kind: "shared", defaultConversationVisibility: "worksp
 const startPage = {
   conversationOpen: false,
   projectStart: false,
-  docked: false,
   workspace: sharedWorkspace
 };
 
@@ -37,8 +36,8 @@ describe("the start page after Continue privately", () => {
   });
 
   it("says nothing where the first send would not make it private", () => {
-    // An open conversation, a project's chat start and the dock keep their own audience.
-    for (const place of [{ conversationOpen: true }, { projectStart: true }, { docked: true }]) {
+    // An open conversation and a project's chat start keep their own audience.
+    for (const place of [{ conversationOpen: true }, { projectStart: true }]) {
       expect(
         newConversationPrivacy({ ...startPage, ...place, startsPrivate: true })
       ).toBeUndefined();

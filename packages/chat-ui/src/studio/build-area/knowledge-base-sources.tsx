@@ -45,6 +45,7 @@ import {
   TextLink,
   Textarea
 } from "@work-shape/catalyst-ui";
+import { scheduleInWords } from "@work-shape/catalyst-workflow-ui/internal";
 import { useTranslation } from "../../shared/i18n";
 import { formatElapsed, formatMomentShort } from "../../shared/locale-format";
 import type {
@@ -80,7 +81,6 @@ import {
   sourceScheduleSentence,
   type SourceScheduleDefaults
 } from "./knowledge-source-schedule";
-import { scheduleInWords } from "../workflows/schedule-words";
 import { useOptionalBuildNavigation } from "../../shared/build-route";
 import { requestBuildCreateDialog } from "./build-create-request";
 import { CONNECTIONS_BUILD_PATH } from "./connection-tools";

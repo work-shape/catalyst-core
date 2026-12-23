@@ -428,6 +428,30 @@ describe("the interface's report of a preview", () => {
     expect(sent).toHaveLength(4);
   });
 
+  it("sends the report as it stands at once when the conversation changes, and once only", () => {
+    const { reporter, sent, advance } = reporterWithClock();
+    reporter.frameLoaded();
+    reporter.greeted();
+    reporter.guardReport(guard());
+    advance(0);
+    expect(sent).toHaveLength(2);
+    // A change waits for the 5-second interval; a new conversation does not, and takes it along.
+    reporter.callFailed("load", "forbidden");
+    reporter.resend();
+    expect(sent).toHaveLength(3);
+    expect(sent[2]?.entries.at(-1)).toMatchObject({ kind: "call", message: "load" });
+    advance(PREVIEW_REPORT_INTERVAL_MS);
+    expect(sent).toHaveLength(3);
+    // The keep-alive counts from the resend.
+    advance(PREVIEW_KEEP_ALIVE_MS - PREVIEW_REPORT_INTERVAL_MS - 1);
+    expect(sent).toHaveLength(3);
+    advance(1);
+    expect(sent).toHaveLength(4);
+    reporter.stop();
+    reporter.resend();
+    expect(sent).toHaveLength(4);
+  });
+
   it("says the kit did not greet within 5 seconds, and settles a frame whose guard never did", () => {
     const { reporter, sent, advance } = reporterWithClock();
     reporter.frameLoaded();

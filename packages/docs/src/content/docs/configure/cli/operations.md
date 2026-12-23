@@ -3,6 +3,18 @@ title: Catalog operations and Connections
 description: Call API catalog operations and manage Connections from the CLI.
 ---
 
+## Business module functions
+
+Select **Business module functions** when you create a personal key or confirm `catalyst login`. Replace an existing key to add this permission. For a key limited to the workspace below, use the scope `module_operation.call:team`. The owner must still be a current member and hold any [named right](/extend/custom-tools/#business-module-functions) the module requires. If the function also names a platform `action`, you and the key both need that action. Every record in the input must belong to the selected workspace and pass the function’s access checks.
+
+```sh
+catalyst operation list --module orders --workspace team --json
+echo '{"id":"one","note":"Updated"}' | catalyst operation call orders.save --workspace team --from -
+echo '{"note":"New order"}' | catalyst operation call orders.create --workspace team --from -
+```
+
+List first to see the names and JSON schemas. Omit `--workspace` for instance functions. The reminder to supply a workspace appears independently of which workspace functions you can see. Use `--from file.json` for a file, `--from -` for stdin, or omit it for `{}`. Follow a waiting call with `catalyst operation show <run-id>`. If the outcome is unknown, check the records before trying again.
+
 ## Catalog operations and Connections
 
 `call` sends any operation in the CLI's API catalog through the same client and server checks. Input is a JSON object with the API client's `params`, `query` and `body` fields. Use `--from <file>` or `--from -` for stdin; without `--from`, it reads piped stdin or uses `{}` at a terminal. Output is JSON, with the exit codes above. A held call prints `status: pending_approval` and its run, and exits 3.

@@ -106,7 +106,7 @@ export default defineConfig({
         },
         {
           label: "Automate",
-          items: ["automate/workflows", "automate/workflow-capabilities"]
+          items: ["automate/workflows", "automate/workflow-file", "automate/workflow-capabilities"]
         },
         {
           label: "Connect systems",
@@ -158,7 +158,13 @@ export default defineConfig({
             },
             {
               label: "Extend with code",
-              items: ["extend/frame-starter", "extend/custom-tools", "reference/app-bridge"]
+              items: [
+                "extend/own-repository",
+                "extend/frame-starter",
+                "extend/workflow-run",
+                "extend/custom-tools",
+                "reference/app-bridge"
+              ]
             },
             {
               label: "Run locally",

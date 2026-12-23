@@ -56,8 +56,7 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
         // a Conversation deleted in the meantime does not receive objects nothing cleans up.
         const conversation = await conversations.requireConversationAccess(conversationId, user);
         const projectFiles = new ProjectFileService(options);
-        // In a chat of a project the upload lands in the project's folder too (PRJ-2). Room is
-        // asked first, so a full folder refuses the upload before anything is stored.
+        // Refuse a full folder early. Until the message is stored the draft stays private.
         if (!(await projectFiles.roomFor(conversation, staged.content.byteSize))) {
           throw new AppError(
             "VALIDATION_FAILED",
@@ -84,16 +83,31 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
           mimeType: file.mimetype,
           content: staged.content
         });
-        // The render takes up to minutes; it starts now and the upload does not wait for it.
-        startAttachmentPreviewAtUpload(options, attachment);
+        // Only this route receives device uploads, so the draft it returns is marked whatever the
+        // outcome: the same bytes attached again after removing them come back as the earlier
+        // draft, reactivated without its mark. A draft made by "Add from project" is marked only
+        // when its bytes come from the device too.
+        if (conversation.projectId && attachment.messageId === undefined) {
+          await options.stores.files.markDraftProjectUpload({
+            clientInstanceId: options.clientInstanceId,
+            conversationId,
+            ownerUserId: getSubjectUserId(user),
+            attachmentId: attachment.id,
+            projectId: conversation.projectId
+          });
+        }
+        // Bytes already sent in this chat come back as that sent attachment, and no send claims
+        // it again. They are no draft anyone can withdraw, so they land now, as they always did.
         const projectFile =
-          conversation.projectId !== undefined && attachment.status !== "failed"
+          conversation.projectId !== undefined && attachment.messageId !== undefined
             ? await projectFiles.landUpload(conversation, user, {
                 filename: file.filename,
                 ...(file.mimetype ? { mimeType: file.mimetype } : {}),
                 bytes: await readAll(staged.content.openStream())
               })
             : undefined;
+        // The render takes up to minutes; it starts now and the upload does not wait for it.
+        startAttachmentPreviewAtUpload(options, attachment);
         return {
           attachment: withoutNullError(attachment),
           attachments: listed(await ownDrafts(options, conversationId, user)),

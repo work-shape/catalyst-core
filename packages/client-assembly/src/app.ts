@@ -32,6 +32,7 @@ import {
 import {
   createSkillChangeApprovalHandler,
   createChatServer,
+  recordReader,
   createChatServerJobs,
   subagentChoices,
   ProjectFileService,
@@ -56,6 +57,8 @@ import {
 } from "./capability-ports";
 import {
   AppError,
+  requireModuleRule,
+  isModuleName,
   asCollaborationWorkspaceId,
   KNOWLEDGE_JOB_KINDS,
   personalDataConversation,
@@ -95,6 +98,7 @@ import {
   createWorkspaceFileAccess,
   createWorkspaceToolDefinitions,
   describeRunAgentTool,
+  moduleOperationTools,
   WorkspaceCommandService
 } from "@work-shape/catalyst-tool-execution";
 import type { ToolAssemblyDefinition } from "@work-shape/catalyst-tool-sdk";
@@ -160,6 +164,7 @@ import type { KnowledgeWorkerPlacement } from "./knowledge";
 import { createJobWorker } from "./job-worker";
 import { createPlatformTools } from "./conversation-offer";
 import { PLATFORM_INSTRUCTIONS, agentListableToolNames } from "./platform-orientation";
+import { moduleOperationNames } from "./module-operations";
 import { assembleModules, endResolveOnlyRun, resolveInstanceModules } from "./modules";
 import { runsAgentStepsInBoxes } from "./sandbox-memory";
 import { workflowAgentStep } from "./workflow-agent-actor";
@@ -296,6 +301,7 @@ export async function createClientInstanceApp(
     ...withExecutionProfiles(executionProfileReleaseOf(config, execution.modules)),
     auditRecorder,
     authorizer: execution.authorizer,
+    recordResolvers: execution.recordResolvers,
     // The routes register their operations where the agents of this process have their tools.
     operationCalls: execution.operationCalls,
     operations: input.operations,
@@ -551,9 +557,11 @@ export async function createClientInstanceExecutionAssembly(
       }
     }
   });
+  let exposed: ReadonlySet<string>;
   try {
     assertGuardrailsCheck(modules, capabilities, capabilityContributions);
-    assertModuleRoutes(capabilities, capabilityContributions);
+    assertModuleContributions(capabilities, capabilityContributions);
+    exposed = moduleOperationNames(modules, capabilities, capabilityContributions);
   } catch (error) {
     await closeCapabilityContributions(capabilityContributions);
     await store.close?.();
@@ -739,7 +747,16 @@ export async function createClientInstanceExecutionAssembly(
     modules,
     configAssets
   });
+  const recordResolvers = capabilityContributions.flatMap((part) => part.recordResolvers ?? []);
   const platformTools = createPlatformTools({
+    readRecordText: async (user, workspaceId, ref) => {
+      const read = recordReader(
+        { clientInstanceId, stores: store, modules, authorizer, recordResolvers, logger },
+        user,
+        workspaceId
+      );
+      return (await read(ref))?.text;
+    },
     stores: store,
     catalogueStores: store,
     workspaceObjects: workspaceObjectStore,
@@ -872,6 +889,11 @@ export async function createClientInstanceExecutionAssembly(
     workspaceService,
     saveOpenedApp: platformTools.saveOpenedApp
   });
+  for (const contribution of capabilityContributions)
+    for (const operation of contribution.operations ?? [])
+      operationCalls.registry.register(operation);
+  operationCalls.deps.moduleOperations = exposed;
+  const moduleTools = await moduleOperationTools(operationCalls.registry, exposed);
   const tools = createToolDefinitions({
     config,
     tools: [
@@ -908,13 +930,18 @@ export async function createClientInstanceExecutionAssembly(
           ]
         : []),
       ...capabilityContributions.flatMap((contribution) => contribution.tools ?? []),
+      ...moduleTools,
       ...moduleAssembly.tools,
       ...input.tools
     ]
   });
   assertClientAssemblyValid({ config, tools, approvalRequestHandlers: handlers, modules });
   references.describe(tools);
-  const toolRegistry = platformTools.registry(tools, releaseToolNames(config));
+  const toolRegistry = platformTools.registry(tools, enabledTools);
+  const moduleToolNames = new Set(moduleTools.map(({ name }) => name));
+  operationCalls.deps.moduleAgentTools = new Set(
+    [...moduleToolNames].filter((name) => toolRegistry.has(name))
+  );
   const shippedSkills = shippedSkillsOf({
     modules,
     capabilities,
@@ -937,7 +964,9 @@ export async function createClientInstanceExecutionAssembly(
   const shippedAgents = shippedAgentsOf({
     modules,
     listableToolNames: agentListableToolNames(releaseToolNames(config)),
+    // Module functions always need an explicit assignment, even for the shipped agent.
     runsTool: (name) =>
+      !moduleToolNames.has(name) &&
       modules.offModuleOf("tool", name) === undefined &&
       validationRefs.isToolAvailable?.(shippedAgentProbe, name) !== false,
     shippedSkills,
@@ -956,9 +985,6 @@ export async function createClientInstanceExecutionAssembly(
     mail: noticeMail
   });
   capabilityMailer = noticeMail;
-  for (const contribution of capabilityContributions)
-    for (const operation of contribution.operations ?? [])
-      operationCalls.registry.register(operation);
   const filesObjects =
     config.infrastructure.objectStorage.files === undefined
       ? undefined
@@ -1165,6 +1191,7 @@ export async function createClientInstanceExecutionAssembly(
     modulesStarted,
     noticeMail,
     capabilityContributions,
+    recordResolvers,
     async close() {
       await modulesStarted.close();
       await closeCapabilityContributions(capabilityContributions);
@@ -1198,12 +1225,32 @@ function assertGuardrailsCheck(
   }
 }
 
-function assertModuleRoutes(
+function assertModuleContributions(
   capabilities: readonly ClientInstanceCapability[],
   contributions: readonly ClientInstanceCapabilityContribution[]
 ): void {
   const paths = new Set<string>();
+  const recordTypes = new Set<string>();
   for (const [index, capability] of capabilities.entries()) {
+    for (const resolver of contributions[index]?.recordResolvers ?? []) {
+      if (!capability.modules?.some(({ name }) => name === resolver.module)) {
+        throw new AppError(
+          "VALIDATION_FAILED",
+          `Capability '${capability.name}' does not own module '${resolver.module}'`
+        );
+      }
+      const key = `${resolver.module}/${resolver.type}`;
+      const owner = capability.modules.find(({ name }) => name === resolver.module);
+      if (owner && !isModuleName(owner.name)) {
+        requireModuleRule(owner, key, resolver.right);
+        if (typeof resolver.workspaceOf !== "function")
+          throw new AppError("VALIDATION_FAILED", `Record resolver '${key}' needs workspaceOf`);
+      }
+      if (recordTypes.has(key)) {
+        throw new AppError("VALIDATION_FAILED", `Duplicate record resolver '${key}'`);
+      }
+      recordTypes.add(key);
+    }
     for (const route of contributions[index]?.routes ?? []) {
       const path = moduleRoutePath(route);
       if (!capability.modules?.some(({ name }) => name === route.module)) {
@@ -1212,6 +1259,8 @@ function assertModuleRoutes(
           `Capability '${capability.name}' does not own module '${route.module}' for '${path}'`
         );
       }
+      const owner = capability.modules.find(({ name }) => name === route.module);
+      if (owner && !isModuleName(owner.name)) requireModuleRule(owner, path, route.right);
       if (paths.has(path)) {
         throw new AppError("VALIDATION_FAILED", `Duplicate module route '${path}'`);
       }

@@ -1,6 +1,15 @@
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
+import {
+  readProblem,
+  workflowSteps,
+  type LoopEntriesRead,
+  type WorkflowReadProblem,
+  type WorkflowRunReading,
+  type WorkflowRunView,
+  type WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { useInstance } from "../../shared/api/instance";
 import { PendingApprovalError } from "../build-area/build-refusals";
 import { retryUnlessGone } from "../pages/page-address";
@@ -9,7 +18,6 @@ import type {
   WorkflowRunsSource,
   WorkflowStepRunStatusFilter
 } from "./source-shapes";
-import { workflowSteps } from "./workflow-mapping";
 import { useWorkflowsSource } from "./workflow-source";
 import type {
   CallableOperationOption,
@@ -19,9 +27,6 @@ import type {
   WorkflowRerunStepView,
   WorkflowDefinitionView,
   WorkflowListItem,
-  WorkflowRunView,
-  WorkflowStepRunView,
-  WorkflowStepView,
   WorkflowStepTranscriptView,
   WorkflowView,
   WorkflowWebhookView
@@ -38,16 +43,6 @@ const RUN_REFRESH_MS = 2_000;
 const RUN_LIST_REFRESH_MS = 5_000;
 /** How many step runs of a loop's entries one read asks for. */
 const ENTRY_STEP_RUNS_PAGE_SIZE = 50;
-
-/** Why a read did not answer what was asked for. */
-export type WorkflowReadProblem = "missing" | "unavailable" | "failed";
-
-function readProblem(error: unknown): WorkflowReadProblem {
-  if (error instanceof ApiError && error.status === 404) {
-    return "missing";
-  }
-  return error instanceof ApiError && error.status === 403 ? "unavailable" : "failed";
-}
 
 function useWorkflowKeys() {
   const { keys } = useInstance();
@@ -241,28 +236,7 @@ export function useNewestRuns(
 }
 
 /** One run as its page follows it. */
-export interface WorkflowRunRead {
-  run: WorkflowRunView | undefined;
-  problem: WorkflowReadProblem | undefined;
-  /** When the instance last answered about the run, while the readings since have failed. */
-  silentSince: number | undefined;
-  /**
-   * The run was read and the latest reading of its steps failed. While the run's own reading
-   * fails too, the page says only that it lost the instance.
-   */
-  stepsFailed: boolean;
-  /**
-   * The step runs outside every entry of a loop: what the canvas draws. Absent until they
-   * arrived.
-   */
-  stepRuns: readonly WorkflowStepRunView[] | undefined;
-  /**
-   * The step runs of loops inside an item of another loop, which the canvas never draws: their
-   * counts say what failed inside a run that ended `done`. Absent until they arrived.
-   */
-  entryLoops?: readonly WorkflowStepRunView[] | undefined;
-  retry(): void;
-}
+export type WorkflowRunRead = WorkflowRunReading;
 
 /**
  * One run and the step runs of its frame, read every two seconds while the run is going. The
@@ -322,16 +296,6 @@ export function useWorkflowRun(runId: string): WorkflowRunRead {
       if (run !== undefined) void steps.refetch().catch(() => undefined);
     }
   };
-}
-
-/** The step runs of a loop's entries in one state, as far as the reader has asked for them. */
-export interface LoopEntriesRead {
-  stepRuns: readonly WorkflowStepRunView[] | undefined;
-  failed: boolean;
-  hasMore: boolean;
-  loadingMore: boolean;
-  loadMore(): void;
-  retry(): void;
 }
 
 /**

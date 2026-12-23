@@ -27,23 +27,23 @@ import {
   type FieldListKind,
   type ScheduleValue
 } from "@work-shape/catalyst-ui";
+import {
+  scheduleInWords,
+  withZone,
+  type WorkflowReadProblem,
+  type WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { instanceUrl } from "../../admin/control-plane/personal-api-keys-model";
 import { useWorkspaceApiClient } from "../../shared/api/workspace-api-client";
 import { useTranslation, type TranslationContextValue } from "../../shared/i18n";
 import { cronSchedule, scheduleCron } from "./schedule-cron";
-import { scheduleInWords, scheduleValueWords, withZone } from "./schedule-words";
+import { scheduleValueWords } from "./schedule-words";
 import { fieldsSchema, schemaFields, withKeys } from "./schema-fields";
 import { useStartRun } from "./start-run";
 import { WorkflowAppCallers } from "./workflow-app-callers";
 import { sameValue, WORKFLOW_FIELDS, type WorkflowManifest } from "./step-edits";
 import { fieldListState, leftField } from "./step-settings-parts";
-import {
-  useRunsAvailable,
-  useLiveSteps,
-  useWorkflow,
-  useWorkflowWebhook,
-  type WorkflowReadProblem
-} from "./workflow-data";
+import { useRunsAvailable, useLiveSteps, useWorkflow, useWorkflowWebhook } from "./workflow-data";
 import {
   useEditWithAgent,
   useWorkflowDraft,
@@ -54,7 +54,7 @@ import {
 import { useWorkflowEditing, type WorkflowEditing } from "./workflow-editing";
 import { WorkflowHead } from "./workflow-head";
 import { editOffered, runsReadable, startOffered, workflowRightsOn } from "./workflow-model";
-import type { WorkflowCallerView, WorkflowStepView, WorkflowView } from "./workflow-views";
+import type { WorkflowCallerView, WorkflowView } from "./workflow-views";
 import { WorkflowsFrame, routeLink, type OpenRoute } from "./workflows-frame";
 import { useWorkflowsHost } from "./workflows-host";
 

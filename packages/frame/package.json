@@ -1,6 +1,6 @@
 {
   "name": "@work-shape/catalyst-frame",
-  "version": "0.8.0-rc.72",
+  "version": "0.8.0-rc.73",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
@@ -38,7 +38,15 @@
     "build": "tsup src/index.ts --format esm --dts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
+  "dependencies": {
+    "@work-shape/catalyst-api-client": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7"
+  },
   "devDependencies": {
+    "@types/react": "^19.2.17",
+    "react": "19.2.7",
     "tsup": "^8.5.1",
     "typescript": "^6.0.3"
   }

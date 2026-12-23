@@ -31,7 +31,7 @@ import {
   type PolicyValue,
   type StorePage
 } from "@work-shape/catalyst-core";
-import { runOperation } from "@work-shape/catalyst-tool-execution";
+import { hiddenModuleOperation, runOperation } from "@work-shape/catalyst-tool-execution";
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
 import { checkResponse } from "../http/check-response";
@@ -51,6 +51,11 @@ type OperationFaceOptions = Pick<ResolvedChatServerOptions, "operationCalls" | "
 export type OperationBindingContext = OperationExecutionContext & {
   paging: StorePage | undefined;
 };
+
+/** What `respond` may set on an HTTP answer beside its body. */
+export interface AnswerHeaders {
+  header(name: string, value: string): unknown;
+}
 
 /** What a registration adds to the descriptor of the API contract, before types narrow it. */
 export interface AssembledOperationBinding {
@@ -97,6 +102,14 @@ export interface AssembledOperationBinding {
   policyFloorOf?: OperationDefinition["policyFloorOf"];
   execute(input: unknown, context: OperationBindingContext): unknown;
   /**
+   * What an HTTP call reads in place of the output: the output with what only this reader may
+   * see now. It is resolved for every answer and is never part of the Operation Run.
+   */
+  respond?(
+    output: unknown,
+    context: { actor: AuthenticatedIdentity; reply: AnswerHeaders }
+  ): unknown;
+  /**
    * For an operation that answers a redirect: where a refused or failed call sends the
    * browser instead of an error body. Nothing answers the error as for any operation.
    */
@@ -134,6 +147,7 @@ export interface OperationFace {
        * a family of operations that exist per resource. Without it the descriptor's own.
        */
       runs?: string;
+      moduleCall?: Pick<OperationCall, "moduleCallBinding" | "workspaceId">;
       /** The effect of that operation, where it is not the descriptor's own. */
       effect?: OperationEffect;
       /**
@@ -150,6 +164,8 @@ export interface OperationFace {
        * included.
        */
       draft?: OperationDraftContext;
+      /** See `respond` of the binding. */
+      respond?: AssembledOperationBinding["respond"];
     },
     reply: FastifyReply
   ): Promise<unknown>;
@@ -271,7 +287,12 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
       }
       if (definition.scope) requireAuthScope(call.actor, definition.scope);
       const { result } = await runOperation(
-        { ...call, effect: definition.effect, origin: { kind: "user" } },
+        {
+          ...call,
+          ...(definition.moduleRule?.scope === "workspace" ? { workspaceId } : {}),
+          effect: definition.effect,
+          origin: { kind: "user" }
+        },
         deps,
         { locale, fallbackWorkspaceId: workspaceId }
       );
@@ -283,6 +304,7 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
       const outcome = await runOperation(
         {
           operation: name,
+          ...call.moduleCall,
           effect: call.effect ?? operation.effect,
           input: call.input,
           actor: call.identity,
@@ -299,12 +321,27 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
           ...(call.upload ? { upload: call.upload } : {})
         }
       ).catch((error: unknown) => {
+        if (
+          call.moduleCall &&
+          isAppError(error) &&
+          (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+        )
+          throw hiddenModuleOperation();
         // A repeated call that cannot be answered still names the run that holds its key.
         const run = isAppError(error) ? runReferenceSchema.safeParse(error.details) : undefined;
         if (run?.success) void reply.header("operation-run-id", run.data.operationRunId);
         throw error;
       });
       const { result, run } = outcome;
+      // Hide record denials before exposing any run or replay headers. Policy and
+      // guardrail decisions after admission retain the ordinary response.
+      if (
+        call.moduleCall &&
+        ((result.status === "denied" && result.reason.kind === "forbidden") ||
+          (result.status === "failed" &&
+            (result.error.code === "NOT_FOUND" || result.error.code === "FORBIDDEN")))
+      )
+        throw hiddenModuleOperation();
       if (!outcome.unrecorded) void reply.header("operation-run-id", run.id);
       if (outcome.replayed) void reply.header("idempotent-replayed", "true");
       // A draft's call answers where it went beside what it answered.
@@ -319,7 +356,7 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
         return answer;
       }
       switch (result.status) {
-        case "done":
+        case "done": {
           if (operation.response.kind === "blob") {
             const download = downloadAnswerSchema.parse(result.output);
             return reply
@@ -332,14 +369,21 @@ export function createOperationFace(options: OperationFaceOptions): OperationFac
               .header("x-content-type-options", "nosniff")
               .send(Readable.from(download.body));
           }
+          const body = call.respond
+            ? await call.respond(result.output, { actor: call.identity, reply })
+            : result.output;
           if (
             operation.response.kind === "json" ||
             operation.response.kind === "page" ||
             operation.response.kind === "redirect"
           ) {
-            checkResponse(options, operation, operation.response.schema, result.output);
+            checkResponse(options, operation, operation.response.schema, body);
           }
-          return result.output;
+          // A string sent directly by Fastify is plain text. The module contract is JSON
+          // for every output, including strings and null.
+          if (call.moduleCall) return reply.type("application/json").send(JSON.stringify(body));
+          return body;
+        }
         case "pending_approval":
         // The operation's work goes on after the call: the run says when it ended.
         case "running":

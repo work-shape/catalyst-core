@@ -6,15 +6,17 @@ import {
 } from "@work-shape/catalyst-api-client";
 import {
   ACTIONS,
+  MODULE_USE,
   authorizeHeldRights,
   isBuiltInRole,
   isPlatformAction,
   isSuperadminGrantedAction,
+  parseModuleRightId,
   type PlatformAction
 } from "@work-shape/catalyst-core";
 import type { TranslationKey } from "../../shared/i18n";
 import { refusalDetail, refusalReason } from "./access-model";
-import { rightAreaOf, rightAreaOrder } from "./effective-rights-model";
+import { ADMINISTRATION_AREA, rightAreaOf, rightAreaOrder } from "./effective-rights-model";
 import { giverAccess } from "./grant-options";
 import type { SentencePlace } from "./grant-sentences";
 
@@ -41,6 +43,9 @@ export const ROLE_AREAS: readonly string[] = rightAreaOrder().filter(
 export type RoleArea = string;
 
 export const roleAreaOf = rightAreaOf;
+
+/** The area of the rights business modules name, on a role's page while such a module is on. */
+export const MODULE_RIGHTS_AREA = "module_rights";
 
 /** The actions a role can hold, in core's order: every one but `assets.release`. */
 export function roleAreaActions(area: string): PlatformAction[] {
@@ -82,28 +87,58 @@ export interface RoleGrantPlace {
 }
 
 /**
+ * Where one grant of a role applies. A grant on one asset names the asset's kind by its action,
+ * since a role's grant carries no more of its asset; a business module's right names the one
+ * workspace inside its id, or none for the whole instance.
+ */
+export function rolePlaceOf(
+  grant: Pick<RoleGrant, "action" | "scopeKind" | "scopeId">
+): SentencePlace {
+  const target = grant.action === MODULE_USE ? parseModuleRightId(grant.scopeId ?? "") : undefined;
+  if (target !== undefined) {
+    return target.workspaceId === undefined
+      ? { scopeKind: "instance" }
+      : { scopeKind: "workspace", scopeId: target.workspaceId };
+  }
+  const kind = grant.action.slice(0, Math.max(grant.action.indexOf("."), 0));
+  return {
+    scopeKind: grant.scopeKind,
+    ...(grant.scopeId === undefined ? {} : { scopeId: grant.scopeId }),
+    ...(grant.scopeKind === "asset" ? { scopeAsset: { kind, active: true } } : {})
+  };
+}
+
+/**
  * The grants of a role by area, every area in the page's order, each area's grants by place:
- * the whole instance first, then each workspace and each asset. A grant on one asset names the
- * asset's kind by its action, since a role's grant carries no more of its asset.
+ * the whole instance first, then each workspace and each asset. The rights of business modules
+ * are an area before the administration while a module names some.
  */
 export function roleGrantsByArea(
-  grants: readonly RoleGrant[]
+  grants: readonly RoleGrant[],
+  withModuleRights = false
 ): { area: RoleArea; grants: RoleGrant[]; places: RoleGrantPlace[] }[] {
-  return ROLE_AREAS.map((area) => {
-    const inArea = grants.filter((grant) => roleAreaOf(grant.action) === area);
+  const areas = withModuleRights
+    ? ROLE_AREAS.flatMap((area) =>
+        area === ADMINISTRATION_AREA ? [MODULE_RIGHTS_AREA, area] : [area]
+      )
+    : ROLE_AREAS;
+  const areaOf = (action: string) =>
+    withModuleRights && action === MODULE_USE ? MODULE_RIGHTS_AREA : roleAreaOf(action);
+  // One right often has a grant for each workspace, and the server keeps no order between them.
+  const orderKey = (grant: RoleGrant) => `${rolePlaceOf(grant).scopeId ?? ""}:${grant.scopeId}`;
+  const ordered = [
+    ...grants.filter((grant) => grant.action !== MODULE_USE),
+    ...grants
+      .filter((grant) => grant.action === MODULE_USE)
+      .sort((a, b) => orderKey(a).localeCompare(orderKey(b)))
+  ];
+  return areas.map((area) => {
+    const inArea = ordered.filter((grant) => areaOf(grant.action) === area);
     const places = new Map<string, RoleGrantPlace>();
     for (const grant of inArea) {
-      const key = `${grant.scopeKind}:${grant.scopeId ?? ""}`;
-      const kind = grant.action.slice(0, Math.max(grant.action.indexOf("."), 0));
-      const entry = places.get(key) ?? {
-        key,
-        place: {
-          scopeKind: grant.scopeKind,
-          ...(grant.scopeId === undefined ? {} : { scopeId: grant.scopeId }),
-          ...(grant.scopeKind === "asset" ? { scopeAsset: { kind, active: true } } : {})
-        },
-        grants: []
-      };
+      const place = rolePlaceOf(grant);
+      const key = `${place.scopeKind}:${place.scopeId ?? ""}`;
+      const entry = places.get(key) ?? { key, place, grants: [] };
       entry.grants.push(grant);
       places.set(key, entry);
     }
@@ -244,6 +279,11 @@ function grantInput(grant: GrantFields): RoleGrantInput {
   };
 }
 
+/** What a write of a role changes; new `grants` come with those they were made from. */
+export type RoleUpdate =
+  | { name: string; description: string | null }
+  | { grants: RoleGrantInput[]; baseGrants: RoleGrantInput[] };
+
 /** The grants a new role copies from another, as the create call takes them. */
 export function copiedGrants(role: Pick<Role, "grants">): RoleGrantInput[] {
   return role.grants.map(grantInput);
@@ -326,7 +366,8 @@ export function rolesWithPending(roles: readonly Role[] | undefined): Role[] {
 export type RoleWriteFailure =
   | { kind: "nameTaken" }
   | { kind: "inUse" }
-  | { kind: "needsRight"; action: PlatformAction }
+  | { kind: "changed" }
+  | { kind: "needsRight"; action: PlatformAction | typeof MODULE_USE }
   | { kind: "superadminOnly" }
   | { kind: "other" };
 
@@ -334,10 +375,12 @@ export function roleWriteFailure(error: unknown): RoleWriteFailure {
   const reason = refusalReason(error);
   if (reason === "role_name_taken") return { kind: "nameTaken" };
   if (reason === "role_in_use") return { kind: "inUse" };
+  if (reason === "role_changed") return { kind: "changed" };
   if (!(error instanceof ApiError) || error.status !== 403) return { kind: "other" };
   // A refusal names the right the caller lacks, or the operation where only a superadmin may.
   const action = refusalDetail(error, "action");
-  if (action !== undefined && isPlatformAction(action)) return { kind: "needsRight", action };
+  if (action !== undefined && (action === MODULE_USE || isPlatformAction(action)))
+    return { kind: "needsRight", action };
   return action?.startsWith("roles.") ? { kind: "superadminOnly" } : { kind: "other" };
 }
 

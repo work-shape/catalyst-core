@@ -1,5 +1,6 @@
 import type {
   conversationCreationTargetSchema,
+  ConversationRecordRef,
   conversationPersonSchema,
   conversationShareCandidateSchema,
   conversationSubjectSchema,
@@ -35,6 +36,8 @@ import type {
   PrivatePartSummary
 } from "./private-parts";
 import type { ISODateString } from "./time";
+
+export type { ConversationRecordRef };
 
 export type ConversationStatus = "active" | "deleted" | "retention_expired";
 
@@ -74,6 +77,8 @@ export type ConversationSubject = z.infer<typeof conversationSubjectSchema>;
  * none of them. Where Pages exist, every agent gets what builds one.
  */
 export interface ConversationOffer {
+  /** Lazy so tool discovery never reads the record. Missing on an ordinary chat. */
+  readRecordText?: () => Promise<string | undefined>;
   /**
    * The asset the conversation is about when the run starts: what its agent is told before
    * the first turn. Missing on a conversation about none yet.
@@ -264,6 +269,10 @@ export interface Conversation {
   deletedAt?: ISODateString;
   /** The asset the conversation is about. Missing on a conversation about none. */
   subject?: ConversationSubject;
+  readonly recordRef?: ConversationRecordRef;
+  /** Resolved for the current reader only. Never stored on the conversation. */
+  recordTitle?: string;
+  recordPage?: string;
   /** Where its first saves create an agent, skill or guardrail. Missing: the workspace's rule. */
   creationTarget?: ConversationCreationTarget;
   /**
@@ -388,6 +397,7 @@ export interface CreateConversationInput {
   visibility: ConversationVisibility;
   title: string;
   retainedUntil: ISODateString;
+  recordRef?: ConversationRecordRef;
   subject?: ConversationSubject;
   creationTarget?: ConversationCreationTarget;
   /**
@@ -414,6 +424,8 @@ export interface AppendAssistantMessageInput {
   conversationId: ConversationId;
   text: string;
   metadata?: JsonObject;
+  /** A refused resume ends its waiting calls in the same transaction as the final answer. */
+  cancelWaitingCalls?: true;
   /** Where the conversation's history starts for this provider: kept after a compaction. */
   providerContinuation?: {
     providerId: string;
@@ -511,6 +523,8 @@ export interface ConversationStore extends ConversationHistoryStore {
     scope: ConversationListScope;
     /** Keeps the conversations whose title contains this text, without regard to case. */
     titleQuery?: string;
+    recordRef?: ConversationRecordRef;
+    excludeRecordChats?: boolean;
     /** Keeps the conversations of this project. */
     projectId?: string;
     page?: StorePage;

@@ -5,9 +5,13 @@ import {
   asUserId,
   DEFAULT_FOLLOW_UP_MODE,
   getSubjectUserId,
+  heldModuleRights,
+  isModuleName,
   isPersonInOwnSession,
   moduleConfigKey,
-  readDatabaseReadiness
+  readDatabaseReadiness,
+  type ActorAccess,
+  type AuthenticatedUser
 } from "@work-shape/catalyst-core";
 import { agentWriter, getWorkspaceAssetSnapshot } from "../workspaces/agent-availability";
 import { agentConnections } from "../connections/agent-connections";
@@ -62,7 +66,7 @@ export function registerConfigRoutes(route: Route, options: ChatServerOptions): 
   route(apiOperations["config.get"], async ({ request, user, access }) => {
     // The instance-wide agent list is what the caller sees in their Personal Workspace.
     const assets = await getWorkspaceAssetSnapshot(options, { kind: "personal" }, access);
-    const config = createSafeConfigView(options.config, assets, options.modules, {
+    const { modules, ...config } = createSafeConfigView(options.config, assets, options.modules, {
       requestedLocale: resolveRequestLocale(options, request),
       reasoningEffortsOfBinding: (bindingId) =>
         options.modelGateway.capabilities({ bindingId }).reasoningEfforts,
@@ -72,6 +76,7 @@ export function registerConfigRoutes(route: Route, options: ChatServerOptions): 
     });
     return {
       ...config,
+      modules: { ...modules, ...(await businessModuleFunctions(options, user, access)) },
       // "Problem an Workshape melden" needs both the operator's address and platform mail.
       platformReport: { available: platformReportAvailable(options) },
       features: {
@@ -99,4 +104,38 @@ export function registerConfigRoutes(route: Route, options: ChatServerOptions): 
       toolCount: definition?.tools?.length ?? 0
     }))
   }));
+}
+
+/**
+ * What the interface calls the functions agents have of each business module that is on, for a
+ * person to whom the module is open in one of their workspaces. Nobody else learns of them.
+ */
+async function businessModuleFunctions(
+  options: ChatServerOptions,
+  user: AuthenticatedUser,
+  access: ActorAccess
+) {
+  const tools = options.configAssets.tools?.() ?? [];
+  const named = options.modules.modules.flatMap(({ name, enabled, definition }) => {
+    if (!enabled || isModuleName(name)) return [];
+    const functions = tools
+      .filter((tool) => definition?.tools?.includes(tool.name))
+      .map(({ name, title }) => ({ name, title }));
+    return functions.length > 0 ? [{ name, functions }] : [];
+  });
+  if (named.length === 0) return {};
+  const workspaces = await options.stores.workspaces.listWorkspacesForUser({
+    clientInstanceId: options.clientInstanceId,
+    userId: asUserId(getSubjectUserId(user))
+  });
+  const open = new Set(
+    workspaces.flatMap(({ id }) =>
+      Object.keys(heldModuleRights(options.modules, access, user, id) ?? {})
+    )
+  );
+  return Object.fromEntries(
+    named
+      .filter(({ name }) => open.has(name))
+      .map(({ name, functions }) => [name, { enabled: true, functions }])
+  );
 }

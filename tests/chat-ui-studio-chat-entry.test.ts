@@ -19,6 +19,7 @@ import {
   dockCreationTarget,
   readLastDockConversation,
   storeLastDockConversation,
+  useStayIn,
   useWorkspaceDock
 } from "./support/chat-ui";
 
@@ -57,6 +58,9 @@ function mountDock(chat: string | undefined): { current(): Dock } {
     dock = useWorkspaceDock({
       route: LIST,
       chat: address,
+      stay: useStayIn("cw_1"),
+      // The thread of the conversation in the address, once loaded, names its workspace.
+      loaded: address === undefined ? undefined : { conversationId: address, workspaceId: "cw_1" },
       onRouteChange: (_route, options) => setAddress(options?.chat)
     }).dock;
     return null;
@@ -77,8 +81,8 @@ describe("the dock's last conversation", () => {
     act(() => shell.current().close());
     expect(shell.current().open).toBe(false);
     expect(shell.current().last).toBe("conv_1");
-    // Only the id is kept, in this browser.
-    expect(readLastDockConversation()).toBe("conv_1");
+    // Only the ids are kept, in this browser.
+    expect(readLastDockConversation()).toEqual({ conversationId: "conv_1", workspaceId: "cw_1" });
 
     // A reload: the address names no conversation, the browser still holds the last one.
     act(() => root.unmount());

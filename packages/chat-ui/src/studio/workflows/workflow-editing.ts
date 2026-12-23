@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@work-shape/catalyst-api-client";
 import type { FlowChange } from "@work-shape/catalyst-ui";
+import {
+  workflowSteps,
+  type WorkflowStepFacts,
+  type WorkflowStepView
+} from "@work-shape/catalyst-workflow-ui/internal";
 import { instanceSentence, readRefusalDetails } from "../build-area/build-refusals";
 import { useTranslation } from "../../shared/i18n";
 import { useLeaveGuard } from "../../shared/leave-guard";
@@ -24,13 +29,7 @@ import {
   workflowFiles
 } from "./step-edits";
 import { useWorkflowEditWrites, useWorkflowRevision } from "./workflow-data";
-import { workflowSteps } from "./workflow-mapping";
-import type {
-  WorkflowDefinitionView,
-  WorkflowStepFacts,
-  WorkflowStepView,
-  WorkflowView
-} from "./workflow-views";
+import type { WorkflowDefinitionView, WorkflowView } from "./workflow-views";
 
 // Editing a Workflow by hand on its page (workflow-canvas 9.4 and 9.5): the operations a person
 // made and has not saved, what the canvas draws of them, the save with the rebase after a
@@ -237,7 +236,8 @@ export interface WorkflowEditing {
 /**
  * Editing by hand of the Workflow the page shows. Nothing where the reader may not write it
  * or the source holds no drafts. A draft the agent saves meanwhile is taken as the new base at
- * once: the edits are carried over to it and the canvas draws both.
+ * once: the edits are carried over to it and the canvas draws both. A discarded draft is taken
+ * as the base too, without the edits: what was not saved is discarded with it.
  */
 export function useWorkflowEditing(input: {
   workspaceId: string;
@@ -275,9 +275,28 @@ export function useWorkflowEditing(input: {
     setSaid((before) => (before.has(entry) ? before : new Set([...before, entry])));
   const asked = useRef(0);
 
-  // A draft another writer saved becomes the base; what is not saved is carried over to it.
+  // The draft as last read. A read that differs from it at a lower revision than the base is
+  // a discard: the draft went back to the published revision. The read a save left behind,
+  // kept where the read after the save failed, does not differ from it, so it never takes
+  // back the revision that save made the base. While a save is under way, a read is taken
+  // only once it ends: a save refused by a discard carries its changes over itself.
+  const [seen, setSeen] = useState(definition);
   const latest = definition;
-  if (latest !== undefined && (base === undefined || latest.revision > base.revision)) {
+  const discarded =
+    !saving &&
+    latest !== seen &&
+    latest !== undefined &&
+    base !== undefined &&
+    latest.revision < base.revision;
+  if (latest !== seen && !saving) setSeen(latest);
+  if (latest !== undefined && discarded) {
+    // What was not saved goes with the discarded draft: the canvas shows the published steps.
+    if (edits.length > 0) setEdits([]);
+    if (conflicts.length > 0) setConflicts([]);
+    if (dropped.length > 0) setDropped([]);
+    setBase(latest);
+  } else if (latest !== undefined && (base === undefined || latest.revision > base.revision)) {
+    // A draft another writer saved becomes the base; what is not saved is carried over to it.
     if (base !== undefined && edits.length > 0) {
       const rebased = rebaseStepEdits({
         base: base.manifest,
@@ -376,10 +395,10 @@ export function useWorkflowEditing(input: {
 
   // What a save that is under way finds when it is answered: the draft may have been read
   // again, and changes made, while it waited.
-  const live = useRef({ base, edits, conflicts });
+  const live = useRef({ base, edits, conflicts, read: latest });
   useEffect(() => {
-    live.current = { base, edits, conflicts };
-  }, [base, edits, conflicts]);
+    live.current = { base, edits, conflicts, read: latest };
+  }, [base, edits, conflicts, latest]);
 
   if (!input.mayWrite || writes === undefined || base === undefined) {
     return undefined;
@@ -433,7 +452,9 @@ export function useWorkflowEditing(input: {
           const current = live.current;
           if (current.base === undefined) throw failure;
           let next = { base: current.base, edits: current.edits, conflicts: current.conflicts };
-          if (now.revision > current.base.revision) {
+          // Another revision than the base: saved by another writer, or discarded. What the
+          // person asked to save is carried over to it either way.
+          if (now.revision !== current.base.revision) {
             const rebased = rebaseStepEdits({
               baseFiles: workflowFiles(current.base.config),
               latestFiles: workflowFiles(now.config),
@@ -442,8 +463,11 @@ export function useWorkflowEditing(input: {
               edits: current.edits
             });
             next = { base: now, edits: rebased.edits, conflicts: rebased.conflicts };
-            live.current = next;
+            live.current = { ...next, read: current.read };
             setBase(now);
+            // The read the page holds may show this discard already: it is taken now, and
+            // never again once the save has ended.
+            setSeen(current.read);
             setEdits(rebased.edits);
             setConflicts(rebased.conflicts);
             if (rebased.dropped.length > 0) {

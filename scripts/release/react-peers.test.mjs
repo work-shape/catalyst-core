@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkReactPeers } from "./check-react-peers.mjs";
+import { UI_PACKAGES, checkReactPeers } from "./check-react-peers.mjs";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "react-peers-"));
@@ -28,14 +28,14 @@ function fixture(t) {
   };
   module("react");
   module("react-dom");
-  for (const name of ["@work-shape/catalyst-chat-ui", "@work-shape/catalyst-ui"]) module(name);
+  for (const name of UI_PACKAGES) module(name);
   return { root, module };
 }
 
 test("packed UI packages use host React and reject a nested runtime copy", (t) => {
   const { root } = fixture(t);
   checkReactPeers(root);
-  for (const name of ["@work-shape/catalyst-chat-ui", "@work-shape/catalyst-ui"]) {
+  for (const name of UI_PACKAGES) {
     for (const runtime of ["react", "react-dom"]) {
       const duplicate = fixture(t);
       duplicate.module(runtime, join(duplicate.root, "node_modules", name));

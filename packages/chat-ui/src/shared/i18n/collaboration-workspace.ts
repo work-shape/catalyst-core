@@ -85,7 +85,7 @@ export const collaborationWorkspace = defineTranslations({
       "This conversation still has work running. Wait for it to finish, then move it.",
     collaborationWorkspaceErrorInvalid: "This change is not allowed.",
     collaborationWorkspaceErrorInvitationsUnavailable:
-      "No active user with this email address exists here. Email invitations are not available yet, so the person needs an account here first.",
+      "This person can't be added. Check the email address and make sure the person has an active account. Ask them to sign in once, then try again.",
     collaborationWorkspaceErrorLastOwner: "A shared workspace has to keep at least one owner.",
     collaborationWorkspaceErrorMoveUnavailable:
       "This conversation or the chosen workspace is no longer available.",
@@ -263,7 +263,7 @@ export const collaborationWorkspace = defineTranslations({
       "In dieser Unterhaltung läuft noch Arbeit. Warte, bis sie fertig ist, und verschiebe sie dann.",
     collaborationWorkspaceErrorInvalid: "Diese Änderung ist nicht zulässig.",
     collaborationWorkspaceErrorInvitationsUnavailable:
-      "Es gibt hier keine aktive Person mit dieser E-Mail-Adresse. Einladungen per E-Mail sind noch nicht verfügbar – die Person braucht zuerst ein Konto hier.",
+      "Diese Person kann nicht hinzugefügt werden. Prüfe die E-Mail-Adresse und stelle sicher, dass die Person ein aktives Konto hat. Bitte sie, sich einmal anzumelden, und versuche es dann erneut.",
     collaborationWorkspaceErrorLastOwner:
       "Ein geteilter Arbeitsbereich muss mindestens einen Besitzer behalten.",
     collaborationWorkspaceErrorMoveUnavailable:
