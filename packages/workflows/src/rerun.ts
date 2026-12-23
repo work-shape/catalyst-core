@@ -1,5 +1,6 @@
 import {
   AppError,
+  workflowStepsDeep,
   type ClientInstanceId,
   type PlatformStores,
   type WorkflowManifest,
@@ -13,7 +14,9 @@ import { portableOutput, workflowStepHash } from "./step-pins";
 // outside every block before the chosen one end with the original's outputs, by the reuse of
 // `pinnedStepOutput`, and the chosen step and those after it run. A step before the chosen one
 // that is not the step the original ran, or whose output the original does not have or cannot
-// hand on, makes every later step no place to re-run from.
+// hand on, makes every later step no place to re-run from. So does an `approval`: a person
+// decided for the run they were asked in, and a re-run that reused their decision would go on
+// without asking anybody.
 
 /** The codes a re-run is refused with. */
 export const WORKFLOW_RERUN_ERRORS = {
@@ -26,7 +29,9 @@ export const WORKFLOW_RERUN_ERRORS = {
   /** The original has no output of a step before the chosen one, or its data was removed. */
   outputGone: "rerun_output_gone",
   /** The original's output of a step before the chosen one names a dataset or a file of it. */
-  notPortable: "rerun_output_not_portable"
+  notPortable: "rerun_output_not_portable",
+  /** A step before the chosen one asks a person: the approval, or a step that holds one. */
+  afterApproval: "rerun_after_approval"
 } as const;
 
 type RerunRefusalCode = (typeof WORKFLOW_RERUN_ERRORS)[keyof typeof WORKFLOW_RERUN_ERRORS];
@@ -52,7 +57,9 @@ const MESSAGES: Record<RerunRefusalCode, (step: string | undefined) => string> =
       ? "The run's data was removed, so it is not re-run"
       : `The run has no output of the step '${step}': it did not get there, or its data was removed`,
   rerun_output_not_portable: (step) =>
-    `The output of the step '${step ?? "?"}' names a dataset or a file of the run, which no other run can read`
+    `The output of the step '${step ?? "?"}' names a dataset or a file of the run, which no other run can read`,
+  rerun_after_approval: (step) =>
+    `The step '${step ?? "?"}' asks a person to decide, or holds a step that does, and no other run reuses a decision: re-run from that step or an earlier one`
 };
 
 /** The refusal of a re-run, with the code and the step that is why. */
@@ -65,6 +72,29 @@ export function workflowRerunRefusal(code: RerunRefusalCode, step?: string): App
   );
 }
 
+/** The steps of a Workflow a step calls, by its id. Nothing where they cannot be read. */
+export type CalledWorkflowSteps = (workflow: string) => Promise<readonly unknown[] | undefined>;
+
+/**
+ * Whether a person is asked in any of the steps, in the blocks they hold or in a Workflow they
+ * call. A called Workflow that cannot be read counts as one that asks: nobody can tell here.
+ */
+async function asksPerson(
+  steps: readonly unknown[],
+  called: CalledWorkflowSteps,
+  seen: Set<string>
+): Promise<boolean> {
+  for (const step of workflowStepsDeep(steps)) {
+    if (step.type === "approval") return true;
+    if (step.type !== "workflow" || typeof step.workflow !== "string") continue;
+    if (seen.has(step.workflow)) continue;
+    seen.add(step.workflow);
+    const inner = await called(step.workflow);
+    if (inner === undefined || (await asksPerson(inner, called, seen))) return true;
+  }
+  return false;
+}
+
 /**
  * For each step outside every block of `manifest`, whether `original` can be re-run from it on
  * that revision, and whether the step changed since the original ran.
@@ -75,6 +105,7 @@ export async function workflowRerunSteps(
     stores: {
       workflowRuns: Pick<PlatformStores["workflowRuns"], "findStepOutput" | "readRunDefinition">;
     };
+    called: CalledWorkflowSteps;
   },
   original: Pick<WorkflowRun, "id" | "status" | "parentRunId" | "continuation" | "dataPrunedAt">,
   manifest: WorkflowManifest
@@ -101,6 +132,10 @@ export async function workflowRerunSteps(
     steps.push({ step: step.id, changed, ...(refusal ? { refusal } : {}) });
     if (trigger || blocked) continue;
     // From the next step on, this one is reused.
+    if (await asksPerson([step], options.called, new Set())) {
+      blocked = { code: WORKFLOW_RERUN_ERRORS.afterApproval, step: step.id };
+      continue;
+    }
     if (changed) {
       blocked = { code: WORKFLOW_RERUN_ERRORS.stepChanged, step: step.id };
       continue;

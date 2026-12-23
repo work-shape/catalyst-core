@@ -102,11 +102,15 @@ async function ready(resolve: ModuleRecordResolver["resolve"] = () => undefined)
   return { t, clock, place };
 }
 
-async function publish(t: WorkflowFixture, manifest: ReturnType<typeof workflow>) {
+async function publish(
+  t: WorkflowFixture,
+  manifest: { id: string; steps: unknown[] },
+  expectedRevision: number | null = null
+) {
   const params = { kind: "workflow", name: manifest.id };
   const written = await t.expectOk(t.admin.id, "assets.put", {
     params,
-    payload: { config: { name: manifest.id, manifest }, expectedRevision: null }
+    payload: { config: { name: manifest.id, manifest }, expectedRevision }
   });
   const { revision } = z.object({ revision: z.number() }).parse(written.json());
   await t.expectOk(t.root.id, "assets.publish", { params, payload: { revision } });
@@ -331,6 +335,38 @@ describe("the approval step", () => {
       { addressees: 1, leftOut: 1 }
     );
 
+    // Kai loses sight of it while he is asked: for as long, the item does not exist for him.
+    const asked = { params: { requestId: await requestOf(seen) } };
+    const membership = {
+      clientInstanceId,
+      collaborationWorkspaceId: asCollaborationWorkspaceId(place.workspaceId),
+      userId: asUserId(t.kai.id)
+    };
+    const pending = async () => {
+      const counted = await t.expectOk(t.kai.id, "approval_requests.count_pending");
+      return z.object({ count: z.number() }).parse(counted.json()).count;
+    };
+    expect(await pending()).toBe(2);
+    for (const [lose, regain] of [
+      [
+        () => t.stores.workspaces.removeMembership(membership),
+        () => t.stores.workspaces.addMembership({ ...membership, role: "member" as const })
+      ],
+      [() => seeing.delete(t.kai.id), () => seeing.add(t.kai.id)]
+    ] as const) {
+      await lose();
+      expect(await inbox(t, t.kai.id)).toEqual([]);
+      expect(await pending()).toBe(1);
+      expect((await t.call(t.kai.id, "approval_requests.get", asked)).statusCode).toBe(404);
+      const refused = await decide(t, t.kai.id, asked.params.requestId, { decision: "approve" });
+      expect(refused.statusCode).toBe(404);
+      await regain();
+    }
+    expect(await inbox(t, t.kai.id)).toMatchObject([{ status: "pending" }]);
+    expect(
+      (await decide(t, t.kai.id, asked.params.requestId, { decision: "approve" })).statusCode
+    ).toBe(200);
+
     // Lena is responsible and may not see it; the failure says neither who nor which record.
     const unseen = await run(t, { ...input, responsible: t.lena.id });
     const failed = await t.finish(unseen);
@@ -395,6 +431,109 @@ describe("the approval step", () => {
     expect((await t.finish(runId)).status).toBe("done");
   });
 
+  it("never reuses a decision in a re-run: it asks again, also on a newer version", async () => {
+    const { t } = await ready();
+    const manifest = workflow({ to: { user: { value: t.root.id } } });
+    await publish(t, manifest);
+    const first = await run(t);
+    await untilAsked(t, first);
+    expect(
+      (await decide(t, t.root.id, await requestOf(first), { decision: "approve" })).statusCode
+    ).toBe(200);
+    expect((await t.finish(first)).status).toBe("done");
+
+    const afterDecision = { code: "rerun_after_approval", step: "decide" };
+    const refusedAfterIt = async () => {
+      expect(await rerunRefusals(t, first)).toEqual({
+        start: { code: "rerun_step_not_offered" },
+        decide: undefined,
+        decided: afterDecision,
+        result: afterDecision
+      });
+      for (const fromStep of ["decided", "result"]) {
+        const refused = await rerun(t, first, fromStep);
+        expect(refused.statusCode).toBe(409);
+        expect(refused.json()).toMatchObject({
+          error: { details: { reason: "rerun_after_approval", step: "decide" } }
+        });
+      }
+    };
+    await refusedAfterIt();
+    // A newer version changes what follows the decision: still nobody goes on without it.
+    const decided = Object(manifest.steps[2]);
+    const newer = {
+      ...manifest,
+      steps: manifest.steps.with(2, { ...decided, then: [write("open_other_account")] })
+    };
+    await publish(t, newer, 1);
+    await refusedAfterIt();
+    expect(written(t)).toEqual(["open_account"]);
+
+    const again = runSchema.parse((await rerun(t, first, "decide")).json()).id;
+    await untilAsked(t, again);
+    expect(await requestOf(again)).not.toBe(await requestOf(first));
+    expect(written(t)).toEqual(["open_account"]);
+  });
+
+  it("offers no re-run after a block or a called Workflow that asks a person", async () => {
+    const { t } = await ready();
+    const asking = workflow({ to: { user: { value: t.root.id } } });
+    const [, decide1, decided] = asking.steps;
+    const child = {
+      ...asking,
+      id: "check",
+      steps: asking.steps.with(0, {
+        id: "start",
+        name: "Start",
+        type: "trigger",
+        triggers: [{ kind: "parent" }]
+      })
+    };
+    await publish(t, child);
+    const call = {
+      id: "call",
+      name: "Prüfen",
+      type: "workflow",
+      workflow: "check",
+      input: { name: ref("start", "input.name") }
+    };
+    const gate = {
+      id: "gate",
+      name: "Groß?",
+      type: "condition",
+      when: { ...ref("start", "input.name"), op: "equals", value: "Muster GmbH" },
+      then: [decide1, decided],
+      else: []
+    };
+    const parent = (steps: unknown[]) => ({
+      ...asking,
+      steps: [
+        asking.steps[0],
+        ...steps,
+        { id: "result", name: "Ergebnis", type: "output", input: { done: { value: true } } }
+      ]
+    });
+    await t.allow({ kind: "service_principal", id: t.principal.id }, "workflow.use");
+    let revision: number | null = null;
+    for (const asks of [gate, call]) {
+      await publish(t, parent([asks]), revision);
+      revision = 1;
+      const runId = await run(t);
+      const worker = t.worker();
+      for (let pass = 0; pass < 40 && (await pendingItems(t)).length === 0; pass++)
+        await worker.runDue();
+      const id = required((await pendingItems(t))[0]).id;
+      expect((await decide(t, t.root.id, id, { decision: "approve" })).statusCode).toBe(200);
+      expect((await t.finish(runId)).status).toBe("done");
+      expect(await rerunRefusals(t, runId)).toEqual({
+        start: { code: "rerun_step_not_offered" },
+        [asks.id]: undefined,
+        result: { code: "rerun_after_approval", step: asks.id }
+      });
+      expect((await rerun(t, runId, "result")).statusCode).toBe(409);
+    }
+  });
+
   it("refuses a definition whose rejection would change nothing, or that asks an unchecked person", () => {
     const base = workflow({ to: { right: "workflow.use" } });
     const issues = (value: unknown) => {
@@ -413,6 +552,21 @@ describe("the approval step", () => {
     ]);
   });
 });
+
+const pendingItems = async (t: WorkflowFixture) =>
+  (await inbox(t, t.root.id)).filter(({ status }) => status === "pending");
+
+const rerun = (t: WorkflowFixture, runId: string, fromStep: string) =>
+  t.call(t.root.id, "workflows.rerun", { params: { runId }, payload: { fromStep } });
+
+/** Why the run is not re-run from each step outside its blocks; nothing where it is. */
+async function rerunRefusals(t: WorkflowFixture, runId: string) {
+  const response = await t.expectOk(t.root.id, "workflows.rerun_steps", { params: { runId } });
+  const { items } = z
+    .object({ items: z.array(z.object({ step: z.string(), refusal: z.unknown().optional() })) })
+    .parse(response.json());
+  return Object.fromEntries(items.map(({ step, refusal }) => [step, refusal]));
+}
 
 /** The request a run waits for. */
 async function requestOf(runId: string): Promise<string> {

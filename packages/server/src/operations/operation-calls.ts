@@ -30,6 +30,7 @@ import { createOperationApprovalFiler } from "../approvals/operation-approval-fi
 import { publishApprovalKinds } from "../approvals/publish-approval";
 import { createNoticeHandler } from "../notices/notice-kind";
 import { createWorkflowStepApprovalHandler } from "../workflows/workflow-step-approval-kind";
+import { createWorkflowSubjects } from "../workflows/workflow-subjects";
 import { createFeedbackReviewHandler } from "../feedback/feedback-review-kind";
 import { createGrantRequestHandler } from "../approvals/grant-request-approval";
 import type { ChatServerOptions, OperationCalls, ResolvedChatServerOptions } from "../types";
@@ -57,6 +58,7 @@ export type OperationCallsOptions = Pick<
   | "config"
   | "logger"
   | "modules"
+  | "recordResolvers"
   | "operations"
 > & {
   /** Without it this process holds no call for an approval and refuses one that needs it. */
@@ -173,7 +175,11 @@ export function createOperationCalls(options: OperationCallsOptions): OperationC
     // A notice the platform files for one person, such as a Workflow's (NOTIFY-a).
     createNoticeHandler(),
     // What an `approval` step of a Workflow asks a person, decided by who the step names (EW-4).
-    createWorkflowStepApprovalHandler({ clientInstanceId, approvals: options.stores.approvals }),
+    createWorkflowStepApprovalHandler({
+      clientInstanceId,
+      approvals: options.stores.approvals,
+      subjects: createWorkflowSubjects(options)
+    }),
     // A comment on an agent's answer, for the agent's reviewers (LU-4).
     ...(options.modules.isEnabled("feedback")
       ? [

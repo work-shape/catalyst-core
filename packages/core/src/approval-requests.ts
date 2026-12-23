@@ -158,6 +158,13 @@ export interface ApprovalRequestHandler<TPayload extends JsonObject = JsonObject
    */
   mayDecide?(payload: TPayload, access: ActorAccess): boolean;
   /**
+   * Whether the person a request is addressed to may still see what it is about, for a kind
+   * whose requests say so (`workflow_step` with `about`). Asked with their rights as they are
+   * now whenever they read or decide it: once they may not, it does not exist for them. Without
+   * it a request stays its addressee's.
+   */
+  addresseeMaySee?(payload: TPayload, addressee: AuthenticatedUser): Promise<boolean>;
+  /**
    * True for a kind whose requests are approved or rejected and never sent back for changes: a
    * Workflow Run waits for the answer, and nobody would file the request again.
    */

@@ -7,17 +7,20 @@ import {
   type ApprovalRequestHandler,
   type ApprovalRequestStore,
   type ClientInstanceId,
-  type WorkflowApprovalPayload
+  type WorkflowApprovalPayload,
+  type WorkflowSubjectReader
 } from "@work-shape/catalyst-core";
 
 // The Inbox item of an `approval` step (EW-4). The step names who decides: one person, who
-// alone sees and answers it, or a right, and then only its holders list, open and decide it.
+// alone sees and answers it for as long as they may see what it is about, or a right, and then
+// only its holders list, open and decide it.
 // Deciding changes nothing here: the store wakes the step in the decision's transaction, and
 // the run goes on from what was decided.
 
 export function createWorkflowStepApprovalHandler(options: {
   clientInstanceId: ClientInstanceId;
   approvals: Pick<ApprovalRequestStore, "listApprovalSubjects">;
+  subjects: WorkflowSubjectReader;
 }): ApprovalRequestHandler<WorkflowApprovalPayload> {
   return {
     kind: WORKFLOW_STEP_APPROVAL_KIND,
@@ -27,6 +30,15 @@ export function createWorkflowStepApprovalHandler(options: {
     requiredPermission: WORKFLOW_ACTIONS.approve,
     mayDecide: ({ subject }, access) =>
       subject !== undefined && holdsWorkflowApprovalRight(subject, access),
+    addresseeMaySee: async ({ about, workspaceId }, addressee) =>
+      about === undefined ||
+      (
+        await options.subjects.visibleTo({
+          subject: about,
+          userIds: [addressee.id],
+          ...(workspaceId === undefined ? {} : { workspaceId })
+        })
+      ).has(addressee.id),
     approveOrRejectOnly: true,
     async reviewableSubjects(access) {
       const subjects = await options.approvals.listApprovalSubjects({

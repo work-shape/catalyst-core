@@ -523,6 +523,7 @@ export async function workflowFixture(
       }),
     {
       ...(options.events ? { events: options.events } : {}),
+      ...(options.recordResolvers ? { recordResolvers: options.recordResolvers } : {}),
       ...(options.connectorCatalog ? { catalog: options.connectorCatalog } : {})
     }
   );

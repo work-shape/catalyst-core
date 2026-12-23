@@ -92,7 +92,7 @@ import { pinnedStepOutput } from "./step-pins";
 import { testRunCall } from "./test-run";
 import { namedAgentRevision, namedAgentUsable } from "./named-agent";
 import type { ApprovalAsk, createApprovalSteps } from "./approval-step";
-import { namedUsers, whoMaySee } from "./step-subject";
+import { namedUsers, subjectOf, whoMaySee } from "./step-subject";
 
 // The work of one step, without anything of it written: the engine writes how it went and
 // what follows it in one transaction of its own.
@@ -676,13 +676,12 @@ export function createStepExecutor(options: StepExecutorOptions) {
           }
           // Only who may see now what the notice is about hears of it.
           const reached =
-            named && step.about
+            named?.length && step.about
               ? await whoMaySee(
                   { configAssets: stores.configAssets, subjects: options.subjects },
-                  scope,
-                  step.about,
-                  named,
-                  "notice_invalid"
+                  run,
+                  await subjectOf(scope, step.about, "notice_invalid"),
+                  named
                 )
               : undefined;
           const users = reached ? named?.filter((id) => reached.has(id)) : named;

@@ -44,6 +44,8 @@ export const workflows = defineTranslations({
       "The data of this run was removed, so it cannot be run again from a step.",
     "workflows.rerun.notPortable":
       "The output of “{step}” names a dataset or file of this run, which a new run cannot read. Run again from “{step}” instead.",
+    "workflows.rerun.afterApproval":
+      "“{step}” asks a person to decide, and a new run does not reuse that decision. Run again from “{step}” or an earlier step instead.",
     "workflows.rerun.confirmTitle": "Run again from “{step}”?",
     "workflows.rerun.confirmBody":
       "A new run starts with the input of this run. The steps before “{step}” take their outputs from this run and call nothing. “{step}” and every step after it run again, on the published version, and change what they change.",
@@ -525,6 +527,8 @@ export const workflows = defineTranslations({
       "Die Daten dieses Laufs wurden entfernt, deshalb kann er nicht ab einem Schritt erneut ausgeführt werden.",
     "workflows.rerun.notPortable":
       "Die Ausgabe von „{step}“ nennt einen Datensatz oder eine Datei dieses Laufs, die ein neuer Lauf nicht lesen kann. Führe stattdessen ab „{step}“ erneut aus.",
+    "workflows.rerun.afterApproval":
+      "In „{step}“ entscheidet eine Person, und ein neuer Lauf übernimmt diese Entscheidung nicht. Führe stattdessen ab „{step}“ oder einem früheren Schritt erneut aus.",
     "workflows.rerun.confirmTitle": "Ab „{step}“ erneut ausführen?",
     "workflows.rerun.confirmBody":
       "Ein neuer Lauf startet mit der Eingabe dieses Laufs. Die Schritte vor „{step}“ übernehmen ihre Ausgaben aus diesem Lauf und rufen nichts auf. „{step}“ und alle Schritte danach laufen neu, in der veröffentlichten Fassung, und ändern, was sie ändern.",

@@ -22,6 +22,7 @@ import {
   type ApprovalRequestDecision,
   type ApprovalRequestHandler,
   type ApprovalRequestHandlerRegistry,
+  type ApprovalRequestListFilter,
   type ApprovalRequestPendingLimits,
   type ApprovalRequestStatus,
   type ApprovalRequestStore,
@@ -41,6 +42,7 @@ import {
 } from "@work-shape/catalyst-core";
 import { guardrailDenial } from "@work-shape/catalyst-tool-execution";
 import { HELD_ASSET_OPERATION } from "./held-asset-preview";
+import { readablePage } from "../http/paging";
 import { approvalRequestChecks } from "./approval-request-checks";
 import { furtherRightDecision } from "./further-right";
 
@@ -261,11 +263,9 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
       throw new AppError("FORBIDDEN", "Approval review requires a registered kind's permission");
     }
     const { scope, ...storeFilter } = filter;
-    const requests = await this.options.store.listApprovalRequests({
-      clientInstanceId: this.options.clientInstanceId,
+    const requests = await this.seenRequests(user, {
       kinds,
       subjectKinds,
-      reader: this.reader(user),
       ...storeFilter,
       ...(scope === "decided" ? decidedListFilter() : {}),
       ...(scope === "others_own" ? { status: "pending", othersSelfDecided: "only" } : {})
@@ -291,11 +291,9 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
     filter: { page?: StorePage } = {}
   ): Promise<ApprovalRequestView[]> {
     this.assertClientInstance(user);
-    const requests = await this.options.store.listApprovalRequests({
-      clientInstanceId: this.options.clientInstanceId,
+    const requests = await this.seenRequests(user, {
       kinds: this.requesterKinds(),
       requestedById: user.id,
-      reader: this.reader(user),
       ...filter
     });
     // One viewer for the page: what a kind reads for one row it does not read for the next.
@@ -318,13 +316,14 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
   }> {
     const { kinds, subjectKinds } = await this.reviewable(user, access);
     const reader = this.reader(user);
-    const [count, othersOwn, decided, mine] = await Promise.all([
+    const [listed, unseen, othersOwn, decided, mine] = await Promise.all([
       this.options.store.countPendingApprovalRequests({
         clientInstanceId: this.options.clientInstanceId,
         kinds,
         subjectKinds,
         reader
       }),
+      this.unseenPending(user),
       // Not in the count, and no badge: their requesters decide them themselves.
       this.options.store.countPendingApprovalRequests({
         clientInstanceId: this.options.clientInstanceId,
@@ -347,6 +346,7 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
         requestedById: user.id
       })
     ]);
+    const count = listed - unseen;
     // A confirmation addressed to the person is theirs to review whatever rights they hold.
     return {
       count,
@@ -649,11 +649,75 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
       (request.addresseeUserId !== undefined
         ? request.addresseeUserId !== user.id
         : (request.requestedBy.id !== user.id || handler?.hiddenFromRequester === true) &&
-          (!handler || !holdsDecidingRight(handler, request, user, access)))
+          (!handler || !holdsDecidingRight(handler, request, user, access))) ||
+      !(await this.addresseeSees(user, request))
     ) {
       throw new AppError("NOT_FOUND", "Approval request was not found");
     }
     return request;
+  }
+
+  /**
+   * Whether the person a request is addressed to may still see what it is about, where its kind
+   * says that it is about something. A request addressed to nobody is its deciders' by right.
+   */
+  private async addresseeSees(user: AuthenticatedUser, request: ApprovalRequest): Promise<boolean> {
+    const handler = this.options.handlers.get(request.kind);
+    if (request.addresseeUserId === undefined || !handler?.addresseeMaySee) return true;
+    return handler.addresseeMaySee(handler.validate(request.payload), user);
+  }
+
+  /**
+   * A list as its reader may see it: without the requests addressed to them whose subject they
+   * lost sight of. Left out before the page is cut, so a page is full and its cursor holds.
+   */
+  private async seenRequests(
+    user: AuthenticatedUser,
+    {
+      page,
+      ...filter
+    }: Omit<ApprovalRequestListFilter, "clientInstanceId" | "reader"> & {
+      page?: StorePage;
+    }
+  ): Promise<ApprovalRequest[]> {
+    const read = async (from?: StorePage) => {
+      const requests = await this.options.store.listApprovalRequests({
+        clientInstanceId: this.options.clientInstanceId,
+        reader: this.reader(user),
+        ...filter,
+        ...(from ? { page: from } : {})
+      });
+      return Promise.all(
+        requests.map(async (request) => ({
+          request,
+          seen: await this.addresseeSees(user, request)
+        }))
+      );
+    };
+    const rows = page
+      ? await readablePage(
+          page,
+          read,
+          ({ seen }) => seen,
+          ({ request }) => [request.createdAt, request.id]
+        )
+      : (await read()).filter(({ seen }) => seen);
+    return rows.map(({ request }) => request);
+  }
+
+  /** How many pending requests are addressed to the person about what they may no longer see. */
+  private async unseenPending(user: AuthenticatedUser): Promise<number> {
+    const addressedKinds = [...this.options.handlers.values()]
+      .filter((handler) => handler.addresseeMaySee !== undefined)
+      .map((handler) => handler.kind);
+    const requests = await this.options.store.listApprovalRequests({
+      clientInstanceId: this.options.clientInstanceId,
+      kinds: [],
+      reader: { userId: user.id, addressedKinds },
+      status: "pending"
+    });
+    const seen = await Promise.all(requests.map((request) => this.addresseeSees(user, request)));
+    return seen.filter((sees) => !sees).length;
   }
 
   /** Whether any request, in any status, is addressed to the caller. */
