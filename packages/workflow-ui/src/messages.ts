@@ -245,7 +245,7 @@ export const workflowMessages = inBothLanguages({
     "workflows.reason.policy":
       "The policy for all workspaces does not allow this step in a workflow.",
     "workflows.reason.reachPersonOnly":
-      "The workflow was published with an API key or a technical account, and it, or the workflow that starts it, reads data that is not open to outside clients.",
+      "The workflow was published with an API key or a technical account, and it, the workflow that starts it, or an earlier run whose data it takes over reads data that is not open to outside clients.",
     "workflows.reason.runKeyCycle":
       "The key for the workflow this step starts is held by a run in its own call chain.",
     "workflows.reason.runKeyCycleNamed":
@@ -649,7 +649,7 @@ export const workflowMessages = inBothLanguages({
     "workflows.reason.policy":
       "Die Richtlinien für alle Arbeitsbereiche erlauben diesen Schritt in einem Workflow nicht.",
     "workflows.reason.reachPersonOnly":
-      "Der Workflow wurde mit einem API-Schlüssel oder einem technischen Konto veröffentlicht, und er oder der Workflow, der ihn startet, liest Daten, die nicht für externe Clients freigegeben sind.",
+      "Der Workflow wurde mit einem API-Schlüssel oder einem technischen Konto veröffentlicht, und er, der Workflow, der ihn startet, oder ein früherer Lauf, dessen Daten er übernimmt, liest Daten, die nicht für externe Clients freigegeben sind.",
     "workflows.reason.runKeyCycle":
       "Den Schlüssel für den Workflow, den dieser Schritt startet, hält ein Lauf in seiner eigenen Aufrufkette.",
     "workflows.reason.runKeyCycleNamed":

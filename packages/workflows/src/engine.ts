@@ -926,6 +926,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
       definitions,
       now,
       prepare: prepareStart,
+      appReach: options.appReach,
       open: openRun,
       // The tester's own rights: the principal that bounds a test run writes no Workflow.
       mayWrite: async (actor, resource) =>
