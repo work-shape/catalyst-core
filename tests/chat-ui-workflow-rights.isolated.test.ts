@@ -522,8 +522,9 @@ describe("the question about a draft", () => {
     };
     await press(container);
     const asked = await vi.waitFor(() => {
-      expect(question()).not.toBeNull();
-      return question() as Element;
+      const open = question();
+      if (open === null) throw new Error("no question is open");
+      return open;
     });
     await press(asked);
     await vi.waitFor(() => expect(answered).toBe(true));
