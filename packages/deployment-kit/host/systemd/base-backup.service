@@ -1,0 +1,9 @@
+[Unit]
+Description=Take the daily base backup of the @INSTANCE_TITLE@ continuous backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=12h
+ExecStart=/opt/vivd-catalyst/@INSTANCE@/continuous-backup.sh base

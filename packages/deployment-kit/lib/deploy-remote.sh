@@ -1,7 +1,8 @@
 set -euo pipefail
 
 cd "$REMOTE_APP_DIR"
-chmod +x "$REMOTE_APP_DIR/backup-postgres.sh" "$REMOTE_APP_DIR/restore-postgres.sh"
+chmod +x "$REMOTE_APP_DIR/backup-postgres.sh" "$REMOTE_APP_DIR/restore-postgres.sh" \
+  "$REMOTE_APP_DIR/continuous-backup.sh"
 
 # Compose reads the release from the environment; the same values are written to
 # the env file below so that later manual Compose commands see this release.
@@ -317,14 +318,25 @@ if [[ -n "${GHCR_USERNAME:-}" && -n "$ghcr_pull_token" ]]; then
 fi
 
 # Keep the images used by running containers for rollback, but remove images
-# from older unused releases before pulling the next immutable release.
+# from older unused releases before pulling the next immutable release. rclone's image stays
+# where it is: no container runs it all the time, but the continuous backup needs it every two
+# minutes, also while its registry is down. A container that is only created holds it.
+rclone_image="$(sed -n 's/^rclone_image=.*:-\(.*\)}"$/\1/p' "$REMOTE_APP_DIR/continuous-backup.sh")"
+rclone_holder="$(docker create --pull never "$rclone_image" 2> /dev/null || true)"
 docker image prune --all --force
+[[ -z "$rclone_holder" ]] || docker rm "$rclone_holder" > /dev/null
 compose pull
 if [[ "$EXECUTION_WORKSPACES" == "1" ]]; then
   docker pull "$IMAGE_REPOSITORY-catalyst-runner-base:$IMAGE_TAG@$RUNNER_IMAGE_DIGEST"
   if [[ -n "$AGENT_WORKSPACE_IMAGE" ]]; then
     docker pull "$AGENT_WORKSPACE_IMAGE"
   fi
+fi
+# An empty host gets its database and files back before Postgres first starts here, which would
+# create an empty database.
+if [[ "${RESTORE:-0}" == 1 ]]; then
+  APP_DIR="$REMOTE_APP_DIR" ENV_FILE="$REMOTE_ENV_FILE" \
+    "$REMOTE_APP_DIR/continuous-backup.sh" restore < /dev/null
 fi
 compose up -d --wait postgres
 # Dump the database before migrations touch it. A failed backup aborts the deploy

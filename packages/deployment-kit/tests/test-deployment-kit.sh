@@ -444,11 +444,15 @@ test_deploy() {
   local app_dir=/opt/vivd-catalyst/fixture path
   for path in docker-compose.prod.yml deploy/Caddyfile backup-postgres.sh restore-postgres.sh \
     deploy/systemd/vivd-catalyst-fixture-backup.service \
-    deploy/systemd/vivd-catalyst-fixture-backup.timer check-upload.mjs
+    deploy/systemd/vivd-catalyst-fixture-backup.timer check-upload.mjs \
+    continuous-backup.sh deploy/systemd/vivd-catalyst-fixture-continuous-backup.service \
+    deploy/systemd/vivd-catalyst-fixture-continuous-backup.timer \
+    deploy/systemd/vivd-catalyst-fixture-base-backup.service \
+    deploy/systemd/vivd-catalyst-fixture-base-backup.timer
   do
     assert_contains "$capture/rsync.log" " deploy@host.example.test $app_dir/$path "
   done
-  [[ "$(wc -l < "$capture/rsync.log" | tr -d ' ')" == "7" ]] \
+  [[ "$(wc -l < "$capture/rsync.log" | tr -d ' ')" == "12" ]] \
     || fail "deploy sent files that are not part of a release"
   if grep -R -q '@INSTANCE' "$capture/host"; then
     fail "a host file was sent with an unfilled placeholder"
@@ -478,7 +482,7 @@ test_deploy() {
   # A release without the PDF renderer sends none of its files.
   assert_contains "$remote_command" "PREVIEW_CAPTURE_IMAGE_DIGEST='' RUNNER_IMAGE_DIGEST="
   assert_not_contains "$capture/rsync.log" "preview-capture"
-  assert_contains "$remote_command" "RUNNER_IMAGE_DIGEST=$digest_b AGENT_WORKSPACE_IMAGE_DIGEST='' EXECUTION_WORKSPACES=1 bash -c "
+  assert_contains "$remote_command" "RUNNER_IMAGE_DIGEST=$digest_b AGENT_WORKSPACE_IMAGE_DIGEST='' EXECUTION_WORKSPACES=1 RESTORE=0 bash -c "
   if grep -v '^[[:space:]]*#' "$kit_dir/lib/deploy.sh" | grep -E 'bash -s([[:space:]"]|$)' > /dev/null; then
     fail "deploy.sh must not feed the remote script to bash on stdin"
   fi
@@ -529,6 +533,12 @@ echo "backup-postgres.sh $* prefix=$BACKUP_PREFIX app=$APP_DIR env=$ENV_FILE" >>
 [[ "${HOST_BACKUP_FAILS:-0}" != "1" ]]
 SH
   cp "$app_dir/backup-postgres.sh" "$app_dir/restore-postgres.sh"
+  cat > "$app_dir/continuous-backup.sh" <<'SH'
+#!/usr/bin/env bash
+echo "continuous-backup.sh $* app=$APP_DIR env=$ENV_FILE" >> "$HOST_LOG"
+[[ "${HOST_RESTORE_FAILS:-0}" != "1" ]] || exit 1
+SH
+  grep '^rclone_image=' "$kit_dir/host/continuous-backup.sh" >> "$app_dir/continuous-backup.sh"
   cp "$kit_dir/host/check-upload.mjs" "$app_dir/"
   chmod +x "$bin"/* "$app_dir"/*.sh
   printf 'POSTGRES_DB=agent_chat\nPUBLIC_HOSTNAMES=a.example.test,b.example.test\nIMAGE_TAG=previous\n' \
@@ -575,7 +585,9 @@ test_remote_deploy() {
   local backup="backup-postgres.sh pre-deploy-$release prefix=pre-deploy app=$host/app env=$host/app.env"
   local previous=0 current step
   for step in \
+    "docker create --pull never rclone/rclone:" \
     "docker image prune --all --force" \
+    "docker rm rclone-holder" \
     "docker $profile pull" \
     "docker pull $fixture_repository-catalyst-runner-base:$release@$digest_b" \
     "docker $profile up -d --wait postgres" \
@@ -595,6 +607,7 @@ test_remote_deploy() {
   assert_not_contains "$log" "--profile preview-capture"
   assert_not_contains "$log" "preview-capture.compose.yml"
   assert_not_contains "$log" "docker rm --force"
+  assert_not_contains "$log" "continuous-backup.sh"
   assert_not_contains "$host/app.env" "PREVIEW_CAPTURE"
   if grep -E 'up -d [^-].*agent-run-worker' "$log" | grep -v -e '--no-recreate' > /dev/null; then
     fail "agent-run-worker was recreated instead of rolled"
@@ -662,6 +675,26 @@ test_remote_deploy() {
   assert_not_contains "$host/log" "workspace-command-worker"
 }
 
+# A rebuild on an empty host: Postgres must not start before the restore, because it would create
+# an empty database that the instance then runs on.
+test_restore_deploy() {
+  local capture="$scratch/restore-capture" host="$scratch/host-restore"
+  capture_fixture_deploy "$capture" --restore
+  run_remote_deploy "$capture" "$host" || { cat "$host/output" >&2; fail "restoring deploy failed"; }
+  local restore="continuous-backup.sh restore app=$host/app env=$host/app.env"
+  (( $(line_of "$host/log" " pull") < $(line_of "$host/log" "$restore") \
+    && $(line_of "$host/log" "$restore") < $(line_of "$host/log" "up -d --wait postgres") )) \
+    || fail "the restore did not run between the pull and the first start of Postgres"
+
+  host="$scratch/host-restore-fails"
+  if run_remote_deploy "$capture" "$host" HOST_RESTORE_FAILS=1; then
+    fail "remote deploy went on after a failed restore"
+  fi
+  assert_contains "$host/log" "continuous-backup.sh restore"
+  assert_not_contains "$host/log" "up -d"
+  assert_not_contains "$host/log" "run --rm -T migrate"
+}
+
 # The PDF renderer (PDF-1): a release that bakes the preview-capture image carries its overlay and
 # seccomp profile to the host, and the host env file turns it on.
 test_preview_capture_deploy() {
@@ -679,7 +712,7 @@ test_preview_capture_deploy() {
   assert_contains "$capture/rsync.log" " deploy@host.example.test $app_dir/deploy/preview-capture-seccomp.json "
   cmp -s "$kit_dir/docker/preview-capture-seccomp.json" \
     "$capture/host$app_dir/deploy/preview-capture-seccomp.json" || fail "the seccomp profile changed on its way"
-  [[ "$(wc -l < "$capture/rsync.log" | tr -d ' ')" == "9" ]] || fail "deploy sent unexpected renderer files"
+  [[ "$(wc -l < "$capture/rsync.log" | tr -d ' ')" == "14" ]] || fail "deploy sent unexpected renderer files"
 
   jq '.images["preview-capture"] = "ghcr.io/example/other-preview-capture@\(.images.api | split("@")[1])"' \
     "$capture/manifest.json" > "$capture/foreign.json"
@@ -1096,6 +1129,62 @@ ENV
   fi
 }
 
+# A setting that is missing or misspelt must stop the continuous backup: it once ran, and restored,
+# without a single file, or without the second storage, and called that in order.
+test_continuous_backup_settings() {
+  local host="$scratch/continuous-host" setting mode
+  local script="$scratch/deploy-capture/host/opt/vivd-catalyst/fixture/continuous-backup.sh"
+  mkdir -p "$host/bin" "$host/app"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "docker $*" >> "$HOST_LOG"' > "$host/bin/docker"
+  chmod +x "$host/bin/docker"
+  cat > "$host/complete.env" <<'ENV'
+POSTGRES_USER=catalyst
+POSTGRES_DB=agent_chat
+DOCUMENT_OBJECT_STORE_ENDPOINT=https://objects.example.test
+DOCUMENT_OBJECT_STORE_REGION=eu
+AWS_ACCESS_KEY_ID=key
+AWS_SECRET_ACCESS_KEY=secret
+CONTINUOUS_BACKUP_KEY=0123456789012345678901234567890123456789012345678901234567890123
+CONTINUOUS_BACKUP_ENDPOINT=https://backup.example.test
+CONTINUOUS_BACKUP_BUCKET=backup
+CONTINUOUS_BACKUP_REGION=eu
+CONTINUOUS_BACKUP_ACCESS_KEY_ID=key
+CONTINUOUS_BACKUP_SECRET_ACCESS_KEY=secret
+CONTINUOUS_BACKUP_COPY_ENDPOINT=https://copy.example.test
+CONTINUOUS_BACKUP_COPY_BUCKET=copy
+CONTINUOUS_BACKUP_COPY_REGION=eu
+CONTINUOUS_BACKUP_COPY_ACCESS_KEY_ID=key
+CONTINUOUS_BACKUP_COPY_SECRET_ACCESS_KEY=secret
+CONTINUOUS_BACKUP_FILES="documents=s3:files workspaces=/srv/objects"
+ENV
+  local run=(env "PATH=$host/bin:$PATH" "HOST_LOG=$host/log" "APP_DIR=$host/app" "ENV_FILE=$host/app.env")
+  for setting in $(cut -d= -f1 "$host/complete.env"); do
+    grep -v "^$setting=" "$host/complete.env" > "$host/app.env"
+    for mode in status restore; do
+      : > "$host/log"
+      expect_failure "${run[@]}" bash "$script" "$mode"
+      assert_contains "$scratch/failure-output" "$setting is not set"
+      [[ ! -s "$host/log" ]] || fail "$mode went on without $setting"
+    done
+  done
+  # Two places under one label would delete each other's files.
+  sed 's/ workspaces=/ documents=/' "$host/complete.env" > "$host/app.env"
+  expect_failure "${run[@]}" bash "$script" status
+  assert_contains "$scratch/failure-output" "is there twice"
+  sed 's/^CONTINUOUS_BACKUP_FILES=.*/CONTINUOUS_BACKUP_FILES=" "/' "$host/complete.env" > "$host/app.env"
+  expect_failure "${run[@]}" bash "$script" status
+  assert_contains "$scratch/failure-output" "names no place"
+  # Every setting of the second storage misspelt in the same way.
+  sed 's/_COPY_/_COPPY_/' "$host/complete.env" > "$host/app.env"
+  expect_failure "${run[@]}" bash "$script" status
+  assert_contains "$scratch/failure-output" "there is no setting CONTINUOUS_BACKUP_COPPY_ENDPOINT"
+  [[ ! -s "$host/log" ]] || fail "status went on with settings that cannot be right"
+  # No second storage at all is fine.
+  grep -v _COPY_ "$host/complete.env" > "$host/app.env"
+  expect_failure "${run[@]}" bash "$script" status
+  [[ -s "$host/log" ]] || fail "status wants a second storage: $(cat "$scratch/failure-output")"
+}
+
 # What "catalyst-deploy check" requires from the files a deployment repo owns.
 test_deployment_policy() {
   local root="$scratch/policy-fixture" deployment="$scratch/policy-fixture/deployment.fixture"
@@ -1313,7 +1402,7 @@ test_packed_layout() {
 test_shell_files() {
   local file
   local files=("$kit_dir/bin/catalyst-deploy" "$kit_dir"/lib/*.sh "$kit_dir"/host/*.sh
-    "$kit_dir"/tests/*.sh "$kit_dir"/tests/fakes/*)
+    "$kit_dir"/tests/*.sh "$kit_dir"/tests/continuous-backup/*.sh "$kit_dir"/tests/fakes/*)
   for file in "${files[@]}"; do
     bash -n "$file"
   done
@@ -1338,6 +1427,7 @@ test_release_manifest
 test_publish
 test_deploy
 test_remote_deploy
+test_restore_deploy
 test_preview_capture_deploy
 test_agent_workspace_deploy
 test_remote_deploy_without_jq
@@ -1347,6 +1437,7 @@ test_remote_upload_readiness
 test_remote_upload_progress
 test_upload_check
 test_host_backup_scripts
+test_continuous_backup_settings
 test_deployment_policy
 test_worker_isolation_guards
 test_digit_leading_instance
