@@ -348,7 +348,7 @@ function shownDescription(
     // The value stays out of the line: it is what must not be repeated.
     logger.warn(
       { provider: id, field },
-      "A config value of a provider is not shown on Instance > Infrastructure: it does not read as a bucket name or a bare host"
+      "A config value of a provider is not shown on All workspaces > Infrastructure: it does not read as a bucket name or a bare host"
     );
   }
   return { shown, withheld };

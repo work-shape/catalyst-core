@@ -3,7 +3,7 @@ title: Rights for one person or asset
 description: Give one person rights on one asset, and check what a person may do.
 ---
 
-Instance roles and the rights set on the Users page apply to the whole instance. The page **Instance > Access** is for everything narrower: one person, one kind of asset, one place. It is shown to users who hold `users.manage`, and opens on its first tab, **Rights**; **Check** follows. An instance that still has a Namespace from an earlier release shows a third tab, **Namespaces**, until NS-RETIRE removes them.
+Instance roles and the rights set on the Users page apply to the whole instance. The page **All workspaces > Access** is for everything narrower: one person, one kind of asset, one place. It is shown to users who hold `users.manage`, and opens on its first tab, **Rights**; **Check** follows. An instance that still has a Namespace from an earlier release shows a third tab, **Namespaces**, until NS-RETIRE removes them.
 
 Every agent and skill belongs to the instance or to the one Collaboration Workspace it was made in, a Personal or a Shared Workspace. A right in a Shared Workspace covers everything that workspace owns. A right on one asset covers that asset alone.
 
@@ -66,7 +66,7 @@ The tab gives a result only when it has everything it decides from: the person's
 
 ## Effective rights on the Users page
 
-A person's detail on **Instance > Users** shows **Effective rights**: every right the person holds, grouped by kind of asset with the administration last. Each line says where it applies, whether it holds, and where it comes from: a role by its name ("Rolle Buchhaltung"), a right given directly, or a workspace membership. A refused line names the deny that refuses it and, when the deny applies elsewhere, where. Assets are named by their title, with the technical name where an asset has none.
+A person's detail on **All workspaces > Users** shows **Effective rights**: every right the person holds, grouped by kind of asset with the administration last. Each line says where it applies, whether it holds, and where it comes from: a role by its name ("Rolle Buchhaltung"), a right given directly, or a workspace membership. A refused line names the deny that refuses it and, when the deny applies elsewhere, where. Assets are named by their title, with the technical name where an asset has none.
 
 A Knowledge Base or Connection made available to a workspace is usable only while the person works in that workspace. Such a line says **Holds only while working in:** and names those workspaces; a call from any other workspace, or from none, is refused it. A right given directly or by a role holds everywhere and needs no such note. An App available to everyone is not listed per person; **Check** answers for one App.
 
