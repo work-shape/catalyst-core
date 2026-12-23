@@ -292,7 +292,12 @@ describe("a run its person steered", () => {
     const steered: ProjectionPart[] = [
       called("call_plan_1", UPDATE_PLAN_TOOL_NAME, firstPlan),
       called("call_plan_2", UPDATE_PLAN_TOOL_NAME, lastPlan),
-      { type: "user_message", messageId: "msg_steer", text: "Leave out the third offer." },
+      {
+        type: "user_message",
+        messageId: "msg_steer",
+        text: "Leave out the third offer.",
+        createdAt: "2026-12-23T10:00:00.000Z"
+      },
       { type: "text", text: "I leave it out." }
     ];
     await show({ activeRun: run("running", steered) });
@@ -310,7 +315,12 @@ describe("a run its person steered", () => {
     const steered: ProjectionPart[] = [
       called("call_plan_1", UPDATE_PLAN_TOOL_NAME, firstPlan),
       called("call_plan_2", UPDATE_PLAN_TOOL_NAME, lastPlan),
-      { type: "user_message", messageId: "msg_steer", text: "Leave out the third offer." }
+      {
+        type: "user_message",
+        messageId: "msg_steer",
+        text: "Leave out the third offer.",
+        createdAt: "2026-12-23T10:00:00.000Z"
+      }
     ];
     await show({ activeRun: run("cancelled", steered) });
 
