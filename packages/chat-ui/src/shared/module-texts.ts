@@ -24,7 +24,8 @@ export const moduleTexts: Partial<
   workflows: { name: "modules.workflows", description: "modules.workflowsDescription" },
   dataStores: { name: "modules.dataStores", description: "modules.dataStoresDescription" },
   knowledge: { name: "modules.knowledge", description: "modules.knowledgeDescription" },
-  projects: { name: "modules.projects", description: "modules.projectsDescription" }
+  projects: { name: "modules.projects", description: "modules.projectsDescription" },
+  agentPlan: { name: "modules.agentPlan", description: "modules.agentPlanDescription" }
 };
 
 /** The name of a module as the interface says it, or the config name of one it does not know. */

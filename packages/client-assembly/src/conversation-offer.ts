@@ -1,6 +1,7 @@
 import {
   createScheduledStartTools,
   createGeneralFeedbackTool,
+  createUpdatePlanTool,
   EVERY_AGENT_TOOL_NAMES,
   createDataStoreDescriptionTool,
   createDataStoreUseTool,
@@ -1246,6 +1247,7 @@ export function createPlatformTools(
       createRunAgentTool(),
       createAskQuestionTool(),
       createGeneralFeedbackTool(),
+      createUpdatePlanTool(),
       createConversationRenameTool(platformAssets.calls),
       ...createHistoryTools(platformAssets.calls),
       ...createProjectConversationTools(platformAssets.calls),
