@@ -27,6 +27,7 @@ Derived from `INSTANCE`:
 | Env file on the VM      | `/etc/vivd-catalyst/<instance>/app.env`                |
 | Database backups        | `<instance>-<database>-<timestamp>[-<label>].tar`      |
 | Backup units            | `vivd-catalyst-<instance>-backup.service` and `.timer` |
+| Continuous backup units | the same with `-continuous-backup` and `-base-backup`  |
 
 `INSTANCE` is lowercase letters, digits and dashes, and may start with a digit (`123-example`): a
 directory, a Compose project, a container, a dump and a unit all take such a name. The kit
@@ -48,7 +49,7 @@ start `workspace-command-worker`.
 | `publish staging`                                | Runs `check --static`, then tags `staging-<date>-<n>` on `main`.                                                                        |
 | `publish production`                             | Tags `v<date>-<n>` on the commit of a staging release and starts its deploy. Refuses a release without a successful staging deployment. |
 | `manifest write\|check\|fetch\|staging-deployed` | Writes, validates and downloads release manifests (writes schema 2; reads schemas 1 and 2).                                             |
-| `deploy --host HOST --manifest FILE`             | Deploys the images of a manifest by digest.                                                                                             |
+| `deploy --host HOST --manifest FILE [--restore]` | Deploys the images of a manifest by digest. `--restore` rebuilds an empty host from the [continuous backup](#continuous-backup).        |
 
 The remote VM needs Bash 4.4+, Docker with Compose, sudo, rsync and Ubuntu base utilities.
 Node, jq and the AWS CLI run in containers or on the release machine, not on the VM.
@@ -301,6 +302,42 @@ roles' passwords with it, so a restored instance needs the key from the password
 - A `.sql.gz` key restores the platform database as before: into a scratch database, which a
   recovery then swaps in.
 
+## Continuous backup
+
+`host/continuous-backup.sh` backs up the Postgres server and the files of an instance all the time,
+beside the nightly dump and without changing it. A deploy only puts the script and its units on
+the host. Nothing runs until an operator runs `enable` there; how to set it up, watch it and
+restore is in the docs' operator runbook, Operated Instances, Continuous backup.
+
+- **Postgres:** [pgBackRest](https://pgbackrest.org) takes a daily base backup and ships each WAL
+  segment, at least one a minute while something is written. That is every database and every
+  role of the server, byte for byte. pgBackRest runs inside the Postgres container, because
+  Postgres hands it the segments: the image must have it, as `docker/postgres/` of the platform.
+- **Files:** [rclone](https://rclone.org/crypt/) copies each bucket and directory in
+  `CONTINUOUS_BACKUP_FILES` every two minutes. A file the instance deleted or replaced stays in the
+  storage for the retention. `workflow-runs/` is left out.
+- **Encryption:** both encrypt on the host with `CONTINUOUS_BACKUP_KEY`, file names included. The
+  storage sees ciphertext, sizes, times and the names of WAL segments.
+- **Two storages:** with `CONTINUOUS_BACKUP_COPY_*` set, everything goes to a second one as well,
+  independently: one that is down does not hold up the other.
+- **State:** `enable` writes Postgres's archive settings with `ALTER SYSTEM` and the pgBackRest config
+  into the data volume, below `continuous-backup/`, which the base backups leave out. A later
+  `docker compose up` therefore cannot turn the backup off by accident.
+- **A storage that stays away:** Postgres keeps up to 4 GiB of WAL and then drops it, because a full
+  disk would stop the instance. The check reports the gap until the next base backup closes it.
+
+`restore` refuses what would lose data without a word: a server that has a database, a key that does
+not fit, files that were never copied, and missing WAL, at which Postgres would stop and start as
+if nothing had come after it. It also compares where the recovery ended with the last segment in
+the storage. A restored server does not write to the backup until `enable --take-over`, because
+two servers writing to it would spoil it. It restores the latest state only: for an earlier point
+in time, or one deleted file, use pgBackRest or rclone by hand (deleted files are below
+`files/removed/<time>/`).
+
+`tests/continuous-backup/rehearse.sh IMAGE` proves all of this with invented data: it kills servers
+that run in containers with their own systemd and Docker, rebuilds them, and compares and times
+the result. The workflow "Postgres image" runs it.
+
 ## Still owned by the deployment repo
 
 `docker-compose.prod.yml`, `deploy/Caddyfile`, `deploy/docker-bake.hcl`, the GitHub workflows and
@@ -310,7 +347,7 @@ the Terraform roots.
 
 - `bin/catalyst-deploy`: dispatcher.
 - `lib/`: the commands. `load-deploy-env.sh` is sourced before Terraform runs.
-- `host/`: files for the VM. `backup-postgres.sh`, `restore-postgres.sh` and the units under
+- `host/`: files for the VM. `backup-postgres.sh`, `restore-postgres.sh`, `continuous-backup.sh` and the units under
   `systemd/` are templates; a deploy fills in the instance and puts the scripts in the app
   directory and the units in `deploy/systemd/` below it. `configure-zram.sh` is copied by hand.
 - `verify/`: Node checks of the Compose wiring of the workers, and their helpers.

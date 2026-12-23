@@ -1,0 +1,9 @@
+[Unit]
+Description=Copy @INSTANCE_TITLE@ files to the continuous backup and check it
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2h
+ExecStart=/opt/vivd-catalyst/@INSTANCE@/continuous-backup.sh run

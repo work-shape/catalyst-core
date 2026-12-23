@@ -444,11 +444,15 @@ test_deploy() {
   local app_dir=/opt/vivd-catalyst/fixture path
   for path in docker-compose.prod.yml deploy/Caddyfile backup-postgres.sh restore-postgres.sh \
     deploy/systemd/vivd-catalyst-fixture-backup.service \
-    deploy/systemd/vivd-catalyst-fixture-backup.timer check-upload.mjs
+    deploy/systemd/vivd-catalyst-fixture-backup.timer check-upload.mjs \
+    continuous-backup.sh deploy/systemd/vivd-catalyst-fixture-continuous-backup.service \
+    deploy/systemd/vivd-catalyst-fixture-continuous-backup.timer \
+    deploy/systemd/vivd-catalyst-fixture-base-backup.service \
+    deploy/systemd/vivd-catalyst-fixture-base-backup.timer
   do
     assert_contains "$capture/rsync.log" " deploy@host.example.test $app_dir/$path "
   done
-  [[ "$(wc -l < "$capture/rsync.log" | tr -d ' ')" == "7" ]] \
+  [[ "$(wc -l < "$capture/rsync.log" | tr -d ' ')" == "12" ]] \
     || fail "deploy sent files that are not part of a release"
   if grep -R -q '@INSTANCE' "$capture/host"; then
     fail "a host file was sent with an unfilled placeholder"
@@ -478,7 +482,7 @@ test_deploy() {
   # A release without the PDF renderer sends none of its files.
   assert_contains "$remote_command" "PREVIEW_CAPTURE_IMAGE_DIGEST='' RUNNER_IMAGE_DIGEST="
   assert_not_contains "$capture/rsync.log" "preview-capture"
-  assert_contains "$remote_command" "RUNNER_IMAGE_DIGEST=$digest_b AGENT_WORKSPACE_IMAGE_DIGEST='' EXECUTION_WORKSPACES=1 bash -c "
+  assert_contains "$remote_command" "RUNNER_IMAGE_DIGEST=$digest_b AGENT_WORKSPACE_IMAGE_DIGEST='' EXECUTION_WORKSPACES=1 RESTORE=0 bash -c "
   if grep -v '^[[:space:]]*#' "$kit_dir/lib/deploy.sh" | grep -E 'bash -s([[:space:]"]|$)' > /dev/null; then
     fail "deploy.sh must not feed the remote script to bash on stdin"
   fi
@@ -529,6 +533,11 @@ echo "backup-postgres.sh $* prefix=$BACKUP_PREFIX app=$APP_DIR env=$ENV_FILE" >>
 [[ "${HOST_BACKUP_FAILS:-0}" != "1" ]]
 SH
   cp "$app_dir/backup-postgres.sh" "$app_dir/restore-postgres.sh"
+  cat > "$app_dir/continuous-backup.sh" <<'SH'
+#!/usr/bin/env bash
+echo "continuous-backup.sh $* app=$APP_DIR env=$ENV_FILE" >> "$HOST_LOG"
+[[ "${HOST_RESTORE_FAILS:-0}" != "1" ]]
+SH
   cp "$kit_dir/host/check-upload.mjs" "$app_dir/"
   chmod +x "$bin"/* "$app_dir"/*.sh
   printf 'POSTGRES_DB=agent_chat\nPUBLIC_HOSTNAMES=a.example.test,b.example.test\nIMAGE_TAG=previous\n' \
@@ -595,6 +604,7 @@ test_remote_deploy() {
   assert_not_contains "$log" "--profile preview-capture"
   assert_not_contains "$log" "preview-capture.compose.yml"
   assert_not_contains "$log" "docker rm --force"
+  assert_not_contains "$log" "continuous-backup.sh"
   assert_not_contains "$host/app.env" "PREVIEW_CAPTURE"
   if grep -E 'up -d [^-].*agent-run-worker' "$log" | grep -v -e '--no-recreate' > /dev/null; then
     fail "agent-run-worker was recreated instead of rolled"
@@ -662,6 +672,26 @@ test_remote_deploy() {
   assert_not_contains "$host/log" "workspace-command-worker"
 }
 
+# A rebuild on an empty host: Postgres must not start before the restore, because it would create
+# an empty database that the instance then runs on.
+test_restore_deploy() {
+  local capture="$scratch/restore-capture" host="$scratch/host-restore"
+  capture_fixture_deploy "$capture" --restore
+  run_remote_deploy "$capture" "$host" || { cat "$host/output" >&2; fail "restoring deploy failed"; }
+  local restore="continuous-backup.sh restore app=$host/app env=$host/app.env"
+  (( $(line_of "$host/log" " pull") < $(line_of "$host/log" "$restore") \
+    && $(line_of "$host/log" "$restore") < $(line_of "$host/log" "up -d --wait postgres") )) \
+    || fail "the restore did not run between the pull and the first start of Postgres"
+
+  host="$scratch/host-restore-fails"
+  if run_remote_deploy "$capture" "$host" HOST_RESTORE_FAILS=1; then
+    fail "remote deploy went on after a failed restore"
+  fi
+  assert_contains "$host/log" "continuous-backup.sh restore"
+  assert_not_contains "$host/log" "up -d"
+  assert_not_contains "$host/log" "run --rm -T migrate"
+}
+
 # The PDF renderer (PDF-1): a release that bakes the preview-capture image carries its overlay and
 # seccomp profile to the host, and the host env file turns it on.
 test_preview_capture_deploy() {
@@ -679,7 +709,7 @@ test_preview_capture_deploy() {
   assert_contains "$capture/rsync.log" " deploy@host.example.test $app_dir/deploy/preview-capture-seccomp.json "
   cmp -s "$kit_dir/docker/preview-capture-seccomp.json" \
     "$capture/host$app_dir/deploy/preview-capture-seccomp.json" || fail "the seccomp profile changed on its way"
-  [[ "$(wc -l < "$capture/rsync.log" | tr -d ' ')" == "9" ]] || fail "deploy sent unexpected renderer files"
+  [[ "$(wc -l < "$capture/rsync.log" | tr -d ' ')" == "14" ]] || fail "deploy sent unexpected renderer files"
 
   jq '.images["preview-capture"] = "ghcr.io/example/other-preview-capture@\(.images.api | split("@")[1])"' \
     "$capture/manifest.json" > "$capture/foreign.json"
@@ -1313,7 +1343,7 @@ test_packed_layout() {
 test_shell_files() {
   local file
   local files=("$kit_dir/bin/catalyst-deploy" "$kit_dir"/lib/*.sh "$kit_dir"/host/*.sh
-    "$kit_dir"/tests/*.sh "$kit_dir"/tests/fakes/*)
+    "$kit_dir"/tests/*.sh "$kit_dir"/tests/continuous-backup/*.sh "$kit_dir"/tests/fakes/*)
   for file in "${files[@]}"; do
     bash -n "$file"
   done
@@ -1338,6 +1368,7 @@ test_release_manifest
 test_publish
 test_deploy
 test_remote_deploy
+test_restore_deploy
 test_preview_capture_deploy
 test_agent_workspace_deploy
 test_remote_deploy_without_jq

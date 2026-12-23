@@ -1,7 +1,8 @@
 set -euo pipefail
 
 cd "$REMOTE_APP_DIR"
-chmod +x "$REMOTE_APP_DIR/backup-postgres.sh" "$REMOTE_APP_DIR/restore-postgres.sh"
+chmod +x "$REMOTE_APP_DIR/backup-postgres.sh" "$REMOTE_APP_DIR/restore-postgres.sh" \
+  "$REMOTE_APP_DIR/continuous-backup.sh"
 
 # Compose reads the release from the environment; the same values are written to
 # the env file below so that later manual Compose commands see this release.
@@ -325,6 +326,12 @@ if [[ "$EXECUTION_WORKSPACES" == "1" ]]; then
   if [[ -n "$AGENT_WORKSPACE_IMAGE" ]]; then
     docker pull "$AGENT_WORKSPACE_IMAGE"
   fi
+fi
+# An empty host gets its database and files back before Postgres first starts here, which would
+# create an empty database.
+if [[ "${RESTORE:-0}" == 1 ]]; then
+  APP_DIR="$REMOTE_APP_DIR" ENV_FILE="$REMOTE_ENV_FILE" \
+    "$REMOTE_APP_DIR/continuous-backup.sh" restore < /dev/null
 fi
 compose up -d --wait postgres
 # Dump the database before migrations touch it. A failed backup aborts the deploy
