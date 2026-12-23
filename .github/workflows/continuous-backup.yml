@@ -1,0 +1,38 @@
+name: Continuous backup
+# Rehearses the deployment kit's continuous backup with the pinned Postgres image: servers are
+# killed and rebuilt from the storage, storages go away and come back. That takes about 30
+# minutes, so it is no gate of the image: "Postgres image" checks in seconds that the image can
+# archive and restore. It runs on dispatch, and on a push to main that changes the script, the
+# rehearsal or the pinned image.
+on:
+  push:
+    branches: [main]
+    paths:
+      - docker/postgres/pinned-image
+      - packages/deployment-kit/host/continuous-backup.sh
+      - packages/deployment-kit/tests/continuous-backup/**
+      - .github/workflows/continuous-backup.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rehearse:
+    if: github.repository == 'work-shape/catalyst-core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+      - name: Rehearse
+        run: |
+          image=$(grep -v '^#' docker/postgres/pinned-image | grep . | head -n 1)
+          bash packages/deployment-kit/tests/continuous-backup/rehearse.sh "$image"

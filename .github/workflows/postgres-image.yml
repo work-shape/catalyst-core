@@ -8,16 +8,13 @@ name: Postgres image
 # pinned image with docker/postgres/check-image.sh and is done. If not, it builds the image,
 # checks it, and fails with the line to pin. It also pushes the image for amd64 and arm64
 # first, so that line names an image the registry holds; commit it and the next run checks what
-# was pinned. The check includes a rehearsal of the continuous backup, in which servers are
-# killed and rebuilt from the storage. It runs on a push to main that touches these paths, or
-# on dispatch; pull requests and tags start nothing.
+# was pinned. It runs on a push to main that touches these paths, or on dispatch; pull requests
+# and tags start nothing.
 on:
   push:
     branches: [main]
     paths:
       - docker/postgres/**
-      - packages/deployment-kit/host/continuous-backup.sh
-      - packages/deployment-kit/tests/continuous-backup/**
       - .github/workflows/postgres-image.yml
   workflow_dispatch:
 permissions:
@@ -66,9 +63,7 @@ jobs:
         if: steps.pinned.outputs.current == 'true'
         env:
           IMAGE: ${{ steps.pinned.outputs.image }}
-        run: |
-          bash docker/postgres/check-image.sh "$IMAGE"
-          bash packages/deployment-kit/tests/continuous-backup/rehearse.sh "$IMAGE"
+        run: bash docker/postgres/check-image.sh "$IMAGE"
       # arm64 is built under emulation, for the demo Compose on an arm64 machine.
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
         if: steps.pinned.outputs.current != 'true'
@@ -83,7 +78,6 @@ jobs:
             --build-arg "DOCKERFILE_SHA256=$DOCKERFILE_SHA256" \
             --tag catalyst-postgres:under-test docker/postgres
           bash docker/postgres/check-image.sh catalyst-postgres:under-test
-          bash packages/deployment-kit/tests/continuous-backup/rehearse.sh catalyst-postgres:under-test
       - name: Push for amd64 and arm64
         id: push
         if: steps.pinned.outputs.current != 'true'

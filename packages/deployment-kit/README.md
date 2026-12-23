@@ -341,7 +341,7 @@ or one deleted file, use pgBackRest or rclone by hand (deleted files are below
 
 `tests/continuous-backup/rehearse.sh IMAGE` proves all of this with invented data: it kills servers
 that run in containers with their own systemd and Docker, rebuilds them, and compares and times
-the result. The workflow "Postgres image" runs it.
+the result, in about 30 minutes. The workflow "Continuous backup" runs it.
 
 ## Still owned by the deployment repo
 
