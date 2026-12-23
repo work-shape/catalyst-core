@@ -613,6 +613,23 @@ describe("app.save in a conversation", () => {
     expect((await stored("saved-on-open"))?.revision).toBe(revision + 1);
   });
 
+  it("holds the save on open to what the workspace that owns the App set for app.save", async () => {
+    expectStatus(await t.putApp(t.admin.id, "owned-elsewhere", appFiles("loaded")), 200);
+    const chat = await conversationOf(t.admin, "personal");
+    await calls.editApp(await contextOf(t.admin, chat, "app.edit"), { name: "owned-elsewhere" });
+    const scope = (await stored("owned-elsewhere"))?.scope;
+    if (scope?.kind !== "workspace") throw new Error("The App has no workspace");
+    const open = (marker: string) =>
+      changeAndOpen(chat, "apps/owned-elsewhere", marker, { saving: true });
+    try {
+      settings.push({ operation: "app.save", value: "deny", workspaceId: scope.workspaceId });
+      expect(await open("denied")).toMatchObject({ draft: { saved: false } });
+    } finally {
+      settings.splice(0);
+    }
+    expect(await open("nothing set")).toMatchObject({ draft: { saved: true } });
+  });
+
   // Fails without the checkout in `apps.get_from_page`: a folder `app.edit` loaded read as a
   // new preview, "not saved yet" with Save as app, until the agent's first save named the Page.
   it("names the App of a folder app.edit loaded before any save, and saves it as its draft", async () => {

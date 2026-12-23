@@ -1,5 +1,6 @@
 import { APP_ASSET_KIND } from "@work-shape/catalyst-api-contract";
 import {
+  APP_SAVE_TOOL_NAME,
   isAppError,
   type Conversation,
   type ConversationId,
@@ -221,10 +222,14 @@ export function appSaveCalls(
         kind: APP_ASSET_KIND,
         name: subject.name
       });
-      return centralFloor([APP_FROM_PAGE_OPERATIONS.draft, ASSET_WRITE_OPERATION], {
-        ...subject,
-        workspaceId: row?.scope.kind === "workspace" ? row.scope.workspaceId : workspaceId
-      });
+      const owner = row?.scope.kind === "workspace" ? row.scope.workspaceId : workspaceId;
+      return centralFloor(
+        [APP_FROM_PAGE_OPERATIONS.draft, ASSET_WRITE_OPERATION],
+        { ...subject, workspaceId: owner },
+        // An open saves the draft without calling app.save: what another workspace that owns
+        // the App set for that call holds there too.
+        owner === workspaceId ? [] : [APP_SAVE_TOOL_NAME]
+      );
     }
     return centralFloor([APP_FROM_PAGE_OPERATIONS.create, ASSET_WRITE_OPERATION], {
       kind: APP_ASSET_KIND,

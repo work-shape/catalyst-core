@@ -21,23 +21,28 @@ export function createPlatformAssetPolicy(
   /**
    * The strictest value an administrator set on any of `operations` for the asset at
    * `address`, read as the value that was set: a tool's own mode stands where no setting names
-   * the operation, since a draft save needs no confirmation by default.
+   * the operation, since a draft save needs no confirmation by default. For `byOwner` only
+   * what is narrowed to the workspace of `address` counts.
    */
   async function centralFloor(
     operations: readonly string[],
-    address: AssetAddress
+    address: AssetAddress,
+    byOwner: readonly string[] = []
   ): Promise<PolicyValue | undefined> {
     const policy = options.operationCalls?.deps.policy;
     if (!policy) return undefined;
     const centralSettings = await policy.centralSettings();
     const targets = workflow.policyTargets(address);
     let floor: PolicyValue | undefined;
-    for (const name of operations) {
+    const narrowed = centralSettings.filter(
+      ({ workspaceId }) => workspaceId !== undefined && workspaceId === address.workspaceId
+    );
+    for (const name of [...operations, ...byOwner]) {
       const asked = resolvePolicy({
         definition: { name, effect: "changing", defaultPolicy: "allow" },
         origin: { kind: "user" },
         instanceDefaults: policy.instanceDefaults,
-        centralSettings,
+        centralSettings: byOwner.includes(name) ? narrowed : centralSettings,
         targets,
         callerCanConfirm: true,
         canPause: true
