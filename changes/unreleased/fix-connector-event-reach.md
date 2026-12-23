@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-- **Workflows:** An API key or a technical account no longer publishes a Workflow that a Connection's event starts, and a revision one published earlier no longer starts from the event or hands its runs' data to another such Workflow. A person publishes it in Catalyst, as for a Workflow that calls a Connection kept from outside clients. A person's publish and start are unchanged.
+- **Workflows:** A Workflow that a Connection's event starts is now a person's to publish, as one that calls a Connection kept from outside clients: an API key or a technical account no longer publishes it, and a revision one published earlier no longer starts. Such a Workflow, however its run started, no longer starts a Workflow a key published either. Publish both in Catalyst.
