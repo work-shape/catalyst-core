@@ -887,27 +887,11 @@ describe("inbox item of an operation call", () => {
 
 describe("inbox items of further kinds", () => {
   // NL-10: a waiting Workflow step leads to its run and is approved or declined, never edited.
-  it("leads a workflow step to its run, with two answers until it is decided", () => {
-    const step = {
-      kind: "workflow_step",
-      summary: "Freigabe Mandantenmail",
-      origin: undefined,
-      requestedBy: { id: "sp_onboarding", displayLabel: "Mandantenaufnahme" },
-      canDecide: true,
-      preview: {
-        workspaceId: "cws_team",
-        workflow: { id: "onboarding", title: "Mandantenaufnahme" },
-        runId: "wfr_1",
-        step: { key: "check", title: "Vorcheck freigeben" },
-        instruction: "Prüfe den Vorcheck.",
-        inputs: [{ key: "rechtsform", value: "GmbH" }]
-      }
-    };
-    const markup = renderItem(step);
+  it("shows a workflow step what it is about, with two answers until it is decided", () => {
+    const markup = renderItem(workflowStep);
     expect(markup).toContain("GmbH");
-    expect(hrefs(markup)).toContain("/w/cws_team/workflows/onboarding/runs/wfr_1");
     expect(decisions(markup)).toEqual(["reject", "approve"]);
-    expect(renderItem({ ...step, status: "approved", canDecide: false })).not.toContain(
+    expect(renderItem({ ...workflowStep, status: "approved", canDecide: false })).not.toContain(
       "data-decision="
     );
   });
@@ -1132,6 +1116,22 @@ describe("inbox items of further kinds", () => {
 });
 
 // DAILY-WINS 4: an Inbox item leads to what it is about, for a reader who may open it there.
+const workflowStep = {
+  kind: "workflow_step",
+  summary: "Freigabe Mandantenmail",
+  origin: undefined,
+  requestedBy: { id: "sp_onboarding", displayLabel: "Mandantenaufnahme" },
+  canDecide: true,
+  preview: {
+    workspaceId: "cw_1",
+    workflow: { id: "onboarding", title: "Mandantenaufnahme" },
+    runId: "wfr_1",
+    step: { key: "check", title: "Vorcheck freigeben" },
+    instruction: "Prüfe den Vorcheck.",
+    inputs: [{ key: "rechtsform", value: "GmbH" }]
+  }
+};
+
 describe("inbox item places", () => {
   const workspaces = [
     { id: "cw_personal", kind: "personal" as const, name: "Personal", emoji: null },
@@ -1224,6 +1224,14 @@ describe("inbox item places", () => {
         })
       )
     ).toBeUndefined();
+  });
+
+  it("leads a workflow step to its run for who may read Workflows, and nobody else", () => {
+    const run = "/w/cw_1/workflows/onboarding/runs/wfr_1";
+    const reader = placesHost(workflowsContext(["workflow.read"]));
+    expect(hrefs(renderItem(workflowStep, { host: reader }))).toContain(run);
+    const decider = placesHost(workflowsContext([]));
+    expect(hrefs(renderItem(workflowStep, { host: decider }))).toEqual([]);
   });
 
   it("leads who may read the instance's Workflows to one the instance owns, in their own workspace", () => {
