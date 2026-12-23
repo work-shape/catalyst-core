@@ -9,9 +9,11 @@ import {
   type ModelCompletion,
   type ModelCompletionRequest,
   type ModelCompletionStreamEvent,
+  type ModelOutputFormat,
   type ModelTool,
   type ModelToolCall
 } from "./types";
+import { deterministicAnswer } from "./deterministic-answer";
 import { parseToolInput } from "./tool-input";
 
 // Fixed rules read text only: no reasoning, no native tool, no continuation, no image.
@@ -24,9 +26,11 @@ export const DETERMINISTIC_CAPABILITIES: ModelCapabilities = {
   imageInput: false,
   documentInput: false,
   toolCalls: true,
-  structuredOutput: false,
+  structuredOutput: true,
   streaming: true
 };
+
+type DeterministicRequest = ModelCompletionRequest & { output?: ModelOutputFormat };
 
 export class DeterministicModelProvider {
   readonly id: string;
@@ -35,7 +39,16 @@ export class DeterministicModelProvider {
     this.id = id;
   }
 
-  async complete(request: ModelCompletionRequest): Promise<ModelCompletion> {
+  async complete(request: DeterministicRequest): Promise<ModelCompletion> {
+    const completion = this.answer(request);
+    if (!request.output || completion.toolCalls.length > 0) return completion;
+    return {
+      ...completion,
+      text: JSON.stringify(deterministicAnswer(request.output.jsonSchema))
+    };
+  }
+
+  private answer(request: ModelCompletionRequest): ModelCompletion {
     // Only the calls of this turn: a conversation that ran a tool in an earlier turn can run
     // one again.
     const lastUserIndex = request.messages.findLastIndex((message) => message.role === "user");
@@ -115,7 +128,7 @@ export class DeterministicModelProvider {
   }
 
   async *stream(
-    request: ModelCompletionRequest,
+    request: DeterministicRequest,
     _context?: unknown
   ): AsyncIterable<ModelCompletionStreamEvent> {
     const completion = await this.complete(request);

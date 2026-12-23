@@ -20,7 +20,8 @@ export const deterministicModelProvider = defineProvider({
         providerId: entry.id,
         model: request.model,
         messages: request.messages,
-        tools: request.tools
+        tools: request.tools,
+        output: request.output
       });
       return {
         capabilities: () => DETERMINISTIC_CAPABILITIES,
