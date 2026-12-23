@@ -605,7 +605,13 @@ export async function workflowRunOfOrigin(
 type RunStarter = { kind: "run"; runId: WorkflowRunId } | Extract<WorkflowStarter, { kind: "app" }>;
 type StarterHistory = Pick<
   WorkflowRun,
-  "id" | "starterRunId" | "starterApp" | "parentRunId" | "operationRunId" | "continuation"
+  | "id"
+  | "starterRunId"
+  | "starterApp"
+  | "parentRunId"
+  | "operationRunId"
+  | "continuation"
+  | "rerunOf"
 >;
 
 function recordedStarter(run: StarterHistory): RunStarter | undefined {
@@ -653,6 +659,26 @@ async function resolveRunStarter(
     return { kind: "app", app: origin.appName, revisionId: origin.appRevisionId };
   const starter = await workflowRunOfOrigin(origin, deps);
   return starter === undefined ? undefined : { kind: "run", runId: starter };
+}
+
+/**
+ * Whose data a run may hold: what started it, and the run it re-runs, whose input and step
+ * outputs it took over. Only the first history of a continued run names the latter.
+ */
+async function runDataSources(run: StarterHistory, deps: StartReachDeps): Promise<RunStarter[]> {
+  const starter = await resolveRunStarter(run, deps);
+  const first = run.continuation?.rootRunId;
+  const history =
+    first === undefined || first === run.id
+      ? run
+      : await deps.stores.workflowRuns.readRun({
+          clientInstanceId: deps.clientInstanceId,
+          id: first
+        });
+  return [
+    ...(starter ? [starter] : []),
+    ...(history?.rerunOf ? [{ kind: "run" as const, runId: history.rerunOf.runId }] : [])
+  ];
 }
 
 /** Carry the resolved starter forward. A child already carries its parent separately. */
@@ -715,9 +741,10 @@ const publishedByCredential = (
  * - `person`: a person by hand or an agent in their chat.
  * - `schedule`: nobody present: a schedule's due time, an event or a webhook.
  *
- * `test` waives only the started revision's own reach, never its caller's.
+ * `test` waives only the started revision's own reach, never its caller's. `rerunOf` is the run
+ * a re-run takes its input and step outputs from, whoever asks for the re-run.
  */
-export type WorkflowStarter =
+export type WorkflowStarter = (
   | { kind: "outside"; runId?: string }
   | { kind: "run"; runId: string; child?: boolean; test?: boolean }
   | {
@@ -726,7 +753,8 @@ export type WorkflowStarter =
     }
   | { kind: "app"; app?: string; revisionId: string; test?: boolean; outside?: boolean }
   | { kind: "person"; test?: boolean }
-  | { kind: "schedule" };
+  | { kind: "schedule" }
+) & { rerunOf?: string };
 
 /**
  * The start gate (WF-OUT): the refusal of a start of the revision by this starter, or nothing
@@ -745,7 +773,9 @@ export type WorkflowStarter =
  *    App revision that started it or any run above it must also be open. Each history
  *    keeps that revision even after age or conversation cleanup deletes the Operation Run.
  *    A Page without an App name counts as closed. The started Workflow's own reach must
- *    be open except in a test. The reach of a credential's revision and of the runs that start
+ *    be open except in a test. A re-run hands on the data of the run it re-runs, so that run and
+ *    what started it are asked like a starter; a test's re-run waives the own reach
+ *    of the tests it re-runs as they did. The reach of a credential's revision and of the runs that start
  *    it includes the Connections whose events start them; an outside client's start reads none.
  *
  * A run or a definition that cannot be read counts as closed: the rule never guesses open. A
@@ -771,15 +801,16 @@ export async function admitWorkflowStart(
 
   // Whether the started run answers an outside client, and who hands it its data.
   let outside = false;
-  let caller: Extract<WorkflowStarter, { kind: "run" | "app" }> | undefined;
+  const callers: ({ kind: "run"; runId: string } | Extract<WorkflowStarter, { kind: "app" }>)[] =
+    [];
   switch (starter.kind) {
     case "outside":
       if (!startsFromOutside(manifest)) return workflowNotOutsideRefusal(manifest.id);
       outside = true;
-      if (starter.runId !== undefined) caller = { kind: "run", runId: starter.runId };
+      if (starter.runId !== undefined) callers.push({ kind: "run", runId: starter.runId });
       break;
     case "run": {
-      caller = starter;
+      callers.push({ kind: "run", runId: starter.runId });
       if (starter.child !== true) break;
       const parent = await deps.stores.workflowRuns.readRun({
         clientInstanceId,
@@ -793,11 +824,11 @@ export async function admitWorkflowStart(
       outside = await answersOutside(run);
       if (outside && run.rootRunId === run.id && !startsFromOutside(manifest))
         return workflowNotOutsideRefusal(manifest.id);
-      caller = await resolveRunStarter(run, deps);
+      callers.push(...(await runDataSources(run, deps)));
       break;
     }
     case "app":
-      caller = starter;
+      callers.push(starter);
       outside = starter.outside === true;
       if (outside && !startsFromOutside(manifest)) return workflowNotOutsideRefusal(manifest.id);
       break;
@@ -808,48 +839,66 @@ export async function admitWorkflowStart(
   if (outside && (await closedReach(manifest, false))) return workflowOutsideRefusal(manifest.id);
 
   if (!(await publishedByCredential(deps, revision))) return undefined;
+  const test = "test" in starter && starter.test === true;
+  const { rerunOf } = starter;
+  if (rerunOf !== undefined) callers.push({ kind: "run", runId: rerunOf });
+  const handsOn = rerunOf === undefined ? "starter" : "rerun";
+  // The tests a test re-runs, one after the other: their own reach is waived as it was then.
+  const retested = new Set(test && rerunOf !== undefined ? [rerunOf] : []);
   const seen = new Set<string>();
-  while (caller?.kind === "run" && !seen.has(caller.runId)) {
+  for (let caller = callers.shift(); caller; caller = callers.shift()) {
+    if (caller.kind === "app") {
+      const direct = caller === starter;
+      const closed = direct ? "app" : handsOn;
+      if (!caller.app || !caller.revisionId) return credentialReachRefusal(manifest.id, closed);
+      const reach = await deps.appReach?.({
+        clientInstanceId,
+        configAssets,
+        name: caller.app,
+        revisionId: caller.revisionId
+      });
+      if (!reach) return credentialReachRefusal(manifest.id, closed);
+      // For a direct start, leave this child to the own-reach check below, waived in a test.
+      const children = direct
+        ? [...reach.children].filter((child) => child !== manifest.id)
+        : reach.children;
+      if (await appReachClosed({ ...reach, children }, reader))
+        return credentialReachRefusal(manifest.id, closed);
+      continue;
+    }
     const { runId } = caller;
+    if (seen.has(runId)) continue;
     seen.add(runId);
     const run = await deps.stores.workflowRuns.readRun({ clientInstanceId, id: runId });
     const definition = run && (await runDefinition(run, deps));
     // Asked of the runs' own definitions now, so a parent a person publishes later does not
     // open it either.
-    if (!run || !definition || (await closedReach(definition)))
-      return credentialReachRefusal(manifest.id, "starter");
-    caller = await resolveRunStarter(run, deps);
+    if (!run || !definition || (!retested.has(runId) && (await closedReach(definition))))
+      return credentialReachRefusal(manifest.id, handsOn);
+    if (retested.has(runId) && run.rerunOf) retested.add(run.rerunOf.runId);
+    callers.push(...(await runDataSources(run, deps)));
   }
-  if (caller?.kind === "app") {
-    const direct = starter.kind === "app";
-    const closed = direct ? "app" : "starter";
-    if (!caller.app || !caller.revisionId) return credentialReachRefusal(manifest.id, closed);
-    const reach = await deps.appReach?.({
-      clientInstanceId,
-      configAssets,
-      name: caller.app,
-      revisionId: caller.revisionId
-    });
-    if (!reach) return credentialReachRefusal(manifest.id, closed);
-    // For a direct start, leave this child to the own-reach check below, waived in a test.
-    const children = direct
-      ? [...reach.children].filter((child) => child !== manifest.id)
-      : reach.children;
-    if (await appReachClosed({ ...reach, children }, reader))
-      return credentialReachRefusal(manifest.id, closed);
-  }
-  const test = "test" in starter && starter.test === true;
   if (!test && (await closedReach(manifest))) return credentialReachRefusal(manifest.id, "own");
   return undefined;
 }
 
-/** The refusal of a start of a credential's revision: by its own reach or its starter's. */
-function credentialReachRefusal(workflow: string, closed: "own" | "starter" | "app"): AppError {
+/**
+ * The refusal of a start of a credential's revision: by its own reach, by that of the App or the
+ * run that starts it, or by that of the run it re-runs.
+ */
+function credentialReachRefusal(
+  workflow: string,
+  closed: "own" | "starter" | "app" | "rerun"
+): AppError {
+  const why = {
+    own: "it now reads data that is not exposed to outside clients, so it is not started: a person signed in to Catalyst publishes it again in Catalyst",
+    starter: `the Workflow that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
+    app: `the App that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
+    rerun: `the run may hold data that is not exposed to outside clients, so it is not re-run: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`
+  }[closed];
   return new AppError(
     "CONFLICT",
-    closed === "own"
-      ? `The Workflow '${workflow}' was published with an API key or a technical account, and it now reads data that is not exposed to outside clients, so it is not started: a person signed in to Catalyst publishes it again in Catalyst`
-      : `The Workflow '${workflow}' was published with an API key or a technical account, and the ${closed === "app" ? "App" : "Workflow"} that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
+    `The Workflow '${workflow}' was published with an API key or a technical account, and ${why}`,
     { reason: WORKFLOW_REACH_PERSON_ONLY, workflow },
     { exposeMessage: true }
   );
