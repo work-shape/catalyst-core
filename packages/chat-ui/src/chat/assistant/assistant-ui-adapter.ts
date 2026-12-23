@@ -49,7 +49,6 @@ import {
 import type {
   AssistantUiActiveRun,
   AssistantUiApprovalDecision,
-  AssistantUiMessageCustomMetadata,
   AssistantUiMessageMetadata
 } from "./assistant-ui-types";
 import {
