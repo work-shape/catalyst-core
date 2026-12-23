@@ -712,6 +712,10 @@ async function openRepository(
   state: RepositoryFolderState | undefined,
   kind: RepositoryKind
 ): Promise<Target> {
+  // An unset shell variable: read as "no workspace", it would address the whole instance.
+  if (values.workspace?.trim() === "") {
+    throw new RepositoryUsageError("--workspace is empty. Name the workspace by its id.");
+  }
   const manifest = await readManifestIfPresent(resolveWorkingDir(options));
   const instance = await resolveInstance(manifest, {
     ...options,
