@@ -10,6 +10,7 @@ import {
   HISTORY_CUT_POINTER,
   RECALL_TOOLS,
   SUBJECT_TOOL_PREFIX,
+  UPDATE_PLAN_TOOL_NAME,
   WORKSPACE_OPEN_TOOL_NAME,
   asUserId,
   callerPresence,
@@ -76,8 +77,15 @@ import { withToolResultRead } from "./tool-result-read";
 import type { LocalAgentRuntimeOptions } from "./run-events";
 
 const DEFAULT_MAX_STEPS = 64;
-/** Tools that need the person of the turn: no subagent and no Workflow step is offered them. */
-const PERSON_TOOL_NAMES: readonly string[] = [ASK_QUESTION_TOOL_NAME, DATA_STORE_USE_TOOL_NAME];
+/**
+ * Tools that need the person of the turn: no subagent and no Workflow step is offered them. The
+ * plan is among them: it belongs to the agent the person talks to.
+ */
+const PERSON_TOOL_NAMES: readonly string[] = [
+  ASK_QUESTION_TOOL_NAME,
+  DATA_STORE_USE_TOOL_NAME,
+  UPDATE_PLAN_TOOL_NAME
+];
 
 type ConversationOffer = Awaited<ReturnType<ConversationOfferSource["offerOf"]>>;
 

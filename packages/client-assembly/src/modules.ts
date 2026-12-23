@@ -8,6 +8,7 @@ import type {
   ModuleAssemblyParts,
   StartedModules
 } from "./module-assembly";
+import { agentPlanModule } from "./platform-modules/agent-plan";
 import { agentWorkspacesModule } from "./platform-modules/agent-workspaces";
 import { appsModule } from "./platform-modules/apps";
 import { assetManagementModule } from "./platform-modules/asset-management";
@@ -52,7 +53,8 @@ export const platformModules = [
   feedbackModule,
   workshaperModule,
   projectsModule,
-  agentWorkspacesModule
+  agentWorkspacesModule,
+  agentPlanModule
 ];
 
 /**

@@ -43,7 +43,8 @@ const bars: Record<StepTone, string> = {
   info: "bg-info",
   success: "bg-success",
   warning: "bg-warning",
-  danger: "bg-destructive"
+  danger: "bg-destructive",
+  accent: "bg-primary"
 };
 
 /**

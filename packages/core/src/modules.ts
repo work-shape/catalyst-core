@@ -22,7 +22,8 @@ export const MODULE_NAMES = [
   "guardrails",
   "outsideForms",
   "projects",
-  "agentWorkspaces"
+  "agentWorkspaces",
+  "agentPlan"
 ] as const;
 
 type ProductModuleName = (typeof MODULE_NAMES)[number];

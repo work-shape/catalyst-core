@@ -1,3 +1,7 @@
+export {
+  planRows,
+  type ShownPlanStepState
+} from "../../../packages/chat-ui/src/chat/plan/plan-model";
 export { agentChangeLines } from "../../../packages/chat-ui/src/chat/assistant/agent-change-line";
 export { AssistantActivityStatus } from "../../../packages/chat-ui/src/chat/assistant/assistant-activity-status";
 export { AssistantComposer } from "../../../packages/chat-ui/src/chat/assistant/assistant-composer";

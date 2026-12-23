@@ -3,6 +3,7 @@ import {
   ASK_QUESTION_TOOL_NAME,
   DATA_STORE_USE_TOOL_NAME,
   isJsonObject,
+  UPDATE_PLAN_TOOL_NAME,
   unknownToJsonValue,
   type JsonObject,
   type MessageCitation,
@@ -32,7 +33,12 @@ import {
   readCompatibleUserAttachmentRefs,
   type PersistedToolResult
 } from "./assistant-message-compat";
-import type { AssistantUiActiveRun, AssistantUiMessageMetadata } from "./assistant-ui-types";
+import type {
+  AssistantUiActiveRun,
+  AssistantUiMessageCustomMetadata,
+  AssistantUiMessageMetadata,
+  RunEnd
+} from "./assistant-ui-types";
 import { shownPrivatePart, withPrivatePartShown, type PrivatePartsView } from "./private-part-view";
 import { toolAnswer } from "../conversation/subject-run";
 import { readAskedQuestion } from "../questions/question";
@@ -148,6 +154,109 @@ export function splitProjectionAtSteers(projection: AgentRunProjection): Project
   return segments;
 }
 
+/** How a run ended without finishing, from its status. */
+export function runEndOf(status: string | undefined): RunEnd | undefined {
+  return status === "cancelled" || status === "failed" ? status : undefined;
+}
+
+/**
+ * A run cut into pieces shows one plan (module `agentPlan`). Each of its answers is marked with
+ * the run and with the plan stated before it; which of them draws the plan is decided once the
+ * thread knows which pieces it shows (`withPlanDrawnOnce`). `pieces` are the answers of one run
+ * in order; the messages steered between them pass through.
+ */
+export function withOnePlan<Piece extends { message: UIMessage }>(
+  pieces: Piece[],
+  run: { id: string; end?: RunEnd | undefined }
+): Piece[] {
+  const answers = pieces.filter((piece) => piece.message.role === "assistant");
+  if (
+    answers.length < 2 ||
+    !answers.some((piece) => statedPlanInputs(piece.message.parts).length > 0)
+  ) {
+    return pieces;
+  }
+  const before: unknown[] = [];
+  return pieces.map((piece) => {
+    if (piece.message.role !== "assistant") return piece;
+    const planPiece = planPieceOf(run, before);
+    before.push(...statedPlanInputs(piece.message.parts));
+    return { ...piece, message: withCustomMetadata(piece.message, { planPiece }) };
+  });
+}
+
+export function planPieceOf(
+  run: { id: string; end?: RunEnd | undefined },
+  before: readonly unknown[]
+): NonNullable<AssistantUiMessageCustomMetadata["planPiece"]> {
+  return {
+    run: run.id,
+    ...(before.length > 0 ? { before: { first: before[0], last: before.at(-1) } } : {}),
+    ...(run.end ? { end: run.end } : {})
+  };
+}
+
+/**
+ * The plan of a run in pieces is drawn by the last of its pieces the thread shows: the last
+ * piece may never be shown, as after a steer and a stop before anything new arrived, or where
+ * the run went on in a private part the viewer does not read. That piece also says how the run
+ * ended.
+ */
+export function withPlanDrawnOnce(messages: UIMessage[]): UIMessage[] {
+  const pieceOf = (message: UIMessage) =>
+    message.role === "assistant" ? customOf(message)?.planPiece : undefined;
+  const drawnBy = new Map<string, number>();
+  messages.forEach((message, index) => {
+    const piece = pieceOf(message);
+    if (piece) drawnBy.set(piece.run, index);
+  });
+  if (drawnBy.size === 0) return messages;
+  return messages.map((message, index) => {
+    const piece = pieceOf(message);
+    if (!piece) return message;
+    return withCustomMetadata(
+      message,
+      drawnBy.get(piece.run) === index
+        ? { ...(piece.end && !customOf(message)?.runEnd ? { runEnd: piece.end } : {}) }
+        : { planElsewhere: true }
+    );
+  });
+}
+
+function customOf(message: UIMessage): AssistantUiMessageCustomMetadata | undefined {
+  const metadata: unknown = message.metadata;
+  const custom: unknown =
+    typeof metadata === "object" && metadata !== null ? Reflect.get(metadata, "custom") : undefined;
+  return typeof custom === "object" && custom !== null ? custom : undefined;
+}
+
+/** The inputs of the plans the parts state, without the calls the tool refused. */
+export function statedPlanInputs(parts: UIMessage["parts"]): unknown[] {
+  return parts.flatMap((part) =>
+    part.type === "dynamic-tool" &&
+    part.toolName === UPDATE_PLAN_TOOL_NAME &&
+    part.state !== "output-error"
+      ? [part.input]
+      : []
+  );
+}
+
+function withCustomMetadata(
+  message: UIMessage,
+  custom: AssistantUiMessageCustomMetadata
+): UIMessage {
+  const metadata: unknown = message.metadata;
+  const held: unknown =
+    typeof metadata === "object" && metadata !== null ? Reflect.get(metadata, "custom") : undefined;
+  return {
+    ...message,
+    metadata: {
+      ...(typeof metadata === "object" && metadata !== null ? metadata : {}),
+      custom: { ...(typeof held === "object" && held !== null ? held : {}), ...custom }
+    }
+  };
+}
+
 /** The steered message as the thread shows it, between the answers of its run. */
 export function toSteeredUiMessage(segment: { messageId: string; text: string }): UIMessage {
   return {
@@ -168,18 +277,21 @@ export function toActiveRunUiMessages(
   const segments = splitProjectionAtSteers(activeRun.projection);
   const partId = activeRun.projection.privatePart?.id;
   return withPrivatePartShown(
-    segments.map((segment, index) => {
-      if (segment.kind === "steer") return { message: toSteeredUiMessage(segment) };
-      const message: UIMessage =
-        index === segments.length - 1
-          ? toActiveRunUiMessage(activeRun, segment.projection)
-          : {
-              id: `${activeRun.run.id}:${index}`,
-              role: "assistant",
-              parts: toProjectionUiMessageParts(segment.projection, activeRun)
-            };
-      return { message, inPrivatePart: segment.inPrivatePart === true };
-    }),
+    withOnePlan(
+      segments.map((segment, index) => {
+        if (segment.kind === "steer") return { message: toSteeredUiMessage(segment) };
+        const message: UIMessage =
+          index === segments.length - 1
+            ? toActiveRunUiMessage(activeRun, segment.projection)
+            : {
+                id: `${activeRun.run.id}:${index}`,
+                role: "assistant",
+                parts: toProjectionUiMessageParts(segment.projection, activeRun)
+              };
+        return { message, inPrivatePart: segment.inPrivatePart === true };
+      }),
+      { id: activeRun.run.id, end: runEndOf(activeRun.projection.status) }
+    ),
     partId === undefined ? undefined : shownPrivatePart(privateParts, partId, { live: true })
   );
 }
@@ -219,7 +331,10 @@ function toActiveRunUiMessage(
     metadata: {
       custom: {
         source: "active-run",
-        ...(activeRun.projection.status === "completed" ? { activeRunCompleted: true } : {})
+        ...(activeRun.projection.status === "completed" ? { activeRunCompleted: true } : {}),
+        ...(runEndOf(activeRun.projection.status)
+          ? { runEnd: runEndOf(activeRun.projection.status) }
+          : {})
       }
     } satisfies AssistantUiMessageMetadata,
     parts

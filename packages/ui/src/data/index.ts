@@ -40,6 +40,7 @@ export {
   Steps,
   type StepProps,
   type StepsProps,
+  type StepsSize,
   type StepState,
   type StepTone
 } from "./steps";

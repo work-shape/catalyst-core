@@ -8,6 +8,7 @@ import {
 import { ArrowDown, CircleAlert, Info, Lock } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import type { DraftAttachment, SafeConfig } from "@work-shape/catalyst-api-client";
+import { UPDATE_PLAN_TOOL_NAME } from "@work-shape/catalyst-core";
 import {
   Banner,
   Button,
@@ -29,6 +30,7 @@ import { AssistantActivityStatus } from "./assistant-activity-status";
 import { RetentionNotice } from "../conversation/retention-notice";
 import { AssistantComposer, type LocalUploadingAttachment } from "./assistant-composer";
 import { ThreadMessage } from "./assistant-message";
+import { isPlanCall } from "../plan/plan-model";
 import { focusComposerAtEnd } from "./composer-focus-request";
 import { MessageTryRunLine } from "../dock/try-run-lines";
 import { DayMarkersProvider, MessageDayMarker } from "./message-day-marker";
@@ -231,6 +233,7 @@ export function AssistantThread({
     [agents, startAgentNames]
   );
   const platformReport = platformReportSetup(config, conversationId, useEmbeddedSession());
+  const plans = config?.modules.agentPlan?.enabled === true;
   const agent = getSelectedAgent(config, selectedAgentName);
   const initialPrompts = agent?.initialPrompts ?? [];
   // A conversation names what a tool call touched from the agents the person is offered,
@@ -355,6 +358,7 @@ export function AssistantThread({
                                   activeRunId={activeRunId}
                                   feedback={messageFeedbackSetup(config, conversationId)}
                                   platformReport={platformReport}
+                                  plans={plans}
                                 />
                               </>
                             )}
@@ -370,6 +374,7 @@ export function AssistantThread({
                   conversationRunning={conversationRunning}
                   optimisticPending={optimisticPending}
                   preparingToolName={preparingToolName}
+                  plans={plans}
                 />
               </div>
             ) : null}
@@ -840,19 +845,30 @@ function RunActivityRow({
   conversationId,
   conversationRunning,
   optimisticPending,
-  preparingToolName
+  preparingToolName,
+  plans
 }: {
   activeRunId?: string;
   conversationId?: string;
   conversationRunning?: boolean;
   optimisticPending?: boolean;
   preparingToolName?: string;
+  /** Where the module `agentPlan` is on: the row never names the plan tool. */
+  plans: boolean;
 }) {
   const threadRunning = useAuiState((state) => state.thread.isRunning);
-  const lastAssistantParts = useAuiState((state) => {
+  const lastAssistantMessageParts = useAuiState((state) => {
     const lastMessage = state.thread.messages.at(-1);
     return lastMessage?.role === "assistant" ? lastMessage.parts : undefined;
   });
+  // A plan call is no work the row names: the plan itself shows what it changed.
+  const lastAssistantParts = useMemo(
+    () =>
+      plans
+        ? lastAssistantMessageParts?.filter((part) => !isPlanCall(part))
+        : lastAssistantMessageParts,
+    [lastAssistantMessageParts, plans]
+  );
   const activity = useMemo(() => findRunActivity(lastAssistantParts), [lastAssistantParts]);
   const waitedSubagents = useMemo(
     () => findWaitedSubagents(lastAssistantParts),
@@ -874,7 +890,9 @@ function RunActivityRow({
     >
       <AssistantActivityStatus
         activity={activity}
-        preparingToolName={preparingToolName}
+        preparingToolName={
+          plans && preparingToolName === UPDATE_PLAN_TOOL_NAME ? undefined : preparingToolName
+        }
         variationSeed={activeRunId}
         waitingSubagents={waitingSubagents}
       />
