@@ -18,7 +18,7 @@ import {
   type PlatformStores,
   type WorkflowManifest,
   type WorkflowRun,
-  type WorkflowRunId,
+  type WorkflowRunId
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
 import { indexWorkflowSteps, parseWorkflowManifest } from "./definition";
