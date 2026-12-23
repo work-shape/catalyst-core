@@ -124,8 +124,8 @@ export const assistant = defineTranslations({
     waitingForDecision: "Waiting for a decision…",
     waitingForSubagent: "Waiting for a subagent…",
     waitingForSubagents: "Waiting for {count} subagents…",
-    toolCallCount: "{count} steps",
-    toolCallCountSingular: "1 step",
+    toolCallCount: "{count} actions",
+    toolCallCountSingular: "1 action",
     workHistory: "Work history",
     workspaceNoAgents:
       "No agent is available in this workspace yet. An administrator can make one available here."
@@ -255,8 +255,8 @@ export const assistant = defineTranslations({
     waitingForDecision: "Ich warte auf eine Entscheidung…",
     waitingForSubagent: "Ich warte auf einen Subagenten…",
     waitingForSubagents: "Ich warte auf {count} Subagenten…",
-    toolCallCount: "{count} Schritte",
-    toolCallCountSingular: "1 Schritt",
+    toolCallCount: "{count} Aktionen",
+    toolCallCountSingular: "1 Aktion",
     workHistory: "Arbeitsverlauf",
     workspaceNoAgents:
       "In diesem Arbeitsbereich ist noch kein Agent verfügbar. Ein Administrator kann hier einen freigeben."
