@@ -71,7 +71,16 @@ export function createUpdatePlanTool(): AnyToolDefinition {
     inputSchema,
     outputSchema,
     execute(input) {
-      return toolSuccess({ steps: input.steps.length });
+      // The audit record says that a plan was stated and how long it is, never its texts.
+      return toolSuccess(
+        { steps: input.steps.length },
+        {
+          auditSummary: {
+            action: UPDATE_PLAN_TOOL_NAME,
+            metadata: { steps: input.steps.length }
+          }
+        }
+      );
     }
   });
 }
