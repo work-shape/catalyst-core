@@ -262,7 +262,7 @@ function RunNotices({
 }: {
   run: WorkflowRunView;
   now: Date;
-  /** The decision a waiting run waits for: whose, and since when. */
+  /** The decision a step of the run waits for: whose, and since when. */
   awaited: WorkflowApprovalWaitView | undefined;
   silentFor: number | undefined;
   showFailure: boolean;
@@ -287,13 +287,14 @@ function RunNotices({
         t("workflows.run.stoppingLine")
       : run.status === "queued"
         ? t("workflows.run.queuedLine")
-        : run.status === "waiting"
-          ? awaited === undefined
+        : awaited !== undefined && !run.ended
+          ? // The step waits; the run itself is `running` meanwhile.
+            `${waitingWords(awaited, now, { t, locale })}. ${t("workflows.approval.where")}`
+          : run.status === "waiting"
             ? t("workflows.run.waitingLine")
-            : `${waitingWords(awaited, now, { t, locale })}. ${t("workflows.approval.where")}`
-          : run.status === "cancelled" && run.finishedAt !== undefined
-            ? t("workflows.run.cancelledLine", { time: formatTime(run.finishedAt, locale) })
-            : undefined;
+            : run.status === "cancelled" && run.finishedAt !== undefined
+              ? t("workflows.run.cancelledLine", { time: formatTime(run.finishedAt, locale) })
+              : undefined;
   if (
     silentFor === undefined &&
     line === undefined &&

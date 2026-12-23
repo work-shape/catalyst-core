@@ -100,6 +100,7 @@ import {
   workflowRerunOf,
   workflowRerunRefusal,
   workflowRerunSteps,
+  type CalledWorkflowSteps,
   type WorkflowRerunStep
 } from "./rerun";
 
@@ -956,8 +957,9 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
   );
 
   /**
-   * The run a re-run re-runs and the revision the re-run runs on: the published one for a live
-   * run, the draft handed in for a test run. Nothing where no run has the id.
+   * The run a re-run re-runs, the revision the re-run runs on (the published one for a live
+   * run, the draft handed in for a test run) and what each step of it says of a re-run. Nothing
+   * where no run has the id.
    */
   async function rerunTarget(runId: string, draft: WorkflowDefinitionRevision | undefined) {
     const original = await stores.workflowRuns.readRun({ clientInstanceId, id: runId });
@@ -965,8 +967,32 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     const revision = original.mode === "test" ? draft : await definitions.read(original.workflow);
     // A live App's Workflow that was unpublished since is named with the reason (DP-0).
     if (!revision) throw appWorkflowRefusalError("workflow_unavailable", original.workflow);
-    return { original, revision };
+    const steps = await workflowRerunSteps(
+      { clientInstanceId, stores, called: calledSteps(original.mode) },
+      original,
+      revision.manifest
+    );
+    return { original, revision, steps };
   }
+
+  /** The steps of a Workflow a run of this mode calls: a test run may call the draft (DP-4). */
+  const calledSteps =
+    (mode: WorkflowRun["mode"]): CalledWorkflowSteps =>
+    async (workflow) => {
+      try {
+        const revisions = [
+          await definitions.read(workflow),
+          mode === "test" ? await definitions.draft?.(workflow) : undefined
+        ].filter((revision) => revision !== undefined);
+        return revisions.length === 0
+          ? undefined
+          : revisions.flatMap(({ manifest }) => manifest.steps);
+      } catch (error) {
+        // A definition that cannot be run any more is refused with an AppError when it is read.
+        if (error instanceof AppError) return undefined;
+        throw error;
+      }
+    };
 
   const deadlineHandler = createRunDeadline({ clientInstanceId, now, finishRun });
 
@@ -1075,24 +1101,13 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     },
 
     async rerunSteps({ runId, draft }) {
-      const target = await rerunTarget(runId, draft);
-      if (!target) return undefined;
-      return workflowRerunSteps(
-        { clientInstanceId, stores },
-        target.original,
-        target.revision.manifest
-      );
+      return (await rerunTarget(runId, draft))?.steps;
     },
 
     async rerun({ runId, fromStep, draft, ...start }) {
       const target = await rerunTarget(runId, draft);
       if (!target) throw new AppError("NOT_FOUND", "There is no such Workflow Run");
-      const { original, revision } = target;
-      const steps = await workflowRerunSteps(
-        { clientInstanceId, stores },
-        original,
-        revision.manifest
-      );
+      const { original, revision, steps } = target;
       const rerunOf = workflowRerunOf(original, steps, fromStep);
       const input = await stores.workflowRuns.readRunInput({ clientInstanceId, id: original.id });
       if (input === undefined) throw workflowRerunRefusal(WORKFLOW_RERUN_ERRORS.outputGone);

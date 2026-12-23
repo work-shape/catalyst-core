@@ -39,7 +39,8 @@ export const approvalStep = {
         path: `steps.${id}.to.right`,
         message: `'${step.to.right}' is no right somebody is given. Name one such as 'workflow.approve', or the 'module' that declares it`
       });
-    // Whoever holds a right on something may see it: the right decides alone who is asked.
+    // A right says nothing of the data scopes of who holds it, and nobody checks them yet
+    // (SCOPE-4): taking `about` here would promise a check that is not made.
     if (step.about !== undefined)
       issues.push({
         path: `steps.${id}.about`,

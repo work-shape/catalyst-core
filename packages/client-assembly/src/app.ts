@@ -791,6 +791,7 @@ export async function createClientInstanceExecutionAssembly(
       config,
       logger,
       modules,
+      recordResolvers,
       store,
       auditRecorder,
       assetSource,

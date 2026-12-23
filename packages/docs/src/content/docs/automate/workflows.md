@@ -103,11 +103,18 @@ An `approval` step asks a person and waits. The run goes on when they have decid
 
 The page of the run shows who is asked and since when. In a test run the person testing is asked, whoever the step names.
 
+A decision counts for its run only. **Run again from here** is therefore not offered from any step after an approval, nor after a block or a called Workflow that contains one: run again from the approval or an earlier step, and the person is asked again.
+
+:::caution[Two limits to plan for]
+- **The person who starts a run can also approve it**, if they hold the right, or if they can write the field `to.user` reads. Where two people must be involved, name a fixed person who does not start the run.
+- **An approval by right does not consider data scopes yet.** Everyone who holds the right sees the item, also if they may not read the rows it is about.
+:::
+
 ### Ask or tell the person responsible for a record
 
 The person can come from an earlier step: `user: { ref: { step: order, path: responsible } }` on an `approval`, and `users: [{ ref: { step: order, path: responsible } }]` on a `notify`, where the field may also hold a list. The field holds user ids of the instance.
 
-Such a step also says what it is `about`: a record of a business module, `about: { module: orders, type: order, id: { ref: { step: order, path: id } } }`, or a Data Store with the scope value the row lies in, `about: { dataStore: orders, scope: { region: { ref: { step: order, path: region } } } }`. Whoever may not see it is neither asked nor told. A `notify` tells the others and returns how many it left out; if nobody is left, or an `approval` has nobody to ask, the step fails and its message names neither the person nor the record.
+Such a step also says what it is `about`: a record of a business module, `about: { module: orders, type: order, id: { ref: { step: order, path: id } } }`, or a Data Store with the scope value the row lies in, `about: { dataStore: orders, scope: { region: { ref: { step: order, path: region } } } }`. Whoever may not see it is neither asked nor told. The check is repeated when the person opens or decides the item: once they may no longer see the record, the item is gone for them, and without another decision the run fails after the 7 days. You can add `about` for a fixed person too. A `notify` tells the others and returns how many it left out; if nobody is left, or an `approval` has nobody to ask, the step fails and its message names neither the person nor the record.
 
 ## Process rows in batches
 

@@ -99,6 +99,14 @@ export function holdsWorkflowApprovalRight(
   return access.authorize(subject.right, resource).allowed;
 }
 
+/** What a step is about, its references resolved (`WorkflowStepSubject`). */
+export const workflowResolvedSubjectSchema = z.union([
+  z.strictObject({ module: z.string(), type: z.string(), id: z.string() }),
+  z.strictObject({ dataStore: z.string(), scope: z.record(z.string(), z.string()) })
+]);
+
+export type WorkflowResolvedSubject = z.infer<typeof workflowResolvedSubjectSchema>;
+
 /**
  * The payload of a request of the kind `WORKFLOW_STEP_APPROVAL_KIND`. `workflowRunId` and not
  * `runId`, which names an Operation Run in every other payload. `instruction` and `inputs` are
@@ -113,16 +121,16 @@ export const workflowApprovalPayloadSchema = z.object({
   workspaceId: z.string().min(1).optional(),
   /** On a request a right decides. One addressed to a person has none. */
   subject: workflowApprovalRightSchema.optional(),
+  /**
+   * On a request addressed to a person: what they must still be able to see whenever they read
+   * or decide it. It is the run's data and goes with the run's values.
+   */
+  about: workflowResolvedSubjectSchema.optional(),
   instruction: z.string().default(""),
   inputs: z.array(z.object({ key: z.string(), value: z.string() })).default([])
 });
 
 export type WorkflowApprovalPayload = z.infer<typeof workflowApprovalPayloadSchema>;
-
-/** What a step is about, its references resolved (`WorkflowStepSubject`). */
-export type WorkflowResolvedSubject =
-  | { module: string; type: string; id: string }
-  | { dataStore: string; scope: Readonly<Record<string, string>> };
 
 /** Whether people may see what a step is about, asked with their own rights as they are now. */
 export interface WorkflowSubjectReader {

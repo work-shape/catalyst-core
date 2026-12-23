@@ -534,7 +534,8 @@ function releaseRun(clock: Clock, id: string, status: "waiting" | "failed"): Sam
       trigger: "manual",
       startedBy: VIEWER,
       principal: SAMPLE_PRINCIPAL,
-      status,
+      // The step waits; the run itself is `running` meanwhile, as the API says it.
+      status: status === "waiting" ? "running" : status,
       rootRunId: id,
       depth: 0,
       definitionRevisionId: SAMPLE_REVISION,

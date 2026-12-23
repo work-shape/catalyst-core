@@ -6,6 +6,7 @@ import {
   type WorkflowLiteralOrReference,
   type WorkflowNotifyRecipients,
   type WorkflowResolvedSubject,
+  type WorkflowRun,
   type WorkflowStepSubject,
   type WorkflowSubjectReader
 } from "@work-shape/catalyst-core";
@@ -50,30 +51,34 @@ export function userIdsIn(value: JsonValue, code: string): string[] {
   });
 }
 
-/** Of the users, those who may see now what the step is about. */
-export async function whoMaySee(
-  options: StepPeopleOptions,
+/** What the step is about, with the values of the run its references name. */
+export async function subjectOf(
   scope: ReferenceScope,
   about: WorkflowStepSubject,
-  userIds: readonly string[],
   code: string
-): Promise<ReadonlySet<string>> {
-  if (userIds.length === 0 || !options.subjects) return new Set();
-  const { run } = scope;
-  let subject: WorkflowResolvedSubject;
+): Promise<WorkflowResolvedSubject> {
   if ("module" in about) {
     const id = await valueOf(scope, about.id);
-    subject = { module: about.module, type: about.type, id: text(id, code, "The id in 'about'") };
-  } else {
-    const values: Record<string, string> = {};
-    for (const [dimension, source] of Object.entries(about.scope ?? {}))
-      values[dimension] = text(
-        await valueOf(scope, source),
-        code,
-        `The value of '${dimension}' in 'about'`
-      );
-    subject = { dataStore: about.dataStore, scope: values };
+    return { module: about.module, type: about.type, id: text(id, code, "The id in 'about'") };
   }
+  const values: Record<string, string> = {};
+  for (const [dimension, source] of Object.entries(about.scope ?? {}))
+    values[dimension] = text(
+      await valueOf(scope, source),
+      code,
+      `The value of '${dimension}' in 'about'`
+    );
+  return { dataStore: about.dataStore, scope: values };
+}
+
+/** Of the users, those who may see now what a step of the run is about. */
+export async function whoMaySee(
+  options: StepPeopleOptions,
+  run: Pick<WorkflowRun, "clientInstanceId" | "workflow">,
+  subject: WorkflowResolvedSubject,
+  userIds: readonly string[]
+): Promise<ReadonlySet<string>> {
+  if (!options.subjects) return new Set();
   const workflow = await options.configAssets.getConfigAsset({
     clientInstanceId: run.clientInstanceId,
     kind: WORKFLOW_ASSET_KIND,

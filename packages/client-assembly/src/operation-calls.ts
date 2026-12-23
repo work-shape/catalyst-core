@@ -57,6 +57,8 @@ export interface InstanceOperationCallsInput {
   conversationOffer?: ConversationOfferSource;
   /** Who sees which stored data, for the publish question's sentence. */
   publishStoredData?: PublishNarrativeStoredData;
+  /** Read a business module's record as a person would: who may still see what they decide on. */
+  recordResolvers: NonNullable<ChatServerOptions["recordResolvers"]>;
   /** The checks the capabilities contribute, the built-in guardrails' among them. */
   capabilityChecks: readonly BeforeActionCheck[];
   /** The Connector types of the instance: which operations honour a `within` grant (AW-3). */
@@ -94,6 +96,7 @@ export function createInstanceOperationCalls(
     config,
     logger: input.logger,
     modules: input.modules,
+    recordResolvers: input.recordResolvers,
     configAssets: input.configAssets,
     operations: input.operations,
     checks,

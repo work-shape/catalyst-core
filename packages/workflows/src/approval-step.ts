@@ -29,7 +29,7 @@ import { principalActor } from "./run-identity";
 import { WorkflowStepFailure } from "./step-failure";
 import { recordStepInput } from "./step-input";
 import { stepJobConcurrency, workflowStepJobKind } from "./step-job";
-import { userIdsIn, whoMaySee, type StepPeopleOptions } from "./step-subject";
+import { subjectOf, userIdsIn, whoMaySee, type StepPeopleOptions } from "./step-subject";
 
 // The `approval` step (EW-4). It files an Approval Request of the kind `workflow_step` and
 // waits, holding no job: the decision queues the step's job in its own transaction
@@ -188,13 +188,13 @@ export function createApprovalSteps(options: ApprovalStepOptions) {
     const ids = userIdsIn(named, WORKFLOW_APPROVAL_ERRORS.invalid);
     if (ids.length > 1) refuse("invalid", "An approval asks one person, not a list of them");
     const [userId] = ids;
-    const reaches =
-      userId !== undefined &&
-      (step.about === undefined ||
-        (await whoMaySee(options, scope, step.about, ids, WORKFLOW_APPROVAL_ERRORS.invalid)).has(
-          userId
-        ));
-    return reaches ? { payload, addresseeUserId: userId } : refuse("nobodyToAsk", NOBODY_TO_ASK);
+    if (userId === undefined) refuse("nobodyToAsk", NOBODY_TO_ASK);
+    if (step.about === undefined) return { payload, addresseeUserId: userId };
+    const about = await subjectOf(scope, step.about, WORKFLOW_APPROVAL_ERRORS.invalid);
+    if (!(await whoMaySee(options, run, about, ids)).has(userId))
+      refuse("nobodyToAsk", NOBODY_TO_ASK);
+    // Kept with the request: it is asked again whenever they open or decide it.
+    return { payload: { ...payload, about }, addresseeUserId: userId };
   }
 
   /**

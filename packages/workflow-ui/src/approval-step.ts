@@ -47,7 +47,7 @@ export function waitingWords(
     : t("workflows.approval.waitingFor", { person: user.name, time });
 }
 
-/** The step a waiting run waits at for a decision, where the page holds it. */
+/** The decision a step of the run waits for, where the page holds that step. */
 export function awaitedApproval(
   stepRuns: readonly WorkflowStepRunView[] | undefined
 ): WorkflowApprovalWaitView | undefined {
