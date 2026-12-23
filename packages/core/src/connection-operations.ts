@@ -382,7 +382,7 @@ function isConnectionCallReason(value: unknown): value is ConnectionCallReason {
 const WHERE = "Studio > Connections";
 
 /** Where an administrator gives a right, as the sentence of a missing right names it. */
-const WHERE_RIGHTS = "Settings > Instance > Access";
+const WHERE_RIGHTS = "Settings > All workspaces > Access";
 
 /** The longest display name a sentence repeats. A longer one is cut. */
 export const CONNECTION_NAME_IN_SENTENCE_MAX_LENGTH = 80;

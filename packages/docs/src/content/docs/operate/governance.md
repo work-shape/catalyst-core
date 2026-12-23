@@ -101,7 +101,7 @@ The Usage page lists the caller and the provider with its region for the recent 
 
 ### Usage cost corrections
 
-Where the provider's bill for a month differs from what the rate card settled per call, for example by cache-write charges the provider does not report per call, a superadmin records the difference as a correction: Settings > Instance > Usage, Overview, Monthly history, "Add correction". It takes the month, a signed amount in the rate card's currency (below zero lowers the month) and a reason that everyone who sees usage reads. The API call is `usage.corrections.add`, `POST /api/v1/instance/usage/corrections` with `{ "month": "2026-11", "amountMicros": 2500000, "reason": "..." }`; only a superadmin in person may call it.
+Where the provider's bill for a month differs from what the rate card settled per call, for example by cache-write charges the provider does not report per call, a superadmin records the difference as a correction: Settings > All workspaces > Usage, Overview, Monthly history, "Add correction". It takes the month, a signed amount in the rate card's currency (below zero lowers the month) and a reason that everyone who sees usage reads. The API call is `usage.corrections.add`, `POST /api/v1/instance/usage/corrections` with `{ "month": "2026-11", "amountMicros": 2500000, "reason": "..." }`; only a superadmin in person may call it.
 
 The monthly history shows each correction as a line under its month, and the month's billable total includes it. A month with an incomplete call stays incomplete. A wrong correction is voided ("Void", or `usage.corrections.void`): it leaves the total and its record stays; nothing is edited or deleted. Corrections count against no spend budget or limit and change no usage record. The summary answers each month's `corrections` and `billableTotalMicros`; it never names who added a correction. Adding and voiding are audit events with the correction's id, month and amount, never the reason. The rows are in the table `usage_cost_corrections`: an invoice sums per month the settled cost of the usage records and `amount_micros` of the rows whose `voided_at` is empty.
 
@@ -117,7 +117,7 @@ Use provider-side billing alerts or budgets as an external backstop.
 
 ## Background Jobs
 
-Settings > Instance > Jobs shows what the instance works on in the background: per job kind the
+Settings > All workspaces > Jobs shows what the instance works on in the background: per job kind the
 queued, running, failed and dead jobs, and below that the jobs themselves under Failed and dead,
 Running and Queued. Everyone with `system.view` can read it; Superadmins hold it. A job is shown with its kind,
 status, attempts, the class of its last error and the id of the record it works on. The page
@@ -135,7 +135,7 @@ capability names no way to retry it. Every retry is written to the audit log as
 
 ## Policies
 
-Settings > Instance > Policies lists every operation of the instance in plain words: whether it reads or changes, whether a change can be undone, and whether it runs, asks the person first, needs an approval or is off, with where that value comes from. Whoever holds `policy.manage` (admins by default) sets a central setting per operation or per pattern such as `connection.crm.*`, optionally narrowed to one Shared Workspace and one asset kind. A setting holds from the next call wherever the operation is called: in chat, in apps, in workflows and from the CLI. Where several settings match one call, the strictest wins, and a reading operation only runs or is off.
+Settings > All workspaces > Policies lists every operation of the instance in plain words: whether it reads or changes, whether a change can be undone, and whether it runs, asks the person first, needs an approval or is off, with where that value comes from. Whoever holds `policy.manage` (admins by default) sets a central setting per operation or per pattern such as `connection.crm.*`, optionally narrowed to one Shared Workspace and one asset kind. A setting holds from the next call wherever the operation is called: in chat, in apps, in workflows and from the CLI. Where several settings match one call, the strictest wins, and a reading operation only runs or is off.
 
 The same page locks "Always allow" per operation or pattern, so everyone is asked each time. A lock of the release config (`policy.alwaysAllow.locked`) is listed and cannot be lifted there or through the API. The screen's own operations and `platform.context.get`, which the interface loads first, keep their default, so the policy can always be changed again. An instance keeps at most 2,000 settings and 2,000 locks; a new one past that is refused, never read in part. Each change is recorded as `governance.policy_setting_changed` or `governance.always_allow_lock_changed`, with the operation, its narrowing and the old and new value only. The operations are `policies.get`, `policies.set` and `policies.set_always_allow_lock`.
 
