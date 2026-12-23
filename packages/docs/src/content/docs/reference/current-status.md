@@ -17,6 +17,7 @@ The open platform contains:
 - Connections to remote MCP servers and to REST interfaces read by GET (`http_api`), created in Studio or in release config, with a key entered on the Connection's page (module `connections`)
 - Data Stores: one Postgres database per store for Apps and Workflows (module `dataStores`)
 - custom code tools through the tool SDK, and capabilities through the capability SDK
+- business modules built in a repository of their own, see [Build a module in your own repository](/extend/own-repository/): their pages as an area of the interface beside the chat dock (`@work-shape/catalyst-frame`), their functions for these pages, personal keys, `catalyst operation` and the agents they are assigned to, a private chat about one of their records, and a Workflow run shown on their page (`@work-shape/catalyst-workflow-ui`)
 - data sources with guarded, read-only Postgres query tools
 - generated views, web search and web fetch
 - standalone sign-in, service principals with API keys, personal API keys and `catalyst login` (module `personalApiKeys`), roles, individual rights, and grants in a workspace or on one asset
