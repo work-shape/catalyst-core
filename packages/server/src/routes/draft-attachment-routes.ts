@@ -85,8 +85,8 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
         });
         // Only this route receives device uploads, so the draft it returns is marked whatever the
         // outcome: the same bytes attached again after removing them come back as the earlier
-        // draft, reactivated without its mark. A sent attachment is never marked again, and a
-        // draft made by "Add from project" is marked only when its bytes come from the device too.
+        // draft, reactivated without its mark. A draft made by "Add from project" is marked only
+        // when its bytes come from the device too.
         if (conversation.projectId && attachment.messageId === undefined) {
           await options.stores.files.markDraftProjectUpload({
             clientInstanceId: options.clientInstanceId,
@@ -96,12 +96,23 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
             projectId: conversation.projectId
           });
         }
+        // Bytes already sent in this chat come back as that sent attachment, and no send claims
+        // it again. They are no draft anyone can withdraw, so they land now, as they always did.
+        const projectFile =
+          conversation.projectId !== undefined && attachment.messageId !== undefined
+            ? await projectFiles.landUpload(conversation, user, {
+                filename: file.filename,
+                ...(file.mimetype ? { mimeType: file.mimetype } : {}),
+                bytes: await readAll(staged.content.openStream())
+              })
+            : undefined;
         // The render takes up to minutes; it starts now and the upload does not wait for it.
         startAttachmentPreviewAtUpload(options, attachment);
         return {
           attachment: withoutNullError(attachment),
           attachments: listed(await ownDrafts(options, conversationId, user)),
-          outcome
+          outcome,
+          ...(projectFile ? { projectFile } : {})
         };
       } finally {
         await staged.cleanup();
@@ -245,6 +256,12 @@ async function ownDrafts(
   user: AuthenticatedUser
 ) {
   return ownDraftAttachments(await attachments(options).listDraftAttachments(conversationId), user);
+}
+
+async function readAll(stream: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return Buffer.concat(chunks);
 }
 
 function attachments(options: ChatServerOptions) {
