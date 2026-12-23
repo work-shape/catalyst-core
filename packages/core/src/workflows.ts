@@ -37,8 +37,8 @@ export const WORKFLOW_STEP_FILES_FOLDER = "steps";
 
 /**
  * The step types a definition may name. Spec: Workflow definition, step types in v1. The spec
- * also names `approval` and `delay`; each joins this list with the slice that
- * executes it, so that no definition is accepted that no engine runs.
+ * also names `delay`; it joins this list with the slice that executes it, so that no definition
+ * is accepted that no engine runs.
  */
 export { WORKFLOW_STEP_TYPES } from "@work-shape/catalyst-asset-schemas";
 
@@ -401,6 +401,36 @@ interface WorkflowDeclaredSchemas {
   outputSchema: JsonObject;
 }
 
+/**
+ * What an `approval` or a `notify` step is about, so that only who may see it is asked or told:
+ * a record of a business module, by the type its module resolves and the record's id, or a Data
+ * Store, with the scope values of its scoped tables the matter lies in. A person who may not
+ * see it now gets nothing, and the run says only how many were left out.
+ */
+export type WorkflowStepSubject =
+  | { module: string; type: string; id: WorkflowLiteralOrReference }
+  | { dataStore: string; scope?: Readonly<Record<string, WorkflowLiteralOrReference>> };
+
+/**
+ * Who decides an `approval` step: one person by their instance user id, which an earlier step
+ * may give, or whoever holds a right. `on` names the asset of the right's kind it is asked on:
+ * a right on Workflows without it is asked on this Workflow, any other on the instance.
+ * `module` names a business module whose named right it is, held in the Workflow's workspace.
+ */
+export type WorkflowApprovalAddressee =
+  | { user: WorkflowLiteralOrReference; right?: never }
+  | { right: string; on?: string; module?: never; user?: never }
+  | { right: string; module: string; on?: never; user?: never };
+
+/**
+ * Whom a `notify` step tells. A user is an instance user id, or a reference to a field of an
+ * earlier step that holds one id or a list of them; a step with such a reference says what it
+ * is `about`.
+ */
+export interface WorkflowNotifyRecipients extends Pick<NoticeRecipients, "workspaces"> {
+  users?: readonly (string | { ref: WorkflowReference })[];
+}
+
 export type WorkflowStep =
   /**
    * Starts the run. Its output is `WorkflowTriggerOutput`, whose `input` is the run's input,
@@ -518,11 +548,28 @@ export type WorkflowStep =
   /** Puts a notice into an Inbox or sends a mail through the platform mailer. */
   | (WorkflowStepBase & {
       type: "notify";
-      to: NoticeRecipients;
+      to: WorkflowNotifyRecipients;
+      /** What it is about: of the users under `to`, only who may see it now is told. */
+      about?: WorkflowStepSubject;
       channels: readonly (typeof NOTIFY_CHANNELS)[number][];
       title: WorkflowInputValue;
       text: WorkflowInputValue;
       link?: { kind: "run" } | { kind: "app"; workspaceId: string; app: string };
+    })
+  /**
+   * Asks a person and waits: an Approval Request of the kind `WORKFLOW_STEP_APPROVAL_KIND` in
+   * the Inbox of whoever `to` names. Its output is `WorkflowApprovalOutput`, whose `decision` a
+   * later step tests: a rejection ends the step `done` like an approval does.
+   */
+  | (WorkflowStepBase & {
+      type: "approval";
+      to: WorkflowApprovalAddressee;
+      /** What the person is asked, one paragraph. */
+      text: WorkflowInputValue;
+      /** What they need to decide, each field shown by its name. */
+      input?: WorkflowInputMapping;
+      /** What it is about, with `to.user` alone: who may not see it now is not asked. */
+      about?: WorkflowStepSubject;
     })
   | WorkflowConditionStep
   | WorkflowParallelStep;

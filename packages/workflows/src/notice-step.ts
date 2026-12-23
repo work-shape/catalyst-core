@@ -14,10 +14,12 @@ export async function settleNoticeStep(input: {
   ref: WorkflowStepRunRef;
   run: WorkflowRun;
   notice: NoticeSendInput;
+  /** How many of the users named were left out before it was sent; kept as a count alone. */
+  leftOut?: number;
   notices?: (stores: PlatformStores) => Notices;
   finishedAt: string;
 }): Promise<{ code: string; message: string } | undefined> {
-  const { tx, ref, run, notice, finishedAt } = input;
+  const { tx, ref, run, notice, leftOut, finishedAt } = input;
   const notices = input.notices;
   if (!notices)
     return { code: "notices_unavailable", message: "The instance has no notice sender" };
@@ -32,7 +34,7 @@ export async function settleNoticeStep(input: {
         status: "done",
         finishedAt,
         call: { effect: "changing", target: "live" },
-        output: { ...result }
+        output: { ...result, ...(leftOut === undefined ? {} : { leftOut }) }
       });
     });
     return undefined;

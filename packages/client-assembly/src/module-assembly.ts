@@ -15,6 +15,7 @@ import type {
   KnowledgeFiles,
   KnowledgeHitDocuments,
   Logger,
+  ModuleRecordResolver,
   Notices,
   ModuleSnapshot,
   OperationSource,
@@ -59,6 +60,8 @@ interface ModuleRuntime {
   auditRecorder: AuditRecorder;
   modelGateway: ModelGateway;
   tools: ToolRegistry;
+  /** The records of the instance's business modules, each read as the person who asks. */
+  recordResolvers?: readonly ModuleRecordResolver[];
   /**
    * The files a person can open and the instance's store of files, for a module that keeps
    * copies of them. Absent where the process has no store of files.

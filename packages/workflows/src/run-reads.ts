@@ -5,8 +5,11 @@ import type {
   StorePage,
   WorkflowAgentStepFile,
   WorkflowRunKeyFilter,
-  WorkflowStepRunFilter
+  WorkflowStepApprovalView,
+  WorkflowStepRunFilter,
+  WorkflowStepRunView
 } from "@work-shape/catalyst-core";
+import { asUserId, workflowApprovalRightSchema } from "@work-shape/catalyst-core";
 import {
   AGENT_WORKSPACE_INPUT_DIRECTORY,
   type WorkflowAgentWorkspaceFiles
@@ -75,6 +78,41 @@ export function createRunReads(options: {
     return { conversationId: found.conversationId, files };
   }
 
+  /** Whom each `approval` step of the page asked, and since when; names as they are now. */
+  async function askedBy(stepRuns: readonly WorkflowStepRunView[]) {
+    const asked = new Map<string, WorkflowStepApprovalView>();
+    for (const { id, approvalRequestId } of stepRuns) {
+      if (approvalRequestId === undefined) continue;
+      const request = await stores.approvals.getApprovalRequest({
+        clientInstanceId,
+        requestId: approvalRequestId
+      });
+      if (!request) continue;
+      const userId = request.addresseeUserId;
+      const user =
+        userId === undefined
+          ? undefined
+          : await stores.users.getUser({ clientInstanceId, userId: asUserId(userId) });
+      const right = workflowApprovalRightSchema.safeParse(request.payload.subject).data;
+      asked.set(id, {
+        since: request.createdAt,
+        ...(userId === undefined
+          ? {}
+          : { user: { id: userId, ...(user ? { name: user.displayLabel } : {}) } }),
+        ...(right
+          ? {
+              right: {
+                action: right.right,
+                ...(right.name === null ? {} : { on: right.name }),
+                ...(right.module === null ? {} : { module: right.module })
+              }
+            }
+          : {})
+      });
+    }
+    return asked;
+  }
+
   return {
     async readRun(runId: string) {
       const run = await stores.workflowRuns.readRunView({ clientInstanceId, id: runId });
@@ -137,6 +175,11 @@ export function createRunReads(options: {
           ...(agent ? { agent } : {}),
           ...(includeAgentData && outputPreview ? { outputPreview } : {})
         };
+      });
+      const asked = await askedBy(stepRuns);
+      stepRuns = stepRuns.map((step) => {
+        const approval = asked.get(step.id);
+        return approval ? { ...step, approval } : step;
       });
       const rows = await stores.workflowRunDatasets.listForSteps({
         clientInstanceId,

@@ -161,7 +161,7 @@ export interface WorkflowRun
   limits: WorkflowRunBounds;
   /**
    * Since when every open step of the run waits for something outside it: an asynchronous
-   * operation, or a child run that waits as well. Missing while a step of the run works.
+   * operation, a person's decision, or a child run that waits as well. Missing while a step of the run works.
    */
   waitingSince?: ISODateString;
   /** The milliseconds the run has spent waiting so far, which count toward no limit. */
@@ -344,6 +344,8 @@ export interface WorkflowStepRun
   /** The number of the job attempt that last executed the step, from 1. */
   attempt: number;
   operationRunId?: OperationRunId;
+  /** Of an `approval` step: the Approval Request it filed. Ids only, like the rest of it. */
+  approvalRequestId?: string;
   error?: WorkflowRunError;
   createdAt: ISODateString;
   startedAt?: ISODateString;
@@ -385,9 +387,26 @@ export type WorkflowStepRunView = WorkflowStepRun &
     loop?: WorkflowLoopCounts;
     /** On the step run of a loop step alone. */
     concurrency?: WorkflowLoopConcurrency;
+    /** On the step run of an `approval` step that filed its request. */
+    approval?: WorkflowStepApprovalView;
     /** On the step run of a code step that ran: what its script wrote beside its result. */
     log?: WorkflowStepRunLog;
   };
+
+/**
+ * Who an `approval` step asked, for the run page: the person by their id and their name as it is
+ * now, or the right that decides, and when it asked. `user` is missing where a right decides,
+ * and its `name` where the account is gone.
+ */
+export interface WorkflowStepApprovalView {
+  since: ISODateString;
+  user?: { id: string; name?: string };
+  /**
+   * The right, such as `workflow.approve`, and what it is asked on, by its name; for a right a
+   * business module declares, the module.
+   */
+  right?: { action: string; on?: string; module?: string };
+}
 
 /**
  * What the script of a code step wrote to its output and error streams, each cut to a bound.
@@ -486,6 +505,11 @@ export interface WorkflowRunsStore {
   markChildWaiting(
     ref: WorkflowStepRunRef & { operationRunId?: OperationRunId; call?: WorkflowStepRunCall }
   ): Promise<void>;
+  /**
+   * Moves a running `approval` step run to `waiting` for the Approval Request filed in the same
+   * transaction. Whoever sees the request pending sees the step waiting.
+   */
+  markApprovalWaiting(ref: WorkflowStepRunRef & { approvalRequestId: string }): Promise<void>;
   /**
    * Moves a running `operation` step run to `waiting` for an Operation Run of an operation
    * with `completion: async`, unless that Operation Run has ended. It holds the Operation Run

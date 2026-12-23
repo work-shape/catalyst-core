@@ -23,6 +23,7 @@ import {
 } from "@work-shape/catalyst-ui";
 import { FailureBanner } from "./failure-banner";
 import { formatMoment } from "./format";
+import { askedWords, waitingWords } from "./approval-step";
 import { recipientsLine } from "./recipient-names";
 import { RunStateBadge, durationText } from "./run-badges";
 import { StepDatasets } from "./step-datasets";
@@ -335,11 +336,16 @@ function StepDescription({
   const { locale, t, recipients: recipientNames } = useWorkflowUi();
   const recipients =
     step.kind === "notify" ? recipientsLine(step.to, recipientNames, { t, locale }) : undefined;
-  // A Notify node's line names its recipients, which the panel lists in a row of their own.
+  const asked = step.asks === undefined ? undefined : askedWords(step.asks, recipientNames, { t });
+  // The node's line of a Notify or an approval names people, which the panel lists in a row.
   const fallback = stepFallbackSentence(step);
   const sentence =
     (step.kind === "agent" ? step.instructions : step.description) ??
-    (recipients === undefined ? summary : fallback === undefined ? undefined : t(fallback));
+    (recipients === undefined && asked === undefined
+      ? summary
+      : fallback === undefined
+        ? undefined
+        : t(fallback));
   const worksOn =
     step.source === undefined && step.childHidden !== true
       ? undefined
@@ -392,6 +398,7 @@ function StepDescription({
     ...(step.concurrency === undefined
       ? []
       : [{ label: t("workflows.panel.atOnce"), value: step.concurrency.toLocaleString(locale) }]),
+    ...(asked === undefined ? [] : [{ label: t("workflows.panel.asks"), value: asked }]),
     ...(recipients === undefined
       ? []
       : [{ label: t("workflows.panel.recipients"), value: recipients }]),
@@ -538,6 +545,11 @@ function StepRunDetails({
           </KeyValue>
         ) : null}
       </KeyValueList>
+      {stepRun.status === "waiting" && stepRun.approval !== undefined ? (
+        <p data-step-waits="">
+          {waitingWords(stepRun.approval, translation)} {t("workflows.approval.where")}
+        </p>
+      ) : null}
       {stepRun.agent ? (
         <>
           <KeyValueList>

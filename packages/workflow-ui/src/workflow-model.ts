@@ -26,6 +26,8 @@ export function stepFallbackSentence(
       return step.channel === "mail"
         ? "workflows.step.fallbackMail"
         : "workflows.step.fallbackInbox";
+    case "approval":
+      return "workflows.step.fallbackApproval";
     case "output":
       return "workflows.step.fallbackOutput";
     case "workflow":

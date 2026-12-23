@@ -12,6 +12,7 @@ import { resolveWorkflowRights } from "../../studio/workflows/workflow-model";
 import type { InboxItemTarget, InboxPlaces } from "../approvals/approval-revision-host";
 import { parseOperationCallPreview } from "../approvals/operation-call-preview";
 import { parseNoticePreview } from "./notice-item";
+import { parseWorkflowStepPreview } from "./workflow-step-item";
 
 /** The Inbox's places for this reader, from what the workspace has already read. */
 export function inboxPlaces(input: {
@@ -68,7 +69,8 @@ export function inboxItemWorkspaceId(
 ): string | undefined {
   return (
     parseOperationCallPreview(item.preview)?.workspaceId ??
-    parseNoticePreview(item.preview)?.link?.workspaceId
+    parseNoticePreview(item.preview)?.link?.workspaceId ??
+    parseWorkflowStepPreview(item.preview)?.workspaceId
   );
 }
 

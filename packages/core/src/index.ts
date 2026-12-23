@@ -120,6 +120,7 @@ export * from "./tool-assets";
 export * from "./tool-code-calls";
 export * from "./types";
 export * from "./viewer-scope-sql";
+export * from "./workflow-approvals";
 export * from "./workflow-blocks";
 export { WORKFLOW_PAGING_DEFAULTS } from "./workflow-datasets";
 export type { WorkflowDatasetDownloadFormat } from "./workflow-datasets";

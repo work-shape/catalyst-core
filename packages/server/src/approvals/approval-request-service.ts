@@ -391,6 +391,8 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
     } else if (command.decision === "request_changes") {
       throw new AppError("VALIDATION_FAILED", "A confirmation is allowed or denied");
     }
+    if (command.decision === "request_changes" && handler.approveOrRejectOnly)
+      throw new AppError("VALIDATION_FAILED", "This request is approved or rejected");
     const comment = command.comment?.trim();
     if (command.decision === "request_changes" && !comment) {
       throw new AppError("VALIDATION_FAILED", "Requesting changes requires a comment");
@@ -763,6 +765,12 @@ export class ApprovalRequestWorkflow implements ApprovalRequestCreator {
     const kinds: string[] = [];
     const subjectKinds: ApprovalSubjectKind[] = [];
     for (const handler of this.options.handlers.values()) {
+      // A kind whose requests name their right themselves: no right on the instance covers them.
+      if (handler.mayDecide) {
+        const subjects = (await handler.reviewableSubjects?.(access)) ?? [];
+        if (subjects.length > 0) subjectKinds.push({ kind: handler.kind, subjects });
+        continue;
+      }
       const permission = handler.requiredPermission;
       const onInstance = access.authorize(permission).allowed;
       if (!handler.resourceOf || !handler.reviewableSubjects) {
@@ -896,6 +904,7 @@ function holdsDecidingRight(
   decider: { id: string },
   access: ActorAccess
 ): boolean {
+  if (handler.mayDecide) return mayDecideRequest(handler, request, access);
   if (access.authorize(handler.requiredPermission, resourceOfRequest(handler, request)).allowed)
     return true;
   const also = alsoDecidedByOf(handler, request);
@@ -925,8 +934,24 @@ function requireDecidingRight(
   decider: { id: string },
   access: ActorAccess
 ): void {
-  if (!holdsDecidingRight(handler, request, decider, access))
-    access.require(handler.requiredPermission, resourceOfRequest(handler, request));
+  if (holdsDecidingRight(handler, request, decider, access)) return;
+  if (handler.mayDecide)
+    throw new AppError("FORBIDDEN", "This request is decided by whoever holds the right it names");
+  access.require(handler.requiredPermission, resourceOfRequest(handler, request));
+}
+
+/** Whether a kind that names a request's right itself lets this holder decide it. */
+export function mayDecideRequest(
+  handler: ApprovalRequestHandler,
+  request: ApprovalRequest,
+  access: ActorAccess
+): boolean {
+  try {
+    return handler.mayDecide?.(handler.validate(request.payload), access) ?? false;
+  } catch {
+    // A payload the kind cannot read names no right, so nobody decides it.
+    return false;
+  }
 }
 
 /** The narrower right that decides one request in place of the kind's, where it names one. */

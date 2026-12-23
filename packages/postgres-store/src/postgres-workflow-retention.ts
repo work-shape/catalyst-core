@@ -17,7 +17,11 @@ import {
   type AnyColumn,
   type SQL
 } from "drizzle-orm";
-import { WORKFLOW_ENDED_STATUSES, type WorkflowRunsStore } from "@work-shape/catalyst-core";
+import {
+  WORKFLOW_ENDED_STATUSES,
+  WORKFLOW_STEP_APPROVAL_KIND,
+  type WorkflowRunsStore
+} from "@work-shape/catalyst-core";
 import type { StoreOperations } from "./bind-operations";
 import { runIs } from "./postgres-workflow-run-mapping";
 import { minimizedHeldCallResult, onlyKeys } from "./postgres-pruned-run";
@@ -135,6 +139,7 @@ const stepGovernance = {
   attempt: true,
   operationRunId: true,
   agentRunId: true,
+  approvalRequestId: true,
   linkedRunId: true,
   effect: true,
   source: true,
@@ -169,6 +174,17 @@ const minimizedHeldCall = sql`${onlyKeys(approvalRequests.payload, heldCallKeys)
     then jsonb_build_object('actor', ${onlyKeys(sql`${approvalRequests.payload}->'actor'`, ["id", "label"])})
     else '{}'::jsonb end
   || '{"inputRemoved": true}'::jsonb`;
+
+// What the request of an `approval` step keeps: which step of which run it was and whom it
+// asked. What it asked and what it showed go with the run's values.
+const approvalStepKeys = [
+  "workflowRunId",
+  "stepRunId",
+  "workflow",
+  "step",
+  "subject",
+  "workspaceId"
+] as const;
 
 function assertColumns(columns: object, values: object, governance: object) {
   const owned = [...Object.keys(values), ...Object.keys(governance)].sort();
@@ -506,6 +522,32 @@ export const workflowRetentionOperations = {
             applyResult: minimizedHeldCallResult(approvalRequests.applyResult)
           })
           .where(and(settled, heldCall));
+        // The requests of the run's own `approval` steps, all ended with it.
+        await tx
+          .update(approvalRequests)
+          .set({
+            payload: sql`${onlyKeys(approvalRequests.payload, approvalStepKeys)}`,
+            decision: sql`${approvalRequests.decision} - 'comment'`
+          })
+          .where(
+            and(
+              eq(approvalRequests.clientInstanceId, ref.clientInstanceId),
+              eq(approvalRequests.kind, WORKFLOW_STEP_APPROVAL_KIND),
+              inArray(
+                approvalRequests.id,
+                tx
+                  .select({ id: workflowStepRuns.approvalRequestId })
+                  .from(workflowStepRuns)
+                  .where(
+                    and(
+                      eq(workflowStepRuns.clientInstanceId, ref.clientInstanceId),
+                      eq(workflowStepRuns.runId, ref.id),
+                      isNotNull(workflowStepRuns.approvalRequestId)
+                    )
+                  )
+              )
+            )
+          );
         // No request keeps the decider's comment, one whose call has yet to run included: the
         // call runs without it.
         await tx

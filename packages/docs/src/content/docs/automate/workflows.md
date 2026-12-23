@@ -42,7 +42,7 @@ To try one changing step for real:
 2. In its panel, click **Run live once** ("Einmal live ausführen").
 3. Click **Test again** ("Erneut testen"). That step runs for real once, under the instance's usual rules. The others stay simulated.
 
-A step marked "A published run asks for approval here" needs someone's approval under the instance's rules. A published run stops at this step, because a run cannot wait for an approval. Change the step before you publish.
+A step marked "A published run asks for approval here" needs someone's approval under the instance's rules. A published run stops at this step, because a run does not wait for the approval of a single call. Change the step before you publish.
 
 ## Publish it
 
@@ -74,6 +74,40 @@ An administrator gives these rights under **Settings > All workspaces > Access**
 | Publish workflows | Make a draft the version that runs. Publishing also needs every right of the service principal the Workflow runs as. |
 
 Administrators hold every right. A test run needs the right to edit the Workflow.
+
+## Let a person decide
+
+An `approval` step asks a person and waits. The run goes on when they have decided, also after a restart of the instance, and waiting uses none of its run time.
+
+- **Who is asked** is what `to` names: one person, `{ user: { value: <user id> } }`, or everyone who holds a right, such as `{ right: workflow.use }` on this Workflow, `{ right: data_store.records, on: contacts }` on another asset, or `{ right: release, module: orders }` for a right a business module declares. Only they find the item in their **Inbox** ("Eingang"), open it and decide it. An administrator without the right does not see it.
+- **What they see** is the step's `text` and every field of its `input`.
+- **Approve** and **Reject** each take one click; a reason is optional. The first decision counts.
+- A rejection does not fail the run. The step's output is `{ decision, decidedBy, decidedAt, comment }`, with `decision` as `approved` or `rejected`. Test it with a `condition` after the step: what follows an approval stands under `then`, the rejection path under `else`. An approval whose decision nothing reads cannot be saved.
+- Without a decision within 7 days the run fails at this step and the item leaves the Inbox. Cancelling the run takes it back too.
+
+```yaml
+- id: release
+  name: Release the order
+  type: approval
+  to: { right: release, module: orders }
+  text: { value: Are the details right? }
+  input:
+    Customer: { ref: { step: order, path: customer } }
+- id: released
+  name: Released?
+  type: condition
+  when: { ref: { step: release, path: decision }, op: equals, value: approved }
+  then: [] # what follows an approval
+  else: [] # what follows a rejection
+```
+
+The page of the run shows who is asked and since when. In a test run the person testing is asked, whoever the step names.
+
+### Ask or tell the person responsible for a record
+
+The person can come from an earlier step: `user: { ref: { step: order, path: responsible } }` on an `approval`, and `users: [{ ref: { step: order, path: responsible } }]` on a `notify`, where the field may also hold a list. The field holds user ids of the instance.
+
+Such a step also says what it is `about`: a record of a business module, `about: { module: orders, type: order, id: { ref: { step: order, path: id } } }`, or a Data Store with the scope value the row lies in, `about: { dataStore: orders, scope: { region: { ref: { step: order, path: region } } } }`. Whoever may not see it is neither asked nor told. A `notify` tells the others and returns how many it left out; if nobody is left, or an `approval` has nobody to ask, the step fails and its message names neither the person nor the record.
 
 ## Process rows in batches
 
@@ -145,7 +179,7 @@ the carried input, that part fails and names the field that needs attention.
 Until resume positions and finished-step outputs are carried between histories, publishing
 and draft test runs refuse these shapes, naming the step and rule in English and German:
 
-- A write, send, notify, child Workflow start, or block containing one before a
+- A write, send, notify, approval, child Workflow start, or block containing one before a
   `continueAsNew` loop at the same or any enclosing level. Reads, triggers and code
   steps may precede it; those steps run again in every history.
 - A loop, condition or parallel block after a `continueAsNew` loop at the same or any enclosing level.

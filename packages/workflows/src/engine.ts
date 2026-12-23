@@ -46,6 +46,7 @@ import {
   type WorkflowRunId,
   type WorkflowRunKeyFilter,
   type WorkflowRunView,
+  type WorkflowSubjectReader,
   type WorkflowStepRun,
   type WorkflowStepRunFilter,
   type WorkflowStepRunRef,
@@ -76,6 +77,7 @@ import {
 } from "./limits";
 import type { AppReachReader } from "./outside-reach";
 import type { WorkflowOperationCalls } from "./operation-step";
+import { createApprovalSteps } from "./approval-step";
 import { createBlockEnds } from "./run-blocks";
 import { principalActor } from "./run-identity";
 import {
@@ -137,6 +139,11 @@ export interface WorkflowEngineOptions {
   webhookKeyring?: import("@work-shape/catalyst-connections").SecretKeyring;
   /** Bound to the transaction that settles the step: Inbox and mail queue commit together. */
   notices?: (stores: PlatformStores) => Notices;
+  /**
+   * Who may see what an `approval` or a `notify` step is about. Without it such a step asks and
+   * tells nobody an earlier step names.
+   */
+  subjects?: WorkflowSubjectReader;
   /** The language of the notices the engine writes itself. English when left out. */
   locale?: LocaleCode;
   /** The call path of the instance. An operation step calls through it and nothing else. */
@@ -310,7 +317,14 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     stepDataDays: options.stepDataDays ?? WORKFLOW_STEP_DATA_DAYS,
     now
   });
-  const { cancelWaiting, insideEndedBlock } = createBlockEnds({ clientInstanceId, now });
+  const approvals = createApprovalSteps({
+    clientInstanceId,
+    configAssets: stores.configAssets,
+    ...(operationCalls.deps.modules ? { modules: operationCalls.deps.modules } : {}),
+    ...(options.subjects ? { subjects: options.subjects } : {}),
+    now
+  });
+  const { cancelWaiting, insideEndedBlock } = createBlockEnds({ clientInstanceId, now, approvals });
   const stepFiles = options.stepFiles ?? noWorkflowStepFiles;
   const executor = createStepExecutor({
     clientInstanceId,
@@ -320,6 +334,8 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     limits: limitContext,
     now,
     stepFiles,
+    approvals,
+    ...(options.subjects ? { subjects: options.subjects } : {}),
     ...(datasets ? { datasets } : {}),
     ...(runFiles ? { runFiles } : {}),
     ...(options.codeRunner ? { codeRunner: options.codeRunner } : {}),
@@ -587,6 +603,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     now,
     waiting,
     executor,
+    approvals,
     finishRun,
     resumePending: (...args) => continueRun.resumePending(...args)
   });
@@ -623,6 +640,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         ref,
         run,
         notice: end.notice,
+        ...(end.leftOut === undefined ? {} : { leftOut: end.leftOut }),
         notices: options.notices,
         finishedAt
       });
@@ -633,6 +651,15 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
           systemic: error.code === "principal_inactive"
         });
       else await advance(tx, run, index, stepRun);
+      return;
+    }
+    if (end.kind === "approval") {
+      if (!live) {
+        await tx.workflowRuns.endStepRun({ ...ref, status: "cancelled", finishedAt });
+        return;
+      }
+      const error = await approvals.file(tx, run, stepRun, end.asked);
+      if (error) await settle(tx, ref, index, { kind: "failed", error, systemic: false });
       return;
     }
     if (end.kind === "agent") {
@@ -819,7 +846,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
               claimed.afterOperation.waited,
               claimed.afterOperation.timedOut
             )
-          : await executor.execute(attempt);
+          : (claimed.afterApproval ?? (await executor.execute(attempt)));
       // A worker that stops, or that lost its lease, ends no step: what its cut attempt
       // answered is no outcome of the step. The step run stays as it is and the next attempt
       // takes it up, which reads again or is answered what a changing call answered.
@@ -834,6 +861,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         const chain = await waiting.lockChain(tx, claimed.run.id);
         await settle(tx, ref, index, end);
         if (chain) await waiting.noteWaiting(tx, chain);
+        if (claimed.afterApproval) await approvals.withdrawJobs(tx, ref.id);
         // The step stopped waiting: its timeout has nothing left to end.
         if (claimed.afterOperation) {
           await tx.jobs.withdraw(workflowStepJobKind, {
@@ -856,6 +884,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
         code: "step_crashed",
         message: `The step did not end in ${job.maxAttempts} attempts`
       };
+      if (stepRun.stepType === "approval") await approvals.endPending(tx, stepRun, "cancelled");
       await tx.workflowRuns.endStepRun({
         ...ref,
         status: "failed",

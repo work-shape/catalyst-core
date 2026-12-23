@@ -27,6 +27,7 @@ export const unusedWorkflowRunsStore: WorkflowRunsStore = {
   listChildRuns: unsupported,
   readRunOutput: unsupported,
   markChildWaiting: unsupported,
+  markApprovalWaiting: unsupported,
   waitForOperation: unsupported,
   createRun: unsupported,
   lockRunByKey: unsupported,

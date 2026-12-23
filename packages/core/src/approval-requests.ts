@@ -150,10 +150,24 @@ export interface ApprovalRequestHandler<TPayload extends JsonObject = JsonObject
    */
   furtherPermissions?(payload: TPayload): readonly ApprovalFurtherRight[];
   /**
+   * Whether the holder of `access` decides one request, for a kind whose requests name the right
+   * themselves (`workflow_step`, whose `approval` step names it). It is asked in place of
+   * `requiredPermission` and `resourceOf`, so a holder of any other right, an instance admin
+   * included, neither decides nor sees the request. Such a kind lists through
+   * `reviewableSubjects`, and a payload it cannot read is decided by nobody.
+   */
+  mayDecide?(payload: TPayload, access: ActorAccess): boolean;
+  /**
+   * True for a kind whose requests are approved or rejected and never sent back for changes: a
+   * Workflow Run waits for the answer, and nobody would file the request again.
+   */
+  approveOrRejectOnly?: boolean;
+  /**
    * The subjects of the requests one holder may review, where the right on the instance does
    * not cover every asset for them (they hold it on some assets only, or are denied it on
    * some): what `payload.subject` holds of each request `resourceOf` admits them to. Lists and
-   * counts read it, so they show what a read of each request shows. Only with `resourceOf`.
+   * counts read it, so they show what a read of each request shows. Only with `resourceOf`
+   * or `mayDecide`.
    */
   reviewableSubjects?(access: ActorAccess): Promise<readonly JsonObject[]>;
   /**
@@ -383,6 +397,25 @@ export interface ApprovalRequestStore {
       stores: ApprovalTransactionStores
     ): Promise<ApprovalRequestOutcome>;
   }): Promise<ApprovalRequest>;
+  /**
+   * Ends a pending request nobody will decide any more as `superseded`, and answers the request
+   * as it stands after: the caller's end, or a decision that was made first. Unlike the
+   * transitions it waits for a decision that is being written, so the caller knows which of the
+   * two counts. Nothing where no request has the id.
+   */
+  endPendingApprovalRequest(input: {
+    clientInstanceId: ClientInstanceId;
+    requestId: string;
+    applyResult: JsonObject;
+  }): Promise<ApprovalRequest | undefined>;
+  /**
+   * What `payload.subject` holds of the requests of a kind that are addressed to nobody, each
+   * once: the subjects a kind asks a reader's rights on (`reviewableSubjects`).
+   */
+  listApprovalSubjects(input: {
+    clientInstanceId: ClientInstanceId;
+    kind: string;
+  }): Promise<JsonObject[]>;
   /**
    * Replaces the payload of a request that is not pending, for a kind's cleanup of what an
    * ended request should no longer keep. False when the request is pending or gone.

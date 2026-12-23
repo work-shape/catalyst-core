@@ -64,6 +64,22 @@ export type WorkflowMailRecipientView =
   /** The list or address a field of an earlier result gives when the step runs. */
   | { kind: "picked"; ref: WorkflowFieldRefView };
 
+/** Whose decision an approval waits for, as its definition names them. */
+export type WorkflowApprovalAsksView =
+  | { kind: "user"; id: string }
+  /** The person a field of an earlier result names when the step runs. */
+  | { kind: "picked"; ref: WorkflowFieldRefView }
+  /** Whoever holds the right. */
+  | { kind: "right"; right: string };
+
+/** Since when a step run waits for a decision, and whose, as the instance names them now. */
+export interface WorkflowApprovalWaitView {
+  since: string;
+  /** The one person asked. Without a name, their account is gone or the reader may not see it. */
+  user?: { id: string; name?: string };
+  right?: { action: string; on?: string; module?: string };
+}
+
 /**
  * The mail a Send email step sends (an operation step on `mail.send`, MAIL-3a): what its input
  * holds, and whom it sends as from the instance's step facts. A field in a form the screens do
@@ -146,7 +162,14 @@ export interface WorkflowStepView {
   /** On a notice: where it goes. */
   channel?: (typeof NOTIFY_CHANNELS)[number];
   /** On a notice: who receives it, by the ids of people and workspaces the definition names. */
-  to?: { users: readonly string[]; workspaces: readonly string[] };
+  to?: {
+    users: readonly string[];
+    workspaces: readonly string[];
+    /** The people fields of earlier results name when the step runs. */
+    picked?: readonly WorkflowFieldRefView[];
+  };
+  /** On an approval: whose decision it waits for. */
+  asks?: WorkflowApprovalAsksView;
   /** The steps whose results the step is given. */
   sources: readonly WorkflowStepSource[];
   /** On a step that sends an e-mail: the mail. */
@@ -188,6 +211,10 @@ export type WorkflowFailureReason =
   | "policy"
   | "guardrail"
   | "needsApproval"
+  /** Nobody decided an approval in the time it waits. */
+  | "approvalExpired"
+  /** Nobody could be asked or told: the person is not active, or may not see what it is about. */
+  | "nobodyToAsk"
   | "confirmationUnattended"
   | "accountInactive"
   | "operationMissing"
@@ -391,6 +418,8 @@ export interface WorkflowStepRunView {
       totalTokens: number;
     };
   };
+  /** On the step run of an approval: since when it asks, and whom. */
+  approval?: WorkflowApprovalWaitView;
   failure?: WorkflowFailure;
   /**
    * What the step got, after its references were resolved: given only to a reader who may read

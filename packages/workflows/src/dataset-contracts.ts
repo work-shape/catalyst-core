@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   AppError,
+  WORKFLOW_APPROVAL_DECISIONS,
   operationBatchFailureSchema,
   type JsonObject,
   type OperationDefinition,
@@ -63,6 +64,19 @@ export async function checkDatasetContracts(
   }
 }
 
+/** The output of an `approval` step (`WorkflowApprovalOutput`), so a later step's use is checked. */
+const approvalOutputSchema: JsonObject = {
+  type: "object",
+  properties: {
+    decision: { type: "string", enum: [...WORKFLOW_APPROVAL_DECISIONS] },
+    decidedBy: { type: "string" },
+    decidedAt: { type: "string", format: "date-time" },
+    comment: { type: ["string", "null"] }
+  },
+  required: ["decision", "decidedBy", "decidedAt", "comment"],
+  additionalProperties: false
+};
+
 /** The fields of a step that take a literal, a reference or a text. */
 function mappedFields(step: WorkflowStep): [string, WorkflowInputValue][] {
   if (step.type === "notify")
@@ -70,6 +84,7 @@ function mappedFields(step: WorkflowStep): [string, WorkflowInputValue][] {
       ["title", step.title],
       ["text", step.text]
     ];
+  if (step.type === "approval") return [["text", step.text], ...Object.entries(step.input ?? {})];
   return "input" in step ? Object.entries(step.input) : [];
 }
 
@@ -285,6 +300,7 @@ export async function workflowStepSchemas(
         inputs.set(step.id, expanded(step.inputSchema, manifest.types));
         outputs.set(step.id, expanded(step.outputSchema, manifest.types));
       }
+      if (step.type === "approval") outputs.set(step.id, approvalOutputSchema);
       if (step.type === "output") inputs.set(step.id, expanded(manifest.outputs, manifest.types));
       if (step.type === "loop") {
         const source = sourceOf(step.items.step, step.id);

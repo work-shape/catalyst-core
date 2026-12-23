@@ -4,6 +4,7 @@ import { createWorkflowAssetStepFiles } from "@work-shape/catalyst-client-assemb
 import {
   createAssetRepoCommitClient,
   createNotices,
+  createWorkflowSubjects,
   registerMailSendOperation
 } from "@work-shape/catalyst-server";
 import {
@@ -355,6 +356,8 @@ export async function workflowFixture(
     executionProfiles?: WorkflowAssetKindOptions["executionProfiles"];
     /** Operations of the call path beside the platform's, such as one a capability brings. */
     operations?: readonly import("@work-shape/catalyst-core").OperationDefinition[];
+    /** The records of business modules an `approval` or a `notify` step may be about. */
+    recordResolvers?: readonly import("@work-shape/catalyst-core").ModuleRecordResolver[];
     /** Sources of operations that come from data, such as a Data Store's, beside the instance's. */
     operationSources?: readonly import("@work-shape/catalyst-core").OperationSource[];
     mail?: {
@@ -488,6 +491,14 @@ export async function workflowFixture(
                 stores: tx,
                 auditRecorder: new StoreBackedAuditRecorder({ clientInstanceId, store: tx.audit })
               }),
+            subjects: createWorkflowSubjects({
+              clientInstanceId,
+              stores,
+              modules,
+              authorizer: server.operationCalls.deps.authorizer,
+              recordResolvers: options.recordResolvers ?? [],
+              logger: recordJobErrors(workerLogs)
+            }),
             operationCalls: server.operationCalls,
             ...(options.stepSlots === undefined ? {} : { stepSlots: options.stepSlots }),
             ceilings,
