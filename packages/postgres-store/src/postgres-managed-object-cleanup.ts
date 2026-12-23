@@ -132,6 +132,7 @@ export async function markConversationManagedObjectsDeleted(
         .update(managedFiles)
         .set({
           status: "deleted",
+          filename: drizzleSql`${managedFiles.id}`,
           deletedAt
         })
         .where(
@@ -161,6 +162,8 @@ export async function markConversationManagedObjectsDeleted(
       .update(managedArtifacts)
       .set({
         status: "deleted",
+        filename: null,
+        metadata: {},
         deletedAt
       })
       .where(

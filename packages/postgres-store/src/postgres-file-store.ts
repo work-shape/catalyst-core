@@ -297,7 +297,11 @@ class PostgresPlatformFileStore implements PlatformFileStore {
     }
     const rows = await this.db
       .update(managedFiles)
-      .set({ status: "deleted", deletedAt: new Date(input.deletedAt) })
+      .set({
+        status: "deleted",
+        filename: sql`${managedFiles.id}`,
+        deletedAt: new Date(input.deletedAt)
+      })
       .where(
         and(this.orphanedManagedFileCondition(input), inArray(managedFiles.id, [...input.fileIds]))
       )
