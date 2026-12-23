@@ -7,6 +7,8 @@
 #   and no database reports a collation version other than the library's;
 # - pgvector is available at the pinned version, and whether it is a trusted extension is what
 #   reference/infrastructure.md records (no), since provisioning relies on that answer;
+# - pgBackRest and the certificates it needs are there, and Postgres does not archive until an
+#   instance turns the continuous backup on;
 # - the extension is created in one database and is in no other, a `halfvec` column ranks by
 #   cosine distance exactly and through an HNSW index;
 # - a dump of that database, vectors included, restores into a scratch database and ranks the
@@ -19,6 +21,7 @@ set -euo pipefail
 image=$1
 name="catalyst-postgres-check-$$-$RANDOM"
 pgvector_version=0.8.7
+pgbackrest_version=2.60.2
 
 fail() {
   echo "check-image: $1" >&2
@@ -70,6 +73,10 @@ expect "pgvector available" "$(sql catalyst --command \
 expect "pgvector trusted" "$(sql catalyst --command \
   "select trusted from pg_available_extension_versions
    where name = 'vector' and version = '$pgvector_version'")" f
+
+expect "pgBackRest" "$(docker exec --user postgres "$name" pgbackrest version | awk '{ print $2 }')" "$pgbackrest_version"
+docker exec "$name" test -s /etc/ssl/certs/ca-certificates.crt || fail "the image has no CA bundle"
+expect "archiving by default" "$(sql catalyst --command 'show archive_mode')" off
 
 sql catalyst --command "create database kb_store" >/dev/null
 sql kb_store <<'SQL' >/dev/null

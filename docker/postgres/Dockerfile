@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1.7
 #
 # The Postgres server of an instance: the official image the live hosts ran, unchanged, plus
-# pgvector from the PGDG apt repository for the same Debian release (ADR-0023). Only the
-# extension's files are added; glibc, the ICU library and Postgres itself stay those of the
-# base, so collations do not change and switching to this image is a container restart.
+# pgvector (ADR-0023) and pgBackRest from the PGDG apt repository for the same Debian release.
+# glibc, the ICU library and Postgres itself stay those of the base, so collations do not change
+# and switching to this image is a container restart. pgBackRest does nothing until the
+# deployment kit's host/continuous-backup.sh turns archiving on for an instance.
 #
 # Every input is pinned. The base by the digest of its index, which `postgres:17.11-trixie` and
 # the floating `postgres:17` named on 2026-10-14 and which both Musterbau hosts ran. The
@@ -47,8 +48,25 @@ RUN set -eux; \
   test "$(printf '%s\n' "$after" | grep -vxF "$before")" = "postgresql-17-pgvector=$PGVECTOR_VERSION"; \
   test -f /usr/share/postgresql/17/extension/vector.control
 
+# pgBackRest runs inside this container, because Postgres itself hands it every WAL segment. It
+# is an apt install, pinned by version and signed by PGDG: it brings libssh2, and the CA bundle
+# it checks the object store's certificate with. Nothing else may be added, and nothing of the
+# base may change.
+ARG PGBACKREST_VERSION=2.60.2-1.pgdg13+1
+RUN set -eux; \
+  dpkg-query -W -f '${Package}=${Version}\n' | sort > /tmp/before; \
+  apt-get update; \
+  apt-get install --yes --no-install-recommends "pgbackrest=$PGBACKREST_VERSION" ca-certificates; \
+  rm -rf /var/lib/apt/lists/*; \
+  dpkg-query -W -f '${Package}=${Version}\n' | sort > /tmp/after; \
+  test -z "$(comm -23 /tmp/before /tmp/after)"; \
+  test "$(comm -13 /tmp/before /tmp/after | cut -d= -f1 | paste -sd ' ')" = "ca-certificates libssh2-1t64 pgbackrest"; \
+  rm /tmp/before /tmp/after; \
+  pgbackrest version
+
 LABEL org.opencontainers.image.source="https://github.com/work-shape/catalyst-core" \
-  org.opencontainers.image.description="Postgres 17 of a Catalyst instance: the official image plus pgvector from PGDG" \
+  org.opencontainers.image.description="Postgres 17 of a Catalyst instance: the official image plus pgvector and pgBackRest from PGDG" \
   org.opencontainers.image.base.name="${POSTGRES_BASE}" \
   dev.workshape.catalyst.postgres.pgvector="${PGVECTOR_VERSION}" \
+  dev.workshape.catalyst.postgres.pgbackrest="${PGBACKREST_VERSION}" \
   dev.workshape.catalyst.postgres.dockerfile-sha256="${DOCKERFILE_SHA256}"
