@@ -1,6 +1,7 @@
 import { apiOperations } from "@work-shape/catalyst-api-contract";
 import {
   AppError,
+  asCollaborationWorkspaceId,
   requireUnmarkedConversation,
   isAuthenticatedServicePrincipal,
   isPersonInOwnSession,
@@ -42,6 +43,22 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
   const requireUnmarked = (context: Pick<OperationExecutionContext, "origin">) =>
     requireUnmarkedConversation(options.stores, options.clientInstanceId, context.origin);
 
+  /** The workspace a scheduled prompt runs in, which may not be the one an agent's chat is in. */
+  const inWorkspace = (id: string) => ({
+    resource: {
+      kind: "collaboration_workspace",
+      id,
+      workspaceId: asCollaborationWorkspaceId(id)
+    }
+  });
+  const workspaceOfStart = async ({ scheduledStartId }: { scheduledStartId: string }) => {
+    const start = await options.stores.scheduledStarts.get({
+      clientInstanceId: options.clientInstanceId,
+      id: scheduledStartId
+    });
+    return start && inWorkspace(start.collaborationWorkspaceId);
+  };
+
   route.operation(apiOperations["scheduled_starts.create"], {
     authorize: async (input, context) => {
       const permission = authorize(input, context);
@@ -61,6 +78,7 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
     },
     changeClass: "reversible",
     policyFloorOf: floor,
+    touches: ({ collaborationWorkspaceId }) => inWorkspace(collaborationWorkspaceId),
     execute: async (input, context) => {
       await requireUnmarked(context);
       return workflow.create(context, input);
@@ -86,6 +104,7 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
     },
     changeClass: "reversible",
     policyFloorOf: floor,
+    touches: workspaceOfStart,
     execute: async (input, context) => {
       await requireUnmarked(context);
       return workflow.update(context, input.scheduledStartId, input);
@@ -95,18 +114,21 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
     authorize,
     changeClass: "reversible",
     policyFloorOf: floor,
+    touches: workspaceOfStart,
     execute: (input, context) => workflow.setState(context, input.scheduledStartId, input.state)
   });
   route.operation(apiOperations["scheduled_starts.run_now"], {
     authorize,
     changeClass: "reversible",
     policyFloorOf: floor,
+    touches: workspaceOfStart,
     execute: (input, context) => workflow.runNow(context, input.scheduledStartId)
   });
   route.operation(apiOperations["scheduled_starts.delete"], {
     authorize,
     changeClass: "reversible",
     policyFloorOf: floor,
+    touches: workspaceOfStart,
     execute: (input, context) => workflow.remove(context, input.scheduledStartId)
   });
   route.operation(apiOperations["scheduled_starts.runs"], {
@@ -119,6 +141,7 @@ export function registerScheduledStartRoutes(route: Route, options: ChatServerOp
     authorize,
     changeClass: "reversible",
     policyFloorOf: floor,
+    touches: workspaceOfStart,
     execute: (input, context) =>
       workflow.handover(context, input.scheduledStartId, input.ownerUserId)
   });

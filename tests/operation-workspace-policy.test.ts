@@ -157,6 +157,20 @@ describe("workspace policy on an operation", () => {
     expect((await runOperation(agent, deps)).result.status).toBe("denied");
   });
 
+  it("holds a call to the owner of what it touches beside its resource, under either name", async () => {
+    const settings: CentralPolicySetting[] = [set(caller, "allow")];
+    const { deps, definition } = fixture(caller, settings);
+    definition.touches = () => ({
+      operation: "assets.put",
+      resource: { kind: "workflow", id: "one", workspaceId: owner }
+    });
+    expect((await runOperation(agent, deps)).result.status).toBe("done");
+    for (const name of [operation, "assets.put"]) {
+      settings.splice(1, 1, { operation: name, workspaceId: owner, value: "deny" });
+      expect((await runOperation(agent, deps)).result.status).toBe("denied");
+    }
+  });
+
   it("keeps the direct policy when a module page supplies a workspace, including on recheck", async () => {
     const { deps, definition, execute } = fixture(undefined, [
       { operation, workspaceId: caller, value: "allow" }

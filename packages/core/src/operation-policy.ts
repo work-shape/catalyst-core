@@ -38,7 +38,7 @@ export interface PolicyTarget {
 /** The owner of what a call touches, in a workspace other than the call's. */
 export interface PolicyOwner extends PolicyTarget {
   workspaceId: string;
-  /** The operation the call stands for on it, where it is not the call's own. */
+  /** The operation the call stands for on it: a setting on that one counts beside its own. */
   operation?: string;
 }
 
@@ -300,7 +300,8 @@ export function resolvePolicy(input: PolicyInput): PolicyResolution {
       .filter(
         (setting) =>
           setting.workspaceId !== undefined &&
-          matches(setting, owner.operation ?? definition.name, owner)
+          (matches(setting, definition.name, owner) ||
+            (owner.operation !== undefined && matches(setting, owner.operation, owner)))
       )
       .map((setting) => setting.value)
       .filter(applies)

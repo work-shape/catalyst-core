@@ -3,7 +3,7 @@ import type {
   OperationAuthorization,
   OperationAuthorizeContext,
   OperationBeforeEvent,
-  StoodForOperation,
+  TouchedResource,
   PolicyValue,
   ToolExecutionContext
 } from "@work-shape/catalyst-core";
@@ -62,11 +62,11 @@ export interface PlatformAssetPutCalls {
     conversationId: ConversationId,
     input: PlatformAssetPut
   ): Promise<PolicyValue | undefined>;
-  /** The operation a save projects and the asset it writes, whose owner may tighten it. */
-  putStandsFor(
+  /** The asset a save writes and the operation it projects: the asset's owner may tighten it. */
+  putTouches(
     conversationId: ConversationId,
     input: PlatformAssetPut
-  ): Promise<StoodForOperation | undefined>;
+  ): Promise<TouchedResource | undefined>;
   /**
    * The before-event of a save: `asset.before_write` of the conversation's subject, or of the
    * asset a first save creates.
@@ -169,7 +169,7 @@ export function createPutAssetTool(calls: PlatformAssetPutCalls): AnyToolDefinit
     permission: { mode: "allow" },
     // A setting on the operation this projects holds for the save of the agent too.
     policyFloor: ({ conversationId }, input) => calls.putPolicyFloor(conversationId, input),
-    standsFor: (input, { conversationId }) => calls.putStandsFor(conversationId, input),
+    touches: (input, { conversationId }) => calls.putTouches(conversationId, input),
     // The guardrails on asset writes answer the agent's save as they answer a person's.
     beforeEvents: (input, { conversationId }) => calls.putBeforeEvents(conversationId, input),
     async execute(input, context) {

@@ -80,10 +80,10 @@ async function ownersOf(
       touched?.workspaceId ?? (await deps.resolveResource?.(touched))?.resource?.workspaceId,
     assetKind: touched?.kind
   });
-  const through = await definition.standsFor?.(call.input, call.origin);
-  const touched = [
+  const further = await definition.touches?.(call.input, call.origin);
+  const touched: (PolicyTarget & Pick<PolicyOwner, "operation">)[] = [
     ...(definition.policyTargets ? targets : [await targetOf(resource)]),
-    ...(through ? [{ ...(await targetOf(through.resource)), operation: through.operation }] : [])
+    ...(further ? [{ ...(await targetOf(further.resource)), operation: further.operation }] : [])
   ];
   return touched.flatMap(({ workspaceId, ...target }) =>
     workspaceId === undefined || workspaceId === call.workspaceId

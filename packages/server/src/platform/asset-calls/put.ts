@@ -32,7 +32,7 @@ export function putCalls(
   scope: AssetCallScope
 ): Pick<
   PlatformAssetCalls,
-  "authorizePut" | "put" | "putPolicyFloor" | "putStandsFor" | "putBeforeEvents"
+  "authorizePut" | "put" | "putPolicyFloor" | "putTouches" | "putBeforeEvents"
 > {
   const {
     options,
@@ -261,7 +261,7 @@ export function putCalls(
       return target ? putFloor(target, input.expectedRevision !== undefined) : undefined;
     },
 
-    async putStandsFor(conversationId, input) {
+    async putTouches(conversationId, input) {
       const conversation = await options.stores.conversations.getConversation(
         options.clientInstanceId,
         conversationId

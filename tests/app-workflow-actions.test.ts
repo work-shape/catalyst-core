@@ -269,7 +269,7 @@ describe("an App that starts a Workflow", () => {
     });
   });
 
-  it("holds a start to what the workspace that owns the Workflow set for it", async () => {
+  it("holds a start, and an agent's read of its run, to what the workspace that owns the Workflow set", async () => {
     const created = await t.expectOk(t.root.id, "workspaces.create", {
       payload: { name: "Owner of the Workflow" }
     });
@@ -283,24 +283,45 @@ describe("an App that starts a Workflow", () => {
       );
     const frame = await t.openApp(t.kai.id, "published", "visits");
     const start = (key: string) =>
-      t.callAction(
-        t.kai.id,
-        frame,
-        "log-visit",
-        { page: "/pricing" },
-        {
-          "idempotency-key": key
-        }
-      );
+      t.callAction(t.kai.id, frame, "log-visit", { page: "/" }, { "idempotency-key": key });
+    const about = await conversationAbout();
+    const { deps } = await getTestOperationCalls(t.instance);
+    const readAsAgent = async (runId: string) =>
+      (
+        await runOperation(
+          {
+            operation: "workflows.get_run",
+            effect: "reading",
+            input: { runId },
+            actor: admin(),
+            workspaceId: about.collaborationWorkspaceId,
+            origin: {
+              kind: "agent",
+              agentName: "workshaper",
+              agentRunId: asAgentRunId(`agent-run-${about.id}`),
+              conversationId: asConversationId(about.id),
+              toolCallId: asToolCallId(`tool-call-${about.id}`),
+              toolName: "workflows.get_run"
+            },
+            correlationId: about.id
+          },
+          { ...deps, agentToolNames: () => Promise.resolve(["workflows.get_run"]) }
+        )
+      ).result;
     await own("workspace");
     try {
-      expectStatus(await start("owner-silent"), 200);
-      t.state.centralSettings = [
-        { operation: "workflows.start", value: "deny", workspaceId: owner }
-      ];
+      const started = await start("owner-silent");
+      expectStatus(started, 200);
+      const runId = startedSchema.parse(started.json()).result.id;
+      expect(await readAsAgent(runId)).toMatchObject({ status: "done" });
+      t.state.centralSettings = [{ operation: "workflows.*", value: "deny", workspaceId: owner }];
       const refused = await start("owner-denies");
       expectStatus(refused, 403);
       expect(t.refusal(refused).code).toBe("POLICY_DENIED");
+      expect(await readAsAgent(runId)).toMatchObject({
+        status: "denied",
+        reason: { kind: "policy" }
+      });
     } finally {
       t.state.centralSettings = [];
       await own("instance");

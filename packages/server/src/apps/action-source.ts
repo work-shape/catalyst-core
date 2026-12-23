@@ -219,7 +219,7 @@ export async function appActionDefinition(
     resource: () => host.resource,
     ...(target
       ? {
-          standsFor: (input) => ({
+          touches: (input) => ({
             operation: target.name,
             resource: target.resource(binding.inputOf(parameters.parse(input)))
           })
