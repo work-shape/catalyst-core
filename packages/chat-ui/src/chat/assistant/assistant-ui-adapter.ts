@@ -36,6 +36,8 @@ import {
   appendWorkspacePromotedSurfacesPart,
   waitsForPerson,
   splitProjectionAtSteers,
+  statedPlanInputs,
+  withOnePlan,
   toActiveRunUiMessages,
   toProjectionUiMessageParts,
   toSteeredUiMessage,
@@ -44,6 +46,7 @@ import {
 import type {
   AssistantUiActiveRun,
   AssistantUiApprovalDecision,
+  AssistantUiMessageCustomMetadata,
   AssistantUiMessageMetadata
 } from "./assistant-ui-types";
 import {
@@ -440,7 +443,7 @@ function toCombinedAssistantRunUiMessage(
   const runHasExplicitWebSearchTool = group.messages.some((message) =>
     readCompatibleAssistantToolCalls(message).some((toolCall) => toolCall.toolName === "web_search")
   );
-  const parts = messages.flatMap((message) =>
+  const partsOf = (message: Message) =>
     toUiMessageParts(
       message,
       toolResultsByToolCallId,
@@ -450,11 +453,25 @@ function toCombinedAssistantRunUiMessage(
         includeSyntheticWebSearchTool: !runHasExplicitWebSearchTool,
         ...(message.id === group.finalMessage.id ? { endsRunId: group.runId } : {})
       }
-    )
-  );
-  const metadata = isFinal
+    );
+  const parts = messages.flatMap(partsOf);
+  // A steered run shows one plan, in its last piece, which goes on from the plan before it.
+  const firstOfPiece = group.messages.findIndex((message) => inSegment.has(message.id));
+  const plansBefore = statedPlanInputs(group.messages.slice(0, firstOfPiece).flatMap(partsOf));
+  const plan: AssistantUiMessageCustomMetadata | undefined = !isFinal
+    ? statedPlanInputs(parts).length > 0 || plansBefore.length > 0
+      ? { planElsewhere: true }
+      : undefined
+    : plansBefore.length > 0
+      ? { planBefore: { first: plansBefore[0], last: plansBefore.at(-1) } }
+      : undefined;
+  const runMetadata = isFinal
     ? createPersistedUiMessageMetadata(group.finalMessage, group.messages, group.runId)
     : undefined;
+  const metadata =
+    plan === undefined
+      ? runMetadata
+      : { ...runMetadata, custom: { ...runMetadata?.custom, ...plan } };
   return {
     id: last.id,
     role: "assistant",
@@ -508,24 +525,26 @@ function toCompletedRunProjectionUiMessages(
   const segments = splitProjectionAtSteers(projection);
   const partId = projection.privatePart?.id;
   return withPrivatePartShown(
-    segments.map((segment, index) => {
-      if (segment.kind === "steer") return { message: toSteeredUiMessage(segment) };
-      const message: UIMessage =
-        index === segments.length - 1
-          ? toCompletedRunProjectionUiMessage(
-              finalMessage,
-              projection,
-              segment.projection,
-              surfacedArtifactsByRunId,
-              surfacedSurfacesByRunId
-            )
-          : {
-              id: `${finalMessage.id}:${index}`,
-              role: "assistant",
-              parts: toProjectionUiMessageParts(segment.projection)
-            };
-      return { message, inPrivatePart: segment.inPrivatePart === true };
-    }),
+    withOnePlan(
+      segments.map((segment, index) => {
+        if (segment.kind === "steer") return { message: toSteeredUiMessage(segment) };
+        const message: UIMessage =
+          index === segments.length - 1
+            ? toCompletedRunProjectionUiMessage(
+                finalMessage,
+                projection,
+                segment.projection,
+                surfacedArtifactsByRunId,
+                surfacedSurfacesByRunId
+              )
+            : {
+                id: `${finalMessage.id}:${index}`,
+                role: "assistant",
+                parts: toProjectionUiMessageParts(segment.projection)
+              };
+        return { message, inPrivatePart: segment.inPrivatePart === true };
+      })
+    ),
     partId === undefined ? undefined : shownPrivatePart(privateParts, partId)
   );
 }

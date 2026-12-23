@@ -3,6 +3,7 @@ import {
   ASK_QUESTION_TOOL_NAME,
   DATA_STORE_USE_TOOL_NAME,
   isJsonObject,
+  UPDATE_PLAN_TOOL_NAME,
   unknownToJsonValue,
   type JsonObject,
   type MessageCitation,
@@ -32,7 +33,11 @@ import {
   readCompatibleUserAttachmentRefs,
   type PersistedToolResult
 } from "./assistant-message-compat";
-import type { AssistantUiActiveRun, AssistantUiMessageMetadata } from "./assistant-ui-types";
+import type {
+  AssistantUiActiveRun,
+  AssistantUiMessageCustomMetadata,
+  AssistantUiMessageMetadata
+} from "./assistant-ui-types";
 import { shownPrivatePart, withPrivatePartShown, type PrivatePartsView } from "./private-part-view";
 import { toolAnswer } from "../conversation/subject-run";
 import { readAskedQuestion } from "../questions/question";
@@ -148,6 +153,56 @@ export function splitProjectionAtSteers(projection: AgentRunProjection): Project
   return segments;
 }
 
+/**
+ * A run cut into pieces shows one plan (module `agentPlan`): the pieces before the last draw
+ * none, and the last goes on from the plan the run stated before it. `pieces` are the answers
+ * of one run in order; the messages steered between them pass through.
+ */
+export function withOnePlan<Piece extends { message: UIMessage }>(pieces: Piece[]): Piece[] {
+  const lastAnswer = pieces.findLastIndex((piece) => piece.message.role === "assistant");
+  const before = pieces
+    .slice(0, Math.max(lastAnswer, 0))
+    .flatMap((piece) =>
+      piece.message.role === "assistant" ? statedPlanInputs(piece.message.parts) : []
+    );
+  if (before.length === 0) return pieces;
+  return pieces.map((piece, index) => {
+    if (piece.message.role !== "assistant") return piece;
+    const custom =
+      index === lastAnswer
+        ? { planBefore: { first: before[0], last: before.at(-1) } }
+        : { planElsewhere: true as const };
+    return { ...piece, message: withCustomMetadata(piece.message, custom) };
+  });
+}
+
+/** The inputs of the plans the parts state, without the calls the tool refused. */
+export function statedPlanInputs(parts: UIMessage["parts"]): unknown[] {
+  return parts.flatMap((part) =>
+    part.type === "dynamic-tool" &&
+    part.toolName === UPDATE_PLAN_TOOL_NAME &&
+    part.state !== "output-error"
+      ? [part.input]
+      : []
+  );
+}
+
+function withCustomMetadata(
+  message: UIMessage,
+  custom: AssistantUiMessageCustomMetadata
+): UIMessage {
+  const metadata: unknown = message.metadata;
+  const held: unknown =
+    typeof metadata === "object" && metadata !== null ? Reflect.get(metadata, "custom") : undefined;
+  return {
+    ...message,
+    metadata: {
+      ...(typeof metadata === "object" && metadata !== null ? metadata : {}),
+      custom: { ...(typeof held === "object" && held !== null ? held : {}), ...custom }
+    }
+  };
+}
+
 /** The steered message as the thread shows it, between the answers of its run. */
 export function toSteeredUiMessage(segment: { messageId: string; text: string }): UIMessage {
   return {
@@ -168,18 +223,20 @@ export function toActiveRunUiMessages(
   const segments = splitProjectionAtSteers(activeRun.projection);
   const partId = activeRun.projection.privatePart?.id;
   return withPrivatePartShown(
-    segments.map((segment, index) => {
-      if (segment.kind === "steer") return { message: toSteeredUiMessage(segment) };
-      const message: UIMessage =
-        index === segments.length - 1
-          ? toActiveRunUiMessage(activeRun, segment.projection)
-          : {
-              id: `${activeRun.run.id}:${index}`,
-              role: "assistant",
-              parts: toProjectionUiMessageParts(segment.projection, activeRun)
-            };
-      return { message, inPrivatePart: segment.inPrivatePart === true };
-    }),
+    withOnePlan(
+      segments.map((segment, index) => {
+        if (segment.kind === "steer") return { message: toSteeredUiMessage(segment) };
+        const message: UIMessage =
+          index === segments.length - 1
+            ? toActiveRunUiMessage(activeRun, segment.projection)
+            : {
+                id: `${activeRun.run.id}:${index}`,
+                role: "assistant",
+                parts: toProjectionUiMessageParts(segment.projection, activeRun)
+              };
+        return { message, inPrivatePart: segment.inPrivatePart === true };
+      })
+    ),
     partId === undefined ? undefined : shownPrivatePart(privateParts, partId, { live: true })
   );
 }

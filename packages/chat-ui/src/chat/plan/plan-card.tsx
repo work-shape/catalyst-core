@@ -30,8 +30,13 @@ const stepStates: Record<ShownPlanStepState, StepState> = {
 };
 
 /** The plan's one line: how far it has come, or that it is done. */
-export function planHeadLabel(plan: ShownPlan, t: TranslationContextValue["t"]): string {
-  if (!plan.complete) {
+export function planHeadLabel(
+  plan: ShownPlan,
+  run: PlanRunState,
+  t: TranslationContextValue["t"]
+): string {
+  // A run that was stopped or failed never reads as done, whatever its last plan said.
+  if (!plan.complete || run === "stopped" || run === "failed") {
     return t("planProgress", { done: plan.done, total: plan.steps.length });
   }
   return plan.skipped > 0 ? t("planCompleteSkipped", { count: plan.skipped }) : t("planComplete");
@@ -76,7 +81,9 @@ export function PlanCard({
       data-plan-run={run}
       className={cn("chat-agent-plan max-w-3xl rounded-lg bg-muted px-4 pt-1.5 pb-3", className)}
     >
-      <DisclosureTrigger data-testid="agent-plan-head">{planHeadLabel(plan, t)}</DisclosureTrigger>
+      <DisclosureTrigger data-testid="agent-plan-head">
+        {planHeadLabel(plan, run, t)}
+      </DisclosureTrigger>
       {rows.length > 0 ? (
         <Steps size="compact" label={t("planLabel")} className="mt-1.5">
           {rows.map((row) =>
@@ -97,9 +104,11 @@ export function PlanCard({
                     className="h-auto px-0 text-body font-normal text-muted-foreground underline"
                     onClick={() => setWhole(true)}
                   >
-                    {t(row.kind === "done" ? "planRowsDone" : "planRowsMore", {
-                      count: row.count
-                    })}
+                    {row.kind === "more"
+                      ? t("planRowsMore", { count: row.count })
+                      : row.skipped === 0
+                        ? t("planRowsDone", { count: row.count })
+                        : t("planRowsDoneSkipped", { count: row.count, skipped: row.skipped })}
                   </Button>
                 }
               />

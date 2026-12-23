@@ -24,6 +24,8 @@ interface PlanMessagePart {
  */
 export type PlanRunState = "running" | "waiting" | "finished" | "stopped" | "failed" | "ended";
 
+const CURRENT_STATES: readonly string[] = ["running", "waiting", "stopped", "failed"];
+
 /** How a step is drawn. `open` is a step that is not started, or no longer under way. */
 export type ShownPlanStepState =
   "done" | "running" | "waiting" | "open" | "skipped" | "stopped" | "failed";
@@ -46,6 +48,16 @@ export interface ShownPlan {
   current?: ShownPlanStep;
 }
 
+/**
+ * The plan a run stated before the message, where its person steered it: the inputs of its
+ * first and its last call so far. The message goes on from the last, and a step is new against
+ * the first.
+ */
+export interface PlanBefore {
+  first: unknown;
+  last: unknown;
+}
+
 export function isPlanCall(part: PlanMessagePart | undefined): boolean {
   return part?.type === "tool-call" && part.toolName === UPDATE_PLAN_TOOL_NAME;
 }
@@ -61,13 +73,18 @@ export function planCallIndices(parts: readonly PlanMessagePart[]): ReadonlySet<
  */
 export function readShownPlan(
   parts: readonly PlanMessagePart[],
-  run: PlanRunState
+  run: PlanRunState,
+  before?: PlanBefore
 ): ShownPlan | undefined {
-  const plans = parts.flatMap((part) => {
-    // A call the tool refused, such as one with a step that is too long, states no plan.
-    const steps = isPlanCall(part) && part.isError !== true ? readPlanSteps(part.args) : undefined;
+  const stated = (input: unknown) => {
+    const steps = readPlanSteps(input);
     return steps ? [steps] : [];
-  });
+  };
+  const plans = [
+    ...(before ? [...stated(before.first), ...stated(before.last)] : []),
+    // A call the tool refused, such as one with a step that is too long, states no plan.
+    ...parts.flatMap((part) => (isPlanCall(part) && part.isError !== true ? stated(part.args) : []))
+  ];
   const last = plans.at(-1);
   if (!last || last.length < PLAN_STEPS_SHOWN_FROM) return undefined;
   const firstIds = new Set((plans[0] ?? []).map((step) => step.id));
@@ -90,8 +107,6 @@ export function readShownPlan(
   };
 }
 
-const CURRENT_STATES: readonly ShownPlanStepState[] = ["running", "waiting", "stopped", "failed"];
-
 function shownState(step: PlanStep, run: PlanRunState): ShownPlanStepState {
   switch (step.status) {
     case "completed":
@@ -108,7 +123,7 @@ function shownState(step: PlanStep, run: PlanRunState): ShownPlanStepState {
 /** A row of the plan's list: a step, or one line that stands for several. */
 type PlanRow =
   | { kind: "step"; step: ShownPlanStep }
-  | { kind: "done"; count: number }
+  | { kind: "done"; count: number; skipped: number }
   | { kind: "more"; count: number };
 
 /** A longer plan shows a window. */
@@ -117,16 +132,26 @@ const WINDOW_NEXT = 3;
 
 /**
  * The rows of an unfolded plan. More than eight steps show a window: one line for the steps
- * before the current one, the current step, the next three, one line for the rest.
+ * before the current one, the current step, the next three, one line for the rest. The window
+ * stands on the step the run is on, or was on when it stopped or failed; a plan without one
+ * stands on its first step that is still open.
  */
 export function planRows(steps: readonly ShownPlanStep[], whole = false): PlanRow[] {
   const all = steps.map((step): PlanRow => ({ kind: "step", step }));
-  const at = steps.findIndex((step) => step.state !== "done" && step.state !== "skipped");
+  const current = steps.findIndex((step) => CURRENT_STATES.includes(step.state));
+  const at = current >= 0 ? current : steps.findIndex((step) => step.state === "open");
   if (whole || steps.length < WINDOW_FROM || at < 0) return all;
   const end = at + 1 + WINDOW_NEXT;
   const rest = steps.length - end;
+  const before = steps.slice(0, at);
+  // A skipped step is not done: the line counts the two apart.
+  const skipped = before.filter((step) => step.state === "skipped").length;
+  const done = before.filter((step) => step.state === "done").length;
   return [
-    ...(at > 1 ? [{ kind: "done" as const, count: at }] : all.slice(0, at)),
+    // The line stands for done and skipped steps alone: an open step before the window stays.
+    ...(at > 1 && done + skipped === at
+      ? [{ kind: "done" as const, count: done, skipped }]
+      : all.slice(0, at)),
     ...all.slice(at, end),
     ...(rest > 1 ? [{ kind: "more" as const, count: rest }] : all.slice(end))
   ];
