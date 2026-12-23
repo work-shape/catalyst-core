@@ -208,45 +208,12 @@ export function WorkflowCanvas({
 
   return (
     <WorkflowUi>
-      <Canvas
-        workflow={drawn}
-        onOpenChild={onOpenChild}
-        selection={selection}
-        stepExtras={({ step, blockId }, stepRun) =>
-          stepExtras({ pin: pins?.(step, stepRun, blockId !== undefined) })
-        }
-        draft={
-          editing === undefined
-            ? undefined
-            : {
-                marks: editing.marks,
-                insertPoints,
-                settings: (id) =>
-                  settingsOffered(id)
-                    ? {
-                        content: <StepSettings stepId={id} editing={editing} edit={edit} />,
-                        footer: <StepSettingsBar stepId={id} editing={editing} />,
-                        editing: editing.unsaved.size > 0
-                      }
-                    : undefined,
-                actions: (id) =>
-                  stepMovable(editing, id) ? (
-                    <StepMenu
-                      editing={editing}
-                      onMove={() => {
-                        setMoveRefused(undefined);
-                        selection.close();
-                        setMoving(id);
-                      }}
-                      onDelete={() => setDeleting(id)}
-                    />
-                  ) : undefined
-              }
-        }
-      >
+      <div className="flex size-full min-h-0 min-w-0 flex-col">
+        {/* Above the canvas, not on it: on a phone it would cover the place the step is moved to. */}
         {moving === undefined ? null : (
           <Banner
-            className="absolute top-3 left-3 z-10 max-w-md shadow-sm"
+            layout="page"
+            className="shrink-0"
             data-move-hint=""
             title={t("workflows.move.hint", { name: nameOf(moving) })}
             action={
@@ -264,7 +231,8 @@ export function WorkflowCanvas({
         )}
         {moveRefused === undefined || moveRefused.on !== editing?.manifest ? null : (
           <Banner
-            className="absolute top-3 left-3 z-10 max-w-md shadow-sm"
+            layout="page"
+            className="shrink-0"
             tone="danger"
             title={t("workflows.move.refused", { name: moveRefused.name })}
             onDismiss={() => setMoveRefused(undefined)}
@@ -272,22 +240,61 @@ export function WorkflowCanvas({
             {moveRefused.sentence}
           </Banner>
         )}
-        {editing === undefined || deleting === undefined ? null : (
-          <DeleteStepDialog
-            editing={editing}
-            stepId={deleting}
-            onClose={() => setDeleting(undefined)}
-            onDeleted={() => {
-              setDeleting(undefined);
-              selection.close();
-            }}
-            onOpenStep={(id) => {
-              setDeleting(undefined);
-              selection.choose(id, settingsOffered(id) ? "settings" : "what");
-            }}
-          />
-        )}
-      </Canvas>
+        <div className="min-h-0 flex-1">
+          <Canvas
+            workflow={drawn}
+            onOpenChild={onOpenChild}
+            selection={selection}
+            stepExtras={({ step, blockId }, stepRun) =>
+              stepExtras({ pin: pins?.(step, stepRun, blockId !== undefined) })
+            }
+            draft={
+              editing === undefined
+                ? undefined
+                : {
+                    marks: editing.marks,
+                    insertPoints,
+                    settings: (id) =>
+                      settingsOffered(id)
+                        ? {
+                            content: <StepSettings stepId={id} editing={editing} edit={edit} />,
+                            footer: <StepSettingsBar stepId={id} editing={editing} />,
+                            editing: editing.unsaved.size > 0
+                          }
+                        : undefined,
+                    actions: (id) =>
+                      stepMovable(editing, id) ? (
+                        <StepMenu
+                          editing={editing}
+                          onMove={() => {
+                            setMoveRefused(undefined);
+                            selection.close();
+                            setMoving(id);
+                          }}
+                          onDelete={() => setDeleting(id)}
+                        />
+                      ) : undefined
+                  }
+            }
+          >
+            {editing === undefined || deleting === undefined ? null : (
+              <DeleteStepDialog
+                editing={editing}
+                stepId={deleting}
+                onClose={() => setDeleting(undefined)}
+                onDeleted={() => {
+                  setDeleting(undefined);
+                  selection.close();
+                }}
+                onOpenStep={(id) => {
+                  setDeleting(undefined);
+                  selection.choose(id, settingsOffered(id) ? "settings" : "what");
+                }}
+              />
+            )}
+          </Canvas>
+        </div>
+      </div>
     </WorkflowUi>
   );
 }
