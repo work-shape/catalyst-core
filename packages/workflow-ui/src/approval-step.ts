@@ -1,4 +1,4 @@
-import { formatMoment } from "./format";
+import { formatSince } from "./format";
 import { fieldRefWords } from "./mail-step";
 import type { WorkflowText } from "./workflow-text";
 import type {
@@ -32,12 +32,13 @@ export function askedWords(
   }
 }
 
-/** "Waiting for Miriam Voss since 14 October 2026 at 19:48", of a step that asked and waits. */
+/** "Waiting for Miriam Voss since 7:48 PM", of a step that asked and waits. */
 export function waitingWords(
   { since, user, right }: WorkflowApprovalWaitView,
+  now: Date,
   { t, locale }: Text
 ): string {
-  const time = formatMoment(since, locale);
+  const time = formatSince(since, now, locale);
   if (right !== undefined) {
     return t("workflows.approval.waitingForHolders", { right: right.action, time });
   }
