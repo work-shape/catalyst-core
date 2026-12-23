@@ -22,6 +22,7 @@ import {
 } from "./app-folder";
 import { folderIsEmpty, writeFolderFiles } from "./asset-folder";
 import { formatRefusal, formatWarnings } from "./asset-output";
+import { ExplainedRefusal } from "./asset-verbs/support";
 import { connectApi, resolveWorkingDir, type ConfigCommandOptions } from "./command-support";
 import { OVERTAKEN_LINE, waitingPublishLine } from "./publish-question";
 import { readManifestIfPresent, resolveInstance } from "./working-copy";
@@ -168,12 +169,14 @@ async function pull(
   if (values.revision !== undefined) revisionNumber(values.revision);
   const target = await openRepository(options, values, previous, kind);
   const revision = values.published ? "published" : (values.revision ?? "draft");
-  const asset = await target.api.read((client) =>
-    client.assets.get({
-      params: { kind: kind.kind, name: app },
-      query: { workspaceId: target.workspaceId, revision, files: "true" as const }
-    })
-  );
+  const asset = await target.api
+    .read((client) =>
+      client.assets.get({
+        params: { kind: kind.kind, name: app },
+        query: { ...target.scope, revision, files: "true" as const }
+      })
+    )
+    .catch(namingWorkspace(target, kind));
   if (asset.filesOmitted || asset.files === undefined) {
     throw new Error(
       `The files of '${app}' are larger together than one read answers, so they cannot be pulled with this CLI.`
@@ -185,7 +188,7 @@ async function pull(
     directory,
     {
       instance: target.url,
-      workspaceId: target.workspaceId,
+      workspaceId: target.scope.workspaceId ?? "",
       name: app,
       assetId: asset.id,
       revision: contentRevision,
@@ -248,9 +251,9 @@ async function push(
     );
   }
   const expectedRevision = state?.revision ?? null;
-  if (state !== undefined && state.workspaceId !== target.workspaceId) {
+  if (state !== undefined && state.workspaceId !== (target.scope.workspaceId ?? "")) {
     throw new RepositoryUsageError(
-      `'${directory}' was pulled from workspace ${state.workspaceId}, and the command names ${target.workspaceId}.`
+      `'${directory}' was pulled from ${placeOf(state.workspaceId)}, and the command names ${placeOf(target.scope.workspaceId)}.`
     );
   }
   if (
@@ -262,7 +265,7 @@ async function push(
     const current = await target.api.read((client) =>
       client.assets.get({
         params: { kind: kind.kind, name: app },
-        query: { workspaceId: target.workspaceId }
+        query: target.scope
       })
     );
     // Even an unchanged stale folder must take the normal revision-conflict path.
@@ -289,7 +292,7 @@ async function push(
       (client, idempotencyKey) =>
         client.assets.put({
           params: { kind: kind.kind, name: app },
-          body: { files: read.files, expectedRevision, workspaceId: target.workspaceId },
+          body: { files: read.files, expectedRevision, ...target.scope },
           idempotencyKey
         }),
       `It may have been written: run 'catalyst ${kind.kind} status ${app}' before pushing again.`
@@ -320,14 +323,14 @@ async function push(
   const asset = await target.api.read((client) =>
     client.assets.get({
       params: { kind: kind.kind, name: app },
-      query: { workspaceId: target.workspaceId }
+      query: target.scope
     })
   );
   await writeRepositoryState(
     directory,
     {
       instance: target.url,
-      workspaceId: target.workspaceId,
+      workspaceId: target.scope.workspaceId ?? "",
       name: app,
       assetId: asset.id,
       revision: output.revision,
@@ -340,7 +343,7 @@ async function push(
     values.json
       ? JSON.stringify({ ...output, leftOut: read.leftOut }, null, 2)
       : [
-          `${expectedRevision === null ? "Created" : "Pushed"} ${kind.label} '${app}' at draft revision ${output.revision} (${read.files.length} files${kind.kind === "app" ? ", built" : ""}). Publish it with 'catalyst ${kind.kind} publish ${app}${kind.kind === "app" ? "" : ` --revision ${output.revision}`}'.`,
+          `${expectedRevision === null ? "Created" : "Pushed"} ${kind.label} '${app}'${target.scope.workspaceId ? "" : " of the whole instance"} at draft revision ${output.revision} (${read.files.length} files${kind.kind === "app" ? ", built" : ""}). Publish it with 'catalyst ${kind.kind} publish ${app}${kind.kind === "app" ? "" : ` --revision ${output.revision}`}'.`,
           ...(read.leftOut.length === 0 ? [] : [`Left out: ${read.leftOut.join(", ")}`]),
           ...formatWarnings(output.warnings)
         ].join("\n")
@@ -361,7 +364,7 @@ async function publish(
       client.assets.get({
         params: { kind: APP_KIND, name: app },
         query: {
-          workspaceId: target.workspaceId,
+          ...target.scope,
           ...(audience ? { audience } : {}),
           revision
         }
@@ -446,7 +449,7 @@ async function publish(
         params: { kind: APP_KIND, name: app },
         body: {
           revision: number,
-          workspaceId: target.workspaceId,
+          ...target.scope,
           audience,
           ...(together.workflows.length > 0 ? { workflows: together.workflows } : {}),
           ...(together.dataStores.length > 0 ? { dataStores: together.dataStores } : {})
@@ -507,17 +510,16 @@ async function status(
     );
   }
   const target = await openRepository(options, values, state, kind);
-  const asset = await target.api.read((client) =>
-    client.assets.get({
-      params: { kind: kind.kind, name: app },
-      query: { workspaceId: target.workspaceId }
-    })
-  );
+  const asset = await target.api
+    .read((client) =>
+      client.assets.get({ params: { kind: kind.kind, name: app }, query: target.scope })
+    )
+    .catch(namingWorkspace(target, kind));
   const draft = asset.draftRevision ?? asset.revision;
   const revisions = await revisionsDownTo(
     target.api,
     app,
-    target.workspaceId,
+    target.scope,
     asset.publishedRevision ?? draft,
     kind
   );
@@ -529,7 +531,7 @@ async function status(
       : { directory, base: state.revision, ...(await localChanges(directory, state)) };
   const report = {
     [kind.kind]: app,
-    workspaceId: target.workspaceId,
+    workspaceId: target.scope.workspaceId ?? null,
     draftRevision: draft,
     publishedRevision: asset.publishedRevision ?? null,
     ...(kind.kind === "app" ? { kit: kitOf(asset.config) } : {}),
@@ -544,7 +546,7 @@ async function status(
       ? ""
       : ` (${revision.operation} by ${revision.actor?.displayLabel ?? "unknown"}, ${revision.createdAt})`;
   const lines = [
-    `${kind.label} '${app}' in workspace ${target.workspaceId}`,
+    `${kind.label} '${app}' in ${placeOf(target.scope.workspaceId)}`,
     `Draft:     revision ${draft}${line(by(draft))}`,
     asset.publishedRevision === undefined
       ? "Published: not published yet"
@@ -576,7 +578,7 @@ async function status(
 async function revisionsDownTo(
   api: ConfigApi,
   app: string,
-  workspaceId: string,
+  scope: Target["scope"],
   oldest: number,
   kind: RepositoryKind
 ): Promise<ConfigAssetRevision[]> {
@@ -586,7 +588,7 @@ async function revisionsDownTo(
     const page = await api.read((client) =>
       client.assets.revisions.list({
         params: { kind: kind.kind, name: app },
-        query: { limit: MAX_LIST_LIMIT, workspaceId, ...(cursor === undefined ? {} : { cursor }) }
+        query: { limit: MAX_LIST_LIMIT, ...scope, ...(cursor === undefined ? {} : { cursor }) }
       })
     );
     revisions.push(...page.items);
@@ -673,8 +675,30 @@ function formatReview(app: string, review: PublishReview): string {
 interface Target {
   api: ConfigApi;
   url: string;
-  workspaceId: string;
+  /** The workspace the call addresses. Left out, it addresses the instance's own Workflow. */
+  scope: { workspaceId?: string };
   kinds: readonly AssetKind[];
+}
+
+/** Where an asset lives, in a message. A folder's state holds no workspace as an empty text. */
+function placeOf(workspaceId: string | undefined): string {
+  return workspaceId ? `workspace ${workspaceId}` : "the whole instance";
+}
+
+/** Without a workspace a Workflow of one is not found: the refusal then says how to name it. */
+function namingWorkspace(target: Target, kind: RepositoryKind): (error: unknown) => never {
+  return (error) => {
+    if (
+      error instanceof ConfigApiError &&
+      error.status === 404 &&
+      target.scope.workspaceId === undefined
+    )
+      throw new ExplainedRefusal(
+        error,
+        `The command looked among the ${kind.plural} of the whole instance. For one of a workspace add --workspace <id>.`
+      );
+    throw error;
+  };
 }
 
 /**
@@ -701,15 +725,16 @@ async function openRepository(
       `The folder was pulled from ${state.instance}, and the command names ${url}. A folder belongs to one instance.`
     );
   }
-  const workspaceId = values.workspace ?? state?.workspaceId ?? instance.workspace;
-  if (workspaceId === undefined) {
+  // A pulled folder says itself where it belongs, also when that is the instance.
+  const workspaceId = values.workspace ?? (state ? state.workspaceId : instance.workspace);
+  if (!workspaceId && kind.needsWorkspace) {
     throw new RepositoryUsageError(
       `Name the workspace the ${kind.label} belongs to: --workspace <id>, or \`workspace: <id>\` in catalyst.yaml.`
     );
   }
   const api = await connectApi(url, options);
   const context = await api.read((client) => client.platform.context.get());
-  return { api, url, workspaceId, kinds: context.kinds };
+  return { api, url, scope: workspaceId ? { workspaceId } : {}, kinds: context.kinds };
 }
 
 /** The `id` of the folder's app.yaml, which is the App's name on the instance. */

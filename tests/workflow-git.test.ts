@@ -212,7 +212,7 @@ async function ready(options: { files?: false; sourceLimits?: WorkflowSourceLimi
 }
 
 /** Folder commands through the same authenticated HTTP path as an installed CLI. */
-function cli(t: WorkflowFixture, cwd: string, workspaceId: string) {
+function cli(t: WorkflowFixture, cwd: string, workspaceId?: string) {
   const serverFetch = createTestFetch(t.instance, { "x-test-user": t.admin.id });
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
@@ -230,7 +230,13 @@ function cli(t: WorkflowFixture, cwd: string, workspaceId: string) {
     const out: string[] = [];
     const err: string[] = [];
     const code = await runCli(
-      ["workflow", ...args, "--instance", "https://catalyst.test", "--workspace", workspaceId],
+      [
+        "workflow",
+        ...args,
+        "--instance",
+        "https://catalyst.test",
+        ...(workspaceId === undefined ? [] : ["--workspace", workspaceId])
+      ],
       {
         cwd,
         env: { CATALYST_API_KEY: "cat_personal" },
@@ -321,6 +327,44 @@ describe("a Workflow whose writes are commits", () => {
     // The generic publish verb still requires an explicit revision, unlike App publish.
     const publish = await run("publish", WORKFLOW);
     expect(publish.code).toBe(2);
+  }, 120_000);
+
+  it("pushes and pulls a Workflow of the whole instance without a workspace", async () => {
+    const { t, stored } = await ready();
+    const cwd = await mkdtemp(join(tmpdir(), "workflow-folder-test-"));
+    directories.push(cwd);
+    const run = cli(t, cwd);
+    await mkdir(join(cwd, "source/steps"), { recursive: true });
+    await writeFile(join(cwd, "source/workflow.yaml"), writeWorkflowManifest(definition()));
+    await writeFile(join(cwd, "source/steps/double.py"), script(2));
+    const created = await run("push", "source");
+    expect(created, created.err).toMatchObject({ code: 0 });
+    expect((await stored()).scope).toEqual({ kind: "instance" });
+
+    expect(await run("pull", WORKFLOW, "copy")).toMatchObject({ code: 0 });
+    await writeFile(join(cwd, "copy/steps/double.py"), script(3));
+    // The folder keeps its place: it is never sent to a workspace it did not come from.
+    const workspaceId = await t.sharedWorkspace("Another place");
+    const moved = await cli(t, cwd, workspaceId)("push", "copy");
+    expect(moved, moved.err).toMatchObject({ code: 2 });
+    // Nor does a workspace the working copy is bound to claim it.
+    await writeFile(
+      join(cwd, "catalyst.yaml"),
+      `instances:\n  main:\n    url: https://catalyst.test\n    workspace: ${workspaceId}\nagents: []\nskills: []\n`
+    );
+    const edited = await run("push", "copy", "--json");
+    expect(edited, edited.err).toMatchObject({ code: 0 });
+    expect(await stored()).toMatchObject({ revision: 2 });
+    expect((await stored()).scope).toEqual({ kind: "instance" });
+    const status = await run("status", WORKFLOW, "copy", "--json");
+    expect(JSON.parse(status.out)).toMatchObject({ workspaceId: null, local: { changed: [] } });
+    expect((await run("push", "source")).err).toContain("REVISION_CONFLICT");
+    // Without the binding, a Workflow of a workspace is not found, and the refusal says why.
+    await rm(join(cwd, "catalyst.yaml"));
+    expect(await run("pull", "elsewhere")).toMatchObject({
+      code: 1,
+      err: expect.stringContaining("--workspace <id>")
+    });
   }, 120_000);
 
   it("writes a CLI file holding a key-like string with the skill warning and no secret in the output", async () => {
