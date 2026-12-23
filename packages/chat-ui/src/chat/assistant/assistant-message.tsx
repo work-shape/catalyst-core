@@ -248,9 +248,9 @@ function AssistantMessage({
   // The agent's plan (module `agentPlan`): its calls draw no line and count in no fold, and
   // its steps stand as one list at the end of the answer. The run alone says whether a step is
   // live: the plan of a run that stopped, failed or was reloaded shows no running step.
-  const activeRunEnd = useAuiState(
+  const runEnd = useAuiState(
     (state) =>
-      (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)?.activeRunEnd
+      (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)?.runEnd
   );
   // A run its person steered stands in pieces: its plan is drawn once, in the last, which goes
   // on from the plan the run stated before it.
@@ -261,7 +261,8 @@ function AssistantMessage({
   );
   const planBefore = useAuiState(
     (state) =>
-      (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)?.planBefore
+      (state.message.metadata.custom as AssistantUiMessageCustomMetadata | undefined)?.planPiece
+        ?.before
   );
   const runWaits = useRunWaitsFor() !== undefined;
   const planCalls = useMemo(
@@ -271,7 +272,7 @@ function AssistantMessage({
   const planRun = planRunState({
     live: messageRunning,
     waits: runWaits,
-    end: activeRunEnd ?? (completedRunId || activeRunCompleted ? "completed" : undefined)
+    end: runEnd ?? (completedRunId || activeRunCompleted ? "completed" : undefined)
   });
   const plan = useMemo(
     () => (plans && !planElsewhere ? readShownPlan(messageParts, planRun, planBefore) : undefined),

@@ -35,8 +35,9 @@ export function planHeadLabel(
   run: PlanRunState,
   t: TranslationContextValue["t"]
 ): string {
-  // A run that was stopped or failed never reads as done, whatever its last plan said.
-  if (!plan.complete || run === "stopped" || run === "failed") {
+  // Only a run that goes on or ended well reads as done, whatever its last plan said: not one
+  // that was stopped or failed, and not one whose end the thread does not know.
+  if (!plan.complete || run === "stopped" || run === "failed" || run === "ended") {
     return t("planProgress", { done: plan.done, total: plan.steps.length });
   }
   return plan.skipped > 0 ? t("planCompleteSkipped", { count: plan.skipped }) : t("planComplete");
