@@ -1,15 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
+  asAgentRunId,
   asCollaborationWorkspaceId,
+  createPlatformId,
   operationCallFromToolRequest,
   type CentralPolicySetting,
   type CollaborationWorkspaceId,
   type OperationCall,
+  type OperationCallRuntime,
   type OperationDefinition
 } from "@work-shape/catalyst-core";
 import { createAuditingEventEmitter, GuardrailRunner } from "@work-shape/catalyst-server";
-import { executeApprovedOperation, runOperation } from "@work-shape/catalyst-tool-execution";
+import {
+  executeApprovedOperation,
+  executeConfirmedOperation,
+  runOperation
+} from "@work-shape/catalyst-tool-execution";
 import { context, createCallPath, toolRequest } from "./support/data-tools-fixture";
 
 const caller = asCollaborationWorkspaceId("caller");
@@ -34,7 +41,7 @@ function fixture(
   settings: CentralPolicySetting[]
 ) {
   const request = vi.fn(async () => ({ approvalRequestId: "request" }));
-  const { deps } = createCallPath({
+  const { deps, runs } = createCallPath({
     agentToolNames: { assistant: [operation] },
     approvals: { request }
   });
@@ -42,6 +49,7 @@ function fixture(
   const definition: OperationDefinition = {
     name: operation,
     effect: "changing",
+    changeClass: "reversible",
     defaultPolicy: "approval",
     action: null,
     authorize: () => ({ allowed: true }),
@@ -54,34 +62,99 @@ function fixture(
     execute
   };
   deps.registry.register(definition);
-  deps.policy.centralSettings = vi.fn(() => settings);
-  return { deps, definition, request, execute };
+  deps.policy.centralSettings = () => settings;
+  return { deps, runs, definition, request, execute };
 }
 
+const set = (
+  workspaceId: CollaborationWorkspaceId,
+  value: CentralPolicySetting["value"]
+): CentralPolicySetting => ({ operation, workspaceId, assetKind: "record", value });
+
+/** The run's own worker makes the call, so it can wait for its person. */
+const worker: OperationCallRuntime = {
+  runFence: {
+    runId: asAgentRunId("run_data_tools"),
+    lease: { jobId: createPlatformId<"JobId">("job"), leaseToken: "lease" }
+  },
+  firstPartyRun: true
+};
+
 describe("workspace policy on an operation", () => {
+  // The operation's default asks for an approval: an owner that set nothing never adds it.
   it.each([
-    ["agent", "approval", "deny", "denied"],
+    ["agent", "allow", undefined, "done"],
+    ["app", "allow", undefined, "done"],
+    ["agent", undefined, undefined, "pending_approval"],
+    ["agent", "allow", "allow", "done"],
+    ["agent", "approval", "allow", "pending_approval"],
+    ["agent", undefined, "allow", "pending_approval"],
+    ["agent", "deny", "allow", "denied"],
+    ["agent", "allow", "confirm", "pending_confirmation"],
+    ["agent", "allow", "deny", "denied"],
     ["app", "allow", "approval", "pending_approval"],
-    ["app", "deny", "approval", "denied"],
-    ["agent", "approval", "allow", "pending_approval"]
+    ["app", "allow", "deny", "denied"]
   ] as const)("%s call with caller %s and owner %s ends %s", async (origin, a, b, status) => {
-    const { deps, request, execute } = fixture(owner, [
-      { operation, workspaceId: caller, value: a },
-      { operation, workspaceId: owner, assetKind: "record", value: b }
+    const { deps, execute } = fixture(owner, [
+      ...(a ? [set(caller, a)] : []),
+      ...(b ? [set(owner, b)] : [])
     ]);
-    const { result, run } = await runOperation(origin === "agent" ? agent : app, deps);
+    const { result, run } = await runOperation(origin === "agent" ? agent : app, deps, worker);
     expect(result.status).toBe(status);
     expect(run).toMatchObject({ workspaceId: caller, status });
-    expect(execute).not.toHaveBeenCalled();
-    if (status === "pending_approval") {
-      expect(request).toHaveBeenCalledWith(
-        expect.objectContaining({
-          call: expect.objectContaining({ workspaceId: caller }),
-          resource: expect.objectContaining({ workspaceId: owner }),
-          policySource: "central_setting"
-        })
-      );
-    } else expect(request).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(status === "done" ? 1 : 0);
+  });
+
+  it("asks where the owner asks, also for a person who always allows the operation", async () => {
+    const settings: CentralPolicySetting[] = [set(caller, "confirm")];
+    const { deps } = fixture(owner, settings);
+    deps.policy.personSetting = async () => "always_allow";
+    expect((await runOperation(agent, deps, worker)).result.status).toBe("done");
+    settings.push(set(owner, "confirm"));
+    const { result } = await runOperation(agent, deps, worker);
+    expect(result.status).toBe("pending_confirmation");
+    expect(result).not.toHaveProperty("alwaysAllow");
+  });
+
+  it("holds a Workflow agent's granted call to what the owner set", async () => {
+    const settings: CentralPolicySetting[] = [set(caller, "confirm")];
+    const { deps } = fixture(owner, settings);
+    deps.policy.withinGrant = async () => true;
+    const step: OperationCallRuntime = { ...worker, workflowAgent: true };
+    expect((await runOperation(agent, deps, step)).result.status).toBe("done");
+    settings.push(set(owner, "confirm"));
+    expect((await runOperation(agent, deps, step)).result.status).toBe("denied");
+  });
+
+  it.each([
+    [undefined, { execution: "done" }],
+    ["deny", { execution: "refused", error: { code: "POLICY_DENIED" } }]
+  ] as const)(
+    "asks a confirmed call again: an owner who then set %s ends it %o",
+    async (raised, expected) => {
+      const settings: CentralPolicySetting[] = [set(caller, "allow"), set(owner, "confirm")];
+      const { deps, runs, execute } = fixture(owner, settings);
+      const { run } = await runOperation(agent, deps, worker);
+      expect(run.status).toBe("pending_confirmation");
+      runs.runs[0] = {
+        ...run,
+        decision: { mode: "confirmed", by: context.user.id, at: new Date().toISOString() }
+      };
+      if (raised) settings.push(set(owner, raised));
+      const end = await executeConfirmedOperation({ runId: run.id, call: agent }, deps, {
+        runtime: { runFence: worker.runFence }
+      });
+      expect(end).toMatchObject(expected);
+      expect(execute).toHaveBeenCalledTimes(raised ? 0 : 1);
+    }
+  );
+
+  it("reads the stored owner of a resource its operation declares without one", async () => {
+    const { deps } = fixture(undefined, [set(caller, "allow"), set(owner, "deny")]);
+    deps.resolveResource = async (resource) => ({
+      resource: resource && { ...resource, assetId: "one", workspaceId: owner }
+    });
+    expect((await runOperation(agent, deps)).result.status).toBe("denied");
   });
 
   it("keeps the direct policy when a module page supplies a workspace, including on recheck", async () => {
@@ -100,13 +173,6 @@ describe("workspace policy on an operation", () => {
     );
     expect(end).toMatchObject({ execution: "refused", error: { code: "POLICY_DENIED" } });
     expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("uses the single workspace's allow once even with a stricter default", async () => {
-    const { deps, execute } = fixture(caller, [{ operation, workspaceId: caller, value: "allow" }]);
-    expect((await runOperation(agent, deps)).result.status).toBe("done");
-    expect(deps.policy.centralSettings).toHaveBeenCalledOnce();
-    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("checks both workspaces and the instance once each at the same event", async () => {
@@ -149,7 +215,8 @@ describe("workspace policy on an operation", () => {
         }
       })
     );
-    await runOperation(app, deps);
+    const { result } = await runOperation(app, deps);
+    expect(result).toMatchObject({ status: "denied", reason: { kind: "guardrail" } });
     expect(recordHits).toHaveBeenCalledOnce();
     expect(recordHits).toHaveBeenCalledWith(
       expect.objectContaining({

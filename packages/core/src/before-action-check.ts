@@ -9,8 +9,8 @@ import type { AgentRunId, ConversationId } from "./ids";
 
 /** What a check narrows by. A key the event has no value for matches nothing that names it. */
 export type BeforeActionMatch = GuardrailFilter & {
-  /** A second workspace whose guardrails apply to the same event. */
-  resourceWorkspace?: string;
+  /** Further workspaces whose guardrails apply too: the owners of what the call touches. */
+  ownerWorkspaces?: readonly string[];
 };
 
 /** What a before-event hands the checks bound to it. */

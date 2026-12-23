@@ -271,6 +271,12 @@ type ModuleTarget<Input> = {
     }
 );
 
+/** See `standsFor` of an operation. */
+export interface StoodForOperation {
+  operation: string;
+  resource: OperationResource | undefined;
+}
+
 interface OperationDefinitionBase<Input, Output> {
   /** `<resource>.<verb>`. Over HTTP it is the operation id of the API contract. */
   name: string;
@@ -502,6 +508,14 @@ interface OperationDefinitionBase<Input, Output> {
    * policy is asked about the resource.
    */
   policyTargets?(input: Input): readonly PolicyTarget[] | Promise<readonly PolicyTarget[]>;
+  /**
+   * The operation a call stands for and what that one touches, as a named action of an App
+   * stands for the start of a Workflow. Whoever owns it can tighten an agent's or an App's call.
+   */
+  standsFor?(
+    input: Input,
+    origin: OperationOrigin
+  ): StoodForOperation | undefined | Promise<StoodForOperation | undefined>;
   /** The operation's own events, emitted beside the ones every call has. */
   events?: { before?: PlatformEventName; after?: PlatformEventName };
   /**

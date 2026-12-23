@@ -35,6 +35,13 @@ export interface PolicyTarget {
   assetKind?: string;
 }
 
+/** The owner of what a call touches, in a workspace other than the call's. */
+export interface PolicyOwner extends PolicyTarget {
+  workspaceId: string;
+  /** The operation the call stands for on it, where it is not the call's own. */
+  operation?: string;
+}
+
 /**
  * A person's own value for an operation (OP-6): Always allow, Ask me or Never. It applies to
  * the calls that act for that person: their agents' calls, in chat and in their scheduled runs.
@@ -113,6 +120,13 @@ export interface PolicyInput {
    * it, and the strictest of them is the call's: a setting never loosens another target.
    */
   targets?: readonly PolicyTarget[];
+  /**
+   * What the call touches in workspaces other than the one it is made from, by owner. Only a
+   * setting narrowed to the owner's workspace counts here, and only to tighten: an owner that
+   * set nothing changes nothing. It holds after the person's own setting and also where a
+   * publish confirmed the call, so neither lowers it.
+   */
+  owners?: readonly PolicyOwner[];
   /**
    * The person the call acts for, where it acts for one who sets their own values: an agent's
    * call for its person, in chat or in their scheduled run. Never a Workflow's call, and never
@@ -195,7 +209,8 @@ export type PolicyResolution = { source: PolicySource } & (
  * replaces the base, and of several that match the strictest wins. A call with several targets
  * takes the strictest of what each target resolves to. A changing tool of a person's own
  * server is then at least `confirm`, which only that person's "Always allow" lowers. An operation's `policyFloor` then
- * tightens what came of it and never loosens it. A guardrail can only tighten. Reading
+ * tightens what came of it and never loosens it, and so does what the owner of a touched
+ * resource set for its own workspace (`owners`). A guardrail can only tighten. Reading
  * operations ignore waiting defaults and settings unless an explicit `confirm` or `approval`
  * floor makes the call able to wait. A step of a run of a published Workflow revision runs
  * a `confirm`: the publish was
@@ -280,6 +295,21 @@ export function resolvePolicy(input: PolicyInput): PolicyResolution {
     value = definition.policyFloor;
     source = "policy_floor";
   }
+  const ownerValues = (input.owners ?? []).flatMap((owner) =>
+    input.centralSettings
+      .filter(
+        (setting) =>
+          setting.workspaceId !== undefined &&
+          matches(setting, owner.operation ?? definition.name, owner)
+      )
+      .map((setting) => setting.value)
+      .filter(applies)
+  );
+  const ownerValue = ownerValues.length > 0 ? ownerValues.reduce(stricter) : undefined;
+  if (ownerValue !== undefined && stricter(value, ownerValue) !== value) {
+    value = ownerValue;
+    source = "central_setting";
+  }
 
   if (input.guardrailOutcome === "block") {
     return { value: "deny", next: "refuse", source: "guardrail" };
@@ -313,7 +343,8 @@ export function resolvePolicy(input: PolicyInput): PolicyResolution {
       }
       if (
         ((input.publishedRun && input.origin.kind === "workflow") || input.withinGrant) &&
-        !holdsForPublishedRun(definition.policyFloor)
+        !holdsForPublishedRun(definition.policyFloor) &&
+        !holdsForPublishedRun(ownerValue)
       ) {
         if (input.workflowDeleted)
           return { value: "deny", next: "refuse", source: "workflow_deleted" };

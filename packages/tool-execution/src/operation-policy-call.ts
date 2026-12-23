@@ -17,6 +17,7 @@ import {
   type GuardrailAnswerRef,
   type OperationDenial,
   type PolicyInput,
+  type PolicyOwner,
   type PolicyPerson,
   type PolicyResolution,
   type PolicyTarget,
@@ -39,27 +40,56 @@ export interface OperationPolicyContext {
   call: Pick<OperationCall, "input" | "origin" | "workspaceId" | "draft" | "workflowDeleted"> &
     Partial<Pick<OperationCall, "actor">>;
   resource: RunContext["resource"];
-  deps: Pick<RunOperationDeps, "policy">;
+  deps: Pick<RunOperationDeps, "policy"> & Partial<Pick<RunOperationDeps, "resolveResource">>;
   runtime: RunContext["runtime"];
   emit: RunContext["emit"];
 }
 
-/**
- * The run and its approval keep the calling workspace for attribution and reauthorization.
- * The resource owner can tighten an agent or App call. A module fallback must also keep
- * the unscoped target a direct call would have used, including its default.
- */
-function additionalPolicyTarget(context: OperationPolicyContext): PolicyTarget | undefined {
+// What the policy asks of one call: what it is resolved from, and what the guardrails of the
+// call's before-events add to it.
+
+/** What the policy is asked about: what the operation names itself, else its resource. */
+async function targetsOf(context: OperationPolicyContext): Promise<readonly PolicyTarget[]> {
   const { call, definition, resource, runtime } = context;
-  if (definition.policyTargets || !call.workspaceId || call.workspaceId === resource?.workspaceId)
-    return;
-  if (resource?.workspaceId === undefined) {
-    if (runtime.fallbackWorkspaceId === call.workspaceId) return { assetKind: resource?.kind };
-    return;
-  }
-  if (call.origin.kind === "app" || (call.origin.kind === "agent" && !runtime.workflowAgent)) {
-    return { workspaceId: resource.workspaceId, assetKind: resource.kind };
-  }
+  // An operation says itself what the policy is asked about where its resource does not
+  // say it all. It is asked again, the same way, before a call that waited is executed.
+  if (definition.policyTargets) return definition.policyTargets(call.input);
+  const target = { workspaceId: call.workspaceId, assetKind: resource?.kind };
+  // A module page supplies a workspace only where the resource has none. The page's choice may
+  // tighten what a direct call is asked and never loosen it, so the direct call's target stays.
+  const suppliedByPage =
+    call.workspaceId !== undefined &&
+    call.workspaceId === runtime.fallbackWorkspaceId &&
+    resource?.workspaceId === undefined;
+  return suppliedByPage ? [target, { assetKind: resource?.kind }] : [target];
+}
+
+/**
+ * The owners of what an agent's or an App's call touches, where they are not the workspace the
+ * call is made from. The call keeps its own workspace for its policy, its run and its approval;
+ * an owner only tightens it, by what it set itself and by its guardrails.
+ */
+async function ownersOf(
+  { call, definition, resource, deps }: OperationPolicyContext,
+  targets: readonly PolicyTarget[]
+): Promise<readonly PolicyOwner[]> {
+  if (!call.workspaceId || (call.origin.kind !== "agent" && call.origin.kind !== "app")) return [];
+  const targetOf = async (touched: typeof resource): Promise<PolicyTarget> => ({
+    // A write that checks its own rights declares its resource without reading the owner.
+    workspaceId:
+      touched?.workspaceId ?? (await deps.resolveResource?.(touched))?.resource?.workspaceId,
+    assetKind: touched?.kind
+  });
+  const through = await definition.standsFor?.(call.input, call.origin);
+  const touched = [
+    ...(definition.policyTargets ? targets : [await targetOf(resource)]),
+    ...(through ? [{ ...(await targetOf(through.resource)), operation: through.operation }] : [])
+  ];
+  return touched.flatMap(({ workspaceId, ...target }) =>
+    workspaceId === undefined || workspaceId === call.workspaceId
+      ? []
+      : [{ ...target, workspaceId }]
+  );
 }
 
 /**
@@ -68,10 +98,9 @@ function additionalPolicyTarget(context: OperationPolicyContext): PolicyTarget |
  * without it, so the card can say that this floor is why "Always allow" is not offered.
  */
 async function policyInputOf(
-  context: OperationPolicyContext,
-  additional: PolicyTarget | undefined
+  context: OperationPolicyContext
 ): Promise<{ input: PolicyInput; withoutPersonalFloor?: PolicyInput }> {
-  const { definition, call, resource, deps, runtime } = context;
+  const { definition, call, deps, runtime } = context;
   const callFloor = await definition.policyFloorOf?.(
     call.origin,
     call.input,
@@ -82,6 +111,7 @@ async function policyInputOf(
   const workerCall =
     call.origin.kind === "agent" && runtime.runFence?.runId === call.origin.agentRunId;
   const person = await personOf(context);
+  const targets = await targetsOf(context);
   const withFloor = (floor: PolicyValue | undefined): PolicyInput["definition"] =>
     floor === undefined
       ? definition
@@ -91,14 +121,8 @@ async function policyInputOf(
     origin: call.origin,
     instanceDefaults: deps.policy.instanceDefaults,
     centralSettings: await deps.policy.centralSettings(),
-    // An operation says itself what the policy is asked about where its resource does not
-    // say it all. It is asked again, the same way, before a call that waited is executed.
-    targets: definition.policyTargets
-      ? await definition.policyTargets(call.input)
-      : [
-          { workspaceId: call.workspaceId, assetKind: resource?.kind },
-          ...(additional ? [additional] : [])
-        ],
+    targets,
+    owners: await ownersOf(context, targets),
     // A Workflow agent step's call is never confirmed by its caller: a published run has
     // nobody to ask, and its test run answers as that run will (CR-2).
     ...(person ? { person } : {}),
@@ -229,12 +253,13 @@ export async function resolveGuardedPolicy(context: OperationPolicyContext): Pro
   | { denial: OperationDenial; policy: PolicyResolution }
 > {
   const { definition } = context;
-  const additional = additionalPolicyTarget(context);
-  const { input: policyInput, withoutPersonalFloor } = await policyInputOf(context, additional);
+  const { input: policyInput, withoutPersonalFloor } = await policyInputOf(context);
   const before = resolvePolicy(policyInput);
   if (before.next === "refuse")
     return { denial: policyDenial(before, definition.name), policy: before };
-  const answers = await askBeforeEvents(context, additional?.workspaceId);
+  const answers = await askBeforeEvents(context, [
+    ...new Set(policyInput.owners?.map(({ workspaceId }) => workspaceId))
+  ]);
   const guardrailOutcome = strictestOutcome(answers.map((answer) => answer.outcome));
   const policy = resolvePolicy({ ...policyInput, guardrailOutcome });
   const shown = shownGuardrailAnswers(answers);

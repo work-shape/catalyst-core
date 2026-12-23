@@ -258,12 +258,12 @@ export class GuardrailRunner implements BeforeActionCheck {
     input: Pick<BeforeActionInput, "event" | "match" | "aboutProtectedKind" | "subject">,
     published?: Promise<GuardrailOfAsset[]>
   ): Promise<Bound[]> {
-    // Match scope and filter in the same workspace. Bind each rule once, even if both match.
+    // Match scope and filter in the same workspace. Bind each rule once, even if several match.
     const { match } = input;
-    const matches =
-      match.resourceWorkspace === undefined
-        ? [match]
-        : [match, { ...match, workspace: match.resourceWorkspace }];
+    const matches = [
+      match,
+      ...(match.ownerWorkspaces ?? []).map((workspace) => ({ ...match, workspace }))
+    ];
     const floor = Object.entries(this.floor)
       .filter(
         ([, guardrail]) =>

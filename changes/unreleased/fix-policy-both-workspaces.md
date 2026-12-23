@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-- Agent and App calls across workspaces follow the stricter policy and the guardrails of both workspaces. When a resource has no workspace, a module page can only tighten the policy of a direct call. Where the owning workspace has no setting of its own, the default applies: an `allow` set only for the agent's workspace no longer covers a resource of another one. Set it for the owning workspace or for the instance.
+- An agent's or App's call on a resource that another workspace owns follows the policy of the workspace it is made from, tightened by what the owning workspace set itself: a policy setting narrowed to that workspace, or one of its guardrails. Where the owning workspace set nothing, nothing changes, and its `allow` never loosens a call. "Always allow" and a Workflow's grant do not lower what the owner set, and a call that waited is asked again before it runs.

@@ -45,10 +45,11 @@ type SubjectAnswer = PlatformEventAnswer & { subject?: GuardrailSubject };
 /** The answers of the call's before-events, each with what its guardrails may read. */
 export async function askBeforeEvents(
   context: BeforeEventsOf,
-  resourceWorkspace?: string
+  /** The other workspaces that own what the call touches: their guardrails answer too. */
+  ownerWorkspaces: readonly string[] = []
 ): Promise<SubjectAnswer[]> {
   const { definition, call } = context;
-  const workspace = resourceWorkspace === undefined ? {} : { resourceWorkspace };
+  const owners = ownerWorkspaces.length > 0 ? { ownerWorkspaces } : {};
   // Read before any is asked: whether the call is about guardrails decides who answers.
   const own = (await definition.beforeEvents?.(call.input, call.origin, call.actor)) ?? [];
   const about = aboutGuardrails(definition.name, call.input, own)
@@ -76,7 +77,7 @@ export async function askBeforeEvents(
                 : (definition.inputWithoutSecrets?.(call.input) ?? call.input)
             ) ?? ""
         }),
-        filterBy: { operation: definition.name, ...workspace },
+        filterBy: { operation: definition.name, ...owners },
         ...about
       }
     )
@@ -89,7 +90,7 @@ export async function askBeforeEvents(
         {},
         {
           ...about,
-          ...(resourceWorkspace ? { filterBy: workspace } : {})
+          filterBy: owners
         }
       )
     );
@@ -105,8 +106,8 @@ export async function askBeforeEvents(
         checkable: event.checkable,
         filterBy:
           event.name === "operation.before_call"
-            ? { operation: event.subject.name, ...workspace }
-            : { kind: event.subject.kind, ...workspace },
+            ? { operation: event.subject.name, ...owners }
+            : { kind: event.subject.kind, ...owners },
         ...about
       }
     );

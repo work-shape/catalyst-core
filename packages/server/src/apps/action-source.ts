@@ -217,6 +217,14 @@ export async function appActionDefinition(
     // The result is checked inside the operation's own call, where a failure has its reason.
     outputSchema: z.unknown(),
     resource: () => host.resource,
+    ...(target
+      ? {
+          standsFor: (input) => ({
+            operation: target.name,
+            resource: target.resource(binding.inputOf(parameters.parse(input)))
+          })
+        }
+      : {}),
     module: APPS_MODULE,
     timeoutMs: target?.timeoutMs ?? APP_ACTION_DEFAULT_TIMEOUT_MS,
     // The guardrails of the operation the action calls answer as they would its own call, as

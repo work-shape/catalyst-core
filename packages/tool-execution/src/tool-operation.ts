@@ -161,6 +161,12 @@ export function toolOperation(
             origin.kind === "agent" ? tool.policyFloor?.(origin, input) : undefined
         }
       : {}),
+    ...(tool.standsFor
+      ? {
+          standsFor: (input, origin) =>
+            origin.kind === "agent" ? tool.standsFor?.(input, origin) : undefined
+        }
+      : {}),
     ...(tool.beforeEvents
       ? {
           beforeEvents: (input, origin) =>

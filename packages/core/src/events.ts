@@ -109,8 +109,9 @@ export interface PlatformEventContext extends Pick<
    */
   checkable?(): GuardrailFields | Promise<GuardrailFields>;
   /**
-   * What a filter narrows by beside the origin and calling workspace, including a different
-   * resource owner for calls across workspaces.
+   * What a filter narrows by beside the origin and the calling workspace: the asset kind or
+   * the operation's name, for a person's chat message the agent it is sent to, and for a call
+   * across workspaces the owners of what it touches.
    */
   filterBy?: Omit<BeforeActionMatch, "origin" | "workspace">;
   /**

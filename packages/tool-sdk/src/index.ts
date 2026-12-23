@@ -4,6 +4,7 @@ import type {
   ConversationId,
   JsonObject,
   OperationBeforeEvent,
+  StoodForOperation,
   OperationAuth,
   OperationAuthorization,
   OperationChangeClass,
@@ -71,6 +72,14 @@ export interface ToolDefinition<TInput = unknown, TOutput = unknown> extends Too
     call: { conversationId: ConversationId },
     input: TInput
   ): PolicyValue | undefined | Promise<PolicyValue | undefined>;
+  /**
+   * The operation a call stands for and the asset it touches, where the tool writes one: an
+   * asset of another workspace is held to what that workspace set, too.
+   */
+  standsFor?(
+    input: TInput,
+    call: { conversationId: ConversationId }
+  ): StoodForOperation | undefined | Promise<StoodForOperation | undefined>;
   /**
    * The before-events of a call beside `operation.before_call`: a tool that saves an asset
    * names `asset.before_write` for it, so the guardrails on asset writes answer an agent's save

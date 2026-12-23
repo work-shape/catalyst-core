@@ -30,7 +30,10 @@ const PROPOSED_KIND = "agent";
 /** Saving the subject, a draft the conversation created, or a new asset, and what a save asks first. */
 export function putCalls(
   scope: AssetCallScope
-): Pick<PlatformAssetCalls, "authorizePut" | "put" | "putPolicyFloor" | "putBeforeEvents"> {
+): Pick<
+  PlatformAssetCalls,
+  "authorizePut" | "put" | "putPolicyFloor" | "putStandsFor" | "putBeforeEvents"
+> {
   const {
     options,
     workflow,
@@ -256,6 +259,17 @@ export function putCalls(
       // itself refuses asks nothing here.
       const target = await putTarget(conversation, input);
       return target ? putFloor(target, input.expectedRevision !== undefined) : undefined;
+    },
+
+    async putStandsFor(conversationId, input) {
+      const conversation = await options.stores.conversations.getConversation(
+        options.clientInstanceId,
+        conversationId
+      );
+      const target = conversation && (await putTarget(conversation, input));
+      if (!target) return undefined;
+      const { kind, name } = target;
+      return { operation: ASSET_WRITE_OPERATION, resource: { kind, id: name, name } };
     },
 
     async putBeforeEvents(conversationId, input) {
