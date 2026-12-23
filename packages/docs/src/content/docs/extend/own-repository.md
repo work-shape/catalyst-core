@@ -7,7 +7,11 @@ Build an **Orders** page and give an agent a tool it can call. Start in an empty
 
 ## Install from package files
 
-Put the `.tgz` files of **one Catalyst release** in `vendor/`, keeping their original names. Most packages are not on the public registry yet. Write the dependencies first, replacing `0.8.0-rc.72` throughout with the version on your files.
+:::note[Read the guide of your version]
+This page describes the release it ships with. On the branch `main` it may already describe the next one. For the packages you have, open the page under the tag of their version, such as [`v0.8.0-rc.73`](https://github.com/work-shape/catalyst-core/blob/v0.8.0-rc.73/packages/docs/src/content/docs/extend/own-repository.md). `rights` in `defineModule`, used below, needs a release after `0.8.0-rc.73`.
+:::
+
+Put the `.tgz` files of **one Catalyst release** in `vendor/`, keeping their original names. Most packages are not on the public registry yet. Write the dependencies first, replacing `<version>` throughout with the version on your files.
 
 ```json title="package.json"
 {
@@ -24,14 +28,15 @@ Put the `.tgz` files of **one Catalyst release** in `vendor/`, keeping their ori
     "agent": "node src/agent.ts"
   },
   "dependencies": {
-    "@work-shape/catalyst-api-client": "0.8.0-rc.72",
-    "@work-shape/catalyst-capability-sdk": "0.8.0-rc.72",
-    "@work-shape/catalyst-chat-ui": "0.8.0-rc.72",
-    "@work-shape/catalyst-client-assembly": "0.8.0-rc.72",
-    "@work-shape/catalyst-core": "0.8.0-rc.72",
-    "@work-shape/catalyst-frame": "0.8.0-rc.72",
-    "@work-shape/catalyst-ui": "0.8.0-rc.72",
+    "@work-shape/catalyst-api-client": "<version>",
+    "@work-shape/catalyst-capability-sdk": "<version>",
+    "@work-shape/catalyst-chat-ui": "<version>",
+    "@work-shape/catalyst-client-assembly": "<version>",
+    "@work-shape/catalyst-core": "<version>",
+    "@work-shape/catalyst-frame": "<version>",
+    "@work-shape/catalyst-ui": "<version>",
     "lucide-react": "^1.17.0",
+    "postgres": "~3.4.9",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "zod": "4.6.7"
@@ -115,11 +120,14 @@ export default defineClientInstance({
 Set `workspaceRoot` as well. Without it the instance also looks for `.env` and the config two folders above your repository.
 
 ```ts title="src/migrate.ts"
+import { migrateOrders } from "../modules/orders/migrate.ts";
 import client from "./client.ts";
 
-// The tables of the platform, then the people named under `auth` in the config.
-await client.migrate();
-await client.seedStandaloneAuth();
+// The tables of the platform, those of the module, then the people named under `auth` in the config.
+const env = client.loadEnvironment();
+await client.migrate({ env });
+await migrateOrders(env.DATABASE_URL!);
+await client.seedStandaloneAuth({ env });
 ```
 
 ```ts title="src/server.ts"
@@ -128,9 +136,7 @@ import client from "./client.ts";
 export const server = await client.listen();
 ```
 
-Run `pnpm migrate` before the first start and after package updates. Server startup never runs migrations.
-
-Keep module data in its own Postgres schema and filter queries by workspace. Catalyst does not manage module schemas yet. Review and commit the module's own migrations and run them as a deploy step, for example after `client.migrate()`.
+Run `pnpm migrate` before the first start, after package updates and after adding a migration of your own. In a deployment it is a step before the new version starts. Server startup never runs migrations.
 
 ## The interface
 
@@ -371,6 +377,57 @@ export const ordersArea = defineArea({
 });
 ```
 
+## The tables of the module
+
+Catalyst migrates its own tables only. A module keeps its data in a Postgres schema of its own and brings its migrations along: numbered SQL files, and one function that applies those the database has not seen.
+
+```sql title="modules/orders/migrations/0001_orders.sql"
+create table orders.item (
+  id text primary key,
+  workspace_id text not null,
+  title text not null
+);
+
+create index item_by_workspace on orders.item (workspace_id);
+```
+
+```ts title="modules/orders/migrate.ts"
+import { readdir, readFile } from "node:fs/promises";
+import postgres from "postgres";
+
+const folder = new URL("./migrations/", import.meta.url);
+
+/** Applies the files this database has not seen, in the order of their names, all or none. */
+export async function migrateOrders(databaseUrl: string): Promise<string[]> {
+  const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+  try {
+    return await sql.begin(async (tx) => {
+      // Two deployments at once wait for each other here.
+      await tx`select pg_advisory_xact_lock(hashtext('orders.migration'))`;
+      await tx`create schema if not exists orders`;
+      await tx`create table if not exists orders.migration (name text primary key)`;
+      const applied = await tx<{ name: string }[]>`select name from orders.migration`;
+      const seen = new Set(applied.map(({ name }) => name));
+      const files = (await readdir(folder))
+        .filter((name) => name.endsWith(".sql") && !seen.has(name))
+        .sort();
+      for (const name of files) {
+        await tx.unsafe(await readFile(new URL(name, folder), "utf8"));
+        await tx`insert into orders.migration (name) values (${name})`;
+      }
+      return files;
+    });
+  } finally {
+    await sql.end();
+  }
+}
+```
+
+- To change a table, add the next file, such as `0002_order_status.sql`. Never edit a file that a database has already applied.
+- Read and commit each file with the code that needs it.
+- Never create or change a table in the schemas of Catalyst. Its tables may change with every release.
+- Filter every query by `workspace_id`. The page above answers a fixed order; yours reads `orders.item` in the route.
+
 ## Run it
 
 In one terminal, run the checks, migrate and start the API.
@@ -384,7 +441,7 @@ pnpm start
 
 In another terminal, run `pnpm dev`. Open `http://127.0.0.1:5310` and sign in as `admin@example.test` with `ADMIN_PASSWORD` from `.env`. Create a **shared workspace**, switch to it and open **Orders**. You should see “Repair the pump”.
 
-The seeded superadmin has both rights. For others, assign them under **Settings > Access > Roles > Business modules** (`/settings/instance/access`). Give **Read orders** for the shared workspace. Ask seeded users to sign in once before adding them.
+The seeded superadmin has both rights. For others, assign them under **Settings > All workspaces > Access > Roles > Business modules** (`/settings/instance/access`). Give **Read orders** for the shared workspace. Ask seeded users to sign in once before adding them.
 
 ## Try an agent
 
@@ -416,7 +473,7 @@ completedOutput(await client.assets.put({
 }));
 ```
 
-Reload, start a new chat with **Assistant** and send `/tool orders.statuses {}`. Look for `open` and `done` in the reply. The deterministic provider accepts `/tool <tool.name> <json>`. Edit the agent in **Studio** (`/build/agents`).
+Reload, start a new chat with **Assistant** and send `/tool orders.statuses {}`. Look for `open` and `done` in the reply. The deterministic provider accepts `/tool <tool.name> <json>`. In a [Workflow](/automate/workflow-file/) it answers an agent step with fixed values that fit the step's `outputSchema`, so a run gets to its end without a model key. It takes the first value of an `enum`, so a step that may answer `["approve", "reject"]` always approves: never let it decide about real records. A field of type `dataset` needs a real model. Edit the agent in **Studio** (`/build/agents`).
 
 ## Serve the build
 

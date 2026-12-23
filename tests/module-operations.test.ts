@@ -119,10 +119,14 @@ function approvalStore(operationRuns: OperationRunStore) {
 
 // The actual HTTP face, registry and CLI. Only authentication, membership and storage are local.
 async function fixture({
-  creates = false,
+  namesNoRecord,
   background = false,
   repeatsUnderKey
-}: { creates?: boolean; background?: boolean; repeatsUnderKey?: true } = {}) {
+}: {
+  namesNoRecord?: { creates: true } | { wholeWorkspace: true };
+  background?: boolean;
+  repeatsUnderKey?: true;
+} = {}) {
   const config = createTestConfig();
   const clientInstanceId = asClientInstanceId(config.clientInstance.id);
   const person = createTestUser("user-1", clientInstanceId);
@@ -178,8 +182,8 @@ async function fixture({
     action: null,
     inputSchema: z.object({ id: z.string() }),
     outputSchema: z.object({ saved: z.boolean(), note: z.string().optional() }),
-    moduleCall: creates
-      ? { scope: "workspace", visible, creates: true }
+    moduleCall: namesNoRecord
+      ? { scope: "workspace", visible, ...namesNoRecord }
       : { scope: "workspace", visible, workspaceOf },
     authorize: (_input, context) =>
       readable(context.workspaceId)
@@ -603,6 +607,25 @@ it("refuses a function whose title leaves out a language", async () => {
   }
 });
 
+it("refuses a workspace function that does not say which record or workspace it touches", async () => {
+  const { runtime, deps } = await fixture();
+  try {
+    const save = required(await deps.registry.resolve(name));
+    // As a module in JavaScript hands it over, with no compiler to tell it.
+    const register = (moduleCall: object) =>
+      deps.registry.register(
+        Object.assign({ ...save, name: "orders.aimless" }, { agentTool: undefined, moduleCall })
+      );
+    const refusal = "needs moduleCall scope and one of workspaceOf, wholeWorkspace or creates";
+    expect(() => register({ scope: "workspace" })).toThrow(refusal);
+    expect(() =>
+      register({ scope: "workspace", wholeWorkspace: true, workspaceOf: () => workspaceId })
+    ).toThrow(refusal);
+  } finally {
+    await runtime.close();
+  }
+});
+
 it("reports an enabled grant as effective and keeps the off module's grant visible but inert", async () => {
   const { runtime, person, persisted, client } = await fixture();
   try {
@@ -797,19 +820,22 @@ it("withholds the requested workspace from record lookups for pages and keys and
     await runtime.close();
   }
 
-  const create = await fixture({ creates: true });
-  try {
-    expect((await create.post("page", name, input, "no-membership")).status).toBe(404);
-    expect((await create.post("limited")).status).toBe(404);
-    create.readable.mockReturnValueOnce(false);
-    expect((await create.post("page")).status).toBe(404);
-    expect((await create.post("key")).status).toBe(200);
-    expect(create.execute).toHaveBeenCalledExactlyOnceWith(
-      input,
-      expect.objectContaining({ workspaceId })
-    );
-  } finally {
-    await create.runtime.close();
+  // A function that names no record still asks for the membership, the key and the right.
+  for (const namesNoRecord of [{ creates: true }, { wholeWorkspace: true }] as const) {
+    const whole = await fixture({ namesNoRecord });
+    try {
+      expect((await whole.post("page", name, input, "no-membership")).status).toBe(404);
+      expect((await whole.post("limited")).status).toBe(404);
+      whole.readable.mockReturnValueOnce(false);
+      expect((await whole.post("page")).status).toBe(404);
+      expect((await whole.post("key")).status).toBe(200);
+      expect(whole.execute).toHaveBeenCalledExactlyOnceWith(
+        input,
+        expect.objectContaining({ workspaceId })
+      );
+    } finally {
+      await whole.runtime.close();
+    }
   }
 });
 

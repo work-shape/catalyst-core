@@ -19,6 +19,7 @@ export { sha256 };
 /** The common baseline of a pulled folder; each kind keeps its own name and state filename. */
 export interface FolderState {
   instance: string;
+  /** Empty where the asset belongs to the instance itself. */
   workspaceId: string;
   assetId: string;
   revision: number;

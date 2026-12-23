@@ -84,7 +84,7 @@ To give only some of the operations, open the agent in **Studio > Agents** ("Age
 
 An agent acts with the rights of the person it works for. So the person who chats needs the right to use the Connection too. Administrators have it. For anyone else:
 
-1. Open **Settings > Instance > Access** ("Einstellungen › Instanz › Zugriff").
+1. Open **Settings > All workspaces > Access** ("Einstellungen › Alle Arbeitsbereiche › Zugriff").
 2. Click **New right** ("Neues Recht"), choose **Connections** and the level **Use** ("Verwenden"): "Let agents this person builds or runs call the outside system through it." Pick the person and the Connection.
 
 **Read connections** lets someone see the Connection and its status in Studio, never its key.

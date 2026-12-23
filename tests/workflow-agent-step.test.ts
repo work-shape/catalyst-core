@@ -78,6 +78,8 @@ interface FixtureOptions {
    * select, and `held`, which they may not.
    */
   model?: string;
+  /** The instance answers with the built-in `deterministic` provider, as a local one does. */
+  builtInModel?: boolean;
   /** Runs after the Workflow run started and before a job claims it. */
   beforeJobs?: (started: {
     app: TestInstance;
@@ -210,7 +212,12 @@ async function fixture(
       }
     ]
   };
-  config.infrastructure.models = { local: { provider: "workflow-scripted", model: "local" } };
+  config.infrastructure.models = {
+    local: {
+      provider: options.builtInModel ? "deterministic" : "workflow-scripted",
+      model: "local"
+    }
+  };
   // One model call a day a person: the calls of a run no person started share 10 of them.
   if (mode === "limit") {
     config.usage = {
@@ -777,6 +784,22 @@ describe("Workflow Child Agent Runs (CR-2)", () => {
     expect(run.principal.id).not.toBe(f.principal.id);
     expect(call.origin).toMatchObject({ kind: "agent", boundBy: { id: run.principal.id } });
     expect(changed).toEqual([]);
+  });
+
+  it("completes an agent step on an instance without a real model, with an answer that fits its schema", async () => {
+    const f = await fixture("valid", false, "user-1", { builtInModel: true });
+    await waitUntil(async () => {
+      const run = await f.app.stores.workflowRuns.readRun({
+        clientInstanceId: f.clientInstanceId,
+        id: f.runId
+      });
+      return run?.finishedAt !== undefined;
+    }, "Workflow end");
+    const step = required((await f.steps()).find((entry) => entry.stepId === "analyse"));
+    expect(step.error).toBeUndefined();
+    expect(JSON.parse(required(step.outputPreview).text)).toEqual({
+      answer: "Local agent response"
+    });
   });
 
   it("executes a published agent step and validates the output, attributing usage to its Workflow", async () => {

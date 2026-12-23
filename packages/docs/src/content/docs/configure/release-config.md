@@ -398,7 +398,7 @@ The shell answers only requests a browser makes for a frame: a request whose `Se
 
 An App's manifest lists the outside hosts its frame may connect to (`externalHosts`). A published revision connects to the hosts it lists: whoever publishes it reviews them. A draft connects only to the hosts its published revision lists, and a Page in a conversation connects to none. The preview names each host it holds back.
 
-An instance admin lets builders allow such a host for their own preview of a draft, before anyone publishes it, on **Settings > Instance > Policies**: a setting of `allow` for the operation `apps.allow_draft_host` by its own name, for the whole instance, for one workspace or for Apps. The operation's own default is `deny`. A pattern such as `apps.*` never switches it on, and a `confirm`, `approval` or `deny` that matches keeps it off. While it is off the instance offers no click, refuses `apps.allow_draft_host` with `POLICY_DENIED` and reads no allowance stored while it was on. The release switch `apps.draftHosts.enabled` of earlier releases is gone; a config that still names it does not load.
+An instance admin lets builders allow such a host for their own preview of a draft, before anyone publishes it, on **Settings > All workspaces > Policies**: a setting of `allow` for the operation `apps.allow_draft_host` by its own name, for the whole instance, for one workspace or for Apps. The operation's own default is `deny`. A pattern such as `apps.*` never switches it on, and a `confirm`, `approval` or `deny` that matches keeps it off. While it is off the instance offers no click, refuses `apps.allow_draft_host` with `POLICY_DENIED` and reads no allowance stored while it was on. The release switch `apps.draftHosts.enabled` of earlier releases is gone; a config that still names it does not load.
 
 On, the preview of a draft offers **Allow for my preview** to a person who may write the App, or who reads the conversation of the Page. What an allowance does:
 
@@ -599,7 +599,7 @@ letters, digits, underscores or hyphens; keys start with a letter and keys and v
 most 63 characters. Keep customer content and personal data out of labels. Labels do not
 create an access boundary, and billing reports take time to populate.
 
-The provider's check on **Instance > Infrastructure** asks Google for a token with the key. It
+The provider's check on **All workspaces > Infrastructure** asks Google for a token with the key. It
 shows that the key is taken. It does not show that the account may call the model on Vertex.
 
 ### Claude on Amazon Bedrock
@@ -741,7 +741,7 @@ exception name and the AWS request id. A refused key, permission, bill or reques
 again, nor is a failure of a type the adapter does not know. Throttling, a timeout and a failing
 or overloaded model are sent again within the gateway's bounds.
 
-The provider's check on **Instance > Infrastructure** sends the key with a request Bedrock
+The provider's check on **All workspaces > Infrastructure** sends the key with a request Bedrock
 refuses as invalid. It shows that the key is taken. It does not show that the key may call a
 profile, or that the account has access to the model behind it: those answer with status 403 on
 the first call.
@@ -1044,7 +1044,7 @@ requests always get the same answer, whether or not an account exists. At most t
 mails an hour go to one mailbox, and at most 200 an hour are sent for requests from one client
 address.
 
-On **Instance > Users**, a person's page mails that link as its main action. Its other action
+On **All workspaces > Users**, a person's page mails that link as its main action. Its other action
 creates a one-time password (operation `users.password.reset`): generated, shown once to the
 admin, and ending the person's sessions. The person changes it at their next sign-in. Until
 then the server answers every call except `me.get` and `me.password.change` with `403` and
@@ -1256,7 +1256,7 @@ Providers and their settings:
 | `models`        | `openai-compatible` | `model`, `api`, `reasoningEffort`, `contextManagement`, `baseUrl`, `credentialSecret` (default `OPENAI_API_KEY`), `authMode`, `organizationSecret`                                                                                                                                            |
 | `models`        | `google-vertex`     | `model`, `projectId`, `credentialSecret` (default `GOOGLE_VERTEX_CREDENTIALS`): the JSON key of a service account. Gemini on Vertex AI; `region` decides the endpoint and location.                                                                                                           |
 | `models`        | `aws-bedrock`       | `accountId`: the AWS account of the profiles; `model`: the ARN of an application inference profile of that account in `eu-central-1`; `credentialSecret` (default `AWS_BEARER_TOKEN_BEDROCK`): a Bedrock API key. Claude on Amazon Bedrock; `region` must be `eu`; every model needs a price. |
-| `models`        | `deterministic`     | `model`. Answers without a model; for tests and local runs.                                                                                                                                                                                                                                   |
+| `models`        | `deterministic`     | `model`. Answers without a model; for tests and local runs. An agent step gets a fixed answer that fits its `outputSchema`, with the first value of an `enum`: a step that may answer `["approve", "reject"]` always approves.                                                                                                                                                                                                                                 |
 | `mail`          | `mailjet`           | `appUrl`, `sender`, `apiKeySecret` (default `MAILJET_API_KEY`), `apiSecretSecret` (default `MAILJET_API_SECRET`)                                                                                                                                                                              |
 | `mail`          | `capture`           | `appUrl`, `sender`. Development only.                                                                                                                                                                                                                                                         |
 | `objectStorage` | `s3`                | `bucket`, `bucketRegion`, `endpoint`, `forcePathStyle`, `accessKeySecret` (default `AWS_ACCESS_KEY_ID`), `secretKeySecret` (default `AWS_SECRET_ACCESS_KEY`), `idleTimeoutMs` (default `60000`: how long a request's connection may stay silent before it fails as unreachable). Any S3-compatible store. |
@@ -1278,7 +1278,7 @@ The platform takes its own secrets from the same provider by fixed names: `DATAB
 
 ### Reading what an instance runs on
 
-The page **Instance > Infrastructure** in the settings and `GET /api/v1/instance/infrastructure`
+The page **All workspaces > Infrastructure** in the settings and `GET /api/v1/instance/infrastructure`
 list every configured entry of this section and the database: the provider, its region, the host
 it calls or its bucket, its secrets with whether each is set, and the result of its last check.
 Both need `system.view`, which Superadmins hold, and change nothing. A secret value, a connection string, a key and a
@@ -1627,7 +1627,7 @@ Keep the client (Mandant) on every per-client row and in every reader:
 - App `sql` reads use those per-client tables. Do not put a structured Knowledge Base with free SQL on these stores.
 - Say who an App or Workflow is for when it serves only part of the firm. Everyone in that audience must be allowed to see every client the Connection's outside account sees. Limit that account in the outside system to the agreed clients.
 
-Declare one text data scope with `scopes: { mandant: { label: Mandant, valueType: text } }`. On **Instance > Access > Data access**, give people, identity groups and service accounts their values, or all values. Administrators need an explicit assignment too. Nobody saves or lifts their own assignment, including one on a group they belong to; another holder of `users.manage` does. A service account's assignment also needs the right to administer service accounts. Group membership is the list of groups the person's last sign-in carried, and a sign-in without a groups claim leaves them in none, so group assignments work only with an identity provider that sends groups. It is read from the stored identity for personal API keys as well as browser sessions; a person's revocation wins. Assignments carry no row contents and their audit events record counts only. Account deletion removes direct assignments. This feature introduces no outside provider or document retention change.
+Declare one text data scope with `scopes: { mandant: { label: Mandant, valueType: text } }`. On **All workspaces > Access > Data access**, give people, identity groups and service accounts their values, or all values. Administrators need an explicit assignment too. Nobody saves or lifts their own assignment, including one on a group they belong to; another holder of `users.manage` does. A service account's assignment also needs the right to administer service accounts. Group membership is the list of groups the person's last sign-in carried, and a sign-in without a groups claim leaves them in none, so group assignments work only with an identity provider that sends groups. It is read from the stored identity for personal API keys as well as browser sessions; a person's revocation wins. Assignments carry no row contents and their audit events record counts only. Account deletion removes direct assignments. This feature introduces no outside provider or document retention change.
 
 A store marks each scoped table as `tables: { findings: { scope: { mandant: mandant_nr } } }`. The column must be `text NOT NULL`. A partition, an `INHERITS` parent or child, or a view of a scoped table must be declared scoped too, or the migration is refused; a declared view needs a text column only. Inserts and loads must supply an assigned value; previews, paged rows and single-value reads filter by the caller.
 

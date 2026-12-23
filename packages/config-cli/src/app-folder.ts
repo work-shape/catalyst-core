@@ -25,13 +25,22 @@ export interface RepositoryFolderState extends FolderState {
 }
 
 export const REPOSITORY_KINDS = {
-  app: { kind: "app", label: "App", plural: "Apps", article: "An", manifest: "app.yaml" },
+  app: {
+    kind: "app",
+    label: "App",
+    plural: "Apps",
+    article: "An",
+    manifest: "app.yaml",
+    needsWorkspace: true
+  },
   workflow: {
     kind: "workflow",
     label: "Workflow",
     plural: "Workflows",
     article: "A",
-    manifest: "workflow.yaml"
+    manifest: "workflow.yaml",
+    // Without a workspace the commands address the instance's own Workflow, as `put` does.
+    needsWorkspace: false
   }
 } as const;
 export type RepositoryKind = (typeof REPOSITORY_KINDS)[keyof typeof REPOSITORY_KINDS];

@@ -258,13 +258,22 @@ type ModuleTarget<Input> = {
     context: Pick<OperationAuthorizeContext, "actor" | "access" | "workspaceId">
   ): boolean | Promise<boolean>;
 } & (
-  | { scope: "instance"; creates?: never; workspaceOf?: never }
-  | { scope: "workspace"; creates: true; workspaceOf?: never }
+  | { scope: "instance"; creates?: never; wholeWorkspace?: never; workspaceOf?: never }
+  | { scope: "workspace"; creates: true; wholeWorkspace?: never; workspaceOf?: never }
   | {
       scope: "workspace";
       creates?: never;
+      /** The input names no record: a list, a count or a report over the call's workspace. */
+      wholeWorkspace: true;
+      workspaceOf?: never;
+    }
+  | {
+      scope: "workspace";
+      creates?: never;
+      wholeWorkspace?: never;
       /** Return the stored owner shared by every named record, or undefined if any
-       * record is missing or belongs elsewhere. Only creation targets the call's workspace. */
+       * record is missing or belongs elsewhere. A function that names none says so with
+       * `creates` or `wholeWorkspace`. */
       workspaceOf(
         input: Input
       ): CollaborationWorkspaceId | undefined | Promise<CollaborationWorkspaceId | undefined>;
@@ -785,14 +794,15 @@ export async function canDiscoverModuleOperation(
 function validModuleTarget({
   scope,
   creates,
+  wholeWorkspace,
   workspaceOf
 }: NonNullable<OperationDefinition["moduleCall"]>) {
-  if (scope === "instance") return creates === undefined && workspaceOf === undefined;
+  const chosen = [creates, wholeWorkspace, workspaceOf].filter((choice) => choice !== undefined);
+  if (scope === "instance") return chosen.length === 0;
   return (
     scope === "workspace" &&
-    (creates === true
-      ? workspaceOf === undefined
-      : creates === undefined && typeof workspaceOf === "function")
+    chosen.length === 1 &&
+    (creates === true || wholeWorkspace === true || typeof workspaceOf === "function")
   );
 }
 
@@ -826,7 +836,7 @@ export function createOperationRegistry(modules?: ModuleSnapshot): OperationRegi
           invalid("agentTool: true to share moduleCall");
         const field = input.moduleCall || input.agentTool === true ? "moduleCall" : "agentTool";
         if (!target || !validModuleTarget(target))
-          invalid(field + " scope and workspaceOf or creates");
+          invalid(field + " scope and one of workspaceOf, wholeWorkspace or creates");
         if (input.action === undefined && input.authorize !== undefined)
           invalid("action: null for authorize");
         if (input.action === null && typeof target?.visible !== "function")
