@@ -2,9 +2,12 @@
 import assert from "node:assert/strict";
 import { completedOutput } from "@work-shape/catalyst-api-client";
 import { listOrders, statuses } from "../modules/orders/contract.ts";
+import { migrateOrders } from "../modules/orders/migrate.ts";
 import { server } from "./server.ts";
 
 try {
+  // `pnpm migrate` applied the module's migration, and a second deployment applies nothing.
+  assert.deepEqual(await migrateOrders(process.env.DATABASE_URL!), []);
   const { client } = await import("./agent.ts");
   const { id } = completedOutput(await client.workspaces.create({ body: { name: "Workshop" } }));
   const { orders } = await client.callModuleRoute(listOrders, { workspaceId: id, input: {} });
