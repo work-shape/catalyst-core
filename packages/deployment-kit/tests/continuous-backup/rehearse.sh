@@ -7,7 +7,8 @@
 # instance's own object store. Server one runs the backup and writes until it is killed.
 # Server two is rebuilt from the first storage and takes over. Server three is rebuilt up to a gap
 # and takes over, so that the storages hold later WAL of an abandoned timeline. Server four is
-# rebuilt from the copy after the first storage is gone. In between: a storage that is down for so
+# rebuilt from the copy after the first storage is gone, and dies while it takes over: server five
+# must have what it wrote. In between: a storage that is down for so
 # long that WAL is dropped, a rollback to an image without pgBackRest, a wrong key, turning it off
 # and on, and a look at every byte the storages hold.
 #
@@ -111,7 +112,7 @@ in_storage() {
   docker run --rm --entrypoint sh -v "$(storage_volume "$1"):/data" "$id-rclone" -euc "$2"
 }
 for storage in storage-one storage-two; do in_storage "$storage" 'mkdir -p /data/backup'; done
-in_storage files 'mkdir -p /data/documents /data/documents-rebuilt /data/documents-gap /data/documents-copy'
+in_storage files 'mkdir -p /data/documents /data/documents-rebuilt /data/documents-gap /data/documents-copy /data/documents-last'
 
 key="$(openssl rand -hex 32)"
 on() {
@@ -275,6 +276,15 @@ echo "measured: enable took $((SECONDS - started)) s"
 on one sh -c "echo new-content > $objects/a/changed; rm $objects/a/deleted" < /dev/null
 on one systemctl start vivd-catalyst-rehearsal-base-backup.service < /dev/null || fail "the daily unit failed"
 ok "the daily unit takes a base backup and compares the files"
+# A key that changed in the env file only: Postgres's backup goes on with the old one, and nobody
+# could restore it with the key in the password manager.
+on one sh -c "sed 's/^CONTINUOUS_BACKUP_KEY=.*/CONTINUOUS_BACKUP_KEY=$(openssl rand -hex 32)/' $env_file > /tmp/changed.env" < /dev/null
+if on one env ENV_FILE=/tmp/changed.env "$app/continuous-backup.sh" status > "$scratch/status" 2>&1 < /dev/null; then
+  fail "status is well with a key that the backup does not use"
+fi
+grep "does not use the settings" "$scratch/status" || { cat "$scratch/status"; fail "another message"; }
+backup one status > "$scratch/status" 2>&1 || { cat "$scratch/status"; fail "status after enable"; }
+ok "status misses an enable after a changed key"
 start_writer one documents
 
 say "One storage is down: the host's own unit must fail, and recover"
@@ -509,5 +519,28 @@ started=$SECONDS
 backup four restore --from-copy
 echo "measured: rebuild from the copy took $((SECONDS - started)) s"
 check_rebuilt four documents-copy
+
+say "Server four dies while it takes over: server five must have what it wrote"
+# As the runbook says for a first storage that is gone.
+copy_becomes_first() {
+  on "$1" sed -i -E -e '/^CONTINUOUS_BACKUP_(ENDPOINT|BUCKET|REGION|ACCESS_KEY_ID|SECRET_ACCESS_KEY)=/d' \
+    -e 's/^CONTINUOUS_BACKUP_COPY_/CONTINUOUS_BACKUP_/' "$env_file" < /dev/null
+}
+copy_becomes_first four
+on four sh -c "sed 's/^  take_base_backup full .*/  exit 7/' $app/continuous-backup.sh > $app/cut-off.sh; chmod +x $app/cut-off.sh" < /dev/null
+status=0
+on four "$app/cut-off.sh" enable --take-over < /dev/null || status=$?
+same "cut off before the first base backup" "$status" 7
+sql four agent_chat <<< "create table after_take_over as select 1 as n"
+wal_segments four 2
+until (($(waiting_wal four) == 0)); do sleep 0.5; done
+power_off four
+start_server five documents-last
+copy_becomes_first five
+backup five restore
+same "what server four wrote while it took over" \
+  "$(sql five agent_chat <<< "select count(*) from pg_tables where tablename = 'after_take_over'")" 1
+backup five enable --take-over
+backup five status | tail -n 1
 
 say "Rehearsal passed"

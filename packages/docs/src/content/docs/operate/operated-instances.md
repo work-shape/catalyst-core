@@ -407,7 +407,7 @@ CONTINUOUS_BACKUP_ACCESS_KEY_ID=<access key>
 CONTINUOUS_BACKUP_SECRET_ACCESS_KEY=<secret key>
 # Every place the instance keeps files, as in infrastructure.objectStorage of its config.
 CONTINUOUS_BACKUP_FILES="documents=s3:<files bucket> workspaces=/var/lib/vivd-catalyst/<instance>/execution-workspaces/objects"
-# Optional: a second storage, with the same five settings.
+# Optional: a second storage, with the same five settings, all of them or none.
 CONTINUOUS_BACKUP_COPY_ENDPOINT=https://s3.elsewhere.example.com
 CONTINUOUS_BACKUP_COPY_BUCKET=<bucket>
 CONTINUOUS_BACKUP_COPY_REGION=<region>
@@ -430,7 +430,8 @@ sudo ./continuous-backup.sh status
 
 `enable` restarts Postgres once, takes a full backup, copies all files and installs two timers. It
 refuses a storage that holds the backup of another server or was written with another key: a new
-key or a newly created database server needs an empty bucket. Run it again after changing a setting.
+key or a newly created database server needs an empty bucket. Run it again after changing a setting:
+until then the check reports that the backup does not use the storage or the key in the env file.
 `sudo ./continuous-backup.sh disable` turns it off without a restart; what is in the storage stays
 until you delete it.
 
@@ -464,7 +465,10 @@ failed units, and on the first timer not having run for 15 minutes. The reasons 
    cut off, remove the Postgres volume and start again.
 
 4. Install the timer of the nightly backup, and let the new server write the continuous one:
-   `sudo ./continuous-backup.sh enable --take-over`.
+   `sudo ./continuous-backup.sh enable --take-over`. It writes to every storage in the env
+   file, and refuses when one does not answer. If one of two is gone for good, remove the five
+   `CONTINUOUS_BACKUP_COPY_*` lines first. If that is the first one, move the values of the copy to
+   its five settings. Name a new second storage later, and run `enable` again.
 
 A restore stops before it changes anything when the first storage is gone, the key does not fit or
 WAL is missing. The deploy has put the script on the host by then. Run it there with

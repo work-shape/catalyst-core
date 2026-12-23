@@ -1129,8 +1129,8 @@ ENV
   fi
 }
 
-# A setting that is missing must stop the continuous backup: without CONTINUOUS_BACKUP_FILES it once
-# ran, and restored, without a single file and called that in order.
+# A setting that is missing or misspelt must stop the continuous backup: it once ran, and restored,
+# without a single file, or without the second storage, and called that in order.
 test_continuous_backup_settings() {
   local host="$scratch/continuous-host" setting mode
   local script="$scratch/deploy-capture/host/opt/vivd-catalyst/fixture/continuous-backup.sh"
@@ -1158,7 +1158,7 @@ CONTINUOUS_BACKUP_COPY_SECRET_ACCESS_KEY=secret
 CONTINUOUS_BACKUP_FILES="documents=s3:files workspaces=/srv/objects"
 ENV
   local run=(env "PATH=$host/bin:$PATH" "HOST_LOG=$host/log" "APP_DIR=$host/app" "ENV_FILE=$host/app.env")
-  for setting in $(cut -d= -f1 "$host/complete.env" | grep -v COPY_BUCKET); do
+  for setting in $(cut -d= -f1 "$host/complete.env"); do
     grep -v "^$setting=" "$host/complete.env" > "$host/app.env"
     for mode in status restore; do
       : > "$host/log"
@@ -1171,6 +1171,18 @@ ENV
   sed 's/ workspaces=/ documents=/' "$host/complete.env" > "$host/app.env"
   expect_failure "${run[@]}" bash "$script" status
   assert_contains "$scratch/failure-output" "is there twice"
+  sed 's/^CONTINUOUS_BACKUP_FILES=.*/CONTINUOUS_BACKUP_FILES=" "/' "$host/complete.env" > "$host/app.env"
+  expect_failure "${run[@]}" bash "$script" status
+  assert_contains "$scratch/failure-output" "names no place"
+  # Every setting of the second storage misspelt in the same way.
+  sed 's/_COPY_/_COPPY_/' "$host/complete.env" > "$host/app.env"
+  expect_failure "${run[@]}" bash "$script" status
+  assert_contains "$scratch/failure-output" "there is no setting CONTINUOUS_BACKUP_COPPY_ENDPOINT"
+  [[ ! -s "$host/log" ]] || fail "status went on with settings that cannot be right"
+  # No second storage at all is fine.
+  grep -v _COPY_ "$host/complete.env" > "$host/app.env"
+  expect_failure "${run[@]}" bash "$script" status
+  [[ -s "$host/log" ]] || fail "status wants a second storage: $(cat "$scratch/failure-output")"
 }
 
 # What "catalyst-deploy check" requires from the files a deployment repo owns.

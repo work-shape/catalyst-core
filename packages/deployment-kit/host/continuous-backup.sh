@@ -128,6 +128,15 @@ POSTGRES_DB="$(required POSTGRES_DB)"
 
 # --- Settings -------------------------------------------------------------------------------
 
+# A misspelt name would leave its setting out without a word. The storage settings exist twice.
+storage_settings=(ENDPOINT BUCKET REGION ACCESS_KEY_ID SECRET_ACCESS_KEY)
+known=" KEY FILES RETENTION_DAYS MAX_AGE_MINUTES ${storage_settings[*]} ${storage_settings[*]/#/COPY_} "
+second_storage=""
+while IFS= read -r name; do
+  [[ "$known" == *" $name "* ]] || fail "$env_file: there is no setting CONTINUOUS_BACKUP_$name"
+  [[ "$name" != COPY_* || -z "$(read_env_file_value "CONTINUOUS_BACKUP_$name")" ]] || second_storage=1
+done < <(sed -nE 's/^[[:space:]]*CONTINUOUS_BACKUP_([A-Za-z0-9_]*).*/\1/p' "$env_file")
+
 key="$(required CONTINUOUS_BACKUP_KEY)"
 [[ "$key" =~ ^[A-Za-z0-9+/=_-]{43,}$ ]] ||
   fail "CONTINUOUS_BACKUP_KEY must be at least 43 random characters: openssl rand -hex 32"
@@ -140,7 +149,7 @@ max_age_minutes="${max_age_minutes:-10}"
 
 # The storages, by pgBackRest's repository number: 1 is the first, 2 the copy in another place.
 repos=(1)
-[[ -z "$(read_env_file_value CONTINUOUS_BACKUP_COPY_BUCKET)" ]] || repos+=(2)
+[[ -z "$second_storage" ]] || repos+=(2)
 endpoints=("") buckets=("") regions=("") access_keys=("") secret_keys=("")
 for repo in "${repos[@]}"; do
   prefix=CONTINUOUS_BACKUP
@@ -167,6 +176,7 @@ for entry in $files_setting; do
   labels+=("${entry%%=*}")
   sources+=("${entry#*=}")
 done
+[[ "${#labels[@]}" != 0 ]] || fail "CONTINUOUS_BACKUP_FILES names no place"
 if [[ " ${sources[*]}" == *" s3:"* ]]; then
   source_endpoint="$(required DOCUMENT_OBJECT_STORE_ENDPOINT)"
   source_region="$(required DOCUMENT_OBJECT_STORE_REGION)"
@@ -418,6 +428,14 @@ forget_removed_files() {
 
 # --- Check ----------------------------------------------------------------------------------
 
+# Whether Postgres's backup uses the storages and the key of the env file. Only "enable" writes
+# them into the data volume, while the files are copied with what the env file says.
+config_is_current() {
+  # shellcheck disable=SC2016
+  pgbackrest_config | grep '^repo' | compose exec -T --user postgres postgres \
+    bash -c 'cmp -s - <(grep "^repo" "$1")' bash "$config"
+}
+
 # Prints what is wrong with the backup, one line per problem, and nothing when all is well.
 find_problems() {
   local setting waiting archived repo index copied age
@@ -425,7 +443,11 @@ find_problems() {
     echo "Postgres does not answer"
     return
   }
-  [[ "$setting" == "on pgbackrest "* ]] || echo "Postgres does not archive its WAL: $setting"
+  if [[ "$setting" != "on pgbackrest "* ]]; then
+    echo "Postgres does not archive its WAL: $setting"
+  elif ! config_is_current; then
+    echo "Postgres's backup does not use the settings in $env_file. Run \"enable\" after a change, or undo it"
+  fi
   waiting="$(psql_value "select count(*) from pg_catalog.pg_ls_archive_statusdir()
     where name like '%.ready' and modification < now() - interval '$max_age_minutes minutes'")"
   [[ "$waiting" == 0 ]] || echo "$waiting WAL segments have waited over $max_age_minutes minutes for a storage"
@@ -520,7 +542,7 @@ wait_for_postgres() {
 }
 
 enable() {
-  local index free_mib
+  local index free_mib history
   compose exec -T postgres sh -c 'command -v pgbackrest' < /dev/null > /dev/null ||
     fail "the Postgres image of this instance has no pgBackRest: use the platform's catalyst-postgres image"
   if compose exec -T postgres test -e "$own_dir/restored" < /dev/null && [[ -z "$take_over" ]]; then
@@ -544,6 +566,13 @@ enable() {
   config="$config.new" pgbackrest stanza-create ||
     fail "a storage does not take the backup of this server with these settings; nothing was changed"
   compose exec -T postgres mv "$config.new" "$config" < /dev/null
+  # A restored server is on a new timeline, and wrote its history file while it did not archive.
+  # Until the first base backup from here is complete, a restore starts from an older one and
+  # finds what this server writes by that file only. So it goes first.
+  history="$data_dir/pg_wal/$(psql_value "select left(pg_walfile_name(pg_current_wal_lsn()), 8)").history"
+  if compose exec -T postgres test -e "$history" < /dev/null; then
+    pgbackrest --no-archive-async archive-push "$history" || fail "the timeline's history did not reach a storage"
+  fi
   psql_value "alter system set archive_mode = 'on'"
   psql_value "alter system set archive_command = '$(archive_command)'"
   psql_value "alter system set archive_timeout = '60s'"
