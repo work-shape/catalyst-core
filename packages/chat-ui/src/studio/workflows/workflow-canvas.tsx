@@ -245,32 +245,34 @@ export function WorkflowCanvas({
         }
       >
         {moving === undefined ? null : (
-          <Banner
-            className="absolute top-3 left-3 z-10 max-w-md shadow-sm"
-            data-move-hint=""
-            title={t("workflows.move.hint", { name: nameOf(moving) })}
-            action={
-              <Button
-                ref={cancelMove}
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setMoving(undefined)}
-              >
-                {t("workflows.move.cancel")}
-              </Button>
-            }
-          />
+          <div className="absolute top-3 right-3 left-3 z-10 max-w-md rounded-md bg-background shadow-sm">
+            <Banner
+              data-move-hint=""
+              title={t("workflows.move.hint", { name: nameOf(moving) })}
+              action={
+                <Button
+                  ref={cancelMove}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setMoving(undefined)}
+                >
+                  {t("workflows.move.cancel")}
+                </Button>
+              }
+            />
+          </div>
         )}
         {moveRefused === undefined || moveRefused.on !== editing?.manifest ? null : (
-          <Banner
-            className="absolute top-3 left-3 z-10 max-w-md shadow-sm"
-            tone="danger"
-            title={t("workflows.move.refused", { name: moveRefused.name })}
-            onDismiss={() => setMoveRefused(undefined)}
-          >
-            {moveRefused.sentence}
-          </Banner>
+          <div className="absolute top-3 right-3 left-3 z-10 max-w-md rounded-md bg-background shadow-sm">
+            <Banner
+              tone="danger"
+              title={t("workflows.move.refused", { name: moveRefused.name })}
+              onDismiss={() => setMoveRefused(undefined)}
+            >
+              {moveRefused.sentence}
+            </Banner>
+          </div>
         )}
         {editing === undefined || deleting === undefined ? null : (
           <DeleteStepDialog

@@ -189,6 +189,8 @@ afterEach(async () => {
 
 /** What each mounted page offers the page head's "Chat": its conversation with the agent. */
 const pageChats = new Map<HTMLElement, DockPageChat | undefined>();
+/** The reads of each mounted page, to have it read again as a save does. */
+const reads = new Map<HTMLElement, QueryClient>();
 const offersChat = (container: HTMLElement) => pageChats.get(container) !== undefined;
 
 /** Mounts a Workflow screen as the shell does, with the rights it resolves for the open workspace. */
@@ -203,6 +205,7 @@ async function mount(
   });
   const container = document.createElement("div");
   document.body.append(container);
+  reads.set(container, queryClient);
   const root = createRoot(container);
   const host: WorkflowsHost = {
     rights: resolveWorkflowRights(context, OPEN),
@@ -249,6 +252,7 @@ async function mount(
     queryClient.clear();
     container.remove();
     pageChats.delete(container);
+    reads.delete(container);
     vi.unstubAllGlobals();
   });
   return container;
@@ -474,6 +478,61 @@ describe("the page of a Workflow, by what the reader may do to it", () => {
     for (const page of [kept, open]) {
       expect(buttonTexts(page).filter((text) => /delete/i.test(text))).toEqual([]);
     }
+  });
+});
+
+describe("the question about a draft", () => {
+  it("is not asked again of the next draft once its own is published", async () => {
+    const record = assetOf("monthend", { allowed: ["read", "write", "publish"] }, true);
+    let pointers = { draftRevision: 3, publishedRevision: 2 };
+    let answered = false;
+    const { client } = recordedApiClient(({ operation }) => {
+      if (operation === "assets.publish") pointers = { draftRevision: 3, publishedRevision: 3 };
+      if (operation === "assets.get" || operation === "assets.publish")
+        return { ...record, ...pointers, revision: pointers.draftRevision };
+      return { items: [] };
+    });
+    const question = () => document.querySelector("dialog[open]");
+    const source = createInstanceSource(client, "test");
+    const { drafts } = source;
+    if (drafts === undefined) throw new Error("the source holds drafts");
+    const container = await mount(createElement(WorkflowPage, { workflow: "monthend" }), {
+      ...source,
+      drafts: {
+        ...drafts,
+        // The page reads that the draft is gone before the publish has answered.
+        publish: async (...input) => {
+          await drafts.publish(...input);
+          await reads.get(container)?.invalidateQueries();
+          await vi.waitFor(() => expect(question()).toBeNull());
+          answered = true;
+        }
+      }
+    });
+    const press = async (within: ParentNode) => {
+      const button = await vi.waitFor(() => {
+        const found = [...within.querySelectorAll("button")].find(
+          (candidate) =>
+            candidate.textContent === t("workflows.draft.publish") && !candidate.disabled
+        );
+        expect(found).toBeDefined();
+        return found;
+      });
+      await act(async () => button?.click());
+    };
+    await press(container);
+    const asked = await vi.waitFor(() => {
+      expect(question()).not.toBeNull();
+      return question() as Element;
+    });
+    await press(asked);
+    await vi.waitFor(() => expect(answered).toBe(true));
+
+    // The next save makes a new draft.
+    pointers = { draftRevision: 4, publishedRevision: 3 };
+    await act(async () => reads.get(container)?.invalidateQueries());
+    await vi.waitFor(() => expect(container.textContent).toContain(t("workflows.draft.publish")));
+    expect(question()).toBeNull();
   });
 });
 
