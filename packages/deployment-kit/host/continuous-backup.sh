@@ -310,7 +310,9 @@ rclone_files() {
   local source="${sources[$1]}" access="$2" files mounts=()
   shift 2
   if [[ "$source" == s3:* ]]; then
-    files="source:${source#s3:}"
+    # The time of a file in a bucket is always the time of its upload. Otherwise the quick copy
+    # would store another time than the exact one, which would then copy every file again.
+    files="source,override.use_server_modtime=true:${source#s3:}"
   else
     files=/files
     mounts=(-v "$source:/files:$access")
@@ -322,7 +324,7 @@ rclone_files() {
 # Copies the files to every storage. A file that the instance deleted or replaced moves to
 # removed/<time>/ and stays for the retention. copied/<label> says when a copy last succeeded.
 #   quick: compares upload times from one listing, so it can run every few minutes.
-#   exact: also reads the time stored with each file, one request per file. It catches a file
+#   exact: compares with the time stored with each copy, one request per file. It catches a file
 #          that was replaced in the moment it was being copied.
 copy_files() {
   local how="$1" flags repo index now failed=""

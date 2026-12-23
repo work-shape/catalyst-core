@@ -246,6 +246,8 @@ started=$SECONDS
 backup one enable
 echo "measured: enable took $((SECONDS - started)) s"
 on one sh -c "echo new-content > $objects/a/changed; rm $objects/a/deleted" < /dev/null
+on one systemctl start vivd-catalyst-rehearsal-base-backup.service < /dev/null || fail "the daily unit failed"
+ok "the daily unit takes a base backup and compares the files"
 start_writer one documents
 
 say "One storage is down: the host's own unit must fail, and recover"

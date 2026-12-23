@@ -330,8 +330,9 @@ restore is in the docs' operator runbook, Operated Instances, Continuous backup.
 not fit, files that were never copied, and missing WAL, at which Postgres would stop and start as
 if nothing had come after it. It also compares where the recovery ended with the last segment in
 the storage. A restored server does not write to the backup until `enable --take-over`, because
-two servers writing to it would spoil it. It restores the latest state only: for an earlier point
-in time, or one deleted file, use pgBackRest or rclone by hand (deleted files are below
+two servers writing to it would spoil it. After that, every bucket file is copied once more, because
+it is new in its bucket. The script restores the latest state only: for an earlier point in time,
+or one deleted file, use pgBackRest or rclone by hand (deleted files are below
 `files/removed/<time>/`).
 
 `tests/continuous-backup/rehearse.sh IMAGE` proves all of this with invented data: it kills servers

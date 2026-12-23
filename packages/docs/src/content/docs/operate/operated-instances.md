@@ -448,7 +448,8 @@ failed units, and on the first timer not having run for 15 minutes. The reasons 
    ```
 
    It restores the files and the database before the instance starts, and prints up to when.
-   Repeat a deploy that fails after the restore without `--restore`.
+   Repeat a deploy that fails after the restore without `--restore`. When the restore itself is
+   cut off, remove the Postgres volume and start again.
 
 4. Install the timer of the nightly backup, and let the new server write the continuous one:
    `sudo ./continuous-backup.sh enable --take-over`.
