@@ -421,6 +421,8 @@ export type ConversationRunStartResult =
 export interface PreparedConversationRunStart {
   userMessage: ChatMessage;
   run: AgentRun;
+  /** Device uploads claimed by the stored messages of this turn, including queued messages. */
+  projectUploads?: Array<{ projectId: string; fileId: string; filename: string }>;
   /** True when the conversation had no user message before this one. */
   firstUserMessage: boolean;
 }

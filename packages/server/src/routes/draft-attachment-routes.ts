@@ -56,8 +56,7 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
         // a Conversation deleted in the meantime does not receive objects nothing cleans up.
         const conversation = await conversations.requireConversationAccess(conversationId, user);
         const projectFiles = new ProjectFileService(options);
-        // In a chat of a project the upload lands in the project's folder too (PRJ-2). Room is
-        // asked first, so a full folder refuses the upload before anything is stored.
+        // Refuse a full folder early. Until the message is stored the draft stays private.
         if (!(await projectFiles.roomFor(conversation, staged.content.byteSize))) {
           throw new AppError(
             "VALIDATION_FAILED",
@@ -84,21 +83,23 @@ export function registerDraftAttachmentRoutes(route: Route, options: ChatServerO
           mimeType: file.mimetype,
           content: staged.content
         });
+        // Only this route receives device uploads. Never mark a file returned by deduplication
+        // or a copy made by "Add from project", even if the original is later deleted.
+        if (conversation.projectId && outcome === "created") {
+          await options.stores.files.markDraftProjectUpload({
+            clientInstanceId: options.clientInstanceId,
+            conversationId,
+            ownerUserId: getSubjectUserId(user),
+            attachmentId: attachment.id,
+            projectId: conversation.projectId
+          });
+        }
         // The render takes up to minutes; it starts now and the upload does not wait for it.
         startAttachmentPreviewAtUpload(options, attachment);
-        const projectFile =
-          conversation.projectId !== undefined && attachment.status !== "failed"
-            ? await projectFiles.landUpload(conversation, user, {
-                filename: file.filename,
-                ...(file.mimetype ? { mimeType: file.mimetype } : {}),
-                bytes: await readAll(staged.content.openStream())
-              })
-            : undefined;
         return {
           attachment: withoutNullError(attachment),
           attachments: listed(await ownDrafts(options, conversationId, user)),
-          outcome,
-          ...(projectFile ? { projectFile } : {})
+          outcome
         };
       } finally {
         await staged.cleanup();
@@ -242,12 +243,6 @@ async function ownDrafts(
   user: AuthenticatedUser
 ) {
   return ownDraftAttachments(await attachments(options).listDraftAttachments(conversationId), user);
-}
-
-async function readAll(stream: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
-  const chunks: Uint8Array[] = [];
-  for await (const chunk of stream) chunks.push(chunk);
-  return Buffer.concat(chunks);
 }
 
 function attachments(options: ChatServerOptions) {

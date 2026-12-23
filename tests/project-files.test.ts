@@ -10,7 +10,11 @@ import {
   type ToolExecutionContext,
   type UserRecord
 } from "@work-shape/catalyst-core";
-import { createLogger, resolveInstanceModules } from "@work-shape/catalyst-client-assembly";
+import {
+  createExecutionWorkspaceSourceAttachmentHandler,
+  createLogger,
+  resolveInstanceModules
+} from "@work-shape/catalyst-client-assembly";
 import { ProjectFileService } from "@work-shape/catalyst-server";
 import {
   createWorkspaceToolDefinitions,
@@ -23,10 +27,7 @@ import {
   setupAccessInstance,
   type AccessInstance
 } from "./support/access-instance";
-import {
-  createMultipartFilePayload,
-  createTestAttachmentService
-} from "./support/chat-server-attachment-harness";
+import { createMultipartFilePayload } from "./support/chat-server-attachment-harness";
 import { MemoryObjectStorage } from "./support/memory-object-storage";
 import { createTestToolRunner } from "./support/tool-runner";
 
@@ -170,10 +171,15 @@ describe("project files", () => {
   };
 
   beforeAll(async () => {
-    const attachments = createTestAttachmentService(clientInstanceId);
     t = await setupAccessInstance({
       modules: ON,
-      server: (_stores, instanceConfig) => {
+      server: (stores, instanceConfig) => {
+        const attachments = createExecutionWorkspaceSourceAttachmentHandler({
+          clientInstanceId,
+          files: stores.files,
+          objectStore: new MemoryObjectStorage(),
+          markDeletedOnDelete: true
+        });
         const capped = { ...instanceConfig, projects: { files: LIMITS } };
         config = capped;
         return { config: capped, pages: { objects }, attachments };
@@ -396,7 +402,7 @@ describe("project files", () => {
     expect((await files(t.kai.id, capped.id)).usage).toEqual({ files: 6, bytes: 1200 });
   });
 
-  it("lands an upload of a project chat in the folder and keeps a chat file there on Save", async () => {
+  it("keeps an unsent upload private unless the sender explicitly saves it to the project", async () => {
     const chat = await startChat(t.lena.id, team, { projectId: shared.id });
     const body = createMultipartFilePayload({
       fieldName: "file",
@@ -410,25 +416,24 @@ describe("project files", () => {
       payload: body.payload
     });
     expect(response.json()).not.toHaveProperty("error");
-    const landed = z
-      .object({ attachment: z.object({ fileId: z.string() }), projectFile: changeSchema })
+    expect(response.json()).not.toHaveProperty("projectFile");
+    const { attachment } = z
+      .object({ attachment: z.object({ fileId: z.string() }) })
       .parse(response.json());
-    expect(landed.projectFile).toMatchObject({ path: "notiz.txt", version: 1, change: "created" });
-    const listed = (await files(t.kai.id, shared.id)).items.find(
-      (file) => file.path === "notiz.txt"
-    );
-    expect(listed).toMatchObject({ origin: "upload", updatedBy: { label: "Lena" } });
+    const paths = async () => (await files(t.kai.id, shared.id)).items.map((file) => file.path);
+    expect(await paths()).not.toContain("notiz.txt");
 
-    // Save to project of the same file again: the name is taken by the same bytes.
     const saved = changeSchema.parse(
       (
         await t.expectOk(t.lena.id, "conversations.project_files.save", {
           params: { conversationId: chat },
-          payload: { source: { fileId: landed.attachment.fileId }, path: "abgelegt/notiz.txt" }
+          payload: { source: { fileId: attachment.fileId }, path: "abgelegt/notiz.txt" }
         })
       ).json()
     );
     expect(saved).toMatchObject({ path: "abgelegt/notiz.txt", change: "created" });
+
+    expect(await paths()).not.toContain("notiz.txt");
 
     // A chat outside a project lands nothing.
     const outside = await startChat(t.lena.id, team);

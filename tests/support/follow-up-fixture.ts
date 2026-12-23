@@ -168,9 +168,21 @@ export async function followUpFixture(
     "author"
   );
   expect(add.statusCode, add.body).toBe(200);
+  let projectId: string | undefined;
+  if (selection.projects) {
+    const project = await app.call(
+      "projects.create",
+      {
+        payload: { collaborationWorkspaceId: workspace.id, title: "Shared", audience: "workspace" }
+      },
+      "author"
+    );
+    expect(project.statusCode, project.body).toBe(200);
+    projectId = project.json<{ id: string }>().id;
+  }
   const created = await app.call(
     "conversations.create",
-    { payload: { title: "Follow-ups", collaborationWorkspaceId: workspace.id } },
+    { payload: { title: "Follow-ups", collaborationWorkspaceId: workspace.id, projectId } },
     "author"
   );
   expect(created.statusCode, created.body).toBe(200);
@@ -189,6 +201,7 @@ export async function followUpFixture(
     author,
     other,
     workspace,
+    projectId,
     first: { run: first.run },
     run,
     until,
