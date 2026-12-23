@@ -199,7 +199,7 @@ describe("Postgres writes into a conversation that is being deleted", () => {
     expect(insert).toMatchObject({ status: "rejected", reason: NOT_AVAILABLE });
     expect(await marking).toMatchObject({ status: "fulfilled" });
     await expect(fixture.artifactRows(conversation)).resolves.toEqual([
-      { status: "deleted", object_key: existing.objectKey }
+      { status: "deleted", object_key: existing.id }
     ]);
     await expect(fixture.pending()).resolves.toEqual([]);
   });
@@ -247,8 +247,8 @@ describe("Postgres writes into a conversation that is being deleted", () => {
       [seed.objectKey, early.objectKey].sort()
     );
     await expect(fixture.artifactRows(conversation)).resolves.toEqual([
-      { status: "deleted", object_key: seed.objectKey },
-      { status: "deleted", object_key: early.objectKey }
+      { status: "deleted", object_key: seed.id },
+      { status: "deleted", object_key: early.id }
     ]);
     await expect(fixture.pending()).resolves.toEqual([]);
   });

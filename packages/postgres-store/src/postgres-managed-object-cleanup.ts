@@ -132,6 +132,9 @@ export async function markConversationManagedObjectsDeleted(
         .update(managedFiles)
         .set({
           status: "deleted",
+          // Its bytes are gone, and an object key may end with the file name.
+          filename: drizzleSql`${managedFiles.id}`,
+          objectKey: drizzleSql`${managedFiles.id}`,
           deletedAt
         })
         .where(
@@ -161,6 +164,9 @@ export async function markConversationManagedObjectsDeleted(
       .update(managedArtifacts)
       .set({
         status: "deleted",
+        filename: null,
+        objectKey: drizzleSql`${managedArtifacts.id}`,
+        metadata: {},
         deletedAt
       })
       .where(

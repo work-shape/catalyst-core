@@ -1,7 +1,9 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { ConversationRetentionWorkflow } from "@work-shape/catalyst-server";
 import { createConversationCleanupFixture } from "./support/conversation-cleanup-fixture";
 import { testRequest } from "./support/operations";
+import { migrationsUntil } from "./support/migrations-until";
 import { usePostgresSuite } from "./support/postgres-suite";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -128,6 +130,7 @@ describe("Postgres conversation cleanup after the claim", () => {
 
     fixture.byteStore.failDeletes = false;
     await expect(fixture.runRetentionJob()).resolves.toEqual([]);
+    expect(await rowsOfConversation(conversation.id)).not.toMatch(NAMES);
     await fixture.expectDataRemoved(conversation, data);
     await expect(fixture.pending()).resolves.toEqual([]);
     await expect(
@@ -228,5 +231,122 @@ describe("Postgres conversation cleanup after the claim", () => {
         body: { error: expect.objectContaining({ code: "NOT_FOUND" }) }
       });
     }
+  });
+
+  const NAMES = /secret title|retention(-preview)?\.txt/u;
+  /** Every stored row of a Conversation and its files, as text. */
+  const rowsOfConversation = async (conversationId: string) => {
+    const rows = await db.sql<Array<{ row: string }>>`
+      select c::text as row from conversations c where c.id = ${conversationId}
+      union all
+      select a::text from conversation_attachments a where a.conversation_id = ${conversationId}
+      union all
+      select m::text from managed_artifacts m where m.conversation_id = ${conversationId}
+      union all
+      select f::text from managed_files f where f.id in (
+        select file_id from conversation_attachments where conversation_id = ${conversationId}
+      )
+    `;
+    return rows.map(({ row }) => row).join("\n");
+  };
+
+  it("keeps no title and no file name of a deleted conversation, and those of another", async () => {
+    const fixture = await createConversationCleanupFixture(db, "names_gone");
+    const author = await fixture.createUser("author");
+    const conversation = await fixture.createConversation(author, "secret title");
+    const data = await fixture.createData(conversation);
+    // A second file whose attachment the person had removed before.
+    const removed = await fixture.createData(conversation);
+    await db.store.files.deleteDraftAttachment({
+      ...fixture.scope,
+      conversationId: conversation.id,
+      attachmentId: removed.attachment.id,
+      deletedAt: new Date().toISOString()
+    });
+    await db.store.files.updateConversationAttachment({
+      ...fixture.scope,
+      attachmentId: data.attachment.id,
+      processingMetadata: { source: "retention.txt" },
+      warnings: [{ code: "no_text", message: "retention.txt has no text" }],
+      error: { code: "unreadable", message: "retention.txt is broken" }
+    });
+    // A file another conversation still shows is that one's too.
+    const other = await fixture.createConversation(author, "secret title");
+    const shared = await fixture.createData(conversation);
+    await db.store.files.createConversationAttachment({
+      ...fixture.scope,
+      conversationId: other.id,
+      fileId: shared.file.id,
+      filename: shared.file.filename,
+      byteSize: shared.file.byteSize,
+      checksum: shared.file.checksum,
+      status: "ready"
+    });
+    expect(await rowsOfConversation(conversation.id)).toMatch(NAMES);
+
+    const deleted = testRequest("conversations.delete", {
+      params: { conversationId: conversation.id }
+    });
+    const api = await fixture.api();
+    const response = await api.call(deleted.operation, deleted.input, author.id);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.body).not.toContain("secret title");
+
+    await expect(fixture.statusOf(conversation)).resolves.toBe("deleted");
+    const [sharedRow] = await db.sql<Array<{ filename: string; status: string }>>`
+      select filename, status from managed_files where id = ${shared.file.id}`;
+    expect(sharedRow).toEqual({ filename: "retention.txt", status: "available" });
+    const left = (await rowsOfConversation(conversation.id))
+      .split("\n")
+      .filter((row) => !row.startsWith(`(${shared.file.id},`))
+      .join("\n");
+    expect(left).toContain(data.attachment.id);
+    expect(left).toContain("unreadable");
+    expect(left).not.toMatch(NAMES);
+    expect(await rowsOfConversation(other.id)).toMatch(NAMES);
+  });
+
+  it("clears the names of conversations deleted before by migration, and no others", async () => {
+    const fixture = await createConversationCleanupFixture(db, "names_migrated");
+    const author = await fixture.createUser("author");
+    const conversation = await fixture.createConversation(author, "gone");
+    const data = await fixture.createData(conversation);
+    const active = await fixture.createConversation(author, "secret title");
+    await fixture.createData(active);
+    const kept = await rowsOfConversation(active.id);
+    await db.store.conversations.deleteConversation({
+      ...fixture.scope,
+      conversationId: conversation.id,
+      deletedAt: new Date().toISOString()
+    });
+    await expect(fixture.runRetentionJob()).resolves.toEqual([]);
+    // As a release before left them.
+    await db.sql`update conversations set title = 'secret title' where id = ${conversation.id}`;
+    await db.sql`
+      update conversation_attachments
+      set filename = 'retention.txt', error = '{"code":"unreadable","message":"retention.txt"}'
+      where id = ${data.attachment.id}`;
+    await db.sql`
+      update managed_artifacts
+      set filename = 'retention-preview.txt', object_key = 'artifacts/retention-preview.txt'
+      where id = ${data.artifact.id}`;
+    await db.sql`
+      update managed_files set filename = 'retention.txt', object_key = 'files/retention.txt'
+      where id = ${data.file.id}`;
+
+    const { directory, tag, remove } = migrationsUntil({
+      name: "deleted_chat_names",
+      including: true
+    });
+    const migration = await readFile(`${directory}/${tag}.sql`, "utf8").finally(remove);
+    await db.sql.begin(async (tx) => {
+      for (const statement of migration.split("--> statement-breakpoint"))
+        await tx.unsafe(statement);
+    });
+
+    const left = await rowsOfConversation(conversation.id);
+    expect(left).toContain("unreadable");
+    expect(left).not.toMatch(NAMES);
+    expect(await rowsOfConversation(active.id)).toBe(kept);
   });
 });

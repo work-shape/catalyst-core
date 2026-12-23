@@ -83,16 +83,14 @@ describe("Postgres conversation cleanup through a client assembly", () => {
         where client_instance_id = ${clientInstanceId} and status = 'available'
       `;
       expect(files?.count).toBe(uploads.length);
-      // Alone, the platform handler marks every record deleted, so it has to remove every
-      // object too: here a rendered document with the page image of its completed preview.
-      const previewKeys = withCapability
-        ? []
-        : await createCompletedPreview({
-            store: app.stores,
-            root,
-            clientInstanceId,
-            conversationId
-          });
+      // A rendered document with the page image of its completed preview. The platform handler
+      // removes both, alone or beside a capability handler, which cannot reach this store.
+      const previewKeys = await createCompletedPreview({
+        store: app.stores,
+        root,
+        clientInstanceId,
+        conversationId
+      });
       expect(await storedKeys(root)).toEqual(expect.arrayContaining(previewKeys));
 
       const deleted = await app.call("conversations.delete", { params: { conversationId } });

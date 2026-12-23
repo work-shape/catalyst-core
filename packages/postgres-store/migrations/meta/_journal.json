@@ -1625,6 +1625,13 @@
       "when": 1798031916548,
       "tag": "20261223131836_workflow_step_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1798064337400,
+      "tag": "20261223221857_deleted_chat_names",
+      "breakpoints": true
     }
   ]
 }
