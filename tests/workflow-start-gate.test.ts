@@ -258,6 +258,13 @@ const cases: Case[] = [
   ],
   // A run hands on what it took over from others, which its own definition does not show.
   [
+    "outside, called from an open run that holds such a result",
+    { kind: "outside", runId: holdsHanded.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
     "call of an open run that holds the result of a run a closed run started",
     { kind: "run", runId: holdsHanded.id },
     open,
