@@ -134,7 +134,10 @@ interface PublishReach {
   children: Iterable<string>;
   /** The Connections whose events start it: what a run its own event starts reads. */
   events?: Iterable<string>;
-  /** Operations that were open when they were called: one that is gone now stays open. */
+  /**
+   * Operations that were open when a run that may have called them started: one that is gone now
+   * stays open.
+   */
   openBefore?: ReadonlySet<string>;
 }
 
@@ -196,6 +199,8 @@ async function scanOutsideBlockers(
   deps: Parameters<typeof workflowOutsideBlockers>[1]
 ) {
   const operationWorkflows = new Map<string, Set<string>>();
+  /** The closed operations of Connections, whose blockers name the Connection alone. */
+  const closedOperations = new Set<string>();
   const found = new Map<string, WorkflowOutsideBlocker>();
   const block = (kind: WorkflowOutsideBlocker["kind"], name: string) =>
     found.set(`${kind}\u0000${name}`, { kind, name });
@@ -231,8 +236,10 @@ async function scanOutsideBlockers(
       if (operation) {
         // An operation that is gone or unreadable counts as closed: the rule never guesses open.
         const exposure = (await exposuresOf(operation.connection))?.get(operation.operation);
-        if (exposure ? !exposure.includes("outside") : !definition.openBefore?.has(name))
+        if (exposure ? !exposure.includes("outside") : !definition.openBefore?.has(name)) {
+          closedOperations.add(name);
           block("connection", operation.connection);
+        }
         continue;
       }
       const knowledgeBase = knowledgeBaseOf(name);
@@ -262,7 +269,7 @@ async function scanOutsideBlockers(
   }
 
   await visit(root);
-  return { blockers: [...found.values()], operationWorkflows };
+  return { blockers: [...found.values()], operationWorkflows, closedOperations };
 }
 
 /**
@@ -841,7 +848,8 @@ const publishedByCredential = (
  * - `continuation`: the run that goes on as a new history (continue-as-new).
  * - `app`: the revision whose action made the call. A conversation Page names no App.
  * - `person`: a person by hand or an agent in their chat.
- * - `schedule`: nobody present: a schedule's due time, an event or a webhook.
+ * - `schedule`: nobody present: a schedule's due time, an event or a webhook. `event` says that
+ *   the run holds what the event of a Connection sent.
  *
  * `test` waives only the started revision's own reach, never its caller's. `rerunOf` is the run
  * a re-run takes its input and step outputs from, whoever asks for the re-run, and `pinned` the
@@ -857,25 +865,25 @@ export type WorkflowStarter = (
     }
   | { kind: "app"; app?: string; revisionId: string; test?: boolean; outside?: boolean }
   | { kind: "person"; test?: boolean }
-  | { kind: "schedule" }
+  | { kind: "schedule"; event?: true }
 ) & { rerunOf?: string; pinned?: readonly string[] };
 
 /** What a start hands to the run, by what hands it over, and where it may come from. */
-interface HandedData {
+export interface HandedData {
   as: DataSource["as"] | "pinned";
   sources: WorkflowDataSource[];
 }
 
 /**
- * The sources of these operations: those of a Connection exposed to outside clients now are
- * marked `open`, so that they stay open once they are gone.
+ * The sources of these operations. One of a Connection that is exposed to outside clients now is
+ * marked `open`, so that it stays open once it is gone.
  */
 async function operationSources(
   operations: Iterable<string>,
   deps: StartReachDeps
 ): Promise<WorkflowDataSource[]> {
   const names = [...new Set(operations)].filter((name) => !alwaysOpen(name));
-  const { blockers } = await scanOutsideBlockers(
+  const { closedOperations } = await scanOutsideBlockers(
     { id: "", operations: names, children: [] },
     {
       clientInstanceId: deps.clientInstanceId,
@@ -883,13 +891,9 @@ async function operationSources(
       definitions: deps.definitions
     }
   );
-  const closed = new Set(
-    blockers.flatMap(({ kind, name }) => (kind === "connection" ? [name] : []))
-  );
   return names.map((name) => {
-    const connection = parseConnectionOperationName(name)?.connection;
-    const open = connection !== undefined && !closed.has(connection);
-    return { kind: "operation", name, ...(open ? { open } : {}) };
+    const open = parseConnectionOperationName(name) && !closedOperations.has(name);
+    return { kind: "operation", name, ...(open ? { open: true } : {}) };
   });
 }
 
@@ -912,21 +916,20 @@ async function appDataSources(
   if (!reach) return [{ kind: "unknown" }];
   const operations = new Set(reach.operations);
   const seen = new Set([workflow]);
-  const pending = [...reach.children];
-  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    let child: WorkflowDefinitionRevision | undefined;
-    try {
-      child = await definitions.read(id, stores.configAssets);
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error;
-    }
-    // One that is not published has no run the App could read now.
-    if (!child) continue;
-    const { operations: called, children } = workflowReach(child.manifest);
-    for (const name of called) operations.add(name);
-    pending.push(...children);
+  // One that is not published has no run the App could read now.
+  const read = (id: string) =>
+    definitions.read(id, stores.configAssets).catch((error: unknown) => {
+      if (error instanceof AppError) return undefined;
+      throw error;
+    });
+  for (let next = [...reach.children]; next.length > 0;) {
+    const unread = [...new Set(next)].filter((id) => !seen.has(id));
+    for (const id of unread) seen.add(id);
+    const children = (await Promise.all(unread.map(read))).flatMap((child) =>
+      child ? [workflowReach(child.manifest)] : []
+    );
+    for (const child of children) for (const name of child.operations) operations.add(name);
+    next = children.flatMap((child) => [...child.children]);
   }
   return operationSources(operations, deps);
 }
@@ -958,7 +961,10 @@ export async function startDataSources(
   handed: readonly HandedData[],
   deps: StartReachDeps
 ): Promise<WorkflowDataSource[]> {
-  const { operations, events } = workflowReach(manifest, starter.kind === "schedule");
+  const { operations, events } = workflowReach(
+    manifest,
+    starter.kind === "schedule" && starter.event === true
+  );
   const own: WorkflowDataSource[] = [
     ...(await operationSources(operations, deps)),
     ...[...(events ?? [])].map((connection) => ({ kind: "events" as const, connection }))
@@ -1162,11 +1168,7 @@ export async function workflowRunLinkRefusal(
     return workflowOutsideRefusal(linked.workflow);
   if (!(await answersCredential(parent, deps))) return undefined;
   const held: DataSource = { from: { kind: "run", runId: linked.id }, as: "earlier", held: true };
-  if (
-    !(await closedDataSource(linked.workflow, [held], deps)) &&
-    !(await holdsClosedData(await keptDataSources(linked.id, deps), false, deps))
-  )
-    return undefined;
+  if (!(await closedDataSource(linked.workflow, [held], deps))) return undefined;
   return resultRefusal(parent.workflow, linked.workflow);
 }
 
@@ -1194,9 +1196,9 @@ function resultRefusal(taker: string, workflow: string): AppError {
 }
 
 /**
- * The refusal of the result of an ended run, as the step takes it. The link of a keyed step was
- * asked while that run may still have been open, and the start of a child reads nothing of the
- * revision a person may have published for it since: what the run holds is known at its end.
+ * The refusal of the result of an ended run, as the step takes it. Only then is it known what
+ * the run holds: a keyed step links to a run that may still be open, and a child may start on a
+ * revision a person published after its parent started.
  */
 export async function workflowResultRefusal(
   parent: ResultTaker,

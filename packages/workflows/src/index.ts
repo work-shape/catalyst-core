@@ -248,11 +248,15 @@ export {
   admitWorkflowStart,
   credentialAppUseRefusal,
   credentialPublishReachRefusal,
+  handedData,
+  startDataSources,
   workflowOutsideSwitchRefusal,
   workflowPublishReachRefusal,
+  type HandedData,
   type WorkflowPublishReader,
   type WorkflowStarter
 } from "./outside-reach";
+export { takeRunData } from "./run-data-sources";
 
 export { createWorkflowSourceCache } from "./source-cache";
 
