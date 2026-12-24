@@ -3,9 +3,7 @@ import {
   asClientInstanceId,
   createPlatformId,
   type ConfigAssetRecord,
-  type ConfigAssetRevisionRecord,
   type PlatformStores,
-  type WorkflowDataSource,
   type WorkflowManifest,
   type WorkflowRun,
   type WorkflowTrigger
@@ -165,73 +163,12 @@ const rerunSuccessor = run("rerun-successor", open, {
   continuation: { rootRunId: rerunRun.id, previousRunId: rerunRun.id, number: 2 }
 });
 
-/** The revision a run started on, which the gate reads its definition from. */
-const revisionOf = (definition: WorkflowManifest, id: string): ConfigAssetRevisionRecord => ({
-  id,
-  assetId: `workflow-${definition.id}`,
-  clientInstanceId,
-  revision: 1,
-  operation: "update",
-  config: JSON.parse(JSON.stringify({ manifest: definition })),
-  actor: null,
-  globalVersion: 1,
-  createdAt: stamp
-});
-
-const unflagged = (sources: WorkflowDataSource[]) =>
-  sources.map((source) => {
-    if (source.kind === "unknown") return source;
-    const { test: _test, ...asked } = source;
-    return asked;
-  });
-
-/** What a run keeps from its start, and from the runs its steps took a result from. */
-function keptBy(run: WorkflowRun): WorkflowDataSource[] {
-  const test = run.mode === "test" ? { test: true as const } : {};
-  const of = (id: string | undefined) => {
-    const found = id === undefined ? undefined : runs.get(id)?.[0];
-    return found ? keptBy(found) : [];
-  };
-  return [
-    {
-      kind: "workflow",
-      workflow: run.workflow,
-      revisionId: run.definitionRevisionId,
-      events: run.trigger !== "parent",
-      ...test
-    },
-    ...(run.starterApp
-      ? [
-          {
-            kind: "app" as const,
-            app: run.starterApp.name,
-            revisionId: run.starterApp.revisionId,
-            ...test
-          }
-        ]
-      : []),
-    ...unflagged(of(run.starterRunId ?? run.parentRunId)),
-    ...of(run.continuation?.previousRunId),
-    ...of(run.rerunOf?.runId),
-    ...(linkedRuns.get(run.id) ?? []).flatMap((linked) =>
-      keptBy(linked).map((source) => (source.kind === "unknown" ? source : { ...source, ...test }))
-    )
-  ];
-}
-
-/** `kept`: the runs keep their data sources, or an earlier release opened them and they do not. */
-function deps(credential: boolean, kept = false) {
+function deps(credential: boolean) {
   const overrides: Partial<PlatformStores> = {
     configAssets: {
       ...unusedConfigAssetStore,
       getConfigAsset: ({ kind, name }) =>
-        Promise.resolve(kind === "connection" && name === "crm" ? crm : undefined),
-      getConfigAssetRevisionById: ({ name, revisionId }) => {
-        const known = [...runs.values()].find(
-          ([run]) => run.workflow === name && run.definitionRevisionId === revisionId
-        );
-        return Promise.resolve(known && revisionOf(known[1], revisionId));
-      }
+        Promise.resolve(kind === "connection" && name === "crm" ? crm : undefined)
     },
     workflowNotices: {
       ...unusedWorkflowNoticesStore,
@@ -240,10 +177,7 @@ function deps(credential: boolean, kept = false) {
     workflowRuns: {
       ...unusedWorkflowRunsStore,
       readRun: ({ id }) => Promise.resolve(runs.get(id)?.[0]),
-      readRunDataSources: ({ id }) => {
-        const found = runs.get(id)?.[0];
-        return Promise.resolve(found && (kept ? { dataSources: keptBy(found) } : {}));
-      },
+      readRunDefinition: ({ id }) => Promise.resolve(runs.get(id)?.[1]),
       // A run, those its steps linked to and the runs it re-runs. The query itself is held in
       // workflow-credential-publication-starts.test.ts, on Postgres.
       listHeldRuns: ({ id }) => {
@@ -591,18 +525,15 @@ const cases: Case[] = [
   ]
 ];
 
-describe.each([
-  ["runs that keep their data sources", true],
-  ["runs an earlier release opened", false]
-])("the start gate, on %s", (_runs, kept) => {
+describe("the start gate", () => {
   it.each(cases)("%s", async (_name, starter, definition, publisher, reason) => {
-    const { refused } = await admitWorkflowStart(
+    const refusal = await admitWorkflowStart(
       { revisionId: `rev-${definition.id}`, manifest: definition },
       starter,
-      deps(publisher === "credential", kept)
+      deps(publisher === "credential")
     );
-    if (reason === undefined) expect(refused).toBeUndefined();
-    else expect(refused?.details).toMatchObject({ reason });
+    if (reason === undefined) expect(refusal).toBeUndefined();
+    else expect(refusal?.details).toMatchObject({ reason });
   });
 });
 
@@ -630,8 +561,8 @@ describe("a feed whose steps link to the runs of its last time", () => {
       get: (target, key, receiver) =>
         key === "workflowRuns" ? counted : Reflect.get(target, key, receiver)
     });
-    const { refused } = await admitWorkflowStart(
-      { revisionId: "rev-feed-item", manifest: open },
+    const refused = await admitWorkflowStart(
+      { revisionId: "rev-feed-item", manifest: open } as Parameters<typeof admitWorkflowStart>[0],
       { kind: "run", runId: feeds.at(-1)?.id ?? "" },
       { ...gate, stores }
     );

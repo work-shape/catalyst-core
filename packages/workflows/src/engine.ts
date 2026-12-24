@@ -77,7 +77,7 @@ import {
 } from "./limits";
 import {
   WORKFLOW_REACH_PERSON_ONLY,
-  workflowRunLinkRefusal,
+  workflowResultRefusal,
   type AppReachReader
 } from "./outside-reach";
 import { takeRunData } from "./run-data-sources";
@@ -820,12 +820,7 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     }
     const { kind: _kind, takenFrom, ...done } = end;
     if (takenFrom !== undefined) {
-      // Asked at the link too, but a run still open then may have taken over more since.
-      const linked =
-        live && stepRun.linkedRunId === takenFrom
-          ? await tx.workflowRuns.readRun({ clientInstanceId, id: takenFrom })
-          : undefined;
-      const refused = linked && (await workflowRunLinkRefusal(run, linked, reachOf(tx)));
+      const refused = live && (await workflowResultRefusal(run, stepRun, takenFrom, reachOf(tx)));
       if (refused) {
         await settle(tx, ref, index, {
           kind: "failed",

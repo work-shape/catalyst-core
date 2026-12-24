@@ -16,7 +16,13 @@ import type { WorkflowDefinitionRevision } from "./definition-source";
 import { jsonBytes, jsonObjectSchema, unstorableTextPaths } from "./json";
 import type { WorkflowRunLimits } from "./limits";
 import { secretOperationSteps, type WorkflowOperationCalls } from "./operation-step";
-import { admitWorkflowStart, type AppReachReader, type WorkflowStarter } from "./outside-reach";
+import {
+  admitWorkflowStart,
+  handedData,
+  startDataSources,
+  type AppReachReader,
+  type WorkflowStarter
+} from "./outside-reach";
 import { workflowRunPrincipal } from "./run-identity";
 
 /** What a start is checked against: the instance, its operations and the bounds of a run. */
@@ -36,7 +42,7 @@ export interface PreparedStart {
   input: JsonObject;
   checkpoint?: import("@work-shape/catalyst-core").NewWorkflowRun["checkpoint"];
   principal: WorkflowRun["principal"];
-  /** Where the data the run starts with may come from, as the start gate asked it. */
+  /** Where the data the run starts with, and what it reads, may come from. */
   dataSources: WorkflowDataSource[];
 }
 
@@ -62,13 +68,16 @@ export function createStartCheck(options: StartCheckOptions): PrepareStart {
    */
   return async function prepareStart(published, given, starter, readers = stores) {
     const { manifest } = published;
-    const { refused, dataSources } = await admitWorkflowStart(published, starter, {
+    const reach = {
       clientInstanceId,
       stores: readers,
       definitions: options.definitions,
       appReach: options.appReach
-    });
-    if (refused) throw refused;
+    };
+    const handed = await handedData(manifest.id, starter, reach);
+    const admitted = await admitWorkflowStart(published, starter, reach, handed);
+    if (admitted) throw admitted;
+    const dataSources = await startDataSources(manifest, starter, handed, reach);
     const mode: WorkflowRunMode | undefined =
       "test" in starter && starter.test === true ? "test" : undefined;
     await checkDatasetContracts(manifest, options.definitions, operationCalls.registry);

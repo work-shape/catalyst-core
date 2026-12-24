@@ -237,7 +237,7 @@ export async function memoryWorkflowEngine(
       return clone(ref.id === sourceId ? source : runs.get(ref.id));
     },
     async readRunDataSources(ref) {
-      return { dataSources: clone(dataSourcesOf.get(ref.id)) ?? [] };
+      return clone(dataSourcesOf.get(ref.id));
     },
     async lockRun(ref) {
       return clone(runs.get(ref.id));

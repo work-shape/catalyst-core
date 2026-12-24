@@ -248,15 +248,14 @@ export type WorkflowPendingContinuation = {
 };
 
 /**
- * Where data a run holds may come from: a revision of a Workflow, `events` where a Connection's
- * event may have started its run, or the revision of an App, which has no name on a
- * conversation Page. `test` marks what a test run read or took from other tests. `unknown`
- * stands for anything, as where a run is gone.
+ * Where data a run holds may come from: an operation of a Workflow or an App, the events of a
+ * Connection, or anything (`unknown`), as where a conversation Page started the run. `open`
+ * marks an operation that was exposed to outside clients when the run that may have called it
+ * started, `test` what a test run read or took from other tests.
  */
-export type WorkflowDataSource =
-  | { kind: "workflow"; workflow: string; revisionId: string; events: boolean; test?: true }
-  | { kind: "app"; app?: string; revisionId: string; test?: true }
-  | { kind: "unknown" };
+export type WorkflowDataSource = (
+  { kind: "operation"; name: string } | { kind: "events"; connection: string } | { kind: "unknown" }
+) & { open?: true; test?: true };
 
 /** A run whose data another holds. `parentRunId` only where the other holds none of the parent's. */
 export type WorkflowHeldRun = Pick<
@@ -268,7 +267,7 @@ export type WorkflowHeldRun = Pick<
   | "starterRunId"
   | "starterApp"
   | "parentRunId"
-> & { dataSources?: WorkflowDataSource[] };
+>;
 
 export type NewWorkflowRun = Pick<
   WorkflowRun,
@@ -304,7 +303,7 @@ export type NewWorkflowRun = Pick<
     definition: WorkflowManifest;
     /** The run's input, checked against the definition's `inputs`. */
     input: JsonObject;
-    /** Where the data the run starts with may come from, its own revision among it (WF-OUT). */
+    /** Where the data the run starts with, and what it reads, may come from (WF-OUT). */
     dataSources: WorkflowDataSource[];
     /** Engine-owned checkpoint; values are read separately and never in run/list responses. */
     checkpoint?: WorkflowCheckpointFrame & {
@@ -530,19 +529,17 @@ export interface WorkflowRunsStore {
    * The runs whose data a run may hold, itself among them: its child runs and those its keyed
    * steps linked to, the history before it and the run it re-runs, and theirs in turn. One run
    * stands for all of the same revision, trigger and starter; starters that nothing started and
-   * that took nothing over count as the same where their revision and trigger are. A run that
-   * keeps its data sources answers them, and what it holds is not listed. Only for runs that
-   * keep none.
+   * that took nothing over count as the same where their revision and trigger are.
    */
   listHeldRuns(ref: WorkflowRunRef): Promise<WorkflowHeldRun[]>;
   /**
    * The sources of the data the run holds (WF-OUT), which no other read of a run carries. Nothing
-   * where there is no such run, no `dataSources` where a release that kept none opened it.
+   * where there is no such run or a release that kept none opened it.
    */
   readRunDataSources(ref: {
     clientInstanceId: ClientInstanceId;
     id: string;
-  }): Promise<{ dataSources?: WorkflowDataSource[] } | undefined>;
+  }): Promise<WorkflowDataSource[] | undefined>;
   /** Replaces the run's data sources. The caller holds the lock of the run. */
   keepRunDataSources(ref: WorkflowRunRef & { dataSources: WorkflowDataSource[] }): Promise<void>;
   readRunOutput(ref: WorkflowRunRef): Promise<{ value: JsonValue } | undefined>;
