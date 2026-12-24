@@ -75,7 +75,12 @@ import {
   type WorkflowLimitCeilings,
   type WorkflowRunLimits
 } from "./limits";
-import type { AppReachReader } from "./outside-reach";
+import {
+  WORKFLOW_REACH_PERSON_ONLY,
+  workflowResultRefusal,
+  type AppReachReader
+} from "./outside-reach";
+import { takeRunData } from "./run-data-sources";
 import type { WorkflowOperationCalls } from "./operation-step";
 import { createApprovalSteps } from "./approval-step";
 import { createBlockEnds } from "./run-blocks";
@@ -609,6 +614,13 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
     resumePending: (...args) => continueRun.resumePending(...args)
   });
 
+  const reachOf = (tx: PlatformStores) => ({
+    clientInstanceId,
+    stores: tx,
+    definitions,
+    appReach: options.appReach
+  });
+
   /** Writes how the attempt of a step went and, in the same transaction, what follows it. */
   async function settle(
     tx: PlatformStores,
@@ -806,7 +818,21 @@ export function createWorkflowEngine(options: WorkflowEngineOptions): WorkflowEn
       await fillLoop(tx, run, index, stepRun);
       return;
     }
-    const { kind: _kind, ...done } = end;
+    const { kind: _kind, takenFrom, ...done } = end;
+    if (takenFrom !== undefined) {
+      const refused = live && (await workflowResultRefusal(run, stepRun, takenFrom, reachOf(tx)));
+      if (refused) {
+        await settle(tx, ref, index, {
+          kind: "failed",
+          error: { code: WORKFLOW_REACH_PERSON_ONLY, message: refused.message },
+          systemic: false,
+          ...(done.operationRunId ? { operationRunId: done.operationRunId } : {}),
+          ...(done.call ? { call: done.call } : {})
+        });
+        return;
+      }
+      await takeRunData(tx, run, takenFrom);
+    }
     await tx.workflowRuns.endStepRun({ ...ref, status: "done", finishedAt, ...done });
     if (live) await completeDatasets(tx, run, stepRun);
     if (!live) return;

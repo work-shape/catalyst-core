@@ -224,9 +224,12 @@ describe("connector event dispatch", () => {
       const runs = await r.runs(workflow);
       expect(runs).toHaveLength(1);
       expect(runs[0]?.trigger).toBe("connector_event");
-      expect(
-        await r.t.stores.workflowRuns.readRunInput({ clientInstanceId, id: required(runs[0]).id })
-      ).toEqual(r.data);
+      const { id } = required(runs[0]);
+      expect(await r.t.stores.workflowRuns.readRunInput({ clientInstanceId, id })).toEqual(r.data);
+      // What the event brought came from its Connection.
+      expect(await r.t.stores.workflowRuns.readRunDataSources({ clientInstanceId, id })).toEqual([
+        { kind: "events", connection: "documents" }
+      ]);
     }
     expect(await r.notices()).toEqual([]);
     // An expired duplicate also cannot announce a refusal for runs it already opened.

@@ -198,6 +198,16 @@ export const childWorkflowRunOperations = {
       ...(row.outer_parent === null ? {} : { parentRunId: row.outer_parent })
     }));
   },
+  async readRunDataSources(db, ref) {
+    const [row] = await db
+      .select({ dataSources: workflowRuns.dataSources })
+      .from(workflowRuns)
+      .where(runIs(ref));
+    return row?.dataSources ?? undefined;
+  },
+  async keepRunDataSources(db, { dataSources, ...ref }) {
+    await db.update(workflowRuns).set({ dataSources }).where(runIs(ref));
+  },
   async readRunOutput(db, ref) {
     const [row] = await db
       .select({ output: workflowRuns.output })
@@ -259,6 +269,8 @@ export const childWorkflowRunOperations = {
     | "findChildRun"
     | "listChildRuns"
     | "listHeldRuns"
+    | "readRunDataSources"
+    | "keepRunDataSources"
     | "readRunOutput"
     | "markChildWaiting"
     | "markApprovalWaiting"

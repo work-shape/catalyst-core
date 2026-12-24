@@ -1083,6 +1083,7 @@ async function workflowRunOf(
     clientInstanceId,
     workflow: name,
     definitionRevisionId: workflow.activeRevisionId,
+    dataSources: [],
     mode: "live",
     trigger: "manual",
     principal: { id: asServicePrincipalId(`sp_${name}`), name, displayLabel: name },

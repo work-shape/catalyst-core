@@ -126,6 +126,7 @@ describe("a call made by a draft", () => {
       clientInstanceId,
       workflow: WORKFLOW,
       definitionRevisionId: (await draftOf(t, "send")).revisionId,
+      dataSources: [],
       mode: "test",
       trigger: "manual",
       principal: {
