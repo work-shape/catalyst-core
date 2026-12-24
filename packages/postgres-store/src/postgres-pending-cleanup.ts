@@ -9,13 +9,6 @@ import {
 import type { PostgresTransaction } from "./postgres-database";
 
 /**
- * Preview images of deleted Conversations were once marked deleted while their bytes stayed. The
- * mark replaces the object key, so a key left here says that its bytes are still to remove. The
- * collector and the mark follow the same rule.
- */
-export const PREVIEW_IMAGE_OBJECT_KEYS = "artifact-previews/%";
-
-/**
  * The Conversations that are deleted or expired and still have data to remove, as rows of
  * `id` and `deleted_at`. This is the one definition of "cleanup pending": the retry of the
  * retention job lists from it, and the functions that remove Conversation rows for good refuse
@@ -77,7 +70,7 @@ export function conversationsPendingCleanup(input: {
       on c.id = ma.conversation_id
      and c.client_instance_id = ma.client_instance_id
     where ma.client_instance_id = ${input.clientInstanceId}
-      and (ma.status <> 'deleted' or ma.object_key like ${PREVIEW_IMAGE_OBJECT_KEYS})
+      and ma.status <> 'deleted'
       and ${notActive}
     union
     select c.id, c.deleted_at

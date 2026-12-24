@@ -8,6 +8,7 @@ import {
   createTestInstanceWith,
   getTestJobs
 } from "./support/test-instance";
+import { required } from "./support/assertions";
 import { createFailingTestLogger, createTestConfig } from "./support/fixtures";
 
 import { describe, expect, it, vi } from "vitest";
@@ -956,6 +957,68 @@ describe("orphaned managed file cleanup", () => {
 
     await expect(workflow.deleteOrphanedManagedFiles()).resolves.toMatchObject({ fileCount: 1 });
     expect(byteStore.has(orphan.objectKey)).toBe(false);
+  });
+
+  it("clears the key of a left preview image only once its bytes are gone", async () => {
+    const fixture = await createOrphanFixture("left-previews-test");
+    const { store, byteStore, clientInstanceId, options } = fixture;
+    const scope = { clientInstanceId };
+    const deletedAt = new Date().toISOString();
+    const createImage = async (conversation: Conversation, page: number) => {
+      const objectKey = `artifact-previews/${conversation.id}/page-${page}.png`;
+      await byteStore.put(objectKey, new TextEncoder().encode("rendered"));
+      const image = await store.files.createManagedArtifact({
+        ...scope,
+        conversationId: conversation.id,
+        kind: "document.preview_page_image",
+        objectKey,
+        mimeType: "image/png",
+        byteSize: 8,
+        checksum: `sha256:page-${page}`
+      });
+      return { id: image.id, objectKey };
+    };
+    const gone = await fixture.createConversation("gone");
+    const images = [await createImage(gone, 1), await createImage(gone, 2)];
+    images.sort((a, b) => (a.id < b.id ? -1 : 1));
+    await store.conversations.deleteConversation({ ...scope, conversationId: gone.id, deletedAt });
+    // As a release before left them: marked deleted, with bytes and object key.
+    const sql = postgres(await fileTestDatabaseUrl(), { max: 1 });
+    try {
+      await sql`update managed_artifacts set status = 'deleted' where conversation_id = ${gone.id}`;
+    } finally {
+      await sql.end();
+    }
+    const active = await createImage(await fixture.createConversation("active"), 1);
+    const left = () => store.files.listLeftPreviewImages({ ...scope, limit: 10 });
+    await expect(left()).resolves.toEqual(images);
+
+    // Without a handler that stores them they stay findable and hold up no other cleanup.
+    await expect(fixture.laterWorkflow(1).deleteOrphanedManagedFiles()).resolves.toEqual({
+      fileCount: 0,
+      objectCount: 0,
+      unclaimedCount: 2
+    });
+    await expect(left()).resolves.toEqual(images);
+    await expect(
+      store.files.listConversationsPendingObjectCleanup({ ...scope, limit: 10 })
+    ).resolves.toEqual([]);
+
+    required(options.attachments).deleteOrphanedFileObjects = async ({ objectKeys }) => {
+      for (const key of objectKeys) await byteStore.delete(key);
+      return [...objectKeys];
+    };
+    byteStore.failNextDeleteFor(required(images[1]).objectKey);
+    await expect(fixture.laterWorkflow(1).deleteOrphanedManagedFiles()).rejects.toThrow();
+    await expect(left()).resolves.toEqual([images[1]]);
+    await expect(fixture.laterWorkflow(1).deleteOrphanedManagedFiles()).resolves.toEqual({
+      fileCount: 1,
+      objectCount: 1,
+      unclaimedCount: 0
+    });
+    await expect(left()).resolves.toEqual([]);
+    for (const image of images) expect(byteStore.has(image.objectKey)).toBe(false);
+    expect(byteStore.has(active.objectKey)).toBe(true);
   });
 
   it("runs after conversation expiry in the retention run", async () => {
