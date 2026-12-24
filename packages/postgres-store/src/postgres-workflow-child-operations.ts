@@ -117,7 +117,9 @@ export const childWorkflowRunOperations = {
       );
     // A child is found by the step that owns it, one row by its index. By `parent_run_id` Postgres
     // reads the whole table for each run once one parent has most of the children. An earlier
-    // history of a child follows from the last one.
+    // history of a child follows from the last one. The runs that started linked ones differ by
+    // their revision and trigger alone where nothing started them and they took nothing over:
+    // one stands for all, or a feed's start would ask every earlier run of the feed.
     const rows = await db.transaction(async (tx) => {
       // Postgres guesses far too many rows for the recursion where runs have many children, and
       // then compiles the query for 300 ms to read a handful.
@@ -160,11 +162,24 @@ export const childWorkflowRunOperations = {
           ) as next
         )
         select min(run.id) as id, run.workflow, run.definition_revision_id as revision, run.trigger,
-          run.starter_run_id, run.starter_app_name, run.starter_app_revision_id,
-          case when parent.id is null then run.parent_run_id end as outer_parent
-        from held as run
-        left join held as parent on parent.id = run.parent_run_id
-        group by 2, 3, 4, 5, 6, 7, 8`);
+          min(run.starter_run_id) as starter_run_id, run.starter_app_name,
+          run.starter_app_revision_id, min(run.outer_parent) as outer_parent
+        from (
+          select run.*, case when parent.id is null then run.parent_run_id end as outer_parent
+          from held as run
+          left join held as parent on parent.id = run.parent_run_id
+        ) as run
+        left join ${workflowRuns} as first
+          on first.client_instance_id = ${ref.clientInstanceId}
+            and first.id = coalesce(run.starter_run_id, run.outer_parent)
+            and first.starter_run_id is null and first.starter_app_revision_id is null
+            and first.parent_run_id is null and first.operation_run_id is null
+            and first.rerun_of is null and first.continuation is null
+        group by run.workflow, run.definition_revision_id, run.trigger, run.starter_app_name,
+          run.starter_app_revision_id, run.starter_run_id is null, run.outer_parent is null,
+          first.definition_revision_id, first.trigger,
+          case when first.id is null then run.starter_run_id end,
+          case when first.id is null then run.outer_parent end`);
     });
     return [...rows].map((row) => ({
       id: row.id,

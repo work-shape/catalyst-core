@@ -1303,6 +1303,39 @@ describe("earlier runs whose data a credential's revision takes over", () => {
     expect(held.every((run) => run.parentRunId === undefined)).toBe(true);
   });
 
+  it("answers one starter of linked runs for all of its revision, and each that was started itself", async () => {
+    const { t } = await withCrmAndHr();
+    await published(t, KEEPER);
+    await published(t, reader("feed", "hr", [{ kind: "manual" }], "keep-clients"));
+    const closed = await finished(t, "feed");
+    await published(t, reader("feed", "crm", [{ kind: "manual" }], "keep-clients"));
+    const feeds = [
+      await finished(t, "feed"),
+      await finished(t, "feed"),
+      await finished(t, "feed"),
+      await finished(t, "feed")
+    ];
+    const [holder, same, alike, started] = feeds;
+    if (!holder || !same || !alike || !started) throw new Error("A run is missing");
+    await withTestSql(async (sql) => {
+      // As a schedule starts them: no call. The last was started by another run.
+      await sql`update workflow_runs set operation_run_id = null where workflow = 'feed'`;
+      await sql`update workflow_runs set starter_run_id = ${same} where id = ${started}`;
+      const steps = ["start", "clients", "child", "result"];
+      for (const [index, parent] of [closed, same, alike, started].entries())
+        await sql`
+          update workflow_step_runs
+          set linked_run_id = (select id from workflow_runs where parent_run_id = ${parent})
+          where run_id = ${holder} and step_id = ${steps[index] ?? ""}`;
+    });
+    const all = await t.stores.workflowRuns.listRuns({ clientInstanceId, workflow: "feed" });
+    const root = all.find((run) => run.id === holder);
+    if (!root) throw new Error("The run is not listed");
+    const held = await t.stores.workflowRuns.listHeldRuns({ clientInstanceId, id: root.id });
+    const starters = held.flatMap((run) => run.parentRunId ?? []).sort();
+    expect(starters).toEqual([closed, started, [same, alike].sort()[0]].sort());
+  });
+
   it("fails the next history on a key's revision after one that read a closed Connection", async () => {
     const { t, key } = await withCrmAndHr({ datasetObjects: new MemoryObjectStorage() });
     t.state.centralSettings = [{ operation: "connection.crm.write", value: "allow" }];

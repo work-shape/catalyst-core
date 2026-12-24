@@ -132,12 +132,15 @@ const eventChild = run("event-child", watched, {
 const holdsEventChild = run("holds-event-child", open);
 const holdsHanded = run("holds-handed", open);
 const testHoldsHanded = run("test-holds-handed", open, { mode: "test" });
+/** Started by a run that holds what a closed run handed on, and holds nothing itself. */
+const startedByHolder = run("started-by-holder", open, { starterRunId: holdsHanded.id });
 const linkedRuns = new Map<string, WorkflowRun[]>([
   [holdsEventChild.id, [eventChild]],
   [holdsHanded.id, [startedByClosed]],
   [testHoldsHanded.id, [startedByClosed]]
 ]);
 const runs = new Map<string, [WorkflowRun, WorkflowManifest]>([
+  [startedByHolder.id, [startedByHolder, open]],
   [eventChild.id, [eventChild, watched]],
   [holdsEventChild.id, [holdsEventChild, open]],
   [holdsHanded.id, [holdsHanded, open]],
@@ -251,6 +254,28 @@ const cases: Case[] = [
     { kind: "run", runId: openRun.id },
     open,
     "credential",
+    undefined
+  ],
+  // A run hands on what it took over from others, which its own definition does not show.
+  [
+    "call of an open run that holds the result of a run a closed run started",
+    { kind: "run", runId: holdsHanded.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "call of a run that such a run started",
+    { kind: "run", runId: startedByHolder.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's child of an open run that holds such a result",
+    { kind: "run", runId: holdsHanded.id, child: true },
+    open,
+    "person",
     undefined
   ],
   [
@@ -502,5 +527,43 @@ describe("the start gate", () => {
     );
     if (reason === undefined) expect(refusal).toBeUndefined();
     else expect(refusal?.details).toMatchObject({ reason });
+  });
+});
+
+describe("a feed whose steps link to the runs of its last time", () => {
+  /** Each feed links to the run the one before it started: what they hold reaches to the first. */
+  const readsOfLast = async (length: number) => {
+    const feeds = Array.from({ length }, (_, index) => run(`feed-${length}-${index}`, open));
+    for (const [index, feed] of feeds.entries()) {
+      const item = run(`item-${length}-${index}`, open, { starterRunId: feed.id });
+      runs.set(feed.id, [feed, open]).set(item.id, [item, open]);
+      const next = feeds[index + 1];
+      if (next) linkedRuns.set(next.id, [item]);
+    }
+    const gate = deps(true);
+    const reads: string[] = [];
+    const { workflowRuns } = gate.stores;
+    const counted = {
+      ...workflowRuns,
+      readRun: (ref: Parameters<typeof workflowRuns.readRun>[0]) => {
+        reads.push(ref.id);
+        return workflowRuns.readRun(ref);
+      }
+    };
+    const stores = new Proxy(gate.stores, {
+      get: (target, key, receiver) =>
+        key === "workflowRuns" ? counted : Reflect.get(target, key, receiver)
+    });
+    const refused = await admitWorkflowStart(
+      { revisionId: "rev-feed-item", manifest: open } as Parameters<typeof admitWorkflowStart>[0],
+      { kind: "run", runId: feeds.at(-1)?.id ?? "" },
+      { ...gate, stores }
+    );
+    expect(refused).toBeUndefined();
+    return reads.length;
+  };
+
+  it("is not asked back to its first run", async () => {
+    expect(await readsOfLast(60)).toBe(await readsOfLast(4));
   });
 });
