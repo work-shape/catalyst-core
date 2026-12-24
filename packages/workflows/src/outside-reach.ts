@@ -664,13 +664,14 @@ async function resolveRunStarter(
 
 /**
  * Where the data a run is handed comes from: what started it, or an earlier run it takes over.
- * `held` stands for that run and every run whose data it holds (`listHeldRuns`). `waived` marks
- * the tests a test re-runs, whose own reach is not asked, as it was not when they started.
+ * A run stands for every run whose data it holds as well (`listHeldRuns`): what it hands on may
+ * be the result of a run on an earlier revision, which its own definition does not show.
+ * `waived` marks the tests a test re-runs, whose own reach is not asked, as it was not when they
+ * started.
  */
 interface DataSource {
   from: { kind: "run"; runId: string } | Extract<WorkflowStarter, { kind: "app" }>;
   as: "app" | "starter" | "rerun" | "earlier";
-  held?: boolean;
   waived?: boolean;
 }
 
@@ -688,11 +689,7 @@ async function runDataSources(run: StarterHistory, deps: StartReachDeps): Promis
   const sources: DataSource[] = [];
   if (starter) sources.push({ from: starter, as: "starter" });
   if (history?.rerunOf)
-    sources.push({
-      from: { kind: "run", runId: history.rerunOf.runId },
-      as: "earlier",
-      held: true
-    });
+    sources.push({ from: { kind: "run", runId: history.rerunOf.runId }, as: "earlier" });
   return sources;
 }
 
@@ -726,7 +723,7 @@ async function closedDataSource(
   const pending = [...sources];
   const seen = new Set<string>();
   for (let source = pending.shift(); source; source = pending.shift()) {
-    const { from, held, waived } = source;
+    const { from, waived } = source;
     if (from.kind === "app") {
       if (!from.app || !from.revisionId) return source;
       const reach = await deps.appReach?.({
@@ -745,20 +742,22 @@ async function closedDataSource(
       if (await appReachClosed({ ...reach, children }, reader)) return source;
       continue;
     }
-    const visit = `${from.runId}:${held === true}`;
+    const visit = `${from.runId}:${waived === true}`;
     if (seen.has(visit)) continue;
     seen.add(visit);
     const ref = { clientInstanceId, id: from.runId };
     const run = await stores.workflowRuns.readRun(ref);
     if (!run) return source;
-    const runs = held
-      ? await stores.workflowRuns.listHeldRuns({ clientInstanceId, id: run.id })
-      : [run];
-    for (const one of runs) if (!waived && !(await isOpen(one))) return source;
+    // Its own definition first: most refusals need nothing else.
+    if (!waived && !(await isOpen(run))) return source;
+    const held = waived
+      ? []
+      : await stores.workflowRuns.listHeldRuns({ clientInstanceId, id: run.id });
+    for (const one of held) if (!(await isOpen(one))) return source;
     const next = await runDataSources(run, deps);
     // A test's steps link to other tests' runs unasked, so its re-run does not ask what started
     // those. What started the tests it re-runs follows from `runDataSources`.
-    for (const one of held && !waived ? runs : []) {
+    for (const one of held) {
       const starter = recordedStarter(one);
       if (starter) next.push({ from: starter, as: "starter" });
     }
@@ -766,7 +765,7 @@ async function closedDataSource(
       ...next.map((found) => ({
         ...found,
         as: source.as === "starter" ? found.as : source.as,
-        ...(waived && (found.held || found.from.kind === "app") ? { waived } : {})
+        ...(waived && (found.as === "earlier" || found.from.kind === "app") ? { waived } : {})
       }))
     );
   }
@@ -860,19 +859,19 @@ export type WorkflowStarter = (
  *    a root are refused while anything a run may call is closed to outside clients.
  * 2. The reach of a revision a credential published (a personal API key, its Inbox
  *    confirmation, a Service Principal's credential or a run). It starts only from runs whose
- *    reach, and that of every run above them, is open to outside clients: such a run may hand
- *    it what it read from a Connection kept from outside clients, for it to copy into a Data
- *    Store an outside Workflow reads. An App action can hand it data the same way, so the
+ *    reach, that of every run above them and that of every run these hold data of
+ *    (`listHeldRuns`) is open to outside clients: such a run may hand it what was read from a
+ *    Connection kept from outside clients, for it to copy into a Data Store an outside
+ *    Workflow reads. An App action can hand it data the same way, so the
  *    App revision that started it or any run above it must also be open. Each history
  *    keeps that revision even after age or conversation cleanup deletes the Operation Run.
  *    A Page without an App name counts as closed. The started Workflow's own reach must
  *    be open except in a test. The reach of a credential's revision and of the runs that start
  *    it includes the Connections whose events start them; an outside client's start reads none.
  * 3. The data a credential's revision takes over from earlier runs: the run it re-runs, or the
- *    histories it goes on from on another revision than theirs. Those runs, the runs they hold
- *    data of (`listHeldRuns`) and whatever started them are asked as a starter is. A re-run
- *    test keeps the waiver its test had. A keyed step's link asks the same
- *    (`workflowRunLinkRefusal`).
+ *    histories it goes on from on another revision than theirs. Those runs and whatever
+ *    started them are asked as a starter is. A re-run test keeps the waiver its test had. A
+ *    keyed step's link asks the same (`workflowRunLinkRefusal`).
  *
  * A run or a definition that cannot be read counts as closed: the rule never guesses open. A
  * refusal names no Connection: the starter may not be one who may read them.
@@ -921,7 +920,7 @@ export async function admitWorkflowStart(
         return workflowNotOutsideRefusal(manifest.id);
       // On another revision than before, the run goes on with what the earlier ones read.
       if (run.definitionRevisionId !== revision.revisionId)
-        sources.push({ from: { kind: "run", runId: run.id }, as: "earlier", held: true });
+        sources.push({ from: { kind: "run", runId: run.id }, as: "earlier" });
       sources.push(...(await runDataSources(run, deps)));
       break;
     }
@@ -942,7 +941,6 @@ export async function admitWorkflowStart(
     sources.push({
       from: { kind: "run", runId: starter.rerunOf },
       as: "rerun",
-      held: true,
       waived: test
     });
   const closed = await closedDataSource(manifest.id, sources, deps);
@@ -958,7 +956,7 @@ export async function admitWorkflowStart(
 function credentialReachRefusal(workflow: string, closed: "own" | DataSource["as"]): AppError {
   const why = {
     own: "it now reads data that is not exposed to outside clients, so it is not started: a person signed in to Catalyst publishes it again in Catalyst",
-    starter: `the Workflow that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
+    starter: `the Workflow that starts it reads or took over data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
     app: `the App that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
     earlier: `an earlier run whose data it takes over may hold data that is not exposed to outside clients, so it does not go on with it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
     rerun: `the run may hold data that is not exposed to outside clients, so it is not re-run: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`
@@ -999,7 +997,7 @@ export async function workflowRunLinkRefusal(
       ? await stores.workflowRuns.readRun({ clientInstanceId, id: above.parentRunId })
       : undefined;
   if (!above) return undefined;
-  const held: DataSource = { from: { kind: "run", runId: linked.id }, as: "earlier", held: true };
+  const held: DataSource = { from: { kind: "run", runId: linked.id }, as: "earlier" };
   if (!(await closedDataSource(linked.workflow, [held], deps))) return undefined;
   return new AppError(
     "CONFLICT",

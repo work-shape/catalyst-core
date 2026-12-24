@@ -115,6 +115,9 @@ export const childWorkflowRunOperations = {
           )
           .join(", ")
       );
+    // A child is found by the step that owns it, one row by its index. By `parent_run_id` Postgres
+    // reads the whole table for each run once one parent has most of the children. An earlier
+    // history of a child follows from the last one.
     const rows = await db.transaction(async (tx) => {
       // Postgres guesses far too many rows for the recursion where runs have many children, and
       // then compiles the query for 300 ms to read a handful.
@@ -138,8 +141,11 @@ export const childWorkflowRunOperations = {
           from held
           cross join lateral (
             select ${columns("child")}
-            from ${workflowRuns} as child
-            where child.client_instance_id = ${ref.clientInstanceId} and child.parent_run_id = held.id
+            from ${workflowStepRuns} as step
+            join ${workflowRuns} as child
+              on child.client_instance_id = ${ref.clientInstanceId}
+                and child.parent_step_run_id = step.id and child.status <> 'continued'
+            where step.run_id = held.id and step.step_type = 'workflow'
             union all
             select ${columns("linked")}
             from ${workflowStepRuns} as step

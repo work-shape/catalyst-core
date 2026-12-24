@@ -1180,6 +1180,76 @@ describe("earlier runs whose data a credential's revision takes over", () => {
     await finished(t, "take-clients");
   });
 
+  it("refuses the start from a run that took over what an earlier run read from a closed Connection", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, KEEPER, key);
+    /** Takes the result over, then hands it on: to the key's Workflow, or to `next` before it. */
+    const handing = (id: string, next = "keep-clients") => {
+      const base = taking(id, "read-clients");
+      const [first, take, result] = base.steps;
+      return {
+        ...base,
+        steps: [
+          first,
+          take,
+          {
+            id: "hand",
+            name: "Hand on",
+            type: "workflow",
+            workflow: next,
+            input: { clients: ref("child", "") }
+          },
+          result
+        ]
+      };
+    };
+    await published(t, reader("read-clients", "hr", manual));
+    await finished(t, "read-clients", { key: "k1" });
+    // It reads crm now, so what the person's Workflow reaches is open: only the earlier run is not.
+    await published(t, reader("read-clients", "crm", manual));
+    await published(t, handing("hand-clients"));
+    await expectLinkRefused(t, await start(t, "hand-clients"), "hand");
+
+    // Through a Workflow between, which holds nothing of its own: refused below it.
+    await published(t, relay("pass-clients", "keep-clients"));
+    await published(t, handing("hand-below", "pass-clients"));
+    const above = await t.finish(await start(t, "hand-below"));
+    expect(above.status).toBe("failed");
+    const kept = await t.stores.workflowRuns.listRuns({
+      clientInstanceId,
+      workflow: "keep-clients"
+    });
+    expect(kept).toEqual([]);
+
+    // A person's revision takes it as before.
+    await published(t, KEEPER);
+    await finished(t, "hand-clients");
+    await finished(t, "hand-below");
+  });
+
+  it("starts from a run that took over what an earlier run read from an open Connection", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, KEEPER, key);
+    await published(t, reader("read-clients", "crm", manual));
+    await finished(t, "read-clients", { key: "k1" });
+    const base = taking("hand-clients", "read-clients");
+    await published(t, {
+      ...base,
+      steps: [
+        ...base.steps.slice(0, 2),
+        {
+          id: "hand",
+          name: "Hand on",
+          type: "workflow",
+          workflow: "keep-clients",
+          input: { clients: ref("child", "") }
+        },
+        ...base.steps.slice(2)
+      ]
+    });
+    await finished(t, "hand-clients");
+  });
+
   it("finds every run whose data a run may hold, and none of another instance", async () => {
     const { t } = await withCrmAndHr();
     await published(t, KEEPER);
