@@ -664,8 +664,10 @@ async function resolveRunStarter(
 
 /**
  * Where the data a run is handed comes from: what started it, or an earlier run it takes over.
- * `held` stands for that run and every run whose data it holds (`listHeldRuns`). `waived` marks
- * the tests a test re-runs, whose own reach is not asked, as it was not when they started.
+ * `held` stands for that run and every run whose data it holds (`listHeldRuns`): what it hands on
+ * may be the result of a run on an earlier revision, which its own definition does not show.
+ * `waived` marks the tests a test re-runs, whose own reach is not asked, as it was not when they
+ * started.
  */
 interface DataSource {
   from: { kind: "run"; runId: string } | Extract<WorkflowStarter, { kind: "app" }>;
@@ -686,7 +688,7 @@ async function runDataSources(run: StarterHistory, deps: StartReachDeps): Promis
           id: first
         });
   const sources: DataSource[] = [];
-  if (starter) sources.push({ from: starter, as: "starter" });
+  if (starter) sources.push({ from: starter, as: "starter", held: true });
   if (history?.rerunOf)
     sources.push({
       from: { kind: "run", runId: history.rerunOf.runId },
@@ -764,9 +766,13 @@ async function closedDataSource(
     }
     pending.push(
       ...next.map((found) => ({
-        ...found,
+        from: found.from,
         as: source.as === "starter" ? found.as : source.as,
-        ...(waived && (found.held || found.from.kind === "app") ? { waived } : {})
+        // What the runs above the started one hold is asked. What started a run they only took a
+        // result from is asked by its definition alone: a schedule that links to the runs of its
+        // last time would otherwise be asked back to its first.
+        held: found.as === "earlier" || (source.as === "starter" && held && found.held),
+        waived: waived && (found.as === "earlier" || found.from.kind === "app")
       }))
     );
   }
@@ -860,9 +866,10 @@ export type WorkflowStarter = (
  *    a root are refused while anything a run may call is closed to outside clients.
  * 2. The reach of a revision a credential published (a personal API key, its Inbox
  *    confirmation, a Service Principal's credential or a run). It starts only from runs whose
- *    reach, and that of every run above them, is open to outside clients: such a run may hand
- *    it what it read from a Connection kept from outside clients, for it to copy into a Data
- *    Store an outside Workflow reads. An App action can hand it data the same way, so the
+ *    reach, that of every run above them and that of every run these hold data of
+ *    (`listHeldRuns`) is open to outside clients: such a run may hand it what was read from a
+ *    Connection kept from outside clients, for it to copy into a Data Store an outside
+ *    Workflow reads. An App action can hand it data the same way, so the
  *    App revision that started it or any run above it must also be open. Each history
  *    keeps that revision even after age or conversation cleanup deletes the Operation Run.
  *    A Page without an App name counts as closed. The started Workflow's own reach must
@@ -902,10 +909,10 @@ export async function admitWorkflowStart(
       if (!startsFromOutside(manifest)) return workflowNotOutsideRefusal(manifest.id);
       outside = true;
       if (starter.runId !== undefined)
-        sources.push({ from: { kind: "run", runId: starter.runId }, as: "starter" });
+        sources.push({ from: { kind: "run", runId: starter.runId }, as: "starter", held: true });
       break;
     case "run": {
-      sources.push({ from: { kind: "run", runId: starter.runId }, as: "starter" });
+      sources.push({ from: { kind: "run", runId: starter.runId }, as: "starter", held: true });
       if (starter.child !== true) break;
       const parent = await deps.stores.workflowRuns.readRun({
         clientInstanceId,
@@ -958,7 +965,7 @@ export async function admitWorkflowStart(
 function credentialReachRefusal(workflow: string, closed: "own" | DataSource["as"]): AppError {
   const why = {
     own: "it now reads data that is not exposed to outside clients, so it is not started: a person signed in to Catalyst publishes it again in Catalyst",
-    starter: `the Workflow that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
+    starter: `the Workflow that starts it reads or took over data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
     app: `the App that starts it reads data that is not exposed to outside clients, so it does not start it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
     earlier: `an earlier run whose data it takes over may hold data that is not exposed to outside clients, so it does not go on with it: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`,
     rerun: `the run may hold data that is not exposed to outside clients, so it is not re-run: a person signed in to Catalyst publishes '${workflow}' again in Catalyst`

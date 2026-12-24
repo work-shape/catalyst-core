@@ -516,7 +516,8 @@ export interface WorkflowRunsStore {
   /**
    * The runs whose data a run may hold, itself among them: its child runs and those its keyed
    * steps linked to, the history before it and the run it re-runs, and theirs in turn. One run
-   * stands for all of the same revision, trigger and starter.
+   * stands for all of the same revision, trigger and starter; starters that nothing started and
+   * that took nothing over count as the same where their revision and trigger are.
    */
   listHeldRuns(ref: WorkflowRunRef): Promise<WorkflowHeldRun[]>;
   readRunOutput(ref: WorkflowRunRef): Promise<{ value: JsonValue } | undefined>;
