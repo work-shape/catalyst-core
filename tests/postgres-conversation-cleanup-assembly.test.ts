@@ -6,11 +6,13 @@ import type { ClientInstanceCapability } from "@work-shape/catalyst-client-assem
 import { parseClientInstanceConfig } from "@work-shape/catalyst-config-schema";
 import {
   asConversationId,
+  scheduleDedupeKey,
   type ClientInstanceId,
   type ConversationId,
   type PlatformStores
 } from "@work-shape/catalyst-core";
 import { createFilesystemObjectStorage } from "@work-shape/catalyst-object-storage";
+import { expireConversationsJob } from "@work-shape/catalyst-server";
 import { jsonObject, required, text } from "./support/assertions";
 import { workspaceInfrastructure } from "./support/fixtures";
 import {
@@ -18,7 +20,7 @@ import {
   createMultipartFilePayload
 } from "./support/chat-server-attachment-harness";
 import { usePostgresSuite } from "./support/postgres-suite";
-import { createTestInstance } from "./support/test-instance";
+import { createTestInstance, getTestJobs } from "./support/test-instance";
 
 describe("Postgres conversation cleanup through a client assembly", () => {
   const db = usePostgresSuite("cleanupassembly");
@@ -119,6 +121,63 @@ describe("Postgres conversation cleanup through a client assembly", () => {
       expect(artifactsLeft?.count).toBe(0);
       // The object store holds no key of the Conversation any more.
       expect(await storedKeys(root)).toEqual([]);
+
+      // A release before marked the page image deleted and left its bytes and object key. The
+      // retention job removes both, and leaves the preview of an active Conversation alone.
+      const pageKey = required(previewKeys.find((key) => key.startsWith("artifact-previews/")));
+      const runRetentionJob = async () => {
+        await app.stores.jobs.enqueue(
+          expireConversationsJob,
+          {},
+          { clientInstanceId, dedupeKey: scheduleDedupeKey(expireConversationsJob.kind) }
+        );
+        // The tick before queued this one an hour ahead.
+        await db.sql`
+          update platform_jobs set run_after = now()
+          where client_instance_id = ${clientInstanceId} and status = 'queued'
+            and kind = ${expireConversationsJob.kind}
+        `;
+        await getTestJobs(app).runDue();
+        const [ticks] = await db.sql<Array<{ count: number }>>`
+          select count(*)::int as count from platform_jobs
+          where client_instance_id = ${clientInstanceId} and status = 'succeeded'
+            and kind = ${expireConversationsJob.kind}
+        `;
+        return required(ticks).count;
+      };
+      await createFilesystemObjectStorage(root).put(pageKey, new TextEncoder().encode("rendered"));
+      const oldDeletion = new Date("2026-01-02T03:04:05.000Z");
+      await db.sql`
+        update managed_artifacts set object_key = ${pageKey}, deleted_at = ${oldDeletion}
+        where conversation_id = ${conversationId} and kind = 'document.preview_page_image'
+      `;
+      const active = await app.call("conversations.create", { payload: { title: "Active" } });
+      const activeId = asConversationId(text(jsonObject(active.json()).id));
+      const activeKeys = await createCompletedPreview({
+        store: app.stores,
+        root,
+        clientInstanceId,
+        conversationId: activeId
+      });
+      expect(await storedKeys(root)).toEqual([pageKey, ...activeKeys].sort());
+      expect(await runRetentionJob()).toBe(1);
+      expect(await storedKeys(root)).toEqual(activeKeys);
+      const pageRows = await db.sql<Array<{ cleared: boolean; deletedAt: Date }>>`
+        select object_key = id as cleared, deleted_at as "deletedAt" from managed_artifacts
+        where conversation_id = ${conversationId} and kind = 'document.preview_page_image'
+      `;
+      expect([...pageRows]).toEqual([{ cleared: true, deletedAt: oldDeletion }]);
+      // A second run finds nothing more to do.
+      expect(await runRetentionJob()).toBe(2);
+      const removals = (
+        await app.stores.audit.listAuditEvents({ clientInstanceId, limit: 50 })
+      ).filter((event) => event.type === "storage.orphaned_files_deleted");
+      expect(removals.map((event) => event.metadata)).toEqual([
+        { fileCount: 1, objectCount: 1, unclaimedCount: 0 }
+      ]);
+      await app.call("conversations.delete", { params: { conversationId: activeId } });
+      expect(await storedKeys(root)).toEqual([]);
+
       // With nothing pending the personal workspace of the author can go.
       const [author] = await app.stores.users.listUsers({ clientInstanceId });
       await expect(

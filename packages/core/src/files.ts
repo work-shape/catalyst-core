@@ -596,6 +596,20 @@ export interface ManagedFileStore {
     deletedAt: ISODateString;
   }): Promise<number>;
   /**
+   * Preview images of Conversations that are no longer active, marked deleted and still naming
+   * their object: a release before marked them while the bytes stayed. Ordered by id.
+   */
+  listLeftPreviewImages(input: {
+    clientInstanceId: ClientInstanceId;
+    afterArtifactId?: ManagedArtifactId;
+    limit: number;
+  }): Promise<Array<{ id: ManagedArtifactId; objectKey: string }>>;
+  /** Clears the object keys of such images once their bytes are gone. Returns how many. */
+  clearLeftPreviewImageKeys(input: {
+    clientInstanceId: ClientInstanceId;
+    artifactIds: readonly ManagedArtifactId[];
+  }): Promise<number>;
+  /**
    * Marks files `owner` owns deleted and returns how many were marked. A file another owner, or
    * no owner, holds is left alone. Its object is the owner's to delete.
    */

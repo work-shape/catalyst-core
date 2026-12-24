@@ -199,7 +199,9 @@ export function createExecutionWorkspaceSourceAttachmentHandler(
       return service.deleteConversationAttachments(file);
     },
     async deleteOrphanedFileObjects(file) {
-      const objectKeys = file.objectKeys.filter(isSourceObjectKey);
+      const objectKeys = file.objectKeys.filter(
+        (key) => isSourceObjectKey(key) || key.startsWith(ARTIFACT_PREVIEW_OBJECT_KEY_PREFIX)
+      );
       await Promise.all(objectKeys.map((objectKey) => objectStore.delete(objectKey)));
       return objectKeys;
     },

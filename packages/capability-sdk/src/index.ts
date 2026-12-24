@@ -592,8 +592,8 @@ export interface ClientInstanceAttachmentHandler {
     deletedAt: string;
   }): Promise<ManagedObjectDeletionResult>;
   /**
-   * Deletes the stored bytes of managed files that no Conversation refers to any more. A
-   * handler removes only the object keys it stores itself and returns those.
+   * Deletes the stored bytes of managed files that no Conversation refers to any more, and of
+   * preview images left by deleted ones. A handler removes only the object keys it stores itself and returns those.
    */
   deleteOrphanedFileObjects?(input: { objectKeys: readonly string[] }): Promise<string[]>;
   /**

@@ -1,12 +1,14 @@
 import {
   asConversationId,
+  asManagedArtifactId,
   type ClientInstanceId,
   type CollaborationWorkspaceId,
   type ConversationId,
+  type ManagedArtifactId,
   type ManagedObjectDeletionResult,
   type UserId
 } from "@work-shape/catalyst-core";
-import { and, sql as drizzleSql, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, sql as drizzleSql, eq, gt, inArray, like, ne } from "drizzle-orm";
 import { type PostgresConnection } from "./postgres-file-store-types";
 import { conversationsPendingCleanup } from "./postgres-pending-cleanup";
 import {
@@ -198,6 +200,56 @@ export async function listConversationManagedObjectsForDeletion(
     fileObjectKeys: uniqueStrings(deletion.files.map((file) => file.objectKey)),
     artifactObjectKeys: uniqueStrings(deletion.artifacts.map((artifact) => artifact.objectKey))
   };
+}
+
+/** The mark replaces the object key, so one that is left says that its bytes may be too. */
+const leftPreviewImage = and(
+  eq(managedArtifacts.status, "deleted"),
+  like(managedArtifacts.objectKey, "artifact-previews/%")
+);
+
+export async function listLeftPreviewImages(
+  db: PostgresConnection,
+  input: {
+    clientInstanceId: ClientInstanceId;
+    afterArtifactId?: ManagedArtifactId;
+    limit: number;
+  }
+): Promise<Array<{ id: ManagedArtifactId; objectKey: string }>> {
+  const rows = await db
+    .select({ id: managedArtifacts.id, objectKey: managedArtifacts.objectKey })
+    .from(managedArtifacts)
+    .innerJoin(conversations, eq(conversations.id, managedArtifacts.conversationId))
+    .where(
+      and(
+        eq(managedArtifacts.clientInstanceId, input.clientInstanceId),
+        leftPreviewImage,
+        ne(conversations.status, "active"),
+        input.afterArtifactId ? gt(managedArtifacts.id, input.afterArtifactId) : undefined
+      )
+    )
+    .orderBy(asc(managedArtifacts.id))
+    .limit(input.limit);
+  return rows.map((row) => ({ id: asManagedArtifactId(row.id), objectKey: row.objectKey }));
+}
+
+export async function clearLeftPreviewImageKeys(
+  db: PostgresConnection,
+  input: { clientInstanceId: ClientInstanceId; artifactIds: readonly ManagedArtifactId[] }
+): Promise<number> {
+  if (input.artifactIds.length === 0) return 0;
+  const rows = await db
+    .update(managedArtifacts)
+    .set({ objectKey: drizzleSql`${managedArtifacts.id}` })
+    .where(
+      and(
+        eq(managedArtifacts.clientInstanceId, input.clientInstanceId),
+        leftPreviewImage,
+        inArray(managedArtifacts.id, [...input.artifactIds])
+      )
+    )
+    .returning({ id: managedArtifacts.id });
+  return rows.length;
 }
 
 export async function listConversationsPendingObjectCleanup(
