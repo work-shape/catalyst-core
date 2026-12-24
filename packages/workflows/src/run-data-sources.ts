@@ -54,13 +54,15 @@ function asTest(sources: readonly WorkflowDataSource[]): WorkflowDataSource[] {
 }
 
 /**
- * The sources of the data the run holds now. A run that is gone may have held anything. `as` is
- * what the run is to the one that takes its data: the run that starts it or that it goes on
- * from, or an earlier one whose result it takes over.
+ * What a run is to the one that takes its data: the run that starts it or that it goes on from,
+ * or an earlier one whose result it takes over.
  */
+type DataHolder = "starter" | "earlier";
+
+/** The sources of the data the run holds now. A run that is gone may have held anything. */
 export async function runDataSources(
   id: string,
-  as: "starter" | "earlier",
+  as: DataHolder,
   deps: DataSourceDeps
 ): Promise<WorkflowDataSource[]> {
   const kept = await deps.stores.workflowRuns.readRunDataSources({
@@ -219,7 +221,7 @@ export async function workflowRunStarter(
  */
 interface WalkedSource {
   from: RunStarter;
-  as: "starter" | "earlier";
+  as: DataHolder;
   held?: boolean;
   test?: boolean;
 }
@@ -248,7 +250,7 @@ async function walkedFrom(run: StarterHistory, deps: DataSourceDeps): Promise<Wa
 
 async function walkedDataSources(
   id: string,
-  as: WalkedSource["as"],
+  as: DataHolder,
   deps: DataSourceDeps
 ): Promise<WorkflowDataSource[]> {
   const { clientInstanceId, stores } = deps;
