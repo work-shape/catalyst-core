@@ -23,7 +23,8 @@ import type { WorkflowDefinitionSource } from "./definition-source";
 import type { PrepareStart, PreparedStart } from "./run-start";
 import type { createRunOpening } from "./run-open";
 import { principalActor } from "./run-identity";
-import { WORKFLOW_REACH_PERSON_ONLY, workflowRunStarter } from "./outside-reach";
+import { WORKFLOW_REACH_PERSON_ONLY } from "./outside-reach";
+import { runDataSources, workflowRunStarter } from "./run-data-sources";
 
 type Loop = Extract<WorkflowStep, { type: "loop" }>;
 const reachSchema = z.object({ reason: z.literal(WORKFLOW_REACH_PERSON_ONLY) });
@@ -212,8 +213,7 @@ export function createContinuation(options: {
       // every successor, including one continuing a history opened by an older release.
       ...(await workflowRunStarter(run, {
         clientInstanceId,
-        stores: tx,
-        definitions: options.definitions
+        stores: tx
       })),
       ...(run.runKey === undefined ? {} : { runKey: run.runKey }),
       ...(run.startedFrom === undefined ? {} : { startedFrom: run.startedFrom }),
@@ -300,6 +300,7 @@ export function createContinuation(options: {
           labels: priorDefinition?.labels
         },
         input,
+        dataSources: await runDataSources(run.id, "starter", { clientInstanceId, stores: tx }),
         mode: run.mode,
         principal: run.principal,
         limits: run.limits,

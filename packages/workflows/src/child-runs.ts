@@ -336,5 +336,5 @@ export async function childStepOutcome(
       systemic: false,
       error: { code: "child_output_unavailable", message: "The child run's output is unavailable" }
     };
-  return { kind: "done" as const, output: output.value };
+  return { kind: "done" as const, output: output.value, takenFrom: child.id };
 }

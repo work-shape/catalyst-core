@@ -191,6 +191,7 @@ async function reportedRun(
     clientInstanceId,
     workflow: name,
     definitionRevisionId: workflow.activeRevisionId,
+    dataSources: [],
     mode: "live",
     trigger: "manual",
     principal: {

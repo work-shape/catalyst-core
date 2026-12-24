@@ -142,6 +142,7 @@ export function useKnowledgeWorkflow(options: { firstPassStop?: number } = {}) {
         clientInstanceId,
         workflow: definition.id,
         definitionRevisionId: required(await workflowAsset()).activeRevisionId,
+        dataSources: [],
         limits: { durationMs: 3_600_000, stepRuns: 20_000, loopItems: 10_000 },
         mode: "live",
         trigger: "manual",

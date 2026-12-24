@@ -7,6 +7,7 @@ import {
   type ClientInstanceId,
   type JsonObject,
   type PlatformStores,
+  type WorkflowDataSource,
   type WorkflowRun,
   type WorkflowRunMode,
   type WorkflowStep
@@ -35,6 +36,8 @@ export interface PreparedStart {
   input: JsonObject;
   checkpoint?: import("@work-shape/catalyst-core").NewWorkflowRun["checkpoint"];
   principal: WorkflowRun["principal"];
+  /** Where the data the run starts with may come from, as the start gate asked it. */
+  dataSources: WorkflowDataSource[];
 }
 
 /** The check of a start: the revision, the run's input and who starts it. */
@@ -59,13 +62,13 @@ export function createStartCheck(options: StartCheckOptions): PrepareStart {
    */
   return async function prepareStart(published, given, starter, readers = stores) {
     const { manifest } = published;
-    const admitted = await admitWorkflowStart(published, starter, {
+    const { refused, dataSources } = await admitWorkflowStart(published, starter, {
       clientInstanceId,
       stores: readers,
       definitions: options.definitions,
       appReach: options.appReach
     });
-    if (admitted) throw admitted;
+    if (refused) throw refused;
     const mode: WorkflowRunMode | undefined =
       "test" in starter && starter.test === true ? "test" : undefined;
     await checkDatasetContracts(manifest, options.definitions, operationCalls.registry);
@@ -144,6 +147,6 @@ export function createStartCheck(options: StartCheckOptions): PrepareStart {
         }
       );
     }
-    return { published, trigger, input: runInput.data, principal };
+    return { published, trigger, input: runInput.data, principal, dataSources };
   };
 }

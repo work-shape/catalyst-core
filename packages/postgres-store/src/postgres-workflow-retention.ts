@@ -94,6 +94,8 @@ const runGovernance = {
   starterRunId: true,
   starterAppName: true,
   starterAppRevisionId: true,
+  // Names and ids of the revisions the run's data may come from: the reach check reads them too.
+  dataSources: true,
   // Names of the App, its revision and its action: governance, not a value of the run.
   startedFrom: true,
   // The pinned steps of a test run and their source runs: ids, not a value of the run.

@@ -1,6 +1,7 @@
 import { countWorkflowFailures } from "./postgres-workflow-failure-counts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type {
+  WorkflowDataSource,
   WorkflowRunId,
   WorkflowRunsStore,
   WorkflowTriggerKind
@@ -106,7 +107,8 @@ export const childWorkflowRunOperations = {
           "starter_run_id",
           "starter_app_name",
           "starter_app_revision_id",
-          "parent_run_id"
+          "parent_run_id",
+          "data_sources"
         ]
           .map((column) => `${run}.${column}`)
           .concat(
@@ -119,7 +121,8 @@ export const childWorkflowRunOperations = {
     // reads the whole table for each run once one parent has most of the children. An earlier
     // history of a child follows from the last one. The runs that started linked ones differ by
     // their revision and trigger alone where nothing started them and they took nothing over:
-    // one stands for all, or a feed's start would ask every earlier run of the feed.
+    // one stands for all, or a feed's start would ask every earlier run of the feed. A run that
+    // keeps its data sources names all it holds there, so the walk ends at it.
     const rows = await db.transaction(async (tx) => {
       // Postgres guesses far too many rows for the recursion where runs have many children, and
       // then compiles the query for 300 ms to read a handful.
@@ -133,6 +136,7 @@ export const childWorkflowRunOperations = {
         starter_app_name: string | null;
         starter_app_revision_id: string | null;
         outer_parent: WorkflowRunId | null;
+        data_sources: WorkflowDataSource[] | null;
       }>(sql`
         with recursive held as (
           select ${columns("run")}
@@ -160,10 +164,11 @@ export const childWorkflowRunOperations = {
             where earlier.client_instance_id = ${ref.clientInstanceId}
               and earlier.id in (held.previous_run_id, held.rerun_run_id)
           ) as next
+          where held.data_sources is null
         )
         select min(run.id) as id, run.workflow, run.definition_revision_id as revision, run.trigger,
           min(run.starter_run_id) as starter_run_id, run.starter_app_name,
-          run.starter_app_revision_id, min(run.outer_parent) as outer_parent
+          run.starter_app_revision_id, min(run.outer_parent) as outer_parent, run.data_sources
         from (
           select run.*, case when parent.id is null then run.parent_run_id end as outer_parent
           from held as run
@@ -176,7 +181,8 @@ export const childWorkflowRunOperations = {
             and first.parent_run_id is null and first.operation_run_id is null
             and first.rerun_of is null and first.continuation is null
         group by run.workflow, run.definition_revision_id, run.trigger, run.starter_app_name,
-          run.starter_app_revision_id, run.starter_run_id is null, run.outer_parent is null,
+          run.starter_app_revision_id, run.data_sources, run.starter_run_id is null,
+          run.outer_parent is null,
           first.definition_revision_id, first.trigger,
           case when first.id is null then run.starter_run_id end,
           case when first.id is null then run.outer_parent end`);
@@ -195,8 +201,19 @@ export const childWorkflowRunOperations = {
               revisionId: row.starter_app_revision_id
             }
           }),
-      ...(row.outer_parent === null ? {} : { parentRunId: row.outer_parent })
+      ...(row.outer_parent === null ? {} : { parentRunId: row.outer_parent }),
+      ...(row.data_sources === null ? {} : { dataSources: row.data_sources })
     }));
+  },
+  async readRunDataSources(db, ref) {
+    const [row] = await db
+      .select({ dataSources: workflowRuns.dataSources })
+      .from(workflowRuns)
+      .where(runIs(ref));
+    return row && (row.dataSources === null ? {} : { dataSources: row.dataSources });
+  },
+  async keepRunDataSources(db, { dataSources, ...ref }) {
+    await db.update(workflowRuns).set({ dataSources }).where(runIs(ref));
   },
   async readRunOutput(db, ref) {
     const [row] = await db
@@ -259,6 +276,8 @@ export const childWorkflowRunOperations = {
     | "findChildRun"
     | "listChildRuns"
     | "listHeldRuns"
+    | "readRunDataSources"
+    | "keepRunDataSources"
     | "readRunOutput"
     | "markChildWaiting"
     | "markApprovalWaiting"

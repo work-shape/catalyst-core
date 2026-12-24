@@ -27,6 +27,7 @@ import type {
   WorkflowManifest,
   WorkflowConditionOutput,
   WorkflowDatasetReference,
+  WorkflowDataSource,
   WorkflowCodeOutcome,
   WorkflowRunBounds,
   WorkflowRunStartedFrom,
@@ -106,6 +107,9 @@ export const workflowRuns = pgTable(
     starterRunId: text("starter_run_id").$type<WorkflowRunId>(),
     starterAppName: text("starter_app_name"),
     starterAppRevisionId: text("starter_app_revision_id"),
+    // Where the data the run holds may come from (WF-OUT): names and ids of revisions. Null on
+    // runs opened before it was kept, whose sources are found by the runs around them.
+    dataSources: jsonb("data_sources").$type<WorkflowDataSource[]>(),
     parentRunId: text("parent_run_id").$type<WorkflowRunId>(),
     parentStepRunId: text("parent_step_run_id").$type<WorkflowStepRunId>(),
     rootRunId: text("root_run_id").$type<WorkflowRunId>(),
