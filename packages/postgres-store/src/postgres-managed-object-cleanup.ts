@@ -6,9 +6,9 @@ import {
   type ManagedObjectDeletionResult,
   type UserId
 } from "@work-shape/catalyst-core";
-import { and, sql as drizzleSql, eq, inArray, ne } from "drizzle-orm";
+import { and, sql as drizzleSql, eq, inArray, like, ne, or } from "drizzle-orm";
 import { type PostgresConnection } from "./postgres-file-store-types";
-import { conversationsPendingCleanup } from "./postgres-pending-cleanup";
+import { conversationsPendingCleanup, PREVIEW_IMAGE_OBJECT_KEYS } from "./postgres-pending-cleanup";
 import {
   artifactPreviewJobs,
   artifactPreviewManifests,
@@ -20,6 +20,12 @@ import {
 
 type PostgresFileStoreDatabase =
   PostgresConnection | Parameters<Parameters<PostgresConnection["transaction"]>[0]>[0];
+
+/** An artifact whose bytes are still to remove: see `PREVIEW_IMAGE_OBJECT_KEYS`. */
+const artifactHoldsBytes = or(
+  ne(managedArtifacts.status, "deleted"),
+  like(managedArtifacts.objectKey, PREVIEW_IMAGE_OBJECT_KEYS)
+);
 
 async function collectConversationManagedObjectsForDeletion(
   db: PostgresFileStoreDatabase,
@@ -49,7 +55,7 @@ async function collectConversationManagedObjectsForDeletion(
       and(
         eq(managedArtifacts.clientInstanceId, input.clientInstanceId),
         eq(managedArtifacts.conversationId, input.conversationId),
-        ne(managedArtifacts.status, "deleted")
+        artifactHoldsBytes
       )
     );
 
@@ -167,13 +173,13 @@ export async function markConversationManagedObjectsDeleted(
         filename: null,
         objectKey: drizzleSql`${managedArtifacts.id}`,
         metadata: {},
-        deletedAt
+        deletedAt: drizzleSql`coalesce(${managedArtifacts.deletedAt}, ${deletedAt.toISOString()}::timestamptz)`
       })
       .where(
         and(
           eq(managedArtifacts.clientInstanceId, input.clientInstanceId),
           eq(managedArtifacts.conversationId, input.conversationId),
-          ne(managedArtifacts.status, "deleted")
+          artifactHoldsBytes
         )
       );
 
