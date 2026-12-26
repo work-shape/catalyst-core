@@ -89,13 +89,21 @@ FROM $rclone_image
 COPY ca.crt /tmp/ca.crt
 RUN cat /tmp/ca.crt >> /etc/ssl/certs/ca-certificates.crt
 DOCKER
-docker network create --label "rehearsal=$id" "$id" > /dev/null
+# The storages have fixed addresses outside the range for other containers, and the servers know
+# them from their hosts file. Otherwise one that was down can come back under another address, or
+# its name stay unknown to a server's DNS cache, and the backup could not recover.
+# 198.18.0.0/15 is reserved for tests.
+subnet="198.18.$(($$ % 256))"
+docker network create --label "rehearsal=$id" --subnet "$subnet.0/24" --ip-range "$subnet.128/25" "$id" > /dev/null
 
 storage_volume() { echo "$id-$1"; }
+address=10 hosts=()
 for storage in storage-one storage-two files; do
+  address=$((address + 1))
+  hosts+=(--add-host "$storage.storage.test:$subnet.$address")
   docker volume create --label "rehearsal=$id" "$(storage_volume "$storage")" > /dev/null
   docker run --detach --label "rehearsal=$id" --name "$id-$storage" --network "$id" \
-    --network-alias "$storage.storage.test" -v "$(storage_volume "$storage"):/data" -v "$scratch:/tls:ro" \
+    --ip "$subnet.$address" --network-alias "$storage.storage.test" -v "$(storage_volume "$storage"):/data" -v "$scratch:/tls:ro" \
     -e "ROOT_ACCESS_KEY=$storage-access" -e "ROOT_SECRET_KEY=$storage-secret-for-tests" \
     "$s3_image" --port :443 --cert /tls/tls.crt --key /tls/tls.key --quiet posix /data > /dev/null
 done
@@ -125,7 +133,7 @@ on() {
 start_server() {
   local server="$1" file name
   docker run --detach --privileged --cgroupns=private --label "rehearsal=$id" \
-    --name "$id-$server" --hostname "$server" --network "$id" --tmpfs /run --tmpfs /run/lock \
+    --name "$id-$server" --hostname "$server" --network "$id" "${hosts[@]}" --tmpfs /run --tmpfs /run/lock \
     -v /var/lib/docker -v /var/lib/containerd "$id-host" > /dev/null
   for _ in $(seq 60); do
     on "$server" docker info > /dev/null 2>&1 < /dev/null && break
@@ -315,10 +323,16 @@ ok "the queue overflowed, and the healthy storage lacks nothing again after $((S
   || fail "with one storage down, the other one gets no WAL either"
 ok "the other storage still gets every WAL segment"
 docker start "$id-storage-two" > /dev/null
-up=$SECONDS
-# While it runs, the unit is "activating", and its result is "success" already.
+up=$SECONDS up_at="$(date +%s)"
+# While it runs, the unit is "activating", and its result is "success" already. The limit is in
+# runs, because the time of one depends on the machine: the first can have begun without the
+# storage, and the second can find WAL that was dropped until then. The hour is for one that hangs.
 until [[ "$(on one systemctl show -p ActiveState --value "$unit.service" < /dev/null)" == inactive ]]; do
-  ((SECONDS - up < 900)) || fail "the unit did not recover"
+  on one journalctl -u "$unit.service" --since "@$up_at" -o short --no-pager < /dev/null > "$scratch/journal"
+  if (($(grep -c "Failed with result" "$scratch/journal") >= 4 || SECONDS - up > 3600)); then
+    cat "$scratch/journal"
+    fail "the unit did not recover"
+  fi
   sleep 2
 done
 echo "measured: the unit was well again $((SECONDS - up)) s after the storage came back"
