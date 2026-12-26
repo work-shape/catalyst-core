@@ -107,7 +107,8 @@ image. The public mirror ships its own README from `scripts/release/public/READM
 ## Licence
 
 The source is published under the [PolyForm Strict License 1.0.0](LICENSE): you may read and
-run it for noncommercial purposes, but not change, redistribute or use it commercially. Clients
+run it for noncommercial purposes, but not change, redistribute or use it commercially. To
+propose a change by pull request, you may: [CONTRIBUTING.md](CONTRIBUTING.md) has the terms. Clients
 run Catalyst under a separate commercial agreement with Workshape. The SDK packages
 (`api-client`, `api-contract`, `asset-schemas`, `config-cli`) are MIT, each with its own
 `LICENSE`.
