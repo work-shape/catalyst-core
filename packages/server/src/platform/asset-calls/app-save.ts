@@ -1,5 +1,6 @@
 import { APP_ASSET_KIND } from "@work-shape/catalyst-api-contract";
 import {
+  APP_SAVE_TOOL_NAME,
   isAppError,
   type Conversation,
   type ConversationId,
@@ -37,7 +38,7 @@ export function appSaveCalls(
   scope: AssetCallScope
 ): Pick<
   PlatformAssetCalls,
-  "appSaveBeforeEvents" | "saveApp" | "appSavePolicyFloor" | "saveOpenedApp"
+  "appSaveBeforeEvents" | "saveApp" | "appSavePolicyFloor" | "appSaveTouches" | "saveOpenedApp"
 > {
   const { options, centralFloor, titleOf, pageApps, conversationOf, callOf } = scope;
   /** Whether a revision of the App `name` was ever written from the Page `fromPage` names. */
@@ -221,10 +222,14 @@ export function appSaveCalls(
         kind: APP_ASSET_KIND,
         name: subject.name
       });
-      return centralFloor([APP_FROM_PAGE_OPERATIONS.draft, ASSET_WRITE_OPERATION], {
-        ...subject,
-        workspaceId: row?.scope.kind === "workspace" ? row.scope.workspaceId : workspaceId
-      });
+      const owner = row?.scope.kind === "workspace" ? row.scope.workspaceId : workspaceId;
+      return centralFloor(
+        [APP_FROM_PAGE_OPERATIONS.draft, ASSET_WRITE_OPERATION],
+        { ...subject, workspaceId: owner },
+        // An open saves the draft without calling app.save: what another workspace that owns
+        // the App set for that call holds there too.
+        owner === workspaceId ? [] : [APP_SAVE_TOOL_NAME]
+      );
     }
     return centralFloor([APP_FROM_PAGE_OPERATIONS.create, ASSET_WRITE_OPERATION], {
       kind: APP_ASSET_KIND,
@@ -233,6 +238,15 @@ export function appSaveCalls(
   }
 
   return {
+    async appSaveTouches(conversationId) {
+      const subject = (
+        await options.stores.conversations.getConversation(options.clientInstanceId, conversationId)
+      )?.subject;
+      return subject?.kind === APP_ASSET_KIND
+        ? { resource: { ...subject, id: subject.name } }
+        : undefined;
+    },
+
     async appSaveBeforeEvents(conversationId, input) {
       const { clientInstanceId, stores } = options;
       const conversation = await stores.conversations.getConversation(

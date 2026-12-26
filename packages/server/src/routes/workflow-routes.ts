@@ -100,6 +100,12 @@ function registerWorkflowRoutes(
     return onRun?.allowed ? onRun : decideOn(undefined, { kind: WORKFLOW_ASSET_KIND });
   }
 
+  /** The Workflow a run belongs to: an agent's read of the run touches what its owner owns. */
+  async function workflowOfRun({ runId }: { runId: string }) {
+    const run = await workflows?.readRun(runId);
+    return run && { resource: workflowResource(run) };
+  }
+
   /** The Workflow of this name as rights are decided on it, with its asset where it has one. */
   async function resourceOf(workflow: string): Promise<AccessResource> {
     return workflowOf(workflow, await workflows?.assetOf(workflow));
@@ -835,6 +841,7 @@ function registerWorkflowRoutes(
     authorize: (input, { access, actor, origin }) =>
       authorizeOnRun(input.runId, mayReadRun(access, actor, origin)),
     resource: runResource,
+    touches: workflowOfRun,
     module: WORKFLOWS_MODULE,
     execute: async (input, { access, actor, origin }) => {
       const [run] = await namedNow([await runOf(input.runId, mayReadRun(access, actor, origin))]);
@@ -860,6 +867,7 @@ function registerWorkflowRoutes(
   route.operation(apiOperations["workflows.list_step_runs"], {
     authorize: (input, { access }) => authorizeOnRun(input.runId, mayRead(access)),
     resource: runResource,
+    touches: workflowOfRun,
     module: WORKFLOWS_MODULE,
     execute: async (input, context) => {
       const run = await runOf(input.runId, mayRead(context.access));

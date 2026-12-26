@@ -41,6 +41,8 @@ import { OperationNotBegunError } from "./operation-call";
 /** The frozen call of a run that waits for an approval, as its approval request keeps it. */
 export interface WaitingOperationCall {
   runId: OperationRunId;
+  /** The workspace on the run was the module page's fallback. */
+  workspaceFallback?: true;
   /**
    * The call as it was frozen, with its actor as that actor is now. Without an actor, the
    * actor no longer exists or may not act any more.
@@ -632,7 +634,9 @@ async function waitingContext(
     // The call is executed later and elsewhere than it was made: nothing of the live call is
     // left but, for a call an Agent Run's worker executes, that run's hold and language. Its
     // time and its signal are set where it is executed.
-    runtime,
+    runtime: waiting.workspaceFallback
+      ? { ...runtime, fallbackWorkspaceId: call.workspaceId }
+      : runtime,
     // Its guardrails answer again before it is executed, and their hits were kept when it was
     // made.
     repeated: true

@@ -92,6 +92,8 @@ export interface AssembledOperationBinding {
   inputWithoutSecrets?(input: unknown): unknown;
   /** What the policy is asked about, where the resource does not say it all. */
   policyTargets?(input: unknown): readonly PolicyTarget[] | Promise<readonly PolicyTarget[]>;
+  /** See `touches` of the definition: what the call touches that its resource does not name. */
+  touches?: OperationDefinition["touches"];
   /** See `beforeEvents` of the definition: the before-event of each asset a call writes. */
   beforeEvents?: OperationDefinition["beforeEvents"];
   /** See `heldInputKeys` of the definition. */
@@ -234,6 +236,7 @@ export function createOperationRegistration(
       outputSchema: response.kind === "blob" ? downloadAnswerSchema : response.schema,
       resource: (input) => binding.resource?.(input),
       ...(binding.policyTargets ? { policyTargets: binding.policyTargets } : {}),
+      ...(binding.touches ? { touches: binding.touches } : {}),
       ...(binding.beforeEvents ? { beforeEvents: binding.beforeEvents } : {}),
       ...(binding.heldInputKeys ? { heldInputKeys: binding.heldInputKeys } : {}),
       ...(binding.approval ? { approval: binding.approval } : {}),
