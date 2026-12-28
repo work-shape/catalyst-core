@@ -177,6 +177,52 @@ describe("workspace policy on an operation", () => {
     }
   });
 
+  // The App's own floor asks the App's workspace, and a Page of a chat has none: what the
+  // call's workspace set for the operation the action stands for is read from what it touches.
+  it.each(["agent", "app"] as const)(
+    "holds an %s call to what its own workspace set for the operation it stands for there",
+    async (origin) => {
+      const settings: CentralPolicySetting[] = [set(caller, "allow")];
+      const { deps, definition } = fixture(undefined, settings);
+      const touched = (workspaceId: CollaborationWorkspaceId) => () => ({
+        operation: "assets.put",
+        resource: { kind: "workflow", id: "one", workspaceId }
+      });
+      definition.touches = touched(caller);
+      let calls = 0;
+      const end = async () => {
+        const call = { ...(origin === "agent" ? agent : app), idempotencyKey: `call-${++calls}` };
+        return (await runOperation(call, deps, worker)).result.status;
+      };
+      expect(await end()).toBe("done");
+      settings.push({ operation: "assets.put", workspaceId: caller, value: "approval" });
+      expect(await end()).toBe("pending_approval");
+      settings.splice(1, 1, { operation: "assets.*", workspaceId: caller, value: "deny" });
+      expect(await end()).toBe("denied");
+      // Another kind of asset, or what another workspace owns, is not meant.
+      settings.splice(1, 1, {
+        operation: "assets.put",
+        workspaceId: caller,
+        assetKind: "agent",
+        value: "deny"
+      });
+      expect(await end()).toBe("done");
+      settings.splice(1, 1, { operation: "assets.put", workspaceId: caller, value: "deny" });
+      definition.touches = touched(owner);
+      expect(await end()).toBe("done");
+    }
+  );
+
+  it("lets a person always allow what their own workspace asks under the call's own name", async () => {
+    const { deps, definition } = fixture(caller, [set(caller, "confirm")]);
+    definition.touches = () => ({
+      operation: "assets.put",
+      resource: { kind: "record", id: "one", workspaceId: caller }
+    });
+    deps.policy.personSetting = async () => "always_allow";
+    expect((await runOperation(agent, deps, worker)).result.status).toBe("done");
+  });
+
   it("holds an agent that starts itself, or proposes a new skill, to the workspace that owns it", async () => {
     const { deps } = createCallPath({
       agentToolNames: { assistant: ["agents.run", "propose_skill_change"] }

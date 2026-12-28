@@ -35,11 +35,14 @@ export interface PolicyTarget {
   assetKind?: string;
 }
 
-/** The owner of what a call touches, in a workspace other than the call's. */
+/** The workspace that owns what a call touches: a setting narrowed to it tightens the call. */
 export interface PolicyOwner extends PolicyTarget {
   workspaceId: string;
-  /** The operation the call stands for on it: a setting on that one counts beside its own. */
-  operation?: string;
+  /**
+   * The operations a setting counts under: the call's own, where the owner is another workspace
+   * than the call's, and the one the call stands for on what it touches.
+   */
+  operations: readonly string[];
 }
 
 /**
@@ -121,8 +124,9 @@ export interface PolicyInput {
    */
   targets?: readonly PolicyTarget[];
   /**
-   * What the call touches in workspaces other than the one it is made from, by owner. Only a
-   * setting narrowed to the owner's workspace counts here, and only to tighten: an owner that
+   * What the call touches, by the workspace that owns it: another one than the call is made from,
+   * or its own where the call stands there for a further operation. Only a setting narrowed to
+   * the owner's workspace counts here, and only to tighten: an owner that
    * set nothing changes nothing. It holds after the person's own setting and also where a
    * publish confirmed the call, so neither lowers it.
    */
@@ -300,8 +304,7 @@ export function resolvePolicy(input: PolicyInput): PolicyResolution {
       .filter(
         (setting) =>
           setting.workspaceId !== undefined &&
-          (matches(setting, definition.name, owner) ||
-            (owner.operation !== undefined && matches(setting, owner.operation, owner)))
+          owner.operations.some((operation) => matches(setting, operation, owner))
       )
       .map((setting) => setting.value)
       .filter(applies)

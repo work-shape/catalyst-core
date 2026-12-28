@@ -43,8 +43,11 @@ describe("a policy on assets.put and the agent's save", () => {
     open = undefined;
   });
 
-  /** The Workflow is the instance's, or with `owned` one of a workspace the conversation is not in. */
-  async function fixture(owned = false) {
+  /**
+   * The Workflow is the instance's, or with `owned` one of a workspace the conversation is not
+   * in, or with `inside` one of the conversation's own.
+   */
+  async function fixture(owned = false, inside = false) {
     const settings: CentralPolicySetting[] = [];
     const config = createTestConfig({
       // The agent holds the platform's tools: its definition lists them.
@@ -86,7 +89,11 @@ describe("a policy on assets.put and the agent's save", () => {
     });
     expect(written.statusCode, written.body).toBe(200);
     const created = await app.call("conversations.create", {
-      payload: { title: "Edit", subject }
+      payload: {
+        title: "Edit",
+        subject,
+        ...(inside ? { collaborationWorkspaceId: workspaceId, visibility: "private" } : {})
+      }
     });
     expect(created.statusCode, created.body).toBe(200);
     const conversationId = z.object({ id: z.string() }).parse(created.json()).id;
@@ -172,6 +179,23 @@ describe("a policy on assets.put and the agent's save", () => {
     if (t.workspaceId === undefined) throw new Error("The Workflow has no workspace");
     t.settings.push({ operation: "assets.put", value: "deny", workspaceId: t.workspaceId });
     const { events, answer } = await t.save("Denied by its owner");
+    expect(`${events}${answer ?? ""}`).toContain("A rule prevents this action here.");
+    expect(await t.revision()).toBe(before + 1);
+  }, 120_000);
+
+  it("holds the agent's save of its own workspace's Workflow to what that workspace set", async () => {
+    const t = await fixture(true, true);
+    const before = (await t.revision()) ?? 0;
+    if (t.workspaceId === undefined) throw new Error("The Workflow has no workspace");
+    // The workspace's `allow` saves; its `deny` holds the save of its own chat too.
+    t.settings.push({ operation: "assets.put", value: "allow", workspaceId: t.workspaceId });
+    expect(JSON.parse((await t.save("Allowed")).answer ?? "null")).toMatchObject({ saved: true });
+    t.settings.splice(0, 1, {
+      operation: "assets.put",
+      value: "deny",
+      workspaceId: t.workspaceId
+    });
+    const { events, answer } = await t.save("Denied by its own workspace");
     expect(`${events}${answer ?? ""}`).toContain("A rule prevents this action here.");
     expect(await t.revision()).toBe(before + 1);
   }, 120_000);
