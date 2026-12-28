@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-- A policy setting narrowed to a workspace applies to an agent's or App's call made from that workspace also under the operation the call stands for, such as `assets.put` for an agent's save. A setting that names no workspace applies as before.
+- A policy setting narrowed to a workspace applies to the calls made from it also under the operation a call stands for: `assets.put` for an agent's save, and the operation of a Connection, a Data Store or a Workflow for a named action of a Page or of another workspace's App. Settings that name no workspace, and defaults, apply as before.

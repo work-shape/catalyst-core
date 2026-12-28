@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { apiOperations } from "@work-shape/catalyst-api-contract";
 import { createAppActionToolSource } from "@work-shape/catalyst-server";
 import { createConnectionToolSource } from "@work-shape/catalyst-connections";
-import { APP_ACTION_INPUT_MAX_BYTES } from "@work-shape/catalyst-core";
+import { APP_ACTION_INPUT_MAX_BYTES, asConversationId } from "@work-shape/catalyst-core";
 import { clientInstanceId } from "./support/access-instance";
 import { expectStatus } from "./support/app-instance";
 import {
@@ -296,6 +296,55 @@ describe("a call a frame makes through the interface", () => {
       t.state.centralSettings = [];
     }
     expect((await can(t.admin.id, frame)).save).toBe("confirm");
+  });
+
+  it("holds a Page's action, and an agent's call of another workspace's App, to what the workspace they are called from set for the Connection's operation", async () => {
+    const page = await openPage(t.kai.id);
+    const conversation = await t.stores.conversations.getConversation(
+      clientInstanceId,
+      asConversationId(page.conversationId)
+    );
+    const elsewhere = conversation?.collaborationWorkspaceId;
+    if (!elsewhere || elsewhere === t.workspaceId) throw new Error("The Page is in the App's");
+    const frame = await openApp(t.kai.id, "published");
+    const load = (called: typeof frame) => callAction(t.kai.id, called, "load", { text: "hello" });
+    const asAgent = async (workspaceId: typeof elsewhere) =>
+      (
+        await t.invoke(
+          t.kai,
+          "app.orders.load",
+          { text: "agent" },
+          { origin: agentOrigin("app.orders.load"), workspaceId }
+        )
+      ).result.status;
+    t.state.agentTools.set("assistant", ["app.orders.load"]);
+    const setting = (value: "deny" | "confirm", workspaceId: string) => ({
+      operation: "connection.crm.*",
+      value,
+      workspaceId
+    });
+    try {
+      await withRight(t.kai.id, "connection.use", { assetId: crm }, async () => {
+        // A read never waits, whatever is set, and what the App's workspace set is its own.
+        for (const settings of [[], [setting("confirm", elsewhere)]]) {
+          t.state.centralSettings = settings;
+          expectStatus(await load(page), 200);
+          expect(await asAgent(elsewhere)).toBe("done");
+        }
+        t.state.centralSettings = [setting("deny", elsewhere)];
+        const refused = await load(page);
+        expectStatus(refused, 403);
+        expect(refusal(refused).code).toBe("POLICY_DENIED");
+        expect((await can(t.kai.id, page)).load).toBe("deny");
+        expect(await asAgent(elsewhere)).toBe("denied");
+        // The App's own frame, and an agent's call in the App's workspace, are not meant.
+        expectStatus(await load(frame), 200);
+        expect(await asAgent(t.workspaceId)).toBe("done");
+      });
+    } finally {
+      t.state.centralSettings = [];
+      t.state.agentTools.clear();
+    }
   });
 
   it("takes a call from the person the frame's address was made for, and from nobody else", async () => {
