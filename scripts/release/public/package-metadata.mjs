@@ -18,7 +18,7 @@ export function listPackages(root = repoRoot) {
         manifestPath,
         manifest: JSON.parse(readFileSync(manifestPath, "utf8")),
         publishable: true,
-        group: { license: "MIT", access: "public" }
+        group: { license: "MIT", access: "public", mirrored: true }
       };
     })
     .sort((left, right) => left.dir.localeCompare(right.dir));

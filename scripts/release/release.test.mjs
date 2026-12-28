@@ -18,7 +18,7 @@ import { guard } from "./guard.mjs";
 import { MIRRORED_PATHS, mirror } from "./mirror.mjs";
 import { inspectDocsPackage } from "./check-docs.mjs";
 import { listPackages, repoRoot, withPublishMetadata } from "./package-metadata.mjs";
-import { verifyRestricted } from "./registry.mjs";
+import { verifyReadable, verifyRestricted } from "./registry.mjs";
 import { distributionTag, publish } from "./publish.mjs";
 import { assertReleaseContext, releaseVersion } from "./context.mjs";
 
@@ -77,14 +77,38 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-test("guard accepts public/restricted packages and refuses a private package made public", () => {
+test("guard accepts the package groups and refuses another licence", () => {
   const root = fixture();
   assert.equal(guard([root]).length, 2);
   change(root, "core", (manifest) => {
-    manifest.publishConfig.access = "public";
     manifest.license = "MIT";
   });
-  assert.throws(() => guard([root]), /expected UNLICENSED and restricted/u);
+  assert.throws(() => guard([root]), /expected UNLICENSED and public/u);
+});
+test("a package anyone may install keeps its closed licence and needs only installable packages", () => {
+  const root = fixture();
+  const add = (dir) =>
+    write(
+      root,
+      `packages/${dir}/package.json`,
+      withPublishMetadata(dir, { name: `@work-shape/catalyst-${dir}`, version: "0.7.0" }, root)
+    );
+  add("docs");
+  const { license, publishConfig, repository } = listPackages(root).find(
+    ({ dir }) => dir === "core"
+  ).manifest;
+  assert.deepEqual(
+    [license, publishConfig.access, repository.url],
+    ["UNLICENSED", "public", "https://github.com/work-shape/catalyst-core"]
+  );
+  change(root, "core", (manifest) => {
+    manifest.devDependencies = { "@work-shape/catalyst-docs": "workspace:*" };
+  });
+  assert.equal(guard([root]).length, 3);
+  change(root, "core", (manifest) => {
+    manifest.dependencies = { "@work-shape/catalyst-docs": "workspace:*" };
+  });
+  assert.throws(() => guard([root]), /core: public package depends on private package/u);
 });
 test("guard refuses a public dependency on private code, including development dependencies", () => {
   const root = fixture();
@@ -425,6 +449,35 @@ test("privacy verification is anonymous and refuses a public name", async () => 
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("a readable package must be readable before a release, unless its name is new", async (t) => {
+  const packages = [{ name: "@work-shape/catalyst-readable-fixture" }];
+  const token = process.env.NODE_AUTH_TOKEN;
+  t.after(() => {
+    if (token === undefined) delete process.env.NODE_AUTH_TOKEN;
+    else process.env.NODE_AUTH_TOKEN = token;
+  });
+  const registry = (anonymous, signedIn) =>
+    t.mock.method(
+      globalThis,
+      "fetch",
+      async (_url, { headers }) => new Response(null, { status: headers ? signedIn : anonymous })
+    );
+  delete process.env.NODE_AUTH_TOKEN;
+  registry(200);
+  await verifyReadable(packages);
+  registry(404);
+  await assert.rejects(verifyReadable(packages), /set NODE_AUTH_TOKEN/u);
+  process.env.NODE_AUTH_TOKEN = "fixture-token";
+  registry(404, 404);
+  await verifyReadable(packages);
+  registry(404, 200);
+  await assert.rejects(verifyReadable(packages), /still private on npm/u);
+  registry(404, 401);
+  await assert.rejects(verifyReadable(packages), /returned 401 to the release token/u);
+  registry(500, 200);
+  await assert.rejects(verifyReadable(packages), /anonymous registry returned 500/u);
 });
 
 test("mirror rerun resumes its existing tag and refuses a tag from another core commit", () => {

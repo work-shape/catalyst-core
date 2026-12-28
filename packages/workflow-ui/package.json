@@ -32,7 +32,7 @@
     "./styles.css": "./src/styles.css"
   },
   "publishConfig": {
-    "access": "restricted",
+    "access": "public",
     "registry": "https://registry.npmjs.org/",
     "exports": {
       ".": {

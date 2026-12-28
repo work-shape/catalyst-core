@@ -102,17 +102,45 @@ export async function waitForPackages(packages) {
   }
 }
 
+// fetch reads no npm configuration: without a token this is an anonymous probe.
+async function registryStatus(name, token) {
+  const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`, {
+    redirect: "error",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS)
+  });
+  await response.body?.cancel();
+  return response.status;
+}
+
 export async function verifyRestricted(packages) {
-  // fetch has no npm configuration or Authorization header: this is an anonymous probe.
   for (const { name } of packages) {
-    const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`, {
-      redirect: "error",
-      signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS)
-    });
-    await response.body?.cancel();
-    if (response.status !== 404)
+    const status = await registryStatus(name);
+    if (status !== 404)
       throw new Error(
-        `${name}: anonymous registry returned ${response.status}; Felix must immediately run npm access set status=private ${name} if it is public`
+        `${name}: anonymous registry returned ${status}; Felix must immediately run npm access set status=private ${name} if it is public`
       );
+  }
+}
+
+/**
+ * Anyone can read each package, or it was never published. npm answers 404 both for a name that
+ * does not exist and for one it hides, so a hidden one only shows with the release token.
+ */
+export async function verifyReadable(packages) {
+  const token = process.env.NODE_AUTH_TOKEN;
+  for (const { name } of packages) {
+    const status = await registryStatus(name);
+    if (status === 200) continue;
+    if (status !== 404) throw new Error(`${name}: anonymous registry returned ${status}`);
+    if (!token)
+      throw new Error(`${name}: not readable without a login; set NODE_AUTH_TOKEN to tell why`);
+    const known = await registryStatus(name, token);
+    if (known === 404) continue;
+    throw new Error(
+      known === 200
+        ? `${name}: still private on npm. npm lets no automation token change that: an owner signs in with two-factor and runs npm access set status=public ${name}`
+        : `${name}: registry returned ${known} to the release token`
+    );
   }
 }

@@ -12,6 +12,37 @@ export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../.."
 // product code: no licence, and only people of the organisation may install it.
 const DEFAULT_GROUP = { license: "UNLICENSED", access: "restricted" };
 export const PUBLIC_PACKAGE_DIRS = ["config-cli", "asset-schemas", "api-contract", "api-client"];
+// Anyone may install these, so a team with its own module repository needs no npm login. Their
+// source is public in this repository; the licence stays closed and the mirror leaves them out.
+export const READABLE_PACKAGE_DIRS = [
+  "agent-runtime",
+  "app-build",
+  "asset-repo",
+  "auth",
+  "capability-sdk",
+  "chat-ui",
+  "client-assembly",
+  "config-schema",
+  "connections",
+  "core",
+  "data-stores",
+  "frame",
+  "imap-connector",
+  "mail",
+  "model-provider",
+  "object-storage",
+  "postgres-connector",
+  "postgres-store",
+  "preview-capture",
+  "server",
+  "tool-execution",
+  "tool-sdk",
+  "ui",
+  "usage-governance",
+  "web-access",
+  "workflow-ui",
+  "workflows"
+];
 
 export function isCapabilities(root) {
   return (
@@ -22,9 +53,12 @@ export function isCapabilities(root) {
 
 /** The licence and the registry access of one package folder. */
 export function packageGroup(dir, root = repoRoot) {
-  return !isCapabilities(root) && PUBLIC_PACKAGE_DIRS.includes(dir)
-    ? { license: "MIT", access: "public" }
-    : DEFAULT_GROUP;
+  if (isCapabilities(root)) return DEFAULT_GROUP;
+  // `mirrored`: published by the public mirror's own job, not by this repository's.
+  if (PUBLIC_PACKAGE_DIRS.includes(dir))
+    return { license: "MIT", access: "public", mirrored: true };
+  if (READABLE_PACKAGE_DIRS.includes(dir)) return { ...DEFAULT_GROUP, access: "public" };
+  return DEFAULT_GROUP;
 }
 
 const REGISTRY = "https://registry.npmjs.org/";
@@ -141,12 +175,11 @@ export function publishedExports(exports) {
 export function withPublishMetadata(dir, manifest, root = repoRoot) {
   const override = OVERRIDES[dir] ?? {};
   const group = packageGroup(dir, root);
-  const repository =
-    group.access === "public"
-      ? "catalyst"
-      : isCapabilities(root)
-        ? "catalyst-capabilities"
-        : "catalyst-core";
+  const repository = group.mirrored
+    ? "catalyst"
+    : isCapabilities(root)
+      ? "catalyst-capabilities"
+      : "catalyst-core";
   const next = {
     ...manifest,
     license: group.license,
