@@ -613,7 +613,7 @@ describe("app.save in a conversation", () => {
     expect((await stored("saved-on-open"))?.revision).toBe(revision + 1);
   });
 
-  it("holds the save on open to what the workspace that owns the App set for app.save", async () => {
+  it("holds the save on open to what is set for app.save, by the App's owner, the chat's workspace or for the instance", async () => {
     expectStatus(await t.putApp(t.admin.id, "owned-elsewhere", appFiles("loaded")), 200);
     const chat = await conversationOf(t.admin, "personal");
     await calls.editApp(await contextOf(t.admin, chat, "app.edit"), { name: "owned-elsewhere" });
@@ -621,9 +621,29 @@ describe("app.save in a conversation", () => {
     if (scope?.kind !== "workspace") throw new Error("The App has no workspace");
     const open = (marker: string) =>
       changeAndOpen(chat, "apps/owned-elsewhere", marker, { saving: true });
+    const own = (
+      await t.stores.conversations.getConversation(clientInstanceId, asConversationId(chat))
+    )?.collaborationWorkspaceId;
+    if (!own || own === scope.workspaceId) throw new Error("The chat is in the App's workspace");
     try {
-      settings.push({ operation: "app.save", value: "deny", workspaceId: scope.workspaceId });
-      expect(await open("denied")).toMatchObject({ draft: { saved: false } });
+      // The owner, the workspace of the chat, and the instance as a whole.
+      for (const place of [{ workspaceId: scope.workspaceId }, { workspaceId: own }, {}]) {
+        settings.splice(0, settings.length, { operation: "app.save", value: "deny", ...place });
+        expect(await open("denied")).toMatchObject({ draft: { saved: false } });
+      }
+      // Narrowed to Apps it holds the open and the call of app.save the open points to alike.
+      for (const value of ["confirm", "approval", "deny"] as const) {
+        settings.splice(0, settings.length, {
+          operation: "app.save",
+          value,
+          workspaceId: own,
+          assetKind: APP_ASSET_KIND
+        });
+        expect(await open(value)).toMatchObject({ draft: { saved: false } });
+        expect(await calls.appSavePolicyFloor(asConversationId(chat))).toBe(value);
+      }
+      settings.splice(0, settings.length, { operation: "app.save", value: "allow" });
+      expect(await open("allowed")).toMatchObject({ draft: { saved: true } });
     } finally {
       settings.splice(0);
     }
