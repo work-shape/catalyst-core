@@ -65,9 +65,11 @@ async function targetsOf(context: OperationPolicyContext): Promise<readonly Poli
 }
 
 /**
- * The owners of what an agent's or an App's call touches, where they are not the workspace the
- * call is made from. The call keeps its own workspace for its policy, its run and its approval;
- * an owner only tightens it, by what it set itself and by its guardrails.
+ * The owners of what an agent's or an App's call touches. The call keeps its own workspace for
+ * its policy, its run and its approval; another workspace only tightens it, by what it set itself
+ * and by its guardrails. The call's own workspace is asked here for the operation the call stands
+ * for alone: what it set for the call's own name is in the call's targets already, where a person's
+ * "Always allow" may still lower a `confirm`.
  */
 async function ownersOf(
   { call, definition, resource, deps }: OperationPolicyContext,
@@ -81,15 +83,18 @@ async function ownersOf(
     assetKind: touched?.kind
   });
   const further = await definition.touches?.(call.input, call.origin);
-  const touched: (PolicyTarget & Pick<PolicyOwner, "operation">)[] = [
+  const touched: (PolicyTarget & { operation?: string })[] = [
     ...(definition.policyTargets ? targets : [await targetOf(resource)]),
     ...(further ? [{ ...(await targetOf(further.resource)), operation: further.operation }] : [])
   ];
-  return touched.flatMap(({ workspaceId, ...target }) =>
-    workspaceId === undefined || workspaceId === call.workspaceId
-      ? []
-      : [{ ...target, workspaceId }]
-  );
+  return touched.flatMap(({ workspaceId, operation, ...target }) => {
+    if (workspaceId === undefined) return [];
+    const operations = [
+      ...(workspaceId === call.workspaceId ? [] : [definition.name]),
+      ...(operation === undefined ? [] : [operation])
+    ];
+    return operations.length === 0 ? [] : [{ ...target, workspaceId, operations }];
+  });
 }
 
 /**
@@ -257,9 +262,10 @@ export async function resolveGuardedPolicy(context: OperationPolicyContext): Pro
   const before = resolvePolicy(policyInput);
   if (before.next === "refuse")
     return { denial: policyDenial(before, definition.name), policy: before };
-  const answers = await askBeforeEvents(context, [
-    ...new Set(policyInput.owners?.map(({ workspaceId }) => workspaceId))
-  ]);
+  const owners = new Set(policyInput.owners?.map(({ workspaceId }) => workspaceId));
+  // The guardrails of the call's own workspace answer anyway.
+  if (context.call.workspaceId) owners.delete(context.call.workspaceId);
+  const answers = await askBeforeEvents(context, [...owners]);
   const guardrailOutcome = strictestOutcome(answers.map((answer) => answer.outcome));
   const policy = resolvePolicy({ ...policyInput, guardrailOutcome });
   const shown = shownGuardrailAnswers(answers);

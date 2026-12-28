@@ -14,6 +14,7 @@ import {
   asCollaborationWorkspaceId,
   liveRevisionId,
   moduleOffError,
+  namesOperation,
   parseAppActionOperationName,
   resolvePolicy,
   type CentralPolicySetting,
@@ -33,6 +34,7 @@ import {
   type OperationResource,
   type OperationSource,
   type PolicyDefaults,
+  type PolicyResolution,
   type PolicyValue
 } from "@work-shape/catalyst-core";
 import { z } from "zod";
@@ -122,6 +124,8 @@ export interface AppActionDefinition {
    * admits it. A call of an action that is not callable is recorded and refused with the reason.
    */
   callable: boolean;
+  /** What the workspace a call is made from set for the operation, where it is not the App's. */
+  callersFloor(workspaceId: string | undefined): PolicyValue | undefined;
 }
 
 function strictest(left: PolicyValue, right: PolicyValue | undefined): PolicyValue {
@@ -131,25 +135,26 @@ function strictest(left: PolicyValue, right: PolicyValue | undefined): PolicyVal
 }
 
 /**
- * What the policy of the operation an action stands for asks, as a value: its declared
- * default or the instance default, and every central setting that names it. Read as its
- * caller's own confirmation would count, so the value is the one that was set and not what a
- * surface makes of it.
+ * What the policy of the operation an action stands for asks: its declared default or the
+ * instance default, and every one of `settings` that names it. Read as its caller's own
+ * confirmation would count, so the value is the one that was set and not what a surface makes
+ * of it.
  */
-async function targetPolicy(
+function targetPolicy(
   environment: AppActionEnvironment,
   target: OperationDefinition,
-  scope: { workspaceId: string | undefined; assetKind: string }
-): Promise<PolicyValue> {
+  scope: { workspaceId: string | undefined; assetKind: string },
+  settings: readonly CentralPolicySetting[]
+): PolicyResolution {
   return resolvePolicy({
     definition: target,
     origin: { kind: "user" },
     instanceDefaults: environment.policy.instanceDefaults,
-    centralSettings: await environment.policy.centralSettings(),
+    centralSettings: settings,
     targets: [scope],
     callerCanConfirm: true,
     canPause: true
-  }).value;
+  });
 }
 
 /**
@@ -176,15 +181,43 @@ export async function appActionDefinition(
       : undefined;
   const admitted =
     offModule === undefined ? binding.admit(target, host) : { refusal: moduleOffError(offModule) };
+  const settings = target ? await environment.policy.centralSettings() : [];
   const floor = target
     ? strictest(
-        await targetPolicy(environment, target, {
-          workspaceId: host.resource?.workspaceId,
-          assetKind: binding.assetKind
-        }),
+        targetPolicy(
+          environment,
+          target,
+          { workspaceId: host.resource?.workspaceId, assetKind: binding.assetKind },
+          settings
+        ).value,
         action.policy
       )
     : action.policy;
+  /**
+   * What the workspace a call is made from set for the operation, where it is not the App's,
+   * which `floor` asked: a chat with a Page, or with an agent that calls another workspace's App.
+   * Only a setting narrowed to it counts, never a default. As every floor of an action, it holds
+   * a published Workflow's step too. An operation with policy targets of its own names whom to ask.
+   */
+  const elsewhere =
+    target && !target.policyTargets
+      ? settings.filter(
+          (setting) =>
+            setting.workspaceId !== undefined &&
+            setting.workspaceId !== host.resource?.workspaceId &&
+            namesOperation(setting.operation, target.name)
+        )
+      : [];
+  const callersFloor: AppActionDefinition["callersFloor"] = (workspaceId) => {
+    if (!target || workspaceId === undefined) return undefined;
+    const asked = targetPolicy(
+      environment,
+      target,
+      { workspaceId, assetKind: binding.assetKind },
+      elsewhere.filter((setting) => setting.workspaceId === workspaceId)
+    );
+    return asked.source === "central_setting" ? asked.value : undefined;
+  };
   const parameters = appActionInputAsZod(action.input.schema);
   const definition: OperationDefinition = {
     name: host.operationName(action.name),
@@ -197,10 +230,19 @@ export async function appActionDefinition(
     // A read of a customer's system or of a customer's rows is recorded, every time.
     ...(action.effect === "reading" ? { recordsEveryCall: true as const } : {}),
     ...(floor === undefined || floor === "allow" ? {} : { policyFloor: floor }),
-    ...(target?.policyFloorOf
+    // Left out where it can say nothing: the publish review reads from it that a stop depends
+    // on the call.
+    ...(target && (target.policyFloorOf || elsewhere.length > 0)
       ? {
-          policyFloorOf: (origin, input, actor) =>
-            target.policyFloorOf?.(origin, binding.inputOf(parameters.parse(input)), actor)
+          async policyFloorOf(origin, input, actor, workspaceId) {
+            const own = await target.policyFloorOf?.(
+              origin,
+              binding.inputOf(parameters.parse(input)),
+              actor
+            );
+            const callers = callersFloor(workspaceId);
+            return own === undefined ? callers : strictest(own, callers);
+          }
         }
       : {}),
     action: null,
@@ -264,7 +306,7 @@ export async function appActionDefinition(
       return admitted.operation.execute(mapped.data, { ...context, byAppAction: true });
     }
   };
-  return { definition, callable: !("refusal" in admitted) };
+  return { definition, callable: !("refusal" in admitted), callersFloor };
 }
 
 /**
@@ -281,8 +323,11 @@ export async function appActionPermission(
   if (!built.callable || definition.action !== null) return "deny";
   const right = await definition.authorize(undefined, context);
   if (!right.allowed) return "deny";
+  const callers = built.callersFloor(context.workspaceId);
   return resolvePolicy({
-    definition,
+    definition: callers
+      ? { ...definition, policyFloor: strictest(callers, definition.policyFloor) }
+      : definition,
     origin: context.origin,
     instanceDefaults: environment.policy.instanceDefaults,
     centralSettings: await environment.policy.centralSettings(),

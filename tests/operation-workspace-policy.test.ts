@@ -177,6 +177,41 @@ describe("workspace policy on an operation", () => {
     }
   });
 
+  // An agent's save stands for `assets.put`: what the call's own workspace set for that
+  // operation is read from what the call touches.
+  it("holds an agent's call to what its own workspace set for the operation it stands for there", async () => {
+    const settings: CentralPolicySetting[] = [set(caller, "allow")];
+    const { deps, definition } = fixture(undefined, settings);
+    const touched = (workspaceId: CollaborationWorkspaceId) => () => ({
+      operation: "assets.put",
+      resource: { kind: "workflow", id: "one", workspaceId }
+    });
+    definition.touches = touched(caller);
+    const end = async () => (await runOperation(agent, deps, worker)).result.status;
+    expect(await end()).toBe("done");
+    const put = { operation: "assets.put", workspaceId: caller };
+    settings.push({ ...put, value: "approval" });
+    expect(await end()).toBe("pending_approval");
+    settings.splice(1, 1, { ...put, operation: "assets.*", value: "deny" });
+    expect(await end()).toBe("denied");
+    // Another kind of asset, or what another workspace owns, is not meant.
+    settings.splice(1, 1, { ...put, assetKind: "agent", value: "deny" });
+    expect(await end()).toBe("done");
+    settings.splice(1, 1, { ...put, value: "deny" });
+    definition.touches = touched(owner);
+    expect(await end()).toBe("done");
+  });
+
+  it("lets a person always allow what their own workspace asks under the call's own name", async () => {
+    const { deps, definition } = fixture(caller, [set(caller, "confirm")]);
+    definition.touches = () => ({
+      operation: "assets.put",
+      resource: { kind: "record", id: "one", workspaceId: caller }
+    });
+    deps.policy.personSetting = async () => "always_allow";
+    expect((await runOperation(agent, deps, worker)).result.status).toBe("done");
+  });
+
   it("holds an agent that starts itself, or proposes a new skill, to the workspace that owns it", async () => {
     const { deps } = createCallPath({
       agentToolNames: { assistant: ["agents.run", "propose_skill_change"] }
