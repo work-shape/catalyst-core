@@ -8,7 +8,7 @@ import type { AssetWorkflowOptions } from "../types";
 
 type AssetAddress = { kind: string; name?: string; workspaceId?: string };
 
-const stricterOf = (left: PolicyValue | undefined, right: PolicyValue): PolicyValue =>
+export const stricterOf = (left: PolicyValue | undefined, right: PolicyValue): PolicyValue =>
   left === undefined || POLICY_VALUES.indexOf(right) > POLICY_VALUES.indexOf(left) ? right : left;
 
 /** Policy of the operations projected by the Build Agent, with the live-write floor. */

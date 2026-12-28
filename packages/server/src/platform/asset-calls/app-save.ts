@@ -22,6 +22,7 @@ import {
   requireOwnTranscript,
   subjectUnavailable
 } from "../../conversations/platform-asset-subject";
+import { stricterOf } from "../platform-asset-policy";
 import { type AssetCallScope, ASSET_WRITE_OPERATION } from "./scope";
 
 /** The operations a Page's way into an App projects, beside `assets.put` of the App. */
@@ -223,18 +224,22 @@ export function appSaveCalls(
         name: subject.name
       });
       const owner = row?.scope.kind === "workspace" ? row.scope.workspaceId : workspaceId;
-      return centralFloor(
-        [APP_FROM_PAGE_OPERATIONS.draft, ASSET_WRITE_OPERATION],
-        { ...subject, workspaceId: owner },
-        // An open saves the draft without calling app.save: what another workspace that owns
-        // the App set for that call holds there too.
-        owner === workspaceId ? [] : [APP_SAVE_TOOL_NAME]
-      );
+      // An open saves the draft without calling app.save: what is set for that call, where it is
+      // made and by another workspace that owns the App, holds there too.
+      const [write, call] = await Promise.all([
+        centralFloor(
+          [APP_FROM_PAGE_OPERATIONS.draft, ASSET_WRITE_OPERATION],
+          { ...subject, workspaceId: owner },
+          owner === workspaceId ? [] : [APP_SAVE_TOOL_NAME]
+        ),
+        centralFloor([APP_SAVE_TOOL_NAME], { ...subject, workspaceId })
+      ]);
+      return call === undefined ? write : stricterOf(write, call);
     }
-    return centralFloor([APP_FROM_PAGE_OPERATIONS.create, ASSET_WRITE_OPERATION], {
-      kind: APP_ASSET_KIND,
-      workspaceId
-    });
+    return centralFloor(
+      [APP_FROM_PAGE_OPERATIONS.create, ASSET_WRITE_OPERATION, APP_SAVE_TOOL_NAME],
+      { kind: APP_ASSET_KIND, workspaceId }
+    );
   }
 
   return {
