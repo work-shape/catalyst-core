@@ -666,6 +666,7 @@ async function runFrozenCall(
   }
   const waiting: WaitingOperationCall = {
     runId: run.id,
+    workspaceFallback: payload.workspaceFallback,
     call: {
       operation: run.operation,
       effect: run.effect,

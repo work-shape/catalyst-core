@@ -280,6 +280,13 @@ type ModuleTarget<Input> = {
     }
 );
 
+/** See `touches` of an operation. */
+export interface TouchedResource {
+  resource: OperationResource | undefined;
+  /** The operation the call stands for on it, where a setting on that one holds the call too. */
+  operation?: string;
+}
+
 interface OperationDefinitionBase<Input, Output> {
   /** `<resource>.<verb>`. Over HTTP it is the operation id of the API contract. */
   name: string;
@@ -511,6 +518,15 @@ interface OperationDefinitionBase<Input, Output> {
    * policy is asked about the resource.
    */
   policyTargets?(input: Input): readonly PolicyTarget[] | Promise<readonly PolicyTarget[]>;
+  /**
+   * What the call touches that its resource does not name, such as the Workflow a run belongs
+   * to or the one an App's action starts. The workspace that owns it can tighten an agent's or
+   * an App's call. It decides no right and changes nothing where that workspace set nothing.
+   */
+  touches?(
+    input: Input,
+    origin: OperationOrigin
+  ): TouchedResource | undefined | Promise<TouchedResource | undefined>;
   /** The operation's own events, emitted beside the ones every call has. */
   events?: { before?: PlatformEventName; after?: PlatformEventName };
   /**

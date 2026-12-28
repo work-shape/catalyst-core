@@ -43,7 +43,8 @@ describe("a policy on assets.put and the agent's save", () => {
     open = undefined;
   });
 
-  async function fixture() {
+  /** The Workflow is the instance's, or with `owned` one of a workspace the conversation is not in. */
+  async function fixture(owned = false) {
     const settings: CentralPolicySetting[] = [];
     const config = createTestConfig({
       // The agent holds the platform's tools: its definition lists them.
@@ -74,9 +75,14 @@ describe("a policy on assets.put and the agent's save", () => {
       clientInstanceId,
       displayLabel: "workflow-runner"
     });
+    const workspaceId = owned
+      ? z
+          .object({ id: z.string() })
+          .parse((await app.call("workspaces.create", { payload: { name: "Finance" } })).json()).id
+      : undefined;
     const written = await app.call("assets.put", {
       params: subject,
-      payload: { config: configOf("Month end"), expectedRevision: null }
+      payload: { config: configOf("Month end"), workspaceId, expectedRevision: null }
     });
     expect(written.statusCode, written.body).toBe(200);
     const created = await app.call("conversations.create", {
@@ -154,8 +160,21 @@ describe("a policy on assets.put and the agent's save", () => {
       });
       return { said: `${events}${texts.at(-1) ?? ""}`, stored };
     };
-    return { settings, revision, save, firstSave };
+    return { settings, workspaceId, revision, save, firstSave };
   }
+
+  it("holds the agent's save of another workspace's Workflow to what that workspace set", async () => {
+    const t = await fixture(true);
+    const before = (await t.revision()) ?? 0;
+    expect(JSON.parse((await t.save("Nothing set")).answer ?? "null")).toMatchObject({
+      saved: true
+    });
+    if (t.workspaceId === undefined) throw new Error("The Workflow has no workspace");
+    t.settings.push({ operation: "assets.put", value: "deny", workspaceId: t.workspaceId });
+    const { events, answer } = await t.save("Denied by its owner");
+    expect(`${events}${answer ?? ""}`).toContain("A rule prevents this action here.");
+    expect(await t.revision()).toBe(before + 1);
+  }, 120_000);
 
   it("refuses, saves or holds the agent's save and first save as the setting on assets.put says", async () => {
     const t = await fixture();

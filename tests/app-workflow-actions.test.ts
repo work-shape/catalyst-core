@@ -11,6 +11,7 @@ import {
   WORKFLOW_ASSET_KIND,
   appWorkflowRunOutput,
   asAgentRunId,
+  asCollaborationWorkspaceId,
   asConversationId,
   asToolCallId,
   type AuthenticatedUser,
@@ -30,6 +31,7 @@ import {
 } from "./support/app-actions";
 import { expectStatus } from "./support/app-instance";
 import { getTestOperationCalls } from "./support/test-instance";
+import { withTestSql } from "./support/test-sql";
 import { instanceWorkflowAssetKind, runSchema } from "./support/workflow-instance";
 
 // APP-6a: an App starts a published Workflow through a named action of kind `workflow`. The
@@ -265,6 +267,65 @@ describe("an App that starts a Workflow", () => {
       status: "done",
       origin: expect.objectContaining({ kind: "app", target: { workflow: WORKFLOW } })
     });
+  });
+
+  it("holds a start, and an agent's read of its run, to what the workspace that owns the Workflow set", async () => {
+    const created = await t.expectOk(t.root.id, "workspaces.create", {
+      payload: { name: "Owner of the Workflow" }
+    });
+    const owner = asCollaborationWorkspaceId(z.object({ id: z.string() }).parse(created.json()).id);
+    const own = (kind: "workspace" | "instance") =>
+      withTestSql(
+        (sql) => sql`
+          update config_assets
+          set scope_kind = ${kind}, scope_id = ${kind === "workspace" ? owner : null}
+          where kind = ${WORKFLOW_ASSET_KIND} and name = ${WORKFLOW}`
+      );
+    const frame = await t.openApp(t.kai.id, "published", "visits");
+    const start = (key: string) =>
+      t.callAction(t.kai.id, frame, "log-visit", { page: "/" }, { "idempotency-key": key });
+    const about = await conversationAbout();
+    const { deps } = await getTestOperationCalls(t.instance);
+    const readAsAgent = async (runId: string) =>
+      (
+        await runOperation(
+          {
+            operation: "workflows.get_run",
+            effect: "reading",
+            input: { runId },
+            actor: admin(),
+            workspaceId: about.collaborationWorkspaceId,
+            origin: {
+              kind: "agent",
+              agentName: "workshaper",
+              agentRunId: asAgentRunId(`agent-run-${about.id}`),
+              conversationId: asConversationId(about.id),
+              toolCallId: asToolCallId(`tool-call-${about.id}`),
+              toolName: "workflows.get_run"
+            },
+            correlationId: about.id
+          },
+          { ...deps, agentToolNames: () => Promise.resolve(["workflows.get_run"]) }
+        )
+      ).result;
+    await own("workspace");
+    try {
+      const started = await start("owner-silent");
+      expectStatus(started, 200);
+      const runId = startedSchema.parse(started.json()).result.id;
+      expect(await readAsAgent(runId)).toMatchObject({ status: "done" });
+      t.state.centralSettings = [{ operation: "workflows.*", value: "deny", workspaceId: owner }];
+      const refused = await start("owner-denies");
+      expectStatus(refused, 403);
+      expect(t.refusal(refused).code).toBe("POLICY_DENIED");
+      expect(await readAsAgent(runId)).toMatchObject({
+        status: "denied",
+        reason: { kind: "policy" }
+      });
+    } finally {
+      t.state.centralSettings = [];
+      await own("instance");
+    }
   });
 
   it("hands the frame a run's whole output of 5,000 characters, not the interface's preview of it (DP-0b)", async () => {

@@ -43,8 +43,13 @@ export interface BeforeEventsOf {
 type SubjectAnswer = PlatformEventAnswer & { subject?: GuardrailSubject };
 
 /** The answers of the call's before-events, each with what its guardrails may read. */
-export async function askBeforeEvents(context: BeforeEventsOf): Promise<SubjectAnswer[]> {
+export async function askBeforeEvents(
+  context: BeforeEventsOf,
+  /** The other workspaces that own what the call touches: their guardrails answer too. */
+  ownerWorkspaces: readonly string[] = []
+): Promise<SubjectAnswer[]> {
   const { definition, call } = context;
+  const owners = ownerWorkspaces.length > 0 ? { ownerWorkspaces } : {};
   // Read before any is asked: whether the call is about guardrails decides who answers.
   const own = (await definition.beforeEvents?.(call.input, call.origin, call.actor)) ?? [];
   const about = aboutGuardrails(definition.name, call.input, own)
@@ -72,13 +77,23 @@ export async function askBeforeEvents(context: BeforeEventsOf): Promise<SubjectA
                 : (definition.inputWithoutSecrets?.(call.input) ?? call.input)
             ) ?? ""
         }),
-        filterBy: { operation: definition.name },
+        filterBy: { operation: definition.name, ...owners },
         ...about
       }
     )
   ];
   if (definition.events?.before) {
-    answers.push(await context.emit(definition.events.before, "before", {}, about));
+    answers.push(
+      await context.emit(
+        definition.events.before,
+        "before",
+        {},
+        {
+          ...about,
+          filterBy: owners
+        }
+      )
+    );
   }
   context.asked?.(own);
   for (const event of own) {
@@ -91,8 +106,8 @@ export async function askBeforeEvents(context: BeforeEventsOf): Promise<SubjectA
         checkable: event.checkable,
         filterBy:
           event.name === "operation.before_call"
-            ? { operation: event.subject.name }
-            : { kind: event.subject.kind },
+            ? { operation: event.subject.name, ...owners }
+            : { kind: event.subject.kind, ...owners },
         ...about
       }
     );

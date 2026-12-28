@@ -198,7 +198,7 @@ describe("Data Store row rights for people", () => {
     expect(denied.json()).toMatchObject({ error: { details: { action: "data_store.insert" } } });
   });
 
-  it("uses the conversation workspace for an agent's policy, approval and run on another workspace's store (AVAIL-1b)", async () => {
+  it("keeps the conversation workspace when the store owner's policy requires approval (AVAIL-1b)", async () => {
     const world = await start(true, "allow", {
       enabled: true,
       defaultUserId: "user-1",
@@ -260,8 +260,8 @@ describe("Data Store row rights for people", () => {
         policy: {
           ...base.policy,
           centralSettings: () => [
-            { operation, value: "deny", workspaceId: owner },
-            { operation, value: "approval", workspaceId: caller }
+            { operation, value: "approval", workspaceId: owner },
+            { operation, value: "allow", workspaceId: caller }
           ]
         }
       },
@@ -299,7 +299,7 @@ describe("Data Store row rights for people", () => {
     );
     expect(request).toMatchObject({
       status: "pending",
-      payload: { workspaceId: caller, operation }
+      payload: { workspaceId: caller, operation, heldBy: "central_setting" }
     });
     // Generic operation approvals still require the instance-wide right; neither workspace
     // membership nor a right scoped to the owner or the Conversation is enough.

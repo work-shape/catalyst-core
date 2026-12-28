@@ -7,7 +7,8 @@ import {
   type ConversationId,
   type OperationBeforeEvent,
   type PolicyValue,
-  type ToolExecutionContext
+  type ToolExecutionContext,
+  type TouchedResource
 } from "@work-shape/catalyst-core";
 import { defineTool, toolSuccess, type AnyToolDefinition } from "@work-shape/catalyst-tool-sdk";
 import { failed } from "./workspace-tool-results";
@@ -83,6 +84,8 @@ export interface AppSaveCalls {
    * was set; nothing where no setting names them.
    */
   appSavePolicyFloor(conversationId: ConversationId): Promise<PolicyValue | undefined>;
+  /** The App a later save writes, whose owner may tighten it. A first save creates one here. */
+  appSaveTouches(conversationId: ConversationId): Promise<TouchedResource | undefined>;
   /**
    * After `workspace.open` of the folder `app.edit` loaded for the App the conversation is
    * about: writes the revision just opened as the App's next draft revision, as `app.save`
@@ -180,6 +183,7 @@ export function createAppSaveTool(calls: AppSaveCalls): AnyToolDefinition {
     permission: { mode: "allow" },
     // A setting on the operations this projects holds for the agent's call too.
     policyFloor: ({ conversationId }) => calls.appSavePolicyFloor(conversationId),
+    touches: (_input, { conversationId }) => calls.appSaveTouches(conversationId),
     // The guardrails on asset writes answer the App as they answer a person's save. Held for
     // an approval, the call keeps the Page revision they read and writes that one.
     beforeEvents: (input, { conversationId }) => {

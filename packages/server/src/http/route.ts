@@ -55,6 +55,7 @@ import {
   type OperationScope,
   type OperationUpload,
   type PolicyTarget,
+  type TouchedResource,
   type PolicyValue,
   type StorePage,
   type RuntimeCallContext
@@ -166,6 +167,7 @@ type OperationBindingOf<Op extends Operation, Sent> = Omit<
   AssembledOperationBinding,
   | "resource"
   | "policyTargets"
+  | "touches"
   | "beforeEvents"
   | "approval"
   | "policyFloorOf"
@@ -185,6 +187,9 @@ type OperationBindingOf<Op extends Operation, Sent> = Omit<
     policyTargets?(
       input: OperationInput<Op>
     ): readonly PolicyTarget[] | Promise<readonly PolicyTarget[]>;
+    touches?(
+      input: OperationInput<Op>
+    ): TouchedResource | undefined | Promise<TouchedResource | undefined>;
     approval?(
       input: OperationInput<Op>,
       actor?: AuthenticatedIdentity
