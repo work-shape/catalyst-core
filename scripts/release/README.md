@@ -52,8 +52,8 @@ Candidates use `next`; an older final uses `release-X.Y`; a current final uses `
 to agree. npm no longer lets a token that bypasses two-factor sign-in change that setting. To make a
 private package readable, an owner of the npm organisation first runs `npm access set status=public
 <name>`, and the change of its group is merged before the next release. The release job runs
-`release:publish --group restricted --verify` before it publishes anything and stops when a package
-is not what its group says. Afterwards it waits until everyone can read the new versions.
+`release:publish --group restricted --verify` before it publishes anything and stops when the
+release token cannot read a private package or a package is not what its group says. Afterwards it waits until everyone can read the new versions.
 
 Do not tag or rerun a release from a commit older than `READABLE_PACKAGE_DIRS` once those packages
 are public: its scripts publish them as restricted, and the error they print asks to make them

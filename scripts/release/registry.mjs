@@ -126,22 +126,23 @@ export async function verifyRestricted(packages) {
 }
 
 /**
- * Before a release: anyone can read each package, or its name is new. npm answers 404 for a name
- * that does not exist, for one it hides and to a token that no longer works. So a 404 to the
- * release token only counts once that token has read `hiddenName`, a package known to be private.
+ * Before a release: the release token works, and anyone can read each package or its name is new.
+ * npm answers 404 for a name that does not exist, for one it hides and to a token that no longer
+ * works. So the token first has to read `hiddenName`, a package known to be private. That does not
+ * prove that it may publish.
  */
 export async function verifyReadable(packages, hiddenName) {
   const token = process.env.NODE_AUTH_TOKEN;
-  let tokenWorks = false;
+  if (!token) throw new Error("NODE_AUTH_TOKEN is not set");
+  // fetch would print an invalid header value, and with it the token.
+  if (/\s/u.test(token)) throw new Error("NODE_AUTH_TOKEN contains whitespace");
+  const access = await registryStatus(hiddenName, token);
+  if (access !== 200)
+    throw new Error(`The release token cannot read ${hiddenName}: registry returned ${access}`);
   for (const { name } of packages) {
     const status = await registryStatus(name);
     if (status === 200) continue;
     if (status !== 404) throw new Error(`${name}: anonymous registry returned ${status}`);
-    if (!token)
-      throw new Error(`${name}: not readable without a login; set NODE_AUTH_TOKEN to tell why`);
-    tokenWorks ||= (await registryStatus(hiddenName, token)) === 200;
-    if (!tokenWorks)
-      throw new Error(`${name}: not readable, and the release token cannot read ${hiddenName}`);
     const known = await registryStatus(name, token);
     if (known === 404) continue;
     throw new Error(

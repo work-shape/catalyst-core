@@ -458,15 +458,24 @@ test("privacy verification is anonymous and refuses a public name", async () => 
   }
 });
 
-/** Runs `run` with the registry answering 404 or 200 per name, apart for a signed-in reader. */
-async function withRegistry(t, { anonymous = [], signedIn = [], token = "fixture-token" }, run) {
+/**
+ * Runs `run` with the registry answering 200 for the names given and 404 or `otherwise` for the
+ * rest, apart for a signed-in reader.
+ */
+async function withRegistry(
+  t,
+  { anonymous = [], signedIn = [], token = "fixture-token", otherwise = {} },
+  run
+) {
   const before = process.env.NODE_AUTH_TOKEN;
   if (token) process.env.NODE_AUTH_TOKEN = token;
   else delete process.env.NODE_AUTH_TOKEN;
   const fetch = t.mock.method(globalThis, "fetch", async (url, { headers }) => {
     const name = decodeURIComponent(new URL(url).pathname.slice(1)).split("/catalyst-")[1];
     return new Response(null, {
-      status: (headers ? signedIn : anonymous).includes(name) ? 200 : 404
+      status: (headers ? signedIn : anonymous).includes(name)
+        ? 200
+        : (otherwise[`${headers ? "signedIn" : "anonymous"} ${name}`] ?? 404)
     });
   });
   try {
@@ -483,13 +492,27 @@ test("a release starts only when npm shows each package to whom its group says",
   const verify = () => publish(["--root", root, "--group", "restricted", "--verify"]);
   const refuses = (registry, message) =>
     withRegistry(t, registry, () => assert.rejects(verify(), message));
-  await withRegistry(t, { anonymous: ["core"], token: "" }, verify);
+  await withRegistry(t, { anonymous: ["core"], signedIn: ["docs"] }, verify);
   await withRegistry(t, { signedIn: ["docs"] }, verify); // `core` was never published.
   await refuses({ anonymous: ["core", "docs"] }, /docs: anonymous registry returned 200/u);
   await refuses({ signedIn: ["core", "docs"] }, /core: still private on npm/u);
-  await refuses({ token: "" }, /core: not readable without a login/u);
+  // The token is checked even when every package is readable without one.
+  await refuses({ anonymous: ["core"], token: "" }, /NODE_AUTH_TOKEN is not set/u);
+  await refuses({ anonymous: ["core"], token: "fixture\ntoken" }, (error) => {
+    assert.match(error.message, /contains whitespace/u);
+    assert.doesNotMatch(String(error.stack), /fixture\s*token/u);
+    return true;
+  });
   // npm answers 404, not 401, to a token that expired.
-  await refuses({}, /release token cannot read @work-shape\/catalyst-docs/u);
+  await refuses({ anonymous: ["core"] }, /cannot read @work-shape\/catalyst-docs.*returned 404/u);
+  await refuses(
+    { signedIn: ["docs"], otherwise: { "anonymous core": 503 } },
+    /core: anonymous registry returned 503/u
+  );
+  await refuses(
+    { signedIn: ["docs"], otherwise: { "signedIn core": 401 } },
+    /core: registry returned 401 to the release token/u
+  );
 });
 test("the release publishes each package with the access of its group and waits for everyone", () => {
   const root = fixture();
