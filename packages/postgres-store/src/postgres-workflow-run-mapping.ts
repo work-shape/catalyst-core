@@ -15,12 +15,13 @@ type StepRunRow = typeof workflowStepRuns.$inferSelect;
 
 // A run and a step run without the values they carry: the engine reads those one at a time.
 // The definition a run keeps is among them: it is as large as a file may be, and a step
-// reads it once.
+// reads it once. The sources of its data are read by the start gate alone.
 const {
   input: _runInput,
   output: _runOutput,
   definition: _runDefinition,
   checkpoint: _checkpoint,
+  dataSources: _dataSources,
   ...runColumns
 } = getTableColumns(workflowRuns);
 const {
@@ -63,7 +64,9 @@ function mapPreview(text: string | null): { outputPreview?: WorkflowOutputPrevie
   };
 }
 
-function mapRun(row: Omit<RunRow, "input" | "output" | "definition" | "checkpoint">): WorkflowRun {
+function mapRun(
+  row: Omit<RunRow, "input" | "output" | "definition" | "checkpoint" | "dataSources">
+): WorkflowRun {
   return {
     id: row.id,
     clientInstanceId: row.clientInstanceId,

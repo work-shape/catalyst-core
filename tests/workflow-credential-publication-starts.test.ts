@@ -546,6 +546,12 @@ describe("a continuation of a child a credential published", () => {
     expect(parts.map((part) => part.status)).toEqual(["continued", "failed"]);
     expect(parts.at(-1)?.error).toMatchObject({ code: "reach_person_only" });
     expect(parts.at(-1)?.error?.message).toContain("the Workflow that starts it");
+    // The refused history keeps where its data may come from, as the one before it.
+    const [before, refused] = await Promise.all(
+      parts.map(({ id }) => t.stores.workflowRuns.readRunDataSources({ clientInstanceId, id }))
+    );
+    expect(before).toContainEqual({ kind: "operation", name: "connection.crm.echo", open: true });
+    expect(refused).toEqual(before);
   });
 });
 
@@ -948,5 +954,740 @@ describe("a run an operation step started, after its start call is gone", () => 
     expect(
       await t.stores.workflowRuns.listRuns({ clientInstanceId, workflow: "keep-clients" })
     ).toEqual([]);
+  }, 60_000);
+});
+
+describe("a re-run of a Workflow a credential published", () => {
+  /** What a key publishes: a person starts it too, and it keeps its input. */
+  const keeper = {
+    ...KEEPER,
+    steps: KEEPER.steps.map((step) =>
+      step.id === "start" ? { ...step, triggers: [{ kind: "manual" }] } : step
+    )
+  };
+  const CLIENTS_INPUT = { clients: [{ id: "client-1" }] };
+
+  const start = async (t: WorkflowFixture, workflow: string, input: JsonValue) => {
+    const started = await t.call(t.root.id, "workflows.start", {
+      params: { workflow },
+      payload: { input }
+    });
+    ok(started);
+    const run = await t.finish(runSchema.parse(started.json()).id);
+    expect(run.status, JSON.stringify(run.error)).toBe("done");
+    return run.id;
+  };
+
+  const rerun = (t: WorkflowFixture, runId: string) =>
+    t.call(t.root.id, "workflows.rerun", { params: { runId }, payload: { fromStep: "result" } });
+
+  const expectRerunRefused = (response: { statusCode: number; body: string; json(): unknown }) => {
+    expect(response.statusCode, response.body).toBe(409);
+    expect(errorSchema.parse(response.json()).error.details).toEqual({
+      reason: "reach_person_only",
+      workflow: "keep-clients"
+    });
+    expect(response.body).toContain("so it is not re-run");
+    expect(response.body).not.toContain("crm");
+    expect(response.body).not.toContain("hr");
+  };
+
+  it("asks the run that started the original, as the original's start did", async () => {
+    const { t, key } = await ready();
+    await expose(t, "crm", true);
+    await published(t, keeper, key);
+    const base = reader("read-then-start", "crm", [{ kind: "manual" }]);
+    await published(t, {
+      ...base,
+      steps: [
+        ...z.array(z.json()).parse(base.steps).slice(0, 2),
+        {
+          id: "go",
+          name: "Start keep-clients",
+          type: "operation",
+          operation: "workflow.keep-clients.start",
+          input: { clients: ref("clients", "clients") }
+        },
+        { id: "result", name: "Result", type: "output", input: {} }
+      ]
+    });
+    await start(t, "read-then-start", {});
+    const [original] = await t.stores.workflowRuns.listRuns({
+      clientInstanceId,
+      workflow: "keep-clients"
+    });
+    if (!original) throw new Error("The operation step started no run");
+    expect((await t.finish(original.id)).status).toBe("done");
+    // The run that started it reads crm, open to outside clients: a person re-runs it.
+    const first = await rerun(t, original.id);
+    ok(first);
+    const again = await t.finish(runSchema.parse(first.json()).id);
+    expect(again.status, JSON.stringify(again.error)).toBe("done");
+
+    // crm's admin takes outside back: neither the original nor its re-run is re-run.
+    await expose(t, "crm", false);
+    expectRerunRefused(await rerun(t, original.id));
+    expectRerunRefused(await rerun(t, again.id));
+    // A person's own start hands on nothing but what the person gives.
+    await start(t, "keep-clients", CLIENTS_INPUT);
+
+    // A person publishes the revision: it is the person's now, and it is re-run.
+    await published(t, keeper);
+    ok(await rerun(t, original.id));
+  });
+
+  it("refuses the data of a run of an earlier revision that read a closed Connection", async () => {
+    const { t, key } = await ready();
+    await expose(t, "hr", false);
+    // A person's revision reads hr, kept from outside clients; the key's keeps only the input.
+    const { result, start: trigger } = Object.fromEntries(
+      keeper.steps.map((step) => [step.id, step])
+    );
+    await published(t, {
+      ...keeper,
+      steps: [
+        trigger,
+        ...z
+          .array(z.json())
+          .parse(reader("any", "hr", []).steps)
+          .slice(1, 2),
+        result
+      ]
+    });
+    const original = await start(t, "keep-clients", CLIENTS_INPUT);
+    await published(t, keeper, key);
+    expectRerunRefused(await rerun(t, original));
+    // A run of the key's own revision is re-run.
+    ok(await rerun(t, await start(t, "keep-clients", CLIENTS_INPUT)));
+  });
+});
+
+describe("earlier runs whose data a credential's revision takes over", () => {
+  const manual: JsonValue[] = [{ kind: "manual" }, { kind: "parent" }];
+  const withCrmAndHr = async (options?: Parameters<typeof ready>[0]) => {
+    const keyed = await ready(options);
+    await expose(keyed.t, "crm", true, true);
+    await expose(keyed.t, "hr", false);
+    return keyed;
+  };
+
+  /** Starts `child` under the run key `k1`, and returns its result. */
+  const taking = (id: string, child: string, input: JsonValue = {}) => ({
+    ...relay(id, child, manual),
+    steps: [
+      { id: "start", name: "Start", type: "trigger", triggers: manual },
+      {
+        id: "child",
+        name: "Take over",
+        type: "workflow",
+        workflow: child,
+        key: [{ value: "k1" }],
+        input
+      },
+      { id: "result", name: "Result", type: "output", input: { taken: ref("child", "") } }
+    ]
+  });
+
+  const start = async (
+    t: WorkflowFixture,
+    workflow: string,
+    body: Record<string, JsonValue> = {}
+  ) => {
+    const started = await t.call(t.root.id, "workflows.start", {
+      params: { workflow },
+      payload: { input: { clients: [] }, ...body }
+    });
+    ok(started);
+    return runSchema.parse(started.json()).id;
+  };
+  const finished = async (
+    t: WorkflowFixture,
+    workflow: string,
+    body?: Record<string, JsonValue>
+  ) => {
+    const run = await t.finish(await start(t, workflow, body));
+    expect(run.status, JSON.stringify(run.error)).toBe("done");
+    return run.id;
+  };
+  const expectLinkRefused = async (t: WorkflowFixture, runId: string, step = "child") => {
+    const run = await t.finish(runId);
+    expect(run.status).toBe("failed");
+    const child = (await stepRunsOf(t, runId)).find((found) => found.stepId === step);
+    expect(child?.error?.code).toBe("reach_person_only");
+    expect(JSON.stringify(run)).not.toContain("hr");
+  };
+
+  it("refuses a re-run of a run whose child read a closed Connection on an earlier revision", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, reader("read-clients", "hr", [{ kind: "parent" }]));
+    const parent = relay("copy-clients", "read-clients", [{ kind: "manual" }]);
+    await published(t, parent);
+    const original = await finished(t, "copy-clients");
+    // The child reads crm now, so a key publishes the parent, and its fresh starts run.
+    await published(t, reader("read-clients", "crm", [{ kind: "parent" }]));
+    await published(t, parent, key);
+    const rerun = (runId: string) =>
+      t.call(t.root.id, "workflows.rerun", { params: { runId }, payload: { fromStep: "result" } });
+    const refused = await rerun(original);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(errorSchema.parse(refused.json()).error.details).toEqual({
+      reason: "reach_person_only",
+      workflow: "copy-clients"
+    });
+    ok(await rerun(await finished(t, "copy-clients")));
+  });
+
+  it("refuses a keyed step the result of a run that read a closed Connection on an earlier revision", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, reader("read-clients", "hr", manual));
+    await finished(t, "read-clients", { key: "k1" });
+    await published(t, reader("read-clients", "crm", manual));
+    const parent = taking("take-clients", "read-clients");
+    await published(t, parent, key);
+    await expectLinkRefused(t, await start(t, "take-clients"));
+
+    // Below a key's Workflow, a person's hands the result up to it: refused as well.
+    await published(t, parent);
+    await published(t, relay("take-above", "take-clients", [{ kind: "manual" }]), key);
+    await expectLinkRefused(t, await start(t, "take-above"));
+    // On its own the person's takes the result, as before.
+    await finished(t, "take-clients");
+  });
+
+  it("refuses a keyed step the result of a run that a closed run handed its data, and takes an open one", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, KEEPER);
+    const hands = (connection: string) => {
+      const base = reader("hand-clients", connection, [{ kind: "manual" }], "keep-clients");
+      return {
+        ...base,
+        steps: z
+          .array(z.record(z.string(), z.json()))
+          .parse(base.steps)
+          .map((step) => (step.id === "child" ? { ...step, key: [{ value: connection }] } : step))
+      };
+    };
+    await published(t, hands("hr"));
+    await finished(t, "hand-clients");
+    await published(t, hands("crm"));
+    await finished(t, "hand-clients");
+    const take = (connection: string) => {
+      const base = taking("take-clients", "keep-clients");
+      return {
+        ...base,
+        steps: base.steps.map((step) =>
+          step.id === "child" ? { ...step, key: [{ value: connection }] } : step
+        )
+      };
+    };
+    await published(t, take("hr"), key);
+    await expectLinkRefused(t, await start(t, "take-clients"));
+    await published(t, take("crm"), key);
+    await finished(t, "take-clients");
+  });
+
+  it("refuses the start from a run that took over what an earlier run read from a closed Connection", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, KEEPER, key);
+    /** Takes the result over, then hands it on: to the key's Workflow, or to `next` before it. */
+    const handing = (id: string, next = "keep-clients") => {
+      const base = taking(id, "read-clients");
+      const [first, take, result] = base.steps;
+      return {
+        ...base,
+        steps: [
+          first,
+          take,
+          {
+            id: "hand",
+            name: "Hand on",
+            type: "workflow",
+            workflow: next,
+            input: { clients: ref("child", "") }
+          },
+          result
+        ]
+      };
+    };
+    await published(t, reader("read-clients", "hr", manual));
+    await finished(t, "read-clients", { key: "k1" });
+    // It reads crm now, so what the person's Workflow reaches is open: only the earlier run is not.
+    await published(t, reader("read-clients", "crm", manual));
+    await published(t, handing("hand-clients"));
+    await expectLinkRefused(t, await start(t, "hand-clients"), "hand");
+
+    // Through a Workflow between, which holds nothing of its own: refused below it.
+    await published(t, relay("pass-clients", "keep-clients"));
+    await published(t, handing("hand-below", "pass-clients"));
+    const above = await t.finish(await start(t, "hand-below"));
+    expect(above.status).toBe("failed");
+    const kept = await t.stores.workflowRuns.listRuns({
+      clientInstanceId,
+      workflow: "keep-clients"
+    });
+    expect(kept).toEqual([]);
+
+    // A person's revision takes it as before.
+    await published(t, KEEPER);
+    await finished(t, "hand-clients");
+    await finished(t, "hand-below");
+  });
+
+  it("starts from a run that took over what an earlier run read from an open Connection", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, KEEPER, key);
+    await published(t, reader("read-clients", "crm", manual));
+    await finished(t, "read-clients", { key: "k1" });
+    const base = taking("hand-clients", "read-clients");
+    await published(t, {
+      ...base,
+      steps: [
+        ...base.steps.slice(0, 2),
+        {
+          id: "hand",
+          name: "Hand on",
+          type: "workflow",
+          workflow: "keep-clients",
+          input: { clients: ref("child", "") }
+        },
+        ...base.steps.slice(2)
+      ]
+    });
+    await finished(t, "hand-clients");
+  });
+
+  /**
+   * Takes what the run under `k1` read, then hands it to the Workflow `next`: by a keyed step, or
+   * by an operation step, whose run a person can re-run.
+   */
+  const passing = (next: string, operation = false) => {
+    const base = taking("pass-clients", "read-clients");
+    const input = { clients: ref("child", "") };
+    return {
+      ...base,
+      steps: [
+        ...base.steps.slice(0, 2),
+        operation
+          ? {
+              id: "hand",
+              name: "Hand on",
+              type: "operation",
+              operation: `workflow.${next}.start`,
+              input
+            }
+          : {
+              id: "hand",
+              name: "Hand on",
+              type: "workflow",
+              workflow: next,
+              key: [{ value: "k1" }],
+              input
+            },
+        ...base.steps.slice(2)
+      ]
+    };
+  };
+  /** A run of `read-clients` under `k1` that read `connection`; the Workflow reads crm after. */
+  const readEarlier = async (t: WorkflowFixture, connection: string) => {
+    await published(t, reader("read-clients", connection, manual));
+    await finished(t, "read-clients", { key: "k1" });
+    await published(t, reader("read-clients", "crm", manual));
+  };
+
+  it.each([
+    ["refuses", "hr"],
+    ["takes", "crm"]
+  ])("%s the result of a run whose starter took over what %s answered", async (_, connection) => {
+    const { t, key } = await withCrmAndHr();
+    await readEarlier(t, connection);
+    await published(t, KEEPER);
+    await published(t, passing("keep-clients"));
+    await finished(t, "pass-clients");
+    // Neither the linked run nor the one that started it reads a closed Connection itself.
+    await published(t, taking("take-clients", "keep-clients"), key);
+    if (connection === "crm") await finished(t, "take-clients");
+    else await expectLinkRefused(t, await start(t, "take-clients"));
+  });
+
+  it.each([
+    ["refuses", "hr"],
+    ["starts", "crm"]
+  ])("%s a re-run of a run whose starter took over what %s answered", async (_, connection) => {
+    const { t, key } = await withCrmAndHr();
+    await readEarlier(t, connection);
+    const keeper = {
+      ...KEEPER,
+      steps: KEEPER.steps.map((step) =>
+        step.id === "start" ? { ...step, triggers: manual } : step
+      )
+    };
+    await published(t, keeper);
+    await published(t, passing("keep-clients", true));
+    await finished(t, "pass-clients");
+    const [original] = await t.stores.workflowRuns.listRuns({
+      clientInstanceId,
+      workflow: "keep-clients"
+    });
+    if (!original) throw new Error("The operation step started no run");
+    expect((await t.finish(original.id)).status).toBe("done");
+    await published(t, keeper, key);
+    const rerun = await t.call(t.root.id, "workflows.rerun", {
+      params: { runId: original.id },
+      payload: { fromStep: "result" }
+    });
+    if (connection === "crm") return ok(rerun);
+    expect(rerun.statusCode, rerun.body).toBe(409);
+    expect(errorSchema.parse(rerun.json()).error.details).toEqual({
+      reason: "reach_person_only",
+      workflow: "keep-clients"
+    });
+  });
+
+  it.each([
+    ["refuses", "hr"],
+    ["starts", "crm"]
+  ])("%s a test with a pinned output that came from %s", async (_, connection) => {
+    const { t, key } = await withCrmAndHr();
+    await readEarlier(t, connection);
+    const workflow = "take-clients";
+    await published(t, taking(workflow, "read-clients"));
+    const runId = await finished(t, workflow);
+    await published(t, { ...taking(workflow, "read-clients"), name: "Take clients" }, key);
+    const test = () =>
+      t.call(t.root.id, "workflows.test", {
+        params: { workflow },
+        payload: { input: { clients: [] } }
+      });
+    ok(await test());
+    ok(
+      await t.call(t.root.id, "workflows.pin_step", {
+        params: { workflow, step: "child" },
+        payload: { runId }
+      })
+    );
+    const pinned = await test();
+    if (connection === "crm") return ok(pinned);
+    expect(pinned.statusCode, pinned.body).toBe(409);
+    expect(errorSchema.parse(pinned.json()).error.details).toEqual({
+      reason: "reach_person_only",
+      workflow
+    });
+    expect(pinned.body).toContain("a pinned step output");
+  });
+
+  it("refuses the result of a linked run that took over closed data after the link", async () => {
+    const { t, key } = await withCrmAndHr();
+    t.state.centralSettings = [{ operation: "connection.crm.write", value: "allow" }];
+    await readEarlier(t, "hr");
+    const base = taking("pass-clients", "read-clients");
+    await published(t, {
+      ...base,
+      steps: [
+        base.steps[0],
+        {
+          id: "send",
+          name: "Write",
+          type: "operation",
+          operation: "connection.crm.write",
+          input: { client: { value: "client-1" } }
+        },
+        ...base.steps.slice(1)
+      ]
+    });
+    await published(t, taking("take-clients", "pass-clients"), key);
+    const hanging: (() => void)[] = [];
+    const held = holdingFirst(t, "write", hanging);
+    await start(t, "pass-clients", { key: "k1" });
+    const worker = await reach(t, held.inCall);
+    // The run that holds the key took nothing over yet: the step links to it.
+    const taker = await start(t, "take-clients");
+    const step = async () =>
+      (await stepRunsOf(t, taker)).find((found) => found.stepId === "child")?.status;
+    for (let pass = 0; pass < 50 && (await step()) !== "waiting"; pass++) await worker.runDue();
+    expect(await step()).toBe("waiting");
+    held.letGo();
+    await expectLinkRefused(t, taker);
+    await worker.stop();
+  });
+
+  it.each([
+    ["opened", null],
+    ["settled", "[]"]
+  ])("asks the runs around a run an earlier release %s", async (_, kept) => {
+    const { t, key } = await withCrmAndHr();
+    await readEarlier(t, "hr");
+    await published(t, KEEPER, key);
+    const forget = () =>
+      withTestSql((sql) =>
+        sql`update workflow_runs set data_sources = ${kept}::text::jsonb`.execute()
+      );
+    await forget();
+    await published(t, passing("keep-clients"));
+    await expectLinkRefused(t, await start(t, "pass-clients"), "hand");
+    await published(t, KEEPER);
+    await finished(t, "pass-clients");
+    // What the run between took over is found by its steps.
+    await forget();
+    await published(t, relay("pass-on", "keep-clients", [{ kind: "manual" }]));
+    await finished(t, "pass-on");
+    await published(t, KEEPER, key);
+    await expectLinkRefused(t, await start(t, "pass-clients"), "hand");
+  });
+
+  it.each([
+    ["takes", "open", true],
+    ["refuses", "closed", false]
+  ])("%s what an operation that is gone read, %s when it was called", async (verb, _, outside) => {
+    const { t, key } = await withCrmAndHr();
+    await expose(t, "erp", outside);
+    await readEarlier(t, "erp");
+    await published(t, KEEPER);
+    await published(t, passing("keep-clients"));
+    await finished(t, "pass-clients");
+    await t.seed("erp", {
+      displayName: "erp",
+      operations: [operationOf("other", { exposure: ["workflow"] })]
+    });
+    await published(t, taking("take-clients", "keep-clients"), key);
+    if (verb === "takes") await finished(t, "take-clients");
+    else await expectLinkRefused(t, await start(t, "take-clients"));
+  });
+
+  it("keeps each operation once, however many runs and revisions the data came through", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, KEEPER, key);
+    const read = z.array(z.json()).parse(reader("any", "crm", []).steps)[1] ?? null;
+    /** Reads crm, takes what the run under `last` keeps and hands it to one under `next`. */
+    const feed = (last: string, next: string) => {
+      const { steps, ...base } = taking("feed", "keep-clients");
+      const [first, child, result] = steps;
+      const hand = { ...child, id: "hand", input: { clients: ref("child", "") } };
+      return {
+        ...base,
+        name: `Feed after ${last}`,
+        steps: [
+          first,
+          read,
+          { ...child, key: [{ value: last }], input: { clients: { value: [] } } },
+          { ...hand, key: [{ value: next }] },
+          result
+        ]
+      };
+    };
+    for (let count = 0; count < 4; count++) {
+      await published(t, feed(`k${count}`, `k${count + 1}`), key);
+      await finished(t, "feed");
+    }
+    const kept = await t.stores.workflowRuns.listRuns({
+      clientInstanceId,
+      workflow: "keep-clients"
+    });
+    expect(kept).toHaveLength(5);
+    for (const { id } of kept)
+      expect(await t.stores.workflowRuns.readRunDataSources({ clientInstanceId, id })).toEqual([
+        { kind: "operation", name: "connection.crm.echo", open: true }
+      ]);
+  });
+
+  it("re-runs a test of a key's draft that reads closed data", async () => {
+    const { t, key } = await withCrmAndHr();
+    await published(t, reader("read-clients", "crm", manual), key);
+    await expose(t, "crm", false);
+    const tested = await t.call(t.root.id, "workflows.test", {
+      params: { workflow: "read-clients" },
+      payload: { input: {} }
+    });
+    ok(tested);
+    const test = await t.finish(runSchema.parse(tested.json()).id);
+    expect(test.status, JSON.stringify(test.error)).toBe("done");
+    ok(
+      await t.call(t.root.id, "workflows.rerun", {
+        params: { runId: test.id },
+        payload: { fromStep: "result" }
+      })
+    );
+  });
+
+  it("refuses the result of a child a person publishes to read closed data meanwhile", async () => {
+    const { t, key } = await withCrmAndHr();
+    t.state.centralSettings = [{ operation: "connection.crm.write", value: "allow" }];
+    await published(t, reader("read-clients", "crm", manual));
+    const base = relay("copy-clients", "read-clients", [{ kind: "manual" }]);
+    const [first, ...rest] = z.array(z.json()).parse(base.steps);
+    const send = {
+      id: "send",
+      name: "Write",
+      type: "operation",
+      operation: "connection.crm.write",
+      input: { client: { value: "client-1" } }
+    };
+    await published(t, { ...base, steps: [first, send, ...rest] }, key);
+    const held = holdingFirst(t, "write", []);
+    const runId = await start(t, "copy-clients");
+    const worker = await reach(t, held.inCall);
+    // The key's run started while the child read crm, open to outside clients.
+    await published(t, reader("read-clients", "hr", manual));
+    held.letGo();
+    await expectLinkRefused(t, runId);
+    await worker.stop();
+  });
+
+  it("finds every run whose data a run may hold, and none of another instance", async () => {
+    const { t } = await withCrmAndHr();
+    await published(t, KEEPER);
+    await published(t, relay("copy-clients", "keep-clients", [{ kind: "manual" }]));
+    const [holder, linked, before, rerun, elsewhere] = [
+      await finished(t, "copy-clients"),
+      await finished(t, "copy-clients"),
+      await finished(t, "copy-clients"),
+      await finished(t, "copy-clients"),
+      await finished(t, "copy-clients")
+    ];
+    await withTestSql(async (sql) => {
+      // A starter of its own each, since runs of one revision and starter are answered as one.
+      for (const id of [linked, before, rerun, elsewhere])
+        await sql`update workflow_runs set starter_run_id = ${id} where id = ${id}`;
+      const link = (from: string, to: string) => sql`
+        update workflow_step_runs set linked_run_id = ${to}
+        where run_id = ${from} and step_id = 'result'`;
+      await link(holder, linked);
+      await sql`
+        update workflow_runs
+        set continuation = ${sql.json({ rootRunId: before, previousRunId: before, number: 2 })}
+        where id = ${linked}`;
+      await sql`
+        update workflow_runs
+        set rerun_of = ${sql.json({ runId: rerun, fromStep: "result", reusedSteps: [] })}
+        where id = ${before}`;
+      // A cycle, and a run that is not of this instance.
+      await link(rerun, holder);
+      await link(before, elsewhere);
+      await sql`delete from workflow_runs where parent_run_id = ${elsewhere}`;
+      await sql`delete from workflow_step_runs where run_id = ${elsewhere}`;
+      await sql`update workflow_runs set client_instance_id = 'another' where id = ${elsewhere}`;
+    });
+
+    const all = await t.stores.workflowRuns.listRuns({
+      clientInstanceId,
+      workflow: "copy-clients"
+    });
+    const root = all.find((run) => run.id === holder);
+    if (!root) throw new Error("The run is not listed");
+    const held = await t.stores.workflowRuns.listHeldRuns({ clientInstanceId, id: root.id });
+    const own = held.filter((run) => run.workflow === "copy-clients");
+    expect(own.map((run) => run.starterRunId ?? "none").sort()).toEqual(
+      ["none", linked, before, rerun].sort()
+    );
+    // The child of each, started by a parent that is held too.
+    expect(held.filter((run) => run.workflow === "keep-clients")).toEqual([
+      expect.objectContaining({ trigger: "parent" })
+    ]);
+    expect(held.every((run) => run.parentRunId === undefined)).toBe(true);
+  });
+
+  it("answers one starter of linked runs for all of its revision, and each that was started itself", async () => {
+    const { t } = await withCrmAndHr();
+    await published(t, KEEPER);
+    await published(t, reader("feed", "hr", [{ kind: "manual" }], "keep-clients"));
+    const closed = await finished(t, "feed");
+    await published(t, reader("feed", "crm", [{ kind: "manual" }], "keep-clients"));
+    const feeds = [
+      await finished(t, "feed"),
+      await finished(t, "feed"),
+      await finished(t, "feed"),
+      await finished(t, "feed")
+    ];
+    const [holder, same, alike, started] = feeds;
+    if (!holder || !same || !alike || !started) throw new Error("A run is missing");
+    await withTestSql(async (sql) => {
+      // As a schedule starts them: no call. The last was started by another run.
+      await sql`update workflow_runs set operation_run_id = null where workflow = 'feed'`;
+      await sql`update workflow_runs set starter_run_id = ${same} where id = ${started}`;
+      const steps = ["start", "clients", "child", "result"];
+      for (const [index, parent] of [closed, same, alike, started].entries())
+        await sql`
+          update workflow_step_runs
+          set linked_run_id = (select id from workflow_runs where parent_run_id = ${parent})
+          where run_id = ${holder} and step_id = ${steps[index] ?? ""}`;
+    });
+    const all = await t.stores.workflowRuns.listRuns({ clientInstanceId, workflow: "feed" });
+    const root = all.find((run) => run.id === holder);
+    if (!root) throw new Error("The run is not listed");
+    const held = await t.stores.workflowRuns.listHeldRuns({ clientInstanceId, id: root.id });
+    const starters = held.flatMap((run) => run.parentRunId ?? []).sort();
+    expect(starters).toEqual([closed, started, [same, alike].sort()[0]].sort());
+  });
+
+  it("fails the next history on a key's revision after one that read a closed Connection", async () => {
+    const { t, key } = await withCrmAndHr({ datasetObjects: new MemoryObjectStorage() });
+    t.state.centralSettings = [{ operation: "connection.crm.write", value: "allow" }];
+    /** Writes its input, five step runs a history; the person's reads hr before that. */
+    const looping = (reads?: string) => ({
+      id: "keep-going",
+      name: "Keep going",
+      runAs: "workflow-runner",
+      limits: { stepRuns: 6 },
+      inputs: {
+        type: "object",
+        properties: { items: { type: "array" }, offset: { type: "integer" } },
+        required: ["items"]
+      },
+      outputs: { type: "object" },
+      steps: [
+        { id: "start", name: "Start", type: "trigger", triggers: [{ kind: "manual" }] },
+        ...(reads === undefined
+          ? []
+          : [
+              {
+                id: "clients",
+                name: "Read the clients",
+                type: "operation",
+                operation: `connection.${reads}.echo`,
+                input: { text: { value: "clients" } }
+              }
+            ]),
+        {
+          id: "each",
+          name: "For each",
+          type: "loop",
+          items: { step: "start", path: "input.items" },
+          continueAsNew: { position: "offset" },
+          onItemFailure: "continue",
+          steps: [
+            {
+              id: "send",
+              name: "Write",
+              type: "operation",
+              operation: "connection.crm.write",
+              input: { client: ref("each", "id") }
+            }
+          ]
+        },
+        { id: "result", name: "Result", type: "output", input: {} }
+      ]
+    });
+    const items = Array.from({ length: 8 }, (_, index) => ({ id: `item-${index}` }));
+    const histories = async () =>
+      (await t.stores.workflowRuns.listRuns({ clientInstanceId, workflow: "keep-going" })).sort(
+        (a, b) => (a.continuation?.number ?? 1) - (b.continuation?.number ?? 1)
+      );
+    const hanging: (() => void)[] = [];
+    await published(t, looping("hr"));
+    const held = holdingFirst(t, "write", hanging);
+    await start(t, "keep-going", { input: { items } });
+    const worker = await reach(t, held.inCall);
+    // A key publishes a revision that reads nothing closed while the first history runs.
+    await published(t, looping(), key);
+    held.letGo();
+    for (let pass = 0; pass < 300; pass++) {
+      if ((await histories()).some((run) => run.status === "failed" || run.status === "done"))
+        break;
+      await worker.runDue();
+    }
+    await worker.stop();
+    const parts = await histories();
+    expect(parts.map((part) => part.status)).toEqual(["continued", "failed"]);
+    expect(parts.at(-1)?.error).toMatchObject({ code: "reach_person_only" });
+    expect(parts.at(-1)?.error?.message).toContain("an earlier run whose data it takes over");
   }, 60_000);
 });

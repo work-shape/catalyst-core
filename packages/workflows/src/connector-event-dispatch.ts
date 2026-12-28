@@ -145,7 +145,7 @@ export function createConnectorEventDispatch(options: {
           prepared = await options.prepareStart(
             revision,
             jsonObjectSchema.parse(subject.payload),
-            { kind: "schedule" },
+            { kind: "schedule", event: true },
             stores
           );
         } catch (error) {

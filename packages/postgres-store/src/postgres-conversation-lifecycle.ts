@@ -6,9 +6,10 @@ import {
   type CollaborationWorkspaceId,
   type Conversation
 } from "@work-shape/catalyst-core";
-import { and, asc, eq, isNotNull, ne, notExists, or } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, notExists, or, sql } from "drizzle-orm";
 import { type PostgresConnection, type PostgresTransaction } from "./postgres-database";
 import { conversationFields } from "./postgres-conversation-fields";
+import { onlyKeys } from "./postgres-pruned-run";
 import { mapConversation } from "./rows";
 import {
   conversations,
@@ -216,8 +217,9 @@ export async function markLockedConversationTreeDeleted(
 
 /**
  * Deletes the Conversation's messages, structured data and preview reports and marks its attachments and the
- * Conversation itself deleted. The caller holds the row lock. Files, artifacts, preview state
- * and the execution workspace stay for the cleanup that follows.
+ * Conversation itself deleted, without the title and the file names, which may name a person.
+ * The caller holds the row lock. Files, artifacts, preview state and the execution workspace
+ * stay for the cleanup that follows.
  */
 async function markLockedConversationDeleted(
   tx: PostgresTransaction,
@@ -241,6 +243,21 @@ async function markLockedConversationDeleted(
         eq(conversationAttachments.clientInstanceId, input.clientInstanceId),
         eq(conversationAttachments.conversationId, input.conversationId),
         ne(conversationAttachments.status, "deleted")
+      )
+    );
+  // Those a person removed before included: nothing restores one of a deleted Conversation.
+  await tx
+    .update(conversationAttachments)
+    .set({
+      filename: sql`${conversationAttachments.id}`,
+      processingMetadata: {},
+      warnings: [],
+      error: onlyKeys(conversationAttachments.error, ["code"])
+    })
+    .where(
+      and(
+        eq(conversationAttachments.clientInstanceId, input.clientInstanceId),
+        eq(conversationAttachments.conversationId, input.conversationId)
       )
     );
   await tx
@@ -303,6 +320,8 @@ async function markLockedConversationDeleted(
     .update(conversations)
     .set({
       status: input.status,
+      title: "",
+      titleGivenAt: null,
       recordRef: null,
       deletedAt,
       updatedAt: deletedAt

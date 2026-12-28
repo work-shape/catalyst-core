@@ -36,6 +36,7 @@ import {
   type OperationRegistry,
   type PlatformStores,
   type ServicePrincipalRecord,
+  type WorkflowDataSource,
   type WorkflowRun,
   type WorkflowManifest,
   type WorkflowOutputPreview,
@@ -203,6 +204,7 @@ export async function memoryWorkflowEngine(
   };
   const place = (runId: string, stepId: string, container = "", iteration = 0) =>
     `${runId}:${container}:${iteration}:${stepId}`;
+  const dataSourcesOf = new Map<string, WorkflowDataSource[]>();
   function mustRun(id: string) {
     const run = runs.get(id);
     if (!run) throw new Error("Unknown run");
@@ -215,7 +217,7 @@ export async function memoryWorkflowEngine(
   }
   const workflowRuns = port<WorkflowRunsStore>(unusedWorkflowRunsStore, {
     async createRun(given) {
-      const { definition, input, checkpoint, ...record } = given;
+      const { definition, input, checkpoint, dataSources, ...record } = given;
       const run: WorkflowRun = {
         ...record,
         rootRunId: given.rootRunId ?? given.id,
@@ -228,10 +230,14 @@ export async function memoryWorkflowEngine(
       manifests.set(run.id, definition);
       inputs.set(run.id, input);
       checkpoints.set(run.id, checkpoint);
+      dataSourcesOf.set(run.id, dataSources);
       return clone(run);
     },
     async readRun(ref) {
       return clone(ref.id === sourceId ? source : runs.get(ref.id));
+    },
+    async readRunDataSources(ref) {
+      return clone(dataSourcesOf.get(ref.id));
     },
     async lockRun(ref) {
       return clone(runs.get(ref.id));

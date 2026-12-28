@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage:
-  catalyst-deploy deploy --host HOST --manifest FILE
+  catalyst-deploy deploy --host HOST --manifest FILE [--restore]
 
 Deploys the images of one release by digest. Fetch the manifest of a release with
 catalyst-deploy manifest fetch TAG FILE.
@@ -17,11 +17,15 @@ starts the workspace worker and runner.
 Options:
   --host HOST       VPS hostname or IP address.
   --manifest FILE   Release manifest to deploy.
+  --restore         Rebuild on an empty host: before the migrations, restore Postgres and the
+                    files from the continuous backup (host/continuous-backup.sh). Refuses a
+                    host that has a database.
 USAGE
 }
 
 host=""
 manifest=""
+restore=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -32,6 +36,10 @@ while [[ $# -gt 0 ]]; do
     --manifest)
       manifest="${2:-}"
       shift 2
+      ;;
+    --restore)
+      restore=1
+      shift
       ;;
     -h|--help)
       usage
@@ -117,8 +125,13 @@ render_host_file() {
 }
 render_host_file backup-postgres.sh backup-postgres.sh 0755
 render_host_file restore-postgres.sh restore-postgres.sh 0755
+render_host_file continuous-backup.sh continuous-backup.sh 0755
 for unit in service timer; do
   render_host_file "systemd/backup.$unit" "systemd/vivd-catalyst-$INSTANCE-backup.$unit" 0644
+  render_host_file "systemd/continuous-backup.$unit" \
+    "systemd/vivd-catalyst-$INSTANCE-continuous-backup.$unit" 0644
+  render_host_file "systemd/base-backup.$unit" \
+    "systemd/vivd-catalyst-$INSTANCE-base-backup.$unit" 0644
 done
 
 echo "Deploying $image_tag to $host"
@@ -130,6 +143,7 @@ rsync -az "$app_root/deploy/Caddyfile" "$ssh_target:$remote_app_dir/deploy/"
 rsync -az \
   "$host_files/backup-postgres.sh" \
   "$host_files/restore-postgres.sh" \
+  "$host_files/continuous-backup.sh" \
   "$ssh_target:$remote_app_dir/"
 rsync -az "$host_files/systemd/" "$ssh_target:$remote_app_dir/deploy/systemd/"
 # The upload check runs inside the api container, which reads it from this file.
@@ -163,5 +177,6 @@ PREVIEW_CAPTURE_IMAGE_DIGEST=$(printf '%q' "$preview_capture_image_digest") \
 RUNNER_IMAGE_DIGEST=$(printf '%q' "$runner_image_digest") \
 AGENT_WORKSPACE_IMAGE_DIGEST=$(printf '%q' "$agent_workspace_image_digest") \
 EXECUTION_WORKSPACES=$(printf '%q' "$EXECUTION_WORKSPACES") \
+RESTORE=$(printf '%q' "$restore") \
 bash -c $(printf '%q' "$remote_script")" \
   < /dev/null

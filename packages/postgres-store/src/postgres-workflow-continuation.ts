@@ -21,6 +21,7 @@ export async function createWorkflowRun(
       status: "queued",
       definition: run.definition,
       input: run.input,
+      dataSources: run.dataSources,
       checkpoint: run.checkpoint ?? null,
       principalId: run.principal.id,
       principalName: run.principal.name,

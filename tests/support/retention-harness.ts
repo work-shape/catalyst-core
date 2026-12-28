@@ -23,7 +23,10 @@ import type { ScriptedModelProvider } from "./model-gateway";
 
 export type ManagedObjectAccess = ReturnType<typeof createManagedObjectAccess>;
 
-/** Object keys that name the Conversation, so that a test can tell whose object was touched. */
+/**
+ * Object keys that name the Conversation, so that a test can tell whose object was touched, and
+ * the file, as those of a workspace's files do.
+ */
 export function createTestManagedObjectAccess(input: {
   clientInstanceId: ClientInstanceId;
   files: PlatformFileStore;
@@ -34,10 +37,10 @@ export function createTestManagedObjectAccess(input: {
     ...input,
     keyFactory: {
       createFileObjectKey(key) {
-        return `files/${key.conversationId ?? "unscoped"}/${key.checksum}`;
+        return `files/${key.conversationId ?? "unscoped"}/${key.checksum}/${key.filename}`;
       },
       createArtifactObjectKey(key) {
-        return `artifacts/${key.conversationId}/${key.kind}/${key.checksum}`;
+        return `artifacts/${key.conversationId}/${key.kind}/${key.checksum}/${key.filename ?? ""}`;
       }
     }
   });

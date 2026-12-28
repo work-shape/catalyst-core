@@ -24,6 +24,7 @@ import type { PrepareStart, PreparedStart } from "./run-start";
 import type { createRunOpening } from "./run-open";
 import { principalActor } from "./run-identity";
 import { WORKFLOW_REACH_PERSON_ONLY, workflowRunStarter } from "./outside-reach";
+import { keptDataSources } from "./run-data-sources";
 
 type Loop = Extract<WorkflowStep, { type: "loop" }>;
 const reachSchema = z.object({ reason: z.literal(WORKFLOW_REACH_PERSON_ONLY) });
@@ -300,6 +301,7 @@ export function createContinuation(options: {
           labels: priorDefinition?.labels
         },
         input,
+        dataSources: await keptDataSources(run.id, { clientInstanceId, stores: tx }),
         mode: run.mode,
         principal: run.principal,
         limits: run.limits,

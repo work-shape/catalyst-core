@@ -37,8 +37,9 @@ const MAX_TARBALL_BYTES_BY_DIR = {
   // The command line client: config push, validate and the asset commands; the code tool
   // commands (tool put and run, TOOL-2d) took it to 367,163.
   "config-cli": 440_000,
-  // Domain types and logic every other package builds on.
-  core: 440_000,
+  // Domain types and logic every other package builds on; module rights, plans and a person's
+  // decision in a Workflow took main after rc.73 to 447,219.
+  core: 500_000,
   // Built documentation site; the rc.34 cut took it to 2,403,019.
   docs: 2_800_000,
   // Two built web pages: the public form page and its preview beside the chat.

@@ -100,19 +100,68 @@ function run(name: string, definition: WorkflowManifest, fields: Partial<Workflo
   return value;
 }
 
+const rerunOf = ({ id }: WorkflowRun) => ({ runId: id, fromStep: "result", reusedSteps: ["call"] });
+
 // Runs the gate reads, with the definitions they started on.
 const outsideRoot = run("outside-root", open, { trigger: "outside" });
 const closedRun = run("closed-run", closed);
 const openRun = run("open-run", open);
 const eventRun = run("event-run", watched, { trigger: "connector_event" });
+const appRun = run("app-run", open, { starterApp: { name: "gone", revisionId: "rev-app" } });
+/** A history an operation step of the run that reads closed data started. */
+const startedByClosed = run("started-by-closed", open, { starterRunId: closedRun.id });
+const rerunRun = run("rerun-run", open, { rerunOf: rerunOf(startedByClosed) });
+const closedTest = run("closed-test", closed, { mode: "test" });
+const startedTest = run("started-test", closed, { mode: "test", starterRunId: closedRun.id });
+const closedRetest = run("closed-retest", closed, { mode: "test", rerunOf: rerunOf(closedTest) });
+/** A test of the closed draft, started by the click of an App whose own data is open. */
+const clicker = { name: "clicker", revisionId: "rev-clicker" };
+const clickedTest = run("clicked-test", closed, { mode: "test", starterApp: clicker });
+/** Its starter is open, the run it re-runs is not. */
+const openRerun = run("open-rerun", open, {
+  starterRunId: openRun.id,
+  rerunOf: rerunOf(startedByClosed)
+});
+/** A child of an open run, of a Workflow an event may start too: no event started this one. */
+const eventChild = run("event-child", watched, {
+  trigger: "parent",
+  parentRunId: openRun.id,
+  rootRunId: openRun.id
+});
+/** Its steps linked to runs others started, whose results it holds. */
+const holdsEventChild = run("holds-event-child", open);
+const holdsHanded = run("holds-handed", open);
+const testHoldsHanded = run("test-holds-handed", open, { mode: "test" });
+/** Started by a run that holds what a closed run handed on, and holds nothing itself. */
+const startedByHolder = run("started-by-holder", open, { starterRunId: holdsHanded.id });
+const linkedRuns = new Map<string, WorkflowRun[]>([
+  [holdsEventChild.id, [eventChild]],
+  [holdsHanded.id, [startedByClosed]],
+  [testHoldsHanded.id, [startedByClosed]]
+]);
 const runs = new Map<string, [WorkflowRun, WorkflowManifest]>([
+  [startedByHolder.id, [startedByHolder, open]],
+  [eventChild.id, [eventChild, watched]],
+  [holdsEventChild.id, [holdsEventChild, open]],
+  [holdsHanded.id, [holdsHanded, open]],
+  [testHoldsHanded.id, [testHoldsHanded, open]],
   [outsideRoot.id, [outsideRoot, open]],
   [closedRun.id, [closedRun, closed]],
   [openRun.id, [openRun, open]],
-  [eventRun.id, [eventRun, watched]]
+  [eventRun.id, [eventRun, watched]],
+  [appRun.id, [appRun, open]],
+  [startedByClosed.id, [startedByClosed, open]],
+  [rerunRun.id, [rerunRun, open]],
+  [closedTest.id, [closedTest, closed]],
+  [startedTest.id, [startedTest, closed]],
+  [closedRetest.id, [closedRetest, closed]],
+  [openRerun.id, [openRerun, open]],
+  [clickedTest.id, [clickedTest, closed]]
 ]);
-/** A history an operation step of the run that reads closed data started. */
-const startedByClosed = run("started-by-closed", open, { starterRunId: closedRun.id });
+/** The second history of a re-run: its first one names the run it re-runs. */
+const rerunSuccessor = run("rerun-successor", open, {
+  continuation: { rootRunId: rerunRun.id, previousRunId: rerunRun.id, number: 2 }
+});
 
 function deps(credential: boolean) {
   const overrides: Partial<PlatformStores> = {
@@ -128,14 +177,32 @@ function deps(credential: boolean) {
     workflowRuns: {
       ...unusedWorkflowRunsStore,
       readRun: ({ id }) => Promise.resolve(runs.get(id)?.[0]),
-      readRunDefinition: ({ id }) => Promise.resolve(runs.get(id)?.[1])
+      readRunDefinition: ({ id }) => Promise.resolve(runs.get(id)?.[1]),
+      // A run, those its steps linked to and the runs it re-runs. The query itself is held in
+      // workflow-credential-publication-starts.test.ts, on Postgres.
+      listHeldRuns: ({ id }) => {
+        const held: WorkflowRun[] = [];
+        for (let next = runs.get(id)?.[0]; next; next = runs.get(next.rerunOf?.runId ?? "")?.[0])
+          held.push(next, ...(linkedRuns.get(next.id) ?? []));
+        return Promise.resolve(held);
+      }
     }
   };
   const stores = new Proxy(unusedPlatformStores, {
     get: (target, key, receiver) =>
       Reflect.has(overrides, key) ? Reflect.get(overrides, key) : Reflect.get(target, key, receiver)
   });
-  return { clientInstanceId, stores, definitions: { read: () => Promise.resolve(undefined) } };
+  return {
+    clientInstanceId,
+    stores,
+    definitions: { read: () => Promise.resolve(undefined) },
+    appReach: ({ name }: { name: string }) =>
+      Promise.resolve(
+        name === clicker.name
+          ? { id: name, operations: ["connection.crm.read"], children: [closed.id] }
+          : undefined
+      )
+  };
 }
 
 type Publisher = "person" | "credential";
@@ -187,6 +254,35 @@ const cases: Case[] = [
     { kind: "run", runId: openRun.id },
     open,
     "credential",
+    undefined
+  ],
+  // A run hands on what it took over from others, which its own definition does not show.
+  [
+    "outside, called from an open run that holds such a result",
+    { kind: "outside", runId: holdsHanded.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "call of an open run that holds the result of a run a closed run started",
+    { kind: "run", runId: holdsHanded.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "call of a run that such a run started",
+    { kind: "run", runId: startedByHolder.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's child of an open run that holds such a result",
+    { kind: "run", runId: holdsHanded.id, child: true },
+    open,
+    "person",
     undefined
   ],
   [
@@ -285,6 +381,147 @@ const cases: Case[] = [
     open,
     "credential",
     "reach_person_only"
+  ],
+  // A re-run hands on the input and the step outputs of the run it re-runs.
+  [
+    "person's re-run of a run a closed run started",
+    { kind: "person", rerunOf: startedByClosed.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's re-run of a run an unreadable App started",
+    { kind: "person", rerunOf: appRun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's re-run of a run of an earlier closed revision",
+    { kind: "person", rerunOf: closedRun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's re-run of a run an event started",
+    { kind: "person", rerunOf: eventRun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's re-run of a re-run of a run a closed run started",
+    { kind: "person", rerunOf: rerunRun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's re-run of a run that is gone",
+    { kind: "person", rerunOf: "wfr_gone" },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "person's re-run of an open run",
+    { kind: "person", rerunOf: openRun.id },
+    open,
+    "credential",
+    undefined
+  ],
+  [
+    "person's re-run of a run a closed run started, person's revision",
+    { kind: "person", rerunOf: startedByClosed.id },
+    open,
+    "person",
+    undefined
+  ],
+  [
+    "re-run of a closed draft's test",
+    { kind: "person", test: true, rerunOf: closedTest.id },
+    closed,
+    "credential",
+    undefined
+  ],
+  [
+    "re-run of a re-run of a closed draft's test",
+    { kind: "person", test: true, rerunOf: closedRetest.id },
+    closed,
+    "credential",
+    undefined
+  ],
+  [
+    "re-run of a closed draft's test an open App started",
+    { kind: "person", test: true, rerunOf: clickedTest.id },
+    closed,
+    "credential",
+    undefined
+  ],
+  [
+    "call of a run an open App's click on a closed Workflow started",
+    { kind: "run", runId: clickedTest.id, test: true },
+    closed,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "re-run of a test a closed run started",
+    { kind: "person", test: true, rerunOf: startedTest.id },
+    closed,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "call of a re-run of a run a closed run started",
+    { kind: "run", runId: rerunRun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "call of a run an open run started, which re-runs one a closed run started",
+    { kind: "run", runId: openRerun.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "call of a child of an open run, which an event may start too",
+    { kind: "run", runId: eventChild.id },
+    open,
+    "credential",
+    undefined
+  ],
+  [
+    "re-run of a run that holds the result of such a child",
+    { kind: "person", rerunOf: holdsEventChild.id },
+    open,
+    "credential",
+    undefined
+  ],
+  [
+    "re-run of a run that holds the result of a run a closed run started",
+    { kind: "person", rerunOf: holdsHanded.id },
+    open,
+    "credential",
+    "reach_person_only"
+  ],
+  [
+    "re-run of a test that holds the result of a run a closed run started",
+    { kind: "person", test: true, rerunOf: testHoldsHanded.id },
+    open,
+    "credential",
+    undefined
+  ],
+  [
+    "continuation of a re-run of a run a closed run started",
+    { kind: "continuation", run: rerunSuccessor },
+    open,
+    "credential",
+    "reach_person_only"
   ]
 ];
 
@@ -297,5 +534,43 @@ describe("the start gate", () => {
     );
     if (reason === undefined) expect(refusal).toBeUndefined();
     else expect(refusal?.details).toMatchObject({ reason });
+  });
+});
+
+describe("a feed whose steps link to the runs of its last time", () => {
+  /** Each feed links to the run the one before it started: what they hold reaches to the first. */
+  const readsOfLast = async (length: number) => {
+    const feeds = Array.from({ length }, (_, index) => run(`feed-${length}-${index}`, open));
+    for (const [index, feed] of feeds.entries()) {
+      const item = run(`item-${length}-${index}`, open, { starterRunId: feed.id });
+      runs.set(feed.id, [feed, open]).set(item.id, [item, open]);
+      const next = feeds[index + 1];
+      if (next) linkedRuns.set(next.id, [item]);
+    }
+    const gate = deps(true);
+    const reads: string[] = [];
+    const { workflowRuns } = gate.stores;
+    const counted = {
+      ...workflowRuns,
+      readRun: (ref: Parameters<typeof workflowRuns.readRun>[0]) => {
+        reads.push(ref.id);
+        return workflowRuns.readRun(ref);
+      }
+    };
+    const stores = new Proxy(gate.stores, {
+      get: (target, key, receiver) =>
+        key === "workflowRuns" ? counted : Reflect.get(target, key, receiver)
+    });
+    const refused = await admitWorkflowStart(
+      { revisionId: "rev-feed-item", manifest: open } as Parameters<typeof admitWorkflowStart>[0],
+      { kind: "run", runId: feeds.at(-1)?.id ?? "" },
+      { ...gate, stores }
+    );
+    expect(refused).toBeUndefined();
+    return reads.length;
+  };
+
+  it("is not asked back to its first run", async () => {
+    expect(await readsOfLast(60)).toBe(await readsOfLast(4));
   });
 });

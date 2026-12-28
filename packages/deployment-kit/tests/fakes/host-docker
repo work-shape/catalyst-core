@@ -156,5 +156,6 @@ case "$1" in
     echo 'postgres://fixture-user:fixture-db-password@db/fixture'
     echo 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.signature'
     ;;
+  create) echo rclone-holder ;;
   stop) touch "$state/agent-run-worker.stopped" ;;
 esac

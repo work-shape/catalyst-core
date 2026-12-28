@@ -100,8 +100,10 @@ import {
   type PostgresPlatformFileStoreCallbacks
 } from "./postgres-file-store-types";
 import {
+  clearLeftPreviewImageKeys,
   listConversationManagedObjectsForDeletion,
   listConversationsPendingObjectCleanup,
+  listLeftPreviewImages,
   markConversationManagedObjectsDeleted
 } from "./postgres-managed-object-cleanup";
 import { mapManagedArtifact, mapManagedFile } from "./rows";
@@ -297,12 +299,32 @@ class PostgresPlatformFileStore implements PlatformFileStore {
     }
     const rows = await this.db
       .update(managedFiles)
-      .set({ status: "deleted", deletedAt: new Date(input.deletedAt) })
+      .set({
+        status: "deleted",
+        filename: sql`${managedFiles.id}`,
+        objectKey: sql`${managedFiles.id}`,
+        deletedAt: new Date(input.deletedAt)
+      })
       .where(
         and(this.orphanedManagedFileCondition(input), inArray(managedFiles.id, [...input.fileIds]))
       )
       .returning({ id: managedFiles.id });
     return rows.length;
+  }
+
+  async listLeftPreviewImages(input: {
+    clientInstanceId: ClientInstanceId;
+    afterArtifactId?: ManagedArtifactId;
+    limit: number;
+  }): Promise<Array<{ id: ManagedArtifactId; objectKey: string }>> {
+    return listLeftPreviewImages(this.db, input);
+  }
+
+  async clearLeftPreviewImageKeys(input: {
+    clientInstanceId: ClientInstanceId;
+    artifactIds: readonly ManagedArtifactId[];
+  }): Promise<number> {
+    return clearLeftPreviewImageKeys(this.db, input);
   }
 
   async markOwnedManagedFilesDeleted(input: {

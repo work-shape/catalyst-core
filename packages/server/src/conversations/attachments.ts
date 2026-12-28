@@ -75,8 +75,8 @@ export interface ChatAttachmentService {
     deletedAt: string;
   }): Promise<ManagedObjectDeletionResult>;
   /**
-   * Deletes the stored bytes of managed files that no Conversation refers to any more. Returns
-   * the object keys that were removed; a key nobody stores is left out.
+   * Deletes the stored bytes of managed files that no Conversation refers to any more, and of
+   * preview images left by deleted ones. Returns the object keys that were removed; a key nobody stores is left out.
    */
   deleteOrphanedFileObjects?(input: { objectKeys: readonly string[] }): Promise<string[]>;
   /**

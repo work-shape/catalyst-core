@@ -46,6 +46,7 @@ import {
   type WorkflowManifest,
   type WorkflowRun,
   type WorkflowRunError,
+  type WorkflowRunId,
   type WorkflowStagedCode,
   type WorkflowStep,
   type WorkflowStepRun,
@@ -121,7 +122,14 @@ export type StepEnd =
   | { kind: "approval"; asked: ApprovalAsk }
   | { kind: "condition"; taken: "then" | "else" }
   | { kind: "parallel" }
-  | { kind: "done"; output: JsonValue; operationRunId?: OperationRunId; call?: WorkflowStepRunCall }
+  | {
+      kind: "done";
+      output: JsonValue;
+      operationRunId?: OperationRunId;
+      call?: WorkflowStepRunCall;
+      /** The run whose result a `workflow` step takes: the run holds its data from here on. */
+      takenFrom?: WorkflowRunId;
+    }
   | {
       kind: "failed";
       error: WorkflowRunError;

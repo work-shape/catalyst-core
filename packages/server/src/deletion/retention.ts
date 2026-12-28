@@ -3,6 +3,7 @@ import {
   type Conversation,
   type ExpireConversationResult,
   type JsonObject,
+  type ManagedArtifactId,
   type ManagedFileId,
   createPlatformId,
   isAppError
@@ -24,11 +25,11 @@ export interface ConversationRetentionRunSummary {
 }
 
 export interface OrphanedFileCleanupSummary {
-  /** Managed files marked deleted. */
+  /** Managed files marked deleted, and preview images left by deleted Conversations. */
   fileCount: number;
   /** Stored objects removed. */
   objectCount: number;
-  /** Orphaned files left alone because no attachment handler stores their object. */
+  /** Files and images left alone because no attachment handler stores their object. */
   unclaimedCount: number;
 }
 
@@ -165,7 +166,8 @@ export class ConversationRetentionWorkflow {
   /**
    * Removes managed files that no active Conversation refers to, with their stored objects.
    * Deleting a Conversation or a user removes its files, so this only finds what an earlier
-   * deletion or an interrupted upload left behind. Safe to repeat.
+   * deletion or an interrupted upload left behind. The preview images that deletions of a
+   * release before left in storage go with them. Safe to repeat.
    */
   async deleteOrphanedManagedFiles(): Promise<OrphanedFileCleanupSummary> {
     const summary: OrphanedFileCleanupSummary = { fileCount: 0, objectCount: 0, unclaimedCount: 0 };
@@ -208,6 +210,32 @@ export class ConversationRetentionWorkflow {
         summary.unclaimedCount += orphans.length - settled.length;
         afterFileId = orphans.at(-1)?.id;
         if (orphans.length < this.batchSize) {
+          break;
+        }
+      }
+      let afterArtifactId: ManagedArtifactId | undefined;
+      for (;;) {
+        const images = await store.files.listLeftPreviewImages({
+          clientInstanceId: this.options.clientInstanceId,
+          afterArtifactId,
+          limit: this.batchSize
+        });
+        const removedKeys = new Set(
+          images.length > 0
+            ? await attachments.deleteOrphanedFileObjects({
+                objectKeys: images.map((image) => image.objectKey)
+              })
+            : []
+        );
+        const settled = images.filter((image) => removedKeys.has(image.objectKey));
+        summary.fileCount += await store.files.clearLeftPreviewImageKeys({
+          clientInstanceId: this.options.clientInstanceId,
+          artifactIds: settled.map((image) => image.id)
+        });
+        summary.objectCount += removedKeys.size;
+        summary.unclaimedCount += images.length - settled.length;
+        afterArtifactId = images.at(-1)?.id;
+        if (images.length < this.batchSize) {
           break;
         }
       }

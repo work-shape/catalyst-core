@@ -154,7 +154,7 @@ export function createRunOpening(options: {
     mode: WorkflowRunMode,
     datasetAccess?: { access?: ActorAccess; sourceRunId?: WorkflowRunId; outside?: boolean }
   ): Promise<WorkflowRun | undefined> {
-    const { published, trigger, input, principal } = prepared;
+    const { published, trigger, input, principal, dataSources } = prepared;
     const { audit, parentLimits, ...origin } = started;
     const createdAt = now();
     const bounds = workflowRunBounds(published.manifest, {
@@ -170,6 +170,7 @@ export function createRunOpening(options: {
       mode,
       definition: published.manifest,
       input,
+      dataSources,
       ...(prepared.checkpoint ? { checkpoint: prepared.checkpoint } : {}),
       labels: started.labels ?? workflowLabels(published.manifest, input),
       principal,
@@ -346,7 +347,13 @@ export function createRunOpening(options: {
           ? { kind: "run", runId: starterRunId, ...test }
           : { kind: "person", ...test };
     }
-    const prepared = await options.prepareStart(revision, input.input, starter);
+    const prepared = await options.prepareStart(revision, input.input, {
+      ...starter,
+      ...(input.rerunOf ? { rerunOf: input.rerunOf.runId } : {}),
+      ...(mode === "test" && input.pinnedSteps
+        ? { pinned: input.pinnedSteps.map((pin) => pin.sourceRunId) }
+        : {})
+    });
     const scripts = await codeStepIssues(revision, options.stepFiles);
     if (scripts.length > 0) throw workflowStepFilesRefusal(revision.manifest.id, scripts);
     const { startedBy } = input;

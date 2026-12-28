@@ -248,7 +248,12 @@ export function useWorkflowDraft(
           )
         : writes?.discard(workflow, draft.revision)
     );
-    if (sent.status === "done") return undefined;
+    if (sent.status === "done") {
+      // The draft is gone before the dialog can close itself: a question left open here would
+      // ask again about the next draft.
+      setAsking(undefined);
+      return undefined;
+    }
     // A publish held for an approver is no failure: the question stays and says so.
     if (sent.status === "held") return false;
     return (

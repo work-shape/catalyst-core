@@ -236,7 +236,7 @@ jobs:
     container: mcr.microsoft.com/playwright:v1.60.0-noble
     services:
       postgres:
-        image: ghcr.io/work-shape/catalyst-postgres@sha256:c1d18197f1cfea501a124361bb4eeb90cf999ad82ab2dea87e66f3ce20eb3e0d
+        image: ghcr.io/work-shape/catalyst-postgres@sha256:34c94978f98d8b4b168b3cf2bfc31a0129c872325f97b510367d8ec4c59704f4
         credentials:
           username: ${{ github.actor }}
           password: ${{ github.token }}

@@ -199,7 +199,9 @@ export function createExecutionWorkspaceSourceAttachmentHandler(
       return service.deleteConversationAttachments(file);
     },
     async deleteOrphanedFileObjects(file) {
-      const objectKeys = file.objectKeys.filter(isSourceObjectKey);
+      const objectKeys = file.objectKeys.filter(
+        (key) => isSourceObjectKey(key) || key.startsWith(ARTIFACT_PREVIEW_OBJECT_KEY_PREFIX)
+      );
       await Promise.all(objectKeys.map((objectKey) => objectStore.delete(objectKey)));
       return objectKeys;
     },
@@ -615,7 +617,8 @@ class ExecutionWorkspaceSourceAttachmentService {
     });
     // Alone, this handler marks every record of the Conversation deleted, so it removes every
     // object those records name, preview images included. Beside a capability handler it
-    // removes only its own two prefixes and leaves the records to that handler.
+    // removes what this store holds under the workspace prefixes and that of the preview
+    // worker, which writes here, and leaves the records to that handler.
     const fileObjectKeys = this.markDeletedOnDelete
       ? deletion.fileObjectKeys
       : deletion.fileObjectKeys.filter(isSourceObjectKey);
@@ -752,7 +755,10 @@ function isSourceObjectKey(value: string): boolean {
 }
 
 function isWorkspaceArtifactObjectKey(value: string): boolean {
-  return value.startsWith("execution-workspaces/");
+  return (
+    value.startsWith("execution-workspaces/") ||
+    value.startsWith(ARTIFACT_PREVIEW_OBJECT_KEY_PREFIX)
+  );
 }
 
 function extensionFromFilename(filename: string): string | undefined {

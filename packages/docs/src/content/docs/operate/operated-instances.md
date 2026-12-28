@@ -219,6 +219,13 @@ the application only. Migrations only move forward, so a release keeps working o
 the release after it; read the rollback notes of the platform changelog for the releases in
 between before rolling back. To go back to an earlier database, restore a backup.
 
+With the [continuous backup](#continuous-backup) on, compare the Postgres image of the earlier
+release first. If it has no pgBackRest, run `sudo ./continuous-backup.sh disable` on the host before
+the rollback and `sudo ./continuous-backup.sh enable` after the next deploy that has it. Until then
+the instance has the nightly backup only. Forgotten, it does no harm to the instance: the backup's
+unit fails, Postgres keeps up to 4.5 GiB of WAL and drops the rest, and once pgBackRest is back the
+next check takes a new base backup.
+
 ### The release gate
 
 `pnpm release:check` runs the installed `catalyst-deploy check`. It checks exact, equal package
@@ -367,6 +374,118 @@ The timer runs at 02:15 UTC and writes under the key prefix `postgres/`. A deplo
 `pre-deploy/`, with the release tag in the name, before it migrates. Test a restore on staging
 before production holds real data: take a backup, verify it in a scratch database and recover from
 it.
+
+## Continuous backup
+
+The nightly backup can lose a day of work. The continuous backup loses minutes, and also covers
+the files. It is off until you turn it on for an instance, and the nightly backup goes on beside
+it. The kit README says how it works.
+
+It needs:
+
+- The platform's Postgres image with pgBackRest, pinned in the instance's `docker-compose.prod.yml`.
+- About 5 GiB of free disk on the server, for the WAL that waits while a storage is down. `enable`
+  warns when there is less.
+- A bucket of its own at any S3-compatible provider, with an access key that can read, write and
+  delete there. Put it in another location than the server. Keep the bucket versioned, with a
+  rule that removes noncurrent versions after a few days, so that someone who takes over the
+  server cannot erase the backup for good.
+- A key: `openssl rand -hex 32`. Store it in the password manager before you turn the backup on.
+  Without it nobody can restore anything, and with it anybody who reads the bucket can. The
+  server needs it too, in the env file and in the Postgres data volume. The storage provider
+  never gets it.
+- For a second copy, another bucket at another place or provider.
+
+Add the settings to the env file on the VM:
+
+```sh
+CONTINUOUS_BACKUP_KEY=<64 hex characters>
+CONTINUOUS_BACKUP_ENDPOINT=https://s3.example.com
+CONTINUOUS_BACKUP_BUCKET=<bucket>
+CONTINUOUS_BACKUP_REGION=<region>
+CONTINUOUS_BACKUP_ACCESS_KEY_ID=<access key>
+CONTINUOUS_BACKUP_SECRET_ACCESS_KEY=<secret key>
+# Every place the instance keeps files, as in infrastructure.objectStorage of its config.
+CONTINUOUS_BACKUP_FILES="documents=s3:<files bucket> workspaces=/var/lib/vivd-catalyst/<instance>/execution-workspaces/objects"
+# Optional: a second storage, with the same five settings, all of them or none.
+CONTINUOUS_BACKUP_COPY_ENDPOINT=https://s3.elsewhere.example.com
+CONTINUOUS_BACKUP_COPY_BUCKET=<bucket>
+CONTINUOUS_BACKUP_COPY_REGION=<region>
+CONTINUOUS_BACKUP_COPY_ACCESS_KEY_ID=<access key>
+CONTINUOUS_BACKUP_COPY_SECRET_ACCESS_KEY=<secret key>
+# Optional, with their defaults.
+CONTINUOUS_BACKUP_RETENTION_DAYS=14
+CONTINUOUS_BACKUP_MAX_AGE_MINUTES=10
+```
+
+Buckets in `CONTINUOUS_BACKUP_FILES` are read with the instance's own `DOCUMENT_OBJECT_STORE_ENDPOINT`,
+`DOCUMENT_OBJECT_STORE_REGION` and `AWS_*` keys. The word before `=` names the place in the backup:
+keep it when a bucket or a directory changes. Then turn the backup on:
+
+```sh
+cd /opt/vivd-catalyst/<instance>
+sudo ./continuous-backup.sh enable
+sudo ./continuous-backup.sh status
+```
+
+`enable` restarts Postgres once, takes a full backup, copies all files and installs two timers. It
+refuses a storage that holds the backup of another server or was written with another key: a new
+key or a newly created database server needs an empty bucket. Run it again after changing a setting:
+until then the check reports that the backup does not use the storage or the key in the env file.
+`sudo ./continuous-backup.sh disable` turns it off without a restart; what is in the storage stays
+until you delete it.
+
+### When it fails
+
+Every two minutes `vivd-catalyst-<instance>-continuous-backup.service` copies the files and checks
+every storage: that Postgres archives, that no WAL is waiting or missing, and how old the base
+backup and the files are. It does not read back what is stored: only a restore proves that. When
+WAL is missing, it takes a base backup at once. When the last good check is more than 10 minutes
+old, the unit fails, and it is well again with the next good check. The daily base backup is
+`vivd-catalyst-<instance>-base-backup.service`. The host's monitoring has to watch both: alert on
+failed units, and on the first timer not having run for 15 minutes. The reasons are in
+`journalctl -u vivd-catalyst-<instance>-continuous-backup`.
+
+### Rebuild on an empty server
+
+1. Make sure that the old server is off and stays off. Two running copies of an instance would
+   both run its schedules and send its mail. Prepare the new one as for a new instance: Docker,
+   the user `deploy`, the DNS records.
+2. Put the env file from the password manager in place, with the old `CONTINUOUS_BACKUP_KEY`,
+   `POSTGRES_USER`, `POSTGRES_PASSWORD` and `CATALYST_SECRET_STORE_KEY`. If the files bucket is
+   gone too, name a new empty one, in the config and in `CONTINUOUS_BACKUP_FILES`.
+3. Deploy the release that ran last:
+
+   ```sh
+   pnpm exec catalyst-deploy deploy --host <host> --manifest <manifest> --restore
+   ```
+
+   It restores the files and the database before the instance starts, and prints up to when.
+   Repeat a deploy that fails after the restore without `--restore`. When the restore itself is
+   cut off, remove the Postgres volume and start again.
+
+4. Install the timer of the nightly backup, and let the new server write the continuous one:
+   `sudo ./continuous-backup.sh enable --take-over`. It writes to every storage in the env
+   file, and refuses when one does not answer. If one of two is gone for good, remove the five
+   `CONTINUOUS_BACKUP_COPY_*` lines first. If that is the first one, move the values of the copy to
+   its five settings. Name a new second storage later, and run `enable` again.
+
+A restore stops before it changes anything when the first storage is gone, the key does not fit or
+WAL is missing. The deploy has put the script on the host by then. Run it there with
+`./continuous-backup.sh restore --from-copy` to read the second storage, or with `--accept-gap` to
+restore up to the missing WAL, and then deploy without `--restore`.
+
+Rehearse this before the instance holds real data, and about once a quarter, on a server and with a
+files bucket of its own. Copy the app directory and the env file there, name the other bucket in
+`CONTINUOUS_BACKUP_FILES`, and run only `./continuous-backup.sh restore`. Do not start the
+application, for the reason in step 1, and never run `enable --take-over`.
+
+### What stays in the storage
+
+A base backup and its WAL stay until a full backup at least 14 days old replaces them, which
+is after 14 to 21 days. Files the instance deleted or replaced stay 14 days. Data deleted in the
+application is therefore in the backup for up to 21 days, and longer by what the bucket's own rule
+for noncurrent versions adds.
 
 ## Bucket retention
 
