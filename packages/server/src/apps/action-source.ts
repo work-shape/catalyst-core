@@ -14,6 +14,7 @@ import {
   asCollaborationWorkspaceId,
   liveRevisionId,
   moduleOffError,
+  namesOperation,
   parseAppActionOperationName,
   resolvePolicy,
   type CentralPolicySetting,
@@ -124,7 +125,7 @@ export interface AppActionDefinition {
    */
   callable: boolean;
   /** What the workspace a call is made from set for the operation, where it is not the App's. */
-  callersFloor(workspaceId: string | undefined): Promise<PolicyValue | undefined>;
+  callersFloor(workspaceId: string | undefined): PolicyValue | undefined;
 }
 
 function strictest(left: PolicyValue, right: PolicyValue | undefined): PolicyValue {
@@ -180,13 +181,14 @@ export async function appActionDefinition(
       : undefined;
   const admitted =
     offModule === undefined ? binding.admit(target, host) : { refusal: moduleOffError(offModule) };
+  const settings = target ? await environment.policy.centralSettings() : [];
   const floor = target
     ? strictest(
         targetPolicy(
           environment,
           target,
           { workspaceId: host.resource?.workspaceId, assetKind: binding.assetKind },
-          await environment.policy.centralSettings()
+          settings
         ).value,
         action.policy
       )
@@ -194,18 +196,25 @@ export async function appActionDefinition(
   /**
    * What the workspace a call is made from set for the operation, where it is not the App's,
    * which `floor` asked: a chat with a Page, or with an agent that calls another workspace's App.
-   * A direct call of the operation from there is asked the same. Only a setting narrowed to it
-   * counts, never a default. An operation with policy targets of its own names whom to ask.
+   * Only a setting narrowed to it counts, never a default. As every floor of an action, it holds
+   * a published Workflow's step too. An operation with policy targets of its own names whom to ask.
    */
-  const callersFloor: AppActionDefinition["callersFloor"] = async (workspaceId) => {
-    if (!target || target.policyTargets) return undefined;
-    if (workspaceId === undefined || workspaceId === host.resource?.workspaceId) return undefined;
-    const settings = await environment.policy.centralSettings();
+  const elsewhere =
+    target && !target.policyTargets
+      ? settings.filter(
+          (setting) =>
+            setting.workspaceId !== undefined &&
+            setting.workspaceId !== host.resource?.workspaceId &&
+            namesOperation(setting.operation, target.name)
+        )
+      : [];
+  const callersFloor: AppActionDefinition["callersFloor"] = (workspaceId) => {
+    if (!target || workspaceId === undefined) return undefined;
     const asked = targetPolicy(
       environment,
       target,
       { workspaceId, assetKind: binding.assetKind },
-      settings.filter((setting) => setting.workspaceId === workspaceId)
+      elsewhere.filter((setting) => setting.workspaceId === workspaceId)
     );
     return asked.source === "central_setting" ? asked.value : undefined;
   };
@@ -221,7 +230,9 @@ export async function appActionDefinition(
     // A read of a customer's system or of a customer's rows is recorded, every time.
     ...(action.effect === "reading" ? { recordsEveryCall: true as const } : {}),
     ...(floor === undefined || floor === "allow" ? {} : { policyFloor: floor }),
-    ...(target
+    // Left out where it can say nothing: the publish review reads from it that a stop depends
+    // on the call.
+    ...(target && (target.policyFloorOf || elsewhere.length > 0)
       ? {
           async policyFloorOf(origin, input, actor, workspaceId) {
             const own = await target.policyFloorOf?.(
@@ -229,7 +240,7 @@ export async function appActionDefinition(
               binding.inputOf(parameters.parse(input)),
               actor
             );
-            const callers = await callersFloor(workspaceId);
+            const callers = callersFloor(workspaceId);
             return own === undefined ? callers : strictest(own, callers);
           }
         }
@@ -312,7 +323,7 @@ export async function appActionPermission(
   if (!built.callable || definition.action !== null) return "deny";
   const right = await definition.authorize(undefined, context);
   if (!right.allowed) return "deny";
-  const callers = await built.callersFloor(context.workspaceId);
+  const callers = built.callersFloor(context.workspaceId);
   return resolvePolicy({
     definition: callers
       ? { ...definition, policyFloor: strictest(callers, definition.policyFloor) }
