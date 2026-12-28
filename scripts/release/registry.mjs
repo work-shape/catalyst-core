@@ -41,7 +41,8 @@ export function npmView(specifier, field) {
   }
 }
 
-export async function waitForPackages(packages) {
+/** `anonymous` waits until everyone can read the versions, not only the release token. */
+export async function waitForPackages(packages, { anonymous = false } = {}) {
   const deadline = Date.now() + PUBLIC_PUBLISH_WAIT_MS;
   const pending = new Map(packages.map((pkg) => [pkg, "not checked"]));
   let retryMs = REGISTRY_RETRY_MS;
@@ -57,9 +58,10 @@ export async function waitForPackages(packages) {
           {
             // Return redirects as HTTP errors instead of hiding their status in a fetch failure.
             redirect: "manual",
-            headers: process.env.NODE_AUTH_TOKEN
-              ? { Authorization: `Bearer ${process.env.NODE_AUTH_TOKEN}` }
-              : undefined,
+            headers:
+              process.env.NODE_AUTH_TOKEN && !anonymous
+                ? { Authorization: `Bearer ${process.env.NODE_AUTH_TOKEN}` }
+                : undefined,
             signal: AbortSignal.timeout(Math.min(REGISTRY_TIMEOUT_MS, remainingMs))
           }
         );
@@ -124,17 +126,22 @@ export async function verifyRestricted(packages) {
 }
 
 /**
- * Anyone can read each package, or it was never published. npm answers 404 both for a name that
- * does not exist and for one it hides, so a hidden one only shows with the release token.
+ * Before a release: anyone can read each package, or its name is new. npm answers 404 for a name
+ * that does not exist, for one it hides and to a token that no longer works. So a 404 to the
+ * release token only counts once that token has read `hiddenName`, a package known to be private.
  */
-export async function verifyReadable(packages) {
+export async function verifyReadable(packages, hiddenName) {
   const token = process.env.NODE_AUTH_TOKEN;
+  let tokenWorks = false;
   for (const { name } of packages) {
     const status = await registryStatus(name);
     if (status === 200) continue;
     if (status !== 404) throw new Error(`${name}: anonymous registry returned ${status}`);
     if (!token)
       throw new Error(`${name}: not readable without a login; set NODE_AUTH_TOKEN to tell why`);
+    tokenWorks ||= (await registryStatus(hiddenName, token)) === 200;
+    if (!tokenWorks)
+      throw new Error(`${name}: not readable, and the release token cannot read ${hiddenName}`);
     const known = await registryStatus(name, token);
     if (known === 404) continue;
     throw new Error(

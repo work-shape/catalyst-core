@@ -75,13 +75,12 @@ export async function publish(args) {
   );
   const withAccess = (access) =>
     packages.filter((pkg) => pkg.group.access === access).map(({ manifest }) => manifest);
-  const verifyAccess = async () => {
-    await verifyRestricted(withAccess("restricted"));
-    await verifyReadable(withAccess("public"));
-  };
   if (!packages.length) throw new Error("No packages selected");
   if (args.includes("--wait")) return waitForPackages(packages.map(({ manifest }) => manifest));
-  if (args.includes("--verify")) return verifyAccess();
+  if (args.includes("--verify")) {
+    await verifyRestricted(withAccess("restricted"));
+    return verifyReadable(withAccess("public"), withAccess("restricted")[0]?.name);
+  }
   guard([root]);
   const dryRun = args.includes("--dry-run");
   const version = dryRun
@@ -159,7 +158,10 @@ export async function publish(args) {
       rmSync(tarball);
       if (!dryRun) settleDistributionTag(pkg.manifest.name, version, tag);
     }
-    if (!dryRun && group === "restricted") await verifyAccess();
+    if (!dryRun && group === "restricted") {
+      await verifyRestricted(withAccess("restricted"));
+      await waitForPackages(withAccess("public"), { anonymous: true });
+    }
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }

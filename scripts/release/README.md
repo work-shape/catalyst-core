@@ -53,7 +53,11 @@ to agree. npm no longer lets a token that bypasses two-factor sign-in change tha
 private package readable, an owner of the npm organisation first runs `npm access set status=public
 <name>`, and the change of its group is merged before the next release. The release job runs
 `release:publish --group restricted --verify` before it publishes anything and stops when a package
-is not what its group says.
+is not what its group says. Afterwards it waits until everyone can read the new versions.
+
+Do not tag or rerun a release from a commit older than `READABLE_PACKAGE_DIRS` once those packages
+are public: its scripts publish them as restricted, and the error they print asks to make them
+private again. Bring this change to the older branch first.
 
 The npm registry may initialize `latest` on the first publish of a new name even when the
 publish requests `next`. After each candidate publish the job reads `dist-tags.latest`,
