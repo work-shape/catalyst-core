@@ -1219,7 +1219,10 @@ case "$1" in
     echo "$2" >> "$STORE.writes"
     ;;
   cat) find "$STORE/$2" -type f -exec cat {} + ;;
-  delete) find "$STORE/$2" -type f ! -path "$STORE/$2$4" -delete ;;
+  delete)
+    [[ -z "${REFUSE_DELETE:-}" ]] || exit 1
+    find "$STORE/$2" -type f ! -path "$STORE/$2$4" -delete
+    ;;
 esac
 SH
   chmod +x "$host/bin"/*
@@ -1233,10 +1236,13 @@ SH
   most="$(sort "$store.writes" | uniq -c | sort -rn | awk 'NR == 1 { print $1 }')"
   [[ "$most" == 2 ]] || fail "an object of the backup is written again hour after hour: $most times in four hours"
   [[ "$(find "$store" -type f | wc -l | tr -d ' ')" == 4 ]] || fail "the times of earlier hours stay"
-  # One that could not be deleted does not hide the last copy.
-  echo 20261229T090000Z > "$store/crypt1:last-copied/documents/20261229T09"
+  # The files are copied even when the time of an earlier copy cannot be deleted, and it does not
+  # hide the last one.
+  "${run[@]}" NOW=20261229T140000Z REFUSE_DELETE=1 bash "$script" run > "$host/output" 2>&1 || true
+  grep -q "earlier copy was not deleted" "$host/output" || fail "a time that stays is not reported"
+  ! grep -q "did not reach storage" "$host/output" || fail "a time that stays is reported as a missing copy"
   expect_failure "${run[@]}" NOW=unused bash "$script" status
-  [[ "$(grep -c 'last copied 2026-12-29 13:00:00 UTC' "$scratch/failure-output")" == 4 ]] \
+  [[ "$(grep -c 'last copied 2026-12-29 14:00:00 UTC' "$scratch/failure-output")" == 4 ]] \
     || { cat "$scratch/failure-output" >&2; fail "status does not say when the files were last copied"; }
 }
 

@@ -408,7 +408,8 @@ copy_files() {
         rclone sync "$files" "$1:current/$2" --backup-dir "$1:removed/$3/$2" $4 $metadata \
           --exclude "/workflow-runs/**" --fast-list --transfers 8 --checkers 16
         echo "$3" | rclone rcat "$1:last-copied/$2/${3%?????}"
-        rclone delete "$1:last-copied/$2" --exclude "/${3%?????}"' \
+        rclone delete "$1:last-copied/$2" --exclude "/${3%?????}" ||
+          echo "continuous-backup: the time of an earlier copy was not deleted" >&2' \
         sh "crypt$repo" "${labels[index]}" "$now" "$flags" || {
         echo "continuous-backup: files \"${labels[index]}\" did not reach storage $repo" >&2
         failed=1

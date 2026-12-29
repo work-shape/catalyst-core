@@ -387,7 +387,10 @@ It needs:
 - About 5 GiB of free disk on the server, for the WAL that waits while a storage is down. `enable`
   warns when there is less.
 - A bucket of its own at any S3-compatible provider. Put it in another location than the server.
-  Keep the bucket versioned, with a rule that removes noncurrent versions after a few days.
+  Keep the bucket versioned, with a rule that removes noncurrent versions, leftover delete markers
+  and unfinished uploads. The days it keeps noncurrent versions are the time you have to notice that
+  someone destroyed the backup: take at least 14. They add to how long deleted data stays, see
+  [what stays in the storage](#what-stays-in-the-storage).
 - An access key for the server that can read, write and delete objects in that bucket, but cannot
   delete object versions or change the bucket. Versioning alone does not help: with a key that has
   every right, which many providers issue by default, someone who takes over the server can delete
@@ -441,14 +444,13 @@ until you delete it.
 ### The server's access key
 
 Set up the bucket with another key, which stays off the server. Then deny the server's key what
-would make a deletion final. First find out whether the provider's policies name a key or a user.
-Where they name a user, as Ceph does, all keys of that user have the same rights: a
-second key of your own user is then not enough. The policy would bind your key as well, and only
-the provider could lift it again. Create a user for the server there, and let your own keep the
-bucket.
+would make a deletion final or open the bucket to others. First find out what the provider's policies name: a key, a user
+or a group of keys. All keys of that user or group get the same rights, so your own key must not be
+in it. The policy would bind your key as well, and only the provider could lift it again. Where
+policies name a user, as Ceph does, create one for the server and let your own keep the bucket.
 
-In the notation of a bucket policy (how a provider names the key or user in `Principal` differs, and
-some attach the policy to the key instead):
+In the notation of a bucket policy (how a provider names the key, user or group in `Principal`
+differs, and some attach the policy to the key instead):
 
 ```json
 {
@@ -456,59 +458,71 @@ some attach the policy to the key instead):
   "Statement": [
     {
       "Effect": "Deny",
-      "Principal": { "AWS": ["<the server's key>"] },
-      "Action": ["s3:DeleteObjectVersion"],
+      "Principal": { "AWS": ["<the server>"] },
+      "Action": [
+        "s3:DeleteObjectVersion",
+        "s3:PutObjectAcl",
+        "s3:PutObjectVersionAcl",
+        "s3:PutObjectRetention",
+        "s3:PutObjectLegalHold",
+        "s3:BypassGovernanceRetention"
+      ],
       "Resource": ["arn:aws:s3:::<bucket>/*"]
     },
     {
       "Effect": "Deny",
-      "Principal": { "AWS": ["<the server's key>"] },
+      "Principal": { "AWS": ["<the server>"] },
       "Action": [
         "s3:PutBucketVersioning",
         "s3:PutLifecycleConfiguration",
         "s3:PutBucketPolicy",
         "s3:DeleteBucketPolicy",
-        "s3:DeleteBucket"
+        "s3:DeleteBucket",
+        "s3:PutBucketAcl",
+        "s3:PutBucketObjectLockConfiguration",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutReplicationConfiguration"
       ],
       "Resource": ["arn:aws:s3:::<bucket>"]
+    },
+    {
+      "Effect": "Allow",
+      "Principal": { "AWS": ["<the server>"] },
+      "Action": ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"],
+      "Resource": ["arn:aws:s3:::<bucket>"]
+    },
+    {
+      "Effect": "Allow",
+      "Principal": { "AWS": ["<the server>"] },
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": ["arn:aws:s3:::<bucket>/*"]
     }
   ]
 }
 ```
 
-A user of its own can do nothing in the bucket at first. Grant it what the backup needs, as two more
-entries of `Statement`:
+The backup needs nothing beyond what the policy allows, also not to remove what is older than the
+retention. Leave out a name that the provider refuses. Do not replace the denied list with
+`NotAction`: Ceph and Hetzner accept it and then ignore it. The rights on ACLs belong in the list,
+because a key that may change the bucket's ACL can open the bucket to everyone, and then anyone
+deletes the versions. What the server writes may belong to its user: your own key can delete it, but
+reads it only when the policy grants it `s3:GetObject` and `s3:GetObjectVersion`.
 
-```json
-{
-  "Effect": "Allow",
-  "Principal": { "AWS": ["<the server's user>"] },
-  "Action": ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"],
-  "Resource": ["arn:aws:s3:::<bucket>"]
-},
-{
-  "Effect": "Allow",
-  "Principal": { "AWS": ["<the server's user>"] },
-  "Action": [
-    "s3:GetObject",
-    "s3:PutObject",
-    "s3:DeleteObject",
-    "s3:AbortMultipartUpload",
-    "s3:ListMultipartUploadParts"
-  ],
-  "Resource": ["arn:aws:s3:::<bucket>/*"]
-}
-```
+A provider may also accept a policy with a name it does not know, and then it binds nobody. So try
+it before you rely on it. With the server's key, delete one version, suspend versioning and set the
+bucket's ACL to `public-read-write`: the provider must refuse all three. Then change the policy once
+with your own key: that must still work.
 
-What the server writes may then belong to its user: your own key can delete it, but not read it
-unless the policy grants that too.
-
-The backup needs none of the denied rights, also not to remove what is older than the retention. Do
-the same for the second storage. The server holds other keys as well, such as the one for the
+Do the same for the second storage. The server holds other keys as well, such as the one for the
 instance's files: where a provider's keys reach every bucket of a project, keep the backup's bucket
-in a project of its own, or deny those keys the bucket altogether. Before you rely on it, try with
-the server's key to delete one version and to suspend versioning: the provider must refuse both.
-Then change the policy once with your own key: that must still work.
+in a project of its own, or deny those keys the bucket altogether.
 
 Some providers keep only so many versions of one object, for example 1000. The backup itself stays
 far below that: none of its own objects gathers more than a few dozen. Only a file that the
@@ -517,10 +531,24 @@ minutes. Look up the limit and what happens at it. Where the provider then drops
 instead of refusing the write, versioning does not protect you: whoever has the server's key can
 overwrite an object until the good version is gone. Use another provider then.
 
-If someone did overwrite or delete the backup, act before the rule for noncurrent versions does:
-switch that rule off with the other key, and withdraw the server's key. Then delete every object
-version and every delete marker that is newer than the takeover. What was there before is current
-again, and `restore` reads it with a new key of the server's user.
+### When someone destroyed the backup
+
+The checks run on the server, so whoever took it over can silence them. Look at the bucket from
+elsewhere with your own key, more often than the rule for noncurrent versions deletes: is there a
+backup from today, and are the older ones still current?
+
+If someone overwrote or deleted the backup, act before that rule does:
+
+1. Switch the rule off with your own key, and withdraw the server's key. On AWS, deny its user
+   everything for 36 hours as well, because sessions it opened outlive the key.
+2. Find the first overwrite or deletion that the backup did not make itself. That is the moment to
+   go back to, not the takeover: the backup went on replacing its own files in between, and what it
+   replaced then may be gone.
+3. List what would be current without the versions and delete markers since that moment. It must
+   hold `backup.info` and everything the last good backup needs.
+4. Only then delete those versions and delete markers. `restore` reads what is current again, with
+   a new key of the server's user.
+5. Switch the rule on again when the restored instance runs.
 
 ### When it fails
 
