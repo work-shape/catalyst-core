@@ -382,7 +382,9 @@ rclone_files() {
 }
 
 # Copies the files to every storage. A file that the instance deleted or replaced moves to
-# removed/<time>/ and stays for the retention. copied/<label> says when a copy last succeeded.
+# removed/<time>/ and stays for the retention. last-copied/<label>/<hour> says when a copy last
+# succeeded. One object per hour, and the earlier ones deleted: a single one would get a version
+# with every run, and some providers of versioned buckets stop at 1000 for an object.
 #   quick: compares upload times from one listing, so it can run every few minutes.
 #   exact: compares with the time stored with each copy, one request per file. It catches a file
 #          that was replaced in the moment it was being copied.
@@ -405,7 +407,8 @@ copy_files() {
         [ "$files" != /files ] || metadata=--metadata
         rclone sync "$files" "$1:current/$2" --backup-dir "$1:removed/$3/$2" $4 $metadata \
           --exclude "/workflow-runs/**" --fast-list --transfers 8 --checkers 16
-        printf %s "$3" | rclone rcat "$1:copied/$2"' \
+        echo "$3" | rclone rcat "$1:last-copied/$2/${3%?????}"
+        rclone delete "$1:last-copied/$2" --exclude "/${3%?????}"' \
         sh "crypt$repo" "${labels[index]}" "$now" "$flags" || {
         echo "continuous-backup: files \"${labels[index]}\" did not reach storage $repo" >&2
         failed=1
@@ -481,7 +484,9 @@ find_problems() {
 # When the files of a label last reached a storage, or nothing.
 copied_at() {
   local stamp
-  stamp="$(docker run --rm "${rclone_env[@]}" "$rclone_image" cat "crypt$1:copied/${labels[$2]}" 2> /dev/null)" || true
+  # More than one only when a run could not delete the hour before.
+  stamp="$(docker run --rm "${rclone_env[@]}" "$rclone_image" cat "crypt$1:last-copied/${labels[$2]}" 2> /dev/null |
+    sort | tail -n 1)" || true
   [[ "$stamp" =~ ^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$ ]] || return 0
   printf '%s-%s-%s %s:%s:%s UTC\n' "${BASH_REMATCH[@]:1}"
 }

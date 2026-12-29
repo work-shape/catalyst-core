@@ -1185,6 +1185,61 @@ ENV
   [[ -s "$host/log" ]] || fail "status wants a second storage: $(cat "$scratch/failure-output")"
 }
 
+# The time of the last copy is written every two minutes. In one object that made 720 versions a day
+# in a versioned bucket, and some providers stop at 1000 for an object.
+test_continuous_backup_copy_time() {
+  local host="$scratch/copy-time-host" now most
+  local store="$host/store" script="$host/continuous-backup.sh"
+  mkdir -p "$host/bin" "$host/app" "$host/state" "$store"
+  sed "s#/srv/objects#$host/app#" "$scratch/continuous-host/complete.env" > "$host/app.env"
+  sed "s#^state_dir=.*#state_dir=$host/state#" \
+    "$scratch/deploy-capture/host/opt/vivd-catalyst/fixture/continuous-backup.sh" > "$script"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo 0' > "$host/bin/id"
+  printf '%s\n' '#!/usr/bin/env bash' > "$host/bin/flock"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$NOW"' > "$host/bin/date"
+  # Runs what the script gives to rclone's container; Postgres does not answer.
+  cat > "$host/bin/docker" <<'SH'
+#!/usr/bin/env bash
+[[ "$1" == run ]] || exit 1
+while (($#)); do
+  case "$1" in
+    files=*) export "$1" ;;
+    -euc) exec sh "$@" ;;
+    cat) exec rclone "$@" ;;
+  esac
+  shift
+done
+SH
+  cat > "$host/bin/rclone" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+  rcat)
+    mkdir -p "$STORE/$(dirname "$2")"
+    cat > "$STORE/$2"
+    echo "$2" >> "$STORE.writes"
+    ;;
+  cat) find "$STORE/$2" -type f -exec cat {} + ;;
+  delete) find "$STORE/$2" -type f ! -path "$STORE/$2$4" -delete ;;
+esac
+SH
+  chmod +x "$host/bin"/*
+  local run=(env "PATH=$host/bin:$PATH" "STORE=$store" "APP_DIR=$host/app" "ENV_FILE=$host/app.env")
+  for now in 20261229T100000Z 20261229T100200Z 20261229T110000Z 20261229T120000Z 20261229T130000Z; do
+    touch "$host/state/last-good-run"
+    "${run[@]}" "NOW=$now" bash "$script" run > "$host/output" 2>&1 \
+      || { cat "$host/output" >&2; fail "the copy at $now failed"; }
+  done
+  [[ "$(wc -l < "$store.writes" | tr -d ' ')" == 20 ]] || fail "not every copy left its time in both storages"
+  most="$(sort "$store.writes" | uniq -c | sort -rn | awk 'NR == 1 { print $1 }')"
+  [[ "$most" == 2 ]] || fail "an object of the backup is written again hour after hour: $most times in four hours"
+  [[ "$(find "$store" -type f | wc -l | tr -d ' ')" == 4 ]] || fail "the times of earlier hours stay"
+  # One that could not be deleted does not hide the last copy.
+  echo 20261229T090000Z > "$store/crypt1:last-copied/documents/20261229T09"
+  expect_failure "${run[@]}" NOW=unused bash "$script" status
+  [[ "$(grep -c 'last copied 2026-12-29 13:00:00 UTC' "$scratch/failure-output")" == 4 ]] \
+    || { cat "$scratch/failure-output" >&2; fail "status does not say when the files were last copied"; }
+}
+
 # What "catalyst-deploy check" requires from the files a deployment repo owns.
 test_deployment_policy() {
   local root="$scratch/policy-fixture" deployment="$scratch/policy-fixture/deployment.fixture"
@@ -1438,6 +1493,7 @@ test_remote_upload_progress
 test_upload_check
 test_host_backup_scripts
 test_continuous_backup_settings
+test_continuous_backup_copy_time
 test_deployment_policy
 test_worker_isolation_guards
 test_digit_leading_instance

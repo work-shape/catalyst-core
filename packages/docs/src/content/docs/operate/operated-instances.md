@@ -473,8 +473,15 @@ would make a deletion final. In the notation of a bucket policy (how a provider 
 The backup needs none of these rights, also not to remove what is older than the retention. Do the
 same for the second storage. The server holds other keys as well, such as the one for the
 instance's files: where a provider's keys reach every bucket of a project, keep the backup's bucket
-in a project of its own, or deny those keys the bucket altogether. Before you rely on it, try with the server's key to delete one
-version and to suspend versioning: the provider must refuse both.
+in a project of its own, or deny those keys the bucket altogether. Before you rely on it, try with
+the server's key to delete one version and to suspend versioning: the provider must refuse both.
+
+Some providers keep only so many versions of one object, for example 1000. The backup itself stays
+far below that: none of its own objects gathers more than a few dozen. Only a file that the
+instance keeps replacing under the same name gets a version with each copy, at most every two
+minutes. Look up the limit and what happens at it. Where the provider then drops the oldest version
+instead of refusing the write, versioning does not protect you: whoever has the server's key can
+overwrite an object until the good version is gone. Use another provider then.
 
 If someone did overwrite or delete the backup, act before the rule for noncurrent versions does:
 switch that rule off with the other key, and withdraw the server's key. Then delete every object
