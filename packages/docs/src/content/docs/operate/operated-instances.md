@@ -441,8 +441,14 @@ until you delete it.
 ### The server's access key
 
 Set up the bucket with another key, which stays off the server. Then deny the server's key what
-would make a deletion final. In the notation of a bucket policy (how a provider names the key in
-`Principal` differs, and some attach the policy to the key instead):
+would make a deletion final. First find out whether the provider's policies name a key or a user.
+Where they name a user, as Ceph does, all keys of that user have the same rights: a
+second key of your own user is then not enough. The policy would bind your key as well, and only
+the provider could lift it again. Create a user for the server there, and let your own keep the
+bucket.
+
+In the notation of a bucket policy (how a provider names the key or user in `Principal` differs, and
+some attach the policy to the key instead):
 
 ```json
 {
@@ -470,11 +476,39 @@ would make a deletion final. In the notation of a bucket policy (how a provider 
 }
 ```
 
-The backup needs none of these rights, also not to remove what is older than the retention. Do the
-same for the second storage. The server holds other keys as well, such as the one for the
+A user of its own can do nothing in the bucket at first. Grant it what the backup needs, as two more
+entries of `Statement`:
+
+```json
+{
+  "Effect": "Allow",
+  "Principal": { "AWS": ["<the server's user>"] },
+  "Action": ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"],
+  "Resource": ["arn:aws:s3:::<bucket>"]
+},
+{
+  "Effect": "Allow",
+  "Principal": { "AWS": ["<the server's user>"] },
+  "Action": [
+    "s3:GetObject",
+    "s3:PutObject",
+    "s3:DeleteObject",
+    "s3:AbortMultipartUpload",
+    "s3:ListMultipartUploadParts"
+  ],
+  "Resource": ["arn:aws:s3:::<bucket>/*"]
+}
+```
+
+What the server writes may then belong to its user: your own key can delete it, but not read it
+unless the policy grants that too.
+
+The backup needs none of the denied rights, also not to remove what is older than the retention. Do
+the same for the second storage. The server holds other keys as well, such as the one for the
 instance's files: where a provider's keys reach every bucket of a project, keep the backup's bucket
 in a project of its own, or deny those keys the bucket altogether. Before you rely on it, try with
 the server's key to delete one version and to suspend versioning: the provider must refuse both.
+Then change the policy once with your own key: that must still work.
 
 Some providers keep only so many versions of one object, for example 1000. The backup itself stays
 far below that: none of its own objects gathers more than a few dozen. Only a file that the
@@ -486,7 +520,7 @@ overwrite an object until the good version is gone. Use another provider then.
 If someone did overwrite or delete the backup, act before the rule for noncurrent versions does:
 switch that rule off with the other key, and withdraw the server's key. Then delete every object
 version and every delete marker that is newer than the takeover. What was there before is current
-again, and `restore` reads it.
+again, and `restore` reads it with a new key of the server's user.
 
 ### When it fails
 
