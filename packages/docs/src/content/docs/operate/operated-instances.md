@@ -516,9 +516,11 @@ deletes the versions. What the server writes may belong to its user: your own ke
 reads it only when the policy grants it `s3:GetObject` and `s3:GetObjectVersion`.
 
 A provider may also accept a policy with a name it does not know, and then it binds nobody. So try
-it before you rely on it. With the server's key, delete one version, suspend versioning and set the
-bucket's ACL to `public-read-write`: the provider must refuse all three. Then change the policy once
-with your own key: that must still work.
+it before you rely on it, with a test object. With the server's key, delete one version, suspend
+versioning and set the bucket's ACL to `public-read-write`: the provider must refuse all three. If
+it accepted one, correct the policy, set the ACL back to `private` and turn versioning on again with
+your own key, and repeat all three: a corrected policy does not undo what was accepted. Then change
+the policy once with your own key: that must still work.
 
 Do the same for the second storage. The server holds other keys as well, such as the one for the
 instance's files: where a provider's keys reach every bucket of a project, keep the backup's bucket
@@ -534,8 +536,10 @@ overwrite an object until the good version is gone. Use another provider then.
 ### When someone destroyed the backup
 
 The checks run on the server, so whoever took it over can silence them. Look at the bucket from
-elsewhere with your own key, more often than the rule for noncurrent versions deletes: is there a
-backup from today, and are the older ones still current?
+elsewhere with your own key, more often than the rule for noncurrent versions deletes. Is there a
+backup from today, and does every file of the older base backups and their WAL still have exactly one
+version and no delete marker? The backup writes those once, so a second version means that someone
+overwrote them. A plain list of names does not show it.
 
 If someone overwrote or deleted the backup, act before that rule does:
 
@@ -545,9 +549,11 @@ If someone overwrote or deleted the backup, act before that rule does:
    go back to, not the takeover: the backup went on replacing its own files in between, and what it
    replaced then may be gone.
 3. List what would be current without the versions and delete markers since that moment. It must
-   hold `backup.info` and everything the last good backup needs.
+   hold `backup.info` and everything the last good backup needs. Names alone do not prove it: none
+   of these versions may be from the attack. If in doubt, take the later moment. You can go further
+   back afterwards, but a deleted version is gone.
 4. Only then delete those versions and delete markers. `restore` reads what is current again, with
-   a new key of the server's user.
+   a new key of the server's user, or on AWS with a new user that the policy names in the same way.
 5. Switch the rule on again when the restored instance runs.
 
 ### When it fails
