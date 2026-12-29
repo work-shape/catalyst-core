@@ -41,7 +41,8 @@ export function npmView(specifier, field) {
   }
 }
 
-export async function waitForPackages(packages) {
+/** `anonymous` waits until everyone can read the versions, not only the release token. */
+export async function waitForPackages(packages, { anonymous = false } = {}) {
   const deadline = Date.now() + PUBLIC_PUBLISH_WAIT_MS;
   const pending = new Map(packages.map((pkg) => [pkg, "not checked"]));
   let retryMs = REGISTRY_RETRY_MS;
@@ -57,9 +58,10 @@ export async function waitForPackages(packages) {
           {
             // Return redirects as HTTP errors instead of hiding their status in a fetch failure.
             redirect: "manual",
-            headers: process.env.NODE_AUTH_TOKEN
-              ? { Authorization: `Bearer ${process.env.NODE_AUTH_TOKEN}` }
-              : undefined,
+            headers:
+              process.env.NODE_AUTH_TOKEN && !anonymous
+                ? { Authorization: `Bearer ${process.env.NODE_AUTH_TOKEN}` }
+                : undefined,
             signal: AbortSignal.timeout(Math.min(REGISTRY_TIMEOUT_MS, remainingMs))
           }
         );
@@ -102,17 +104,51 @@ export async function waitForPackages(packages) {
   }
 }
 
+// fetch reads no npm configuration: without a token this is an anonymous probe.
+async function registryStatus(name, token) {
+  const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`, {
+    redirect: "error",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS)
+  });
+  await response.body?.cancel();
+  return response.status;
+}
+
 export async function verifyRestricted(packages) {
-  // fetch has no npm configuration or Authorization header: this is an anonymous probe.
   for (const { name } of packages) {
-    const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`, {
-      redirect: "error",
-      signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS)
-    });
-    await response.body?.cancel();
-    if (response.status !== 404)
+    const status = await registryStatus(name);
+    if (status !== 404)
       throw new Error(
-        `${name}: anonymous registry returned ${response.status}; Felix must immediately run npm access set status=private ${name} if it is public`
+        `${name}: anonymous registry returned ${status}; Felix must immediately run npm access set status=private ${name} if it is public`
       );
+  }
+}
+
+/**
+ * Before a release: the release token works, and anyone can read each package or its name is new.
+ * npm answers 404 for a name that does not exist, for one it hides and to a token that no longer
+ * works. So the token first has to read `hiddenName`, a package known to be private. That does not
+ * prove that it may publish.
+ */
+export async function verifyReadable(packages, hiddenName) {
+  const token = process.env.NODE_AUTH_TOKEN;
+  if (!token) throw new Error("NODE_AUTH_TOKEN is not set");
+  // fetch would print an invalid header value, and with it the token.
+  if (/\s/u.test(token)) throw new Error("NODE_AUTH_TOKEN contains whitespace");
+  const access = await registryStatus(hiddenName, token);
+  if (access !== 200)
+    throw new Error(`The release token cannot read ${hiddenName}: registry returned ${access}`);
+  for (const { name } of packages) {
+    const status = await registryStatus(name);
+    if (status === 200) continue;
+    if (status !== 404) throw new Error(`${name}: anonymous registry returned ${status}`);
+    const known = await registryStatus(name, token);
+    if (known === 404) continue;
+    throw new Error(
+      known === 200
+        ? `${name}: still private on npm. npm lets no automation token change that: an owner signs in with two-factor and runs npm access set status=public ${name}`
+        : `${name}: registry returned ${known} to the release token`
+    );
   }
 }

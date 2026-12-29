@@ -92,6 +92,11 @@ jobs:
           # declarations. One package at a time with a 6 GB heap keeps the build inside the runner.
           npm_config_workspace_concurrency: "1"
           NODE_OPTIONS: --max-old-space-size=6144
+      - name: Check who can read each package on npm before anything is released
+        working-directory: platform
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm release:publish --group restricted --verify
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: work-shape/catalyst
@@ -107,7 +112,7 @@ jobs:
       - name: Wait for all four public packages
         working-directory: platform
         run: pnpm release:publish --group public --wait
-      - name: Publish restricted packages and check anonymous 404
+      - name: Publish this repository's packages and check who can read them
         working-directory: platform
         env:
           GH_TOKEN: ${{ github.token }}

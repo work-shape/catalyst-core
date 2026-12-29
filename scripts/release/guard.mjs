@@ -17,9 +17,10 @@ export function guard(roots) {
     problems.push(error.message);
   }
   const packages = roots.flatMap((root) => listPackages(root));
-  const publicNames = new Set(
-    packages.filter((pkg) => pkg.group.access === "public").map((pkg) => pkg.manifest.name)
-  );
+  const names = (select) =>
+    new Set(packages.filter(({ group }) => select(group)).map((pkg) => pkg.manifest.name));
+  const publicNames = names((group) => group.access === "public");
+  const mirroredNames = names((group) => group.mirrored);
   for (const root of roots) {
     for (const dir of findMetadataDrift({ root }))
       problems.push(`${root}: metadata drift in ${dir}`);
@@ -40,23 +41,23 @@ export function guard(roots) {
     if (!pkg.publishable) {
       if (manifest.private !== true) problems.push(`${dir}: unpublished tooling must be private`);
       if (manifest.publishConfig?.access === "public" || manifest.license === "MIT")
-        problems.push(`${dir}: only the four public packages may declare public access or MIT`);
+        problems.push(`${dir}: unpublished tooling must not declare public access or MIT`);
       continue;
     }
     if (manifest.private) problems.push(`${dir}: published package must not set private`);
     if (manifest.license !== group.license || manifest.publishConfig?.access !== group.access)
       problems.push(`${dir}: expected ${group.license} and ${group.access}`);
     if (group.access === "public") {
-      if (!existsSync(resolve(pkg.root, "LICENSE")))
+      if (group.mirrored && !existsSync(resolve(pkg.root, "LICENSE")))
         problems.push(`${dir}: public package needs LICENSE`);
-      for (const section of [
-        "dependencies",
-        "devDependencies",
-        "peerDependencies",
-        "optionalDependencies"
-      ]) {
+      // The mirror builds its packages from its own tree, so there even a development dependency
+      // has to be mirrored. Elsewhere only what an installation pulls in matters.
+      const allowed = group.mirrored ? mirroredNames : publicNames;
+      const sections = ["dependencies", "peerDependencies", "optionalDependencies"];
+      if (group.mirrored) sections.push("devDependencies");
+      for (const section of sections) {
         for (const name of Object.keys(manifest[section] ?? {}))
-          if (name.startsWith("@work-shape/catalyst-") && !publicNames.has(name))
+          if (name.startsWith("@work-shape/catalyst-") && !allowed.has(name))
             problems.push(`${dir}: public package depends on private package ${name}`);
       }
     }

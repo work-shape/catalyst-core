@@ -10,7 +10,7 @@ import { listPackages, repoRoot } from "./package-metadata.mjs";
 import { guard } from "./guard.mjs";
 import { compareVersions } from "./versions.mjs";
 import { assertReleaseContext } from "./context.mjs";
-import { npmView, verifyRestricted, waitForPackages } from "./registry.mjs";
+import { npmView, verifyReadable, verifyRestricted, waitForPackages } from "./registry.mjs";
 
 /** Candidates use next; stable hotfixes never move latest backwards. */
 export function distributionTag(version, latest) {
@@ -69,11 +69,18 @@ export async function publish(args) {
   if (!["public", "restricted"].includes(group))
     throw new Error("--group must be public or restricted");
   const packages = listPackages(root).filter(
-    (pkg) => pkg.publishable && pkg.group.access === group
+    // The group names the job: `public` is the mirror's, `restricted` this repository's own. The
+    // latter also publishes the packages anyone may install, each with its own access.
+    (pkg) => pkg.publishable && (pkg.group.mirrored ? "public" : "restricted") === group
   );
+  const withAccess = (access) =>
+    packages.filter((pkg) => pkg.group.access === access).map(({ manifest }) => manifest);
   if (!packages.length) throw new Error("No packages selected");
   if (args.includes("--wait")) return waitForPackages(packages.map(({ manifest }) => manifest));
-  if (args.includes("--verify")) return verifyRestricted(packages.map(({ manifest }) => manifest));
+  if (args.includes("--verify")) {
+    await verifyRestricted(withAccess("restricted"));
+    return verifyReadable(withAccess("public"), withAccess("restricted")[0]?.name);
+  }
   guard([root]);
   const dryRun = args.includes("--dry-run");
   const version = dryRun
@@ -81,8 +88,10 @@ export async function publish(args) {
     : assertReleaseContext(root, { publicMirror: group === "public" });
   if (
     packages.some(
-      ({ manifest }) =>
-        manifest.version !== version || manifest.private || manifest.publishConfig?.access !== group
+      ({ manifest, group: { access } }) =>
+        manifest.version !== version ||
+        manifest.private ||
+        manifest.publishConfig?.access !== access
     )
   )
     throw new Error("Package version, privacy or access does not match the release");
@@ -129,7 +138,7 @@ export async function publish(args) {
       if (
         JSON.stringify(manifest).includes("workspace:") ||
         manifest.private ||
-        manifest.publishConfig?.access !== group
+        manifest.publishConfig?.access !== pkg.group.access
       )
         throw new Error(`${pkg.dir}: unsafe packed manifest`);
       execFileSync(
@@ -138,7 +147,7 @@ export async function publish(args) {
           "publish",
           tarball,
           "--access",
-          group,
+          pkg.group.access,
           "--tag",
           tag,
           ...(group === "public" && !dryRun ? ["--provenance"] : []),
@@ -149,8 +158,10 @@ export async function publish(args) {
       rmSync(tarball);
       if (!dryRun) settleDistributionTag(pkg.manifest.name, version, tag);
     }
-    if (!dryRun && group === "restricted")
-      await verifyRestricted(packages.map(({ manifest }) => manifest));
+    if (!dryRun && group === "restricted") {
+      await verifyRestricted(withAccess("restricted"));
+      await waitForPackages(withAccess("public"), { anonymous: true });
+    }
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }

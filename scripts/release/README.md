@@ -40,6 +40,25 @@ The tag workflows use npm 11.21.1. Merging these workflows publishes nothing.
 `publish.mjs` packs with pnpm, checks each packed manifest, and publishes the tarball.
 Candidates use `next`; an older final uses `release-X.Y`; a current final uses `latest`.
 
+`package-metadata.mjs` puts every package in one of three groups:
+
+| Group                        | Who may install it              | Licence      | Published by         |
+| ---------------------------- | ------------------------------- | ------------ | -------------------- |
+| `PUBLIC_PACKAGE_DIRS`        | anyone                          | MIT          | the public mirror    |
+| `READABLE_PACKAGE_DIRS`      | anyone                          | `UNLICENSED` | this repository      |
+| all others, and capabilities | members of the npm organisation | `UNLICENSED` | their own repository |
+
+`npm publish --access` also changes a package that exists, so the group and the setting on npm have
+to agree. npm no longer lets a token that bypasses two-factor sign-in change that setting. To make a
+private package readable, an owner of the npm organisation first runs `npm access set status=public
+<name>`, and the change of its group is merged before the next release. The release job runs
+`release:publish --group restricted --verify` before it publishes anything and stops when the
+release token cannot read a private package or a package is not what its group says. Afterwards it waits until everyone can read the new versions.
+
+Do not tag or rerun a release from a commit older than `READABLE_PACKAGE_DIRS` once those packages
+are public: its scripts publish them as restricted, and the error they print asks to make them
+private again. Bring this change to the older branch first.
+
 The npm registry may initialize `latest` on the first publish of a new name even when the
 publish requests `next`. After each candidate publish the job reads `dist-tags.latest`,
 removes it if it points to that candidate, and verifies the removal. Reruns perform the same
@@ -107,21 +126,21 @@ as mutation proof, nor is an unexpected success. Tags run only the good consumer
 Published runtime dependencies and peers deliberately stay on these tested lines (the
 range test checks their starting versions against core's lock):
 
-| Dependency                                    | Range               | Reason                                                                                             |
-| --------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
-| better-auth                                   | 1.7.27              | Needs Zod 4.5.4 or newer; 1.7.10 fails at sign-in on Zod 4.4.3. Its @better-auth/* dependencies are already exact. |
-| zod                                           | 4.6.7               | Schema identity and validation must agree across packages and auth.                                |
-| drizzle-orm                                   | 0.45.2              | Pre-1.0 ORM and auth adapter contracts move in patch releases.                                     |
-| react, react-dom                              | ^19.2.7 (peers)     | The host owns the renderer and hooks; UI packages build and test with dev dependencies at 19.2.7.  |
-| fastify                                       | 5.12.7              | Request/auth boundary and emitted server types must match the tested security patch.               |
-| @fastify/cors, @fastify/multipart             | 11.2.0, 9.4.0       | Credentialed origins and upload parsing sit on the HTTP/data boundary.                             |
-| postgres                                      | ~3.4.9              | DB protocol, transactions and value conversion must stay on the tested minor.                      |
-| js-yaml                                       | ~4.3.2              | Parses release and asset configuration before validation.                                          |
-| re2js                                         | ~2.8.8              | Compiles guardrail validation patterns.                                                            |
-| ajv                                           | ~8.20.0             | Validates connector inputs and outputs at the data boundary.                                       |
-| @tanstack/react-query, @tanstack/react-router | ~5.101.0, ~1.170.16 | Cache and route transitions carry signed-in UI state.                                              |
-| @assistant-ui/react, core, store, tap         | 0.14.26, 0.2.20, 0.2.19, 0.9.3 | react 0.14.29 with tap 0.9.23 loops on the workspace start page (tap's `useSyncExternalStore`). |
-| ai, @ai-sdk/react                             | 6.0.224, 3.0.226    | Stream and message contracts of the chat runtime; they float together with assistant-ui.           |
+| Dependency                                    | Range                          | Reason                                                                                                             |
+| --------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| better-auth                                   | 1.7.27                         | Needs Zod 4.5.4 or newer; 1.7.10 fails at sign-in on Zod 4.4.3. Its @better-auth/* dependencies are already exact. |
+| zod                                           | 4.6.7                          | Schema identity and validation must agree across packages and auth.                                                |
+| drizzle-orm                                   | 0.45.2                         | Pre-1.0 ORM and auth adapter contracts move in patch releases.                                                     |
+| react, react-dom                              | ^19.2.7 (peers)                | The host owns the renderer and hooks; UI packages build and test with dev dependencies at 19.2.7.                  |
+| fastify                                       | 5.12.7                         | Request/auth boundary and emitted server types must match the tested security patch.                               |
+| @fastify/cors, @fastify/multipart             | 11.2.0, 9.4.0                  | Credentialed origins and upload parsing sit on the HTTP/data boundary.                                             |
+| postgres                                      | ~3.4.9                         | DB protocol, transactions and value conversion must stay on the tested minor.                                      |
+| js-yaml                                       | ~4.3.2                         | Parses release and asset configuration before validation.                                                          |
+| re2js                                         | ~2.8.8                         | Compiles guardrail validation patterns.                                                                            |
+| ajv                                           | ~8.20.0                        | Validates connector inputs and outputs at the data boundary.                                                       |
+| @tanstack/react-query, @tanstack/react-router | ~5.101.0, ~1.170.16            | Cache and route transitions carry signed-in UI state.                                                              |
+| @assistant-ui/react, core, store, tap         | 0.14.26, 0.2.20, 0.2.19, 0.9.3 | react 0.14.29 with tap 0.9.23 loops on the workspace start page (tap's `useSyncExternalStore`).                    |
+| ai, @ai-sdk/react                             | 6.0.224, 3.0.226               | Stream and message contracts of the chat runtime; they float together with assistant-ui.                           |
 
 chat-ui declares core, store and tap directly although it imports none of them: a range in a
 dependency's own manifest (react 0.14.26 asks for tap `^0.9.3`) would otherwise float in a

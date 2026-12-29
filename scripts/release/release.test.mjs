@@ -17,7 +17,7 @@ import { afterEach, test } from "node:test";
 import { guard } from "./guard.mjs";
 import { MIRRORED_PATHS, mirror } from "./mirror.mjs";
 import { inspectDocsPackage } from "./check-docs.mjs";
-import { listPackages, repoRoot, withPublishMetadata } from "./package-metadata.mjs";
+import { listPackages, packageGroup, repoRoot, withPublishMetadata } from "./package-metadata.mjs";
 import { verifyRestricted } from "./registry.mjs";
 import { distributionTag, publish } from "./publish.mjs";
 import { assertReleaseContext, releaseVersion } from "./context.mjs";
@@ -73,18 +73,42 @@ function change(root, dir, update) {
   update(manifest);
   write(root, path, manifest);
 }
+/** Adds a package only the organisation may install, beside `core`, which anyone may. */
+function addDocs(root) {
+  const manifest = { name: "@work-shape/catalyst-docs", version: "0.7.0" };
+  write(root, "packages/docs/package.json", withPublishMetadata("docs", manifest, root));
+  write(root, "packages/docs/dist/index.html", "<p>Docs</p>");
+}
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-test("guard accepts public/restricted packages and refuses a private package made public", () => {
+test("guard accepts the package groups and refuses another licence", () => {
   const root = fixture();
   assert.equal(guard([root]).length, 2);
   change(root, "core", (manifest) => {
-    manifest.publishConfig.access = "public";
     manifest.license = "MIT";
   });
-  assert.throws(() => guard([root]), /expected UNLICENSED and restricted/u);
+  assert.throws(() => guard([root]), /expected UNLICENSED and public/u);
+});
+test("a package anyone may install keeps its closed licence and needs only installable packages", () => {
+  const root = fixture();
+  addDocs(root);
+  const { license, publishConfig, repository } = listPackages(root).find(
+    ({ dir }) => dir === "core"
+  ).manifest;
+  assert.deepEqual(
+    [license, publishConfig.access, repository.url],
+    ["UNLICENSED", "public", "https://github.com/work-shape/catalyst-core"]
+  );
+  change(root, "core", (manifest) => {
+    manifest.devDependencies = { "@work-shape/catalyst-docs": "workspace:*" };
+  });
+  assert.equal(guard([root]).length, 3);
+  change(root, "core", (manifest) => {
+    manifest.dependencies = { "@work-shape/catalyst-docs": "workspace:*" };
+  });
+  assert.throws(() => guard([root]), /core: public package depends on private package/u);
 });
 test("guard refuses a public dependency on private code, including development dependencies", () => {
   const root = fixture();
@@ -137,6 +161,7 @@ test("server metadata ships vendor files and omits development-only test exports
 });
 test("capabilities cannot opt a package into MIT or public access", () => {
   const root = fixture(true);
+  assert.equal(packageGroup("mail", root).access, "restricted"); // Core's list is not theirs.
   change(root, "artifact-helpers", (manifest) => {
     manifest.publishConfig.access = "public";
   });
@@ -251,7 +276,7 @@ snapshots:
   return { source, destination };
 }
 
-test("mirror carries only tracked public folders and approved release docs/workflow", () => {
+test("mirror carries only tracked public folders and approved release docs/workflow", async () => {
   const { source, destination } = mirrorFixture();
   write(destination, "changes/unreleased/feat-vp3-public-release.md", "stale change");
   write(destination, "scripts/release/obsolete.mjs", "stale helper");
@@ -267,6 +292,12 @@ test("mirror carries only tracked public folders and approved release docs/workf
     "public workflow"
   );
   assert.throws(() => readFileSync(join(destination, "packages/core/package.json")));
+  // Without the mark, the mirror's job selects nothing to publish.
+  const policy = await import(join(destination, "scripts/release/package-metadata.mjs"));
+  assert.deepEqual(
+    policy.listPackages(destination).map(({ group }) => group.mirrored),
+    [true, true, true, true]
+  );
   assert.throws(() => readFileSync(join(destination, "packages/api-contract/.env")));
   assert.equal(readFileSync(join(destination, ".npmrc"), "utf8"), "auto-install-peers=false\n");
   const lock = parse(readFileSync(join(destination, "pnpm-lock.yaml"), "utf8"));
@@ -425,6 +456,122 @@ test("privacy verification is anonymous and refuses a public name", async () => 
   } finally {
     globalThis.fetch = original;
   }
+});
+
+/**
+ * Runs `run` with the registry answering 200 for the names given and 404 or `otherwise` for the
+ * rest, apart for a signed-in reader.
+ */
+async function withRegistry(
+  t,
+  { anonymous = [], signedIn = [], token = "fixture-token", otherwise = {} },
+  run
+) {
+  const before = process.env.NODE_AUTH_TOKEN;
+  if (token) process.env.NODE_AUTH_TOKEN = token;
+  else delete process.env.NODE_AUTH_TOKEN;
+  const fetch = t.mock.method(globalThis, "fetch", async (url, { headers }) => {
+    const name = decodeURIComponent(new URL(url).pathname.slice(1)).split("/catalyst-")[1];
+    return new Response(null, {
+      status: (headers ? signedIn : anonymous).includes(name)
+        ? 200
+        : (otherwise[`${headers ? "signedIn" : "anonymous"} ${name}`] ?? 404)
+    });
+  });
+  try {
+    await run();
+  } finally {
+    fetch.mock.restore();
+    if (before === undefined) delete process.env.NODE_AUTH_TOKEN;
+    else process.env.NODE_AUTH_TOKEN = before;
+  }
+}
+test("a release starts only when npm shows each package to whom its group says", async (t) => {
+  const root = fixture();
+  addDocs(root);
+  const verify = () => publish(["--root", root, "--group", "restricted", "--verify"]);
+  const refuses = (registry, message) =>
+    withRegistry(t, registry, () => assert.rejects(verify(), message));
+  await withRegistry(t, { anonymous: ["core"], signedIn: ["docs"] }, verify);
+  await withRegistry(t, { signedIn: ["docs"] }, verify); // `core` was never published.
+  await refuses({ anonymous: ["core", "docs"] }, /docs: anonymous registry returned 200/u);
+  await refuses({ signedIn: ["core", "docs"] }, /core: still private on npm/u);
+  // The token is checked even when every package is readable without one.
+  await refuses({ anonymous: ["core"], token: "" }, /NODE_AUTH_TOKEN is not set/u);
+  await refuses({ anonymous: ["core"], token: "fixture\ntoken" }, (error) => {
+    assert.match(error.message, /contains whitespace/u);
+    assert.doesNotMatch(String(error.stack), /fixture\s*token/u);
+    return true;
+  });
+  // npm answers 404, not 401, to a token that expired.
+  await refuses({ anonymous: ["core"] }, /cannot read @work-shape\/catalyst-docs.*returned 404/u);
+  await refuses(
+    { signedIn: ["docs"], otherwise: { "anonymous core": 503 } },
+    /core: anonymous registry returned 503/u
+  );
+  await refuses(
+    { signedIn: ["docs"], otherwise: { "signedIn core": 401 } },
+    /core: registry returned 401 to the release token/u
+  );
+});
+test("the release publishes each package with the access of its group and waits for everyone", () => {
+  const root = fixture();
+  addDocs(root);
+  const calls = join(root, "calls");
+  const stub = (name, code) => write(root, `bin/${name}`, `#!/usr/bin/env node\n${code}`);
+  stub("git", "console.log(process.argv[2] === 'branch' ? 'origin/main' : '0123456789abcdef');");
+  stub(
+    "gh",
+    "console.log(JSON.stringify({workflow_runs:[{head_sha:'0123456789abcdef',event:'push',head_branch:'main',status:'completed',conclusion:'success'}]}));"
+  );
+  stub(
+    "npm",
+    `const { appendFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'view') { console.log(JSON.stringify({error:{code:'E404'}})); process.exit(1); }
+if (args[0] !== 'publish') process.exit(0);
+const name = args[1].match(/catalyst-([a-z-]+)-0/)[1];
+appendFileSync(${JSON.stringify(calls)}, [args[0], name, args[args.indexOf('--access') + 1]].join(' ') + '\\n');`
+  );
+  execFileSync("chmod", ["-R", "+x", join(root, "bin")]);
+  write(
+    root,
+    "fetch.mjs",
+    `import { appendFileSync } from 'node:fs';
+globalThis.fetch = async (url, { headers }) => {
+  const [, name, version] = decodeURIComponent(new URL(url).pathname).match(/catalyst-([a-z-]+)(?:\\/(.+))?$/);
+  appendFileSync(${JSON.stringify(calls)}, ['read', name, headers ? 'signed-in' : 'anonymous'].join(' ') + '\\n');
+  return name === 'core' ? Response.json({ version }) : new Response(null, { status: 404 });
+};`
+  );
+  execFileSync(
+    process.execPath,
+    [
+      "--import",
+      join(root, "fetch.mjs"),
+      new URL("publish.mjs", import.meta.url).pathname,
+      "--root",
+      root
+    ],
+    {
+      env: {
+        ...process.env,
+        PATH: `${join(root, "bin")}:${process.env.PATH}`,
+        GITHUB_ACTIONS: "true",
+        GITHUB_REF_TYPE: "tag",
+        GITHUB_REF_NAME: "v0.7.0",
+        GITHUB_REPOSITORY: "work-shape/catalyst-core",
+        NODE_AUTH_TOKEN: "fixture-token"
+      },
+      stdio: "pipe"
+    }
+  );
+  assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), [
+    "publish core public",
+    "publish docs restricted",
+    "read docs anonymous",
+    "read core anonymous"
+  ]);
 });
 
 test("mirror rerun resumes its existing tag and refuses a tag from another core commit", () => {
