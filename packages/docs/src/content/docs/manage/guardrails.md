@@ -89,7 +89,7 @@ Whatever the switch says, a publish from an agent in a conversation publishes no
 ## Where guardrails come from
 
 - **The operator's floor.** The operator sets guardrails in the release config. They always run, nobody can change or stop them in the product, and Studio marks them "set by the operator".
-- **Guardrails written as assets.** An administrator writes further guardrails for the whole instance or for one shared workspace. They add checks to the floor and never remove one. A workspace's guardrail checks only what happens in that workspace.
+- **Guardrails written as assets.** An administrator writes further guardrails for the whole instance or for one shared workspace. They add checks to the floor and never remove one. A workspace's guardrail checks what happens in that workspace, and a call an agent or an App makes from another workspace on something this workspace owns.
 
 Only the operator's guardrails check changes to guardrails, so a guardrail can never stop you from fixing one.
 
