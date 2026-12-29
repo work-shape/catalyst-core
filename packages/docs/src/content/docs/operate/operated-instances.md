@@ -386,10 +386,13 @@ It needs:
 - The platform's Postgres image with pgBackRest, pinned in the instance's `docker-compose.prod.yml`.
 - About 5 GiB of free disk on the server, for the WAL that waits while a storage is down. `enable`
   warns when there is less.
-- A bucket of its own at any S3-compatible provider, with an access key that can read, write and
-  delete there. Put it in another location than the server. Keep the bucket versioned, with a
-  rule that removes noncurrent versions after a few days, so that someone who takes over the
-  server cannot erase the backup for good.
+- A bucket of its own at any S3-compatible provider. Put it in another location than the server.
+  Keep the bucket versioned, with a rule that removes noncurrent versions after a few days.
+- An access key for the server that can read, write and delete objects in that bucket, but cannot
+  delete object versions or change the bucket. Versioning alone does not help: with a key that has
+  every right, which many providers issue by default, someone who takes over the server can delete
+  the versions too, and the backup is gone for good. See
+  [the server's access key](#the-servers-access-key).
 - A key: `openssl rand -hex 32`. Store it in the password manager before you turn the backup on.
   Without it nobody can restore anything, and with it anybody who reads the bucket can. The
   server needs it too, in the env file and in the Postgres data volume. The storage provider
@@ -434,6 +437,49 @@ key or a newly created database server needs an empty bucket. Run it again after
 until then the check reports that the backup does not use the storage or the key in the env file.
 `sudo ./continuous-backup.sh disable` turns it off without a restart; what is in the storage stays
 until you delete it.
+
+### The server's access key
+
+Set up the bucket with another key, which stays off the server. Then deny the server's key what
+would make a deletion final. In the notation of a bucket policy (how a provider names the key in
+`Principal` differs, and some attach the policy to the key instead):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Deny",
+      "Principal": { "AWS": ["<the server's key>"] },
+      "Action": ["s3:DeleteObjectVersion"],
+      "Resource": ["arn:aws:s3:::<bucket>/*"]
+    },
+    {
+      "Effect": "Deny",
+      "Principal": { "AWS": ["<the server's key>"] },
+      "Action": [
+        "s3:PutBucketVersioning",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy",
+        "s3:DeleteBucket"
+      ],
+      "Resource": ["arn:aws:s3:::<bucket>"]
+    }
+  ]
+}
+```
+
+The backup needs none of these rights, also not to remove what is older than the retention. Do the
+same for the second storage. The server holds other keys as well, such as the one for the
+instance's files: where a provider's keys reach every bucket of a project, keep the backup's bucket
+in a project of its own, or deny those keys the bucket altogether. Before you rely on it, try with the server's key to delete one
+version and to suspend versioning: the provider must refuse both.
+
+If someone did overwrite or delete the backup, act before the rule for noncurrent versions does:
+switch that rule off with the other key, and withdraw the server's key. Then delete every object
+version and every delete marker that is newer than the takeover. What was there before is current
+again, and `restore` reads it.
 
 ### When it fails
 
