@@ -544,8 +544,11 @@ backup from today, and has nothing happened to the older ones since they were ma
   own files, always `backup.manifest.copy`, and more of them when it resumes an interrupted one.
   It writes `backup.manifest` once, at its end. No file of that base backup may have a version or a
   delete marker that is younger.
+- Interrupted base backups: one that never finished has no version of `backup.manifest` at all, not
+  even below a delete marker. The next base backup deletes its files, or resumes it when both are
+  full ones. Delete markers there are no attack, but it does not count as a backup of that day.
 
-The backup itself deletes base backups and their WAL only when they are older than
+The backup itself deletes finished base backups and their WAL only when they are older than
 `CONTINUOUS_BACKUP_RETENTION_DAYS`. Anything else means that someone overwrote or deleted them. A
 plain list of names does not show it.
 
