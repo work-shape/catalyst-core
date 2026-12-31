@@ -537,9 +537,17 @@ overwrite an object until the good version is gone. Use another provider then.
 
 The checks run on the server, so whoever took it over can silence them. Look at the bucket from
 elsewhere with your own key, more often than the rule for noncurrent versions deletes. Is there a
-backup from today, and does every file of the older base backups and their WAL still have exactly one
-version and no delete marker? The backup writes those once, so a second version means that someone
-overwrote them. A plain list of names does not show it.
+backup from today, and has nothing happened to the older ones since they were made?
+
+- WAL: every file has one version and no delete marker.
+- Base backups: the time counts, not the number. While it runs, a base backup replaces some of its
+  own files, always `backup.manifest.copy`, and more of them when it resumes an interrupted one.
+  It writes `backup.manifest` once, at its end. No file of that base backup may have a version or a
+  delete marker that is younger.
+
+The backup itself deletes base backups and their WAL only when they are older than
+`CONTINUOUS_BACKUP_RETENTION_DAYS`. Anything else means that someone overwrote or deleted them. A
+plain list of names does not show it.
 
 If someone overwrote or deleted the backup, act before that rule does:
 
